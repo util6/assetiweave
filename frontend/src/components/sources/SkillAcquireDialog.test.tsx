@@ -18,7 +18,6 @@ describe("SkillAcquireDialog", () => {
         <SkillAcquireDialog
           onAcquired={async () => undefined}
           onClose={vi.fn()}
-          onNotifyError={vi.fn()}
           open
         />
       </I18nProvider>,

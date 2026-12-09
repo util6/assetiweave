@@ -27,6 +27,7 @@ import {
   type ConversationPartTranslationUpdateRequest,
 } from "../../services/cardTranslation";
 import { revealPath } from "../../services/catalog";
+import { notify } from "../../store/notifications/notificationStore";
 import { TruncatedText } from "../foundation/TruncatedText";
 import {
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
@@ -556,7 +557,8 @@ export function ConversationContentCards({
   const visibleNodes = displayNodes.flatMap(
     (node): ConversationDisplayNode[] => {
       if (node.type === "card") {
-        return isBlockVisible(node.block) && shouldDisplayContentBlock(node.block)
+        return isBlockVisible(node.block) &&
+          shouldDisplayContentBlock(node.block)
           ? [node]
           : [];
       }
@@ -1316,7 +1318,7 @@ function SubagentTreeCard({
               {roleName}
             </TruncatedText>
             <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-label-caps bg-theme-control/80 text-on-surface-variant border border-border/30">
-              <span className="size-1.5 rounded-full bg-status-success" />
+              <span className="size-1.5 rounded-full bg-status-create" />
               <span>{status}</span>
             </span>
           </div>
@@ -1636,15 +1638,18 @@ function LocalPathCardBody({
   path: string;
   t: Translator;
 }) {
-  const [error, setError] = useState<string | null>(null);
   const revealLabel = t("conversation.content.revealPath", { type: label });
 
   async function handleReveal() {
-    setError(null);
     try {
       await revealPath(path);
     } catch (revealError) {
-      setError(errorMessage(revealError));
+      notify.error(
+        t("conversation.content.revealPathFailed", {
+          message: errorMessage(revealError),
+        }),
+        { dedupeKey: `conversation:reveal-path:${path}` },
+      );
     }
   }
 
@@ -1658,11 +1663,6 @@ function LocalPathCardBody({
       >
         <TruncatedText>{abbreviateHomePath(path)}</TruncatedText>
       </button>
-      {error ? (
-        <div className="text-body-sm text-status-remove" role="alert">
-          {t("conversation.content.revealPathFailed", { message: error })}
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -9,13 +9,13 @@ import {
   subscribeAppCloseRequested,
 } from "../services/appLifecycle";
 import { runWindowAction } from "../services/windowChrome";
+import { notify } from "../store/notifications/notificationStore";
 
 export function AppClosePrompt() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [backupDatabase, setBackupDatabase] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +27,6 @@ export function AppClosePrompt() {
       }
       setBusy(false);
       setBackupDatabase(true);
-      setError("");
       setOpen(true);
     }).then((removeListener) => {
       if (cancelled) {
@@ -45,14 +44,15 @@ export function AppClosePrompt() {
 
   async function handleConfirmClose() {
     setBusy(true);
-    setError("");
     try {
       await completeAppClose(backupDatabase);
       setBusy(false);
       setOpen(false);
     } catch (closeError) {
       setBusy(false);
-      setError(errorMessage(closeError));
+      notify.error(errorMessage(closeError), {
+        dedupeKey: "app-close-prompt-error",
+      });
     }
   }
 
@@ -62,20 +62,20 @@ export function AppClosePrompt() {
     }
 
     setBusy(true);
-    setError("");
     try {
       await cancelAppClosePrompt();
       setBusy(false);
       setOpen(false);
     } catch (dismissError) {
       setBusy(false);
-      setError(errorMessage(dismissError));
+      notify.error(errorMessage(dismissError), {
+        dedupeKey: "app-close-prompt-error",
+      });
     }
   }
 
   async function handleMinimize() {
     setBusy(true);
-    setError("");
     try {
       await cancelAppClosePrompt();
       await runWindowAction("minimize");
@@ -83,7 +83,9 @@ export function AppClosePrompt() {
       setOpen(false);
     } catch (minimizeError) {
       setBusy(false);
-      setError(errorMessage(minimizeError));
+      notify.error(errorMessage(minimizeError), {
+        dedupeKey: "app-close-prompt-error",
+      });
     }
   }
 
@@ -141,11 +143,6 @@ export function AppClosePrompt() {
           {t("app.close.backupDatabase")}
         </span>
       </label>
-      {error ? (
-        <p className="text-body-sm text-status-remove" role="alert">
-          {error}
-        </p>
-      ) : null}
     </DialogFrame>
   );
 }

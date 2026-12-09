@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -9,10 +10,22 @@ import {
 } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../../i18n/I18nProvider";
+import { createAppI18nSync } from "../../i18n/createAppI18n";
+import {
+  notify,
+  useNotificationStore,
+} from "../../store/notifications/notificationStore";
+import { appSettingsKey } from "../../store/settings/settingsQueries";
+import { defaultSettings } from "../../store/settings/settingsSchema";
+import { NotificationBanner } from "../notifications/NotificationBanner";
 
 import { DialogFrame } from "./DialogFrame";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useNotificationStore.getState().clear();
+});
 
 describe("DialogFrame", () => {
   it("closes on Escape when the dialog is interactive", () => {
@@ -175,6 +188,64 @@ describe("DialogFrame", () => {
     fireEvent.pointerDown(separator);
     fireEvent.click(separator);
 
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps top-right NotificationBanner above top layer modals and does not close modal when dismissing a notification", async () => {
+    const onClose = vi.fn();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(appSettingsKey, {
+      config_dir: "/tmp/config",
+      config_path: "/tmp/config/settings.json",
+      conversation_adapter_dir: "/tmp/adapters",
+      settings: defaultSettings,
+    });
+    const i18n = createAppI18nSync("zh");
+
+    notify.error("弹窗内提交失败");
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider i18n={i18n}>
+          <DialogFrame layer="top" onClose={onClose} title="Top Modal">
+            <p>Modal content</p>
+          </DialogFrame>
+          <NotificationBanner />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    // Wait for DialogFrame portal mount and Radix DismissableLayer pointerdown registration tick
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog").closest("[data-radix-portal]") ??
+          document.body.contains(screen.getByRole("dialog")),
+      ).toBeTruthy(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const dialog = screen.getByRole("dialog");
+    const dialogContainer = dialog.parentElement;
+    const notificationRegion = screen.getByRole("region", {
+      name: "通知消息",
+      hidden: true,
+    });
+    const notificationCard =
+      notificationRegion.querySelector(".ui-notification");
+    expect(dialogContainer?.className).toContain("z-[70]");
+    expect(notificationRegion.className).toContain("z-[95]");
+    expect(notificationCard?.className).toContain("pointer-events-auto");
+
+    const closeNotificationButton = screen.getByRole("button", {
+      name: "关闭通知",
+      hidden: true,
+    });
+    fireEvent.pointerDown(closeNotificationButton);
+    fireEvent.click(closeNotificationButton);
+
+    expect(screen.queryByText("弹窗内提交失败")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

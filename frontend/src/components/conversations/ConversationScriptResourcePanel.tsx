@@ -1,15 +1,6 @@
 import clsx from "clsx";
-import {
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import {
-  CircleAlert,
-  Loader2,
-  PackageCheck,
-  RefreshCw,
-  ShieldCheck,
-} from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, PackageCheck, RefreshCw, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueryScope } from "../../app/query/catalogQueries";
 import {
@@ -18,6 +9,7 @@ import {
 } from "../../app/query/conversationQueries";
 import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import { useI18n } from "../../i18n/I18nProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import { Skeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { formatErrorMessage } from "../../utils/error";
@@ -52,7 +44,6 @@ import type {
   ConversationPackageUpdatePolicy,
   ConversationRecordKind,
 } from "../../types";
-import type { NotificationMessage } from "../notifications/NotificationBanner";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { Button } from "../ui/button";
 import { ConversationScriptResourceDetailDialog } from "./ConversationScriptResourceDetailDialog";
@@ -66,8 +57,6 @@ import {
   manifestPathFromInstallResult,
   packageActionForEntry,
   packageLifecycleAction,
-  packageTaskCompletedLabel,
-  packageTaskFailedLabel,
   packageTaskRunningLabel,
   resolvePackageChangeVersion,
   type PackageChangeAction,
@@ -76,21 +65,15 @@ import {
 const SCRIPT_INSTALL_POLL_INTERVAL_MS = 1000;
 const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 0 };
 
-type ScriptResourceNotification = Omit<NotificationMessage, "id">;
-
 export function ConversationScriptResourcePanel({
   disabled = false,
   onInstalled,
   onManifestSelect,
-  onNotify,
-  onNotifyError,
   recordKind,
 }: {
   disabled?: boolean;
   onInstalled: () => Promise<void> | void;
   onManifestSelect?: (manifestPath: string) => void;
-  onNotify: (notification: ScriptResourceNotification) => void;
-  onNotifyError: (message: string) => void;
   recordKind: ConversationRecordKind;
 }) {
   const { t } = useI18n();
@@ -98,17 +81,7 @@ export function ConversationScriptResourcePanel({
   onInstalledRef.current = onInstalled;
   const onManifestSelectRef = useRef(onManifestSelect);
   onManifestSelectRef.current = onManifestSelect;
-  const onNotifyRef = useRef(onNotify);
-  onNotifyRef.current = onNotify;
-  const onNotifyErrorRef = useRef(onNotifyError);
-  onNotifyErrorRef.current = onNotifyError;
 
-  const notify = useCallback((notification: ScriptResourceNotification) => {
-    onNotifyRef.current(notification);
-  }, []);
-  const notifyError = useCallback((message: string) => {
-    onNotifyErrorRef.current(message);
-  }, []);
   const notifyInstalled = useCallback(() => {
     return onInstalledRef.current();
   }, []);
@@ -128,10 +101,6 @@ export function ConversationScriptResourcePanel({
   const loading = packagesQuery.isPending;
   const [refreshing, setRefreshing] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const error =
-    refreshError ??
-    (packagesQuery.error ? errorMessage(packagesQuery.error) : null);
   const [installTask, setInstallTask] =
     useState<ConversationScriptInstallTaskSnapshot | null>(null);
   const [pendingChange, setPendingChange] = useState<{
@@ -167,14 +136,17 @@ export function ConversationScriptResourcePanel({
   const lastQueryErrorRef = useRef<unknown>(null);
 
   useEffect(() => {
-    if (
-      packagesQuery.error &&
-      packagesQuery.error !== lastQueryErrorRef.current
-    ) {
-      lastQueryErrorRef.current = packagesQuery.error;
-      notifyError(errorMessage(packagesQuery.error));
+    if (!packagesQuery.error) {
+      lastQueryErrorRef.current = null;
+      return;
     }
-  }, [notifyError, packagesQuery.error]);
+    if (packagesQuery.error !== lastQueryErrorRef.current) {
+      lastQueryErrorRef.current = packagesQuery.error;
+      notify.error(errorMessage(packagesQuery.error), {
+        dedupeKey: "conversation:script-resources:catalog-error",
+      });
+    }
+  }, [packagesQuery.error]);
 
   const initialRefreshStartedRef = useRef(false);
   useEffect(() => {
@@ -188,7 +160,6 @@ export function ConversationScriptResourcePanel({
         if (cancelled) {
           return;
         }
-        setRefreshError(null);
         if (Array.isArray(refreshed) && refreshed.length > 0) {
           await queryClient.invalidateQueries({
             queryKey: conversationKeys.adapterPackages(activeScope),
@@ -199,14 +170,14 @@ export function ConversationScriptResourcePanel({
         if (cancelled) {
           return;
         }
-        const message = errorMessage(catalogError);
-        setRefreshError(message);
-        notifyError(message);
+        notify.error(errorMessage(catalogError), {
+          dedupeKey: "conversation:script-resources:catalog-error",
+        });
       });
     return () => {
       cancelled = true;
     };
-  }, [activeScope, notifyError, queryClient]);
+  }, [activeScope, queryClient]);
 
   const loadCatalog = useCallback(
     async (_mode: "initial" | "refresh" = "refresh") => {
@@ -230,21 +201,22 @@ export function ConversationScriptResourcePanel({
             queryKey: conversationKeys.adapters(activeScope, "web"),
           }),
         ]);
-        setRefreshError(refreshErrorMessage);
         if (refreshErrorMessage) {
-          notifyError(refreshErrorMessage);
+          notify.error(refreshErrorMessage, {
+            dedupeKey: "conversation:script-resources:catalog-error",
+          });
         }
         return result.data ?? null;
       } catch (loadError) {
-        const message = errorMessage(loadError);
-        setRefreshError(message);
-        notifyError(message);
+        notify.error(errorMessage(loadError), {
+          dedupeKey: "conversation:script-resources:catalog-error",
+        });
         return null;
       } finally {
         setRefreshing(false);
       }
     },
-    [activeScope, notifyError, queryClient],
+    [activeScope, queryClient],
   );
 
   useEffect(() => {
@@ -367,29 +339,11 @@ export function ConversationScriptResourcePanel({
       if (manifestPath) {
         notifyManifestSelect(manifestPath);
       }
-      notify({
-        message: t(packageTaskCompletedLabel(installTask.action)),
-        tone: "success",
-      });
       void Promise.resolve(notifyInstalled()).finally(() => {
         void loadCatalog("refresh");
       });
-      return;
     }
-
-    notifyError(
-      installTask.error?.message ||
-        t(packageTaskFailedLabel(installTask.action)),
-    );
-  }, [
-    installTask,
-    loadCatalog,
-    notify,
-    notifyError,
-    notifyInstalled,
-    notifyManifestSelect,
-    t,
-  ]);
+  }, [installTask, loadCatalog, notifyInstalled, notifyManifestSelect]);
 
   const recordEntries = useMemo(
     () => entries.filter((entry) => entry.item.record_kind === recordKind),
@@ -474,7 +428,7 @@ export function ConversationScriptResourcePanel({
         }),
       ]);
     } catch (error) {
-      notifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     } finally {
       setAdapterToggling(null);
     }
@@ -488,38 +442,32 @@ export function ConversationScriptResourcePanel({
     if (!entry.installed && entry.item.source.type === "local_directory") {
       const manifestPath = manifestPathForEntry(entry);
       if (!manifestPath) {
-        notifyError(t("conversation.scriptMarket.localManifestMissing"));
+        notify.error(t("conversation.scriptMarket.localManifestMissing"));
         return;
       }
       try {
         await registerConversationAdapter(manifestPath, false, true);
-        notify({
-          message: t("conversation.scriptMarket.registerCompleted"),
-          tone: "success",
-        });
+        notify.success(t("conversation.scriptMarket.registerCompleted"));
         await Promise.resolve(notifyInstalled());
         await loadCatalog("refresh");
       } catch (registerError) {
-        notifyError(errorMessage(registerError));
+        notify.error(errorMessage(registerError));
       }
       return;
     }
     if (entry.status === "uninstalled" && isBuiltInEntry(entry)) {
       const manifestPath = manifestPathForEntry(entry);
       if (!manifestPath) {
-        notifyError(t("conversation.scriptMarket.builtInManifestMissing"));
+        notify.error(t("conversation.scriptMarket.builtInManifestMissing"));
         return;
       }
       try {
         await registerConversationAdapter(manifestPath, false, true);
-        notify({
-          message: t("conversation.scriptMarket.registerCompleted"),
-          tone: "success",
-        });
+        notify.success(t("conversation.scriptMarket.registerCompleted"));
         await Promise.resolve(notifyInstalled());
         await loadCatalog("refresh");
       } catch (registerError) {
-        notifyError(errorMessage(registerError));
+        notify.error(errorMessage(registerError));
       }
       return;
     }
@@ -538,14 +486,13 @@ export function ConversationScriptResourcePanel({
           (entry) => entry.item.record_kind === recordKind,
         ),
       );
-      notify({
-        message: t("conversation.scriptMarket.checkUpdatesCompleted", {
+      notify.success(
+        t("conversation.scriptMarket.checkUpdatesCompleted", {
           count,
         }),
-        tone: "success",
-      });
+      );
     } catch (checkError) {
-      notifyError(errorMessage(checkError));
+      notify.error(errorMessage(checkError));
     } finally {
       setCheckingUpdates(false);
     }
@@ -570,7 +517,7 @@ export function ConversationScriptResourcePanel({
       }
       setPendingChange({ action, entry, preflight });
     } catch (installError) {
-      notifyError(errorMessage(installError));
+      notify.error(errorMessage(installError));
     }
   }
 
@@ -589,10 +536,7 @@ export function ConversationScriptResourcePanel({
         await unregisterConversationAdapter({ adapterId, confirmed: true });
         setPendingChange(null);
         setDetailEntry(null);
-        notify({
-          message: t("conversation.scriptMarket.uninstallCompleted"),
-          tone: "success",
-        });
+        notify.success(t("conversation.scriptMarket.uninstallCompleted"));
         await Promise.resolve(notifyInstalled());
         await loadCatalog("refresh");
         return;
@@ -627,14 +571,8 @@ export function ConversationScriptResourcePanel({
             });
       setPendingChange(null);
       setInstallTask(task);
-      if (task.status === "running") {
-        notify({
-          message: t("conversation.scriptMarket.installStarted"),
-          tone: "info",
-        });
-      }
     } catch (installError) {
-      notifyError(errorMessage(installError));
+      notify.error(errorMessage(installError));
     } finally {
       setConfirmingChange(false);
     }
@@ -717,12 +655,9 @@ export function ConversationScriptResourcePanel({
       if (action !== "delete" || nextVersions.length === 0) {
         setDetailEntry(null);
       }
-      notify({
-        message: t("conversation.scriptMarket.versionActionCompleted"),
-        tone: "success",
-      });
+      notify.success(t("conversation.scriptMarket.versionActionCompleted"));
     } catch (mutationError) {
-      notifyError(errorMessage(mutationError));
+      notify.error(errorMessage(mutationError));
     } finally {
       setVersionMutation(null);
     }
@@ -743,12 +678,9 @@ export function ConversationScriptResourcePanel({
       setDetailEntry((current) =>
         current ? { ...current, installed_package: updated } : current,
       );
-      notify({
-        message: t("conversation.scriptMarket.policySaved"),
-        tone: "success",
-      });
+      notify.success(t("conversation.scriptMarket.policySaved"));
     } catch (policyError) {
-      notifyError(errorMessage(policyError));
+      notify.error(errorMessage(policyError));
     } finally {
       setPolicySaving(false);
     }
@@ -835,12 +767,7 @@ export function ConversationScriptResourcePanel({
         </div>
       ) : null}
 
-      {error ? (
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-status-remove/35 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove">
-          <CircleAlert className="mt-0.5 shrink-0" size={15} />
-          <span>{error}</span>
-        </div>
-      ) : isInitialLoading ? (
+      {isInitialLoading ? (
         <div className="mt-3 grid gap-2">
           <div
             aria-live="polite"

@@ -79,7 +79,7 @@ export function TeamParallelLanes({
               <div className="flex min-w-0 items-center gap-2">
                 {member.role === "leader" ? (
                   <span
-                    className="flex h-5 shrink-0 items-center gap-1 rounded-md bg-status-warning/15 px-1.5 text-[11px] font-semibold text-status-warning"
+                    className="flex h-5 shrink-0 items-center gap-1 rounded-md bg-status-conflict/15 px-1.5 text-[11px] font-semibold text-status-conflict"
                     title="团队组长 (Leader)"
                   >
                     <Crown className="h-3 w-3" />

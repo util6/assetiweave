@@ -5,13 +5,6 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/foundation/Panel";
 import { Badge } from "@/components/foundation/Badge";
 import type { ModelPricingStatus } from "@/types/usage";
-import {
-  PricingPanelNotice,
-  type PricingNoticeMessage,
-  type PricingNoticeTone,
-} from "./ModelManagementPrimitives";
-
-export { PricingPanelNotice, type PricingNoticeMessage, type PricingNoticeTone };
 
 interface ModelPricingSyncCardProps {
   status: ModelPricingStatus | null;
@@ -20,8 +13,6 @@ interface ModelPricingSyncCardProps {
   savingRate: boolean;
   syncing: boolean;
   syncProgressText: string | null;
-  rateNotice: PricingNoticeMessage | null;
-  syncNotice: PricingNoticeMessage | null;
   onRateInputChange: (value: string) => void;
   onSaveRate: () => void;
   onTriggerSync: () => void;
@@ -34,8 +25,6 @@ export const ModelPricingSyncCard: React.FC<ModelPricingSyncCardProps> = ({
   savingRate,
   syncing,
   syncProgressText,
-  rateNotice,
-  syncNotice,
   onRateInputChange,
   onSaveRate,
   onTriggerSync,
@@ -130,9 +119,6 @@ export const ModelPricingSyncCard: React.FC<ModelPricingSyncCardProps> = ({
           <span>{syncProgressText}</span>
         </div>
       ) : null}
-
-      {rateNotice ? <PricingPanelNotice notice={rateNotice} /> : null}
-      {syncNotice ? <PricingPanelNotice notice={syncNotice} /> : null}
     </Panel>
   );
 };

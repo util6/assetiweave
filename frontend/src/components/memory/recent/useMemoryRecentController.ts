@@ -16,6 +16,7 @@ import {
   subscribeMemoryTasks,
   updateMemoryNodeStatus,
 } from "../../../services/memory";
+import { notify } from "../../../store/notifications/notificationStore";
 import { useMemoryUiStore } from "../../../store/ui/memoryUiStore";
 import type {
   MemoryNodeStatus,
@@ -40,13 +41,6 @@ import {
 } from "./recentModel";
 
 const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
-
-interface DismissedUndoRecord {
-  nodeId: string;
-  previousStatus: MemoryNodeStatus;
-  projectKey: string;
-  summary: string;
-}
 
 export interface UseMemoryRecentControllerParams {
   controlledStatusFilter?: RecentStatusFilter;
@@ -119,12 +113,9 @@ export function useMemoryRecentController({
     [controlledStatusFilter, onStatusFilterChange, setStoredStatusFilter],
   );
 
-  const [actionError, setActionError] = useState<string | null>(null);
   const [reslicing, setReslicing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [updatingNodeId, setUpdatingNodeId] = useState<string | null>(null);
-  const [dismissedUndo, setDismissedUndo] =
-    useState<DismissedUndoRecord | null>(null);
 
   const { task } = useMemoryTasks();
   const isMemoryTaskRunning =
@@ -192,7 +183,6 @@ export function useMemoryRecentController({
 
   const handleReslice = useCallback(async () => {
     setReslicing(true);
-    setActionError(null);
     try {
       const nextSnapshot = await refreshMemoryRecentState(queryParams);
       queryClient.setQueryData(
@@ -200,19 +190,18 @@ export function useMemoryRecentController({
         nextSnapshot,
       );
     } catch (error) {
-      setActionError(
-        t("memory.recent.actionError", {
-          message: formatErrorMessage(error),
-        }),
-      );
+      notify.error({
+        messageKey: "memory.recent.actionError",
+        messageParams: { message: formatErrorMessage(error) },
+        dedupeKey: "memory.recent.reslice-error",
+      });
     } finally {
       setReslicing(false);
     }
-  }, [activeScope, queryClient, queryParams, t]);
+  }, [activeScope, queryClient, queryParams]);
 
   const handleGenerateNow = useCallback(async () => {
     setGenerating(true);
-    setActionError(null);
     try {
       await rebuildMemoryScope(emptyMemoryScope(), {
         target: "recent",
@@ -220,15 +209,15 @@ export function useMemoryRecentController({
       });
       await refreshRecentSnapshot();
     } catch (error) {
-      setActionError(
-        t("memory.recent.actionError", {
-          message: formatErrorMessage(error),
-        }),
-      );
+      notify.error({
+        messageKey: "memory.recent.actionError",
+        messageParams: { message: formatErrorMessage(error) },
+        dedupeKey: "memory.recent.generate-error",
+      });
     } finally {
       setGenerating(false);
     }
-  }, [refreshRecentSnapshot, t]);
+  }, [refreshRecentSnapshot]);
 
   const handleToggleProjectHistory = useCallback(
     (projectKey: string) => {
@@ -277,6 +266,42 @@ export function useMemoryRecentController({
     [activeScope, queryClient],
   );
 
+  const restoreDismissedNode = useCallback(
+    async ({
+      nodeId,
+      previousStatus,
+      projectKey,
+    }: {
+      nodeId: string;
+      previousStatus: MemoryNodeStatus;
+      projectKey: string;
+    }) => {
+      setUpdatingNodeId(nodeId);
+      try {
+        await updateMemoryNodeStatus({
+          nodeId,
+          status: previousStatus,
+          projectSlug: projectKey,
+        });
+        await refreshRecentSnapshot();
+        if (
+          useMemoryUiStore.getState().expandedHistorySlugs.includes(projectKey)
+        ) {
+          invalidateProjectState(projectKey);
+        }
+      } catch (error) {
+        notify.error({
+          messageKey: "memory.recent.actionError",
+          messageParams: { message: formatErrorMessage(error) },
+          dedupeKey: "memory.recent.status-error",
+        });
+      } finally {
+        setUpdatingNodeId(null);
+      }
+    },
+    [invalidateProjectState, refreshRecentSnapshot],
+  );
+
   const handleStatusChange = useCallback(
     async (
       node: RecentTreeNodeView,
@@ -284,7 +309,6 @@ export function useMemoryRecentController({
       projectKey: string,
     ) => {
       setUpdatingNodeId(node.id);
-      setActionError(null);
       try {
         await updateMemoryNodeStatus({
           nodeId: node.id,
@@ -293,14 +317,22 @@ export function useMemoryRecentController({
         });
 
         if (nextStatus === "dismissed") {
-          setDismissedUndo({
-            nodeId: node.id,
-            previousStatus: node.status,
-            projectKey,
-            summary: node.summary,
+          notify.info({
+            messageKey: "memory.recent.dismissedNotice",
+            messageParams: { summary: node.summary },
+            dedupeKey: `memory.recent.dismissed:${node.id}`,
+            action: {
+              labelKey: "memory.recent.action.restoreQuick",
+              onClick: () =>
+                void restoreDismissedNode({
+                  nodeId: node.id,
+                  previousStatus: node.status,
+                  projectKey,
+                }),
+            },
           });
-        } else if (dismissedUndo?.nodeId === node.id) {
-          setDismissedUndo(null);
+        } else {
+          notify.dismissByDedupeKey(`memory.recent.dismissed:${node.id}`);
         }
 
         await refreshRecentSnapshot();
@@ -308,56 +340,22 @@ export function useMemoryRecentController({
           invalidateProjectState(projectKey);
         }
       } catch (error) {
-        setActionError(
-          t("memory.recent.actionError", {
-            message: formatErrorMessage(error),
-          }),
-        );
+        notify.error({
+          messageKey: "memory.recent.actionError",
+          messageParams: { message: formatErrorMessage(error) },
+          dedupeKey: "memory.recent.status-error",
+        });
       } finally {
         setUpdatingNodeId(null);
       }
     },
     [
-      dismissedUndo?.nodeId,
       expandedHistorySlugs,
       invalidateProjectState,
       refreshRecentSnapshot,
-      t,
+      restoreDismissedNode,
     ],
   );
-
-  const handleUndoDismiss = useCallback(async () => {
-    if (!dismissedUndo) return;
-    const target = dismissedUndo;
-    setDismissedUndo(null);
-    setUpdatingNodeId(target.nodeId);
-    setActionError(null);
-    try {
-      await updateMemoryNodeStatus({
-        nodeId: target.nodeId,
-        status: target.previousStatus,
-        projectSlug: target.projectKey,
-      });
-      await refreshRecentSnapshot();
-      if (expandedHistorySlugs.has(target.projectKey)) {
-        invalidateProjectState(target.projectKey);
-      }
-    } catch (error) {
-      setActionError(
-        t("memory.recent.actionError", {
-          message: formatErrorMessage(error),
-        }),
-      );
-    } finally {
-      setUpdatingNodeId(null);
-    }
-  }, [
-    dismissedUndo,
-    expandedHistorySlugs,
-    invalidateProjectState,
-    refreshRecentSnapshot,
-    t,
-  ]);
 
   const rawProjects = useMemo(
     () => stateView?.snapshot?.projects ?? [],
@@ -590,9 +588,7 @@ export function useMemoryRecentController({
 
   return {
     activeScope,
-    actionError,
     dateGroups,
-    dismissedUndo,
     effectiveOnlyLastSync,
     expandedHistorySlugs,
     filteredProjects,
@@ -600,7 +596,6 @@ export function useMemoryRecentController({
     handleReslice,
     handleStatusChange,
     handleToggleProjectHistory,
-    handleUndoDismiss,
     hasActiveFilters,
     isMemoryTaskRunning,
     loadError,
@@ -617,8 +612,6 @@ export function useMemoryRecentController({
     selectedDateKey,
     selectedProjectKey,
     selectedTopicKey,
-    setActionError,
-    setDismissedUndo,
     setOnlyLastSync,
     setRecentScrollTop,
     setSearchQuery,

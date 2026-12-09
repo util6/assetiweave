@@ -7,30 +7,24 @@ import { TruncatedText } from "@/components/foundation/TruncatedText";
 import { PillTabs, type PillTabItem } from "@/components/common/PillTabs";
 import { ToolbarSearch } from "@/components/common/DataToolbar";
 import type { BaseModelEntry, RawModelBindingEntry } from "@/types/usage";
+import { notify } from "@/store/notifications/notificationStore";
 import {
   classifyRawBinding,
   getRawMatchSourceMeta,
   matchesRawBindingQuery,
 } from "./modelManagementAdapters";
 import { ModelRebindPickerDialog } from "./ModelRebindPickerDialog";
-import {
-  PricingPanelNotice,
-  TablePaginationFooter,
-} from "./ModelManagementPrimitives";
+import { TablePaginationFooter } from "./ModelManagementPrimitives";
 
 const PAGE_SIZE = 15;
 
 export type RawBindingsFilter =
-  | "all"
-  | "unmatched"
-  | "manual_rebind"
-  | "ignored";
+  "all" | "unmatched" | "manual_rebind" | "ignored";
 
 interface ModelBindingsTableProps {
   rawModels: RawModelBindingEntry[];
   baseModels: BaseModelEntry[];
   savingModel: boolean;
-  notice: string | null;
   onRebindModel: (
     rawModel: string,
     targetModelId: string | null,
@@ -46,17 +40,15 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
   rawModels,
   baseModels,
   savingModel,
-  notice,
   onRebindModel,
   onSetModelIgnored,
 }) => {
   const [filter, setFilter] = useState<RawBindingsFilter>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [page, setPage] = useState<number>(1);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [pickerTarget, setPickerTarget] =
-    useState<RawModelBindingEntry | null>(null);
-  const [pickerError, setPickerError] = useState<string | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<RawModelBindingEntry | null>(
+    null,
+  );
 
   const counts = useMemo(() => {
     let unmatched = 0;
@@ -114,21 +106,23 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
 
   const handlePickerSelect = async (targetModelId: string | null) => {
     if (!pickerTarget) return;
-    setPickerError(null);
     try {
       await onRebindModel(pickerTarget.rawModel, targetModelId);
       setPickerTarget(null);
     } catch (err) {
-      setPickerError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-bindings-error",
+      });
     }
   };
 
   const handleResetAuto = async (rawModel: string) => {
-    setLocalError(null);
     try {
       await onRebindModel(rawModel, null);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-bindings-error",
+      });
     }
   };
 
@@ -136,15 +130,12 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
     entry: RawModelBindingEntry,
     ignored: boolean,
   ) => {
-    setLocalError(null);
     try {
-      await onSetModelIgnored(
-        entry.rawModel,
-        entry.provider || null,
-        ignored,
-      );
+      await onSetModelIgnored(entry.rawModel, entry.provider || null, ignored);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-bindings-error",
+      });
     }
   };
 
@@ -199,20 +190,15 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
           />
         </div>
 
-        {notice ? (
-          <PricingPanelNotice notice={{ type: "success", text: notice }} />
-        ) : null}
-        {localError ? (
-          <PricingPanelNotice notice={{ type: "error", text: localError }} />
-        ) : null}
-
         <div className="overflow-x-auto rounded-2xl border border-theme-card-border/75 bg-theme-card-header/45">
           <table className="w-full border-collapse text-left text-body-sm">
             <thead>
               <tr className="border-b border-theme-card-border/75 bg-theme-control/45 text-caption font-medium text-on-surface-variant">
                 <th className="px-3.5 py-2.5 whitespace-nowrap">厂商</th>
                 <th className="px-3.5 py-2.5 whitespace-nowrap">原始模型名</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">匹配底座模型</th>
+                <th className="px-3.5 py-2.5 whitespace-nowrap">
+                  匹配底座模型
+                </th>
                 <th className="px-3.5 py-2.5 whitespace-nowrap">匹配方式</th>
                 <th className="px-3.5 py-2.5 text-right whitespace-nowrap">
                   操作
@@ -241,10 +227,7 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
                       className="border-b border-theme-card-border/45 last:border-b-0 hover:bg-theme-control/35"
                     >
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <Badge
-                          tone="neutral"
-                          className="font-mono uppercase"
-                        >
+                        <Badge tone="neutral" className="font-mono uppercase">
                           {entry.provider || "local"}
                         </Badge>
                       </td>
@@ -279,7 +262,6 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
                               size="sm"
                               disabled={savingModel}
                               onClick={() => {
-                                setPickerError(null);
                                 setPickerTarget(entry);
                               }}
                             >
@@ -293,7 +275,9 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
                               variant="outline"
                               size="sm"
                               disabled={savingModel}
-                              onClick={() => void handleResetAuto(entry.rawModel)}
+                              onClick={() =>
+                                void handleResetAuto(entry.rawModel)
+                              }
                             >
                               <RotateCcw className="size-3.5" />
                               恢复自动
@@ -350,11 +334,9 @@ export const ModelBindingsTable: React.FC<ModelBindingsTableProps> = ({
           targetEntry={pickerTarget}
           baseModels={baseModels}
           saving={savingModel}
-          error={pickerError}
           onSelect={handlePickerSelect}
           onClose={() => {
             setPickerTarget(null);
-            setPickerError(null);
           }}
         />
       )}

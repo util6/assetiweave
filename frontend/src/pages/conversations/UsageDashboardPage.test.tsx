@@ -15,6 +15,7 @@ import { UsageDashboardPage } from "./UsageDashboardPage";
 import { ConversationSyncProvider } from "../../app/backgroundTasks/ConversationSyncProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import type { TaskView } from "../../types/taskCenter";
 import type { UsageDashboardDto } from "../../types/usage";
 
@@ -148,6 +149,7 @@ describe("UsageDashboardPage", () => {
   }
 
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     testQueryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -164,6 +166,7 @@ describe("UsageDashboardPage", () => {
   afterEach(() => {
     cleanup();
     testQueryClient.clear();
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
   });
 
@@ -374,5 +377,135 @@ describe("UsageDashboardPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "返回" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("首屏加载失败时不渲染顶部错误横幅，路由到右上角通知并渲染标准 EmptyState 重试", async () => {
+    dashboardMock
+      .mockRejectedValueOnce(new Error("统计服务不可用"))
+      .mockResolvedValueOnce(buildDashboard());
+
+    const { container } = render(<UsageDashboardPage />);
+
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("用量数据加载失败")).toBeDefined();
+    expect(container.querySelector("[class*='destructive']")).toBeNull();
+    expect(screen.queryByText("统计服务不可用")).toBeNull();
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "统计服务不可用",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "重试加载" }));
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("100.0 万")).toBeDefined();
+  });
+
+  it("同步提交报错走右上角通知，后台同步 failed 终态不重复发送右上角错误且页面内无任何错误横幅", async () => {
+    const { container } = render(<UsageDashboardPage />);
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+
+    syncMock.mockRejectedValueOnce(new Error("同步通道异常"));
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "同步通道异常",
+      });
+    });
+    expect(container.querySelector("[class*='destructive']")).toBeNull();
+    expect(screen.queryByText("同步通道异常")).toBeNull();
+
+    syncMock.mockResolvedValueOnce({
+      id: "sync-fail",
+      status: "failed",
+      error: { message: "后台同步失败" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
+
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("syncing").textContent).toBe("false");
+    });
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+    expect(screen.queryByText("后台同步失败")).toBeNull();
+  });
+
+  it("接入 ConversationSyncProvider 时后台 syncTask failed 不重复广播右上角错误，startSync 拒绝仍广播错误", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let listener: ((snapshot: unknown) => void) | undefined;
+    subscribeSyncTasksMock.mockImplementation(
+      async (cb: (snapshot: unknown) => void) => {
+        listener = cb;
+        return vi.fn();
+      },
+    );
+    const runningSnapshot = {
+      id: "sync-run-fail",
+      status: "running",
+      source_id: null,
+      adapter_id: null,
+      record_kind: "session",
+      mode: "incremental",
+      dry_run: false,
+      started_at: "2026-11-23T09:00:00Z",
+      finished_at: null,
+      result: null,
+      error: null,
+    };
+    syncMock.mockResolvedValueOnce(runningSnapshot);
+
+    rtlRender(
+      <QueryClientProvider client={queryClient}>
+        <ConversationSyncProvider>
+          <UsageDashboardPage />
+        </ConversationSyncProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("syncing").textContent).toBe("true"),
+    );
+
+    await act(async () => {
+      listener?.({
+        ...runningSnapshot,
+        status: "failed",
+        finished_at: "2026-11-23T09:00:05Z",
+        error: { message: "后台同步失败" },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("syncing").textContent).toBe("false"),
+    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+    expect(dashboardMock).toHaveBeenCalledTimes(1);
+
+    syncMock.mockRejectedValueOnce(new Error("提交同步失败"));
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "提交同步失败",
+      });
+    });
+
+    queryClient.clear();
   });
 });

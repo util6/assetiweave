@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchMountTaskSnapshot } from "../../services/catalog";
+import {
+  STARTUP_NOTIFICATION_ID,
+  useNotificationStore,
+} from "../../store/notifications/notificationStore";
 
 const fixtures = vi.hoisted(() => ({
   batchMount: null as BatchMountTaskSnapshot | null,
   refreshMountState: vi.fn(),
   setMountProfiles: vi.fn(),
+  showStartupNotification: false,
 }));
 
 vi.mock("../../app/backgroundTasks/CatalogTaskProvider", () => ({
@@ -20,7 +25,7 @@ vi.mock("../../app/backgroundTasks/CatalogTaskProvider", () => ({
 }));
 vi.mock("../../store/settings/useAppSettings", () => ({
   useAppSettings: () => ({
-    settings: { showStartupNotification: false },
+    settings: { showStartupNotification: fixtures.showStartupNotification },
     settingsError: null,
     settingsLoaded: true,
     storageInfo: {},
@@ -71,12 +76,18 @@ import { useCatalogController } from "./useCatalogController";
 describe("useCatalogController background mounts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useNotificationStore.getState().clear();
     fixtures.batchMount = null;
+    fixtures.showStartupNotification = false;
     fixtures.refreshMountState.mockResolvedValue([]);
     fixtures.setMountProfiles.mockResolvedValue(runningBatchTask());
   });
 
-  it("does not refresh or report success before a background batch reaches terminal state", async () => {
+  afterEach(() => {
+    useNotificationStore.getState().clear();
+  });
+
+  it("does not refresh or report success before a background batch reaches terminal state and avoids top-right notification on terminal completion", async () => {
     const { result, rerender } = renderHook(() => useCatalogController());
 
     await act(async () => {
@@ -84,7 +95,7 @@ describe("useCatalogController background mounts", () => {
     });
 
     expect(fixtures.refreshMountState).not.toHaveBeenCalled();
-    expect(result.current.notification).toBeNull();
+    expect(useNotificationStore.getState().notifications).toEqual([]);
 
     fixtures.batchMount = {
       ...runningBatchTask(),
@@ -103,12 +114,10 @@ describe("useCatalogController background mounts", () => {
     await waitFor(() =>
       expect(fixtures.refreshMountState).toHaveBeenCalledTimes(1),
     );
-    await waitFor(() =>
-      expect(result.current.notification?.tone).toBe("success"),
-    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 
-  it("settles a task that is already terminal when start returns", async () => {
+  it("settles a task that is already terminal when start returns without duplicating bottom-left task notifications", async () => {
     fixtures.setMountProfiles.mockResolvedValue({
       ...runningBatchTask(),
       status: "completed",
@@ -124,7 +133,99 @@ describe("useCatalogController background mounts", () => {
     await waitFor(() =>
       expect(fixtures.refreshMountState).toHaveBeenCalledTimes(1),
     );
-    expect(result.current.notification?.tone).toBe("success");
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+  });
+
+  it("refreshes mount state when a background batch fails without pushing a duplicate top-right error notification", async () => {
+    const { result, rerender } = renderHook(() => useCatalogController());
+
+    await act(async () => {
+      await result.current.setMountProfiles(["asset-1"], "profile-1", true);
+    });
+
+    fixtures.batchMount = {
+      ...runningBatchTask(),
+      status: "failed",
+      finished_at: "2026-08-23T00:00:01Z",
+      error: {
+        code: "mount_failed",
+        message: "permission denied",
+        retryable: false,
+      },
+    };
+    rerender();
+
+    await waitFor(() =>
+      expect(fixtures.refreshMountState).toHaveBeenCalledTimes(1),
+    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+  });
+
+  it("pushes a top-right error notification when submitting batch mount fails", async () => {
+    fixtures.setMountProfiles.mockRejectedValueOnce(new Error("submit failed"));
+    const { result } = renderHook(() => useCatalogController());
+
+    await act(async () => {
+      await result.current.setMountProfiles(["asset-1"], "profile-1", true);
+    });
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        messageKey: "mount.notification.failed",
+        messageParams: { message: "submit failed" },
+      });
+    });
+  });
+
+  it("pushes a top-right error notification if refreshing mount state fails after terminal batch mount", async () => {
+    fixtures.refreshMountState.mockRejectedValueOnce(new Error("refresh boom"));
+    fixtures.setMountProfiles.mockResolvedValue({
+      ...runningBatchTask(),
+      status: "completed",
+      finished_at: "2026-08-23T00:00:01Z",
+      result: {},
+    });
+    const { result } = renderHook(() => useCatalogController());
+
+    await act(async () => {
+      await result.current.setMountProfiles(["asset-1"], "profile-1", true);
+    });
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        messageKey: "mount.notification.failed",
+        messageParams: { message: "refresh boom" },
+      });
+    });
+  });
+
+  it("exposes no legacy notification state or callbacks and manages startup notification through global store", () => {
+    fixtures.showStartupNotification = true;
+    const { result, rerender } = renderHook(() => useCatalogController());
+
+    expect("notification" in result.current).toBe(false);
+    expect("showNotification" in result.current).toBe(false);
+    expect("dismissNotification" in result.current).toBe(false);
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      id: STARTUP_NOTIFICATION_ID,
+      tone: "success",
+      messageKey: "notification.ready",
+    });
+
+    fixtures.showStartupNotification = false;
+    rerender();
+
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.find((item) => item.id === STARTUP_NOTIFICATION_ID),
+    ).toBeUndefined();
   });
 });
 

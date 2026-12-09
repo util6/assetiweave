@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -11,6 +12,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as usageService from "@/services/usage";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { NotificationBanner } from "@/components/notifications/NotificationBanner";
+import { createAppI18nSync } from "@/i18n/createAppI18n";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { useNotificationStore } from "@/store/notifications/notificationStore";
+import { appSettingsKey } from "@/store/settings/settingsQueries";
+import { defaultSettings } from "@/store/settings/settingsSchema";
 import type {
   ModelPricingCatalog,
   ModelPricingStatus,
@@ -167,21 +174,59 @@ function buildSampleStatus(catalog: ModelPricingCatalog): ModelPricingStatus {
   };
 }
 
+function createTestQueryClient() {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: Infinity,
+      },
+    },
+  });
+  client.setQueryData(appSettingsKey, {
+    config_dir: "/tmp/config",
+    config_path: "/tmp/config/settings.json",
+    conversation_adapter_dir: "/tmp/adapters",
+    settings: defaultSettings,
+  });
+  return client;
+}
+
 function renderPanel(
   view: "bindings" | "pricing" | "tags",
-  onOpenPanel = vi.fn(),
+  onUnmatchedCountChange = vi.fn(),
 ) {
-  return render(
-    <TooltipProvider>
-      <ModelManagementSettingsPanel view={view} onOpenPanel={onOpenPanel} />
-    </TooltipProvider>,
+  const queryClient = createTestQueryClient();
+  const i18n = createAppI18nSync("zh");
+  const buildTree = (currentView: "bindings" | "pricing" | "tags") => (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={i18n}>
+        <TooltipProvider>
+          <div data-testid="panel-root">
+            <ModelManagementSettingsPanel
+              view={currentView}
+              onUnmatchedCountChange={onUnmatchedCountChange}
+            />
+          </div>
+          <NotificationBanner />
+        </TooltipProvider>
+      </I18nProvider>
+    </QueryClientProvider>
   );
+  const result = render(buildTree(view));
+  return {
+    ...result,
+    onUnmatchedCountChange,
+    rerenderPanel: (nextView: "bindings" | "pricing" | "tags") =>
+      result.rerender(buildTree(nextView)),
+  };
 }
 
 describe("ModelManagementSettingsPanel", () => {
   let sampleCatalog: ModelPricingCatalog;
 
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     mockTaskCenterState.tasks = [];
     sampleCatalog = buildSampleCatalog(7);
     vi.spyOn(usageService, "getModelPricingCatalog").mockImplementation(
@@ -196,6 +241,7 @@ describe("ModelManagementSettingsPanel", () => {
   afterEach(() => {
     mockTaskCenterState.tasks = [];
     cleanup();
+    useNotificationStore.getState().clear();
     vi.restoreAllMocks();
   });
 
@@ -245,16 +291,19 @@ describe("ModelManagementSettingsPanel", () => {
     });
   });
 
-  it("renders deduplicated base pricing view, guidance banner, inline edit with rawModel='', and zero emojis", async () => {
+  it("renders deduplicated base pricing view without unmatched banner, supports inline edit, broadcasts feedback, and uses zero emojis", async () => {
     const saveSpy = vi
       .spyOn(usageService, "saveModelPriceEntry")
       .mockResolvedValue(buildSampleStatus(sampleCatalog));
     const unlockSpy = vi
       .spyOn(usageService, "setModelPricingLock")
       .mockResolvedValue(buildSampleStatus(sampleCatalog));
-    const onOpenPanel = vi.fn();
+    const onUnmatchedCountChange = vi.fn();
 
-    const { container } = renderPanel("pricing", onOpenPanel);
+    const { container, rerenderPanel } = renderPanel(
+      "pricing",
+      onUnmatchedCountChange,
+    );
 
     expect(await screen.findByText("规范底座价格台账")).toBeTruthy();
     expect(screen.getByText("2 个原始模型")).toBeTruthy();
@@ -263,9 +312,10 @@ describe("ModelManagementSettingsPanel", () => {
     expect(screen.getByText("免费锁定")).toBeTruthy();
     expect(container.textContent).not.toMatch(/🔒|🔓|【|】/);
 
-    // Guidance banner jumps to models.bindings
-    fireEvent.click(screen.getByRole("button", { name: "前往模型匹配" }));
-    expect(onOpenPanel).toHaveBeenCalledWith("models.bindings");
+    // No unmatched guidance banner in pricing or tags views; unmatched count is reported upward
+    expect(screen.queryByRole("button", { name: "前往模型匹配" })).toBeNull();
+    expect(screen.queryByText(/尚未匹配到底座/)).toBeNull();
+    expect(onUnmatchedCountChange).toHaveBeenCalledWith(1);
 
     // Inline edit saves directly by matchedModelId with rawModel: ""
     const gptRow = screen
@@ -285,6 +335,14 @@ describe("ModelManagementSettingsPanel", () => {
         }),
       );
     });
+    const notificationRegion = await screen.findByRole("region", {
+      name: "通知消息",
+    });
+    expect(notificationRegion.textContent).toContain("gpt-4o");
+    // No inline PricingPanelNotice rendered inside panel
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="status"]'),
+    ).toBeNull();
 
     // Unlock locked base (wait until save cycle finishes re-enabling row buttons)
     const neonRow = screen
@@ -298,6 +356,15 @@ describe("ModelManagementSettingsPanel", () => {
     await waitFor(() => {
       expect(unlockSpy).toHaveBeenCalledWith("gemini-4-neon", false);
     });
+    expect(
+      screen.getByRole("region", { name: "通知消息" }).textContent,
+    ).toContain("gemini-4-neon");
+
+    // Verify tags view also renders zero unmatched guidance banner
+    rerenderPanel("tags");
+    expect(await screen.findByText("模型标签管理")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "前往模型匹配" })).toBeNull();
+    expect(screen.queryByText(/尚未匹配到底座/)).toBeNull();
   });
 
   it("caps tag manager bar at 5 and table cells at 3 with dictionary & base detail dialogs", async () => {
@@ -331,18 +398,13 @@ describe("ModelManagementSettingsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "管理全部 (7)…" }));
     dictDialog = within(screen.getByRole("dialog"));
     expect(
-      (
-        dictDialog.getByPlaceholderText(
-          "搜索标签名称...",
-        ) as HTMLInputElement
-      ).value,
+      (dictDialog.getByPlaceholderText("搜索标签名称...") as HTMLInputElement)
+        .value,
     ).toBe("");
     expect(dictDialog.getByText("标签1")).toBeTruthy();
 
     // Reorder tag 2 up
-    fireEvent.click(
-      dictDialog.getByRole("button", { name: "上移标签 标签2" }),
-    );
+    fireEvent.click(dictDialog.getByRole("button", { name: "上移标签 标签2" }));
     await waitFor(() => {
       expect(reorderSpy).toHaveBeenCalled();
     });
@@ -359,7 +421,9 @@ describe("ModelManagementSettingsPanel", () => {
       within(neonRow).getByRole("button", { name: "设置 gemini-4-neon 标签" }),
     );
     let detailDialog = within(screen.getByRole("dialog"));
-    expect(detailDialog.getByText("已绑定标签（按词典优先级排序）")).toBeTruthy();
+    expect(
+      detailDialog.getByText("已绑定标签（按词典优先级排序）"),
+    ).toBeTruthy();
     expect(detailDialog.getByText("标签7")).toBeTruthy();
 
     fireEvent.change(detailDialog.getByPlaceholderText("在全部标签中筛选..."), {
@@ -400,8 +464,14 @@ describe("ModelManagementSettingsPanel", () => {
       rawModels: Array.from({ length: 17 }, (_, idx) => ({
         provider: idx === 16 ? "anthropic" : "openai",
         rawModel: `raw-model-${String(idx + 1).padStart(2, "0")}`,
-        matchedModelId: idx === 0 ? null : `base-model-${String(idx + 1).padStart(2, "0")}`,
-        matchSource: idx === 0 ? "unmatched" : idx === 1 ? "manual_rebind" : "auto_matched",
+        matchedModelId:
+          idx === 0 ? null : `base-model-${String(idx + 1).padStart(2, "0")}`,
+        matchSource:
+          idx === 0
+            ? "unmatched"
+            : idx === 1
+              ? "manual_rebind"
+              : "auto_matched",
         isIgnored: false,
         isManualRebind: idx === 1,
       })),
@@ -420,7 +490,7 @@ describe("ModelManagementSettingsPanel", () => {
       })),
     };
 
-    const { rerender } = renderPanel("bindings");
+    const { rerenderPanel } = renderPanel("bindings");
     expect(await screen.findByText("共 17 条记录 · 第 1 / 2 页")).toBeTruthy();
     expect(screen.getByText("raw-model-01")).toBeTruthy();
     expect(screen.queryByText("raw-model-16")).toBeNull();
@@ -442,12 +512,10 @@ describe("ModelManagementSettingsPanel", () => {
     expect(screen.queryByText("raw-model-01")).toBeNull();
 
     // Base pricing view: filter + search + >15 pagination
-    rerender(
-      <TooltipProvider>
-        <ModelManagementSettingsPanel view="pricing" />
-      </TooltipProvider>,
-    );
-    expect(await screen.findByText("共 17 个规范底座 · 第 1 / 2 页")).toBeTruthy();
+    rerenderPanel("pricing");
+    expect(
+      await screen.findByText("共 17 个规范底座 · 第 1 / 2 页"),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(screen.getByText("base-model-17")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /未定价/ }));
@@ -455,12 +523,10 @@ describe("ModelManagementSettingsPanel", () => {
     expect(screen.queryByText("base-model-02")).toBeNull();
 
     // Base tags view: filter + search + >15 pagination
-    rerender(
-      <TooltipProvider>
-        <ModelManagementSettingsPanel view="tags" />
-      </TooltipProvider>,
-    );
-    expect(await screen.findByText("共 17 个规范底座 · 第 1 / 2 页")).toBeTruthy();
+    rerenderPanel("tags");
+    expect(
+      await screen.findByText("共 17 个规范底座 · 第 1 / 2 页"),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(screen.getByText("base-model-17")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /已打标/ }));
@@ -500,7 +566,7 @@ describe("ModelManagementSettingsPanel", () => {
     mockTaskCenterState.tasks = [runningTask];
     const catalogSpy = vi.spyOn(usageService, "getModelPricingCatalog");
 
-    const { rerender } = renderPanel("pricing");
+    const { rerenderPanel } = renderPanel("pricing");
     expect(await screen.findByText("正在拉取最新单价...")).toBeTruthy();
     expect(screen.getByText("1/2 阶段 · 写入本地参考价")).toBeTruthy();
 
@@ -522,20 +588,263 @@ describe("ModelManagementSettingsPanel", () => {
       },
     ];
 
-    rerender(
-      <TooltipProvider>
-        <ModelManagementSettingsPanel view="pricing" />
-      </TooltipProvider>,
-    );
+    rerenderPanel("pricing");
 
-    expect(
-      await screen.findByText(
-        /价格同步完成：渠道「bundled」，更新 42 款模型参考价.*远端超时/,
-      ),
-    ).toBeTruthy();
     await waitFor(() => {
       expect(catalogSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
+    expect(screen.queryByText("正在拉取最新单价...")).toBeNull();
+    // Terminal background task feedback belongs solely to TaskNotificationBubble (no local notice or duplicate top-right toast)
+    expect(screen.queryByText(/价格同步完成/)).toBeNull();
+    expect(useNotificationStore.getState().notifications).toHaveLength(0);
+  });
+
+  it("submits pricing sync silently and broadcasts only submission failures to NotificationBanner", async () => {
+    const updateSpy = vi
+      .spyOn(usageService, "updateModelPricingCatalog")
+      .mockResolvedValueOnce({
+        id: "task-sync-bg",
+        state: "running",
+      });
+
+    renderPanel("pricing");
+    const syncButton = await screen.findByRole("button", {
+      name: "在线同步最新价格",
+    });
+    fireEvent.click(syncButton);
+
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith(true));
+    expect(useNotificationStore.getState().notifications).toHaveLength(0);
+    expect(screen.queryByText(/已提交/)).toBeNull();
+
+    // Submission failure when idle broadcasts to NotificationBanner
+    cleanup();
+    useNotificationStore.getState().clear();
+    updateSpy.mockRejectedValueOnce(new Error("pricing sync submit failed"));
+    renderPanel("pricing");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "在线同步最新价格" }),
+    );
+
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(region.textContent).toContain("pricing sync submit failed");
+  });
+
+  it("broadcasts exchange rate validation, success, and errors without inline PricingPanelNotice", async () => {
+    const rateSpy = vi
+      .spyOn(usageService, "setModelPricingExchangeRate")
+      .mockResolvedValueOnce({
+        ...buildSampleStatus(sampleCatalog),
+        exchangeRate: 7.35,
+      })
+      .mockRejectedValueOnce(new Error("rate save failed"));
+
+    renderPanel("pricing");
+    const input = await screen.findByLabelText("美元对人民币参考汇率");
+    const saveBtn = screen.getByRole("button", { name: "保存汇率" });
+
+    // Invalid rate
+    fireEvent.change(input, { target: { value: "-2" } });
+    fireEvent.click(saveBtn);
+    expect(
+      (await screen.findByRole("region", { name: "通知消息" })).textContent,
+    ).toContain("请输入有效的正数汇率");
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="status"]'),
+    ).toBeNull();
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="alert"]'),
+    ).toBeNull();
+
+    // Valid save
+    fireEvent.change(input, { target: { value: "7.35" } });
+    fireEvent.click(saveBtn);
+    await waitFor(() => expect(rateSpy).toHaveBeenCalledWith(7.35));
+    expect(
+      screen.getByRole("region", { name: "通知消息" }).textContent,
+    ).toContain("参考汇率已更新");
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="status"]'),
+    ).toBeNull();
+
+    // Rejection
+    fireEvent.change(input, { target: { value: "7.45" } });
+    fireEvent.click(saveBtn);
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" && n.message?.includes("rate save failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="alert"]'),
+    ).toBeNull();
+  });
+
+  it("broadcasts errors from bindings, pricing, and tag dialogs to NotificationBanner and uses legal tokens in tag editor validation", async () => {
+    vi.spyOn(usageService, "setModelPricingIgnored").mockRejectedValueOnce(
+      new Error("ignore failed"),
+    );
+    vi.spyOn(usageService, "rebindModelPricingAlias").mockRejectedValueOnce(
+      new Error("rebind failed"),
+    );
+    vi.spyOn(usageService, "saveModelPriceEntry").mockRejectedValueOnce(
+      new Error("price save failed"),
+    );
+    vi.spyOn(usageService, "setModelTags").mockRejectedValueOnce(
+      new Error("set tags failed"),
+    );
+    vi.spyOn(usageService, "reorderModelTags").mockRejectedValueOnce(
+      new Error("reorder tags failed"),
+    );
+    vi.spyOn(usageService, "upsertModelTag").mockRejectedValueOnce(
+      new Error("upsert tag failed"),
+    );
+
+    const { rerenderPanel } = renderPanel("bindings");
+    expect(await screen.findByText("原始模型与底座匹配")).toBeTruthy();
+
+    const autoRow = screen
+      .getByText("Gemini 4 Neon (High)")
+      .closest("tr") as HTMLTableRowElement;
+    fireEvent.click(within(autoRow).getByRole("button", { name: "忽略" }));
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) => n.tone === "error" && n.message?.includes("ignore failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="alert"]'),
+    ).toBeNull();
+
+    // Rebind dialog error goes to NotificationBanner, not inline dialog alert
+    const unmatchedRow = screen
+      .getByText("custom-new-model-x")
+      .closest("tr") as HTMLTableRowElement;
+    fireEvent.click(within(unmatchedRow).getByRole("button", { name: "改绑" }));
+    const pickerDialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(pickerDialog).getByRole("button", { name: /gemini-4-neon/ }),
+    );
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) => n.tone === "error" && n.message?.includes("rebind failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(pickerDialog).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(pickerDialog).getByRole("button", { name: "取消" }));
+
+    // Pricing invalid + error
+    rerenderPanel("pricing");
+    const gptRow = (await screen.findByText("gpt-4o")).closest(
+      "tr",
+    ) as HTMLTableRowElement;
+    fireEvent.click(within(gptRow).getByRole("button", { name: "编辑" }));
+    fireEvent.change(within(gptRow).getByLabelText("gpt-4o 输入单价"), {
+      target: { value: "22" },
+    });
+    fireEvent.click(within(gptRow).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" && n.message?.includes("price save failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByTestId("panel-root").querySelector('[role="alert"]'),
+    ).toBeNull();
+
+    // Tags view: dictionary reorder error + base detail toggle error + tag editor validation tokens
+    rerenderPanel("tags");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "管理全部 (7)…" }),
+    );
+    const dictDialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dictDialog).getByRole("button", { name: "上移标签 标签2" }),
+    );
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" && n.message?.includes("reorder tags failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(dictDialog).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(dictDialog).getByRole("button", { name: "完成" }));
+
+    const neonRow = screen
+      .getByText("gemini-4-neon")
+      .closest("tr") as HTMLTableRowElement;
+    fireEvent.click(
+      within(neonRow).getByRole("button", { name: "设置 gemini-4-neon 标签" }),
+    );
+    const detailDialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(detailDialog).getByRole("button", { name: /标签6/ }),
+    );
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) => n.tone === "error" && n.message?.includes("set tags failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(detailDialog).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(detailDialog).getByRole("button", { name: "完成" }));
+
+    // Open New Tag editor from manager bar -> check validation color token & submit error
+    fireEvent.click(screen.getByRole("button", { name: "新建标签" }));
+    const editorDialog = screen.getByRole("dialog");
+    const tagInput = within(editorDialog).getByLabelText("标签名称");
+    fireEvent.change(tagInput, { target: { value: "x".repeat(33) } });
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+    const validationAlert = within(editorDialog).getByRole("alert");
+    expect(validationAlert.className).toContain("text-status-remove");
+    expect(validationAlert.className).not.toContain("destructive");
+    expect(within(editorDialog).getByText("33 / 32").className).toContain(
+      "text-status-remove",
+    );
+    expect(within(editorDialog).getByText("33 / 32").className).not.toContain(
+      "destructive",
+    );
+
+    fireEvent.change(tagInput, { target: { value: "新标签" } });
+    fireEvent.click(
+      within(editorDialog).getByRole("button", { name: "保存标签" }),
+    );
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" && n.message?.includes("upsert tag failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(editorDialog).queryByRole("alert")).toBeNull();
   });
 });
 

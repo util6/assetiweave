@@ -13,11 +13,7 @@ import type {
 import { matchesBaseModelQuery } from "./modelManagementAdapters";
 import { BaseModelAliasesCell } from "./BaseModelAliasesCell";
 import { ModelTagCell } from "./ModelTagCell";
-import {
-  PricingPanelNotice,
-  TablePaginationFooter,
-  UnmatchedBindingsBanner,
-} from "./ModelManagementPrimitives";
+import { TablePaginationFooter } from "./ModelManagementPrimitives";
 
 const PAGE_SIZE = 15;
 
@@ -26,10 +22,7 @@ export type BaseTagsFilter = "all" | "tagged" | "untagged";
 interface BaseModelTagsTableProps {
   baseModels: BaseModelEntry[];
   modelTags: ModelTagDefinition[];
-  unmatchedRawCount: number;
   saving: boolean;
-  notice: string | null;
-  onOpenBindings?: () => void;
   onSetModelTags: (baseModelId: string, tagIds: string[]) => Promise<void>;
   onUpsertTag: (input: ModelTagUpsertInput) => Promise<void>;
 }
@@ -37,10 +30,7 @@ interface BaseModelTagsTableProps {
 export const BaseModelTagsTable: React.FC<BaseModelTagsTableProps> = ({
   baseModels,
   modelTags,
-  unmatchedRawCount,
   saving,
-  notice,
-  onOpenBindings,
   onSetModelTags,
   onUpsertTag,
 }) => {
@@ -89,12 +79,6 @@ export const BaseModelTagsTable: React.FC<BaseModelTagsTableProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <UnmatchedBindingsBanner
-        unmatchedCount={unmatchedRawCount}
-        actionHint="请先前往「模型匹配」绑定后再为底座打标。"
-        onOpenBindings={onOpenBindings}
-      />
-
       <Panel variant="muted" padding="lg" className="flex flex-col gap-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
@@ -106,7 +90,8 @@ export const BaseModelTagsTable: React.FC<BaseModelTagsTableProps> = ({
                 规范底座标签分配
               </h3>
               <p className="text-caption text-on-surface-variant">
-                按唯一规范底座打标（每行最多预览 3 枚，超出折叠为 +N），点击标签区打开详情弹窗批量管理。
+                按唯一规范底座打标（每行最多预览 3 枚，超出折叠为
+                +N），点击标签区打开详情弹窗批量管理。
               </p>
             </div>
           </div>
@@ -133,17 +118,15 @@ export const BaseModelTagsTable: React.FC<BaseModelTagsTableProps> = ({
           />
         </div>
 
-        {notice ? (
-          <PricingPanelNotice notice={{ type: "success", text: notice }} />
-        ) : null}
-
         <div className="overflow-x-auto rounded-2xl border border-theme-card-border/75 bg-theme-card-header/45">
           <table className="w-full border-collapse text-left text-body-sm">
             <thead>
               <tr className="border-b border-theme-card-border/75 bg-theme-control/45 text-caption font-medium text-on-surface-variant">
                 <th className="px-3.5 py-2.5 whitespace-nowrap">厂商</th>
                 <th className="px-3.5 py-2.5 whitespace-nowrap">底座模型</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">关联原始模型</th>
+                <th className="px-3.5 py-2.5 whitespace-nowrap">
+                  关联原始模型
+                </th>
                 <th className="px-3.5 py-2.5 whitespace-nowrap">模型标签</th>
               </tr>
             </thead>

@@ -3,7 +3,10 @@ import { AlertCircle, Check, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/foundation/Badge";
-import { DialogFrame, type DialogLayer } from "@/components/foundation/DialogFrame";
+import {
+  DialogFrame,
+  type DialogLayer,
+} from "@/components/foundation/DialogFrame";
 import type {
   ModelTagDefinition,
   ModelTagTone,
@@ -28,7 +31,6 @@ interface ModelTagEditorDialogProps {
   open: boolean;
   editingTag: ModelTagDefinition | null;
   saving: boolean;
-  error?: string | null;
   layer?: DialogLayer;
   onSubmit: (input: ModelTagUpsertInput) => Promise<void>;
   onClose: () => void;
@@ -38,7 +40,6 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
   open,
   editingTag,
   saving,
-  error,
   layer = "nested",
   onSubmit,
   onClose,
@@ -61,7 +62,6 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
   const trimmedName = name.trim();
   const charCount = Array.from(trimmedName).length;
   const isOverLimit = charCount > MAX_TAG_NAME_CHARS;
-  const activeError = localError || error;
 
   const handleSave = async () => {
     if (!trimmedName) {
@@ -124,7 +124,7 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
             </label>
             <span
               className={`font-mono ${
-                isOverLimit ? "text-destructive" : "text-on-surface-variant"
+                isOverLimit ? "text-status-remove" : "text-on-surface-variant"
               }`}
             >
               {charCount} / {MAX_TAG_NAME_CHARS}
@@ -192,13 +192,13 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
           </Badge>
         </div>
 
-        {activeError && (
+        {localError && (
           <div
-            className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-caption text-destructive"
+            className="flex items-center gap-2 rounded-xl border border-status-remove/30 bg-status-remove/10 p-3 text-caption text-status-remove"
             role="alert"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{activeError}</span>
+            <span>{localError}</span>
           </div>
         )}
       </div>

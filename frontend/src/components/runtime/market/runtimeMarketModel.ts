@@ -165,15 +165,28 @@ export function formatMarketTimestamp(value: string | null): string {
   return parsed.toLocaleString();
 }
 
-export function formatOfflineNotice(catalog: AcpMarketCatalogView): string | null {
-  if (!catalog.offline && !catalog.notice) return null;
-  if (catalog.notice) {
-    return `当前处于降级缓存态：${catalog.notice}`;
+export function formatOfflineSourceTooltip(
+  catalog: AcpMarketCatalogView,
+): string | null {
+  if (
+    !catalog.offline &&
+    catalog.source !== "cached_offline" &&
+    catalog.source !== "builtin_fallback"
+  ) {
+    return null;
   }
   if (catalog.source === "cached_offline") {
     return `当前展示离线本地缓存（缓存时间：${formatMarketTimestamp(catalog.cachedAt)}），点「刷新目录」可联网核验最新版本。`;
   }
   return "当前展示随包内置的 ACP 快照（离线兜底），点「刷新目录」可联网拉取完整在线注册表。";
+}
+
+export function formatDegradedCatalogNotice(
+  catalog: AcpMarketCatalogView,
+): string | null {
+  const notice = catalog.notice?.trim();
+  if (!notice) return null;
+  return `当前处于降级缓存态：${notice}`;
 }
 
 /**

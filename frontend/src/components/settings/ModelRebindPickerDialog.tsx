@@ -1,12 +1,5 @@
 import React, { useMemo, useState } from "react";
-import {
-  AlertCircle,
-  Link2,
-  Lock,
-  PenLine,
-  RotateCcw,
-  Sparkles,
-} from "lucide-react";
+import { Link2, Lock, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/foundation/Badge";
@@ -20,14 +13,13 @@ interface ModelRebindPickerDialogProps {
   targetEntry: RawModelBindingEntry;
   baseModels: BaseModelEntry[];
   saving: boolean;
-  error?: string | null;
   onSelect: (targetModelId: string | null) => Promise<void>;
   onClose: () => void;
 }
 
 export const ModelRebindPickerDialog: React.FC<
   ModelRebindPickerDialogProps
-> = ({ targetEntry, baseModels, saving, error, onSelect, onClose }) => {
+> = ({ targetEntry, baseModels, saving, onSelect, onClose }) => {
   const [pickerSearch, setPickerSearch] = useState<string>("");
   const [manualTargetId, setManualTargetId] = useState<string>("");
 
@@ -84,16 +76,6 @@ export const ModelRebindPickerDialog: React.FC<
           className="w-full min-w-0"
         />
 
-        {error && (
-          <div
-            className="flex items-center gap-2 rounded-xl border border-status-remove/35 bg-status-remove/10 p-3 text-caption text-status-remove"
-            role="alert"
-          >
-            <AlertCircle className="size-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
         <div className="flex max-h-64 flex-col gap-1.5 overflow-y-auto pr-1">
           {filteredBaseModels.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-6 text-center text-caption text-on-surface-variant">
@@ -108,7 +90,7 @@ export const ModelRebindPickerDialog: React.FC<
             filteredBaseModels.map((base) => {
               const isCurrent = Boolean(
                 targetEntry.matchedModelId &&
-                  targetEntry.matchedModelId === base.baseModelId,
+                targetEntry.matchedModelId === base.baseModelId,
               );
 
               return (

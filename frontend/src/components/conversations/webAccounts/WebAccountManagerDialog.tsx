@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import {
@@ -8,6 +8,7 @@ import {
   startWebAccountsSyncTask,
   verifyAccount,
 } from "../../../services/accounts";
+import { notify } from "../../../store/notifications/notificationStore";
 import type { AccountView } from "../../../types/accounts";
 import { formatErrorMessage } from "../../../utils/error";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
@@ -16,10 +17,7 @@ import { Badge } from "../../foundation/Badge";
 import { Button } from "../../ui/button";
 import { WebAccountAddWizard } from "./WebAccountAddWizard";
 import { WebAccountCard } from "./WebAccountCard";
-import {
-  groupWebAccountsBySite,
-  siteLabelKey,
-} from "./webAccountPresentation";
+import { groupWebAccountsBySite, siteLabelKey } from "./webAccountPresentation";
 
 export interface WebAccountManagerDialogProps {
   open: boolean;
@@ -29,8 +27,6 @@ export interface WebAccountManagerDialogProps {
   initialSiteId?: string | null;
   onClose: () => void;
   onAccountsChanged: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
-  onNotifyError: (message: string) => void;
   t: Translator;
 }
 
@@ -42,11 +38,24 @@ export function WebAccountManagerDialog({
   initialSiteId = null,
   onClose,
   onAccountsChanged,
-  onNotify,
-  onNotifyError,
   t,
 }: WebAccountManagerDialogProps) {
   const [wizardOpen, setWizardOpen] = useState(false);
+  const lastReportedErrorRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !error) {
+      lastReportedErrorRef.current = null;
+      return;
+    }
+    if (lastReportedErrorRef.current !== error) {
+      lastReportedErrorRef.current = error;
+      notify.error(
+        t("conversation.webAccounts.manage.loadFailed", { message: error }),
+        { dedupeKey: "web-accounts:manage:load-error" },
+      );
+    }
+  }, [error, open, t]);
 
   if (!open) {
     return null;
@@ -56,16 +65,16 @@ export function WebAccountManagerDialog({
   const fallbackError = t("conversation.webAccounts.common.actionFailed");
 
   function reportError(cause: unknown) {
-    onNotifyError(formatErrorMessage(cause, fallbackError));
+    notify.error(formatErrorMessage(cause, fallbackError));
   }
 
   async function handleTest(account: AccountView) {
     try {
       const result = await verifyAccount(account.account.id);
       if (result.verified) {
-        onNotify?.(t("conversation.webAccounts.action.testSuccess"));
+        notify.success(t("conversation.webAccounts.action.testSuccess"));
       } else {
-        onNotifyError(
+        notify.error(
           result.message?.trim() ||
             t("conversation.webAccounts.action.testFailed"),
         );
@@ -83,7 +92,6 @@ export function WebAccountManagerDialog({
         account_ids: [account.account.id],
         allow_interactive: false,
       });
-      onNotify?.(t("conversation.webAccounts.action.syncStarted"));
       await onAccountsChanged();
     } catch (cause) {
       reportError(cause);
@@ -97,17 +105,13 @@ export function WebAccountManagerDialog({
         account_ids: [account.account.id],
         allow_interactive: true,
       });
-      onNotify?.(t("conversation.webAccounts.action.verifyStarted"));
       await onAccountsChanged();
     } catch (cause) {
       reportError(cause);
     }
   }
 
-  async function handleToggleKeepalive(
-    account: AccountView,
-    enabled: boolean,
-  ) {
+  async function handleToggleKeepalive(account: AccountView, enabled: boolean) {
     try {
       await setWebAccountKeepalive({
         account_id: account.account.id,
@@ -138,7 +142,7 @@ export function WebAccountManagerDialog({
         account_id: account.account.id,
         purge_history: purgeHistory,
       });
-      onNotify?.(
+      notify.success(
         t("conversation.webAccounts.unbind.success", {
           name:
             account.account.account_identifier?.trim() ||
@@ -177,17 +181,6 @@ export function WebAccountManagerDialog({
           {loading ? (
             <p className="text-body-sm text-on-surface-variant">
               {t("conversation.webAccounts.manage.loading")}
-            </p>
-          ) : null}
-
-          {error ? (
-            <p
-              className="rounded-xl border border-status-remove/30 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove"
-              role="alert"
-            >
-              {t("conversation.webAccounts.manage.loadFailed", {
-                message: error,
-              })}
             </p>
           ) : null}
 
@@ -254,8 +247,6 @@ export function WebAccountManagerDialog({
           onCompleted={async () => {
             await onAccountsChanged();
           }}
-          onNotify={onNotify}
-          onNotifyError={onNotifyError}
           open
           t={t}
         />

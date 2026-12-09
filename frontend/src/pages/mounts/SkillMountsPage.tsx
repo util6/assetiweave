@@ -31,6 +31,7 @@ import {
   groupsQueryOptions,
 } from "../../app/query/catalogQueries";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   AssetToolbar,
   type AssetToolbarViewMode,
@@ -115,7 +116,6 @@ interface SkillMountsPageProps {
   appShortcuts: AppShortcut[];
   assetMountStatuses: AssetMountStatus[];
   assets: Asset[];
-  onNotifyError: (message: string) => void;
   onCatalogRefresh: () => Promise<void>;
   onManualOpen: () => void;
   onOpenSettings: () => void;
@@ -144,7 +144,6 @@ export function SkillMountsPage({
   appShortcuts,
   assetMountStatuses,
   assets,
-  onNotifyError,
   onCatalogRefresh,
   onManualOpen,
   onOpenSettings,
@@ -297,7 +296,7 @@ export function SkillMountsPage({
       });
       await queryClient.fetchQuery(groupsQueryOptions(activeScope));
     } catch (error) {
-      onNotifyError(formatErrorMessage(error));
+      notify.error(formatErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -368,7 +367,7 @@ export function SkillMountsPage({
       setDialogProfile(null);
       setSelectedProfileId(savedProfile.id);
     } catch (error) {
-      onNotifyError(formatErrorMessage(error));
+      notify.error(formatErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -376,7 +375,7 @@ export function SkillMountsPage({
 
   async function handleDeleteProfile(profile: TargetProfile) {
     if (isDefaultAppProfileId(profile.id)) {
-      onNotifyError(
+      notify.error(
         t("appMount.deleteDialog.defaultBlocked", { name: profile.name }),
       );
       setDeletingProfile(null);
@@ -395,7 +394,7 @@ export function SkillMountsPage({
       );
       setDeletingProfile(null);
     } catch (error) {
-      onNotifyError(formatErrorMessage(error));
+      notify.error(formatErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -405,7 +404,7 @@ export function SkillMountsPage({
     try {
       await startBackup([asset.id]);
     } catch (error) {
-      onNotifyError(formatErrorMessage(error));
+      notify.error(formatErrorMessage(error));
     }
   }
 
@@ -674,7 +673,6 @@ export function SkillMountsPage({
       />
       <SkillBackupLibraryDialog
         onClose={() => setBackupDialogOpen(false)}
-        onNotifyError={onNotifyError}
         onSaved={onCatalogRefresh}
         open={backupDialogOpen}
       />

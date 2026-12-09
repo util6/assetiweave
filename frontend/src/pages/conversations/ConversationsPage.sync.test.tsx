@@ -9,9 +9,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -21,8 +21,6 @@ import type {
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
-
-type ConversationNotify = ComponentProps<typeof ConversationsPage>["onNotify"];
 
 const startSyncMock = vi.hoisted(() => vi.fn());
 const exportConversationSessionMock = vi.hoisted(() => vi.fn());
@@ -95,6 +93,7 @@ let testQueryClient: QueryClient;
 
 describe("ConversationsPage sync scope", () => {
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     testQueryClient = new QueryClient({
       defaultOptions: {
         queries: {
@@ -165,6 +164,7 @@ describe("ConversationsPage sync scope", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
@@ -247,11 +247,10 @@ describe("ConversationsPage sync scope", () => {
   );
 
   it("uses the notification outlet instead of an inline status report after exporting from detail view", async () => {
-    const onNotify = vi.fn((_: Parameters<ConversationNotify>[0]) => undefined);
     listConversationAdaptersMock.mockResolvedValue([conversationAdapter]);
     listConversationSessionsMock.mockResolvedValue([conversationSession]);
 
-    renderConversationsPage("session", { onNotify });
+    renderConversationsPage("session");
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Open session Export target" }),
@@ -275,7 +274,7 @@ describe("ConversationsPage sync scope", () => {
         },
       ),
     );
-    expect(onNotify).toHaveBeenCalledWith({
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
       messageKey: "conversation.status.exported",
       tone: "success",
     });
@@ -445,8 +444,6 @@ describe("ConversationsPage sync scope", () => {
               navigationTarget={navigationTarget}
               onManualOpen={vi.fn()}
               onNavigationTargetConsumed={onNavigationTargetConsumed}
-              onNotify={() => undefined}
-              onNotifyError={vi.fn()}
               onOpenSettings={vi.fn()}
               recordKind={recordKind}
             />
@@ -1135,6 +1132,58 @@ describe("ConversationsPage sync scope", () => {
       );
     });
   });
+
+  it("does not emit duplicate top-right error notifications when a background sync task fails", async () => {
+    conversationSyncTaskMock.current = {
+      adapter_id: null,
+      dry_run: false,
+      error: null,
+      finished_at: null,
+      id: "sync-failed-1",
+      record_kind: "session",
+      result: null,
+      source_id: null,
+      started_at: "2026-06-15T00:00:00Z",
+      status: "running",
+    };
+
+    const view = renderConversationsPage("session");
+    await waitFor(() =>
+      expect(listConversationSessionsMock).toHaveBeenCalledTimes(1),
+    );
+
+    conversationSyncTaskMock.current = {
+      ...conversationSyncTaskMock.current,
+      error: { message: "Adapter crashed" },
+      finished_at: "2026-06-15T00:01:00Z",
+      status: "failed",
+    };
+    view.rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <I18nProvider>
+          <ConversationsPage
+            appShortcuts={[]}
+            onManualOpen={vi.fn()}
+            onOpenSettings={vi.fn()}
+            recordKind="session"
+          />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => undefined);
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    startSyncMock.mockRejectedValueOnce(new Error("RPC unreachable"));
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+
+    await waitFor(() =>
+      expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+        tone: "error",
+        message: "RPC unreachable",
+      }),
+    );
+  });
 });
 
 function renderConversationsPage(
@@ -1142,11 +1191,8 @@ function renderConversationsPage(
   options: {
     navigationTarget?: ConversationNavigationTarget | null;
     onNavigationTargetConsumed?: (nonce: string) => void;
-    onNotify?: ConversationNotify;
   } = {},
 ) {
-  const onNotify = options.onNotify ?? (() => undefined);
-
   return render(
     <QueryClientProvider client={testQueryClient}>
       <I18nProvider>
@@ -1155,8 +1201,6 @@ function renderConversationsPage(
           navigationTarget={options.navigationTarget}
           onManualOpen={vi.fn()}
           onNavigationTargetConsumed={options.onNavigationTargetConsumed}
-          onNotify={onNotify}
-          onNotifyError={vi.fn()}
           onOpenSettings={vi.fn()}
           recordKind={recordKind}
         />

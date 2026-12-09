@@ -10,6 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskCenterProvider, useTaskCenter } from "./TaskCenterProvider";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import type { TaskView } from "../../types/taskCenter";
 
 const listMock = vi.hoisted(() => vi.fn());
@@ -49,6 +50,7 @@ describe("TaskCenterProvider", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -62,6 +64,7 @@ describe("TaskCenterProvider", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     cleanup();
     vi.useRealTimers();
     queryClient.clear();
@@ -270,6 +273,75 @@ describe("TaskCenterProvider", () => {
     expect(screen.getByTestId("notification-message").textContent).toContain(
       "com.assetiweave.broken-session — plugin_unavailable",
     );
+  });
+
+  it("enqueues bottom-left notifications for backup and batchmount terminal tasks while keeping global top-right store empty", async () => {
+    let notifyCallback: ((task: TaskView) => void) | undefined;
+    subscribeMock.mockImplementation((cb: (task: TaskView) => void) => {
+      notifyCallback = cb;
+      return Promise.resolve(vi.fn());
+    });
+
+    const backupRunning: TaskView = {
+      ...createTask("task-backup-1", "running"),
+      kind: "backup",
+      title: "备份维护",
+    };
+    const batchMountRunning: TaskView = {
+      ...createTask("task-batch-mount-1", "running"),
+      kind: "batchmount",
+      title: "批量挂载",
+    };
+    listMock.mockResolvedValueOnce([backupRunning, batchMountRunning]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TaskCenterProvider>
+          <NotificationHarness />
+        </TaskCenterProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    await act(async () => {
+      notifyCallback?.({
+        ...backupRunning,
+        state: "succeeded",
+        outcome: "success",
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByTestId("notification").textContent).toBe(
+      "task-backup-1",
+    );
+    expect(screen.getByTestId("notification-title").textContent).toContain(
+      "备份维护",
+    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    await act(async () => {
+      notifyCallback?.({
+        ...batchMountRunning,
+        state: "failed",
+        outcome: "failure",
+        error_summary: "mount conflict",
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByTestId("notification").textContent).toBe(
+      "task-batch-mount-1",
+    );
+    expect(screen.getByTestId("notification-title").textContent).toContain(
+      "批量挂载",
+    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 });
 

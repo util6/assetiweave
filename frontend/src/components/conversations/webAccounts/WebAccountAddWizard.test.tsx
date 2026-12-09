@@ -14,8 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskCenterProvider } from "../../../app/backgroundTasks/TaskCenterProvider";
 import { I18nProvider, useI18n } from "../../../i18n/I18nProvider";
 import { defaultSettings } from "../../../store/settings/settingsSchema";
-import type { AccountView, SystemBrowserProfileView } from "../../../types/accounts";
+import type {
+  AccountView,
+  SystemBrowserProfileView,
+} from "../../../types/accounts";
 import type { TaskView } from "../../../types/taskCenter";
+import { useNotificationStore } from "../../../store/notifications/notificationStore";
 import { WebAccountAddWizard } from "./WebAccountAddWizard";
 
 const taskUpdatedListenerRef = vi.hoisted(() => ({
@@ -154,20 +158,14 @@ function makeProfile(
 
 function Harness({
   onCompleted = vi.fn(),
-  onNotify = vi.fn(),
-  onNotifyError = vi.fn(),
 }: {
   onCompleted?: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
-  onNotifyError?: (message: string) => void;
 }) {
   const { t } = useI18n();
   return (
     <WebAccountAddWizard
       onClose={vi.fn()}
       onCompleted={onCompleted}
-      onNotify={onNotify}
-      onNotifyError={onNotifyError}
       open
       t={t}
     />
@@ -214,6 +212,7 @@ function createMockLocalStorage(): Storage {
 
 describe("WebAccountAddWizard", () => {
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     vi.stubGlobal("localStorage", createMockLocalStorage());
     localStorage.setItem("assetiweave.locale", "zh");
     queryClient = new QueryClient({
@@ -227,10 +226,13 @@ describe("WebAccountAddWizard", () => {
     importBrowserMock.mockReset();
     importManualMock.mockReset();
     listTasksMock.mockReset().mockResolvedValue([]);
-    cancelTaskMock.mockReset().mockResolvedValue(makeTask({ state: "canceled" }));
+    cancelTaskMock
+      .mockReset()
+      .mockResolvedValue(makeTask({ state: "canceled" }));
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -251,7 +253,11 @@ describe("WebAccountAddWizard", () => {
     expect(screen.queryByText(/请在弹出的 Chrome 窗口中完成登录/)).toBeNull();
     expect(onCompleted).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
+    await waitFor(() => {
+      expect(listTasksMock).toHaveBeenCalledTimes(1);
+      expect(taskUpdatedListenerRef.callback).not.toBeNull();
+    });
+    await flush();
     const succeeded = makeTask({
       id: "task-login",
       state: "succeeded",
@@ -265,7 +271,7 @@ describe("WebAccountAddWizard", () => {
       taskUpdatedListenerRef.callback?.({ ...succeeded, revision: 2 });
     });
 
-    expect(onCompleted).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
     expect(screen.getByText("登录成功，账号已加入列表。")).toBeDefined();
     expect(screen.getByText("acc-9@example.com")).toBeDefined();
   });
@@ -290,12 +296,50 @@ describe("WebAccountAddWizard", () => {
       taskUpdatedListenerRef.callback?.(succeededWithBadResult);
     });
 
-    await waitFor(() =>
-      expect(screen.getByText("登录结果不可识别，请重试。")).toBeDefined(),
-    );
+    const warningNode = await screen.findByText("登录结果不可识别，请重试。");
+    expect(warningNode).toBeDefined();
+    expect(warningNode.className).toContain("text-status-conflict");
+    expect(warningNode.className).not.toContain("status-warning");
     expect(screen.queryByText("登录成功，账号已加入列表。")).toBeNull();
     // 任务已完成，仍应触发刷新回调。
     expect(onCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets login tab on terminal task failure without pushing duplicate top-right errors, while submit failures notify top-right", async () => {
+    startLoginMock.mockResolvedValueOnce(makeTask({ id: "task-login" }));
+
+    renderWizard();
+
+    fireEvent.click(screen.getByRole("button", { name: "启动登录" }));
+    await flush();
+
+    await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
+    await act(async () => {
+      taskUpdatedListenerRef.callback?.(
+        makeTask({
+          id: "task-login",
+          state: "failed",
+          error_summary: "browser closed unexpectedly",
+        }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "启动登录" })).toBeDefined(),
+    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    startLoginMock.mockRejectedValueOnce(new Error("cannot launch browser"));
+    fireEvent.click(screen.getByRole("button", { name: "启动登录" }));
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "cannot launch browser",
+      });
+    });
   });
 
   it("cancels the running login task", async () => {
@@ -321,7 +365,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     expect(listProfilesMock).toHaveBeenCalledTimes(1);
@@ -330,7 +376,9 @@ describe("WebAccountAddWizard", () => {
     expect(screen.getByText("personal@gmail.com")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: /浏览器登录/ }));
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     expect(listProfilesMock).toHaveBeenCalledTimes(1);
@@ -365,7 +413,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard({ onCompleted });
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
@@ -379,8 +429,10 @@ describe("WebAccountAddWizard", () => {
       site_ids: ["chatgpt-web", "gemini-web", "qwen-web"],
       keep_alive_enabled: false,
     });
-    expect(onCompleted).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("部分站点导入失败，可重试失败的站点。")).toBeDefined();
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText("部分站点导入失败，可重试失败的站点。"),
+    ).toBeDefined();
     expect(screen.getByText("cookie missing")).toBeDefined();
     expect(screen.getByText("re-login in Chrome")).toBeDefined();
 
@@ -413,16 +465,17 @@ describe("WebAccountAddWizard", () => {
     });
   });
 
-  it("shows the authorization hint and permission-denied guidance when import is blocked", async () => {
-    const onNotifyError = vi.fn();
+  it("shows the authorization hint and routes permission-denied import errors to global notifications without an inline alert", async () => {
     listProfilesMock.mockResolvedValue([makeProfile()]);
     importBrowserMock.mockRejectedValue(
       new Error("permission denied while reading Chromium cookies (EPERM)"),
     );
 
-    renderWizard({ onNotifyError });
+    renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     expect(
@@ -433,57 +486,97 @@ describe("WebAccountAddWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
 
     await waitFor(() => {
-      expect(
-        screen.getByText("permission denied while reading Chromium cookies (EPERM)"),
-      ).toBeDefined();
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]?.tone).toBe("error");
+      expect(notifications[0]?.message).toContain(
+        "permission denied while reading Chromium cookies (EPERM)",
+      );
+      expect(notifications[0]?.message).toContain(
+        "系统拒绝读取浏览器数据，请在系统设置中授权后重试。",
+      );
     });
-    expect(
-      screen.getByText("系统拒绝读取浏览器数据，请在系统设置中授权后重试。"),
-    ).toBeDefined();
-    expect(onNotifyError).toHaveBeenCalledWith(
-      "permission denied while reading Chromium cookies (EPERM)",
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("routes browser profile enumeration errors to global notifications without inline alerts or empty state", async () => {
+    listProfilesMock.mockRejectedValueOnce(new Error("profile scan failed"));
+
+    renderWizard();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
     );
+    await flush();
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "profile scan failed",
+      });
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("未检测到 Chrome 或 Edge 配置文件。")).toBeNull();
   });
 
   it("rejects masked manual credentials inline without calling the service", async () => {
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
+    );
     auditTextarea("cookie: abc•••def");
     fireEvent.click(screen.getByRole("button", { name: "导入账号" }));
     await flush();
 
     expect(screen.getByText("输入内容已脱敏，请粘贴原始凭据。")).toBeDefined();
     expect(importManualMock).not.toHaveBeenCalled();
+    expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 
-  it("shows backend manual import errors inline", async () => {
-    importManualMock.mockRejectedValue(new Error("unrecognized credential format"));
+  it("routes backend manual import errors to global notifications without an inline error box", async () => {
+    importManualMock.mockRejectedValue(
+      new Error("unrecognized credential format"),
+    );
 
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
+    );
     auditTextarea("curl 'https://chatgpt.com'");
     fireEvent.click(screen.getByRole("button", { name: "导入账号" }));
 
     await waitFor(() => {
-      expect(screen.getByText("unrecognized credential format")).toBeDefined();
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]?.tone).toBe("error");
+      expect(notifications[0]?.message).toContain(
+        "unrecognized credential format",
+      );
+      expect(notifications[0]?.message).toContain("无法识别输入格式");
     });
-    expect(screen.getByText(/无法识别输入格式/)).toBeDefined();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
   it("imports manual credentials, notifies and clears the input", async () => {
     const onCompleted = vi.fn();
-    const onNotify = vi.fn();
     importManualMock.mockResolvedValue({
       account: makeAccount("acc-5"),
       created: true,
       format: "curl",
     });
 
-    renderWizard({ onCompleted, onNotify });
+    renderWizard({ onCompleted });
 
-    fireEvent.click(screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
+    );
     const textarea = auditTextarea("curl 'https://chatgpt.com'");
     fireEvent.click(screen.getByRole("button", { name: "导入账号" }));
 
@@ -494,7 +587,10 @@ describe("WebAccountAddWizard", () => {
       });
       expect(onCompleted).toHaveBeenCalledTimes(1);
     });
-    expect(onNotify).toHaveBeenCalledWith("已导入账号 acc-5@example.com。");
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      tone: "success",
+      message: "已导入账号 acc-5@example.com。",
+    });
     expect((textarea as HTMLTextAreaElement).value).toBe("");
   });
 });

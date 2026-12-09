@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { isWebAccountTask } from "../../app/backgroundTasks/webAccountTasks";
 import { accountPrimaryLabel } from "../../components/conversations/webAccounts/webAccountPresentation";
 import { cancelPublicTask } from "../../services/taskCenterService";
+import { notify } from "../../store/notifications/notificationStore";
 import type { AccountView } from "../../types/accounts";
 import {
   isActiveTaskState,
@@ -13,7 +14,6 @@ import { formatErrorMessage } from "../../utils/error";
 export interface UseWebAccountTakeoverParams {
   tasks: TaskView[];
   accounts: AccountView[];
-  onCancelError: (message: string) => void;
 }
 
 export interface WebAccountTakeoverState {
@@ -30,13 +30,10 @@ export interface WebAccountTakeoverState {
 export function useWebAccountTakeover({
   tasks,
   accounts,
-  onCancelError,
 }: UseWebAccountTakeoverParams): WebAccountTakeoverState {
   const [dismissedTaskIds, setDismissedTaskIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const onCancelErrorRef = useRef(onCancelError);
-  onCancelErrorRef.current = onCancelError;
 
   const task = useMemo(
     () =>
@@ -93,7 +90,7 @@ export function useWebAccountTakeover({
     try {
       await cancelPublicTask(taskId);
     } catch (error) {
-      onCancelErrorRef.current(formatErrorMessage(error));
+      notify.error(formatErrorMessage(error));
     }
   }, [task?.id]);
 

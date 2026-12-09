@@ -28,6 +28,7 @@ import type {
   ConversationPartTranslationUpdateRequest,
 } from "../../services/cardTranslation";
 import type { ConversationContentNode, ConversationPart } from "../../types";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 
 const revealPath = vi.hoisted(() => vi.fn());
 vi.mock("../../services/catalog", () => ({ revealPath }));
@@ -55,6 +56,7 @@ function ConversationContentCards({
 
 describe("ConversationContentCards", () => {
   afterEach(() => {
+    useNotificationStore.getState().clear();
     cleanup();
   });
 
@@ -313,6 +315,56 @@ describe("ConversationContentCards", () => {
     );
     fireEvent.click(pathButton);
     await waitFor(() => expect(revealPath).toHaveBeenCalledWith(skillPath));
+  });
+
+  it("routes local path reveal failures to global notifications without rendering inline alert DOM", async () => {
+    revealPath.mockRejectedValueOnce(new Error("path not found"));
+    const skillPath = "/Users/test/.codex/skills/session-exporter/SKILL.md";
+    const blocks = buildConversationContentBlocks(
+      [],
+      [
+        {
+          node_id: "conversation-part-skill-fail",
+          part_id: "conversation-part-skill-fail",
+          adapter_id: "codex",
+          kind: "codex.skill",
+          semantic_role: "skill",
+          renderer: "path",
+          role: "system",
+          body: skillPath,
+          legacy_anchor_ids: [],
+        },
+      ],
+    );
+
+    render(
+      <ConversationContentCards
+        blocks={blocks}
+        t={t}
+        translationAvailabilityChecker={async () => ({
+          available: false,
+          error: null,
+          version: null,
+        })}
+        visibility={{}}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "在文件管理器中显示 Skill 路径" }),
+    );
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: t("conversation.content.revealPathFailed", {
+          message: "path not found",
+        }),
+      });
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("collapses namespaced built-in semantics to the existing card presentation type", () => {
@@ -846,9 +898,16 @@ describe("ConversationContentCards", () => {
     );
 
     const visibleHtml = renderToStaticMarkup(
-      <ConversationContentCards blocks={[]} nodes={nodes} t={t} visibility={{}} />,
+      <ConversationContentCards
+        blocks={[]}
+        nodes={nodes}
+        t={t}
+        visibility={{}}
+      />,
     );
-    expect(visibleHtml.match(/data-content-type="file-change"/g)).toHaveLength(2);
+    expect(visibleHtml.match(/data-content-type="file-change"/g)).toHaveLength(
+      2,
+    );
 
     const hiddenHtml = renderToStaticMarkup(
       <ConversationContentCards
@@ -858,7 +917,7 @@ describe("ConversationContentCards", () => {
         visibility={{ "file-change": false }}
       />,
     );
-    expect(hiddenHtml).not.toContain("data-content-type=\"file-change\"");
+    expect(hiddenHtml).not.toContain('data-content-type="file-change"');
     expect(hiddenHtml).not.toContain("codex.ts");
     expect(hiddenHtml).not.toContain("antigravity.ts");
   });
@@ -1849,7 +1908,7 @@ describe("ConversationContentCards", () => {
       status: "invoked",
     };
 
-    render(
+    const { container } = render(
       <ConversationContentCards
         blocks={[block]}
         t={t}
@@ -1868,6 +1927,8 @@ describe("ConversationContentCards", () => {
     expect(screen.getByText("Analyze repository layout")).toBeDefined();
     expect(screen.getAllByText("invoked").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("sub-sess")).toBeDefined();
+    expect(container.querySelector(".bg-status-create")).not.toBeNull();
+    expect(container.querySelector(".bg-status-success")).toBeNull();
     expect(
       screen.getByRole("button", {
         name: "复制会话短 ID sub-sess，可直接在 Agent 中使用",

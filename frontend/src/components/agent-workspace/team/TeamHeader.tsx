@@ -55,7 +55,7 @@ export function TeamHeader({
     label: m.name,
     icon:
       m.role === "leader" ? (
-        <Crown className="h-3 w-3 text-status-warning shrink-0" />
+        <Crown className="h-3 w-3 text-status-conflict shrink-0" />
       ) : (
         <User className="h-3 w-3 text-theme-muted shrink-0" />
       ),

@@ -27,6 +27,7 @@ import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import type { CatalogController } from "../../hooks/catalog/useCatalogController";
 import {
   filterAssets,
@@ -142,7 +143,7 @@ export function CatalogPage({
     try {
       setAssetGroups(await listSkillGroups());
     } catch (error) {
-      catalog.showNotification({ tone: "error", message: errorMessage(error) });
+      notify.error(errorMessage(error));
     }
   }
 
@@ -158,14 +159,13 @@ export function CatalogPage({
         description,
       );
       catalog.applyAssetUpdate({ ...editingAsset, ...savedAsset });
-      catalog.showNotification({
-        tone: "success",
+      notify.success({
         messageKey: "asset.notification.updated",
         messageParams: { name: savedAsset.name },
       });
       setEditingAsset(null);
     } catch (error) {
-      catalog.showNotification({ tone: "error", message: errorMessage(error) });
+      notify.error(errorMessage(error));
     } finally {
       setAssetActionBusy(false);
     }
@@ -180,14 +180,13 @@ export function CatalogPage({
     try {
       const deletedAsset = await deleteAsset(deletingAsset.id, unmount);
       catalog.removeAsset(deletedAsset.id);
-      catalog.showNotification({
-        tone: "success",
+      notify.success({
         messageKey: "asset.notification.deleted",
         messageParams: { name: deletedAsset.name },
       });
       setDeletingAsset(null);
     } catch (error) {
-      catalog.showNotification({ tone: "error", message: errorMessage(error) });
+      notify.error(errorMessage(error));
     } finally {
       setAssetActionBusy(false);
     }
@@ -201,7 +200,7 @@ export function CatalogPage({
     try {
       await startBackup([editingAsset.id]);
     } catch (error) {
-      catalog.showNotification({ tone: "error", message: errorMessage(error) });
+      notify.error(errorMessage(error));
     }
   }
 
@@ -230,13 +229,12 @@ export function CatalogPage({
           candidate.group.id === savedGroup.group.id ? savedGroup : candidate,
         ),
       );
-      catalog.showNotification({
-        tone: "success",
+      notify.success({
         messageKey: "asset.notification.groupUpdated",
         messageParams: { name: editingAsset.name },
       });
     } catch (error) {
-      catalog.showNotification({ tone: "error", message: errorMessage(error) });
+      notify.error(errorMessage(error));
     } finally {
       setAssetActionBusy(false);
     }

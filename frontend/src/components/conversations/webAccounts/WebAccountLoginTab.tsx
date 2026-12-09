@@ -7,6 +7,7 @@ import {
   decodeWebAccountLoginResult,
   startWebAccountLogin,
 } from "../../../services/accounts";
+import { notify } from "../../../store/notifications/notificationStore";
 import type { WebAccountLoginResult } from "../../../types/accounts";
 import { formatErrorMessage } from "../../../utils/error";
 import { Badge } from "../../foundation/Badge";
@@ -21,7 +22,6 @@ import {
 export interface WebAccountLoginTabProps {
   initialSiteId?: string | null;
   onCompleted: () => void | Promise<void>;
-  onNotifyError: (message: string) => void;
   t: Translator;
 }
 
@@ -35,7 +35,6 @@ const SITE_OPTIONS = WEB_ACCOUNT_SITES.map((siteId) => ({
 export function WebAccountLoginTab({
   initialSiteId = null,
   onCompleted,
-  onNotifyError,
   t,
 }: WebAccountLoginTabProps) {
   const [siteId, setSiteId] = useState<string>(
@@ -50,11 +49,7 @@ export function WebAccountLoginTab({
   /** 同一任务的终态只处理一次，避免任务中心多次快照导致重复上报。 */
   const handledTaskIdRef = useRef<string | null>(null);
   const onCompletedRef = useRef(onCompleted);
-  const onNotifyErrorRef = useRef(onNotifyError);
-  const tRef = useRef(t);
   onCompletedRef.current = onCompleted;
-  onNotifyErrorRef.current = onNotifyError;
-  tRef.current = t;
 
   // 统一任务中心按 `taskId` 读取状态；未挂 Provider（仅单测）时不追踪也不报错。
   const taskCenter = useOptionalTaskCenter();
@@ -84,13 +79,6 @@ export function WebAccountLoginTab({
       activeTaskIdRef.current = null;
       setTaskId(null);
       setPhase("idle");
-      if (trackedTask.state === "failed") {
-        onNotifyErrorRef.current(
-          trackedTask.error_summary?.trim() ||
-            trackedTask.errorSummary?.trim() ||
-            tRef.current("conversation.webAccounts.wizard.loginFailed"),
-        );
-      }
     }
   }, [taskId, trackedTask]);
 
@@ -115,8 +103,11 @@ export function WebAccountLoginTab({
       setTaskId(task.id);
       setPhase("waiting");
     } catch (cause) {
-      onNotifyError(
-        formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")),
+      notify.error(
+        formatErrorMessage(
+          cause,
+          t("conversation.webAccounts.common.actionFailed"),
+        ),
       );
     }
   }
@@ -211,7 +202,7 @@ export function WebAccountLoginTab({
           </div>
         ) : (
           <div
-            className="rounded-xl border border-status-warning/35 bg-status-warning/10 px-3 py-2.5 text-body-sm text-status-warning"
+            className="rounded-xl border border-status-conflict/35 bg-status-conflict/10 px-3 py-2.5 text-body-sm text-status-conflict"
             role="status"
           >
             {t("conversation.webAccounts.wizard.loginResultUnrecognized")}

@@ -412,8 +412,6 @@ function renderPage(recordKind: "session" | "web" = "session") {
         <ConversationsPage
           appShortcuts={[]}
           onManualOpen={vi.fn()}
-          onNotify={vi.fn()}
-          onNotifyError={vi.fn()}
           onOpenSettings={vi.fn()}
           recordKind={recordKind}
         />

@@ -22,10 +22,14 @@ import { UsageHeroCard } from "../../components/conversations/usage/UsageHeroCar
 import { UsageTrendChart } from "../../components/conversations/usage/UsageTrendChart";
 import { UsageBreakdownTables } from "../../components/conversations/usage/UsageBreakdownTables";
 import { AppSkeleton } from "../../components/foundation/skeleton";
+import { EmptyState } from "../../components/foundation/EmptyState";
+import { Button } from "../../components/ui/button";
 import { AlertCircle } from "lucide-react";
+import { notify } from "../../store/notifications/notificationStore";
 import { useAppUiStore } from "../../store/ui/appUiStore";
 import { useUsageUiStore } from "../../store/ui/usageUiStore";
 import type { AppShortcut } from "../../types";
+import { formatErrorMessage } from "../../utils/error";
 
 interface UsageDashboardPageProps {
   appShortcuts?: AppShortcut[];
@@ -67,7 +71,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   );
 
   const [startingSync, setStartingSync] = useState<boolean>(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
 
   const conversationSync = useOptionalConversationSync();
   const syncTask = conversationSync?.taskFor("session") ?? null;
@@ -103,11 +106,22 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     ? new Date(dashboardQuery.dataUpdatedAt)
     : null;
   const queryError = dashboardQuery.error
-    ? dashboardQuery.error instanceof Error
-      ? dashboardQuery.error.message
-      : String(dashboardQuery.error)
+    ? formatErrorMessage(dashboardQuery.error)
     : null;
-  const error = syncError ?? queryError;
+  const lastQueryErrorRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    if (!dashboardQuery.error) {
+      lastQueryErrorRef.current = null;
+      return;
+    }
+    if (dashboardQuery.error !== lastQueryErrorRef.current) {
+      lastQueryErrorRef.current = dashboardQuery.error;
+      notify.error(formatErrorMessage(dashboardQuery.error), {
+        dedupeKey: "usage-dashboard:load-error",
+      });
+    }
+  }, [dashboardQuery.error]);
 
   // 失效回调读取最新筛选条件下的 refetch，但注册本身不随筛选重建。
   const refetchRef = useRef(dashboardQuery.refetch);
@@ -149,7 +163,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     prevSettingsPanelRef.current = settingsPanel;
   }, [settingsPanel]);
 
-  // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新，失败时提示。
+  // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新；失败终态由左下角 TaskNotificationBubble 负责呈现。
   useEffect(() => {
     if (!syncTask) return;
     if (
@@ -168,7 +182,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
       scheduleAutoRefresh();
     } else if (syncTask.status === "failed") {
       handledSyncTaskIdRef.current = syncTask.id;
-      setSyncError(syncTask.error?.message ?? "对话同步失败");
     }
   }, [syncTask, scheduleAutoRefresh]);
 
@@ -180,7 +193,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   const handleSyncConversations = async () => {
     if (isSyncRunning) return;
     setStartingSync(true);
-    setSyncError(null);
+    notify.dismissByDedupeKey("usage-dashboard:sync-error");
     handledSyncTaskIdRef.current = null;
     const mode: ConversationSyncMode =
       dashboard && dashboard.hero.totalTokens === 0 ? "full" : "incremental";
@@ -200,7 +213,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           await refetchRef.current();
         } else if (snapshot.status === "failed") {
           handledSyncTaskIdRef.current = snapshot.id;
-          setSyncError(snapshot.error?.message ?? "对话同步失败");
         }
       } else {
         const snapshot = await syncConversations(params);
@@ -211,11 +223,13 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         ) {
           await refetchRef.current();
         } else if (snapshot.status === "failed") {
-          setSyncError(snapshot.error?.message ?? "对话同步失败");
+          handledSyncTaskIdRef.current = snapshot.id ?? null;
         }
       }
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : String(err));
+      notify.error(formatErrorMessage(err), {
+        dedupeKey: "usage-dashboard:sync-error",
+      });
     } finally {
       setStartingSync(false);
     }
@@ -225,14 +239,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     <div className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)] pb-12 w-full">
       {/* Header with Title and Back button */}
       <UsageHeader onBack={onBack} />
-
-      {/* Error notification banner */}
-      {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-body-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
 
       {/* Toolbar: 时间 / 实例 / 项目筛选 + 刷新/同步入口 + 数据口径元信息 */}
       <UsageToolbar
@@ -279,7 +285,26 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
             appShortcuts={appShortcuts}
           />
         </>
-      ) : null}
+      ) : (
+        <EmptyState
+          actions={
+            <Button
+              onClick={() => void dashboardQuery.refetch()}
+              type="button"
+              variant="outline"
+            >
+              重试加载
+            </Button>
+          }
+          description={
+            queryError
+              ? "未能加载用量统计数据，请稍后重试。"
+              : "暂无可展示的用量统计数据。"
+          }
+          icon={<AlertCircle className="size-5" />}
+          title={queryError ? "用量数据加载失败" : "暂无用量数据"}
+        />
+      )}
     </div>
   );
 };

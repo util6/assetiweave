@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { SkillBackupTaskSnapshot } from "../../services/catalog";
+import { notify } from "../../store/notifications/notificationStore";
 import type { Source } from "../../types";
 import {
   deriveSourceName,
@@ -28,7 +29,6 @@ export function SourceEditDialog({
   busy,
   onBackup,
   onClose,
-  onNotifyError,
   onPickRootPath,
   onSubmit,
   source,
@@ -39,7 +39,6 @@ export function SourceEditDialog({
   busy: boolean;
   onBackup?: () => Promise<void>;
   onClose: () => void;
-  onNotifyError: (message: string) => void;
   onPickRootPath: () => Promise<string | null>;
   onSubmit: (source: Source) => Promise<void>;
   source: Source | null;
@@ -88,7 +87,7 @@ export function SourceEditDialog({
         });
       }
     } catch (error) {
-      onNotifyError(
+      notify.error(
         error instanceof Error
           ? error.message
           : t("source.import.error.pickDirectory"),
@@ -110,7 +109,7 @@ export function SourceEditDialog({
         root_path: values.rootPath.trim(),
       });
     } catch (error) {
-      onNotifyError(error instanceof Error ? error.message : String(error));
+      notify.error(error instanceof Error ? error.message : String(error));
     }
   });
 

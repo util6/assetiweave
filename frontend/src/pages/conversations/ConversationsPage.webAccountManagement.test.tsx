@@ -13,6 +13,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { NotificationBanner } from "../../components/notifications/NotificationBanner";
 import { TaskCenterProvider } from "../../app/backgroundTasks/TaskCenterProvider";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -143,17 +145,15 @@ const webAdapters: ConversationAdapter[] = [
   },
 ];
 
-function buildWebAccount(
-  overrides: {
-    id: string;
-    status: AccountStatus;
-    siteId: string;
-    sourceId: string;
-    displayName: string;
-    identifier: string;
-    engine?: "chrome" | "edge";
-  },
-): AccountView {
+function buildWebAccount(overrides: {
+  id: string;
+  status: AccountStatus;
+  siteId: string;
+  sourceId: string;
+  displayName: string;
+  identifier: string;
+  engine?: "chrome" | "edge";
+}): AccountView {
   return {
     account: {
       id: overrides.id,
@@ -197,10 +197,10 @@ const geminiAccount = (status: AccountStatus) =>
     engine: "edge",
   });
 
-const chatgptAccount = () =>
+const chatgptAccount = (status: AccountStatus = "active") =>
   buildWebAccount({
     id: "acc-chatgpt",
-    status: "active",
+    status,
     siteId: "chatgpt-web",
     sourceId: "src-chatgpt-1",
     displayName: "ChatGPT Work",
@@ -252,11 +252,10 @@ function renderPage() {
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
         <TaskCenterProvider>
+          <NotificationBanner />
           <ConversationsPage
             appShortcuts={[]}
             onManualOpen={vi.fn()}
-            onNotify={vi.fn()}
-            onNotifyError={vi.fn()}
             onOpenSettings={vi.fn()}
             recordKind="web"
           />
@@ -264,6 +263,17 @@ function renderPage() {
       </I18nProvider>
     </QueryClientProvider>,
   );
+}
+
+function openAccountMenu() {
+  const trigger = screen.getByRole("button", { name: "网页账号切换栏" });
+  // jsdom 中所有元素 rect 均为 (0,0,0,0)；传入非零坐标避免与 ResizableColumns 分隔条在 (0,0) 的捕获期碰撞。
+  fireEvent.pointerDown(trigger, {
+    button: 0,
+    ctrlKey: false,
+    clientX: 200,
+    clientY: 200,
+  });
 }
 
 function makeTask(overrides: Partial<TaskView>): TaskView {
@@ -327,17 +337,15 @@ describe("ConversationsPage web account management wiring", () => {
     listAccountsMock
       .mockReset()
       .mockImplementation(async () => accountsFixture);
-    startWebAccountsSyncTaskMock.mockReset().mockResolvedValue(
-      makeTask({ id: "sync-task-1" }),
-    );
+    startWebAccountsSyncTaskMock
+      .mockReset()
+      .mockResolvedValue(makeTask({ id: "sync-task-1" }));
     listConversationAdaptersMock.mockReset().mockResolvedValue(webAdapters);
     listConversationSessionsMock.mockReset().mockResolvedValue([]);
     getWebRecordSessionMock
       .mockReset()
       .mockResolvedValue(webSessionDetailFixture);
-    listWebRecordSessionsMock
-      .mockReset()
-      .mockResolvedValue(webSessionsFixture);
+    listWebRecordSessionsMock.mockReset().mockResolvedValue(webSessionsFixture);
     startSyncMock.mockReset().mockResolvedValue({
       id: "sync-web-1",
       status: "running",
@@ -351,6 +359,7 @@ describe("ConversationsPage web account management wiring", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     cleanup();
     vi.unstubAllGlobals();
@@ -359,7 +368,7 @@ describe("ConversationsPage web account management wiring", () => {
   it("opens the account manager dialog grouped by site and closes it", async () => {
     renderPage();
 
-    await screen.findByTestId("web-account-switcher-bar");
+    await screen.findByTestId("web-account-toolbar-control");
     fireEvent.click(screen.getByRole("button", { name: "管理账号" }));
 
     expect(await screen.findByText("网页账号管理")).toBeDefined();
@@ -373,23 +382,53 @@ describe("ConversationsPage web account management wiring", () => {
       '[data-site-id="gemini-web"]',
     ) as HTMLElement;
     expect(within(chatgptSection).getByText("work@openai.com")).toBeDefined();
-    expect(
-      within(geminiSection).getByText("personal@gmail.com"),
-    ).toBeDefined();
+    expect(within(geminiSection).getByText("personal@gmail.com")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "关闭账号管理" }));
     await waitFor(() => expect(screen.queryByText("网页账号管理")).toBeNull());
   });
 
-  it("renders the reauth banner and resumes verification through the interactive sync pipeline", async () => {
+  it("emits a deduplicated top-right warning with Verify now action for a single reauth account", async () => {
     accountsFixture = [chatgptAccount(), geminiAccount("needs_reauth")];
     renderPage();
 
-    const banner = await screen.findByTestId("web-account-reauth-banner");
-    expect(banner.textContent).toContain("personal@gmail.com");
+    await screen.findByTestId("web-account-toolbar-control");
+    expect(screen.queryByTestId("web-account-reauth-banner")).toBeNull();
+    expect(screen.queryByTestId("web-account-switcher-bar")).toBeNull();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.getAttribute("data-tone")).toBe("warning");
+    expect(alert.textContent).toContain("personal@gmail.com");
+
+    // Refetching identical accounts should not duplicate the warning
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(listAccountsMock).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    fireEvent.click(within(alert).getByRole("button", { name: "立即验证" }));
+
+    await waitFor(() =>
+      expect(startWebAccountsSyncTaskMock).toHaveBeenCalledWith({
+        account_ids: ["acc-gemini"],
+        allow_interactive: true,
+      }),
+    );
+  });
+
+  it("resumes verification from the toolbar dropdown Verify now button", async () => {
+    accountsFixture = [chatgptAccount(), geminiAccount("needs_reauth")];
+    renderPage();
+
+    await screen.findByTestId("web-account-toolbar-control");
+    await screen.findByTestId("web-account-reauth-count");
+    openAccountMenu();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "立即验证账号 personal@gmail.com" }),
+      await screen.findByRole("button", {
+        name: "立即验证账号 personal@gmail.com",
+      }),
     );
 
     await waitFor(() =>
@@ -400,17 +439,34 @@ describe("ConversationsPage web account management wiring", () => {
     );
   });
 
-  it("does not render the reauth banner when no account needs reauth", async () => {
+  it("emits a Manage Accounts action when multiple accounts need reauth", async () => {
+    accountsFixture = [
+      chatgptAccount("needs_reauth"),
+      geminiAccount("needs_reauth"),
+    ];
     renderPage();
 
-    await screen.findByTestId("web-account-switcher-bar");
+    const alert = await screen.findByRole("alert");
+    expect(alert.getAttribute("data-tone")).toBe("warning");
+    expect(alert.textContent).toContain("work@openai.com");
+    expect(alert.textContent).toContain("personal@gmail.com");
+
+    fireEvent.click(within(alert).getByRole("button", { name: "管理账号" }));
+    expect(await screen.findByText("网页账号管理")).toBeDefined();
+  });
+
+  it("does not emit a reauth warning or render banner when no account needs reauth", async () => {
+    renderPage();
+
+    await screen.findByTestId("web-account-toolbar-control");
     expect(screen.queryByTestId("web-account-reauth-banner")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows a takeover notice while a web account task waits for interaction and cancels it", async () => {
     renderPage();
 
-    await screen.findByTestId("web-account-switcher-bar");
+    await screen.findByTestId("web-account-toolbar-control");
     await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
 
     await act(async () => {
@@ -451,7 +507,7 @@ describe("ConversationsPage web account management wiring", () => {
   it("refreshes accounts after a web account task reaches a terminal state", async () => {
     renderPage();
 
-    await screen.findByTestId("web-account-switcher-bar");
+    await screen.findByTestId("web-account-toolbar-control");
     await waitFor(() => expect(listAccountsMock).toHaveBeenCalledTimes(1));
 
     await act(async () => {

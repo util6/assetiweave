@@ -29,14 +29,7 @@ describe("SkillBackupLibraryDialog", () => {
     [undefined, "z-50"],
     ["nested" as const, "z-[60]"],
   ])("uses the %s semantic layer", (layer, expectedClass) => {
-    render(
-      <SkillBackupLibraryDialog
-        layer={layer}
-        onClose={vi.fn()}
-        onNotifyError={vi.fn()}
-        open
-      />,
-    );
+    render(<SkillBackupLibraryDialog layer={layer} onClose={vi.fn()} open />);
 
     expect(screen.getByRole("dialog").parentElement?.className).toContain(
       expectedClass,

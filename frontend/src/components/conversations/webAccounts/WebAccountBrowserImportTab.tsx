@@ -11,6 +11,7 @@ import type {
   WebAccountBrowserImportResult,
   WebAccountImportItemStatus,
 } from "../../../types/accounts";
+import { notify } from "../../../store/notifications/notificationStore";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { cn } from "../../../lib/utils";
@@ -24,7 +25,6 @@ import {
 
 export interface WebAccountBrowserImportTabProps {
   onCompleted: () => void | Promise<void>;
-  onNotifyError: (message: string) => void;
   t: Translator;
 }
 
@@ -52,26 +52,24 @@ function profileKey(profile: SystemBrowserProfileView): string {
 
 export function WebAccountBrowserImportTab({
   onCompleted,
-  onNotifyError,
   t,
 }: WebAccountBrowserImportTabProps) {
   const [profiles, setProfiles] = useState<SystemBrowserProfileView[]>([]);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [selectedSites, setSelectedSites] = useState<string[]>([
     ...WEB_ACCOUNT_SITES,
   ]);
   const [importing, setImporting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
   const [result, setResult] = useState<WebAccountBrowserImportResult | null>(
     null,
   );
 
   const enumerate = useCallback(async () => {
     setLoading(true);
-    setLoadError(null);
+    setLoadFailed(false);
     try {
       const next = await listSystemBrowserProfiles();
       setProfiles(next);
@@ -82,8 +80,13 @@ export function WebAccountBrowserImportTab({
         return next.length > 0 ? profileKey(next[0]) : null;
       });
     } catch (cause) {
-      setLoadError(
-        formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")),
+      setLoadFailed(true);
+      notify.error(
+        formatErrorMessage(
+          cause,
+          t("conversation.webAccounts.common.actionFailed"),
+        ),
+        { dedupeKey: "web-accounts:browser-import:profiles-error" },
       );
     } finally {
       setLoading(false);
@@ -114,20 +117,16 @@ export function WebAccountBrowserImportTab({
 
   async function runImport(siteIds: string[]) {
     if (!selectedProfile) {
-      setFormError(
-        t("conversation.webAccounts.wizard.profileRequired"),
-      );
+      setFormError(t("conversation.webAccounts.wizard.profileRequired"));
       return;
     }
     if (siteIds.length === 0) {
-      setFormError(
-        t("conversation.webAccounts.wizard.importSiteRequired"),
-      );
+      setFormError(t("conversation.webAccounts.wizard.importSiteRequired"));
       return;
     }
     setImporting(true);
     setFormError(null);
-    setImportError(null);
+    notify.dismissByDedupeKey("web-accounts:browser-import:import-error");
     try {
       const next = await importWebAccountFromBrowserProfile({
         browser_engine: selectedProfile.browser_engine,
@@ -141,12 +140,16 @@ export function WebAccountBrowserImportTab({
       }
     } catch (cause) {
       // 保留脱敏后的原始错误，同时按特征提示系统授权被拒的处置方式。
-      const message = formatErrorMessage(
+      const rawMessage = formatErrorMessage(
         cause,
         t("conversation.webAccounts.common.actionFailed"),
       );
-      setImportError(message);
-      onNotifyError(message);
+      const message = PERMISSION_ERROR_PATTERN.test(rawMessage)
+        ? `${rawMessage}\n${t("conversation.webAccounts.wizard.result.permissionDenied")}`
+        : rawMessage;
+      notify.error(message, {
+        dedupeKey: "web-accounts:browser-import:import-error",
+      });
     } finally {
       setImporting(false);
     }
@@ -182,16 +185,7 @@ export function WebAccountBrowserImportTab({
         </Button>
       </div>
 
-      {loadError ? (
-        <p
-          className="rounded-xl border border-status-remove/30 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove"
-          role="alert"
-        >
-          {loadError}
-        </p>
-      ) : null}
-
-      {!loading && !loadError && profiles.length === 0 ? (
+      {!loading && !loadFailed && profiles.length === 0 ? (
         <p className="rounded-xl border border-theme-card-border bg-theme-card/55 px-3 py-2 text-body-sm text-on-surface-variant">
           {t("conversation.webAccounts.wizard.profileEmpty")}
         </p>
@@ -201,13 +195,15 @@ export function WebAccountBrowserImportTab({
         {profiles.map((profile) => {
           const key = profileKey(profile);
           const isSelected = key === selectedKey;
-          const label =
-            profile.profile_name?.trim() || profile.profile_id;
+          const label = profile.profile_name?.trim() || profile.profile_id;
           return (
             <Button
-              aria-label={t("conversation.webAccounts.wizard.profileSelectAria", {
-                name: label,
-              })}
+              aria-label={t(
+                "conversation.webAccounts.wizard.profileSelectAria",
+                {
+                  name: label,
+                },
+              )}
               aria-pressed={isSelected}
               className={cn(
                 "h-auto min-h-11 w-full justify-start gap-2 rounded-xl border px-3 py-2 text-left",
@@ -316,18 +312,6 @@ export function WebAccountBrowserImportTab({
       <p className="text-caption text-on-surface-variant">
         {t("conversation.webAccounts.wizard.importAuthorizationHint")}
       </p>
-
-      {importError ? (
-        <div
-          className="grid gap-1 rounded-xl border border-status-remove/30 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove"
-          role="alert"
-        >
-          <span>{importError}</span>
-          {PERMISSION_ERROR_PATTERN.test(importError) ? (
-            <span>{t("conversation.webAccounts.wizard.result.permissionDenied")}</span>
-          ) : null}
-        </div>
-      ) : null}
 
       {result ? (
         <div className="grid gap-2 rounded-xl border border-theme-card-border bg-theme-card/55 p-3">

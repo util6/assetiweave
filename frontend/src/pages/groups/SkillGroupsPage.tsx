@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   ArrowDownWideNarrow,
   ChevronDown,
@@ -83,7 +84,6 @@ interface SkillGroupsPageProps {
   assets: Asset[];
   expandedAssetIds: Set<string>;
   onManualOpen: () => void;
-  onNotifyError: (message: string) => void;
   onOpenSettings: () => void;
   onReady?: () => void;
   onApplyGroupExclusiveMount: (
@@ -124,7 +124,6 @@ export function SkillGroupsPage({
   assets,
   expandedAssetIds,
   onManualOpen,
-  onNotifyError,
   onOpenSettings,
   onReady,
   onApplyGroupExclusiveMount,
@@ -330,7 +329,7 @@ export function SkillGroupsPage({
       });
       await queryClient.fetchQuery(groupsQueryOptions(activeScope));
     } catch (loadError) {
-      onNotifyError(errorMessage(loadError));
+      notify.error(errorMessage(loadError));
     } finally {
       setBusy(false);
     }
@@ -353,7 +352,7 @@ export function SkillGroupsPage({
       });
       setCreateDialogOpen(false);
     } catch (createError) {
-      onNotifyError(errorMessage(createError));
+      notify.error(errorMessage(createError));
     } finally {
       setBusy(false);
     }
@@ -376,7 +375,7 @@ export function SkillGroupsPage({
       });
       setEditingGroup(null);
     } catch (updateError) {
-      onNotifyError(errorMessage(updateError));
+      notify.error(errorMessage(updateError));
     } finally {
       setBusy(false);
     }
@@ -390,7 +389,7 @@ export function SkillGroupsPage({
     try {
       await startBackup(assetIds);
     } catch (backupError) {
-      onNotifyError(errorMessage(backupError));
+      notify.error(errorMessage(backupError));
     }
   }
 
@@ -411,7 +410,7 @@ export function SkillGroupsPage({
       });
       setDeletingGroup(null);
     } catch (deleteError) {
-      onNotifyError(errorMessage(deleteError));
+      notify.error(errorMessage(deleteError));
     } finally {
       setBusy(false);
     }
@@ -462,7 +461,7 @@ export function SkillGroupsPage({
       setExclusivePreview(preview);
       setExclusiveShortcut(shortcut);
     } catch (previewError) {
-      onNotifyError(errorMessage(previewError));
+      notify.error(errorMessage(previewError));
     } finally {
       setExclusiveBusy(false);
     }

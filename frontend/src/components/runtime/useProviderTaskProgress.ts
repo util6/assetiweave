@@ -50,15 +50,6 @@ export function formatTaskStageSummary(task: TaskView): string {
   return label;
 }
 
-export function extractTaskFailureMessage(task: TaskView): string | null {
-  if (task.state !== "failed") return null;
-  const firstFailure = task.failures?.[0];
-  if (firstFailure?.message) {
-    return firstFailure.message;
-  }
-  return task.errorSummary ?? task.error_summary ?? null;
-}
-
 /**
  * 联动 `TaskCenterProvider` 跟踪 `ProviderOps` 后台流水线任务：
  * - 实时提供每个目标（agentId / driver / instanceId）的单飞锁与阶段进度；
@@ -143,47 +134,10 @@ export function useProviderTaskProgress() {
     [activeProviderTasks],
   );
 
-  const latestFailureForTarget = useCallback(
-    (target: string | null | undefined, secondary?: string | null): string | null => {
-      const terminals = (taskCenter?.terminalTasks ?? [])
-        .filter(isProviderOpsTask)
-        .sort((left, right) => {
-          const leftTime =
-            left.finishedAt ??
-            left.finished_at ??
-            left.updatedAt ??
-            left.updated_at ??
-            left.startedAt ??
-            left.started_at ??
-            "";
-          const rightTime =
-            right.finishedAt ??
-            right.finished_at ??
-            right.updatedAt ??
-            right.updated_at ??
-            right.startedAt ??
-            right.started_at ??
-            "";
-          return rightTime.localeCompare(leftTime);
-        });
-      for (const task of terminals) {
-        const meta = readTaskMetadata(task);
-        const hit =
-          (target ? matchesTarget(meta, target) : false) ||
-          (secondary ? matchesTarget(meta, secondary) : false);
-        if (!hit) continue;
-        return task.state === "failed" ? extractTaskFailureMessage(task) : null;
-      }
-      return null;
-    },
-    [taskCenter?.terminalTasks],
-  );
-
   return {
     activeMarketTask,
     activeProviderTasks,
     activeTaskForTarget,
-    latestFailureForTarget,
     trackSubmittedTask,
   };
 }
