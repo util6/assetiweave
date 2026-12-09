@@ -6,6 +6,7 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { ConversationSessionListItem } from "../../types";
 import {
   AppSessionBrowser,
+  findConversationAppShortcut,
   type ConversationAppSessionGroup,
 } from "./AppSessionBrowser";
 
@@ -85,5 +86,40 @@ describe("AppSessionBrowser web app group icons", () => {
     expect(html).not.toContain(
       "grid size-9 shrink-0 place-items-center rounded-xl",
     );
+  });
+
+  it("matches app shortcuts across brand aliases and profileId variations", () => {
+    const claudeShortcut = {
+      profileId: "claude",
+      profileName: "Claude Code",
+      appKind: "claude" as const,
+      displayIcon: "app:claude",
+      accentColor: "#da7756",
+      enabled: true,
+    };
+    const qwenShortcut = {
+      profileId: "qwen",
+      profileName: "Qwen",
+      appKind: "custom" as const,
+      displayIcon: "app:qwen",
+      accentColor: "#615ced",
+      enabled: true,
+    };
+
+    expect(
+      findConversationAppShortcut([claudeShortcut], {
+        appKind: "claude-code",
+        id: "claude_code",
+        name: "Claude Code",
+      }),
+    ).toEqual(claudeShortcut);
+
+    expect(
+      findConversationAppShortcut([qwenShortcut], {
+        appKind: "custom",
+        id: "qwen-web",
+        name: "Qwen Web",
+      }),
+    ).toEqual(qwenShortcut);
   });
 });

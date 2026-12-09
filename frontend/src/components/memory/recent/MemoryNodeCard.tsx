@@ -10,7 +10,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
-import type { AppShortcut } from "../../../types";
 import type {
   LastSyncNodeAction,
   MemoryNavigationTarget,
@@ -37,7 +36,6 @@ import {
 } from "./recentModel";
 
 export interface MemoryNodeCardProps {
-  appShortcuts?: AppShortcut[];
   compactTime?: boolean;
   contextLabel?: string | null;
   highlightUnexplored?: boolean;
@@ -68,7 +66,6 @@ function statusDotClass(status: MemoryNodeStatus): string {
 }
 
 export function MemoryNodeCard({
-  appShortcuts = [],
   compactTime = false,
   contextLabel,
   highlightUnexplored = false,
@@ -157,7 +154,6 @@ export function MemoryNodeCard({
               className="size-10 text-body-sm font-bold shadow-[var(--theme-shadow-control-inset)]"
               displayName={agentDisplayName}
               iconClassName="size-5"
-              shortcuts={appShortcuts}
             />
           ) : (
             <span

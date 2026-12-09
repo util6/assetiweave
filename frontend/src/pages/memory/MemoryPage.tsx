@@ -1,5 +1,5 @@
 import { Brain } from "lucide-react";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { MemoryRecallWorkspace } from "../../components/memory/MemoryRecallWorkspace";
@@ -10,24 +10,17 @@ import {
 } from "../../components/memory/recent/recentModel";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { useI18n } from "../../i18n/I18nProvider";
-import { WorkspaceContext } from "../../router/WorkspaceContext";
 import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
-import type { AppShortcut } from "../../types";
 import type { MemoryNavigationTarget } from "../../types/memory";
 
 export function MemoryPage({
   activeSubNavId,
-  appShortcuts: propAppShortcuts,
   onNavigate,
 }: {
   activeSubNavId: string;
-  appShortcuts?: AppShortcut[];
   onNavigate?: (target: MemoryNavigationTarget) => void;
 }) {
   const { t } = useI18n();
-  const workspace = useContext(WorkspaceContext);
-  const appShortcuts =
-    propAppShortcuts ?? workspace?.catalog.appShortcuts ?? [];
   const isRecall = activeSubNavId === "recall";
   const [recentMetrics, setRecentMetrics] =
     useState<RecentMetricsSummary | null>(null);
@@ -88,7 +81,6 @@ export function MemoryPage({
         <MemoryRecallWorkspace onNavigate={onNavigate} t={t} />
       ) : (
         <MemoryRecentWorkspace
-          appShortcuts={appShortcuts}
           onMetricsChange={setRecentMetrics}
           onNavigateSession={onNavigate}
           onStatusFilterChange={setStatusFilter}

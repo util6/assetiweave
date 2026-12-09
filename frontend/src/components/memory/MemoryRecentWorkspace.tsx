@@ -10,7 +10,6 @@ import {
 import { useCallback, useMemo, useRef, type UIEvent } from "react";
 import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import type { Translator } from "../../i18n/I18nProvider";
-import type { AppShortcut } from "../../types";
 import type {
   MemoryNavigationTarget,
   MemoryNodeStatus,
@@ -53,7 +52,6 @@ import { useMemoryRecentController } from "./recent/useMemoryRecentController";
 export { parseNodeAnchor };
 
 export interface MemoryRecentWorkspaceProps {
-  appShortcuts?: AppShortcut[];
   onEventOpen?: (event: RecentMemoryEvent) => void;
   onMetricsChange?: (metrics: RecentMetricsSummary) => void;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
@@ -63,7 +61,6 @@ export interface MemoryRecentWorkspaceProps {
 }
 
 export function MemoryRecentWorkspace({
-  appShortcuts = [],
   onEventOpen: _legacyOnEventOpen,
   onMetricsChange,
   onNavigateSession,
@@ -436,7 +433,6 @@ export function MemoryRecentWorkspace({
                       minItems={VIRTUALIZATION_MIN_ITEMS}
                       renderItem={(row) => (
                         <MemoryStreamRowItem
-                          appShortcuts={appShortcuts}
                           onNavigateSession={onNavigateSession}
                           onStatusChange={handleRowStatusChange}
                           onToggleProjectHistory={handleToggleProjectHistory}

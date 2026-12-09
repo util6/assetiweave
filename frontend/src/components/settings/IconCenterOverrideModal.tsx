@@ -28,7 +28,7 @@ export interface IconCenterOverrideModalProps {
 }
 
 /**
- * 图标中心单条品牌/运行时自定义编辑弹窗（#394）。
+ * 图标中心单条品牌/运行时自定义编辑弹窗（Issue 394）。
  *
  * 严格遵循 AssetIWeave UI `DialogFrame(layer="nested")` 与标准 `h-10` 底栏按钮规范，
  * 所有 SVG 安全消毒与 Hex 校验由后端 `set_brand_icon_override` 裁决，拦截错误清晰回显。
@@ -234,7 +234,7 @@ export function IconCenterOverrideModal({
               id="icon-center-accent-color"
               maxLength={7}
               onChange={(event) => setAccentDraft(event.target.value)}
-              placeholder="#10B981"
+              placeholder="#RRGGBB"
               value={accentDraft}
             />
           </div>

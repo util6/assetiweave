@@ -85,7 +85,7 @@ function isAcpEntry(entry: BrandIconEntry): boolean {
 }
 
 /**
- * 全局设置 -> 工作区「图标中心」面板（#394）。
+ * 全局设置 -> 工作区「图标中心」面板（Issue 394）。
  *
  * 上半区管理远程图标清单源（`default / database / env` 来源、保存、恢复默认、立即同步），
  * 下半区展示全量合并后的品牌与 ACP 运行时图标，支持搜索、分类过滤、自定义编辑器与直达定位。

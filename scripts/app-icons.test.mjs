@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ACP_OVERLAPPING_BRAND_IDS,
+  checkAcpMarketOverlapAlignment,
   checkAdapterMappings,
   checkAppRegistry,
   checkBundledAppIcons,
   checkCrossEndConsistency,
+  checkNoBrandIconRegressions,
   extractFrontendAppKinds,
   extractRustAppKinds,
   normalizeBrandKey,
@@ -60,8 +63,8 @@ test("registry validation reports malformed entries", () => {
     "Bad ID: display_name must be a non-empty string",
     "Bad ID: legacy_icon must be a non-empty string",
     "Bad ID: accent_color must be a six-digit hex color",
-    "Bad ID: viewBox must be valid coordinates",
-    "Bad ID: SVG must contain at least one path with d",
+    "Bad ID: viewBox must be valid positive dimensions",
+    "Bad ID: SVG must contain at least one geometric primitive",
   ]);
 });
 
@@ -189,6 +192,90 @@ test("the registry reader accepts plain JSON without evaluating source code", ()
 test("validateSvgSource rejects a non-SVG root", () => {
   assert.deepEqual(validateSvgSource('<div viewBox="0 0 24 24"></div>'), [
     "root element must be svg",
-    "SVG must contain at least one path with d",
+    "SVG must contain at least one geometric primitive",
   ]);
+});
+
+test("validateSvgSource accepts float viewBox with safe multi-primitive geometry and blocks unsafe SVG constructs", () => {
+  assert.deepEqual(
+    validateSvgSource(
+      '<svg viewBox="0 0 24.5 24.5"><rect x="2" y="2" width="20" height="20" stroke="currentColor"/><circle cx="12" cy="12" r="4"/></svg>',
+    ),
+    [],
+  );
+
+  const scriptErrors = validateSvgSource(
+    '<svg viewBox="0 0 24 24" onload="alert(1)"><script>alert(1)</script><path d="M0 0h24v24H0z"/></svg>',
+  );
+  assert.equal(
+    scriptErrors.includes("SVG contains disallowed active or external element"),
+    true,
+  );
+  assert.equal(
+    scriptErrors.includes("SVG contains disallowed event handler or unsafe URI attribute"),
+    true,
+  );
+
+  const foreignErrors = validateSvgSource(
+    '<svg viewBox="0 0 24 24"><foreignObject><div>x</div></foreignObject></svg>',
+  );
+  assert.equal(
+    foreignErrors.includes("SVG contains disallowed active or external element"),
+    true,
+  );
+});
+
+test("checkAcpMarketOverlapAlignment detects offline overlapping brand drift", () => {
+  const fullAgents = ACP_OVERLAPPING_BRAND_IDS.map((id) => ({ id }));
+  const fullRegistry = registry([
+    app({ id: "codebuddy", aliases: ["codebuddy-code"] }),
+    app({ id: "opencode", aliases: ["opencode-v2"] }),
+    app({ id: "qwen", aliases: ["qwen-code"] }),
+    app({ id: "gemini" }),
+    app({ id: "kiro" }),
+    app({ id: "cursor" }),
+    app({ id: "qoder" }),
+  ]);
+  assert.deepEqual(checkAcpMarketOverlapAlignment(fullRegistry, fullAgents), []);
+
+  const driftedRegistry = registry([
+    app({ id: "codebuddy", aliases: [] }),
+    app({ id: "opencode", aliases: ["opencode-v2"] }),
+    app({ id: "qwen", aliases: ["qwen-code"] }),
+    app({ id: "gemini" }),
+    app({ id: "kiro" }),
+    app({ id: "cursor" }),
+    app({ id: "qoder" }),
+  ]);
+  assert.deepEqual(checkAcpMarketOverlapAlignment(driftedRegistry, fullAgents), [
+    "offline ACP overlapping brand 'codebuddy-code' does not resolve to app-registry.json",
+  ]);
+});
+
+test("checkNoBrandIconRegressions blocks private brand SVG wrappers and external CDN <img> rendering", () => {
+  assert.deepEqual(
+    checkNoBrandIconRegressions([
+      {
+        file: "frontend/src/components/apps/AppBrandBadge.tsx",
+        content: "<img src={iconUrl} />",
+      },
+      {
+        file: "frontend/src/components/runtime/market/RuntimeMarketRow.tsx",
+        content: '<AppBrandBadge appKind={entry.id} />',
+      },
+    ]),
+    [],
+  );
+
+  const violations = checkNoBrandIconRegressions([
+    {
+      file: "frontend/src/components/runtime/BadRow.tsx",
+      content: 'import { RuntimeBrandIcon } from "./RuntimeBrandIcon";',
+    },
+    {
+      file: "frontend/src/pages/runtime/BadMarket.tsx",
+      content: '<img src="https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg" />',
+    },
+  ]);
+  assert.equal(violations.length, 2);
 });

@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
-import type { AppShortcut } from "../../types";
 import type {
   LastSyncNodeAction,
   MemoryNavigationTarget,
@@ -27,7 +26,6 @@ export type {
 };
 
 export interface RecentTopicTreeProps {
-  appShortcuts?: AppShortcut[];
   collapsedTopicKeys?: ReadonlySet<string>;
   expandedHistorySlugs?: Set<string>;
   fullProjectStates?: Record<string, MemoryProjectStateView | null>;
@@ -53,7 +51,6 @@ export interface RecentTopicTreeProps {
 }
 
 export function RecentTopicTree({
-  appShortcuts = [],
   collapsedTopicKeys: controlledCollapsedKeys,
   expandedHistorySlugs,
   fullProjectStates,
@@ -136,7 +133,6 @@ export function RecentTopicTree({
     <div className="flex flex-col gap-3" data-testid="recent-topic-tree">
       {rows.map((row) => (
         <MemoryStreamRowItem
-          appShortcuts={appShortcuts}
           key={row.key}
           onNavigateSession={onNavigateSession}
           onStatusChange={onStatusChange}

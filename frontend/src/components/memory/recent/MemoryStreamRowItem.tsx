@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { memo } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
-import type { AppShortcut } from "../../../types";
 import type {
   MemoryNavigationTarget,
   MemoryNodeStatus,
@@ -26,7 +25,6 @@ import { MemoryNodeCard } from "./MemoryNodeCard";
 import type { MemoryStreamRow } from "./memoryStreamProjection";
 
 export interface MemoryStreamRowItemProps {
-  appShortcuts?: AppShortcut[];
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
   onStatusChange?: (
     node: RecentTreeNodeView,
@@ -104,7 +102,6 @@ export function MemoryStreamRowSkeleton({ row }: { row?: MemoryStreamRow }) {
 }
 
 export const MemoryStreamRowItem = memo(function MemoryStreamRowItem({
-  appShortcuts = [],
   onNavigateSession,
   onStatusChange,
   onToggleProjectHistory,
@@ -265,7 +262,6 @@ export const MemoryStreamRowItem = memo(function MemoryStreamRowItem({
           data-depth={row.depth}
         >
           <MemoryNodeCard
-            appShortcuts={appShortcuts}
             highlightUnexplored
             lastSyncAction={row.lastSyncAction}
             node={row.node}
@@ -332,7 +328,6 @@ export const MemoryStreamRowItem = memo(function MemoryStreamRowItem({
     case "date-node":
       return (
         <MemoryNodeCard
-          appShortcuts={appShortcuts}
           compactTime
           contextLabel={row.topicName}
           highlightUnexplored
