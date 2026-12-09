@@ -155,6 +155,20 @@ pub struct ProviderCapabilities {
     pub supports_text_generation: bool,
     /// Supports host-injected MCP tool servers.
     pub supports_mcp_tools: bool,
+    /// Can run a single turn without leaving any session residue behind.
+    ///
+    /// This is the admission key for the stateless-ephemeral workload class. A dedicated
+    /// driver satisfies it through its own native traceless mode (Codex `thread/start
+    /// { ephemeral: true }`, Claude `--no-session-persistence`); an ACP agent satisfies it
+    /// **iff** its `initialize` handshake advertised `sessionCapabilities.delete`.
+    pub supports_ephemeral_session: bool,
+    /// Accepts image content blocks as prompt context (`promptCapabilities.image`).
+    pub supports_image_input: bool,
+    /// Accepts audio content blocks as prompt context (`promptCapabilities.audio`).
+    pub supports_audio_input: bool,
+    /// Accepts embedded context / resource blocks as prompt context
+    /// (`promptCapabilities.embeddedContext`).
+    pub supports_embedded_context: bool,
     /// True when the provider natively enforces [`PermissionMode`] rather than client-boundary hints.
     pub native_permission_enforcement: bool,
     /// Native permission modes enforced by this provider.
@@ -585,6 +599,59 @@ pub enum ProbeMode {
     ActiveRefresh,
 }
 
+/// How trustworthy the capability snapshot attached to a status row currently is.
+///
+/// The capability fields alone cannot say whether they were observed from a real protocol
+/// handshake or merely declared by a driver for a binary version that has since been
+/// upgraded. This state is the second half of that answer and is what capability gating
+/// reads instead of branching on [`DriverKind`] or any runtime name.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityProbeState {
+    /// No handshake has ever confirmed these capabilities: every optional capability must
+    /// be read as "待探活确认", never as a supported badge.
+    #[default]
+    Unprobed,
+    /// A real `initialize` handshake (or a native driver's own declaration for the detected
+    /// binary version) produced these capabilities.
+    Confirmed,
+    /// The capabilities were confirmed for an older runtime version than the one now
+    /// detected on disk, so any negative verdict in them is stale and must be re-probed.
+    VersionChangedNeedsRevalidation,
+}
+
+impl CapabilityProbeState {
+    /// Returns true when the snapshot may be used to admit a capability-gated workload.
+    pub const fn is_confirmed(self) -> bool {
+        matches!(self, Self::Confirmed)
+    }
+
+    /// Returns true when a re-probe is required before the snapshot can be trusted again.
+    pub const fn needs_revalidation(self) -> bool {
+        matches!(self, Self::VersionChangedNeedsRevalidation)
+    }
+}
+
+/// Result of a lightweight capability handshake that creates no session.
+///
+/// Drivers that can negotiate capabilities over a bare `initialize` return this from
+/// [`crate::adapter::ProviderAdapter::probe_capabilities`]; the control plane then persists
+/// it as [`ProviderStatusSnapshot::capabilities`] plus [`ProviderStatusSnapshot::probed_version`]
+/// with [`CapabilityProbeState::Confirmed`].
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct CapabilityProbe {
+    /// Capabilities observed in the handshake response.
+    #[serde(default)]
+    pub capabilities: ProviderCapabilities,
+    /// Runtime version reported by the agent (`agentInfo.version`), when advertised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probed_version: Option<String>,
+    /// First authentication method the agent advertised, when any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
+}
+
 /// Cached or freshly probed status snapshot for a single [`ProviderInstanceId`].
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -602,6 +669,16 @@ pub struct ProviderStatusSnapshot {
     pub account_identifier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// Runtime version the capability snapshot was confirmed against.
+    ///
+    /// This is deliberately separate from [`Self::version`], which is whatever the control
+    /// plane currently detects on disk. When the two diverge the cached capability verdicts
+    /// belong to an older binary and must be re-validated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probed_version: Option<String>,
+    /// How trustworthy [`Self::capabilities`] currently is.
+    #[serde(default)]
+    pub capability_probe_state: CapabilityProbeState,
     #[serde(default)]
     pub capabilities: ProviderCapabilities,
     #[serde(default)]

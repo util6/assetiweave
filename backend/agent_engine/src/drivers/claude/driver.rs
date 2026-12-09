@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
+use crate::core::declared_probe_state;
 use crate::sandbox::{app_cache_root, ProbeScratchDir};
 
 use super::{
@@ -63,6 +64,12 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
         supports_steering_by_restart: false,
         supports_text_generation: true,
         supports_mcp_tools: true,
+        // `--no-session-persistence` keeps a one-shot turn off disk, so the driver natively
+        // satisfies the traceless-execution requirement.
+        supports_ephemeral_session: true,
+        supports_image_input: true,
+        supports_audio_input: false,
+        supports_embedded_context: true,
         native_permission_enforcement: true,
         supported_permission_modes: vec![
             agent_contracts::PermissionMode::Supervised,
@@ -402,6 +409,8 @@ fn unavailable_status(
         auth_status,
         account_identifier: config.account_identifier.clone(),
         version,
+        probed_version: None,
+        capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
         capabilities: claude_capabilities(),
         models: models_for_instance(config),
         models_retained: false,
@@ -475,7 +484,9 @@ impl ProviderAdapter for ClaudeDriver {
                 state: ProviderHealthState::Ready,
                 auth_status,
                 account_identifier: config.account_identifier.clone(),
-                version,
+                version: version.clone(),
+                probed_version: version.clone(),
+                capability_probe_state: declared_probe_state(version.as_deref()),
                 capabilities: claude_capabilities(),
                 models: models_for_instance(config),
                 models_retained: false,
@@ -501,7 +512,11 @@ impl ProviderAdapter for ClaudeDriver {
                     auth_status
                 },
                 account_identifier: config.account_identifier.clone(),
-                version: probe.version.or(version),
+                capability_probe_state: declared_probe_state(
+                    probe.version.as_deref().or(version.as_deref()),
+                ),
+                probed_version: probe.version.clone().or_else(|| version.clone()),
+                version: probe.version.clone().or(version),
                 capabilities: claude_capabilities(),
                 models: merge_reported(models_for_instance(config), &probe.models),
                 models_retained: false,

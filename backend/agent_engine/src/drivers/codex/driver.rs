@@ -26,6 +26,7 @@ use super::{
     session::{preferred_rate_limits, CodexSession},
     usage::codex_usage_limits,
 };
+use crate::core::declared_probe_state;
 use crate::drivers::codex::home::CodexHomeError;
 use crate::sandbox::{
     app_cache_root, build_child_environment, plan_layout, ProbeScratchDir, SandboxPlan,
@@ -68,6 +69,12 @@ pub(super) fn codex_capabilities() -> ProviderCapabilities {
         supports_steering_by_restart: true,
         supports_text_generation: true,
         supports_mcp_tools: true,
+        // `thread/start { ephemeral: true }` keeps a one-shot turn entirely in memory, so the
+        // driver natively satisfies the traceless-execution requirement.
+        supports_ephemeral_session: true,
+        supports_image_input: true,
+        supports_audio_input: false,
+        supports_embedded_context: true,
         native_permission_enforcement: true,
         supported_permission_modes: vec![
             agent_contracts::PermissionMode::Supervised,
@@ -558,6 +565,8 @@ fn unavailable_status(
         auth_status,
         account_identifier: config.account_identifier.clone(),
         version,
+        probed_version: None,
+        capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
         capabilities: codex_capabilities(),
         models: fallback_models(),
         models_retained: false,
@@ -624,7 +633,9 @@ impl ProviderAdapter for CodexDriver {
                 state: ProviderHealthState::Ready,
                 auth_status: CodexDriver::auth_status(&layout),
                 account_identifier: config.account_identifier.clone(),
-                version,
+                version: version.clone(),
+                probed_version: version.clone(),
+                capability_probe_state: declared_probe_state(version.as_deref()),
                 capabilities: codex_capabilities(),
                 models: fallback_models(),
                 models_retained: false,
@@ -650,7 +661,11 @@ impl ProviderAdapter for CodexDriver {
                     CodexDriver::auth_status(&layout)
                 },
                 account_identifier: config.account_identifier.clone(),
-                version: probe.version.or(version),
+                capability_probe_state: declared_probe_state(
+                    probe.version.as_deref().or(version.as_deref()),
+                ),
+                probed_version: probe.version.clone().or_else(|| version.clone()),
+                version: probe.version.clone().or(version),
                 capabilities: codex_capabilities(),
                 models: probe.models,
                 models_retained: false,

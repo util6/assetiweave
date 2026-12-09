@@ -1,6 +1,7 @@
 //! Strict generic ACP runtime.
 
 pub mod bridge;
+pub mod capabilities;
 pub mod client;
 pub mod events;
 pub mod flavor;
@@ -14,6 +15,7 @@ pub mod transport;
 pub use bridge::{
     answers_to_content, elicitation_questions, AcpBridge, InputChoice, PermissionChoice,
 };
+pub use capabilities::{auth_method, capabilities_from_handshake, handshake_probe, probed_version};
 pub use client::{AcpClientOptions, AcpConnection};
 pub use flavor::SharedAcpFlavorHook;
 pub use mcp_bridge::McpBridge;

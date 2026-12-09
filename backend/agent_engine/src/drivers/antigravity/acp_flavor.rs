@@ -160,6 +160,12 @@ pub fn capabilities(usage_query: bool) -> ProviderCapabilities {
         supports_steering_by_restart: false,
         supports_text_generation: false,
         supports_mcp_tools: true,
+        // Overwritten from the real `initialize` handshake when an active probe runs; the
+        // declarative value stays false because nothing has been observed yet.
+        supports_ephemeral_session: false,
+        supports_image_input: false,
+        supports_audio_input: false,
+        supports_embedded_context: false,
         native_permission_enforcement: true,
         supported_permission_modes: runtime_modes(false),
         max_recommended_handoff_chars: None,

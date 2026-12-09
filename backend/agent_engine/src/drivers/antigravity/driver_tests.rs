@@ -31,14 +31,18 @@ use super::{
 
 struct StubTransport {
     native: AntigravityNativeSession,
+    handshake: AntigravityHandshake,
     closed: Mutex<Vec<String>>,
+    deleted: Mutex<Vec<String>>,
 }
 
 impl StubTransport {
     fn new() -> Self {
         Self {
             native: native_session(),
+            handshake: AntigravityHandshake::default(),
             closed: Mutex::new(Vec::new()),
+            deleted: Mutex::new(Vec::new()),
         }
     }
 
@@ -48,8 +52,29 @@ impl StubTransport {
         native.config_options = Vec::new();
         Self {
             native,
+            handshake: AntigravityHandshake::default(),
             closed: Mutex::new(Vec::new()),
+            deleted: Mutex::new(Vec::new()),
         }
+    }
+
+    /// A release that declares `sessionCapabilities.delete` in its handshake.
+    fn declaring_session_delete() -> Self {
+        let mut transport = Self::new();
+        transport.handshake = AntigravityHandshake {
+            agent_capabilities: serde_json::from_value(json!({
+                "loadSession": false,
+                "sessionCapabilities": { "resume": {}, "close": {}, "delete": {} }
+            }))
+            .expect("agent capabilities"),
+            agent_version: Some("1.6.0".to_string()),
+            auth_method: Some("oauth".to_string()),
+        };
+        transport
+    }
+
+    fn deleted(&self) -> Vec<String> {
+        self.deleted.lock().expect("deleted").clone()
     }
 }
 
@@ -80,8 +105,8 @@ impl AntigravityTransport for StubTransport {
     async fn initialize(
         &self,
         _client_info: AntigravityClientInfo,
-    ) -> Result<(), agent_contracts::ProviderError> {
-        Ok(())
+    ) -> Result<AntigravityHandshake, agent_contracts::ProviderError> {
+        Ok(self.handshake.clone())
     }
 
     async fn new_session(
@@ -141,6 +166,27 @@ impl AntigravityTransport for StubTransport {
             .expect("closed")
             .push(session_id.to_string());
         Ok(())
+    }
+
+    async fn delete_session(
+        &self,
+        session_id: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<bool, agent_contracts::ProviderError> {
+        if self
+            .handshake
+            .agent_capabilities
+            .session_capabilities
+            .delete
+            .is_none()
+        {
+            return Ok(false);
+        }
+        self.deleted
+            .lock()
+            .expect("deleted")
+            .push(session_id.to_string());
+        Ok(true)
     }
 }
 
@@ -671,4 +717,81 @@ async fn native_primary_probe_passes_gcp_config_and_env_overrides_into_launch_pl
         plans[0].env.get("AGY_EXTRA_TOKEN").map(String::as_str),
         Some("tok-123")
     );
+}
+
+#[tokio::test]
+async fn active_probe_honours_handshake_truth_and_deletes_the_probe_session() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let transport = std::sync::Arc::new(StubTransport::declaring_session_delete());
+    factory.push(transport.clone());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("create token dir");
+    std::fs::write(&token, b"{}").expect("write token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::ActiveRefresh)
+        .await
+        .expect("probe");
+
+    assert_eq!(
+        status.capability_probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed
+    );
+    assert_eq!(status.probed_version.as_deref(), Some("1.6.0"));
+    assert!(
+        status.capabilities.supports_ephemeral_session,
+        "a release that declares session/delete can run a traceless single turn"
+    );
+    assert!(status.capabilities.supports_native_session_delete);
+    assert_eq!(transport.deleted(), vec!["native-1".to_string()]);
+}
+
+#[tokio::test]
+async fn active_probe_reports_no_traceless_execution_without_a_declared_delete() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let transport = std::sync::Arc::new(StubTransport::new());
+    factory.push(transport.clone());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("create token dir");
+    std::fs::write(&token, b"{}").expect("write token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::ActiveRefresh)
+        .await
+        .expect("probe");
+
+    assert!(!status.capabilities.supports_ephemeral_session);
+    assert!(!status.capabilities.supports_native_session_delete);
+    assert!(transport.deleted().is_empty());
+}
+
+#[tokio::test]
+async fn passive_probe_reports_capabilities_as_unprobed() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let status = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("probe");
+
+    assert_eq!(
+        status.capability_probe_state,
+        agent_contracts::CapabilityProbeState::Unprobed
+    );
+    assert_eq!(status.probed_version, None);
+    assert!(!status.capabilities.supports_ephemeral_session);
 }

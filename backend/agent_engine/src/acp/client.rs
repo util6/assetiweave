@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
     CancelNotification, ClientCapabilities, CloseSessionRequest, CreateElicitationRequest,
-    CreateElicitationResponse, CreateTerminalRequest, CreateTerminalResponse,
+    CreateElicitationResponse, CreateTerminalRequest, CreateTerminalResponse, DeleteSessionRequest,
     ElicitationAcceptAction, ElicitationAction, FileSystemCapabilities, Implementation,
     InitializeRequest, InitializeResponse, KillTerminalRequest, KillTerminalResponse,
     LoadSessionRequest, LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse,
@@ -399,14 +399,54 @@ impl AcpConnection {
 
     /// Creates a new ACP session.
     pub async fn new_session(&self, cwd: PathBuf) -> Result<NewSessionResponse, ProviderError> {
+        self.new_session_typed(cwd)
+            .await
+            .map_err(|error| request_error("session/new", error))
+    }
+
+    /// Creates a new ACP session, preserving the raw JSON-RPC error for code-level decisions.
+    ///
+    /// Some agents answer the first `session/new` with `-32603` while still warming up; only
+    /// a typed error lets the caller retry exactly that case instead of matching on prose.
+    pub async fn new_session_typed(
+        &self,
+        cwd: PathBuf,
+    ) -> Result<NewSessionResponse, agent_client_protocol::Error> {
         let request = NewSessionRequest::new(cwd)
             .additional_directories(self.options.extra_roots.clone())
             .mcp_servers(self.session_mcp_servers());
-        self.connection
-            .send_request(request)
-            .block_task()
+        self.connection.send_request(request).block_task().await
+    }
+
+    /// Deletes an ACP session when the agent advertised `sessionCapabilities.delete`.
+    ///
+    /// Returns `Ok(false)` when the capability is absent, so callers can call this
+    /// unconditionally. The request carries its own short deadline: a wedged agent must not
+    /// hold a probe teardown open.
+    pub async fn delete_session(
+        &self,
+        session_id: SessionId,
+        timeout: Duration,
+    ) -> Result<bool, ProviderError> {
+        if self
+            .initialize
+            .agent_capabilities
+            .session_capabilities
+            .delete
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let request = DeleteSessionRequest::new(session_id);
+        match tokio::time::timeout(timeout, self.connection.send_request(request).block_task())
             .await
-            .map_err(|error| request_error("session/new", error))
+        {
+            Ok(Ok(_)) => Ok(true),
+            Ok(Err(error)) => Err(request_error("session/delete", error)),
+            Err(_) => Err(ProviderError::Timeout {
+                message: format!("ACP session/delete timed out after {timeout:?}"),
+            }),
+        }
     }
 
     /// Closes an ACP session when the agent advertises the `session/close` capability.
