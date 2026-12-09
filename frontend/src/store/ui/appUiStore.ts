@@ -4,6 +4,7 @@ import type { SettingsPanelId } from "../settings/settingsSchema";
 
 export interface AppUiState {
   settingsPanel: SettingsPanelId | null;
+  iconCenterTargetBrand: string | null;
   scriptMarketRecordKind: ConversationRecordKind | null;
   runtimeRequestedTab: "installed" | "market" | null;
   logViewerOpen: boolean;
@@ -11,6 +12,8 @@ export interface AppUiState {
   conversationSearchDialogOpen: boolean;
   updateDialogMode: "intro" | "update" | null;
   openSettings(panel?: SettingsPanelId): void;
+  openIconCenterForBrand(brandKey: string): void;
+  clearIconCenterTargetBrand(): void;
   closeSettings(): void;
   openScriptMarket(recordKind?: ConversationRecordKind): void;
   closeScriptMarket(): void;
@@ -26,6 +29,7 @@ export interface AppUiState {
 export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
   create<AppUiState>()((set) => ({
     settingsPanel: null,
+    iconCenterTargetBrand: null,
     scriptMarketRecordKind: null,
     runtimeRequestedTab: null,
     logViewerOpen: false,
@@ -34,7 +38,13 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
     updateDialogMode: null,
     openSettings: (panel: SettingsPanelId = "general.appearance") =>
       set({ settingsPanel: panel }),
-    closeSettings: () => set({ settingsPanel: null }),
+    openIconCenterForBrand: (brandKey: string) =>
+      set({
+        settingsPanel: "workspace.icons",
+        iconCenterTargetBrand: brandKey,
+      }),
+    clearIconCenterTargetBrand: () => set({ iconCenterTargetBrand: null }),
+    closeSettings: () => set({ settingsPanel: null, iconCenterTargetBrand: null }),
     openScriptMarket: (recordKind: ConversationRecordKind = "session") =>
       set({ scriptMarketRecordKind: recordKind, settingsPanel: null }),
     closeScriptMarket: () => set({ scriptMarketRecordKind: null }),

@@ -1,10 +1,12 @@
 import {
   ArrowUpCircle,
   Loader2,
+  Pencil,
   Power,
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { useAppUiStore } from "../../../store/ui/appUiStore";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
@@ -94,13 +96,31 @@ export function RuntimeDetailPanel({
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
-          <AppBrandBadge
-            appKind={resolveRuntimeBrandKey(row)}
-            className="size-11 shrink-0 rounded-2xl"
-            displayName={row.displayName}
-            iconClassName="size-6"
-            tone={isFirstPartyDriver(row.driver) ? "theme" : "brand"}
-          />
+          <Button
+            aria-label={`自定义 ${row.displayName} 图标`}
+            className="group relative h-auto shrink-0 rounded-2xl p-0 hover:bg-transparent"
+            onClick={() =>
+              useAppUiStore
+                .getState()
+                .openIconCenterForBrand(resolveRuntimeBrandKey(row))
+            }
+            type="button"
+            variant="ghost"
+          >
+            <AppBrandBadge
+              appKind={resolveRuntimeBrandKey(row)}
+              className="size-11 shrink-0 rounded-2xl"
+              displayName={row.displayName}
+              iconClassName="size-6"
+              tone={isFirstPartyDriver(row.driver) ? "theme" : "brand"}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-theme-control-border bg-theme-surface text-on-surface-variant opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              <Pencil className="size-2.5" />
+            </span>
+          </Button>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <TruncatedText className="text-body-md font-semibold text-on-surface">

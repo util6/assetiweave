@@ -58,6 +58,7 @@ export type SettingsPanelId =
   | "general.storage"
   | "workspace.menu"
   | "workspace.shortcuts"
+  | "workspace.icons"
   | "agents.runtime"
   /** @deprecated Kept for links from older desktop builds. */
   | "agents.market"

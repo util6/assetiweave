@@ -90,6 +90,7 @@ import {
   resolveCatalogViews,
 } from "./modelManagementAdapters";
 import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
+import { IconCenterSettingsPanel } from "./IconCenterSettingsPanel";
 import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
 import { ConversationContentCardColorControl } from "./ConversationContentCardColors";
@@ -279,6 +280,11 @@ export function GlobalSettingsDialog({
             id: "workspace.shortcuts",
             icon: MousePointerClick,
             label: t("settings.section.shortcuts"),
+          },
+          {
+            id: "workspace.icons",
+            icon: Palette,
+            label: t("settings.section.icons"),
           },
         ],
       },
@@ -1869,6 +1875,8 @@ export function GlobalSettingsDialog({
                 </SortableMenuList>
               </MenuSection>
             )}
+
+            {activePanel === "workspace.icons" && <IconCenterSettingsPanel />}
 
             {activePanel === "conversations.sessions" && (
               <SettingsGroup>

@@ -17,6 +17,7 @@ import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { NotificationBanner } from "../../components/notifications/NotificationBanner";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { useAppUiStore } from "../../store/ui/appUiStore";
 import { builtinBrandIconSeed } from "../../store/brandIcons/brandIconSeed";
 import {
   publishBrandIconRegistry,
@@ -278,6 +279,7 @@ function renderPage(queryClient = createTestQueryClient()) {
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
   useNotificationStore.getState().clear();
+  useAppUiStore.getState().closeSettings();
   resetBrandIconRegistryForTests();
   mockTaskCenterState.activeTasks = [];
   mockTaskCenterState.terminalTasks = [];
@@ -580,6 +582,18 @@ describe("runtime management workspace", () => {
       fireEvent.click(row);
     }
     expect(document.querySelectorAll("img").length).toBe(0);
+  });
+
+  it("deep-links to global Icon Center settings when clicking the runtime detail icon shortcut", async () => {
+    renderPage();
+    const editIconButton = await screen.findByRole("button", {
+      name: "自定义 Claude Code 图标",
+    });
+    fireEvent.click(editIconButton);
+
+    const ui = useAppUiStore.getState();
+    expect(ui.settingsPanel).toBe("workspace.icons");
+    expect(ui.iconCenterTargetBrand).toBe("claude");
   });
 
   it("shows offline explanation in source badge tooltip without inline banner and disables only the conflicting target during an active maintenance task", async () => {
