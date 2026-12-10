@@ -551,3 +551,85 @@ async fn a_passive_probe_persists_the_revalidation_flag_after_an_upgrade() {
         "the flag must be written back so the providers domain refreshes"
     );
 }
+
+/// A freshly installed marketplace runtime or a freshly registered custom ACP instance must be
+/// able to light up its capability matrix through the **zero-session** `initialize` handshake
+/// (#405 AC3): no session may be created, and the confirmed truth plus `probed_version` must
+/// survive a later read.
+#[tokio::test]
+async fn a_newly_registered_instance_lights_up_capabilities_without_creating_a_session() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::GenericAcp));
+    adapter.set_capability_probe_state(agent_contracts::CapabilityProbeState::Unprobed);
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts
+        .create_instance("acp-fresh", DriverKind::GenericAcp)
+        .await;
+
+    let snapshot = ts
+        .service
+        .handshake_capabilities(&record.config.instance_id)
+        .await
+        .expect("lightweight handshake");
+
+    assert_eq!(adapter.capability_handshakes(), 1);
+    assert_eq!(
+        adapter.open_session_count(),
+        0,
+        "the lightweight handshake must never create a session"
+    );
+    assert_eq!(
+        snapshot.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed
+    );
+    assert_eq!(snapshot.probed_version.as_deref(), Some("9.9.9"));
+
+    // The write-back must survive a later read, not just the returned value.
+    let reread = ts
+        .service
+        .cached_status(&record.config.instance_id)
+        .await
+        .expect("cached status")
+        .expect("a persisted snapshot");
+    assert_eq!(
+        reread.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed
+    );
+    assert_eq!(reread.probed_version.as_deref(), Some("9.9.9"));
+}
+
+/// A handshake that cannot reach the agent must not erase what is already known, and must not
+/// be reported as a confirmed snapshot.
+#[tokio::test]
+async fn a_failed_handshake_leaves_the_previous_snapshot_untouched() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::GenericAcp));
+    adapter.set_capability_probe_state(agent_contracts::CapabilityProbeState::Unprobed);
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts
+        .create_instance("acp-broken", DriverKind::GenericAcp)
+        .await;
+    ts.service
+        .probe_passive(&record.config.instance_id)
+        .await
+        .expect("passive probe");
+
+    adapter.set_probe_error(ProviderError::RuntimeUnavailable {
+        message: "agent is not installed".to_string(),
+    });
+    let error = ts
+        .service
+        .handshake_capabilities(&record.config.instance_id)
+        .await
+        .expect_err("a broken agent must fail the handshake");
+    assert!(error.to_string().contains("not installed"), "{error}");
+
+    let reread = ts
+        .service
+        .cached_status(&record.config.instance_id)
+        .await
+        .expect("cached status")
+        .expect("a persisted snapshot");
+    assert!(
+        !reread.capabilities.probe_state.is_confirmed(),
+        "a failed handshake must never confirm anything"
+    );
+}
