@@ -3,9 +3,9 @@ use super::*;
 use crate::backend::application::agents::ResolvedAiBinding;
 use crate::backend::infrastructure::agent_execution::AiExecutionError;
 use agent_contracts::{
-    AiBusinessSlot, AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
-    AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, ModelDescriptor,
-    ProviderInstanceId,
+    AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
+    AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot,
+    ModelDescriptor, ProviderInstanceId,
 };
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
@@ -174,7 +174,11 @@ async fn prompt_optimization_uses_its_own_slot_binding() {
 
     let result = optimize_prompt(
         runtime.clone(),
-        bound_for(AiBusinessSlot::PromptOptimization, "codex", Some("reasoning")),
+        bound_for(
+            AiBusinessSlot::PromptOptimization,
+            "codex",
+            Some("reasoning"),
+        ),
         PromptOptimizationRequest {
             provider: ConversationTranslationProvider::Cli,
             prompt: "optimize this prompt".to_string(),
@@ -344,8 +348,10 @@ fn bound_models_come_from_the_bound_instance_only() {
         display_name: "OpenCode".to_string(),
         enabled: true,
         available: true,
-        capabilities: agent_contracts::ProviderCapabilities::default(),
-        capability_probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+        capabilities: agent_contracts::ProviderCapabilities {
+            probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+            ..agent_contracts::ProviderCapabilities::default()
+        },
         models: vec![ModelDescriptor::simple("model/a", "A")],
         default_model: None,
     }];

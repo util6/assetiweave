@@ -334,10 +334,7 @@ async fn save_app_settings_keeps_a_binding_whose_instance_is_gone() {
         .await
         .expect("an unusable binding must still be saved");
 
-    let view = service
-        .ai_business_bindings()
-        .await
-        .expect("bindings view");
+    let view = service.ai_business_bindings().await.expect("bindings view");
     let slot = view
         .slots
         .iter()

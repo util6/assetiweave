@@ -28,6 +28,7 @@ pub use adapter::{
     SelectionTransitionRequest, SelectionTransitionStrategy, StartTurnRequest, SteerTurnRequest,
     TurnMessageInput,
 };
+pub use ai_binding::{AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot};
 pub use envelope::{
     CommandEnvelope, ControlPlaneCommand, ControlPlaneEvent, OrderedEventEnvelope, StreamFrame,
     SubscribeShellRequest, SubscribeThreadRequest,
@@ -69,4 +70,3 @@ pub use workload::{
     admission_for_purpose, evaluate_requirements, missing_capabilities, AiWorkloadClass,
     Capability, CapabilityAdmission,
 };
-pub use ai_binding::{AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot};

@@ -296,9 +296,7 @@ impl AppService {
     /// (unknown slot, non-string id, unparseable instance slug) are refused.
     fn validate_ai_business_bindings(&self, settings: &Value) -> AppResult<()> {
         let Some(bindings) = settings
-            .get(
-                crate::backend::infrastructure::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY,
-            )
+            .get(crate::backend::infrastructure::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY)
             .and_then(Value::as_object)
         else {
             return Ok(());

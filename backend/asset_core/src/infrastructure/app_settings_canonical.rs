@@ -140,7 +140,10 @@ fn normalize_shared_ai_settings(settings: &mut Value) {
     );
 
     let bindings = build_ai_business_bindings(root, &runtime_cli, &runtime_model);
-    root.insert(AI_BUSINESS_BINDINGS_KEY.to_string(), Value::Object(bindings));
+    root.insert(
+        AI_BUSINESS_BINDINGS_KEY.to_string(),
+        Value::Object(bindings),
+    );
     root.insert(
         "settingsSchemaVersion".to_string(),
         json!(CANONICAL_SETTINGS_SCHEMA_VERSION),
@@ -222,7 +225,9 @@ fn build_ai_business_bindings(
     runtime_cli: &str,
     runtime_model: &str,
 ) -> Map<String, Value> {
-    let canonical = root.get(AI_BUSINESS_BINDINGS_KEY).and_then(Value::as_object);
+    let canonical = root
+        .get(AI_BUSINESS_BINDINGS_KEY)
+        .and_then(Value::as_object);
     let assignments = root.get("agentAssignments").and_then(Value::as_object);
     let capabilities = root
         .get("agentCapabilityAssignments")

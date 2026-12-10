@@ -385,7 +385,8 @@ where
         existing_tree_summary,
     );
 
-    let decision = execute_prompt_with_single_retry(port, instance_id, model, &step1_prompt).await?;
+    let decision =
+        execute_prompt_with_single_retry(port, instance_id, model, &step1_prompt).await?;
 
     match decision {
         MemoryAgentDecision::Commit(commit) => {

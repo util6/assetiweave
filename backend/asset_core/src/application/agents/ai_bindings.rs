@@ -12,9 +12,8 @@
 //!    [`agent_contracts::admission_for_purpose`] reading contract fields only.
 
 use agent_contracts::{
-    admission_for_purpose, AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot,
-    AgentBindingCandidate, Capability, CapabilityAdmission, CapabilityProbeState,
-    ProviderInstanceId,
+    admission_for_purpose, AgentBindingCandidate, AiBindingRepairReason, AiBusinessBinding,
+    AiBusinessSlot, Capability, CapabilityAdmission, CapabilityProbeState, ProviderInstanceId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -126,11 +125,7 @@ pub fn candidate_admission(
     slot: AiBusinessSlot,
     candidate: &AgentBindingCandidate,
 ) -> CapabilityAdmission {
-    admission_for_purpose(
-        slot.purpose(),
-        &candidate.capabilities,
-        candidate.capability_probe_state,
-    )
+    admission_for_purpose(slot.purpose(), &candidate.capabilities)
 }
 
 /// Projects one candidate into the slot-specific view the UI renders.
@@ -149,7 +144,7 @@ pub fn candidate_view(
         display_name: candidate.display_name.clone(),
         enabled: candidate.enabled,
         available: candidate.available,
-        probe_state: candidate.capability_probe_state,
+        probe_state: candidate.capabilities.probe_state,
         selectable: candidate.enabled && candidate.available && admission.allowed,
         missing_capabilities: admission
             .missing
@@ -251,7 +246,10 @@ fn diagnose(
     }
     let admission = candidate_admission(slot, candidate);
     if admission.unconfirmed {
-        return (Some(AiBindingRepairReason::CapabilityUnconfirmed), Vec::new());
+        return (
+            Some(AiBindingRepairReason::CapabilityUnconfirmed),
+            Vec::new(),
+        );
     }
     if !admission.missing.is_empty() {
         return (
@@ -319,8 +317,7 @@ pub fn resolve_binding(
         message: format!(
             "ai_binding_needs_repair: {} — {}",
             slot.as_str(),
-            view.message
-                .unwrap_or_else(|| reason.as_str().to_string())
+            view.message.unwrap_or_else(|| reason.as_str().to_string())
         ),
         retryable: false,
         details: None,

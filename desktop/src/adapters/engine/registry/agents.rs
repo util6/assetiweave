@@ -15,8 +15,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         ServiceAsync => |service, params| service.optimize_prompt(params).await,
         &[
             param!("provider", "AI provider family"),
-            param!("cli", "CLI Agent when provider is cli"),
-            param!("model", "Optional model identifier"),
             param!("prompt", "Rendered prompt optimization instruction")
         ],
         None
@@ -97,8 +95,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         ServiceAsync => |service, params| service.optimize_prompt(params).await,
         &[
             param!("provider", "AI provider family"),
-            param!("cli", "CLI Agent when provider is cli"),
-            param!("model", "Optional model identifier"),
             param!("prompt", "Rendered prompt optimization instruction")
         ],
         None
@@ -112,6 +108,18 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         NoParams,
         ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
+        &[],
+        None
+    ),
+    command!(
+        "list_ai_business_bindings",
+        "agent.business.bindings.list",
+        "Read the four AI business binding slots with their capability gates and candidates",
+        Read,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.ai_business_bindings().await,
         &[],
         None
     ),

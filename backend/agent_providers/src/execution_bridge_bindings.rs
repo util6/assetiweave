@@ -47,7 +47,10 @@ impl AssetCoreExecutionBridge {
         snapshots
             .into_iter()
             .map(|snapshot| {
-                let prefs = preferences.get(&snapshot.instance_id).cloned().unwrap_or_default();
+                let prefs = preferences
+                    .get(&snapshot.instance_id)
+                    .cloned()
+                    .unwrap_or_default();
                 let models: Vec<ModelDescriptor> =
                     crate::model_preferences::apply_model_preferences(
                         snapshot.models.clone(),
@@ -63,12 +66,8 @@ impl AssetCoreExecutionBridge {
                     enabled: snapshot.enabled,
                     available: snapshot.available && snapshot.enabled,
                     capabilities: snapshot.capabilities.clone(),
-                    capability_probe_state: snapshot.capability_probe_state,
                     models,
-                    default_model: default_models
-                        .get(&snapshot.instance_id)
-                        .cloned()
-                        .flatten(),
+                    default_model: default_models.get(&snapshot.instance_id).cloned().flatten(),
                 }
             })
             .collect()

@@ -138,8 +138,7 @@ impl AgentExecutionPort for TestPipelineRuntime {
     async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
         vec![agent_contracts::AgentBindingCandidate {
             target_id: "test-instance".to_string(),
-            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance")
-                .ok(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
             display_name: "Test Instance".to_string(),
             enabled: true,
             available: true,
@@ -148,9 +147,9 @@ impl AgentExecutionPort for TestPipelineRuntime {
                 supports_ephemeral_session: true,
                 supports_native_resume: true,
                 supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
                 ..agent_contracts::ProviderCapabilities::default()
             },
-            capability_probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             models: Vec::new(),
             default_model: None,
         }]

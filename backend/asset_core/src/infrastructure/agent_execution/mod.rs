@@ -5,9 +5,8 @@ pub mod port_adapter;
 pub mod port_mapping;
 pub use event_bridge::{map_provider_event_to_session_event, map_session_event_to_provider_event};
 pub use port_adapter::{
-    execute_bound_via_port, observer_from_progress_sink,
-    parse_model_descriptors_from_bytes, unconfigured_execution_port, ProgressSinkAsObserver,
-    UnconfiguredExecutionPort,
+    execute_bound_via_port, observer_from_progress_sink, parse_model_descriptors_from_bytes,
+    unconfigured_execution_port, ProgressSinkAsObserver, UnconfiguredExecutionPort,
 };
 pub use port_mapping::{ai_error_from_port, port_error_from_ai};
 

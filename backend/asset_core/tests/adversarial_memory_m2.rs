@@ -4,7 +4,6 @@ use agent_contracts::{
 use asset_core::application::memory::project_path_to_slug;
 use asset_core::application::memory::reasoning_loop::{execute_inspect_commit_loop, unpeel_json};
 use asset_core::application::AppService;
-use asset_core::domain::agents::AgentId;
 use asset_core::domain::memory::NodeStatus;
 use asset_core::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
@@ -48,7 +47,19 @@ impl TestHarness {
         )
         .await
         .unwrap();
-        AppService::from_runtime(&runtime)
+        let service = AppService::from_runtime(&runtime);
+        // The memory chains read their binding from app settings; an unbound slot stops the
+        // pipeline instead of silently picking an engine (#407).
+        service
+            .save_app_settings(serde_json::json!({
+                "aiBusinessBindings": {
+                    "memory.cognition": { "providerInstanceId": "test-instance", "modelId": null },
+                    "memory.recall": { "providerInstanceId": "test-instance", "modelId": null }
+                }
+            }))
+            .await
+            .expect("bind the memory slots for this fixture");
+        service
     }
 
     fn storage(&self, tenant: &str) -> MemoryStorage {
@@ -88,14 +99,12 @@ impl MockAgentRuntime {
 
 #[async_trait]
 impl AgentExecutionPort for MockAgentRuntime {
-
     /// Advertises one capable instance so the memory gates can admit the bound instance. A
     /// port that lists nothing is read as "binding needs repair", never as "anything goes".
     async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
         vec![agent_contracts::AgentBindingCandidate {
             target_id: "test-instance".to_string(),
-            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance")
-                .ok(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
             display_name: "Test Instance".to_string(),
             enabled: true,
             available: true,
@@ -104,9 +113,9 @@ impl AgentExecutionPort for MockAgentRuntime {
                 supports_ephemeral_session: true,
                 supports_native_resume: true,
                 supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
                 ..agent_contracts::ProviderCapabilities::default()
             },
-            capability_probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             models: Vec::new(),
             default_model: None,
         }]

@@ -158,7 +158,10 @@ fn nine_legacy_action_keys_converge_into_four_binding_slots() {
     );
     assert_eq!(settings["settingsSchemaVersion"], 4);
     assert_eq!(bindings["translation.card"]["providerInstanceId"], "gemini");
-    assert_eq!(bindings["prompt.optimization"]["providerInstanceId"], "gemini");
+    assert_eq!(
+        bindings["prompt.optimization"]["providerInstanceId"],
+        "gemini"
+    );
     // The four retired memory slots fold into `memory.cognition`.
     assert_eq!(bindings["memory.cognition"]["providerInstanceId"], "codex");
     assert_eq!(bindings["memory.recall"]["providerInstanceId"], "codex");

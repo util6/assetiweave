@@ -1,5 +1,5 @@
 use agent_contracts::{
-    AiBusinessSlot, AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary,
+    AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary, AiBusinessSlot,
     ModelDescriptor,
 };
 use schemars::JsonSchema;
@@ -119,10 +119,24 @@ impl AppService {
     /// `ai_binding_needs_repair` so the user can rebind, instead of silently spending a
     /// different (possibly paid) engine's quota.
     pub async fn resolve_ai_binding(&self, slot: AiBusinessSlot) -> AppResult<ResolvedAiBinding> {
+        self.resolve_ai_binding_with_port(slot, self.agent_execution_port.as_ref())
+            .await
+    }
+
+    /// Same contract as [`Self::resolve_ai_binding`], but gated against an explicit port.
+    ///
+    /// Callers that already hold a scoped port (the memory backfill workflow injects one for
+    /// tests and for replay) must be gated by *that* port's candidates — otherwise the
+    /// admission verdict would describe an instance the caller never dispatches through.
+    pub async fn resolve_ai_binding_with_port(
+        &self,
+        slot: AiBusinessSlot,
+        port: &dyn agent_contracts::AgentExecutionPort,
+    ) -> AppResult<ResolvedAiBinding> {
         let settings = crate::backend::infrastructure::app_settings::BackendSettings::from_value(
             &self.app_settings_value(),
         )?;
-        let candidates = self.agent_execution_port.list_binding_candidates().await;
+        let candidates = port.list_binding_candidates().await;
         resolve_binding(&settings, slot, &candidates)
     }
 }

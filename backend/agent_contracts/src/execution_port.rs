@@ -18,7 +18,7 @@ use crate::{
     error::ProviderError,
     events::{ProviderEvent, TurnUsage},
     ids::ProviderInstanceId,
-    provider::{CapabilityProbeState, ModelDescriptor, ProviderCapabilities},
+    provider::{ModelDescriptor, ProviderCapabilities},
 };
 
 /// Upper bound on prompt size accepted by [`AgentExecutionRequest::validate`].
@@ -425,7 +425,7 @@ pub struct AgentTargetSummary {
 ///
 /// This is the read model behind the「AI 业务绑定」view: the frontend must never decide
 /// admission from a driver or runtime name, so the backend hands it the exact
-/// [`ProviderCapabilities`] + [`CapabilityProbeState`] the gate was computed from.
+/// [`ProviderCapabilities`] — probe state included — the gate was computed from.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct AgentBindingCandidate {
@@ -439,8 +439,6 @@ pub struct AgentBindingCandidate {
     pub available: bool,
     #[serde(default)]
     pub capabilities: ProviderCapabilities,
-    #[serde(default)]
-    pub capability_probe_state: CapabilityProbeState,
     /// Model list with the instance's favourite-pinning and hidden filtering already applied.
     #[serde(default)]
     pub models: Vec<ModelDescriptor>,

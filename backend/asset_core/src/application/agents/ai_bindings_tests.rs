@@ -24,8 +24,10 @@ fn candidate(
         display_name: id.to_string(),
         enabled,
         available,
-        capabilities,
-        capability_probe_state: probe_state,
+        capabilities: ProviderCapabilities {
+            probe_state,
+            ..capabilities
+        },
         models: Vec::new(),
         default_model: None,
     }
@@ -229,11 +231,7 @@ fn an_unbound_slot_reports_unbound_rather_than_defaulting() {
 
 #[test]
 fn a_legacy_tool_name_that_is_not_an_instance_slug_reports_instance_missing() {
-    let settings = settings_with(bind(
-        AiBusinessSlot::TranslationCard,
-        "not a slug!",
-        None,
-    ));
+    let settings = settings_with(bind(AiBusinessSlot::TranslationCard, "not a slug!", None));
     let candidates = vec![candidate(
         "opencode",
         true,
@@ -267,7 +265,10 @@ fn the_view_exposes_every_slot_with_its_class_and_requirements() {
     );
     assert_eq!(
         by_slot("translation.card").required_capabilities,
-        vec!["text_generation".to_string(), "ephemeral_session".to_string()]
+        vec![
+            "text_generation".to_string(),
+            "ephemeral_session".to_string()
+        ]
     );
     assert_eq!(
         by_slot("memory.recall").workload_class,

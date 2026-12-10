@@ -103,16 +103,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         ServiceAsync => |service, params| service.translate_conversation_card(params).await,
         &[
             param!("provider", "Translation provider family"),
-            param!("cli", "CLI translator when provider is cli"),
-            param!("model", "Optional model identifier"),
             param!("prompt", "Rendered translation prompt")
         ],
         None
     ),
     command!(
-        "check_opencode_translation_availability",
-        "conversation.card.translation.opencode-status",
-        "Check whether opencode is available for content card translation",
+        "check_translation_availability",
+        "conversation.card.translation.availability",
+        "Check whether the card-translation slot binding is usable",
         Read,
         App,
         false,

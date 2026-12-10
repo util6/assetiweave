@@ -40,14 +40,12 @@ impl MockBranchAgentRuntime {
 
 #[async_trait]
 impl AgentExecutionPort for MockBranchAgentRuntime {
-
     /// Advertises one capable instance so the memory gates can admit the bound instance. A
     /// port that lists nothing is read as "binding needs repair", never as "anything goes".
     async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
         vec![agent_contracts::AgentBindingCandidate {
             target_id: "test-instance".to_string(),
-            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance")
-                .ok(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
             display_name: "Test Instance".to_string(),
             enabled: true,
             available: true,
@@ -56,9 +54,9 @@ impl AgentExecutionPort for MockBranchAgentRuntime {
                 supports_ephemeral_session: true,
                 supports_native_resume: true,
                 supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
                 ..agent_contracts::ProviderCapabilities::default()
             },
-            capability_probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             models: Vec::new(),
             default_model: None,
         }]

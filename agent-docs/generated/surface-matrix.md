@@ -11,6 +11,7 @@
 | `account.list` | `list_accounts` | `aiwc account list` | `list_accounts` | `read` | `false` |
 | `account.update` | `update_account` | — | `update_account` | `write` | `false` |
 | `account.verify` | `verify_account` | `aiwc account verify <account-id>` | `verify_account` | `write` | `false` |
+| `agent.business.bindings.list` | `list_ai_business_bindings` | — | `list_ai_business_bindings` | `read` | `false` |
 | `agent.catalog.list` | `list_agent_catalog` | — | `list_agent_catalog` | `read` | `false` |
 | `agent.connection.check` | `check_agent_connection` | — | `check_agent_connection` | `read` | `false` |
 | `agent.models.list` | `list_agent_models` | — | `list_agent_models` | `read` | `false` |
@@ -45,10 +46,8 @@
 | `conversation.adapter_package.upgrade_workspace` | `conversation.adapter_package.upgrade_workspace` | `aiwc conversation adapter upgrade [adapter-directory]` | — | `high-risk-write` | `true` |
 | `conversation.block.get` | `conversation.block.get`<br>`get_conversation_block` | `aiwc conversation block get <block-id>` | `get_conversation_block` | `read` | `false` |
 | `conversation.block.list` | `conversation.block.list`<br>`list_conversation_blocks` | `aiwc conversation block list <question-id>` | `list_conversation_blocks` | `read` | `false` |
-| `conversation.card.translation.connection-test` | `test_conversation_translation_connection` | — | `test_conversation_translation_connection` | `read` | `false` |
+| `conversation.card.translation.availability` | `check_translation_availability` | — | `check_translation_availability` | `read` | `false` |
 | `conversation.card.translation.model-list` | `list_conversation_translation_models` | — | `list_conversation_translation_models` | `read` | `false` |
-| `conversation.card.translation.opencode-run` | `translate_conversation_card_with_opencode` | — | `translate_conversation_card_with_opencode` | `write` | `false` |
-| `conversation.card.translation.opencode-status` | `check_opencode_translation_availability` | — | `check_opencode_translation_availability` | `read` | `false` |
 | `conversation.card.translation.run` | `conversation.card.translation.run`<br>`translate_conversation_card` | — | `translate_conversation_card` | `write` | `false` |
 | `conversation.command_projection.project` | `conversation.command_projection.project`<br>`project_conversation_command_parts` | — | `project_conversation_command_parts` | `read` | `false` |
 | `conversation.data.audit` | `audit_conversation_data`<br>`conversation.data.audit` | `aiwc conversation data audit` | `audit_conversation_data` | `read` | `false` |

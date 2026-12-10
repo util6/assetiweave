@@ -20,7 +20,11 @@ pub use types::*;
 pub use workflow::*;
 
 /// A card translation that has already been bound to a concrete runtime instance.
-pub type PreparedConversationCardTranslation = (crate::backend::domain::agents::AgentId, String, Option<String>);
+pub type PreparedConversationCardTranslation = (
+    crate::backend::domain::agents::AgentId,
+    String,
+    Option<String>,
+);
 
 impl AppService {
     pub async fn prepare_conversation_card_translation(
@@ -31,10 +35,10 @@ impl AppService {
         let binding = self
             .resolve_ai_binding(AiBusinessSlot::TranslationCard)
             .await?;
-        let agent_id = crate::backend::domain::agents::AgentId::parse(
-            binding.instance_id.as_str(),
-        )
-        .map_err(|error| crate::backend::application::AppError::Validation(error.to_string()))?;
+        let agent_id = crate::backend::domain::agents::AgentId::parse(binding.instance_id.as_str())
+            .map_err(|error| {
+                crate::backend::application::AppError::Validation(error.to_string())
+            })?;
         Ok((agent_id, params.prompt.trim().to_string(), binding.model))
     }
 
@@ -71,7 +75,9 @@ impl AppService {
     }
 
     pub async fn check_translation_availability(&self) -> RuntimeAppResult<ActionAvailability> {
-        Ok(self.slot_availability(AiBusinessSlot::TranslationCard).await)
+        Ok(self
+            .slot_availability(AiBusinessSlot::TranslationCard)
+            .await)
     }
 
     pub async fn check_prompt_optimization_availability(
@@ -119,7 +125,11 @@ impl AppService {
         let candidates = self.agent_execution_port.list_binding_candidates().await;
         match resolve_binding(&settings, AiBusinessSlot::TranslationCard, &candidates) {
             Ok(binding) => Ok(list_bound_models(Some(&binding), &candidates, None)),
-            Err(error) => Ok(list_bound_models(None, &candidates, Some(error.to_string()))),
+            Err(error) => Ok(list_bound_models(
+                None,
+                &candidates,
+                Some(error.to_string()),
+            )),
         }
     }
 }
