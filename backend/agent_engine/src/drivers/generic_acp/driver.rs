@@ -24,6 +24,7 @@ use super::session::GenericAcpSession;
 use crate::acp::events::convert_config_option;
 use crate::acp::{
     AcpClientOptions, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, SharedAcpFlavorHook,
+    ToolPolicy,
 };
 use crate::core::{canonicalize_workspace, passive_status, AdapterRuntime};
 use crate::sandbox::{
@@ -305,8 +306,14 @@ impl ProviderAdapter for GenericAcpDriver {
             // Explicitly empty: an internal one-shot task mounts no MCP server, and a
             // persistent session mounts only what the caller configured.
             mcp_servers: Vec::new(),
-            // Safety lock ②: refuse every reverse RPC that could produce a tool side effect.
-            tool_lockdown: ephemeral,
+            // Safety lock ②: an internal one-shot task refuses every reverse RPC that could
+            // produce a tool side effect; only a session a human is driving opts into the
+            // interactive surface, and it does so explicitly.
+            tool_policy: if ephemeral {
+                ToolPolicy::LockedDown
+            } else {
+                ToolPolicy::Interactive
+            },
             ..AcpClientOptions::default()
         };
 
@@ -465,6 +472,9 @@ impl GenericAcpDriver {
         options.client = AcpClientOptions {
             mcp_servers: Vec::new(),
             extra_roots: Vec::new(),
+            // A probe is an internal task: it must have no tool surface at all, so it states
+            // the locked-down policy rather than inheriting whatever the default happens to be.
+            tool_policy: ToolPolicy::LockedDown,
             ..AcpClientOptions::default()
         };
         let spawn = AcpSpawnSpec {
