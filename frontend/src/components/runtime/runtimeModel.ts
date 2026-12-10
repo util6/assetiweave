@@ -332,7 +332,6 @@ function toRow(input: {
     version: status?.version ?? null,
     runtimeVersion: runtime?.version ?? null,
     probedVersion: status?.probed_version ?? null,
-    capabilityProbeState: status?.capability_probe_state ?? "unprobed",
     capabilities: status?.capabilities ?? {},
     source: runtime?.source ?? null,
     form: runtime?.form ?? null,

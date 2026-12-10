@@ -11,7 +11,6 @@
 
 use agent_contracts::{
     workload::admission_for_purpose, AgentExecutionPortError, AgentExecutionPurpose,
-    CapabilityProbeState, ProviderCapabilities,
 };
 
 use crate::{domain::ProviderInstanceRecord, execution_bridge_support::port_error};
@@ -35,16 +34,13 @@ impl AssetCoreExecutionBridge {
             .cached_status(&record.config.instance_id)
             .await
             .map_err(port_error)?;
-        let (capabilities, probe_state) = match cached {
-            Some(snapshot) => (snapshot.capabilities, snapshot.capability_probe_state),
-            // No persisted row at all is the same epistemic state as an unprobed one: nothing
-            // has been observed, so nothing may be admitted.
-            None => (
-                ProviderCapabilities::default(),
-                CapabilityProbeState::Unprobed,
-            ),
-        };
-        let admission = admission_for_purpose(purpose, &capabilities, probe_state);
+        // The confirmation state travels with the capabilities it qualifies, so there is a
+        // single field to read. No persisted row at all is the same epistemic state as an
+        // unprobed one: nothing has been observed, so nothing may be admitted.
+        let capabilities = cached
+            .map(|snapshot| snapshot.capabilities)
+            .unwrap_or_default();
+        let admission = admission_for_purpose(purpose, &capabilities);
         if admission.allowed {
             return Ok(());
         }

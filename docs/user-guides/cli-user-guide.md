@@ -2,7 +2,7 @@
 
 > **版本**：v0.7.0+ (Rust Native 纯客户端架构)  
 > **二进制名称**：`aiwc`（快捷简称）与 `assetiweave-cli`（标准全称，两者指向同一可执行文件）  
-> **架构定位**：AssetIWeave 是本地优先（Local-first）的 AI 文件资产与对话记录管理器。全新的 CLI 是基于纯 Rust 实现的 Native 客户端（`backend/cli`），以 **OneShot In-Process** 方式直连统一业务编排门面 `AppService`，实现微秒级响应与零跨进程管道通信开销，与桌面端 (Tauri 2 GUI) 共享完全一致的业务规则、SQLite 事实源与软链接挂载。
+> **架构定位**：AssetIWeave 是本地优先（Local-first）的 AI 文件资产与对话记录管理器。全新的 CLI 是基于纯 Rust 实现的 Native 客户端（`backend/cli`），以 **In-Process CLI** 方式直连统一业务编排门面 `AppService`，实现微秒级响应与零跨进程管道通信开销，与桌面端 (Tauri 2 GUI) 共享完全一致的业务规则、SQLite 事实源与软链接挂载。
 
 ---
 

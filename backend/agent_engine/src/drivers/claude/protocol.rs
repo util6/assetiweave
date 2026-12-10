@@ -1,6 +1,10 @@
 //! Claude Code stream-json NDJSON transport.
 
-use std::{collections::HashMap, process::Stdio, sync::Arc};
+use std::{
+    collections::HashMap,
+    process::Stdio,
+    sync::{Arc, Mutex as StdMutex},
+};
 
 use agent_contracts::ProviderError;
 use serde_json::Value;
@@ -17,20 +21,33 @@ pub enum ClaudeIncoming {
     Closed { message: String },
 }
 
+/// How many stderr lines are kept for diagnostics.
+///
+/// A CLI that rejects a flag writes one line and exits, so a small tail is enough; the bound
+/// only exists so a chatty child cannot grow this without limit.
+const STDERR_TAIL_LINES: usize = 20;
+
 /// NDJSON client for a Claude Code process.
 pub struct ClaudeProtocol {
     outgoing: mpsc::UnboundedSender<Value>,
     incoming: Mutex<mpsc::UnboundedReceiver<ClaudeIncoming>>,
     child: Option<Arc<Mutex<Child>>>,
+    stderr_tail: Arc<StdMutex<Vec<String>>>,
 }
 
 impl ClaudeProtocol {
-    fn from_parts<W>(writer: W, reader: impl AsyncRead + Unpin + Send + 'static) -> Self
+    fn from_parts<W>(
+        writer: W,
+        reader: impl AsyncRead + Unpin + Send + 'static,
+        stderr: Option<tokio::task::JoinHandle<()>>,
+        stderr_tail: Arc<StdMutex<Vec<String>>>,
+    ) -> Self
     where
         W: AsyncWrite + Unpin + Send + 'static,
     {
         let (outgoing, mut outgoing_rx) = mpsc::unbounded_channel::<Value>();
         let (incoming, incoming_rx) = mpsc::unbounded_channel::<ClaudeIncoming>();
+        let closed_tail = Arc::clone(&stderr_tail);
 
         tokio::spawn(async move {
             let mut writer = writer;
@@ -76,15 +93,28 @@ impl ClaudeProtocol {
                     }
                 }
             }
-            let _ = incoming.send(ClaudeIncoming::Closed {
-                message: "Claude Code output closed.".to_string(),
-            });
+            // The child may still be flushing its complaint to stderr when stdout reaches EOF,
+            // so the tail is drained (briefly) before the close is reported.
+            if let Some(stderr) = stderr {
+                let _ = tokio::time::timeout(std::time::Duration::from_millis(500), stderr).await;
+            }
+            let tail = closed_tail
+                .lock()
+                .map(|lines| lines.join("\n"))
+                .unwrap_or_default();
+            let message = if tail.trim().is_empty() {
+                "Claude Code output closed.".to_string()
+            } else {
+                format!("Claude Code output closed: {tail}")
+            };
+            let _ = incoming.send(ClaudeIncoming::Closed { message });
         });
 
         Self {
             outgoing,
             incoming: Mutex::new(incoming_rx),
             child: None,
+            stderr_tail,
         }
     }
 
@@ -94,7 +124,7 @@ impl ClaudeProtocol {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        Self::from_parts(writer, reader)
+        Self::from_parts(writer, reader, None, Arc::new(StdMutex::new(Vec::new())))
     }
 
     /// Spawns `claude <args>` with a fully controlled environment.
@@ -129,15 +159,24 @@ impl ClaudeProtocol {
             message: "Claude Code stdout unavailable.".to_string(),
             retryable: false,
         })?;
-        if let Some(stderr) = child.stderr.take() {
+        let stderr_tail = Arc::new(StdMutex::new(Vec::new()));
+        let stderr_task = child.stderr.take().map(|stderr| {
+            let tail = Arc::clone(&stderr_tail);
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     tracing::debug!(target: "agent_engine::claude", "{line}");
+                    if let Ok(mut kept) = tail.lock() {
+                        kept.push(line);
+                        if kept.len() > STDERR_TAIL_LINES {
+                            let overflow = kept.len() - STDERR_TAIL_LINES;
+                            kept.drain(..overflow);
+                        }
+                    }
                 }
-            });
-        }
-        let mut protocol = Self::from_parts(stdin, stdout);
+            })
+        });
+        let mut protocol = Self::from_parts(stdin, stdout, stderr_task, stderr_tail);
         protocol.child = Some(Arc::new(Mutex::new(child)));
         Ok(protocol)
     }
@@ -154,6 +193,17 @@ impl ClaudeProtocol {
     /// Receives the next frame.
     pub async fn next_frame(&self) -> Option<ClaudeIncoming> {
         self.incoming.lock().await.recv().await
+    }
+
+    /// The most recent lines the child wrote to stderr, newest last.
+    ///
+    /// This is the only place a CLI reports an unsupported flag, so a session that never
+    /// initialises can say why instead of timing out.
+    pub fn stderr_tail(&self) -> String {
+        self.stderr_tail
+            .lock()
+            .map(|lines| lines.join("\n"))
+            .unwrap_or_default()
     }
 
     /// Waits until the owned child process has actually exited.

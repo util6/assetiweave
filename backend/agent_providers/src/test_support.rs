@@ -272,8 +272,13 @@ impl ProviderAdapter for FakeAdapter {
                 account_identifier: config.account_identifier.clone(),
                 version: Some("1.0.0".to_string()),
                 probed_version: None,
-                capability_probe_state: *self.probe_state.lock().expect("lock"),
-                capabilities: self.declared_capabilities(),
+                capabilities: {
+                    // The confirmation state qualifies the capabilities it travels with, so the
+                    // double stamps it onto the snapshot instead of reporting it separately.
+                    let mut capabilities = self.declared_capabilities();
+                    capabilities.probe_state = *self.probe_state.lock().expect("lock");
+                    capabilities
+                },
                 models: self.models.lock().expect("lock").clone(),
                 models_retained: false,
                 usage_limits: self.usage.lock().expect("lock").clone(),
@@ -486,6 +491,7 @@ impl ProviderSession for FakeSession {
 
     async fn interrupt_turn(&self, _input: InterruptTurnRequest) -> Result<(), ProviderError> {
         self.interrupts.fetch_add(1, Ordering::SeqCst);
+        self.teardown_order.lock().expect("lock").push("cancel");
         Ok(())
     }
 

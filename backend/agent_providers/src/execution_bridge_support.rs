@@ -193,3 +193,7 @@ pub(crate) fn port_error(error: ProviderServiceError) -> AgentExecutionPortError
         },
     }
 }
+
+#[cfg(test)]
+#[path = "execution_bridge_support_tests.rs"]
+mod tests;

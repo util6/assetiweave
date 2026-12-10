@@ -32,7 +32,7 @@ fn open_input() -> OpenSessionRequest {
         interaction_mode: InteractionMode::Default,
         model_selection: None,
         resume_native_thread_id: None,
-        execution_mode: agent_contracts::AgentExecutionMode::OneShot,
+        execution_mode: None,
     }
 }
 
@@ -502,7 +502,7 @@ async fn observe_thread_start(mode: agent_contracts::AgentExecutionMode) -> Valu
     });
 
     let mut input = open_input();
-    input.execution_mode = mode;
+    input.execution_mode = Some(mode);
     let session = open_with_protocol(input, protocol, None)
         .await
         .expect("session");

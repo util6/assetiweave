@@ -83,8 +83,8 @@ fn provider_status_snapshot_roundtrips_json_and_generates_schema() {
         account_identifier: Some("dev@example.com".to_string()),
         version: Some("0.50.0".to_string()),
         probed_version: Some("0.50.0".to_string()),
-        capability_probe_state: CapabilityProbeState::Confirmed,
         capabilities: ProviderCapabilities {
+            probe_state: CapabilityProbeState::Confirmed,
             supports_streaming: true,
             supports_conversation_rollback: true,
             supported_permission_modes: vec![
@@ -130,7 +130,7 @@ fn capability_truth_defaults_to_unprobed_and_absorbs_legacy_rows() {
         serde_json::from_value(legacy).expect("legacy snapshot must deserialize");
 
     assert_eq!(
-        decoded.capability_probe_state,
+        decoded.capabilities.probe_state,
         CapabilityProbeState::Unprobed
     );
     assert_eq!(decoded.probed_version, None);

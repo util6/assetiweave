@@ -77,3 +77,31 @@ async fn closed_transport_reports_closed() {
         other => panic!("unexpected incoming: {other:?}"),
     }
 }
+
+/// A CLI that dies before writing anything must still say why: the stderr tail is the only
+/// place an unsupported flag is reported, and swallowing it leaves an unexplained timeout.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_child_that_dies_reports_its_stderr_tail() {
+    let protocol = ClaudeProtocol::spawn(
+        "/bin/sh",
+        &[
+            "-c".to_string(),
+            "echo 'error: unknown option --no-session-persistence' >&2; exit 2".to_string(),
+        ],
+        &std::collections::HashMap::new(),
+        "/tmp",
+    )
+    .expect("spawn");
+
+    match protocol.next_frame().await.expect("incoming") {
+        ClaudeIncoming::Closed { message } => {
+            assert!(
+                message.contains("--no-session-persistence"),
+                "the closed message must carry the child's own diagnostic: {message}"
+            );
+        }
+        other => panic!("unexpected incoming: {other:?}"),
+    }
+    assert!(protocol.stderr_tail().contains("unknown option"));
+}

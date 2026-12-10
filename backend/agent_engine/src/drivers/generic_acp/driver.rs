@@ -10,11 +10,11 @@ use agent_client_protocol::schema::v1::{
     SessionConfigSelectOption, SessionConfigSelectOptions, SessionId,
 };
 use agent_contracts::{
-    plan_permission_relock, CapabilityProbe, CapabilityProbeState, DriverKind, ModelDescriptor,
-    OpenSessionRequest, PermissionLockOption, PermissionMode, PermissionRelock, ProbeMode,
-    ProviderAdapter, ProviderCapabilities, ProviderError, ProviderHealthState,
-    ProviderInstanceConfig, ProviderOptionDescriptor, ProviderSession, ProviderSessionId,
-    ProviderStatusSnapshot, StorageLayout, ThreadId,
+    plan_permission_relock, CapabilityProbe, DriverKind, ModelDescriptor, OpenSessionRequest,
+    PermissionLockOption, PermissionMode, PermissionRelock, ProbeMode, ProviderAdapter,
+    ProviderCapabilities, ProviderError, ProviderHealthState, ProviderInstanceConfig,
+    ProviderOptionDescriptor, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
+    StorageLayout, ThreadId,
 };
 use async_trait::async_trait;
 
@@ -215,7 +215,10 @@ impl ProviderAdapter for GenericAcpDriver {
         let parsed = parse_instance_config(config)?;
         let plan = self.plan(config);
         let launch = resolve_launch(config, &parsed, &self.registry, &plan)?;
-        let mut snapshot = passive_status(config, &generic_capabilities(), &launch.program);
+        // A passive probe must not hand out the pre-handshake declaration: every optional
+        // capability stays false until a real `initialize` confirms it.
+        let mut snapshot =
+            passive_status(config, &ProviderCapabilities::default(), &launch.program);
         if mode == ProbeMode::Passive {
             return Ok(snapshot);
         }
@@ -232,7 +235,6 @@ impl ProviderAdapter for GenericAcpDriver {
                     .handshake
                     .probed_version
                     .or_else(|| snapshot.version.clone());
-                snapshot.capability_probe_state = CapabilityProbeState::Confirmed;
                 snapshot.state = ProviderHealthState::Ready;
                 snapshot.available = true;
                 snapshot.error_code = None;
@@ -278,7 +280,7 @@ impl ProviderAdapter for GenericAcpDriver {
         )?;
         let cwd = canonicalize_workspace(&input.cwd)?;
         let child_env = build_launch_environment(config, &plan, &launch);
-        let ephemeral = input.execution_mode.is_ephemeral();
+        let ephemeral = input.is_ephemeral();
 
         let mut options = AcpRuntimeOptions::new(
             input.thread_id,

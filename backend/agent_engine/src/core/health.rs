@@ -26,6 +26,10 @@ pub fn declared_probe_state(version: Option<&str>) -> CapabilityProbeState {
 }
 
 /// Builds a [`ProviderStatusSnapshot`] without launching the provider process.
+///
+/// `capabilities` is taken verbatim from the caller, but its confirmation state is forced to
+/// [`CapabilityProbeState::Unprobed`]: nothing here shook hands, so a caller must never be
+/// able to hand a passive snapshot a set of pre-filled `true`s and have them read as truth.
 pub fn passive_status(
     config: &ProviderInstanceConfig,
     capabilities: &ProviderCapabilities,
@@ -63,9 +67,10 @@ pub fn passive_status(
         account_identifier: config.account_identifier.clone(),
         version: None,
         probed_version: None,
-        // A passive probe never shook hands, so nothing here is confirmed truth.
-        capability_probe_state: CapabilityProbeState::Unprobed,
-        capabilities: capabilities.clone(),
+        capabilities: ProviderCapabilities {
+            probe_state: CapabilityProbeState::Unprobed,
+            ..capabilities.clone()
+        },
         models: Vec::new(),
         models_retained: false,
         usage_limits: None,

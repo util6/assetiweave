@@ -387,8 +387,8 @@ fn confirmed_snapshot(
         account_identifier: None,
         version: Some(probed_version.to_string()),
         probed_version: Some(probed_version.to_string()),
-        capability_probe_state: agent_contracts::CapabilityProbeState::Confirmed,
         capabilities: agent_contracts::ProviderCapabilities {
+            probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             supports_text_generation: true,
             // A negative verdict: this agent could not run a traceless single turn.
             supports_ephemeral_session: false,
@@ -429,14 +429,13 @@ async fn an_upgraded_binary_marks_the_cached_capability_truth_for_revalidation()
         .expect("snapshot");
 
     assert_eq!(
-        snapshot.capability_probe_state,
+        snapshot.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::VersionChangedNeedsRevalidation,
         "an old negative verdict must not survive a binary upgrade"
     );
     let admission = agent_contracts::admission_for_purpose(
         agent_contracts::AgentExecutionPurpose::Translation,
         &snapshot.capabilities,
-        snapshot.capability_probe_state,
     );
     assert!(!admission.allowed);
     assert!(
@@ -471,7 +470,7 @@ async fn an_unchanged_binary_keeps_the_capability_truth_confirmed() {
         .expect("snapshot");
 
     assert_eq!(
-        snapshot.capability_probe_state,
+        snapshot.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::Confirmed
     );
     assert_eq!(snapshot.probed_version.as_deref(), Some("1.0.0"));
@@ -506,7 +505,7 @@ async fn a_passive_probe_never_erases_confirmed_capability_truth() {
         .expect("passive probe");
 
     assert_eq!(
-        snapshot.capability_probe_state,
+        snapshot.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::Confirmed,
         "a background health check must not downgrade confirmed truth back to unprobed"
     );
@@ -547,7 +546,7 @@ async fn a_passive_probe_persists_the_revalidation_flag_after_an_upgrade() {
         .expect("read back")
         .expect("row exists");
     assert_eq!(
-        persisted.capability_probe_state,
+        persisted.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::VersionChangedNeedsRevalidation,
         "the flag must be written back so the providers domain refreshes"
     );

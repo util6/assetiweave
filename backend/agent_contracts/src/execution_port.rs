@@ -137,16 +137,6 @@ pub enum AgentExecutionMode {
     },
 }
 
-impl AgentExecutionMode {
-    /// True when this mode must leave no trace and must not be able to run tools.
-    ///
-    /// This is the single predicate every driver reads to decide spawn-time / session-time
-    /// tracelessness, so the definition cannot drift between drivers.
-    pub const fn is_ephemeral(&self) -> bool {
-        matches!(self, Self::OneShot)
-    }
-}
-
 /// Read-only Recall MCP scope forwarded to Recall executions.
 #[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

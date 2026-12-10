@@ -1,7 +1,10 @@
 import { Badge } from "../../../foundation/Badge";
 import { Panel } from "../../../foundation/Panel";
 import { TruncatedText } from "../../../foundation/TruncatedText";
-import type { CapabilityProbeState } from "../../../../types/agentProviders";
+import type {
+  CapabilityProbeState,
+  ProviderCapabilities,
+} from "../../../../types/agentProviders";
 import {
   buildCapabilityMatrix,
   probeStateLabel,
@@ -19,14 +22,14 @@ import {
  */
 export function RuntimeCapabilityMatrix({
   capabilities,
-  capabilityProbeState,
+  probeState,
   probedVersion,
 }: {
-  capabilities: Record<string, boolean> | undefined;
-  capabilityProbeState: CapabilityProbeState;
+  capabilities: ProviderCapabilities | undefined;
+  probeState: CapabilityProbeState;
   probedVersion: string | null;
 }) {
-  const matrix = buildCapabilityMatrix({ capabilities, capabilityProbeState });
+  const matrix = buildCapabilityMatrix({ capabilities, probeState });
 
   return (
     <Panel className="shrink-0" padding="md">
@@ -34,8 +37,8 @@ export function RuntimeCapabilityMatrix({
         <h3 className="text-label-caps uppercase text-on-surface-variant">
           协议能力
         </h3>
-        <Badge tone={probeStateTone(capabilityProbeState)}>
-          {probeStateLabel(capabilityProbeState)}
+        <Badge tone={probeStateTone(probeState)}>
+          {probeStateLabel(probeState)}
         </Badge>
         {probedVersion ? (
           <span className="text-label-caps text-on-surface-variant">
@@ -44,12 +47,12 @@ export function RuntimeCapabilityMatrix({
         ) : null}
       </div>
 
-      {capabilityProbeState === "unprobed" ? (
+      {probeState === "unprobed" ? (
         <p className="mt-2 text-body-sm text-on-surface-variant">
           该运行时尚未完成握手探活，下面每一项都待确认；先做一次主动探活即可点亮真实能力。
         </p>
       ) : null}
-      {capabilityProbeState === "version_changed_needs_revalidation" ? (
+      {probeState === "version_changed_needs_revalidation" ? (
         <p className="mt-2 rounded-xl border border-status-update/30 bg-status-update/10 px-3 py-2 text-body-sm text-status-update">
           本机运行时版本已变更，旧版本的能力结论不再可信；重新探活后即可自动点亮新能力。
         </p>
@@ -79,9 +82,7 @@ function CapabilityRow({ item }: { item: CapabilityItem }) {
       <TruncatedText className="min-w-0 flex-1 text-body-sm text-on-surface">
         {item.label}
       </TruncatedText>
-      <Badge tone={verdictTone(item.verdict)}>
-        {verdictLabel(item.verdict)}
-      </Badge>
+      <Badge tone={verdictTone(item)}>{verdictLabel(item)}</Badge>
     </li>
   );
 }

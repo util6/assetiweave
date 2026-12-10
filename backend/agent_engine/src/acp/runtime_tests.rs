@@ -850,3 +850,53 @@ fn only_end_turn_counts_as_a_completed_turn() {
         TurnTerminalStatus::Cancelled
     );
 }
+
+/// A truncated turn must fail **and** say why: a bare "turn failed" leaves an operator unable
+/// to tell a refusal from a token-limit truncation, and the half-written text must never be
+/// mistaken for a complete answer.
+#[tokio::test]
+async fn a_truncated_turn_reports_the_stop_reason_it_was_denied_for() {
+    let script = ReplayScript {
+        stop_reason: "max_tokens".to_string(),
+        prompt_phases: vec![ReplayPhase::notify(text_frame("partial"))],
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Failed);
+    let error = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::TurnTerminal { error, .. } => error.clone(),
+            _ => None,
+        })
+        .expect("a truncated turn must carry the reason it was denied for");
+    assert!(
+        error.to_string().contains("max_tokens"),
+        "the stop reason must survive into the error: {error}"
+    );
+}
+
+/// A normal turn must not invent an error: `end_turn` is the only success and the only one that
+/// carries no diagnostic.
+#[tokio::test]
+async fn a_normal_turn_carries_no_stop_reason_error() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::notify(text_frame("done"))],
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Completed);
+    assert!(events
+        .iter()
+        .all(|event| !matches!(event, ProviderEvent::TurnTerminal { error: Some(_), .. })));
+}

@@ -129,7 +129,7 @@ impl CodexSession {
             turn_native: Mutex::new(HashMap::new()),
             turn_order: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
-            ephemeral: input.execution_mode.is_ephemeral(),
+            ephemeral: input.is_ephemeral(),
         });
 
         initialize(&shared, input.extra_roots.clone()).await?;

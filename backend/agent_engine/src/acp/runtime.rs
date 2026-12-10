@@ -356,12 +356,13 @@ impl AcpSessionRuntime {
             match outcome {
                 Ok(response) => {
                     let status = terminal_status(response.stop_reason);
+                    let error = stop_reason_error(response.stop_reason);
                     bridge.emit(ProviderEvent::TurnTerminal {
                         thread_id,
                         turn_id: turn_id.clone(),
                         provider_turn_id: None,
                         status,
-                        error: None,
+                        error,
                         prompt_dropped: false,
                         thread_reusable: !matches!(status, TurnTerminalStatus::Failed),
                     });
@@ -715,6 +716,28 @@ fn terminal_status(reason: StopReason) -> TurnTerminalStatus {
         }
         _ => TurnTerminalStatus::Failed,
     }
+}
+
+/// Explains a turn the agent ended for any reason other than `end_turn`.
+///
+/// The status alone would collapse a refusal, a token-limit truncation and a cancellation into
+/// one opaque failure, so the wire name of the stop reason travels with the terminal event. A
+/// truncated answer is never returned as text, and now it also says what truncated it.
+fn stop_reason_error(reason: StopReason) -> Option<ProviderError> {
+    if matches!(reason, StopReason::EndTurn) {
+        return None;
+    }
+    let wire = serde_json::to_value(reason)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{reason:?}"));
+    Some(ProviderError::Protocol {
+        operation: "session/prompt".to_string(),
+        message: format!(
+            "the agent ended the turn with '{wire}' instead of 'end_turn'; a truncated answer is never returned"
+        ),
+        retryable: false,
+    })
 }
 
 /// Returns the stop reason mapped by the runtime (public for flavor drivers).

@@ -289,7 +289,12 @@ impl AssetCoreExecutionBridge {
             interaction_mode: InteractionMode::Default,
             model_selection: Some(selection.clone()),
             resume_native_thread_id: None,
-            execution_mode: execution_mode.clone(),
+            // Only a single-turn execution is ephemeral. A persistent execution keeps today's
+            // behaviour (`None`), because its native state must survive for cross-turn resume.
+            execution_mode: match execution_mode {
+                AgentExecutionMode::OneShot => Some(AgentExecutionMode::OneShot),
+                AgentExecutionMode::Persistent { .. } => None,
+            },
         };
         notify_phase(observer, AgentExecutionPhase::Initializing);
         let session = adapter

@@ -429,7 +429,7 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
                 interaction_mode: InteractionMode::Default,
                 model_selection: None,
                 resume_native_thread_id: None,
-                execution_mode: agent_contracts::AgentExecutionMode::OneShot,
+                execution_mode: None,
             })
             .await
             .expect("open session");
@@ -482,7 +482,7 @@ async fn open_session_reuses_the_native_gemini_home() {
             interaction_mode: InteractionMode::Default,
             model_selection: None,
             resume_native_thread_id: None,
-            execution_mode: agent_contracts::AgentExecutionMode::OneShot,
+            execution_mode: None,
         })
         .await
         .expect("a native session opens over the host profile");
@@ -742,7 +742,7 @@ async fn active_probe_honours_handshake_truth_and_deletes_the_probe_session() {
         .expect("probe");
 
     assert_eq!(
-        status.capability_probe_state,
+        status.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::Confirmed
     );
     assert_eq!(status.probed_version.as_deref(), Some("1.6.0"));
@@ -780,7 +780,7 @@ async fn active_probe_reports_no_traceless_execution_without_a_declared_delete()
 }
 
 #[tokio::test]
-async fn passive_probe_reports_capabilities_as_unprobed() {
+async fn passive_probe_claims_nothing_at_all() {
     let temp = tempfile::tempdir().expect("tempdir");
     let factory = std::sync::Arc::new(FakeFactory::default());
     let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
@@ -791,9 +791,15 @@ async fn passive_probe_reports_capabilities_as_unprobed() {
         .expect("probe");
 
     assert_eq!(
-        status.capability_probe_state,
+        status.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::Unprobed
     );
     assert_eq!(status.probed_version, None);
+    assert_eq!(
+        status.capabilities,
+        agent_contracts::ProviderCapabilities::default(),
+        "the version table is a declaration, not an observation"
+    );
     assert!(!status.capabilities.supports_ephemeral_session);
+    assert!(!status.capabilities.supports_mcp_tools);
 }

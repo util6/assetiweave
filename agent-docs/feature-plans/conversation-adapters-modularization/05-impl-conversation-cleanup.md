@@ -202,7 +202,7 @@ post_check?{orphan_turns, orphan_parts}
 也避免了两套索引一致性口径。
 
 **收敛时机要说清楚**：重建是 `Managed` 异步任务，`data cleanup` 只负责调度、不等待完成；
-CLI 是 OneShot 运行时，进程退出后刚调度的任务可能随运行时一起结束，索引就保持 `stale`。
+CLI 是 In-Process CLI 运行时，进程退出后刚调度的任务可能随运行时一起结束，索引就保持 `stale`。
 真正可靠的收敛点是下次桌面端启动（`desktop/src/lib.rs` 的启动钩子调用同一个 `ensure_conversation_search_index_current`），
 或再次执行清理时新调度的任务跑完。`data repair` 同样只 bump 修订号、不等待重建。
 `index_status = stale_scheduled` 的准确含义是「已尝试调度」，不是「已经重建完成」。

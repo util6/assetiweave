@@ -155,7 +155,6 @@ impl ProviderAdapter for DummyAdapter {
             account_identifier: None,
             version: None,
             probed_version: None,
-            capability_probe_state: crate::provider::CapabilityProbeState::Unprobed,
             capabilities: ProviderCapabilities::default(),
             models: Vec::new(),
             models_retained: false,
@@ -183,24 +182,6 @@ impl ProviderAdapter for DummyAdapter {
             caps: ProviderCapabilities::default(),
         }))
     }
-}
-
-#[test]
-fn open_session_request_defaults_to_the_traceless_one_shot_mode() {
-    // Fail closed: a request that omits the execution mode must not silently keep native state,
-    // so the deserialized default is the ephemeral one-shot mode.
-    let request: OpenSessionRequest = serde_json::from_value(serde_json::json!({
-        "thread_id": "t-1",
-        "provider_session_id": "ps-1",
-        "instance_config": serde_json::to_value(ProviderInstanceConfig::new(
-            ProviderInstanceId::parse("acp-a").expect("valid id"),
-            DriverKind::GenericAcp,
-        ))
-        .expect("config json"),
-        "cwd": "/tmp/ws",
-    }))
-    .expect("request json");
-    assert!(request.execution_mode.is_ephemeral());
 }
 
 #[test]
@@ -262,7 +243,7 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
                 interaction_mode: InteractionMode::Default,
                 model_selection: None,
                 resume_native_thread_id: None,
-                execution_mode: crate::AgentExecutionMode::OneShot,
+                execution_mode: None,
             })
             .await
             .expect("open session");
@@ -321,4 +302,47 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
             .expect("check background work"));
         session.close().await.expect("close session");
     });
+}
+
+#[test]
+fn open_session_request_defaults_to_a_persistent_session() {
+    let request: OpenSessionRequest = serde_json::from_value(serde_json::json!({
+        "thread_id": "thread-1",
+        "provider_session_id": "session-1",
+        "instance_config": {
+            "instance_id": "codex-main",
+            "driver": "codex"
+        },
+        "cwd": "/tmp/workspace"
+    }))
+    .expect("legacy open-session request must deserialize");
+
+    assert_eq!(request.execution_mode, None);
+    assert!(
+        !request.is_ephemeral(),
+        "an existing caller must keep today's persistent behaviour"
+    );
+}
+
+#[test]
+fn a_one_shot_request_reads_as_ephemeral() {
+    let mut request: OpenSessionRequest = serde_json::from_value(serde_json::json!({
+        "thread_id": "thread-1",
+        "provider_session_id": "session-1",
+        "instance_config": {
+            "instance_id": "codex-main",
+            "driver": "codex"
+        },
+        "cwd": "/tmp/workspace",
+        "execution_mode": { "mode": "one_shot" }
+    }))
+    .expect("one-shot request");
+
+    assert!(request.is_ephemeral());
+    request.execution_mode = Some(AgentExecutionMode::Persistent {
+        context_key: "ctx".to_string(),
+        replay: false,
+        restore_only: false,
+    });
+    assert!(!request.is_ephemeral());
 }

@@ -100,18 +100,26 @@ pub struct OpenSessionRequest {
     pub model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_native_thread_id: Option<String>,
-    /// Lifecycle the session is being opened for.
+    /// Session persistence intent.
     ///
-    /// This is the signal a driver cannot recover later: Claude decides
-    /// `--no-session-persistence` at spawn time, Codex decides `thread/start { ephemeral }` at
-    /// thread creation, and the ACP internal-task `clientInfo` / empty `mcpServers` are built
-    /// inside `open_session`. It lives on the request rather than behind an optional trait
-    /// method so that no driver can silently ignore it.
+    /// `None` keeps today's behaviour: an ordinary interactive session whose native state is
+    /// kept so it can be resumed later. `Some(AgentExecutionMode::OneShot)` asks the driver
+    /// for a traceless single turn, which each driver must honour in its own way:
+    /// Codex turns on `thread/start { ephemeral: true }`, Claude adds
+    /// `--no-session-persistence` **at spawn time**, and ACP agents get an internal-task
+    /// client identity plus a mandatory `session/delete` teardown.
     ///
-    /// The serde default is [`AgentExecutionMode::OneShot`]: an unspecified request fails
-    /// closed into the traceless mode rather than quietly keeping native state.
-    #[serde(default)]
-    pub execution_mode: AgentExecutionMode,
+    /// This lives on the request rather than in a separate trait method precisely because
+    /// those decisions are made while spawning, before any session exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_mode: Option<AgentExecutionMode>,
+}
+
+impl OpenSessionRequest {
+    /// Returns true when the caller asked for a traceless single-turn session.
+    pub fn is_ephemeral(&self) -> bool {
+        matches!(self.execution_mode, Some(AgentExecutionMode::OneShot))
+    }
 }
 
 /// Input parameters for [`ProviderSession::ensure_thread`].

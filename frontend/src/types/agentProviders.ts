@@ -77,6 +77,54 @@ export interface ProviderUsageLimitsSnapshot {
 export type CapabilityProbeState =
   "unprobed" | "confirmed" | "version_changed_needs_revalidation";
 
+export type ProviderPermissionMode =
+  "supervised" | "auto_accept_edits" | "auto" | "full_access";
+
+/**
+ * 控制面能力快照的精确形状（对齐 Rust `ProviderCapabilities`）。
+ *
+ * 这里刻意**不是** `Record<string, boolean>`：真实序列化里既有数组
+ * （`supported_permission_modes`）也有可空数字（`max_recommended_handoff_chars`），把它
+ * 当成布尔字典会让展示层静默读错。`probe_state` 是这份能力结论的可信度，随能力一起走。
+ */
+export interface ProviderCapabilities {
+  supports_streaming?: boolean;
+  supports_reasoning_stream?: boolean;
+  supports_tool_output_stream?: boolean;
+  supports_tool_approval?: boolean;
+  supports_file_read_approval?: boolean;
+  supports_file_change_approval?: boolean;
+  supports_structured_questions?: boolean;
+  supports_native_resume?: boolean;
+  supports_promptless_resume?: boolean;
+  supports_native_session_list?: boolean;
+  supports_native_session_delete?: boolean;
+  supports_thread_snapshot?: boolean;
+  supports_conversation_rollback?: boolean;
+  supports_native_fork?: boolean;
+  supports_worktree_isolation?: boolean;
+  supports_native_subagents?: boolean;
+  subagents_read_only?: boolean;
+  supports_background_work_wait?: boolean;
+  supports_usage_query?: boolean;
+  supports_turn_token_usage?: boolean;
+  supports_plan_mode?: boolean;
+  emits_proposed_plan?: boolean;
+  supports_interrupt?: boolean;
+  supports_active_steering?: boolean;
+  supports_steering_by_restart?: boolean;
+  supports_text_generation?: boolean;
+  supports_mcp_tools?: boolean;
+  supports_ephemeral_session?: boolean;
+  supports_image_input?: boolean;
+  supports_audio_input?: boolean;
+  supports_embedded_context?: boolean;
+  native_permission_enforcement?: boolean;
+  supported_permission_modes?: ProviderPermissionMode[];
+  max_recommended_handoff_chars?: number | null;
+  probe_state?: CapabilityProbeState;
+}
+
 export interface ProviderStatusSnapshot {
   instance_id: string;
   driver: string;
@@ -90,8 +138,7 @@ export interface ProviderStatusSnapshot {
   version?: string | null;
   /** 能力快照被确认时对应的运行时版本；与 `version` 不一致即需重验。 */
   probed_version?: string | null;
-  capability_probe_state?: CapabilityProbeState;
-  capabilities?: Record<string, boolean>;
+  capabilities?: ProviderCapabilities;
   models?: ProviderModelDescriptor[];
   models_retained?: boolean;
   usage_limits?: ProviderUsageLimitsSnapshot | null;
@@ -186,8 +233,7 @@ export interface ProviderRuntimeRow {
   version: string | null;
   runtimeVersion: string | null;
   probedVersion: string | null;
-  capabilityProbeState: CapabilityProbeState;
-  capabilities: Record<string, boolean>;
+  capabilities: ProviderCapabilities;
   source: ProviderRuntimeSource | null;
   form: ProviderRuntimeForm | null;
   models: ProviderModelDescriptor[];

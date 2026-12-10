@@ -54,7 +54,6 @@ pub fn snapshot(
         account_identifier: Some("dev@example.test".to_string()),
         version: Some("1.0.0".to_string()),
         probed_version: None,
-        capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
         capabilities: ProviderCapabilities {
             supports_streaming: true,
             supports_text_generation: true,
