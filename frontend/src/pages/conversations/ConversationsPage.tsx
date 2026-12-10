@@ -125,7 +125,6 @@ import { formatErrorMessage } from "../../utils/error";
 import { DEFAULT_COLUMN_MIN_WIDTH } from "../../store/settings/settingsSchema";
 import {
   DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
-  resolveAgentCapability,
   resolveFontFamilyCss,
   type ConversationContentCardColorSettings,
   type ResolvedConversationTranslationSettings,
@@ -1768,10 +1767,7 @@ export function ConversationsPage({
               setOutputRoot={setOutputRoot}
               t={t}
               recordKind={currentRecordKind}
-              translationSettings={{
-                ...appSettings.conversationTranslation,
-                ...resolveAgentCapability(appSettings, "cardTranslation"),
-              }}
+              translationSettings={appSettings.conversationTranslation}
               turns={visibleSessionTurns}
               visibility={contentVisibility}
             />

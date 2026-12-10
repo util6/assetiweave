@@ -300,6 +300,8 @@ describe("ConversationContentCards", () => {
         t={t}
         translationAvailabilityChecker={async () => ({
           available: false,
+          agent_id: "opencode",
+          installed: true,
           error: null,
           version: null,
         })}
@@ -343,6 +345,8 @@ describe("ConversationContentCards", () => {
         t={t}
         translationAvailabilityChecker={async () => ({
           available: false,
+          agent_id: "opencode",
+          installed: true,
           error: null,
           version: null,
         })}
@@ -1556,13 +1560,13 @@ describe("ConversationContentCards", () => {
         t={t}
         translationAvailabilityChecker={async () => ({
           available: true,
+          agent_id: "opencode",
+          installed: true,
           error: null,
           version: "opencode 1.0.0",
         })}
         translationSaver={translationSaver}
         translationSettings={{
-          agentId: "opencode",
-          model: "anthropic/claude-sonnet-4-20250514",
           promptTemplate: "Translate to {targetLanguage}: {content}",
           provider: "cli",
           targetLanguage: "Spanish (Latin America)",
@@ -1584,9 +1588,8 @@ describe("ConversationContentCards", () => {
     fireEvent.click(translateButton);
 
     await waitFor(() =>
+      // Issue 407：请求不再携带实例/模型，它们来自 `translation.card` 绑定。
       expect(translator).toHaveBeenCalledWith({
-        agentId: "opencode",
-        model: "anthropic/claude-sonnet-4-20250514",
         promptTemplate: "Translate to {targetLanguage}: {content}",
         provider: "cli",
         targetLanguage: "Spanish (Latin America)",
@@ -1765,6 +1768,8 @@ describe("ConversationContentCards", () => {
         t={t}
         translationAvailabilityChecker={async () => ({
           available: false,
+          agent_id: "opencode",
+          installed: true,
           error: "not found",
           version: null,
         })}
@@ -1836,6 +1841,8 @@ describe("ConversationContentCards", () => {
         t={t}
         translationAvailabilityChecker={async () => ({
           available: false,
+          agent_id: "opencode",
+          installed: true,
           error: "not found",
           version: null,
         })}
@@ -2374,6 +2381,8 @@ function TaskTranslationHarness({
         t={t}
         translationAvailabilityChecker={async () => ({
           available: true,
+          agent_id: "opencode",
+          installed: true,
           error: null,
           version: "opencode 1.0.0",
         })}

@@ -18,7 +18,7 @@ use crate::{
     error::ProviderError,
     events::{ProviderEvent, TurnUsage},
     ids::ProviderInstanceId,
-    provider::ModelDescriptor,
+    provider::{ModelDescriptor, ProviderCapabilities},
 };
 
 /// Upper bound on prompt size accepted by [`AgentExecutionRequest::validate`].
@@ -435,6 +435,33 @@ pub struct AgentTargetSummary {
     pub available: bool,
 }
 
+/// One control-plane instance together with the capability snapshot a binding may be
+/// gated against.
+///
+/// This is the read model behind the「AI 业务绑定」view: the frontend must never decide
+/// admission from a driver or runtime name, so the backend hands it the exact
+/// [`ProviderCapabilities`] — probe state included — the gate was computed from.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentBindingCandidate {
+    pub target_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_instance_id: Option<ProviderInstanceId>,
+    pub display_name: String,
+    /// The instance is enabled by the user.
+    pub enabled: bool,
+    /// The instance is installed and reachable right now.
+    pub available: bool,
+    #[serde(default)]
+    pub capabilities: ProviderCapabilities,
+    /// Model list with the instance's favourite-pinning and hidden filtering already applied.
+    #[serde(default)]
+    pub models: Vec<ModelDescriptor>,
+    /// The instance's configured default model, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+}
+
 /// Structured error view returned across `asset_core` boundaries.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -600,6 +627,16 @@ pub trait AgentExecutionPort: Send + Sync {
 
     /// Lists known execution targets for fallback resolution.
     fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
+        Vec::new()
+    }
+
+    /// Lists every control-plane instance with the capability snapshot a business binding
+    /// is gated against.
+    ///
+    /// The default is empty: a port that cannot answer must never be read as "no instance
+    /// satisfies the gate", it must be read as "nothing is known", and every slot then
+    /// reports a repair reason rather than silently picking another instance.
+    async fn list_binding_candidates(&self) -> Vec<AgentBindingCandidate> {
         Vec::new()
     }
 

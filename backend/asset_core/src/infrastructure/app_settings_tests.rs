@@ -104,7 +104,7 @@ fn startup_full_conversation_sync_respects_an_explicit_disabled_setting() {
 }
 
 #[test]
-fn legacy_translation_runtime_moves_to_shared_ai_settings() {
+fn legacy_translation_runtime_feeds_the_card_translation_binding() {
     let settings = normalize_settings_paths(json!({
         "conversationTranslation": {
             "cli": "gemini",
@@ -114,51 +114,159 @@ fn legacy_translation_runtime_moves_to_shared_ai_settings() {
     }))
     .expect("normalize AI settings");
 
-    assert_eq!(settings["aiRuntime"]["cli"], "gemini");
-    assert_eq!(settings["aiRuntime"]["model"], "gemini-2.5-pro");
+    assert_eq!(
+        settings["aiBusinessBindings"]["translation.card"]["providerInstanceId"],
+        "gemini"
+    );
+    assert_eq!(
+        settings["aiBusinessBindings"]["translation.card"]["modelId"],
+        "gemini-2.5-pro"
+    );
     assert!(settings["conversationTranslation"].get("cli").is_none());
     assert!(settings["conversationTranslation"].get("model").is_none());
     assert_eq!(settings["memory"]["generationEnabled"], true);
     assert_eq!(settings["memory"]["usageEnabled"], true);
+    // The legacy runtime block is a migration input only.
+    assert!(settings.get("aiRuntime").is_none());
 }
 
 #[test]
-fn service_agent_assignments_migrate_from_legacy_runtime_and_preserve_explicit_values() {
-    let settings = normalize_settings_paths(json!({
+fn nine_legacy_action_keys_converge_into_four_binding_slots() {
+    let settings = canonicalize_settings(json!({
         "aiRuntime": { "cli": "gemini", "model": "gemini-2.5-pro" },
         "agentModels": { "codex": "openai/gpt-5-codex" },
         "agentCapabilityAssignments": { "memory": "codex" }
     }))
-    .expect("normalize service Agent settings");
+    .expect("canonicalize service Agent settings");
+
+    let bindings = &settings["aiBusinessBindings"];
+    let mut keys: Vec<&str> = bindings
+        .as_object()
+        .expect("bindings object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "memory.cognition",
+            "memory.recall",
+            "prompt.optimization",
+            "translation.card"
+        ]
+    );
+    assert_eq!(settings["settingsSchemaVersion"], 4);
+    assert_eq!(bindings["translation.card"]["providerInstanceId"], "gemini");
+    assert_eq!(
+        bindings["prompt.optimization"]["providerInstanceId"],
+        "gemini"
+    );
+    // The four retired memory slots fold into `memory.cognition`.
+    assert_eq!(bindings["memory.cognition"]["providerInstanceId"], "codex");
+    assert_eq!(bindings["memory.recall"]["providerInstanceId"], "codex");
+    assert_eq!(
+        bindings["memory.cognition"]["modelId"],
+        "openai/gpt-5-codex"
+    );
+    assert!(settings.get("agentCapabilityAssignments").is_none());
+    assert!(settings.get("agentAssignments").is_none());
+    assert!(settings.get("agentModels").is_none());
+}
+
+#[test]
+fn memory_cognition_merges_the_four_legacy_slots_by_priority() {
+    // `memory.generation` is the only slot with a production read point, so it wins.
+    let settings = normalize_settings_paths(json!({
+        "agentAssignments": {
+            "memory.extraction": { "agentId": "extraction", "modelId": "m-extraction" },
+            "memory.generation": { "agentId": "generation", "modelId": "m-generation" },
+            "memory.project": { "agentId": "project" },
+            "memory.global": { "agentId": "global" }
+        }
+    }))
+    .expect("normalize settings");
 
     assert_eq!(
-        settings["agentCapabilityAssignments"]["cardTranslation"],
+        settings["aiBusinessBindings"]["memory.cognition"]["providerInstanceId"],
+        "generation"
+    );
+    assert_eq!(
+        settings["aiBusinessBindings"]["memory.cognition"]["modelId"],
+        "m-generation"
+    );
+}
+
+#[test]
+fn memory_cognition_falls_through_the_merge_priority_order() {
+    for (present, expected) in [
+        ("memory.extraction", "extraction"),
+        ("memory.project", "project"),
+        ("memory.global", "global"),
+    ] {
+        let settings = normalize_settings_paths(json!({
+            "agentAssignments": { present: { "agentId": expected } }
+        }))
+        .expect("normalize settings");
+        assert_eq!(
+            settings["aiBusinessBindings"]["memory.cognition"]["providerInstanceId"], expected,
+            "{present} should win when higher-priority slots are absent"
+        );
+    }
+}
+
+#[test]
+fn an_explicitly_unbound_canonical_slot_is_not_refilled_from_legacy_keys() {
+    let settings = canonicalize_settings(json!({
+        "agentAssignments": { "translation.card": { "agentId": "legacy", "modelId": "m" } },
+        "aiBusinessBindings": {
+            "translation.card": { "providerInstanceId": "", "modelId": null }
+        }
+    }))
+    .expect("canonicalize settings");
+
+    assert_eq!(
+        settings["aiBusinessBindings"]["translation.card"]["providerInstanceId"],
+        ""
+    );
+}
+
+#[test]
+fn prompt_optimization_gets_its_own_slot_instead_of_borrowing_translation() {
+    let settings = normalize_settings_paths(json!({
+        "agentAssignments": {
+            "translation.card": { "agentId": "fast", "modelId": "m-fast" },
+            "prompt.optimization": { "agentId": "deep", "modelId": "m-deep" }
+        }
+    }))
+    .expect("normalize settings");
+
+    assert_eq!(
+        settings["aiBusinessBindings"]["translation.card"]["providerInstanceId"],
+        "fast"
+    );
+    assert_eq!(
+        settings["aiBusinessBindings"]["prompt.optimization"]["providerInstanceId"],
+        "deep"
+    );
+    assert_eq!(
+        settings["aiBusinessBindings"]["prompt.optimization"]["modelId"],
+        "m-deep"
+    );
+}
+
+#[test]
+fn a_legacy_tool_name_is_kept_verbatim_for_the_business_boundary_to_judge() {
+    // The pure layer cannot see the control plane, so it must not decide that a name is
+    // unresolvable — it keeps it and the boundary reports「绑定需修复」.
+    let settings = normalize_settings_paths(json!({
+        "agentAssignments": { "translation.card": { "agentId": "gemini" } }
+    }))
+    .expect("normalize settings");
+
+    assert_eq!(
+        settings["aiBusinessBindings"]["translation.card"]["providerInstanceId"],
         "gemini"
-    );
-    assert_eq!(settings["agentCapabilityAssignments"]["memory"], "codex");
-    assert_eq!(
-        settings["agentCapabilityAssignments"]["promptOptimization"],
-        "gemini"
-    );
-    assert_eq!(
-        settings["agentCapabilityAssignments"]["memory.extraction"],
-        "codex"
-    );
-    assert!(settings["agentCapabilityAssignments"]
-        .get("memory.dream")
-        .is_none());
-    assert_eq!(settings["settingsSchemaVersion"], 3);
-    assert_eq!(
-        settings["agentAssignments"]["translation.card"]["agentId"],
-        "gemini"
-    );
-    assert_eq!(
-        settings["agentAssignments"]["memory.extraction"]["agentId"],
-        "codex"
-    );
-    assert_eq!(
-        settings["agentAssignments"]["memory.extraction"]["modelId"],
-        "openai/gpt-5-codex"
     );
 }
 
@@ -195,11 +303,12 @@ async fn sqlite_settings_import_is_idempotent_and_legacy_keys_are_removed() {
         .await
         .expect("import settings");
     assert_eq!(
-        imported["agentAssignments"]["memory.extraction"]["agentId"],
+        imported["aiBusinessBindings"]["memory.cognition"]["providerInstanceId"],
         "gemini"
     );
     assert!(imported.get("agentModels").is_none());
     assert!(imported.get("agentCapabilityAssignments").is_none());
+    assert!(imported.get("agentAssignments").is_none());
 
     std::fs::write(
         &config,
@@ -261,25 +370,24 @@ async fn sqlite_settings_remain_available_when_legacy_file_is_corrupt() {
 }
 
 #[test]
-fn canonical_settings_do_not_refill_explicitly_unassigned_actions() {
+fn canonical_settings_always_carry_exactly_four_slots() {
     let settings = canonicalize_settings(json!({
-        "aiRuntime": { "cli": "opencode", "model": "model/a" },
         "agentAssignments": {
             "translation.card": { "agentId": "opencode", "modelId": "model/a" }
         }
     }))
     .expect("canonicalize settings");
 
-    assert!(settings["agentAssignments"]
-        .get("translation.card")
-        .is_some());
-    assert!(settings["agentAssignments"]
-        .get("memory.extraction")
-        .is_none());
-    assert!(settings["agentAssignments"].get("memory.dream").is_none());
-    assert!(settings["agentAssignments"]
-        .get("prompt.optimization")
-        .is_none());
+    let bindings = settings["aiBusinessBindings"]
+        .as_object()
+        .expect("bindings object");
+    assert_eq!(bindings.len(), 4);
+    assert_eq!(
+        bindings["translation.card"]["providerInstanceId"],
+        "opencode"
+    );
+    // A retired action key never survives into the canonical document.
+    assert!(settings.get("agentAssignments").is_none());
 }
 
 #[test]
@@ -441,11 +549,9 @@ fn missing_known_fields_get_current_defaults() {
     assert!(settings.is_memory_generation_enabled());
     assert!(settings.is_memory_usage_enabled());
     assert!(settings.auto_full_sync_on_startup());
-    assert_eq!(settings.ai_runtime.cli, "opencode");
-    assert_eq!(settings.ai_runtime.model, None);
     assert_eq!(settings.locale, None);
     assert!(settings.column_layouts.is_empty());
-    assert!(settings.agent_assignments.is_empty());
+    assert!(settings.ai_business_bindings.is_empty());
 }
 
 #[test]
@@ -459,7 +565,7 @@ fn wrong_known_field_types_return_validation() {
         Err(InfraError::Validation(_))
     ));
     assert!(matches!(
-        BackendSettings::from_value(&json!({ "aiRuntime": 123 })),
+        BackendSettings::from_value(&json!({ "aiBusinessBindings": "not_an_object" })),
         Err(InfraError::Validation(_))
     ));
     assert!(matches!(
@@ -496,7 +602,8 @@ fn v3_v4_migration_is_idempotent() {
     let first = canonicalize_settings(v3_payload).expect("v3 migration");
     assert!(first.get("agentCapabilityAssignments").is_none());
     assert!(first.get("agentModels").is_none());
-    assert!(first.get("agentAssignments").is_some());
+    assert!(first.get("agentAssignments").is_none());
+    assert!(first.get("aiBusinessBindings").is_some());
 
     let second = canonicalize_settings(first.clone()).expect("second pass");
     assert_eq!(first, second);

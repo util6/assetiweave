@@ -1,23 +1,24 @@
 import { useEffect, useState } from "react";
-import { Cpu, Store } from "lucide-react";
-import {
-  PillTabs,
-  type PillTabItem,
-} from "../../components/common/PillTabs";
+import { Cpu, Link2, Store } from "lucide-react";
+import { PillTabs, type PillTabItem } from "../../components/common/PillTabs";
 import { RuntimeInstalledView } from "../../components/runtime/installed/RuntimeInstalledView";
 import { RuntimeMarketView } from "../../components/runtime/market/RuntimeMarketView";
+import { AiBusinessBindingsView } from "../../components/runtime/bindings/AiBusinessBindingsView";
 import { useAppUiStore } from "../../store/ui/appUiStore";
-
-export type RuntimeTabId = "installed" | "market";
+import type { RuntimeTabId } from "../../store/ui/appUiStore";
 
 /**
  * 一级「运行时管理」工作区（Issue 379）。
  *
  * 只服务 ACP Provider 运行时与独立的 ACP 市场；对话 Adapter 市场与网页同步
  * 市场继续留在各自业务域，这里不设跨业务的中央插件列表。
+ *
+ * Issue 407 在顶栏 `PillTabs` 上新增第三个视图「AI 业务绑定」——刻意不做成新的 subNav 条目，
+ * 因为 `router/menu.ts` 的 `runtime` subNav 只有 `installed`，加进去会破坏结构。
  */
 export function RuntimeManagementPage() {
   const requestedTab = useAppUiStore((state) => state.runtimeRequestedTab);
+  const focusSlot = useAppUiStore((state) => state.runtimeBindingFocusSlot);
   const clearRequestedTab = useAppUiStore(
     (state) => state.clearRuntimeRequestedTab,
   );
@@ -42,6 +43,11 @@ export function RuntimeManagementPage() {
       id: "market",
       label: "ACP 市场",
       icon: <Store className="h-3.5 w-3.5" />,
+    },
+    {
+      id: "bindings",
+      label: "AI 业务绑定",
+      icon: <Link2 className="h-3.5 w-3.5" />,
     },
   ];
 
@@ -69,8 +75,10 @@ export function RuntimeManagementPage() {
       <div className="min-h-0 flex-1 overflow-hidden p-4">
         {activeTab === "installed" ? (
           <RuntimeInstalledView />
-        ) : (
+        ) : activeTab === "market" ? (
           <RuntimeMarketView />
+        ) : (
+          <AiBusinessBindingsView focusSlot={focusSlot} />
         )}
       </div>
     </div>

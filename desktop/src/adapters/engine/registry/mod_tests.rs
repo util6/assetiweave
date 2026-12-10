@@ -170,21 +170,20 @@ fn canonical_translation_method_keeps_request_contract_and_shared_handler() {
     let required = contract["params_schema"]["required"]
         .as_array()
         .expect("translation required fields");
-    for field in ["provider", "model", "prompt"] {
+    for field in ["provider", "prompt"] {
         assert!(required.contains(&json!(field)), "missing field {field}");
     }
-    assert!(
-        !required.contains(&json!("cli")),
-        "legacy cli should remain optional when an Agent is selected"
-    );
-    assert_eq!(
-        contract["params_schema"]["properties"]["agent_id"]["type"],
-        json!(["string", "null"])
-    );
-    assert_eq!(
-        contract["params_schema"]["properties"]["cli"]["enum"],
-        json!(["opencode", "gemini"])
-    );
+    // #407: the instance and model come from the `translation.card` binding, so the request
+    // must not carry a legacy engine selector that could silently override it.
+    let properties = contract["params_schema"]["properties"]
+        .as_object()
+        .expect("translation properties");
+    for retired in ["cli", "model", "agent_id"] {
+        assert!(
+            !properties.contains_key(retired),
+            "retired translation parameter {retired} must be gone from the contract"
+        );
+    }
 }
 
 #[test]
@@ -208,8 +207,17 @@ fn prompt_optimization_has_a_dedicated_public_contract() {
     let required = contract["params_schema"]["required"]
         .as_array()
         .expect("prompt optimization required fields");
-    for field in ["provider", "model", "prompt"] {
+    for field in ["provider", "prompt"] {
         assert!(required.contains(&json!(field)), "missing field {field}");
+    }
+    let properties = contract["params_schema"]["properties"]
+        .as_object()
+        .expect("prompt optimization properties");
+    for retired in ["cli", "model", "agent_id"] {
+        assert!(
+            !properties.contains_key(retired),
+            "retired prompt optimization parameter {retired} must be gone from the contract"
+        );
     }
 }
 

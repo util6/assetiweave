@@ -4,12 +4,16 @@ use serde::{Deserialize, Serialize};
 use crate::backend::application::{AppError, AppResult};
 
 #[derive(Debug, Serialize)]
-pub struct OpencodeTranslationAvailability {
+pub struct ConversationTranslationAvailability {
     pub available: bool,
     pub version: Option<String>,
     pub error: Option<String>,
 }
 
+/// Availability of one AI business slot.
+///
+/// `agent_id` is the bound **instance** id; it is `null` whenever the binding needs repair,
+/// because an unusable binding must never be reported as available.
 #[derive(Debug, Serialize)]
 pub struct ActionAvailability {
     pub available: bool,
@@ -19,24 +23,24 @@ pub struct ActionAvailability {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct OpencodeTranslationRequest {
-    pub prompt: String,
+#[derive(Debug, Serialize)]
+pub struct ConversationTranslationResult {
+    pub translated_text: String,
 }
 
-#[derive(Debug, Serialize)]
-pub struct OpencodeTranslationResult {
-    pub translated_text: String,
+/// A card-translation request.
+///
+/// The runtime instance and model come from the `translation.card` binding, never from the
+/// request: that is what removes the old silent cross-instance fallback.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ConversationTranslationRequest {
+    pub provider: ConversationTranslationProvider,
+    pub prompt: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PromptOptimizationRequest {
     pub provider: ConversationTranslationProvider,
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    #[serde(default = "default_translation_cli")]
-    pub cli: ConversationTranslationCli,
-    pub model: String,
     pub prompt: String,
 }
 
@@ -51,45 +55,6 @@ pub enum ConversationTranslationProvider {
     Cli,
     Google,
     Apple,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ConversationTranslationCli {
-    Opencode,
-    Gemini,
-}
-
-pub fn default_translation_cli() -> ConversationTranslationCli {
-    ConversationTranslationCli::Opencode
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationTranslationRequest {
-    pub provider: ConversationTranslationProvider,
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    #[serde(default = "default_translation_cli")]
-    pub cli: ConversationTranslationCli,
-    pub model: String,
-    pub prompt: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationTranslationConnectionRequest {
-    pub provider: ConversationTranslationProvider,
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    #[serde(default = "default_translation_cli")]
-    pub cli: ConversationTranslationCli,
-    pub model: String,
-    pub prompt: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationTranslationModelsRequest {
-    pub provider: ConversationTranslationProvider,
-    pub cli: ConversationTranslationCli,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,6 +78,10 @@ pub fn validate_translation_prompt(prompt: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Validates an explicitly pinned model id.
+///
+/// The binding owns model selection; this only guards against control characters and
+/// absurd lengths so a corrupt stored value cannot reach the wire.
 pub fn normalize_model(model: &str) -> AppResult<Option<String>> {
     let model = model.trim();
     if model.is_empty() {

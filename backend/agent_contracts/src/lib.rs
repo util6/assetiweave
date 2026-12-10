@@ -16,6 +16,8 @@ pub mod permission_lock;
 pub mod provider;
 pub mod workload;
 
+pub mod ai_binding;
+
 pub use acp_flavor::{
     AcpExtensionNotification, AcpFlavorContext, AcpFlavorHook, AcpMcpTransport, EmptyAcpFlavorHook,
 };
@@ -27,6 +29,7 @@ pub use adapter::{
     SelectionTransitionRequest, SelectionTransitionStrategy, StartTurnRequest, SteerTurnRequest,
     TurnMessageInput,
 };
+pub use ai_binding::{AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot};
 pub use envelope::{
     CommandEnvelope, ControlPlaneCommand, ControlPlaneEvent, OrderedEventEnvelope, StreamFrame,
     SubscribeShellRequest, SubscribeThreadRequest,
@@ -39,11 +42,11 @@ pub use events::{
     UserInputQuestion, UserInputQuestionOption,
 };
 pub use execution_port::{
-    AgentAvailabilitySnapshot, AgentExecutionCleanup, AgentExecutionErrorView,
-    AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver, AgentExecutionPhase,
-    AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest,
-    AgentExecutionResponse, AgentExecutionTarget, AgentRecallToolScope, AgentTargetSummary,
-    ExecutionCancellation, MAX_EXECUTION_PROMPT_BYTES,
+    AgentAvailabilitySnapshot, AgentBindingCandidate, AgentExecutionCleanup,
+    AgentExecutionErrorView, AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver,
+    AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
+    AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AgentRecallToolScope,
+    AgentTargetSummary, ExecutionCancellation, MAX_EXECUTION_PROMPT_BYTES,
 };
 pub use extensions::{
     EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,

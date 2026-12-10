@@ -46,8 +46,7 @@ use agent_providers::{
     ProviderServiceOptions, ACP_REGISTRY_SOURCE, ACP_TRUSTED_ICON_PREFIX,
 };
 use asset_core::application::conversations::card_translation::{
-    ConversationTranslationCli, ConversationTranslationProvider, ConversationTranslationRequest,
-    PromptOptimizationRequest,
+    ConversationTranslationProvider, ConversationTranslationRequest, PromptOptimizationRequest,
 };
 use asset_core::application::AppService;
 use asset_core::infrastructure::runtime::RuntimeRole;
@@ -687,13 +686,36 @@ fn require_native() -> bool {
     env_flag("ASSETIWEAVE_VERIFY_REQUIRE_NATIVE")
 }
 
+/// Points all four AI business slots at `engine` (#407).
+///
+/// The business chains read their binding from app settings; the request itself no longer
+/// carries an agent id, so the live gate must bind explicitly. #408 upgrades this to assert
+/// the capability gate rather than just exercising one engine.
+async fn bind_all_slots(service: &AppService, engine: &str) -> Result<(), String> {
+    let bindings: serde_json::Map<String, Value> = agent_contracts::AiBusinessSlot::ALL
+        .into_iter()
+        .map(|slot| {
+            (
+                slot.as_str().to_string(),
+                json!({ "providerInstanceId": engine, "modelId": Value::Null }),
+            )
+        })
+        .collect();
+    service
+        .save_app_settings(json!({ "aiBusinessBindings": bindings }))
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 async fn run_translation(service: &AppService, agent_id: &str, recorder: &mut Recorder) -> Value {
     let started = Instant::now();
+    if let Err(error) = bind_all_slots(service, agent_id).await {
+        recorder.fail("business", format!("binding save failed: {error}"));
+        return json!({ "status": "failed", "engine": agent_id, "error": error });
+    }
     let request = ConversationTranslationRequest {
         provider: ConversationTranslationProvider::Cli,
-        agent_id: Some(agent_id.to_string()),
-        cli: ConversationTranslationCli::Opencode,
-        model: String::new(),
         prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
     };
     match tokio::time::timeout(
@@ -757,11 +779,14 @@ async fn run_optimization_attempt(service: &AppService, agent_id: &str) -> (Valu
 
     while attempts < 2 {
         attempts += 1;
+        if let Err(error) = bind_all_slots(service, agent_id).await {
+            return (
+                json!({ "status": "failed", "engine": agent_id, "error": error }),
+                false,
+            );
+        }
         let request = PromptOptimizationRequest {
             provider: ConversationTranslationProvider::Cli,
-            agent_id: Some(agent_id.to_string()),
-            cli: ConversationTranslationCli::Opencode,
-            model: String::new(),
             prompt: "Rewrite this into one concise instruction: please help me debug my rust code"
                 .to_string(),
         };

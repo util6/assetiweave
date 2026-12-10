@@ -1,3 +1,5 @@
+use agent_contracts::AiBusinessSlot;
+
 use crate::backend::{
     infrastructure::{InfraError, InfraResult},
     store,
@@ -177,30 +179,12 @@ impl Default for ConversationsSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AiRuntimeSettings {
-    #[serde(default = "default_ai_runtime_cli")]
-    pub cli: String,
+pub struct AiBusinessBindingSetting {
+    /// Bound runtime instance id. Kept verbatim as a migration input: whether it still
+    /// resolves in the control plane is decided at the business boundary, never here.
     #[serde(default)]
-    pub model: Option<String>,
-}
-
-fn default_ai_runtime_cli() -> String {
-    DEFAULT_AI_RUNTIME_CLI.to_string()
-}
-
-impl Default for AiRuntimeSettings {
-    fn default() -> Self {
-        Self {
-            cli: DEFAULT_AI_RUNTIME_CLI.to_string(),
-            model: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentAssignmentSetting {
-    pub agent_id: String,
+    pub provider_instance_id: String,
+    /// Model override; empty/`null` follows the bound instance's default model.
     #[serde(default)]
     pub model_id: Option<String>,
 }
@@ -228,11 +212,9 @@ pub struct BackendSettings {
     #[serde(default)]
     pub conversations: ConversationsSettings,
     #[serde(default)]
-    pub ai_runtime: AiRuntimeSettings,
-    #[serde(default)]
     pub icon_registry: IconRegistrySettings,
     #[serde(default)]
-    pub agent_assignments: std::collections::BTreeMap<String, AgentAssignmentSetting>,
+    pub ai_business_bindings: std::collections::BTreeMap<String, AiBusinessBindingSetting>,
     #[serde(default)]
     pub locale: Option<AppLocale>,
     #[serde(default)]
@@ -285,11 +267,6 @@ impl BackendSettings {
                 serde_json::to_value(&self.conversations).map_err(InfraError::external)?,
             );
         }
-        merge_object_slice(
-            root,
-            "aiRuntime",
-            serde_json::to_value(&self.ai_runtime).map_err(InfraError::external)?,
-        );
         if root.contains_key("iconRegistry")
             || self.icon_registry != IconRegistrySettings::default()
         {
@@ -300,8 +277,8 @@ impl BackendSettings {
             );
         }
         root.insert(
-            "agentAssignments".to_string(),
-            serde_json::to_value(&self.agent_assignments).map_err(InfraError::external)?,
+            "aiBusinessBindings".to_string(),
+            serde_json::to_value(&self.ai_business_bindings).map_err(InfraError::external)?,
         );
         root.insert(
             "locale".to_string(),
@@ -345,22 +322,13 @@ impl BackendSettings {
         self.conversations.web_account_keep_alive_enabled
     }
 
-    pub fn resolve_agent_for_action(&self, action: &str) -> Option<(&str, Option<&str>)> {
-        if let Some(assignment) = self.agent_assignments.get(action) {
-            return Some((assignment.agent_id.as_str(), assignment.model_id.as_deref()));
-        }
-        let fallback_key = match action {
-            "memory.extraction" => Some("memory.generation"),
-            "memory.generation" => Some("memory.extraction"),
-            "memory.project" | "memory.global" => Some("memory.generation"),
-            _ => None,
-        };
-        if let Some(key) = fallback_key {
-            if let Some(assignment) = self.agent_assignments.get(key) {
-                return Some((assignment.agent_id.as_str(), assignment.model_id.as_deref()));
-            }
-        }
-        None
+    /// Reads one slot's persisted binding.
+    ///
+    /// There is deliberately **no** cross-slot fallback here: the retired memory slots used
+    /// to fall back to each other in a loop, which is exactly the silent substitution #407
+    /// removes. A missing slot is a missing slot.
+    pub fn ai_business_binding(&self, slot: AiBusinessSlot) -> Option<&AiBusinessBindingSetting> {
+        self.ai_business_bindings.get(slot.as_str())
     }
 }
 

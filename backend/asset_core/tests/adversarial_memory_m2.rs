@@ -4,7 +4,6 @@ use agent_contracts::{
 use asset_core::application::memory::project_path_to_slug;
 use asset_core::application::memory::reasoning_loop::{execute_inspect_commit_loop, unpeel_json};
 use asset_core::application::AppService;
-use asset_core::domain::agents::AgentId;
 use asset_core::domain::memory::NodeStatus;
 use asset_core::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
@@ -48,7 +47,19 @@ impl TestHarness {
         )
         .await
         .unwrap();
-        AppService::from_runtime(&runtime)
+        let service = AppService::from_runtime(&runtime);
+        // The memory chains read their binding from app settings; an unbound slot stops the
+        // pipeline instead of silently picking an engine (#407).
+        service
+            .save_app_settings(serde_json::json!({
+                "aiBusinessBindings": {
+                    "memory.cognition": { "providerInstanceId": "test-instance", "modelId": null },
+                    "memory.recall": { "providerInstanceId": "test-instance", "modelId": null }
+                }
+            }))
+            .await
+            .expect("bind the memory slots for this fixture");
+        service
     }
 
     fn storage(&self, tenant: &str) -> MemoryStorage {
@@ -88,6 +99,27 @@ impl MockAgentRuntime {
 
 #[async_trait]
 impl AgentExecutionPort for MockAgentRuntime {
+    /// Advertises one capable instance so the memory gates can admit the bound instance. A
+    /// port that lists nothing is read as "binding needs repair", never as "anything goes".
+    async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
+        vec![agent_contracts::AgentBindingCandidate {
+            target_id: "test-instance".to_string(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
+            display_name: "Test Instance".to_string(),
+            enabled: true,
+            available: true,
+            capabilities: agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_ephemeral_session: true,
+                supports_native_resume: true,
+                supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            },
+            models: Vec::new(),
+            default_model: None,
+        }]
+    }
     async fn execute(
         &self,
         request: AgentExecutionRequest,
@@ -226,7 +258,7 @@ And the JSON:
         Ok(multi_fence_with_braces.to_string()),
         Ok(valid_retry_json.to_string()),
     ]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
     let turns = vec![(1, "Q".to_string(), "A".to_string())];
     let qa_lookup = |_t| None;
 
@@ -342,7 +374,7 @@ async fn test_adv_inspect_fuse_trips_on_adversarial_double_inspect() {
 
     let runtime =
         MockAgentRuntime::new(vec![Ok(step1_resp.to_string()), Ok(step2_resp.to_string())]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![
         (1, "Q1".to_string(), "A1".to_string()),
@@ -414,7 +446,7 @@ async fn test_adv_syntax_retry_followed_by_inspect_and_second_syntax_retry() {
         Ok(step2_fail.to_string()),
         Ok(step2_ok.to_string()),
     ]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![(1, "Q1".to_string(), "A1".to_string())];
     let qa_lookup = |_t| Some(("Q2 detail".to_string(), "A2 detail".to_string()));
@@ -464,7 +496,7 @@ async fn test_adv_syntax_retry_exhaustion_in_step2_aborts_cleanly() {
         Ok(step2_fail1.to_string()),
         Ok(step2_fail2.to_string()),
     ]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![(1, "Q".to_string(), "A".to_string())];
     let qa_lookup = |_t| Some(("Q".to_string(), "A".to_string()));

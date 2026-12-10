@@ -68,6 +68,8 @@ export const settingsEn = {
   "settings.memory.recall": "Recall Agent",
   "settings.memory.assignmentHint":
     "Choose an independent Agent and model for this Memory workflow.",
+  "settings.memory.generationDisabledNotice":
+    "Memory generation is currently disabled: no extraction runs even when the binding is ready.",
   "settings.memory.generationEnabled": "Enable Memory generation",
   "settings.memory.recentWindow": "Recent memory window",
   "settings.memory.hours": "{{hours}} hours",
@@ -246,6 +248,8 @@ export const settingsEn = {
   "settings.conversation.translationProvider.cli": "Host CLI",
   "settings.conversation.translationProvider.google": "Google Translate",
   "settings.conversation.translationProvider.apple": "Apple Translate",
+  "settings.conversation.translationNonAiNotice":
+    "Card translation currently uses a reserved non-AI channel: the AI binding stays inactive until you switch back to Host CLI.",
   "settings.conversation.translationProviderReserved":
     "This translation method is reserved in settings, but its connection is not implemented yet.",
   "settings.conversation.translationCli": "CLI tool",

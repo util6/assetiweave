@@ -46,6 +46,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "agent.business.bindings.list",
+        tauri_command: Some("list_ai_business_bindings"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "agent.catalog.list",
         tauri_command: Some("list_agent_catalog"),
         note: None,
@@ -216,23 +221,13 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "conversation.card.translation.connection-test",
-        tauri_command: Some("test_conversation_translation_connection"),
+        canonical_method: "conversation.card.translation.availability",
+        tauri_command: Some("check_translation_availability"),
         note: None,
     },
     SurfaceMapping {
         canonical_method: "conversation.card.translation.model-list",
         tauri_command: Some("list_conversation_translation_models"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.card.translation.opencode-run",
-        tauri_command: Some("translate_conversation_card_with_opencode"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.card.translation.opencode-status",
-        tauri_command: Some("check_opencode_translation_availability"),
         note: None,
     },
     SurfaceMapping {
