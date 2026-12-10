@@ -5,7 +5,7 @@
  * 这里**不推理**任何驱动名——置灰原因只读 `missingCapabilities` / `unconfirmed` /
  * `enabled` / `available`，因此「尚未探活确认能力」与「实测不支持」天然可区分。
  */
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, Info, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/foundation/Badge";
 import { Panel } from "@/components/foundation/Panel";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
@@ -25,15 +25,14 @@ import {
   type AiBindingCandidateView,
   type AiBindingSlotView,
   type AiBusinessSlotId,
-  type AiWorkloadClassId,
 } from "../../../store/settings/aiBindings";
 
 const UNBOUND_OPTION = "__unbound__";
 
 export interface AiBindingSlotCardProps {
   slot: AiBindingSlotView;
+  externalNotice?: string | null;
   highlighted?: boolean;
-  busy?: boolean;
   onSelectInstance: (slotId: AiBusinessSlotId, instanceId: string) => void;
   onSelectModel: (slotId: AiBusinessSlotId, modelId: string | null) => void;
   onReprobe: (instanceId: string) => void;
@@ -89,8 +88,8 @@ function modelOptions(candidate: AiBindingCandidateView | undefined) {
 
 export function AiBindingSlotCard({
   slot,
+  externalNotice = null,
   highlighted = false,
-  busy = false,
   onSelectInstance,
   onSelectModel,
   onReprobe,
@@ -103,8 +102,7 @@ export function AiBindingSlotCard({
   const instanceValue = slot.providerInstanceId ?? UNBOUND_OPTION;
   const modelValue = slot.modelId ?? FOLLOW_DEFAULT_MODEL;
   const classLabel =
-    WORKLOAD_CLASS_LABELS[slot.workloadClass as AiWorkloadClassId] ??
-    slot.workloadClass;
+    WORKLOAD_CLASS_LABELS[slot.workloadClass] ?? slot.workloadClass;
 
   return (
     <Panel
@@ -182,6 +180,17 @@ export function AiBindingSlotCard({
           </div>
         ) : null}
 
+        {externalNotice ? (
+          <Panel
+            className="flex items-start gap-2 text-body-sm text-on-surface-variant"
+            padding="sm"
+            variant="inset"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-on-surface-variant" />
+            <span>{externalNotice}</span>
+          </Panel>
+        ) : null}
+
         <div className="grid gap-3 md:grid-cols-2">
           <label className="flex min-w-0 flex-col gap-1">
             <span className="text-label-caps uppercase text-on-surface-variant">
@@ -189,10 +198,9 @@ export function AiBindingSlotCard({
             </span>
             <SimpleSelect<string>
               ariaLabel={`${meta?.label ?? slot.slot} 运行时实例`}
-              disabled={busy}
               onChange={(value) =>
                 onSelectInstance(
-                  slot.slot as AiBusinessSlotId,
+                  slot.slot,
                   value === UNBOUND_OPTION ? "" : value,
                 )
               }
@@ -206,10 +214,10 @@ export function AiBindingSlotCard({
             </span>
             <SimpleSelect<string>
               ariaLabel={`${meta?.label ?? slot.slot} 目标模型`}
-              disabled={busy || !boundCandidate}
+              disabled={!boundCandidate}
               onChange={(value) =>
                 onSelectModel(
-                  slot.slot as AiBusinessSlotId,
+                  slot.slot,
                   value === FOLLOW_DEFAULT_MODEL ? null : value,
                 )
               }
@@ -226,7 +234,7 @@ export function AiBindingSlotCard({
               : "尚未绑定任何运行时实例"}
           </span>
           <Button
-            disabled={busy || !boundCandidate}
+            disabled={!boundCandidate}
             onClick={() =>
               boundCandidate && onReprobe(boundCandidate.instanceId)
             }

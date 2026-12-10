@@ -465,7 +465,10 @@ fn turn_start_takes_the_tagged_sandbox_policy_object() {
 }
 
 /// Serves just enough of the app-server protocol to observe one `thread/start`.
-async fn observe_thread_start(mode: agent_contracts::AgentExecutionMode) -> Value {
+async fn observe_thread_start(
+    mode: agent_contracts::AgentExecutionMode,
+    permission_mode: PermissionMode,
+) -> Value {
     let (protocol, server) = protocol_pair();
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
@@ -506,21 +509,22 @@ async fn observe_thread_start(mode: agent_contracts::AgentExecutionMode) -> Valu
     let session = open_with_protocol(input, protocol, None)
         .await
         .expect("session");
-    // The production bridge always asks for the supervised permission mode; use it here so the
-    // sandbox assertion reflects the real one-shot path rather than a test-only mode.
     let mut ensure = ensure_input();
-    ensure.permission_mode = PermissionMode::Supervised;
+    ensure.permission_mode = permission_mode;
     session.ensure_thread(ensure).await.expect("thread");
     rx.await.expect("thread/start observed")
 }
 
 #[tokio::test]
 async fn one_shot_thread_start_is_ephemeral_read_only_and_mounts_no_user_mcp_server() {
-    let params = observe_thread_start(agent_contracts::AgentExecutionMode::OneShot).await;
+    let params = observe_thread_start(
+        agent_contracts::AgentExecutionMode::OneShot,
+        PermissionMode::Supervised,
+    )
+    .await;
     assert_eq!(params["ephemeral"], json!(true));
-    // The sandbox is already read-only for the supervised permission mode; assert it rather
-    // than assume it, because an ephemeral thread with a writable sandbox is not traceless.
     assert_eq!(params["sandbox"], json!("read-only"));
+    assert_eq!(params["approvalPolicy"], json!("untrusted"));
     assert_eq!(
         params["config"]["mcp_servers"],
         json!({}),
@@ -529,12 +533,28 @@ async fn one_shot_thread_start_is_ephemeral_read_only_and_mounts_no_user_mcp_ser
 }
 
 #[tokio::test]
+async fn one_shot_clamps_full_access_to_read_only_sandbox() {
+    let params = observe_thread_start(
+        agent_contracts::AgentExecutionMode::OneShot,
+        PermissionMode::FullAccess,
+    )
+    .await;
+    assert_eq!(params["ephemeral"], json!(true));
+    assert_eq!(params["sandbox"], json!("read-only"));
+    assert_eq!(params["approvalPolicy"], json!("untrusted"));
+    assert_eq!(params["config"]["mcp_servers"], json!({}));
+}
+
+#[tokio::test]
 async fn persistent_thread_start_keeps_native_state_and_user_mcp_servers() {
-    let params = observe_thread_start(agent_contracts::AgentExecutionMode::Persistent {
-        context_key: "recall".to_string(),
-        replay: false,
-        restore_only: false,
-    })
+    let params = observe_thread_start(
+        agent_contracts::AgentExecutionMode::Persistent {
+            context_key: "recall".to_string(),
+            replay: false,
+            restore_only: false,
+        },
+        PermissionMode::AutoAcceptEdits,
+    )
     .await;
     assert!(
         params.get("ephemeral").is_none(),

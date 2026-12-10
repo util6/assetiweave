@@ -6,7 +6,7 @@
  *
  * 绑定失效时**绝不**自动改绑：这里只在用户显式选择时写设置。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { Link2 } from "lucide-react";
 import { Panel } from "@/components/foundation/Panel";
 import { EmptyState } from "@/components/foundation/EmptyState";
@@ -32,12 +32,27 @@ export interface AiBusinessBindingsViewProps {
 
 const GROUPS = ["stateless", "stateful"] as const;
 
+function externalNoticeForSlot(
+  slotId: AiBusinessSlotId,
+  settings: ReturnType<typeof useAppSettings>["settings"],
+): string | null {
+  if (
+    slotId === "translation.card" &&
+    settings.conversationTranslation.provider !== "cli"
+  ) {
+    return "卡片翻译当前切在非 AI 预留渠道：AI 绑定在切回「宿主机 CLI」前不会生效。";
+  }
+  if (slotId === "memory.cognition" && !settings.memory.generationEnabled) {
+    return "记忆生成当前已关闭：即使绑定就绪也不会发起提炼。";
+  }
+  return null;
+}
+
 export function AiBusinessBindingsView({
   focusSlot = null,
 }: AiBusinessBindingsViewProps) {
   const { settings, updateSetting } = useAppSettings();
   const bindingsQuery = useAiBusinessBindings();
-  const [busySlot, setBusySlot] = useState<string | null>(null);
 
   const slotViews = useMemo(
     () => orderedSlotViews(bindingsQuery.data ?? { slots: [] }),
@@ -54,15 +69,10 @@ export function AiBusinessBindingsView({
     slotId: AiBusinessSlotId,
     patch: { providerInstanceId?: string; modelId?: string | null },
   ) {
-    setBusySlot(slotId);
-    try {
-      updateSetting(
-        "aiBusinessBindings",
-        withSlotBinding(settings.aiBusinessBindings, slotId, patch),
-      );
-    } finally {
-      setBusySlot(null);
-    }
+    updateSetting(
+      "aiBusinessBindings",
+      withSlotBinding(settings.aiBusinessBindings, slotId, patch),
+    );
     // 写设置后能力门控结论可能变化（实例停用/卸载），必须重读而不是沿用旧快照。
     // 这里刻意**不**自己抢着重读：`save_app_settings` 与 `settings` 状态域修订同事务，
     // `state-invalidated { domains: ["settings"] }` 到达后由 `StateInvalidationBridge`
@@ -138,7 +148,7 @@ export function AiBusinessBindingsView({
               </header>
               {slots.map((slot) => (
                 <AiBindingSlotCard
-                  busy={busySlot === slot.slot}
+                  externalNotice={externalNoticeForSlot(slot.slot, settings)}
                   highlighted={focusSlot === slot.slot}
                   key={slot.slot}
                   onReprobe={(instanceId) => void reprobe(instanceId)}

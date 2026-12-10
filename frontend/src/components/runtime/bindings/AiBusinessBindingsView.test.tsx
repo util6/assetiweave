@@ -10,6 +10,7 @@ import type { AiBusinessBindingsView as BindingsView } from "../../../store/sett
 
 const updateSettingMock = vi.hoisted(() => vi.fn());
 const checkProviderRuntimeMock = vi.hoisted(() => vi.fn());
+const settingsState = vi.hoisted(() => ({ current: null as unknown }));
 const notifyMock = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("../../../store/settings/useAppSettings", () => ({
     retrySave: vi.fn(),
     setColumnLayout: vi.fn(),
     setColumnLayoutAsync: vi.fn(),
-    settings: defaultSettings,
+    settings: settingsState.current ?? defaultSettings,
     settingsError: null,
     settingsLoaded: true,
     storageInfo: {
@@ -152,6 +153,7 @@ function renderView(
 
 describe("AiBusinessBindingsView", () => {
   beforeEach(() => {
+    settingsState.current = defaultSettings;
     updateSettingMock.mockReset();
     notifyMock.success.mockReset();
     notifyMock.error.mockReset();
@@ -275,5 +277,29 @@ describe("AiBusinessBindingsView", () => {
         },
       }),
     );
+  });
+
+  it("surfaces external switch and channel notices on affected slots", async () => {
+    settingsState.current = {
+      ...defaultSettings,
+      memory: {
+        ...defaultSettings.memory,
+        generationEnabled: false,
+      },
+      conversationTranslation: {
+        ...defaultSettings.conversationTranslation,
+        provider: "google",
+      },
+    };
+    renderView();
+
+    expect(
+      await screen.findByText(/记忆生成当前已关闭：即使绑定就绪也不会发起提炼/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /卡片翻译当前切在非 AI 预留渠道：AI 绑定在切回「宿主机 CLI」前不会生效/,
+      ),
+    ).toBeTruthy();
   });
 });

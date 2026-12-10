@@ -1,8 +1,14 @@
+use std::sync::Arc;
+
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
+use crate::backend::infrastructure::tasks::{
+    stages, task_context::TaskContext, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor,
+    TaskKind, TaskOutput, TaskSpec,
+};
 use agent_providers::{
     acp_market::runtime_driver_for_agent, CustomRuntimeRegistration, DriverKind,
     ProviderInstanceConfig, ProviderInstanceId, ProviderInstanceRecord, ProviderService,
@@ -167,19 +173,114 @@ pub(crate) async fn register_custom_provider_runtime(
     .map_err(|error| AppError::External(error.user_message()))?;
 
     // Light up the protocol capability matrix through the zero-session `initialize` handshake
-    // (#405 AC3): a newly registered custom ACP instance must show real capability truth instead
-    // of「待探活确认」, and no session may be created in the agent's own history. Best effort —
-    // registration itself has already succeeded.
-    if let Err(error) = service.handshake_capabilities(&instance_id).await {
-        tracing::warn!(
-            action = "providers.custom.capability_handshake_failed",
-            instance_id = %instance_id,
-            error = %error,
-            "the lightweight capability handshake could not light up the matrix"
-        );
-    }
+    // (#405 AC3) via an ADR-0017 background pipeline so registering a custom ACP command never
+    // blocks the Tauri IPC handler on subprocess I/O. Best effort — registration itself has
+    // already succeeded.
+    spawn_custom_capability_handshake(&state, service, instance_id, display_name);
 
     Ok(ProviderInstanceView::from_record(record))
+}
+
+async fn run_custom_capability_handshake(
+    provider: Arc<ProviderService>,
+    instance_id: ProviderInstanceId,
+    cx: TaskContext,
+) -> InfraResult<TaskOutput<serde_json::Value>> {
+    let handshake_ok = {
+        let mut guard = cx.enter_stage(stages::PROVIDER_PROBE_CONNECT);
+        guard.progress(0, Some(1), Some("正在执行零会话协议握手".to_string()));
+        match provider.handshake_capabilities(&instance_id).await {
+            Ok(snapshot) => {
+                guard.record_metric("provider_installed", u64::from(snapshot.installed));
+                guard.progress(1, Some(1), Some("协议能力握手完成".to_string()));
+                true
+            }
+            Err(error) => {
+                tracing::warn!(
+                    action = "providers.custom.capability_handshake_failed",
+                    instance_id = %instance_id,
+                    error = %error,
+                    "the lightweight capability handshake could not light up the matrix"
+                );
+                guard.progress(
+                    1,
+                    Some(1),
+                    Some(format!("能力握手未完成：{}", error.user_message())),
+                );
+                false
+            }
+        }
+    };
+
+    if cx.is_cancelled() {
+        return Err(InfraError::Cancelled(
+            "自定义 ACP 能力握手已取消".to_string(),
+        ));
+    }
+
+    let snapshot_result = {
+        let guard = cx.enter_stage(stages::PROVIDER_RUNTIME_VERIFY);
+        guard.progress(0, Some(1), Some("正在同步运行时状态快照".to_string()));
+        let snapshot_result = if handshake_ok {
+            provider.status_snapshot(&instance_id).await
+        } else {
+            provider.probe_passive(&instance_id).await
+        };
+        guard.progress(1, Some(1), Some("运行时状态快照已同步".to_string()));
+        snapshot_result
+    };
+
+    let summary = match snapshot_result {
+        Ok(snapshot) => serde_json::json!({
+            "instanceId": snapshot.instance_id.as_str(),
+            "state": snapshot.state,
+            "available": snapshot.available,
+            "handshakeSucceeded": handshake_ok,
+        }),
+        Err(_) => serde_json::json!({
+            "instanceId": instance_id.as_str(),
+            "handshakeSucceeded": handshake_ok,
+        }),
+    };
+    let text = if handshake_ok {
+        "自定义 ACP 能力握手完成"
+    } else {
+        "自定义 ACP 已登记（能力握手待重连）"
+    };
+    Ok(TaskOutput::with_summary(summary, text))
+}
+
+fn spawn_custom_capability_handshake(
+    state: &AppState,
+    provider: Arc<ProviderService>,
+    instance_id: ProviderInstanceId,
+    display_name: &str,
+) {
+    let app_service = AppService::from_runtime(&state.runtime);
+    let pipeline = PipelineDescriptor::builder()
+        .stage(stages::PROVIDER_PROBE_CONNECT, "零会话协议握手")
+        .stage(stages::PROVIDER_RUNTIME_VERIFY, "同步能力矩阵")
+        .build();
+    let spec = TaskSpec::new(
+        TaskKind::ProviderOps,
+        Some(format!("provider_handshake:{}", instance_id)),
+    )
+    .with_title(format!("探测自定义 ACP 能力 · {display_name}"))
+    .with_conflict_key(format!("provider_probe:{}", instance_id))
+    .with_conflict_policy(ConflictPolicy::Coalesce)
+    .with_pipeline(pipeline);
+
+    let log_instance_id = instance_id.clone();
+    if let Err(error) = app_service.spawn_pipeline_task(spec, move |cx| async move {
+        run_custom_capability_handshake(provider, instance_id, cx).await
+    }) {
+        tracing::warn!(
+            action = "providers.custom.capability_handshake_spawn_failed",
+            instance_id = %log_instance_id,
+            error = %error,
+            "failed to spawn background capability handshake pipeline"
+        );
+    }
 }
 
 #[cfg(test)]

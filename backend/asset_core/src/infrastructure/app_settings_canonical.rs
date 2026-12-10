@@ -321,12 +321,7 @@ fn build_ai_business_bindings(
     bindings
 }
 
-/// Normalizes an identifier-ish string (agent id / instance id / legacy tool name).
-///
-/// Control characters become spaces, whitespace collapses, and anything longer than 128
-/// bytes is rejected as empty. The value is intentionally **not** validated against the
-/// control plane here — that is the business boundary's job.
-fn normalize_identifier(value: Option<&Value>) -> String {
+fn normalize_bounded_text(value: Option<&Value>, max_bytes: usize) -> String {
     let Some(value) = value.and_then(Value::as_str) else {
         return String::new();
     };
@@ -341,33 +336,24 @@ fn normalize_identifier(value: Option<&Value>) -> String {
         })
         .collect::<String>();
     let normalized = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
-    if normalized.len() <= 128 {
+    if normalized.len() <= max_bytes {
         normalized
     } else {
         String::new()
     }
 }
 
+/// Normalizes an identifier-ish string (agent id / instance id / legacy tool name).
+///
+/// Control characters become spaces, whitespace collapses, and anything longer than 128
+/// bytes is rejected as empty. The value is intentionally **not** validated against the
+/// control plane here — that is the business boundary's job.
+fn normalize_identifier(value: Option<&Value>) -> String {
+    normalize_bounded_text(value, 128)
+}
+
 fn normalize_model(value: Option<&Value>) -> String {
-    let Some(value) = value.and_then(Value::as_str) else {
-        return String::new();
-    };
-    let normalized = value
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect::<String>();
-    let normalized = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
-    if normalized.len() <= 120 {
-        normalized
-    } else {
-        String::new()
-    }
+    normalize_bounded_text(value, 120)
 }
 
 fn normalize_optional_model(value: Option<&Value>) -> Option<String> {

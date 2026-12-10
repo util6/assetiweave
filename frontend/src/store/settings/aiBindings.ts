@@ -154,8 +154,8 @@ export interface AiBindingCandidateView {
 
 /** 一个槽位的完整读模型。 */
 export interface AiBindingSlotView {
-  slot: string;
-  workloadClass: string;
+  slot: AiBusinessSlotId;
+  workloadClass: AiWorkloadClassId;
   requiredCapabilities: string[];
   providerInstanceId: string | null;
   modelId: string | null;
@@ -233,24 +233,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function normalizeIdentifier(value: unknown): string {
+function normalizeBoundedText(value: unknown, maxLength: number): string {
   if (typeof value !== "string") return "";
   const normalized = value
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .split(/\s+/)
     .join(" ")
     .trim();
-  return normalized.length <= 128 ? normalized : "";
+  return normalized.length <= maxLength ? normalized : "";
+}
+
+function normalizeIdentifier(value: unknown): string {
+  return normalizeBoundedText(value, 128);
 }
 
 function normalizeModel(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const normalized = value
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .split(/\s+/)
-    .join(" ")
-    .trim();
-  return normalized.length > 0 && normalized.length <= 120 ? normalized : null;
+  const normalized = normalizeBoundedText(value, 120);
+  return normalized.length > 0 ? normalized : null;
 }
 
 /**

@@ -340,6 +340,18 @@ fn approval_policy(mode: agent_contracts::PermissionMode) -> (&'static str, &'st
     }
 }
 
+/// Ephemeral one-shot tasks must always stay read-only regardless of caller permission mode.
+fn effective_permission_mode(
+    ephemeral: bool,
+    requested: agent_contracts::PermissionMode,
+) -> agent_contracts::PermissionMode {
+    if ephemeral {
+        agent_contracts::PermissionMode::Supervised
+    } else {
+        requested
+    }
+}
+
 /// The tagged `sandboxPolicy` object `turn/start` expects for a permission mode.
 fn sandbox_policy(mode: agent_contracts::PermissionMode) -> Value {
     use agent_contracts::PermissionMode;
@@ -424,7 +436,9 @@ impl ProviderSession for CodexSession {
                 native
             }
             None => {
-                let (approval, sandbox_mode) = approval_policy(input.permission_mode);
+                let permission_mode =
+                    effective_permission_mode(self.shared.ephemeral, input.permission_mode);
+                let (approval, sandbox_mode) = approval_policy(permission_mode);
                 let mut params = json!({
                     "cwd": self.shared.cwd,
                     "approvalPolicy": approval,
@@ -479,8 +493,10 @@ impl ProviderSession for CodexSession {
             .ok_or_else(|| ProviderError::Validation {
                 message: "Codex thread is not bound yet.".to_string(),
             })?;
-        let (approval, _sandbox_mode) = approval_policy(input.permission_mode);
-        let sandbox = sandbox_policy(input.permission_mode);
+        let permission_mode =
+            effective_permission_mode(self.shared.ephemeral, input.permission_mode);
+        let (approval, _sandbox_mode) = approval_policy(permission_mode);
+        let sandbox = sandbox_policy(permission_mode);
         let collaboration_mode = match input.interaction_mode {
             agent_contracts::provider::InteractionMode::Plan => "plan",
             agent_contracts::provider::InteractionMode::Default => "default",

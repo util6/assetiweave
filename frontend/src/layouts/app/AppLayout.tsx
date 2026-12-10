@@ -277,9 +277,9 @@ export function AppLayout({
             onAppShortcutsChange={onAppShortcutsChange}
             onClose={handleCloseSettings}
             onNavigationModelChange={onNavigationModelChange}
-            onOpenRuntimeWorkspace={(tab = "installed") => {
+            onOpenRuntimeWorkspace={(tab = "installed", focusSlot) => {
               handleCloseSettings();
-              useAppUiStore.getState().requestRuntimeTab(tab);
+              useAppUiStore.getState().requestRuntimeTab(tab, focusSlot);
               const runtimeTab = navigationModel.headerTabs.find(
                 (item) => item.id === "runtime",
               );
