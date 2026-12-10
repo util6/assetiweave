@@ -18,7 +18,7 @@ use serde_json::json;
 
 use crate::acp::replay::{replay_transport, ReplayHandle, ReplayPhase, ReplayScript};
 use crate::acp::runtime::{AcpRuntimeOptions, AcpSessionRuntime};
-use crate::acp::{AcpClientOptions, SharedAcpFlavorHook};
+use crate::acp::{AcpClientOptions, SharedAcpFlavorHook, ToolPolicy};
 
 const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -39,7 +39,17 @@ async fn harness_with_client(script: ReplayScript, client: AcpClientOptions) -> 
 }
 
 async fn harness_with_hook(script: ReplayScript, hook: Option<SharedAcpFlavorHook>) -> Harness {
-    harness_full(script, hook, AcpClientOptions::default()).await
+    // The general runtime harness drives a session a human would be using, so it states the
+    // interactive policy explicitly instead of inheriting the fail-closed default.
+    harness_full(
+        script,
+        hook,
+        AcpClientOptions {
+            tool_policy: ToolPolicy::Interactive,
+            ..AcpClientOptions::default()
+        },
+    )
+    .await
 }
 
 async fn harness_full(
@@ -671,6 +681,9 @@ async fn flavor_hook_prefers_mcp_transport_in_session_new_payload() {
                 ),
             ),
         ],
+        // Mounting host MCP servers is an interactive-session capability; a locked-down
+        // connection mounts nothing by design.
+        tool_policy: ToolPolicy::Interactive,
         ..AcpClientOptions::default()
     };
     let runtime = AcpSessionRuntime::connect_with_hook(
@@ -742,7 +755,7 @@ async fn tool_lockdown_answers_every_reverse_rpc_with_method_not_found() {
     let mut h = harness_with_client(
         script,
         AcpClientOptions {
-            tool_lockdown: true,
+            tool_policy: ToolPolicy::LockedDown,
             ..AcpClientOptions::default()
         },
     )
@@ -776,7 +789,7 @@ async fn tool_lockdown_answers_permission_with_the_reject_once_option() {
     let mut h = harness_with_client(
         script,
         AcpClientOptions {
-            tool_lockdown: true,
+            tool_policy: ToolPolicy::LockedDown,
             ..AcpClientOptions::default()
         },
     )
@@ -805,7 +818,7 @@ async fn tool_lockdown_never_declares_client_filesystem_or_terminal_capabilities
         crate::core::canonicalize_workspace(workspace.path()).expect("cwd"),
     );
     options.client = AcpClientOptions {
-        tool_lockdown: true,
+        tool_policy: ToolPolicy::LockedDown,
         ..AcpClientOptions::default()
     };
     let _runtime = AcpSessionRuntime::connect(options, transport, None)
@@ -899,4 +912,61 @@ async fn a_normal_turn_carries_no_stop_reason_error() {
     assert!(events
         .iter()
         .all(|event| !matches!(event, ProviderEvent::TurnTerminal { error: Some(_), .. })));
+}
+
+/// A security control must never fail **open** by omission: a call site that forgets to state
+/// its tool policy has to land on the safe side, not on terminal / file-read / elicitation
+/// access. This drives the seam behaviourally instead of asserting a field value.
+#[tokio::test]
+async fn a_client_that_never_chose_a_tool_policy_refuses_every_tool_side_effect() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::request(terminal_create_frame())],
+        ..ReplayScript::default()
+    };
+    let mut h = harness_with_client(script, AcpClientOptions::default()).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+    let _ = collect_until_terminal(&mut h.events).await;
+
+    let answer = client_response_for(&h.handle, "terminal/create");
+    assert_eq!(
+        answer
+            .get("error")
+            .and_then(|error| error.get("code"))
+            .cloned(),
+        Some(json!(-32601)),
+        "an unstated tool policy must not silently hand out a host terminal: {answer}"
+    );
+}
+
+/// The same omission must also withhold the advertised client capabilities, otherwise an agent
+/// plans around a host shell and file reader that can never run.
+#[tokio::test]
+async fn a_client_that_never_chose_a_tool_policy_advertises_no_host_capabilities() {
+    let (transport, handle) = replay_transport(ReplayScript::default());
+    let workspace = tempfile::tempdir().expect("workspace");
+    let options = AcpRuntimeOptions::new(
+        ThreadId::parse("thread-1").expect("thread"),
+        ProviderSessionId::parse("session-1").expect("session"),
+        ProviderInstanceId::parse("generic").expect("instance"),
+        crate::core::canonicalize_workspace(workspace.path()).expect("cwd"),
+    );
+    let _runtime = AcpSessionRuntime::connect(options, transport, None)
+        .await
+        .expect("runtime");
+
+    let initialize = handle
+        .sent_frames()
+        .into_iter()
+        .find(|frame| frame.get("method").and_then(serde_json::Value::as_str) == Some("initialize"))
+        .expect("initialize frame");
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["terminal"],
+        json!(false)
+    );
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["fs"]["readTextFile"],
+        json!(false)
+    );
 }

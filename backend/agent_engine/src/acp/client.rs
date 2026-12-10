@@ -29,6 +29,33 @@ use super::events::normalize_notification;
 use super::flavor::{self, SharedAcpFlavorHook};
 use super::transport::AcpLines;
 
+/// What one connection is allowed to do for the agent on the host.
+///
+/// This is a security control, so it has **no default variant**: a call site must state its
+/// intent, and the safe side is the one an unstated policy lands on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ToolPolicy {
+    /// Refuse every reverse RPC that could produce a tool side effect.
+    ///
+    /// This is the client half of the no-tool safety lock for a stateless one-shot task: no
+    /// terminal is created, no host file is read or written, no MCP server is mounted, and no
+    /// elicitation is answered. `session/request_permission` is the one exception — it is
+    /// answered with the agent's own `reject_once` option so the agent learns the operation was
+    /// refused instead of hanging on an unanswered request.
+    LockedDown,
+    /// Serve the full interactive client surface: terminals, host file reads and elicitation.
+    ///
+    /// Only a persistent session a human is driving may opt into this.
+    Interactive,
+}
+
+impl ToolPolicy {
+    /// True when every tool side effect must be refused.
+    pub const fn is_locked_down(self) -> bool {
+        matches!(self, Self::LockedDown)
+    }
+}
+
 /// Static options for one ACP connection.
 #[derive(Clone, Debug)]
 pub struct AcpClientOptions {
@@ -42,17 +69,12 @@ pub struct AcpClientOptions {
     pub mcp_servers: Vec<McpServer>,
     /// Additional workspace roots sent with session setup.
     pub extra_roots: Vec<PathBuf>,
-    /// Refuses every reverse RPC that could produce a tool side effect.
-    ///
-    /// This is the client half of the no-tool safety lock for a stateless one-shot task: no
-    /// terminal is created, no host file is read or written, no MCP server is mounted, and no
-    /// elicitation is answered. `session/request_permission` is the one exception — it is
-    /// answered with the agent's own `reject_once` option so the agent learns the operation was
-    /// refused instead of hanging on an unanswered request.
-    pub tool_lockdown: bool,
+    /// Reverse-RPC tool policy for this connection. See [`ToolPolicy`].
+    pub tool_policy: ToolPolicy,
 }
 
 impl Default for AcpClientOptions {
+    /// Fails **closed**: a call site that forgets to state a policy gets [`ToolPolicy::LockedDown`].
     fn default() -> Self {
         Self {
             client_name: "AssetIWeave".to_string(),
@@ -60,7 +82,7 @@ impl Default for AcpClientOptions {
             initialize_timeout: Duration::from_secs(90),
             mcp_servers: Vec::new(),
             extra_roots: Vec::new(),
-            tool_lockdown: false,
+            tool_policy: ToolPolicy::LockedDown,
         }
     }
 }
@@ -93,7 +115,7 @@ impl AcpConnection {
         let (disconnect_tx, disconnect_rx) = watch::channel(None);
         // A locked-down connection must not advertise the very capabilities it will refuse:
         // an agent that sees `terminal: true` will plan around a host shell that can never run.
-        let capabilities = if options.tool_lockdown {
+        let capabilities = if options.tool_policy.is_locked_down() {
             ClientCapabilities::new()
                 .fs(FileSystemCapabilities::new().read_text_file(false))
                 .terminal(false)
@@ -117,7 +139,7 @@ impl AcpConnection {
         let ext_notification_bridge = bridge.clone();
         let ext_notification_flavor = flavor.clone();
         let ext_notification_instance = instance_id.clone();
-        let tool_lockdown = options.tool_lockdown;
+        let tool_lockdown = options.tool_policy.is_locked_down();
         let permission_bridge = bridge.clone();
         let elicitation_bridge = bridge.clone();
         let terminal_create = bridge.clone();
@@ -449,7 +471,7 @@ impl AcpConnection {
     fn session_mcp_servers(&self) -> Vec<McpServer> {
         // A locked-down session mounts nothing: an MCP server is a tool surface, and the whole
         // point of the lock is that a one-shot task has none.
-        if self.options.tool_lockdown {
+        if self.options.tool_policy.is_locked_down() {
             return Vec::new();
         }
         let offered = flavor::offered_mcp_transports(self.agent_capabilities());

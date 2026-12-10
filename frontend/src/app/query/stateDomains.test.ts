@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { aiBusinessBindingsKey } from "../../store/settings/aiBindings";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { accountKeys } from "./accountQueries";
 import {
@@ -101,6 +102,7 @@ describe("stateDomains", () => {
       ["app-settings"],
       ["brand-icon-registry"],
       ["icon-registry-settings"],
+      ["ai-business-bindings"],
     ]);
     expect(STATE_DOMAIN_PREFIXES.tenants(scope).prefixes).toEqual([
       ["tenants"],
@@ -175,5 +177,24 @@ describe("stateDomains", () => {
     expect(queryKeyMatchesPrefix(["tenant", "t"], ["tenant", "t", 1])).toBe(
       false,
     );
+  });
+});
+
+describe("AI business bindings read model", () => {
+  it("is invalidated by both the settings and the providers state domains", () => {
+    // 写绑定推进 `settings` 修订；能力门控结论随控制面探活/停用变化，落在 `providers` 域。
+    // 两边都必须命中，否则写完绑定或探活完成后视图会一直读旧快照。
+    expect(
+      queryKeyMatchesStateDomain(
+        aiBusinessBindingsKey,
+        STATE_DOMAIN_PREFIXES.settings(scope),
+      ),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(
+        aiBusinessBindingsKey,
+        STATE_DOMAIN_PREFIXES.providers(scope),
+      ),
+    ).toBe(true);
   });
 });

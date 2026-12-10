@@ -190,6 +190,22 @@ async fn run_install_or_upgrade_pipeline(
     }
     guard.progress(1, Some(1), Some("健康复核完成".to_string()));
 
+    // Zero-session capability handshake: a freshly installed runtime lights up its protocol
+    // capability matrix through a bare `initialize`, so the user sees real capability truth
+    // instead of「待探活确认」without any session being written into the agent's own history
+    // (#405 AC3). Best effort on purpose — an agent that cannot answer must never fail an
+    // install that already succeeded.
+    for instance_id in &instance_ids {
+        if let Err(error) = provider.handshake_capabilities(instance_id).await {
+            tracing::warn!(
+                action = "providers.runtime.capability_handshake_failed",
+                instance_id = %instance_id,
+                error = %error,
+                "the lightweight capability handshake could not light up the matrix"
+            );
+        }
+    }
+
     Ok(serde_json::json!({
         "action": action_name,
         "agentId": agent_id,

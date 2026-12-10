@@ -166,6 +166,19 @@ pub(crate) async fn register_custom_provider_runtime(
     }
     .map_err(|error| AppError::External(error.user_message()))?;
 
+    // Light up the protocol capability matrix through the zero-session `initialize` handshake
+    // (#405 AC3): a newly registered custom ACP instance must show real capability truth instead
+    // of「待探活确认」, and no session may be created in the agent's own history. Best effort —
+    // registration itself has already succeeded.
+    if let Err(error) = service.handshake_capabilities(&instance_id).await {
+        tracing::warn!(
+            action = "providers.custom.capability_handshake_failed",
+            instance_id = %instance_id,
+            error = %error,
+            "the lightweight capability handshake could not light up the matrix"
+        );
+    }
+
     Ok(ProviderInstanceView::from_record(record))
 }
 

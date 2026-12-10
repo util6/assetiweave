@@ -314,3 +314,35 @@ export interface AcpRegistrySourceView {
   origin: AcpRegistrySourceOrigin;
   defaultSource: string;
 }
+
+/**
+ * 能力 id → 中文标签的**唯一**词汇表。
+ *
+ * id 与后端 `agent_contracts::workload::Capability::as_str` 一一对应。详情面板的能力全景
+ * 与「AI 业务绑定」的置灰原因都从这里取词，任何一处新增能力都必须先在这里落词，绝不允许
+ * 各自维护一份会漂移的私有副本。
+ */
+export const CAPABILITY_LABELS: Readonly<Record<string, string>> = {
+  text_generation: "文本生成",
+  ephemeral_session: "无痕单次执行",
+  native_session_delete: "会话自清理",
+  native_resume: "跨轮恢复",
+  native_session_list: "会话列举",
+  native_fork: "会话分支",
+  mcp_tools: "宿主 MCP 挂载",
+  structured_questions: "结构化提问",
+  permission_approval: "权限审批",
+  plan_mode: "规划模式",
+  image_input: "图片输入",
+  audio_input: "音频输入",
+  embedded_context: "嵌入上下文",
+};
+
+/** 能力 id → 中文标签；未知 id 原样回显，绝不吞掉后端给的原因。 */
+export function capabilityLabel(id: string): string {
+  return CAPABILITY_LABELS[id] ?? id;
+}
+
+export function capabilityLabels(ids: readonly string[]): string[] {
+  return ids.map(capabilityLabel);
+}

@@ -13,9 +13,10 @@
  *
  * 这里不读驱动名，也不读任何实例名：一切结论来自 `capabilities` 与其中的 `probe_state`。
  */
-import type {
-  CapabilityProbeState,
-  ProviderCapabilities,
+import {
+  capabilityLabel,
+  type CapabilityProbeState,
+  type ProviderCapabilities,
 } from "../../types/agentProviders";
 
 /** 单个能力项的支持态。 */
@@ -47,26 +48,31 @@ export interface CapabilityGroup {
   readonly items: readonly CapabilityItem[];
 }
 
-/** 三组能力项的单一真值表：字段名 → 中文标签。 */
+/**
+ * 三组能力项的单一真值表：契约字段名 → 能力 id。
+ *
+ * 中文标签**不**在这里写死，而是统一从 `types/agentProviders` 的共享词汇表取，
+ * 保证能力全景与「AI 业务绑定」的置灰原因永远同词。
+ */
 const SESSION_LIFECYCLE: ReadonlyArray<readonly [string, string]> = [
-  ["supports_ephemeral_session", "无痕单次执行"],
-  ["supports_native_session_delete", "会话自清理"],
-  ["supports_native_resume", "跨轮恢复"],
-  ["supports_native_session_list", "会话列举"],
-  ["supports_native_fork", "会话分支"],
+  ["supports_ephemeral_session", "ephemeral_session"],
+  ["supports_native_session_delete", "native_session_delete"],
+  ["supports_native_resume", "native_resume"],
+  ["supports_native_session_list", "native_session_list"],
+  ["supports_native_fork", "native_fork"],
 ];
 
 const TOOLS_MULTIMODAL: ReadonlyArray<readonly [string, string]> = [
-  ["supports_mcp_tools", "宿主 MCP 挂载"],
-  ["supports_image_input", "图片输入"],
-  ["supports_audio_input", "音频输入"],
-  ["supports_embedded_context", "嵌入上下文"],
+  ["supports_mcp_tools", "mcp_tools"],
+  ["supports_image_input", "image_input"],
+  ["supports_audio_input", "audio_input"],
+  ["supports_embedded_context", "embedded_context"],
 ];
 
 const INTERACTION: ReadonlyArray<readonly [string, string]> = [
-  ["supports_structured_questions", "结构化提问"],
-  ["supports_tool_approval", "权限审批"],
-  ["supports_plan_mode", "规划模式"],
+  ["supports_structured_questions", "structured_questions"],
+  ["supports_tool_approval", "permission_approval"],
+  ["supports_plan_mode", "plan_mode"],
 ];
 
 /**
@@ -129,14 +135,14 @@ function group(
   return {
     id,
     title,
-    items: entries.map(([key, label]) => {
+    items: entries.map(([key, capabilityId]) => {
       const support: CapabilitySupport = supports(capabilities, key)
         ? "supported"
         : "unsupported";
       const source = sourceOf(key);
       return {
         key,
-        label,
+        label: capabilityLabel(capabilityId),
         support,
         source,
         verdict: verdictFor(support, source, probeState),

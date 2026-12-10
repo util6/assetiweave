@@ -16,7 +16,7 @@ pub use bridge::{
     answers_to_content, elicitation_questions, AcpBridge, InputChoice, PermissionChoice,
 };
 pub use capabilities::{auth_method, capabilities_from_handshake, handshake_probe, probed_version};
-pub use client::{AcpClientOptions, AcpConnection};
+pub use client::{AcpClientOptions, AcpConnection, ToolPolicy};
 pub use flavor::SharedAcpFlavorHook;
 pub use mcp_bridge::McpBridge;
 pub use protocol_log::{Direction, NdjsonProtocolLogger, NullProtocolLogger, ProtocolLogSink};

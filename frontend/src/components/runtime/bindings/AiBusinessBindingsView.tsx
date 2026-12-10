@@ -6,8 +6,7 @@
  *
  * 绑定失效时**绝不**自动改绑：这里只在用户显式选择时写设置。
  */
-import { useContext, useEffect, useMemo, useState } from "react";
-import { QueryClientContext } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { Link2 } from "lucide-react";
 import { Panel } from "@/components/foundation/Panel";
 import { EmptyState } from "@/components/foundation/EmptyState";
@@ -24,10 +23,7 @@ import {
   type AiBusinessSlotId,
 } from "../../../store/settings/aiBindings";
 import { AiBindingSlotCard } from "./AiBindingSlotCard";
-import {
-  aiBusinessBindingsKey,
-  useAiBusinessBindings,
-} from "./useAiBusinessBindings";
+import { useAiBusinessBindings } from "./useAiBusinessBindings";
 
 export interface AiBusinessBindingsViewProps {
   /** 深链跳转时需要高亮的槽位。 */
@@ -39,7 +35,6 @@ const GROUPS = ["stateless", "stateful"] as const;
 export function AiBusinessBindingsView({
   focusSlot = null,
 }: AiBusinessBindingsViewProps) {
-  const queryClient = useContext(QueryClientContext);
   const { settings, updateSetting } = useAppSettings();
   const bindingsQuery = useAiBusinessBindings();
   const [busySlot, setBusySlot] = useState<string | null>(null);
@@ -55,10 +50,6 @@ export function AiBusinessBindingsView({
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [focusSlot, slotViews.length]);
 
-  function refresh() {
-    void queryClient?.invalidateQueries({ queryKey: aiBusinessBindingsKey });
-  }
-
   function commit(
     slotId: AiBusinessSlotId,
     patch: { providerInstanceId?: string; modelId?: string | null },
@@ -73,17 +64,16 @@ export function AiBusinessBindingsView({
       setBusySlot(null);
     }
     // 写设置后能力门控结论可能变化（实例停用/卸载），必须重读而不是沿用旧快照。
-    // 立即重读可能抢在 `save_app_settings` 落盘之前，因此再补一次延迟重读。
-    refresh();
-    window.setTimeout(refresh, 600);
+    // 这里刻意**不**自己抢着重读：`save_app_settings` 与 `settings` 状态域修订同事务，
+    // `state-invalidated { domains: ["settings"] }` 到达后由 `StateInvalidationBridge`
+    // 精准失效本查询（ADR-0025）。任何定时器都只是在和落盘时刻赌一把。
   }
 
   async function reprobe(instanceId: string) {
     try {
+      // 后台长任务静默提交：进行中状态由按钮忙碌态与任务中心承担，终态由左下角任务气泡
+      // 汇报，这里绝不弹「已发起/已开始」横幅。
       await checkProviderRuntime(instanceId);
-      notify.success("已发起主动探活，完成后绑定状态会自动刷新", {
-        dedupeKey: "ai-bindings-reprobe",
-      });
     } catch (error) {
       notify.error(error instanceof Error ? error.message : String(error), {
         dedupeKey: "ai-bindings-reprobe-error",

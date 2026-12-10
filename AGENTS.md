@@ -20,7 +20,7 @@
   - `backend/`：纯 Rust 业务核心多 Crate：
     - `backend/agent_engine/`：强 AI 纵切纯引擎（ACP 协议、L1 Profile 沙箱隔离、进程生命周期托管，零数据库依赖）。
     - `backend/asset_core/`：弱 AI 资产纵切（Skill 挂载、对话记录、卡片备忘、SQLite 存储与 migrations、统一业务门面 `AppService`）。
-    - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 OneShot In-Process 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
+    - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 In-Process CLI 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
   - `cli/`：历史 Go Cobra 客户端代码（只读归档，已全面脱钩日常编译、安装与 CI，保留留存纪念）。
 
 ## 3. 开发、契约与验证命令 (Commands & Baseline)

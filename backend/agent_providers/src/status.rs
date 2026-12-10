@@ -150,6 +150,40 @@ impl ProviderStatusCache {
         Ok(snapshot)
     }
 
+    /// Runs the **zero-session** `initialize` handshake and persists only the capability truth.
+    ///
+    /// This is the「零会话污染」seam a marketplace install or a custom ACP registration uses to
+    /// light up the capability matrix: no `session/new` is sent, so nothing can be written into
+    /// the agent's own history. Everything else in the previous write-back (models, usage,
+    /// health) is preserved, and a failed handshake writes nothing at all.
+    pub async fn handshake(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let config = &instance.config;
+        let adapter = self.registry.get(&config.driver).ok_or_else(|| {
+            ProviderServiceError::AdapterUnavailable {
+                driver: config.driver.as_str().to_string(),
+            }
+        })?;
+        let cached = self.repository.get_status(&config.instance_id).await?;
+        let probe = adapter.probe_capabilities(config).await?;
+
+        let mut snapshot = match cached {
+            Some(cached) => cached,
+            None => self.fallback_snapshot(instance, runtime),
+        };
+        snapshot.capabilities = probe.capabilities;
+        snapshot.probed_version = probe
+            .probed_version
+            .or_else(|| runtime.and_then(|runtime| runtime.version.clone()));
+        self.normalize(instance, runtime, &mut snapshot);
+        // Same `providers`-domain invalidation semantics as [`Self::probe`].
+        self.repository.upsert_status(&snapshot).await?;
+        Ok(snapshot)
+    }
+
     /// Explicit active refresh: probes status, discovers models, and reads usage.
     ///
     /// The discovered catalog is merged with the bundled manifest and the instance's

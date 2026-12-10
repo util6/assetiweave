@@ -15,9 +15,12 @@ import {
 } from "@tanstack/react-query";
 import { useContext } from "react";
 import { listAiBusinessBindings } from "../../../services/aiBindings";
-import type { AiBusinessBindingsView } from "../../../store/settings/aiBindings";
+import {
+  aiBusinessBindingsKey,
+  type AiBusinessBindingsView,
+} from "../../../store/settings/aiBindings";
 
-export const aiBusinessBindingsKey = ["ai-business-bindings"] as const;
+export { aiBusinessBindingsKey };
 
 const fallbackQueryClient = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },

@@ -617,6 +617,21 @@ impl ProviderService {
             .await
     }
 
+    /// Runs the lightweight, **zero-session** `initialize` handshake and caches the confirmed
+    /// capability snapshot.
+    ///
+    /// This is what a marketplace install or a custom ACP registration calls to light up the
+    /// capability matrix without creating a session in the agent's own history.
+    pub async fn handshake_capabilities(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
+        self.status_cache
+            .handshake(&effective, runtime.as_ref())
+            .await
+    }
+
     /// Explicit refresh. Duplicate clicks coalesce to the cached snapshot while a
     /// probe is already in flight.
     pub async fn refresh_status(

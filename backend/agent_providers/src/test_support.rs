@@ -68,6 +68,9 @@ pub struct FakeAdapter {
     probe_state: Mutex<agent_contracts::CapabilityProbeState>,
     teardown_order: Arc<Mutex<Vec<&'static str>>>,
     delete_supported: std::sync::atomic::AtomicBool,
+    close_wedges: std::sync::atomic::AtomicBool,
+    capability_handshakes: AtomicUsize,
+    handshake_version: Mutex<Option<String>>,
 }
 
 impl FakeAdapter {
@@ -99,6 +102,9 @@ impl FakeAdapter {
             probe_state: Mutex::new(agent_contracts::CapabilityProbeState::Confirmed),
             teardown_order: Arc::new(Mutex::new(Vec::new())),
             delete_supported: std::sync::atomic::AtomicBool::new(true),
+            close_wedges: std::sync::atomic::AtomicBool::new(false),
+            capability_handshakes: AtomicUsize::new(0),
+            handshake_version: Mutex::new(Some("9.9.9".to_string())),
         }
     }
 
@@ -106,6 +112,22 @@ impl FakeAdapter {
     pub fn set_delete_unsupported(&self) {
         self.delete_supported
             .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times the zero-session capability handshake seam was called.
+    pub fn capability_handshakes(&self) -> usize {
+        self.capability_handshakes.load(Ordering::SeqCst)
+    }
+
+    /// Overrides the version the zero-session handshake reports.
+    pub fn set_handshake_version(&self, version: Option<&str>) {
+        *self.handshake_version.lock().expect("lock") = version.map(str::to_string);
+    }
+
+    /// Makes `close` never resolve, modelling an agent whose connection wedges.
+    pub fn set_close_wedges(&self) {
+        self.close_wedges
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The teardown calls the bridge made, in order.
@@ -252,6 +274,25 @@ impl ProviderAdapter for FakeAdapter {
         Ok(self.declared_capabilities())
     }
 
+    async fn probe_capabilities(
+        &self,
+        _config: &ProviderInstanceConfig,
+    ) -> Result<agent_contracts::CapabilityProbe, ProviderError> {
+        self.capability_handshakes.fetch_add(1, Ordering::SeqCst);
+        match self.ready.lock().expect("lock").clone() {
+            ProbeBehavior::Error(error) => Err(error),
+            ProbeBehavior::Ready => Ok(agent_contracts::CapabilityProbe {
+                capabilities: {
+                    let mut capabilities = self.declared_capabilities();
+                    capabilities.probe_state = agent_contracts::CapabilityProbeState::Confirmed;
+                    capabilities
+                },
+                probed_version: self.handshake_version.lock().expect("lock").clone(),
+                auth_method: Some("cli".to_string()),
+            }),
+        }
+    }
+
     async fn probe_status(
         &self,
         config: &ProviderInstanceConfig,
@@ -345,6 +386,7 @@ impl ProviderAdapter for FakeAdapter {
             delete_supported: self
                 .delete_supported
                 .load(std::sync::atomic::Ordering::SeqCst),
+            close_wedges: self.close_wedges.load(std::sync::atomic::Ordering::SeqCst),
         }))
     }
 }
@@ -366,6 +408,7 @@ pub struct FakeSession {
     injected_events: Vec<ProviderEvent>,
     teardown_order: Arc<Mutex<Vec<&'static str>>>,
     delete_supported: bool,
+    close_wedges: bool,
 }
 
 #[async_trait]
@@ -555,6 +598,10 @@ impl ProviderSession for FakeSession {
 
     async fn close(&self) -> Result<(), ProviderError> {
         self.teardown_order.lock().expect("lock").push("close");
+        if self.close_wedges {
+            // A wedged agent: the call is recorded but never answers.
+            std::future::pending::<()>().await;
+        }
         self.closed.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
