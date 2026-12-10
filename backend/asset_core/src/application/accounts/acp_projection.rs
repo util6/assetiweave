@@ -38,7 +38,9 @@ pub fn project_acp_account(
             )
         }
         AccountAuthType::None => (AuthType::None, None, None),
-        AccountAuthType::BrowserProfile | AccountAuthType::CookieJar => {
+        AccountAuthType::BrowserProfile
+        | AccountAuthType::CookieJar
+        | AccountAuthType::CompanionBridge => {
             return Err(AppError::Validation(format!(
                 "auth type `{}` cannot be projected into an agent account",
                 account.auth_type.as_str()

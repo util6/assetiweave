@@ -17,6 +17,7 @@ pub mod sql;
 pub mod sql_system;
 pub mod state_revisions;
 pub mod system;
+pub mod web_companion;
 
 pub use accounts::*;
 pub use catalog::*;
@@ -38,6 +39,7 @@ pub use state_revisions::{
     bump_state_revision_all_tenants_sqlx, bump_state_revision_sqlx, load_state_revisions_sqlx,
 };
 pub use system::*;
+pub use web_companion::*;
 
 #[cfg(test)]
 pub mod test_support;
