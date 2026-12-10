@@ -108,3 +108,28 @@ fn session_list_is_reported_only_when_declared() {
         capabilities_from_handshake(&negotiated.agent_capabilities).supports_native_session_list
     );
 }
+
+#[test]
+fn session_fork_is_read_from_the_handshake() {
+    let negotiated = response(json!({
+        "sessionCapabilities": { "resume": {}, "fork": {} }
+    }));
+    assert!(capabilities_from_handshake(&negotiated.agent_capabilities).supports_native_fork);
+}
+
+#[test]
+fn an_absent_or_null_fork_is_not_support() {
+    for session in [json!({ "resume": {} }), json!({ "fork": null })] {
+        let negotiated = response(json!({ "sessionCapabilities": session }));
+        assert!(!capabilities_from_handshake(&negotiated.agent_capabilities).supports_native_fork);
+    }
+}
+
+#[test]
+fn a_handshake_projection_is_marked_confirmed() {
+    let negotiated = response(json!({ "sessionCapabilities": { "delete": {} } }));
+    assert_eq!(
+        capabilities_from_handshake(&negotiated.agent_capabilities).probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed
+    );
+}

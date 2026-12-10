@@ -1,25 +1,34 @@
 use super::*;
 use crate::provider::ProviderCapabilities;
 
-fn confirmed(capabilities: ProviderCapabilities) -> CapabilityAdmission {
+/// Builds a capability set in one confirmation state.
+fn caps(probe_state: CapabilityProbeState, fields: ProviderCapabilities) -> ProviderCapabilities {
+    ProviderCapabilities {
+        probe_state,
+        ..fields
+    }
+}
+
+fn confirmed(fields: ProviderCapabilities) -> CapabilityAdmission {
     evaluate_requirements(
         AiWorkloadClass::StatelessEphemeral.required_capabilities(),
-        &capabilities,
-        CapabilityProbeState::Confirmed,
+        &caps(CapabilityProbeState::Confirmed, fields),
     )
 }
 
 #[test]
 fn unprobed_snapshot_never_reads_as_supported() {
-    let capabilities = ProviderCapabilities {
-        supports_text_generation: true,
-        supports_ephemeral_session: true,
-        ..ProviderCapabilities::default()
-    };
+    let capabilities = caps(
+        CapabilityProbeState::Unprobed,
+        ProviderCapabilities {
+            supports_text_generation: true,
+            supports_ephemeral_session: true,
+            ..ProviderCapabilities::default()
+        },
+    );
     let admission = evaluate_requirements(
         AiWorkloadClass::StatelessEphemeral.required_capabilities(),
         &capabilities,
-        CapabilityProbeState::Unprobed,
     );
 
     assert!(!admission.allowed);
@@ -32,15 +41,17 @@ fn unprobed_snapshot_never_reads_as_supported() {
 
 #[test]
 fn version_changed_snapshot_is_refused_until_reprobed() {
-    let capabilities = ProviderCapabilities {
-        supports_text_generation: true,
-        supports_ephemeral_session: true,
-        ..ProviderCapabilities::default()
-    };
+    let capabilities = caps(
+        CapabilityProbeState::VersionChangedNeedsRevalidation,
+        ProviderCapabilities {
+            supports_text_generation: true,
+            supports_ephemeral_session: true,
+            ..ProviderCapabilities::default()
+        },
+    );
     let admission = evaluate_requirements(
         AiWorkloadClass::StatelessEphemeral.required_capabilities(),
         &capabilities,
-        CapabilityProbeState::VersionChangedNeedsRevalidation,
     );
 
     assert!(!admission.allowed);
@@ -72,18 +83,20 @@ fn stateless_ephemeral_requires_text_generation_and_traceless_execution() {
 
 #[test]
 fn stateful_tool_session_does_not_require_session_deletion() {
-    let capabilities = ProviderCapabilities {
-        supports_native_resume: true,
-        supports_mcp_tools: true,
-        // Deliberately no session delete: a multi-turn recall session is allowed to persist.
-        supports_native_session_delete: false,
-        supports_ephemeral_session: false,
-        ..ProviderCapabilities::default()
-    };
+    let capabilities = caps(
+        CapabilityProbeState::Confirmed,
+        ProviderCapabilities {
+            supports_native_resume: true,
+            supports_mcp_tools: true,
+            // Deliberately no session delete: a multi-turn recall session may persist.
+            supports_native_session_delete: false,
+            supports_ephemeral_session: false,
+            ..ProviderCapabilities::default()
+        },
+    );
     let admission = evaluate_requirements(
         AiWorkloadClass::StatefulToolSession.required_capabilities(),
         &capabilities,
-        CapabilityProbeState::Confirmed,
     );
 
     assert!(admission.allowed);
@@ -119,7 +132,6 @@ fn control_plane_purposes_are_never_capability_gated() {
     let admission = admission_for_purpose(
         AgentExecutionPurpose::ModelDiscovery,
         &ProviderCapabilities::default(),
-        CapabilityProbeState::Unprobed,
     );
 
     assert!(admission.allowed);
@@ -129,15 +141,14 @@ fn control_plane_purposes_are_never_capability_gated() {
 
 #[test]
 fn missing_capabilities_names_the_denied_items_only() {
-    let capabilities = ProviderCapabilities {
-        supports_native_resume: true,
-        ..ProviderCapabilities::default()
-    };
-    let missing = missing_capabilities(
-        AgentExecutionPurpose::Recall,
-        &capabilities,
+    let capabilities = caps(
         CapabilityProbeState::Confirmed,
+        ProviderCapabilities {
+            supports_native_resume: true,
+            ..ProviderCapabilities::default()
+        },
     );
+    let missing = missing_capabilities(AgentExecutionPurpose::Recall, &capabilities);
 
     assert_eq!(missing, vec![Capability::McpTools]);
 }
@@ -149,13 +160,15 @@ fn reserved_class_accepts_a_declared_combination() {
         Capability::ImageInput,
         Capability::NativeFork,
     ];
-    let capabilities = ProviderCapabilities {
-        supports_structured_questions: true,
-        supports_image_input: true,
-        ..ProviderCapabilities::default()
-    };
-    let admission =
-        evaluate_requirements(&required, &capabilities, CapabilityProbeState::Confirmed);
+    let capabilities = caps(
+        CapabilityProbeState::Confirmed,
+        ProviderCapabilities {
+            supports_structured_questions: true,
+            supports_image_input: true,
+            ..ProviderCapabilities::default()
+        },
+    );
+    let admission = evaluate_requirements(&required, &capabilities);
 
     assert!(!admission.allowed);
     assert_eq!(admission.missing_ids(), vec!["native_fork"]);

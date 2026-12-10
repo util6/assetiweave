@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::ProviderError,
     events::{ApprovalDecision, ProviderEvent},
+    execution_port::AgentExecutionMode,
     extensions::{PackedPrompt, StorageLayout},
     ids::{
         DriverKind, MessageId, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
@@ -99,6 +100,26 @@ pub struct OpenSessionRequest {
     pub model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_native_thread_id: Option<String>,
+    /// Session persistence intent.
+    ///
+    /// `None` keeps today's behaviour: an ordinary interactive session whose native state is
+    /// kept so it can be resumed later. `Some(AgentExecutionMode::OneShot)` asks the driver
+    /// for a traceless single turn, which each driver must honour in its own way:
+    /// Codex turns on `thread/start { ephemeral: true }`, Claude adds
+    /// `--no-session-persistence` **at spawn time**, and ACP agents get an internal-task
+    /// client identity plus a mandatory `session/delete` teardown.
+    ///
+    /// This lives on the request rather than in a separate trait method precisely because
+    /// those decisions are made while spawning, before any session exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_mode: Option<AgentExecutionMode>,
+}
+
+impl OpenSessionRequest {
+    /// Returns true when the caller asked for a traceless single-turn session.
+    pub fn is_ephemeral(&self) -> bool {
+        matches!(self.execution_mode, Some(AgentExecutionMode::OneShot))
+    }
 }
 
 /// Input parameters for [`ProviderSession::ensure_thread`].

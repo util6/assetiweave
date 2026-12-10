@@ -33,6 +33,7 @@ fn open_input() -> OpenSessionRequest {
         interaction_mode: InteractionMode::Default,
         model_selection: None,
         resume_native_thread_id: None,
+        execution_mode: None,
     }
 }
 

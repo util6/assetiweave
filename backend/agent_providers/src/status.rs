@@ -94,7 +94,6 @@ impl ProviderStatusCache {
                 .clone()
                 .or_else(|| runtime.and_then(|runtime| runtime.version.clone())),
             probed_version: cached.probed_version.clone(),
-            capability_probe_state: cached.capability_probe_state,
             capabilities: cached.capabilities.clone(),
             models_retained: cached.models_retained
                 || (cached.error_code.is_some() && !cached.models.is_empty()),
@@ -283,7 +282,6 @@ impl ProviderStatusCache {
             account_identifier: config.account_identifier.clone(),
             version: runtime.and_then(|runtime| runtime.version.clone()),
             probed_version: None,
-            capability_probe_state: CapabilityProbeState::Unprobed,
             capabilities: ProviderCapabilities::default(),
             models: self.manifest.models(&config.driver),
             models_retained: false,
@@ -375,13 +373,12 @@ fn carry_capability_truth(
     snapshot: &mut ProviderStatusSnapshot,
     cached: Option<&ProviderStatusSnapshot>,
 ) {
-    if snapshot.capability_probe_state.is_confirmed() {
+    if snapshot.capabilities.probe_state.is_confirmed() {
         return;
     }
     let Some(previous) = cached else { return };
     snapshot.capabilities = previous.capabilities.clone();
     snapshot.probed_version = previous.probed_version.clone();
-    snapshot.capability_probe_state = previous.capability_probe_state;
 }
 
 /// Marks a confirmed capability snapshot as needing revalidation when the binary on disk no
@@ -393,7 +390,7 @@ fn invalidate_stale_capability_truth(
     snapshot: &mut ProviderStatusSnapshot,
     detected: Option<&str>,
 ) {
-    if !snapshot.capability_probe_state.is_confirmed() {
+    if !snapshot.capabilities.probe_state.is_confirmed() {
         return;
     }
     let Some(probed) = snapshot.probed_version.as_deref() else {
@@ -406,7 +403,7 @@ fn invalidate_stale_capability_truth(
         return;
     };
     if detected != probed.trim() {
-        snapshot.capability_probe_state = CapabilityProbeState::VersionChangedNeedsRevalidation;
+        snapshot.capabilities.probe_state = CapabilityProbeState::VersionChangedNeedsRevalidation;
     }
 }
 

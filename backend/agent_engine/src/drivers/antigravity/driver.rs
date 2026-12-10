@@ -10,8 +10,8 @@ use std::{
 };
 
 use agent_contracts::{
-    CapabilityProbeState, DriverKind, ModelDescriptor, OpenSessionRequest, ProbeMode,
-    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
+    DriverKind, ModelDescriptor, OpenSessionRequest, ProbeMode, ProviderAdapter,
+    ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
     ProviderInstanceConfig, ProviderSession, ProviderStatusSnapshot, UsageLimitsSnapshot,
 };
 use async_trait::async_trait;
@@ -327,7 +327,10 @@ impl AntigravityDriver {
             .await?;
         let native = transport
             .new_session(AntigravityNewSessionRequest {
-                cwd: prepared.profile.gemini_home.clone(),
+                // The probe session itself must live in the canonicalized throw-away
+                // directory, not in the account's real Gemini home: a probe must not leave
+                // anything behind in the user's own profile.
+                cwd: cwd.clone(),
                 extra_roots: Vec::new(),
                 mcp_servers: Vec::new(),
             })
@@ -444,7 +447,9 @@ impl ProviderAdapter for AntigravityDriver {
         } else {
             ProviderAuthStatus::Unauthenticated
         };
-        let capabilities = self.capabilities_for(&auth, version.as_deref());
+        // Passive: nothing has shaken hands, so the snapshot stays all-false + unprobed
+        // instead of publishing the version-table declaration as if it were observed truth.
+        let capabilities = ProviderCapabilities::default();
         let (state, error_code, mut message) = if !config.enabled {
             (ProviderHealthState::Disabled, None, None)
         } else if !installed {
@@ -483,9 +488,6 @@ impl ProviderAdapter for AntigravityDriver {
             account_identifier: config.account_identifier.clone(),
             version,
             probed_version: None,
-            // Nothing has shaken hands yet, so these declarative values are a placeholder the
-            // UI must render as「待探活确认」, never as supported badges.
-            capability_probe_state: CapabilityProbeState::Unprobed,
             capabilities,
             models: Vec::new(),
             models_retained: true,
@@ -520,7 +522,6 @@ impl ProviderAdapter for AntigravityDriver {
                         .handshake
                         .agent_version
                         .or_else(|| snapshot.version.clone());
-                    snapshot.capability_probe_state = CapabilityProbeState::Confirmed;
                     snapshot.state = ProviderHealthState::Ready;
                     snapshot.available = true;
                     snapshot.error_code = None;

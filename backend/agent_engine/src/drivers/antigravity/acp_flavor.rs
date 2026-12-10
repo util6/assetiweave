@@ -169,6 +169,9 @@ pub fn capabilities(usage_query: bool) -> ProviderCapabilities {
         native_permission_enforcement: true,
         supported_permission_modes: runtime_modes(false),
         max_recommended_handoff_chars: None,
+        // A version table is a declaration, not an observation: an active probe replaces
+        // this whole set with the handshake projection.
+        probe_state: agent_contracts::CapabilityProbeState::Unprobed,
     }
 }
 

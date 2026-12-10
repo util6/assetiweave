@@ -175,6 +175,13 @@ pub struct ProviderCapabilities {
     pub supported_permission_modes: Vec<PermissionMode>,
     /// Optional provider-recommended cap for inline handoff context size in characters.
     pub max_recommended_handoff_chars: Option<u32>,
+    /// How trustworthy this capability set currently is.
+    ///
+    /// The state travels *with* the capabilities so it can never be separated from them: a
+    /// snapshot that was never observed, or that belongs to an older binary, must never be
+    /// read as current truth. Capability gating reads this field instead of branching on
+    /// [`crate::DriverKind`] or any runtime name.
+    pub probe_state: CapabilityProbeState,
 }
 
 /// The only accepted shape of a provider environment variable name.
@@ -676,9 +683,6 @@ pub struct ProviderStatusSnapshot {
     /// belong to an older binary and must be re-validated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probed_version: Option<String>,
-    /// How trustworthy [`Self::capabilities`] currently is.
-    #[serde(default)]
-    pub capability_probe_state: CapabilityProbeState,
     #[serde(default)]
     pub capabilities: ProviderCapabilities,
     #[serde(default)]
