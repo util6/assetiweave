@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.6",
+      "channel": "stable",
+      "released_at": "2026-12-10T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.6-universal.zip",
+      "artifact_size": 237019,
+      "artifact_sha256": "c3bbe4c65ccaafb1a5e1ff617acf64ea6824118c1762af27ff2b1f2609a15c7f",
+      "changelog_markdown": "## 1.7.6\n\n- Ignore internal execution-scratch and assetiweave-probe workspaces, plus `<cache>/probe/<child>` probe directories, so host-internal probe runs no longer surface as user sessions.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.7.5",
       "channel": "stable",
       "released_at": "2026-12-06T00:00:00Z",
