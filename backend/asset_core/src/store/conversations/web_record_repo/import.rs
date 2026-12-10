@@ -119,6 +119,99 @@ pub async fn import_web_record_sessions_sqlx(
     })
 }
 
+/// 事务内网页会话入库（#410）。
+///
+/// 与 [`import_web_record_sessions_sqlx`] 语义等价，差别只有一处：全部写入都发生在
+/// **调用方已经开启的 `BEGIN IMMEDIATE` 事务**里，因此调用方可以在同一个事务内
+/// 额外推进 `accounts` 域修订——回滚的业务写不会留下任何 revision 变动。
+///
+/// 调用方负责 `commit` / `rollback`；本函数只推进 `conversations` 域修订
+/// （恰好一次，与「一个逻辑写一次 bump」的约定一致）。
+pub async fn import_web_record_sessions_sqlx_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    tenant_id: &str,
+    source: &ConversationStream,
+    sessions: &[NormalizedConversationSession],
+) -> StoreResult<ConversationImportResult> {
+    let turn_count = sessions.iter().map(|session| session.turns.len()).sum();
+    let now = Utc::now().to_rfc3339();
+    let sync_run_id = stable_id("web-record-sync", &[&source.id, &now]);
+
+    clear_legacy_conversation_records_for_source_sqlx_tx(tx, tenant_id, &source.id).await?;
+
+    let mut warning_count = 0usize;
+    let mut skipped_session_count = 0usize;
+    let mut changed_session_count = 0usize;
+    for normalized in sessions {
+        let session = web_record_session_from_normalized(source, normalized, &now);
+        if web_record_session_is_unchanged_sqlx_tx(tx, tenant_id, &session).await? {
+            skipped_session_count += 1;
+            continue;
+        }
+        warning_count += normalized
+            .turns
+            .iter()
+            .filter(|turn| turn.prompt.trim().is_empty())
+            .count();
+        let prepared = prepare_session_snapshot(
+            ConversationRecordKind::Web,
+            &source.id,
+            &session.id,
+            &session.adapter_id,
+            None,
+            session.started_at.as_deref(),
+            session.updated_at.as_deref(),
+            &normalized.turns,
+            &now,
+        );
+        upsert_web_record_session_sqlx_tx(tx, tenant_id, &session).await?;
+        replace_session_snapshot_sqlx_tx(
+            tx,
+            tenant_id,
+            ConversationRecordKind::Web,
+            &session,
+            &prepared,
+        )
+        .await?;
+        changed_session_count += 1;
+    }
+    if changed_session_count > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Conversations,
+        )
+        .await?;
+    }
+    crate::backend::store::record_conversation_sync_watermark_sqlx_tx(
+        tx,
+        tenant_id,
+        &source.id,
+        &source.adapter_id,
+        &now,
+        "completed",
+    )
+    .await?;
+
+    Ok(ConversationImportResult {
+        source_id: source.id.clone(),
+        adapter_id: source.adapter_id.clone(),
+        dry_run: false,
+        sync_run_id: Some(sync_run_id),
+        session_count: sessions.len(),
+        skipped_session_count,
+        changed_session_count,
+        turn_count,
+        warning_count,
+        warnings: Vec::new(),
+        failed_session_count: 0,
+        session_failures: Vec::new(),
+        session_warnings: Vec::new(),
+        status: crate::backend::domain::ConversationSyncStatus::Completed,
+        succeeded_external_ids: sessions.iter().map(|s| s.external_id.clone()).collect(),
+    })
+}
+
 /// Web 记录会话是否未发生变化：同样只比较不透明版本令牌。
 pub async fn web_record_session_is_unchanged_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,

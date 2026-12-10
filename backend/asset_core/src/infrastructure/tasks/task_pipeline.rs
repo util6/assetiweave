@@ -57,6 +57,14 @@ pub mod stages {
     pub const PERSIST_CREDENTIALS: &str = "persist_credentials";
     pub const KEEPALIVE: &str = "keepalive";
 
+    // 本地网页桥接伴侣同步 (#410)
+    //
+    // 两阶段编译期常量：先把任务下发给在线伴侣扩展（无在线伴侣时该阶段直接
+    // Skipped 并返回 `companion_offline`），再等待伴侣经 `/v1/ext/ingest`
+    // 回传并完成入库。
+    pub const COMPANION_DISPATCH: &str = "companion_dispatch";
+    pub const COMPANION_COLLECT: &str = "companion_collect";
+
     // ACP Provider 运行时主动探活 (#379)
     //
     // 两阶段编译期常量：先握手连接（被动探活，建立可用性/鉴权态），

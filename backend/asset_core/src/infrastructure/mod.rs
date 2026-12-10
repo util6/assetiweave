@@ -32,5 +32,6 @@ pub mod system_browser;
 pub mod target_catalog;
 pub mod tasks;
 pub mod validation;
+pub mod web_bridge;
 pub use error::*;
 pub use filesystem::*;

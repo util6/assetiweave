@@ -40,6 +40,8 @@ pub enum TaskKind {
     WebAccountSync,
     /// 网页账号 24h 后台静默保活（Shadow 准入，绝不弹窗）。
     WebAccountKeepalive,
+    /// 本地网页桥接伴侣同步（#410）：下发任务给伴侣扩展并等待回执，零浏览器拉起。
+    WebCompanionSync,
     /// ACP Provider 运行时主动探活与动态模型刷新（握手/模型两阶段）。
     ProviderOps,
     /// 统一图标中心后台同步与 ACP 市场 SVG 离线缓存 (#392, #393)。
@@ -87,6 +89,7 @@ impl TaskKind {
             Self::WebAccountVerify => "account/web_verify",
             Self::WebAccountSync => "account/web_sync",
             Self::WebAccountKeepalive => "account/web_keepalive",
+            Self::WebCompanionSync => "account/web_companion_sync",
             Self::ProviderOps => "provider/ops",
             Self::BrandIconSync => "system/brand_icons",
             Self::Other => "other",
@@ -111,6 +114,8 @@ impl TaskKind {
             | Self::WebAccountImport
             | Self::WebAccountVerify
             | Self::WebAccountSync
+            // 伴侣同步会挂起等待远端浏览器扩展回执，属于长耗时外部 IO，必须托管。
+            | Self::WebCompanionSync
             // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
             | Self::DatabaseSpaceReclaim
             // ACP 探活会拉起 Provider 子进程并做网络/握手 IO，必须托管。

@@ -1,0 +1,214 @@
+//! `/v1/ext/ingest` 入库编排（#410）。
+//!
+//! 流程（全部经 `AppService` 收口）：
+//!   1. 按 `(site_id, 规范化小写 account_identifier)` 幂等匹配或自动建号；
+//!   2. 账号 `Disabled` → 拒绝写入，绝不越权改回 `Active`；
+//!   3. 在会话导入互斥门禁内，把增量会话按 `external_id` 幂等合并进该账号工作区的
+//!      标准化快照（`<location>/sessions.json`）；
+//!   4. 调用对应对话适配器包（如 `gemini-web`）完成声明式卡片投影；
+//!   5. 在**同一个** `BEGIN IMMEDIATE` 事务内完成会话入库、游标回写，并同时推进
+//!      `accounts` 与 `conversations` 的 `state_revisions`（ADR-0025）。
+
+use super::accounts::resolve_or_create_companion_account;
+use super::protocol::{IngestRequest, IngestResponse};
+use crate::backend::application::accounts::web_sync_orchestrator::load_source_sync_cursor;
+use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::domain::{
+    AccountStatus, ConversationStream, NormalizedConversationSession, StateDomain,
+};
+use chrono::Utc;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+/// 标准化快照文件名（与 `gemini-web` 等适配器的 `resolveSessionsPath` 首选项一致）。
+const SNAPSHOT_FILE_NAME: &str = "sessions.json";
+
+impl AppService {
+    /// 伴侣扩展回传增量会话的入库入口。
+    pub async fn ingest_web_companion_sessions(
+        &self,
+        request: &IngestRequest,
+    ) -> AppResult<IngestResponse> {
+        let site_id = request.site_id.trim();
+        let account = resolve_or_create_companion_account(
+            self,
+            site_id,
+            &request.account.account_identifier,
+            request.account.display_name.as_deref(),
+            request.account.avatar_url.as_deref(),
+        )
+        .await?;
+        if account.status == AccountStatus::Disabled {
+            return Err(AppError::Conflict(format!(
+                "account_disabled: companion account {} is disabled by the user",
+                account.id
+            )));
+        }
+        if !self
+            .load_plugin_enablement()
+            .await?
+            .is_adapter_enabled(site_id)
+        {
+            return Err(AppError::Conflict(format!(
+                "plugin_disabled: conversation plugin is not enabled for site {site_id}"
+            )));
+        }
+        let web_sync = crate::backend::store::load_web_sync_config_sqlx(
+            self.pool(),
+            self.tenant_id(),
+            &account.id,
+        )
+        .await
+        .map_err(AppError::Store)?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "web sync binding not found for account {}",
+                account.id
+            ))
+        })?;
+        let source = crate::backend::application::conversations::conversation_streams::load_source(
+            self.pool(),
+            self.tenant_id(),
+            &web_sync.source_id,
+        )
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "conversation stream not found: {}",
+                web_sync.source_id
+            ))
+        })?;
+
+        let _import_guard = self.runtime.conversation_import_gate().lock().await;
+
+        let work_dir = self.resolve_snapshot_dir(&source)?;
+        merge_snapshot(&work_dir, &request.sessions)?;
+        let projected = self.project_snapshot_through_adapter(&source).await?;
+
+        let result = self
+            .persist_companion_ingest(&account.id, &source, &projected, request.cursor.as_ref())
+            .await?;
+        self.runtime.notify_domain_events();
+
+        Ok(IngestResponse {
+            account_id: account.id,
+            imported_sessions: result.session_count,
+            changed_sessions: result.changed_session_count,
+            skipped_sessions: result.skipped_session_count,
+        })
+    }
+
+    fn resolve_snapshot_dir(&self, source: &ConversationStream) -> AppResult<PathBuf> {
+        let expanded = crate::backend::infrastructure::path_utils::expand_path(&source.location)
+            .map_err(AppError::Infra)?;
+        Ok(expanded)
+    }
+
+    /// 调用对应对话适配器包做声明式卡片投影。
+    async fn project_snapshot_through_adapter(
+        &self,
+        source: &ConversationStream,
+    ) -> AppResult<Vec<NormalizedConversationSession>> {
+        let adapter =
+            crate::backend::application::conversations::conversation_storage::load_adapter(
+                self.pool(),
+                self.tenant_id(),
+                &source.adapter_id,
+            )
+            .await
+            .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
+        let settings = self.app_settings_value();
+        crate::backend::infrastructure::conversations::read_source_sessions_with_adapter_with_settings(
+            adapter.as_ref(),
+            source,
+            &settings,
+        )
+        .await
+        .map_err(AppError::Infra)
+    }
+
+    /// 单事务落库：会话入库 + 游标回写 + `accounts` / `conversations` 双域修订推进。
+    async fn persist_companion_ingest(
+        &self,
+        account_id: &str,
+        source: &ConversationStream,
+        sessions: &[NormalizedConversationSession],
+        cursor: Option<&Value>,
+    ) -> AppResult<crate::backend::store::ConversationImportResult> {
+        let pool = self.pool();
+        let tenant_id = self.tenant_id();
+        let mut tx = crate::backend::store::begin_immediate(pool)
+            .await
+            .map_err(AppError::Store)?;
+        let result = crate::backend::store::import_web_record_sessions_sqlx_tx(
+            &mut tx, tenant_id, source, sessions,
+        )
+        .await
+        .map_err(AppError::Store)?;
+
+        if let Some(cursor) = cursor.filter(|value| !value.is_null()) {
+            let mut updated = source.clone();
+            let mut config = updated
+                .config_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .and_then(|value| value.as_object().cloned())
+                .unwrap_or_default();
+            config.insert("web_sync_cursor".to_string(), cursor.clone());
+            updated.config_json = Some(Value::Object(config).to_string());
+            updated.updated_at = Utc::now().to_rfc3339();
+            crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, tenant_id, &updated)
+                .await
+                .map_err(AppError::Store)?;
+        }
+        if let Some(mut config) =
+            crate::backend::store::load_web_sync_config_sqlx(pool, tenant_id, account_id)
+                .await
+                .map_err(AppError::Store)?
+        {
+            config.last_synced_at = Some(Utc::now().to_rfc3339());
+            crate::backend::store::update_web_sync_config_sqlx_tx(&mut tx, tenant_id, &config)
+                .await
+                .map_err(AppError::Store)?;
+        }
+        // 一个逻辑写一次 bump：账号域与会话域在同一个事务里一起推进。
+        crate::backend::store::bump_state_revision_sqlx(&mut tx, tenant_id, StateDomain::Accounts)
+            .await
+            .map_err(AppError::Store)?;
+        tx.commit().await.map_err(AppError::Db)?;
+        Ok(result)
+    }
+}
+
+/// 读取某个数据流当前的网页增量游标（`conversation_streams.config_json.web_sync_cursor`）。
+pub(crate) fn companion_cursor(source: &ConversationStream) -> Option<Value> {
+    load_source_sync_cursor(source)
+}
+
+/// 按 `external_id` 幂等合并进工作区标准化快照（原子替换）。
+fn merge_snapshot(work_dir: &Path, incoming: &[NormalizedConversationSession]) -> AppResult<()> {
+    std::fs::create_dir_all(work_dir).map_err(AppError::external)?;
+    let path = work_dir.join(SNAPSHOT_FILE_NAME);
+    let mut merged: Vec<NormalizedConversationSession> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|value| value.get("sessions").cloned())
+        .and_then(|value| serde_json::from_value::<Vec<NormalizedConversationSession>>(value).ok())
+        .unwrap_or_default();
+
+    for session in incoming {
+        match merged
+            .iter_mut()
+            .find(|existing| existing.external_id == session.external_id)
+        {
+            Some(existing) => *existing = session.clone(),
+            None => merged.push(session.clone()),
+        }
+    }
+
+    let payload = json!({ "sessions": merged });
+    let temporary = work_dir.join(format!("{SNAPSHOT_FILE_NAME}.tmp"));
+    std::fs::write(&temporary, payload.to_string()).map_err(AppError::external)?;
+    std::fs::rename(&temporary, &path).map_err(AppError::external)?;
+    Ok(())
+}

@@ -18,6 +18,7 @@ agent_engine = { path = "../agent_engine" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"
 async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 config = { version = "=0.15.25", default-features = false }
@@ -40,7 +41,7 @@ sha2 = "0.10"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tantivy = "0.26.1"
 tantivy-jieba = "0.20.0"
-tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat", "rt"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
@@ -65,7 +66,6 @@ pbkdf2 = "0.12"
 plist = "1.10"
 quick-xml = "0.41"
 sha1 = "0.10"
-
 [dev-dependencies]
 # Test-only edge for `tests/providers_live_verify.rs` (issue 388): the real provider
 # control plane lives in `agent_providers`, so the business-level end-to-end gate can

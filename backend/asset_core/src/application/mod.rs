@@ -5,6 +5,7 @@ pub mod conversations;
 pub mod memory;
 pub mod mounting;
 pub mod system;
+pub mod web_bridge;
 
 pub mod error;
 pub mod prelude;
