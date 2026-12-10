@@ -5,7 +5,7 @@
  */
 
 import { BridgeError, type BridgeClient } from "@/bridge/client";
-import type { PollRequest, SyncConfig } from "@/bridge/protocol";
+import type { DiscoveredAccountReport, PollRequest, SyncConfig } from "@/bridge/protocol";
 import type { SyncRunner } from "@/bridge/sync-runner";
 import type { AlarmCreateInfo, AlarmsApi } from "@/shared/browser";
 
@@ -21,6 +21,8 @@ export interface SchedulerOptions {
   intervalMinutes?: number;
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
+  /** 缓存的已发现账号，随每次 poll 上报给桌面端自动建号。 */
+  getDiscoveredAccounts?: () => DiscoveredAccountReport[];
 }
 
 export interface Scheduler {
@@ -43,10 +45,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const intervalMinutes = options.intervalMinutes ?? DEFAULT_INTERVAL_MINUTES;
 
   function pollRequest(mode: "wait" | "immediate"): PollRequest {
+    const discovered = options.getDiscoveredAccounts?.() ?? [];
     return {
       poll_mode: mode,
       supported_sites: options.runner.supportedSites(),
       inflight_task_ids: [],
+      ...(discovered.length > 0 ? { discovered_accounts: discovered } : {}),
     };
   }
 

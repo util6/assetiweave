@@ -11,6 +11,7 @@ import { createGeminiWebDriver } from "@/drivers/gemini-web/driver";
 import { createPersistentSkipCache } from "@/drivers/gemini-web/skip-cache";
 import type { SiteDriver } from "@/drivers/types";
 import type { BrowserApi } from "@/shared/browser";
+import type { DiscoveredAccountReport } from "@/bridge/protocol";
 import type { PopupReply, PopupRequest, PopupSnapshot } from "@/shared/messages";
 
 export interface ControllerOptions {
@@ -27,6 +28,7 @@ export interface Controller {
 export function createController(options: ControllerOptions): Controller {
   const store: CompanionStore = createCompanionStore(options.browser.storage.local);
   let token: string | null = null;
+  let discoveredAccounts: DiscoveredAccountReport[] = [];
 
   function clientFor(port: number): BridgeClient {
     return createBridgeClient({
@@ -75,6 +77,7 @@ export function createController(options: ControllerOptions): Controller {
   async function refreshDiscoveredAccounts(client: BridgeClient): Promise<void> {
     try {
       const accounts = await buildRunner(client).discoverAccounts();
+      discoveredAccounts = accounts;
       await saveStatus({ discoveredAccounts: accounts });
     } catch {
       // 站点不可达时保留上一次发现结果。
@@ -84,6 +87,7 @@ export function createController(options: ControllerOptions): Controller {
   async function bootstrap(): Promise<void> {
     const pairing = await store.loadPairing();
     token = pairing?.token ?? null;
+    discoveredAccounts = (await store.loadStatus()).discoveredAccounts;
     const settings = await store.loadSettings();
     const client = clientFor(settings.port);
 
@@ -92,6 +96,7 @@ export function createController(options: ControllerOptions): Controller {
       runner: buildRunner(client),
       alarms: options.browser.alarms,
       intervalMinutes: settings.intervalMinutes,
+      getDiscoveredAccounts: () => discoveredAccounts,
     });
     scheduler.start();
     options.browser.alarms.onAlarm.addListener((alarm) => {
@@ -134,6 +139,7 @@ export function createController(options: ControllerOptions): Controller {
         await refreshDiscoveredAccounts(client);
       } else if (request.type === "unpair") {
         token = null;
+        discoveredAccounts = [];
         await store.clearPairing();
         await saveStatus({ connection: "unpaired", lastError: null, discoveredAccounts: [] });
       } else if (request.type === "save-settings") {

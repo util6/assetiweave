@@ -146,6 +146,29 @@ describe("scheduler long polling", () => {
     expect(client.poll.mock.calls[0][0].inflight_task_ids).toEqual([]);
   });
 
+  it("reports cached discovered accounts with every poll", async () => {
+    const client = fakeClient(async () => null);
+    const alarms = fakeAlarms();
+    const controller = new AbortController();
+    const scheduler = createScheduler({
+      client,
+      runner: fakeRunner(),
+      alarms,
+      intervalMinutes: 30,
+      getDiscoveredAccounts: () => [
+        { site_id: "gemini-web", account_identifier: "alice@x.com", display_name: "Alice" },
+      ],
+      sleep: async () => controller.abort(),
+      signal: controller.signal,
+    });
+
+    await scheduler.runPollLoop();
+
+    expect(client.poll.mock.calls[0][0].discovered_accounts).toEqual([
+      { site_id: "gemini-web", account_identifier: "alice@x.com", display_name: "Alice" },
+    ]);
+  });
+
   it("stops polling when the extension is not paired", async () => {
     const { scheduler, delays } = harness({
       poll: async () => {
