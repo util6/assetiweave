@@ -136,6 +136,10 @@ _Avoid_: 模型市场、插件商店
 插件市场中面向各宿主对话解析插件（Adapter Package）的领域视图与分发通道。
 _Avoid_: 解析器市场、适配器仓库
 
+**运行角色（RuntimeRole）**：
+宿主进程在引导运行时时的身份：`ResidentHost`（桌面常驻进程）与 `Cli`（进程内直连的命令行短命进程）。它描述的是**哪个进程**拥有运行时，与 AI 单轮无状态执行模式 `AgentExecutionMode::OneShot` 完全无关，两者曾长期撞名。
+_Avoid_: OneShot CLI、OneShot 进程角色、单轮模式
+
 ## 后台任务与调度（Background Task & Scheduling）
 
 **任务中心（Task Center）**：
