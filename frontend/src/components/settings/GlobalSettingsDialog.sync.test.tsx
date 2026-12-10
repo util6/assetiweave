@@ -107,34 +107,77 @@ vi.mock("../../services/conversations", () => ({
 }));
 
 vi.mock("../../services/cardTranslation", () => ({
-  checkOpencodeTranslationAvailability: vi.fn().mockResolvedValue({
+  checkConversationTranslationAvailability: vi.fn().mockResolvedValue({
     available: true,
+    agent_id: "opencode",
+    installed: true,
     error: null,
     version: "opencode 1.0.0",
   }),
   listConversationTranslationModels: vi.fn().mockResolvedValue([]),
-  testConversationTranslationConnection: vi.fn(),
 }));
 
-vi.mock("../../services/agentRuntime", () => ({
-  checkAgentConnection: vi.fn().mockResolvedValue({
-    agent_id: "opencode",
-    available: true,
-    installed: true,
-    connected: false,
-    version: null,
-    connection_method: null,
-    error_code: null,
-    error: null,
-  }),
-  listAgentCatalog: vi.fn().mockResolvedValue([]),
-  listAgentModels: vi.fn().mockResolvedValue({
-    agent_id: "opencode",
-    available: true,
-    models: [],
-    current_model_id: null,
-    error_code: null,
-    error: null,
+vi.mock("../../services/aiBindings", () => ({
+  listAiBusinessBindings: vi.fn().mockResolvedValue({
+    slots: [
+      {
+        slot: "translation.card",
+        workloadClass: "stateless_ephemeral",
+        requiredCapabilities: ["text_generation", "ephemeral_session"],
+        providerInstanceId: "opencode",
+        modelId: null,
+        repairReason: null,
+        missingCapabilities: [],
+        message: null,
+        candidates: [
+          {
+            instanceId: "opencode",
+            displayName: "OpenCode",
+            enabled: true,
+            available: true,
+            probeState: "confirmed",
+            selectable: true,
+            missingCapabilities: [],
+            unconfirmed: false,
+            models: [],
+            defaultModel: null,
+          },
+        ],
+      },
+      {
+        slot: "prompt.optimization",
+        workloadClass: "stateless_ephemeral",
+        requiredCapabilities: ["text_generation", "ephemeral_session"],
+        providerInstanceId: "opencode",
+        modelId: null,
+        repairReason: null,
+        missingCapabilities: [],
+        message: null,
+        candidates: [],
+      },
+      {
+        slot: "memory.cognition",
+        workloadClass: "stateless_ephemeral",
+        requiredCapabilities: ["text_generation", "ephemeral_session"],
+        providerInstanceId: "gone",
+        modelId: null,
+        repairReason: "instance_missing",
+        missingCapabilities: [],
+        message: "绑定的运行时实例已不存在（已卸载或已改名），请重新指定",
+        candidates: [],
+      },
+      {
+        slot: "memory.recall",
+        workloadClass: "stateful_tool_session",
+        requiredCapabilities: ["native_resume", "mcp_tools"],
+        providerInstanceId: "opencode",
+        modelId: null,
+        repairReason: null,
+        missingCapabilities: [],
+        message: null,
+        candidates: [],
+      },
+    ],
   }),
 }));
 
@@ -293,51 +336,44 @@ describe("GlobalSettingsDialog", () => {
       screen.queryByText("settings.conversation.translationConnection"),
     ).toBeNull();
     expect(screen.queryByText("settings.ai.executionBoundary")).toBeNull();
-    expect(screen.getByText("settings.memory.extraction")).toBeTruthy();
+    expect(screen.getByText("settings.memory.generation")).toBeTruthy();
+    expect(screen.getByText("settings.memory.recall")).toBeTruthy();
   });
 
-  it("assigns a service Agent from the brief capability picker", async () => {
-    render(
-      <GlobalSettingsDialog
-        appShortcuts={[]}
-        initialPanel="general.memory"
-        navigationModel={navigationModel}
-        onAppShortcutsChange={vi.fn()}
-        onClose={vi.fn()}
-        onNavigationModelChange={vi.fn()}
-        open
-      />,
-    );
-
-    fireEvent.click(screen.getAllByRole("button", { name: /OpenCode/ })[0]);
-    expect(
-      screen.getByRole("heading", {
-        name: "settings.agentCapabilities.dialogTitle",
-      }),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("settings.agentCapabilities.selectedLabel"),
-    ).toBeTruthy();
-    expect(
-      screen.getAllByText("settings.agentCapabilities.usingDefaultModel")
-        .length,
-    ).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("list", {
-        name: "settings.agentCapabilities.dialogTitle",
-      }),
-    ).toBeTruthy();
-
-    const geminiOptions = screen.getAllByRole("button", { name: /Gemini CLI/ });
-    fireEvent.click(geminiOptions[0]);
-
-    expect(updateSettingMock).toHaveBeenCalledWith("agentAssignments", {
-      ...defaultSettings.agentAssignments,
-      "memory.extraction": { agentId: "gemini", modelId: null },
+  it("replaces the Agent picker with a read-only binding summary and deep link", async () => {
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "general.memory",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
     });
+
+    // 旧的分散代理选择弹窗已彻底移除。
+    expect(
+      screen.queryByRole("heading", {
+        name: "settings.agentCapabilities.dialogTitle",
+      }),
+    ).toBeNull();
+
+    // 绑定失效必须显式呈现「绑定需修复」与后端给出的原因，而不是静默换一个实例。
+    await waitFor(() =>
+      expect(screen.getAllByText(/绑定需修复/).length).toBeGreaterThan(0),
+    );
+    expect(
+      screen.getAllByText(/绑定的运行时实例已不存在/).length,
+    ).toBeGreaterThan(0);
+    // 摘要卡片是只读的：面板本身不得写绑定。
+    expect(updateSettingMock).not.toHaveBeenCalledWith(
+      "aiBusinessBindings",
+      expect.anything(),
+    );
   });
 
-  it("opens the capability list as a separate modal above the settings surface", () => {
+  it("deep-links from a settings panel to the AI business bindings view", async () => {
+    const onOpenRuntimeWorkspace = vi.fn();
     render(
       <GlobalSettingsDialog
         appShortcuts={[]}
@@ -346,23 +382,24 @@ describe("GlobalSettingsDialog", () => {
         onAppShortcutsChange={vi.fn()}
         onClose={vi.fn()}
         onNavigationModelChange={vi.fn()}
+        onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
         open
       />,
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: /OpenCode/ })[0]);
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /前往 AI 业务绑定/ }).length,
+      ).toBeGreaterThan(0),
+    );
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /前往 AI 业务绑定/ })[0],
+    );
 
-    const dialogs = screen.getAllByRole("dialog");
-    const dialog = dialogs[dialogs.length - 1];
-    expect(dialog).toBeTruthy();
-    expect(
-      within(dialog).getByRole("list", {
-        name: "settings.agentCapabilities.dialogTitle",
-      }),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByRole("button", { name: "common.close" }),
-    ).toBeTruthy();
+    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith(
+      "bindings",
+      "memory.cognition",
+    );
   });
 
   it("keeps settings navigation and modal content in independent scroll containers", () => {
@@ -384,14 +421,12 @@ describe("GlobalSettingsDialog", () => {
     expect(navigation.className).toContain("overflow-y-auto");
     expect(navigation.className).toContain("min-h-0");
 
-    fireEvent.click(screen.getAllByRole("button", { name: /OpenCode/ })[0]);
-    const dialogList = screen.getByRole("list", {
-      name: "settings.agentCapabilities.dialogTitle",
-    });
-    expect(dialogList.className).not.toContain("overflow-y-auto");
-    expect(dialogList.parentElement?.parentElement?.className).toContain(
-      "overflow-y-auto",
-    );
+    // 旧的代理选择弹窗已移除：设置面板里不再有第二个可滚动模态层。
+    expect(
+      screen.queryByRole("list", {
+        name: "settings.agentCapabilities.dialogTitle",
+      }),
+    ).toBeNull();
   });
 
   it("does not add a feature-level document scroll lock", () => {
@@ -457,37 +492,13 @@ describe("GlobalSettingsDialog", () => {
     ).toBeNull();
   });
 
-  it("jumps from the capability picker to the Runtime workspace", () => {
-    const onOpenRuntimeWorkspace = vi.fn();
-    render(
-      <GlobalSettingsDialog
-        appShortcuts={[]}
-        initialPanel="general.memory"
-        navigationModel={navigationModel}
-        onAppShortcutsChange={vi.fn()}
-        onClose={vi.fn()}
-        onNavigationModelChange={vi.fn()}
-        onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
-        open
-      />,
-    );
-
-    fireEvent.click(screen.getAllByRole("button", { name: /OpenCode/ })[0]);
-    fireEvent.click(
-      screen.getAllByRole("button", {
-        name: /settings\.agentCapabilities\.openAgentSettings Codex CLI/,
-      })[0],
-    );
-
-    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("installed");
-  });
-
   it.each([
-    ["conversations.translation", "cardTranslation", "codex"],
-    ["general.promptOptimization", "promptOptimization", "claude"],
+    ["conversations.translation", "translation.card"],
+    ["general.promptOptimization", "prompt.optimization"],
   ] as const)(
-    "stores the Agent assignment for %s",
-    (initialPanel, serviceId, agentId) => {
+    "deep-links the %s panel to its own AI business slot",
+    async (initialPanel, slotId) => {
+      const onOpenRuntimeWorkspace = vi.fn();
       render(
         <GlobalSettingsDialog
           appShortcuts={[]}
@@ -496,26 +507,21 @@ describe("GlobalSettingsDialog", () => {
           onAppShortcutsChange={vi.fn()}
           onClose={vi.fn()}
           onNavigationModelChange={vi.fn()}
+          onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
           open
         />,
       );
 
-      fireEvent.click(screen.getAllByRole("button", { name: /OpenCode/ })[0]);
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", { name: /前往 AI 业务绑定/ }).length,
+        ).toBeGreaterThan(0),
+      );
       fireEvent.click(
-        screen.getAllByRole("button", {
-          name: new RegExp(agentId === "codex" ? "Codex CLI" : "Claude Code"),
-        })[0],
+        screen.getAllByRole("button", { name: /前往 AI 业务绑定/ })[0],
       );
 
-      expect(updateSettingMock).toHaveBeenCalledWith("agentAssignments", {
-        ...defaultSettings.agentAssignments,
-        [serviceId === "cardTranslation"
-          ? "translation.card"
-          : "prompt.optimization"]: {
-          agentId,
-          modelId: null,
-        },
-      });
+      expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("bindings", slotId);
     },
   );
 

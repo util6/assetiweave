@@ -1,5 +1,10 @@
 import type { ThemeId } from "../../theme/schema";
 import { normalizeThemeId } from "../../theme/themes";
+import {
+  defaultAiBusinessBindings,
+  normalizeAiBusinessBindings,
+  type AiBusinessBindings,
+} from "./aiBindings";
 
 export type InterfaceDensity = "comfortable" | "compact";
 export type AppLocale = "zh" | "en";
@@ -11,37 +16,6 @@ export type FontFamilyToken = BuiltInFontFamilyPresetId;
 export type FontFallbackKind = "sans" | "serif" | "mono";
 export type ConversationTranslationTargetLanguage = string;
 export type ConversationTranslationProvider = "cli" | "google" | "apple";
-export type AiRuntimeCli = "opencode" | "gemini";
-export type ConversationTranslationCli = AiRuntimeCli;
-export type AgentCapabilityServiceId =
-  | "cardTranslation"
-  | "memory"
-  | "memory.extraction"
-  | "memory.generation"
-  | "memory.project"
-  | "memory.global"
-  | "memory.recall"
-  | "promptOptimization";
-
-export type AgentCapabilityAssignments = Record<
-  AgentCapabilityServiceId,
-  string
->;
-export type AgentActionId =
-  | "translation.card"
-  | "memory.extraction"
-  | "memory.generation"
-  | "memory.project"
-  | "memory.global"
-  | "memory.recall"
-  | "prompt.optimization";
-
-export interface AgentAssignment {
-  agentId: string;
-  modelId: string | null;
-}
-
-export type AgentAssignments = Partial<Record<AgentActionId, AgentAssignment>>;
 
 export interface FontFamilySetting {
   customFontFamily: string;
@@ -137,7 +111,6 @@ export const RESULT_PREVIEW_LINE_LIMIT_STEP = 1;
 export const DEFAULT_RESULT_PREVIEW_LINE_LIMIT = 10;
 export const DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP = true;
 export const TRANSLATION_TARGET_LANGUAGE_MAX_LENGTH = 80;
-export const TRANSLATION_MODEL_MAX_LENGTH = 120;
 export const TRANSLATION_PROMPT_TEMPLATE_MAX_LENGTH = 4000;
 export const PROMPT_OPTIMIZATION_PROMPT_TEMPLATE_MAX_LENGTH = 4000;
 export const DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE = "简体中文";
@@ -210,11 +183,6 @@ export interface ConversationPageSettings {
   sessionToolbarCompact: boolean;
 }
 
-export interface AiRuntimeSettings {
-  cli: AiRuntimeCli;
-  model: string;
-}
-
 export interface ConversationTranslationSettings {
   promptTemplate: string;
   provider: ConversationTranslationProvider;
@@ -225,11 +193,14 @@ export interface PromptOptimizationSettings {
   promptTemplate: string;
 }
 
+/**
+ * 翻译业务自身的参数。
+ *
+ * Issue 407 之后运行时实例与模型来自 `translation.card` 绑定，不再随请求或设置下发，
+ * 因此这里不再有 `agentId` / `model`。
+ */
 export type ResolvedConversationTranslationSettings =
-  ConversationTranslationSettings & {
-    agentId: string;
-    model: string;
-  };
+  ConversationTranslationSettings;
 
 export interface MemorySettings {
   generationEnabled: boolean;
@@ -259,7 +230,7 @@ export const DEFAULT_CONVERSATION_CONTENT_CARD_COLORS: ConversationContentCardCo
   {};
 
 export interface AppSettings {
-  agentAssignments: AgentAssignments;
+  aiBusinessBindings: AiBusinessBindings;
   columnMinWidth: number;
   columnLayouts: Record<string, number[]>;
 
@@ -278,83 +249,6 @@ export interface AppSettings {
   conversations: ConversationPageSettings;
 }
 
-export function resolveAgentCapability(
-  settings: AppSettings,
-  serviceId: AgentCapabilityServiceId,
-): { agentId: string; model: string } {
-  const actionId = serviceToActionId(serviceId);
-  const assignment = settings.agentAssignments[actionId];
-  const agentId = assignment?.agentId ?? "";
-  return {
-    agentId,
-    model: assignment?.modelId ?? "",
-  };
-}
-
-export function modelsByAgentFromAssignments(
-  assignments: AgentAssignments,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.values(assignments)
-      .filter((assignment): assignment is AgentAssignment =>
-        Boolean(assignment?.modelId),
-      )
-      .map((assignment) => [assignment.agentId, assignment.modelId as string]),
-  );
-}
-
-export function assignModelToAgentActions(
-  assignments: AgentAssignments,
-  agentId: string,
-  modelId: string,
-): AgentAssignments {
-  const normalizedModelId = normalizeAiRuntimeModel(modelId);
-  return Object.fromEntries(
-    Object.entries(assignments).map(([actionId, assignment]) => [
-      actionId,
-      assignment?.agentId === agentId
-        ? { ...assignment, modelId: normalizedModelId || null }
-        : assignment,
-    ]),
-  ) as AgentAssignments;
-}
-
-export function assignAgentToAction(
-  assignments: AgentAssignments,
-  actionId: AgentActionId,
-  agentId: string,
-  modelId: string,
-): AgentAssignments {
-  const normalizedModelId = normalizeAiRuntimeModel(modelId);
-  return {
-    ...assignments,
-    [actionId]: {
-      agentId,
-      modelId: normalizedModelId || null,
-    },
-  };
-}
-
-function serviceToActionId(serviceId: AgentCapabilityServiceId): AgentActionId {
-  switch (serviceId) {
-    case "cardTranslation":
-      return "translation.card";
-    case "memory":
-    case "memory.extraction":
-      return "memory.extraction";
-    case "memory.generation":
-      return "memory.generation";
-    case "memory.project":
-      return "memory.project";
-    case "memory.global":
-      return "memory.global";
-    case "memory.recall":
-      return "memory.recall";
-    case "promptOptimization":
-      return "prompt.optimization";
-  }
-}
-
 export interface AppSettingsStorageInfo {
   configDir: string;
   configPath: string;
@@ -363,15 +257,7 @@ export interface AppSettingsStorageInfo {
 }
 
 export const defaultSettings: AppSettings = {
-  agentAssignments: {
-    "translation.card": { agentId: "opencode", modelId: null },
-    "memory.extraction": { agentId: "opencode", modelId: null },
-    "memory.generation": { agentId: "opencode", modelId: null },
-    "memory.project": { agentId: "opencode", modelId: null },
-    "memory.global": { agentId: "opencode", modelId: null },
-    "memory.recall": { agentId: "opencode", modelId: null },
-    "prompt.optimization": { agentId: "opencode", modelId: null },
-  },
+  aiBusinessBindings: defaultAiBusinessBindings(),
   columnMinWidth: DEFAULT_COLUMN_MIN_WIDTH,
   columnLayouts: {},
 
@@ -440,7 +326,7 @@ export function normalizeStoredSettings(value: unknown): AppSettings {
     return defaultSettings;
   }
 
-  const stored = migrateLegacyStoredSettings(value as Record<string, unknown>);
+  const stored = value as Record<string, unknown>;
   const typography = normalizeTypographySettings(stored.typography);
   const conversations = normalizeConversationPageSettings(
     stored.conversations,
@@ -453,12 +339,8 @@ export function normalizeStoredSettings(value: unknown): AppSettings {
   const promptOptimization = normalizePromptOptimizationSettings(
     stored.promptOptimization,
   );
-  const agentAssignments = normalizeCanonicalAgentAssignments(
-    stored.agentAssignments,
-  );
-
   return {
-    agentAssignments,
+    aiBusinessBindings: normalizeAiBusinessBindings(stored),
     columnMinWidth: normalizeColumnMinWidth(stored.columnMinWidth),
     columnLayouts: normalizeColumnLayouts(stored.columnLayouts),
 
@@ -511,158 +393,6 @@ export function normalizeColumnLayouts(
     }
   }
   return result;
-}
-
-function migrateLegacyStoredSettings(
-  value: Record<string, unknown>,
-): Partial<AppSettings> {
-  const legacyTranslation =
-    isRecord(value.conversationTranslation) &&
-    ("cli" in value.conversationTranslation ||
-      "model" in value.conversationTranslation);
-  if (
-    !("agentCapabilityAssignments" in value) &&
-    !("agentModels" in value) &&
-    !("aiRuntime" in value) &&
-    !legacyTranslation
-  ) {
-    return value as Partial<AppSettings>;
-  }
-  const aiRuntime = normalizeAiRuntimeSettings(
-    value.aiRuntime,
-    value.conversationTranslation,
-  );
-  const agentModels = normalizeAgentModels(value.agentModels);
-  const agentAssignments = normalizeLegacyAgentAssignments(
-    value.agentAssignments,
-    value.agentCapabilityAssignments,
-    agentModels,
-    aiRuntime,
-  );
-  const {
-    agentCapabilityAssignments: _legacyCapabilities,
-    agentModels: _legacyModels,
-    aiRuntime: _legacyRuntime,
-    ...canonical
-  } = value;
-  return {
-    ...(canonical as Partial<AppSettings>),
-    agentAssignments,
-  };
-}
-
-function normalizeLegacyAgentAssignments(
-  value: unknown,
-  legacyValue: unknown,
-  agentModels: Record<string, string>,
-  aiRuntime: AiRuntimeSettings,
-): AgentAssignments {
-  const stored = isRecord(value) ? value : {};
-  const legacy = isRecord(legacyValue) ? legacyValue : {};
-  const legacyMemory = normalizeAgentCapabilityAgentId(
-    legacy.memory,
-    aiRuntime.cli,
-  );
-  const specs: Array<[AgentActionId, string, string]> = [
-    ["translation.card", "cardTranslation", aiRuntime.cli],
-    ["memory.extraction", "memory.extraction", legacyMemory],
-    ["memory.generation", "memory.generation", legacyMemory],
-    ["memory.project", "memory.project", legacyMemory],
-    ["memory.global", "memory.global", legacyMemory],
-    ["memory.recall", "memory.recall", legacyMemory],
-    ["prompt.optimization", "promptOptimization", aiRuntime.cli],
-  ];
-  return Object.fromEntries(
-    specs.map(([actionId, legacyId, fallback]) => {
-      const assignment = isRecord(stored[actionId]) ? stored[actionId] : {};
-      const agentId = normalizeAgentCapabilityAgentId(
-        assignment.agentId,
-        normalizeAgentCapabilityAgentId(legacy[legacyId], fallback),
-      );
-      const modelId = normalizeAssignmentModel(
-        assignment.modelId,
-        agentModels[agentId] ??
-          (agentId === aiRuntime.cli ? aiRuntime.model : ""),
-      );
-      return [actionId, { agentId, modelId }] as const;
-    }),
-  ) as AgentAssignments;
-}
-
-function normalizeCanonicalAgentAssignments(value: unknown): AgentAssignments {
-  const stored = isRecord(value) ? value : null;
-  const actionIds = (
-    Object.keys(defaultSettings.agentAssignments) as AgentActionId[]
-  ).filter(
-    (actionId) =>
-      stored === null ||
-      isRecord(stored[actionId]) ||
-      actionId === "memory.generation",
-  );
-  return Object.fromEntries(
-    actionIds.map((actionId) => {
-      const fallback = defaultSettings.agentAssignments[actionId] ?? {
-        agentId: "",
-        modelId: null,
-      };
-      const assignment =
-        stored && isRecord(stored[actionId]) ? stored[actionId] : {};
-      return [
-        actionId,
-        {
-          agentId: normalizeAgentCapabilityAgentId(
-            assignment.agentId,
-            fallback.agentId,
-          ),
-          modelId: normalizeAssignmentModel(
-            assignment.modelId,
-            fallback.modelId ?? "",
-          ),
-        },
-      ] as const;
-    }),
-  ) as AgentAssignments;
-}
-
-function normalizeAssignmentModel(
-  value: unknown,
-  fallback: string,
-): string | null {
-  const candidate = typeof value === "string" ? value : fallback;
-  const normalized = normalizeAiRuntimeModel(candidate);
-  return normalized.length > 0 ? normalized : null;
-}
-
-function normalizeAgentModels(value: unknown): Record<string, string> {
-  if (!isRecord(value)) {
-    return {};
-  }
-
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(
-        ([agentId, model]) =>
-          typeof agentId === "string" && typeof model === "string",
-      )
-      .map(([agentId, model]) => [agentId, normalizeAiRuntimeModel(model)])
-      .filter(([, model]) => model.length > 0),
-  );
-}
-
-function normalizeAgentCapabilityAgentId(
-  value: unknown,
-  fallback: string,
-): string {
-  if (typeof value !== "string") {
-    return fallback;
-  }
-  const normalized = value
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-  return normalized.length > 0 && normalized.length <= 128
-    ? normalized
-    : fallback;
 }
 
 function normalizeConversationRuntimeOverrides(
@@ -792,20 +522,6 @@ function normalizePromptOptimizationSettings(
   };
 }
 
-function normalizeAiRuntimeSettings(
-  value: unknown,
-  legacyConversationTranslation: unknown,
-): AiRuntimeSettings {
-  const stored = isRecord(value) ? value : {};
-  const legacy = isRecord(legacyConversationTranslation)
-    ? legacyConversationTranslation
-    : {};
-  return {
-    cli: normalizeAiRuntimeCli(stored.cli ?? legacy.cli),
-    model: normalizeAiRuntimeModel(stored.model ?? legacy.model),
-  };
-}
-
 function normalizeMemorySettings(value: unknown): MemorySettings {
   const stored = isRecord(value) ? value : {};
   const recentWindowHours =
@@ -868,21 +584,6 @@ function normalizeConversationTranslationProvider(
   return value === "google" || value === "apple"
     ? value
     : defaultSettings.conversationTranslation.provider;
-}
-
-function normalizeAiRuntimeCli(value: unknown): AiRuntimeCli {
-  return value === "gemini" ? value : "opencode";
-}
-
-function normalizeAiRuntimeModel(value: unknown): string {
-  if (typeof value !== "string") {
-    return "";
-  }
-  const normalized = value
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-  return normalized.length <= TRANSLATION_MODEL_MAX_LENGTH ? normalized : "";
 }
 
 function normalizeConversationTranslationPromptTemplate(

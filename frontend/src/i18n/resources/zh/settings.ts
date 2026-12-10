@@ -68,6 +68,8 @@ export const settingsZh = {
   "settings.memory.recall": "Recall Agent",
   "settings.memory.assignmentHint":
     "为此 Memory 工作流选择独立的 Agent 与模型。",
+  "settings.memory.generationDisabledNotice":
+    "记忆生成当前已关闭：即使绑定就绪也不会发起提炼。",
   "settings.memory.generationEnabled": "启用 Memory 生成",
   "settings.memory.recentWindow": "近期记忆窗口",
   "settings.memory.hours": "{{hours}} 小时",
@@ -232,6 +234,8 @@ export const settingsZh = {
   "settings.conversation.translationProvider.cli": "宿主机 CLI",
   "settings.conversation.translationProvider.google": "谷歌翻译",
   "settings.conversation.translationProvider.apple": "苹果翻译",
+  "settings.conversation.translationNonAiNotice":
+    "卡片翻译当前切在非 AI 预留渠道：AI 绑定在切回「宿主机 CLI」前不会生效。",
   "settings.conversation.translationProviderReserved":
     "该翻译方式已预留设置入口，当前版本尚未实现连接。",
   "settings.conversation.translationCli": "CLI 工具",

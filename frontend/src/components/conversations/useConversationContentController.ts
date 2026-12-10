@@ -6,10 +6,10 @@ import {
   updateConversationPartTranslation,
   type AiExecutionPhase,
   type AiExecutionTaskSnapshot,
+  type AiSlotAvailability,
   type ConversationCardTranslationRequest,
   type ConversationPartTranslationUpdateRequest,
-  type OpencodeTranslationAvailability,
-  type OpencodeTranslationResult,
+  type ConversationTranslationResult,
 } from "../../services/cardTranslation";
 import { useOptionalAiExecutionTasks } from "../../app/backgroundTasks/AiExecutionTaskProvider";
 import type { ConversationContentBlock } from "./ConversationContentCards";
@@ -52,7 +52,7 @@ export interface UseConversationContentControllerOptions {
   recordKind: ConversationRecordKind;
   scopeKey?: string;
   t: Translator;
-  translationAvailabilityChecker?: () => Promise<OpencodeTranslationAvailability>;
+  translationAvailabilityChecker?: () => Promise<AiSlotAvailability>;
   translationSaver?: (
     request: ConversationPartTranslationUpdateRequest,
   ) => Promise<void>;
@@ -60,13 +60,11 @@ export interface UseConversationContentControllerOptions {
   translationTaskController?: ConversationTranslationTaskController;
   translator?: (
     request: ConversationCardTranslationRequest,
-  ) => Promise<OpencodeTranslationResult>;
+  ) => Promise<ConversationTranslationResult>;
 }
 
 export const DEFAULT_TRANSLATION_SETTINGS: ResolvedConversationTranslationSettings =
   {
-    agentId: "opencode",
-    model: "",
     promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
     provider: "cli",
     targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
@@ -138,12 +136,7 @@ export function useConversationContentController({
     setTranslationAvailability("checking");
     const checkAvailability =
       translationAvailabilityChecker ??
-      (() =>
-        checkConversationTranslationAvailability({
-          agentId: translationSettings.agentId,
-          model: translationSettings.model,
-          provider: translationSettings.provider,
-        }));
+      checkConversationTranslationAvailability;
     checkAvailability()
       .then((availability) => {
         if (!cancelled)
@@ -157,15 +150,7 @@ export function useConversationContentController({
     return () => {
       cancelled = true;
     };
-  }, [
-    blocks.length,
-    enabled,
-    scopeKey,
-    translationAvailabilityChecker,
-    translationSettings.agentId,
-    translationSettings.model,
-    translationSettings.provider,
-  ]);
+  }, [blocks.length, enabled, scopeKey, translationAvailabilityChecker]);
 
   useEffect(() => {
     if (!enabled || !taskController) return;
@@ -262,8 +247,6 @@ export function useConversationContentController({
       if (!enabled || translationAvailability !== "available") return;
       setTranslatingBlockIds((current) => new Set(current).add(block.id));
       const request: ConversationCardTranslationRequest = {
-        agentId: translationSettings.agentId,
-        model: translationSettings.model,
         promptTemplate: translationSettings.promptTemplate,
         provider: translationSettings.provider,
         targetLanguage: translationSettings.targetLanguage,
@@ -323,8 +306,6 @@ export function useConversationContentController({
       taskController,
       translationAvailability,
       translationSaver,
-      translationSettings.agentId,
-      translationSettings.model,
       translationSettings.promptTemplate,
       translationSettings.provider,
       translationSettings.targetLanguage,

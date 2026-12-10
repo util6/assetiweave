@@ -17,8 +17,6 @@ import type { ConversationContentBlock } from "./ConversationContentCards";
 
 const t = ((key: string) => key) as never;
 const settings: ResolvedConversationTranslationSettings = {
-  agentId: "opencode",
-  model: "test-model",
   promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   provider: "cli",
   targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
@@ -56,6 +54,8 @@ describe("useConversationContentController", () => {
   it("keeps expanded and translated state across rerenders and isolates a new question scope", async () => {
     const translationAvailabilityChecker = vi.fn(async () => ({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1",
     }));
@@ -104,6 +104,8 @@ describe("useConversationContentController", () => {
     };
     const translationAvailabilityChecker = vi.fn(async () => ({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1",
     }));
@@ -147,6 +149,8 @@ describe("useConversationContentController", () => {
     const onTranslationError = vi.fn();
     const translationAvailabilityChecker = vi.fn(async () => ({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1",
     }));

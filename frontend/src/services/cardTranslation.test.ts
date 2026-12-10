@@ -3,12 +3,10 @@ import {
   buildConversationCardTranslationPrompt,
   cancelAiExecutionTask,
   checkConversationTranslationAvailability,
-  checkOpencodeTranslationAvailability,
   getAiExecutionTask,
   listAiExecutionTasks,
   listConversationTranslationModels,
   startConversationCardTranslation,
-  testConversationTranslationConnection,
   translateConversationCardContent,
 } from "./cardTranslation";
 import { invoke } from "@tauri-apps/api/core";
@@ -62,42 +60,40 @@ describe("cardTranslation", () => {
     );
   });
 
-  it("reports opencode unavailable outside the Tauri runtime", async () => {
+  it("reports the slot unavailable outside the Tauri runtime", async () => {
     vi.unstubAllGlobals();
 
-    await expect(checkOpencodeTranslationAvailability()).resolves.toEqual({
+    await expect(checkConversationTranslationAvailability()).resolves.toEqual({
       available: false,
-      error: "opencode translation requires the desktop app runtime",
+      agent_id: null,
+      installed: false,
+      error: "card translation requires the desktop app runtime",
       version: null,
     });
   });
 
-  it("checks availability using checkOpencodeTranslationAvailability for any CLI agent", async () => {
+  it("reads the translation.card slot binding availability", async () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     vi.mocked(invoke).mockResolvedValueOnce({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1.0.0",
     });
 
-    await expect(
-      checkConversationTranslationAvailability({
-        agentId: "codex",
-        model: "gpt-5",
-        provider: "cli",
-      }),
-    ).resolves.toEqual({
+    await expect(checkConversationTranslationAvailability()).resolves.toEqual({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1.0.0",
     });
 
-    expect(invoke).toHaveBeenCalledWith(
-      "check_opencode_translation_availability",
-    );
+    expect(invoke).toHaveBeenCalledWith("check_translation_availability");
   });
 
-  it("sends the generated prompt to the Tauri translation command", async () => {
+  it("never sends an engine selector with the translation request", async () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     vi.mocked(invoke).mockResolvedValueOnce({
       translated_text: "执行前运行 `pnpm test`。",
@@ -105,8 +101,6 @@ describe("cardTranslation", () => {
 
     await expect(
       translateConversationCardContent({
-        agentId: "opencode",
-        model: "cliproxy/gpt-5.1-codex",
         promptTemplate: undefined,
         provider: "cli",
         targetLanguage: "zh-CN",
@@ -116,34 +110,24 @@ describe("cardTranslation", () => {
 
     expect(invoke).toHaveBeenCalledWith("translate_conversation_card", {
       params: {
-        agent_id: "opencode",
-        model: "cliproxy/gpt-5.1-codex",
         prompt: expect.stringContaining('Target language JSON: "简体中文"'),
         provider: "cli",
       },
     });
   });
 
-  it("invokes connection testing and model listing commands", async () => {
+  it("lists the bound instance models without a request payload", async () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
-    vi.mocked(invoke)
-      .mockResolvedValueOnce({ available: true, error: null, version: "1.0.0" })
-      .mockResolvedValueOnce({ error: null, models: ["cliproxy/gpt-5"] });
+    vi.mocked(invoke).mockResolvedValueOnce({
+      error: null,
+      models: ["cliproxy/gpt-5"],
+    });
 
-    await expect(
-      testConversationTranslationConnection({
-        cli: "opencode",
-        model: "",
-        provider: "cli",
-        prompt: "Say OK.",
-      }),
-    ).resolves.toEqual({ available: true, error: null, version: "1.0.0" });
-    await expect(
-      listConversationTranslationModels({
-        cli: "opencode",
-        provider: "cli",
-      }),
-    ).resolves.toEqual({ error: null, models: ["cliproxy/gpt-5"] });
+    await expect(listConversationTranslationModels()).resolves.toEqual({
+      error: null,
+      models: ["cliproxy/gpt-5"],
+    });
+    expect(invoke).toHaveBeenCalledWith("list_conversation_translation_models");
   });
 
   it("starts translation tasks with the rendered prompt", async () => {
@@ -152,8 +136,6 @@ describe("cardTranslation", () => {
 
     await expect(
       startConversationCardTranslation({
-        agentId: "opencode",
-        model: "cliproxy/gpt-5.1-codex",
         promptTemplate: undefined,
         provider: "cli",
         targetLanguage: "zh-CN",
@@ -163,8 +145,6 @@ describe("cardTranslation", () => {
 
     expect(invoke).toHaveBeenCalledWith("start_conversation_card_translation", {
       params: {
-        agent_id: "opencode",
-        model: "cliproxy/gpt-5.1-codex",
         prompt: expect.stringContaining('Target language JSON: "简体中文"'),
         provider: "cli",
       },

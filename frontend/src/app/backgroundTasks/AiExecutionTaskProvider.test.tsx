@@ -208,8 +208,6 @@ describe("AiExecutionTaskProvider", () => {
 });
 
 const translationRequest: ConversationCardTranslationRequest = {
-  agentId: "opencode",
-  model: "",
   provider: "cli",
   targetLanguage: "zh-CN",
   text: "Translate me",
