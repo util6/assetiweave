@@ -24,6 +24,27 @@ struct FakeRecallPort;
 
 #[async_trait]
 impl AgentExecutionPort for FakeRecallPort {
+    /// Advertises one capable instance so the memory gates can admit the bound instance. A
+    /// port that lists nothing is read as "binding needs repair", never as "anything goes".
+    async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
+        vec![agent_contracts::AgentBindingCandidate {
+            target_id: "test-instance".to_string(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
+            display_name: "Test Instance".to_string(),
+            enabled: true,
+            available: true,
+            capabilities: agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_ephemeral_session: true,
+                supports_native_resume: true,
+                supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            },
+            models: Vec::new(),
+            default_model: None,
+        }]
+    }
     async fn execute(
         &self,
         request: AgentExecutionRequest,
@@ -86,6 +107,18 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
     let service = AppService::open_with_db_path_and_execution_port(db_path.clone(), port.clone())
         .await
         .expect("open Recall fixture service");
+    // The memory chains read their binding from app settings; an unbound slot stops the
+    // pipeline instead of silently picking an engine (#407).
+    service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "test-instance", "modelId": null },
+                "memory.recall": { "providerInstanceId": "test-instance", "modelId": null }
+            }
+        }))
+        .await
+        .expect("bind the memory slots for this fixture");
+
     let invalid = parse_and_validate_recall_output(
         &service,
         "default",
@@ -202,6 +235,17 @@ async fn recall_session_supports_sequential_turns_without_replaying_completed_tu
     let service = AppService::open_with_db_path_and_execution_port(db_path.clone(), port)
         .await
         .expect("open multi-turn service");
+    // The memory chains read their binding from app settings; an unbound slot stops the
+    // pipeline instead of silently picking an engine (#407).
+    service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "test-instance", "modelId": null },
+                "memory.recall": { "providerInstanceId": "test-instance", "modelId": null }
+            }
+        }))
+        .await
+        .expect("bind the memory slots for this fixture");
     let session = service
         .create_memory_recall_session(MemoryRecallSessionCreateParams::default())
         .await
@@ -248,6 +292,17 @@ async fn recall_cancel_is_durable_and_does_not_allow_late_agent_output() {
     let service = AppService::open_with_db_path_and_execution_port(db_path, port)
         .await
         .expect("open cancellation service");
+    // The memory chains read their binding from app settings; an unbound slot stops the
+    // pipeline instead of silently picking an engine (#407).
+    service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "test-instance", "modelId": null },
+                "memory.recall": { "providerInstanceId": "test-instance", "modelId": null }
+            }
+        }))
+        .await
+        .expect("bind the memory slots for this fixture");
     let session = service
         .create_memory_recall_session(MemoryRecallSessionCreateParams::default())
         .await
@@ -282,6 +337,27 @@ struct BlockingRecallPort;
 
 #[async_trait]
 impl AgentExecutionPort for BlockingRecallPort {
+    /// Advertises one capable instance so the memory gates can admit the bound instance. A
+    /// port that lists nothing is read as "binding needs repair", never as "anything goes".
+    async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
+        vec![agent_contracts::AgentBindingCandidate {
+            target_id: "test-instance".to_string(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
+            display_name: "Test Instance".to_string(),
+            enabled: true,
+            available: true,
+            capabilities: agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_ephemeral_session: true,
+                supports_native_resume: true,
+                supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            },
+            models: Vec::new(),
+            default_model: None,
+        }]
+    }
     async fn execute(
         &self,
         request: AgentExecutionRequest,

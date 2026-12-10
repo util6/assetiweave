@@ -103,66 +103,32 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         ServiceAsync => |service, params| service.translate_conversation_card(params).await,
         &[
             param!("provider", "Translation provider family"),
-            param!("cli", "CLI translator when provider is cli"),
-            param!("model", "Optional model identifier"),
             param!("prompt", "Rendered translation prompt")
         ],
         None
     ),
     command!(
-        "check_opencode_translation_availability",
-        "conversation.card.translation.opencode-status",
-        "Check whether opencode is available for content card translation",
+        "check_translation_availability",
+        "conversation.card.translation.availability",
+        "Check whether the card-translation slot binding is usable",
         Read,
         App,
         false,
         NoParams,
-        Service => |service, _params| service.check_opencode_translation_availability(),
+        ServiceAsync => |service, _params| service.check_translation_availability().await,
         &[],
-        None
-    ),
-    command!(
-        "translate_conversation_card_with_opencode",
-        "conversation.card.translation.opencode-run",
-        "Translate a conversation content card with opencode",
-        Write,
-        App,
-        false,
-        crate::backend::application::conversations::card_translation::OpencodeTranslationRequest,
-        ServiceAsync => |service, params| service.translate_conversation_card_with_opencode(params).await,
-        &[param!("prompt", "Rendered translation prompt passed to the OpenCode ACP agent")],
-        None
-    ),
-    command!(
-        "test_conversation_translation_connection",
-        "conversation.card.translation.connection-test",
-        "Run a lightweight translation prompt to test provider connectivity",
-        Read,
-        App,
-        false,
-        crate::backend::application::conversations::card_translation::ConversationTranslationConnectionRequest,
-        ServiceAsync => |service, params| service.test_conversation_translation_connection(params).await,
-        &[
-            param!("provider", "Translation provider family"),
-            param!("cli", "CLI translator when provider is cli"),
-            param!("model", "Optional model identifier"),
-            param!("prompt", "Connection test prompt")
-        ],
         None
     ),
     command!(
         "list_conversation_translation_models",
         "conversation.card.translation.model-list",
-        "List available translation models for the selected provider",
+        "List the models of the instance bound to the card-translation slot",
         Read,
         App,
         false,
-        crate::backend::application::conversations::card_translation::ConversationTranslationModelsRequest,
-        Service => |service, params| service.list_conversation_translation_models(params),
-        &[
-            param!("provider", "Translation provider family"),
-            param!("cli", "CLI translator when provider is cli")
-        ],
+        (),
+        ServiceAsync => |service, _params| service.list_conversation_translation_models().await,
+        &[],
         None
     ),
     command!(

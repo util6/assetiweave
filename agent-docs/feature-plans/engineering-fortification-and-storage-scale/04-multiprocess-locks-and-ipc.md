@@ -29,18 +29,18 @@
 | # | 进程 / 入口 | 角色 | 建库调用链（文件:行号） |
 |---|---|---|---|
 | 1 | `AssetIWeave.app` 主进程 | `RuntimeRole::ResidentHost` | `desktop/src/lib.rs:186` → `bootstrap.rs:44` |
-| 2 | `AssetIWeave.app --startup-self-check` | `OneShot` | `desktop/src/lib.rs:99` |
-| 3 | `assetiweave-engine`（stdio 二进制） | `OneShot` | `desktop/src/lib.rs:607`（入口）→ `:690`（建池） |
-| 4 | `AssetIWeave.app --memory-recall-mcp-stdio`（**GUI 把自己当子进程再拉起**） | `OneShot` | 拉起方：`backend/agent_engine/src/infrastructure/backends/acp.rs:382-407`（`std::env::current_exe()` + `ASSETIWEAVE_DB_PATH` 注入）；建池：`desktop/src/lib.rs:628` |
-| 5 | `aiwc`（Rust CLI，唯一在用的 CLI） | `OneShot` | `backend/cli/src/service/mod.rs:23` → `backend/asset_core/src/application/system/system.rs:38-49` |
-| 6 | 测试 / 集成测试 | `OneShot` | `backend/asset_core/tests/*.rs`、`backend/cli/tests/cli_tests.rs:1227` 等 |
+| 2 | `AssetIWeave.app --startup-self-check` | `Cli` | `desktop/src/lib.rs:99` |
+| 3 | `assetiweave-engine`（stdio 二进制） | `Cli` | `desktop/src/lib.rs:607`（入口）→ `:690`（建池） |
+| 4 | `AssetIWeave.app --memory-recall-mcp-stdio`（**GUI 把自己当子进程再拉起**） | `Cli` | 拉起方：`backend/agent_engine/src/infrastructure/backends/acp.rs:382-407`（`std::env::current_exe()` + `ASSETIWEAVE_DB_PATH` 注入）；建池：`desktop/src/lib.rs:628` |
+| 5 | `aiwc`（Rust CLI，唯一在用的 CLI） | `Cli` | `backend/cli/src/service/mod.rs:23` → `backend/asset_core/src/application/system/system.rs:38-49` |
+| 6 | 测试 / 集成测试 | `Cli` | `backend/asset_core/tests/*.rs`、`backend/cli/tests/cli_tests.rs:1227` 等 |
 
 要点：
 
 - #1 与 #5 是**生产常态下的并发对**。二者之间没有任何单实例保护——`tauri-plugin-single-instance` 未引入（`desktop/Cargo.toml` 无该依赖），所以**同时开两个 GUI 也会互撞**。
-- #2 到 #4 都在 `RuntimeRole::OneShot` 下建自己的池（`desktop/src/lib.rs:690`、`:628`，入口分别是 `:607` 与 `:674`），都会与 GUI 争同一把写锁。
+- #2 到 #4 都在 `RuntimeRole::Cli` 下建自己的池（`desktop/src/lib.rs:690`、`:628`，入口分别是 `:607` 与 `:674`），都会与 GUI 争同一把写锁。
 - **#4 是最容易被忽略、却最频繁的一个**：它不是"手动跑二进制"，而是 **GUI 在正常 AI 使用中被自动拉起的第三个进程**。`recall_mcp_servers` 用 `std::env::current_exe()` 把自己再 exec 一遍，并显式注入 `ASSETIWEAVE_DB_PATH`（`agent_engine/src/infrastructure/backends/acp.rs:388-392`、`:397-400`）。⇒ 每跑一次 recall agent，就多一个进程完整 bootstrap 同一个 1.6 GB 库（并按 §A.5 实测要拿一次写锁）。这条路径把"第三个写者"从理论可能性变成了**每次 AI 回忆都会发生的事实**，而且它与 GUI 自身的 `SessionMemoryConsumer`（`desktop/src/lib.rs:213`）在时间上高度重叠。
-- #5 的 `CliService::bootstrap()` 对失败**不做任何重试**，只把错误包装成 `context("failed to bootstrap AppService in OneShot CLI mode")`（`backend/cli/src/service/mod.rs:38`）。这就是「CLI 只能靠 shell 循环重试」的代码出处。
+- #5 的 `CliService::bootstrap()` 对失败**不做任何重试**，只把错误包装成 `context("failed to bootstrap AppService in In-Process CLI mode")`（`backend/cli/src/service/mod.rs:38`）。这就是「CLI 只能靠 shell 循环重试」的代码出处。
 
 ### A.2 谁在打开 Tantivy（单写者语义）
 
@@ -138,7 +138,7 @@ Tantivy 版本：`0.26.1`（`Cargo.toml` 依赖声明 `tantivy = "0.26.1"`，`Ca
 |---|---|---|
 | 无竞争，页缓存热 | `aiwc overview` | **0.72 / 0.73 / 0.74 / 0.84 s** |
 | 无竞争，页缓存冷 | `aiwc overview` | **4.78 / 5.84 s** |
-| 另一进程持 `BEGIN IMMEDIATE`（写锁） | `aiwc overview` | **10.57 s / 10.75 s 后 `Error: failed to bootstrap AppService in OneShot CLI mode: error returned from database: (code: 5) database is locked`**，`user 0.01 s` |
+| 另一进程持 `BEGIN IMMEDIATE`（写锁） | `aiwc overview` | **10.57 s / 10.75 s 后 `Error: failed to bootstrap AppService in In-Process CLI mode: error returned from database: (code: 5) database is locked`**，`user 0.01 s` |
 | 另一进程持 `BEGIN` + `SELECT`（读快照） | `aiwc overview` | **成功**（4.65 s 冷缓存 / 0.72 s 热） |
 | 不 bootstrap 的基线 | `aiwc --version` | **0.01–0.05 s** |
 
@@ -181,7 +181,7 @@ Tantivy 版本：`0.26.1`（`Cargo.toml` 依赖声明 `tantivy = "0.26.1"`，`Ca
 | ① 唯一业务权威 `AppService` | `ADR:18` | ✅ 仍然成立。GUI / CLI / engine / MCP 全部经 `AppService`（`bootstrap.rs:44`、`cli/src/service/mod.rs:23`） | **活契约** |
 | ② Go CLI 通过 Stdio JSON 与 `assetiweave-engine` 通信 | `ADR:19` | ❌ Go CLI 留在 `cli/`（115 个 `.go` 文件）但**只用于归档测试**（`package.json: "cli:test:go:archive"`）；真实发布的 `aiwc` 是 Rust（`scripts/build-cli.js:21` `cargo build -p cli --bin aiwc`） | **历史** |
 | ③ 契约 CodeGen 到 `cli/internal/schema/contract.json` | `ADR:20` | ✅ 文件仍在生成（2026-11-13，`protocol_version=1`、`contract_version=3`、252 条命令），生产脚本 `pnpm cli:contract` 仍在 | **活契约（但是"无人消费的契约"）** |
-| ④ 禁止 CLI 直连数据库 | `ADR:21` | ❌ **已被推翻**。`aiwc` 现在就是直连：`CliService::bootstrap()` → `AppService::open_for_engine()` → `bootstrap_runtime(..., RuntimeRole::OneShot)`（`cli/src/service/mod.rs:23`、`system.rs:38-49`），自己建池。CLI 版本静态声明里也直接写了 `"in_process_runtime"`（`cli/src/service/mod.rs:51`） | **历史（且与现状冲突）** |
+| ④ 禁止 CLI 直连数据库 | `ADR:21` | ❌ **已被推翻**。`aiwc` 现在就是直连：`CliService::bootstrap()` → `AppService::open_for_engine()` → `bootstrap_runtime(..., RuntimeRole::Cli)`（`cli/src/service/mod.rs:23`、`system.rs:38-49`），自己建池。CLI 版本静态声明里也直接写了 `"in_process_runtime"`（`cli/src/service/mod.rs:51`） | **历史（且与现状冲突）** |
 
 **结论**：ADR-0004 需要一次明确的演进（见 §E），因为它现在同时是「唯一权威」的活基石和「禁止 CLI 直连」的失效教条。任何 Wave 2 的 IPC 方案都在事实上挑战第 ④ 条。
 
@@ -261,10 +261,10 @@ Tantivy 版本：`0.26.1`（`Cargo.toml` 依赖声明 `tantivy = "0.26.1"`，`Ca
 
 | 方案 | 跨平台 | 改造量 | 端点生命周期归属 | GUI 未启动时 | 主要风险 |
 |---|---|---|---|---|---|
-| **A0. 启动链拆「只读 bootstrap / 读写 bootstrap」+ 5 处无条件写改条件写 + 分级 busy_timeout** | ✅ 天然 | **中偏小：5 处守卫 ~60–80 行 + 只读 bootstrap 分支 ~40 行** | 无需端点 | 不变（OneShot） | ①`read_only(true)` 在需要 WAL 恢复时会拿到 `SQLITE_READONLY_RECOVERY`，必须能回退一次读写打开；②`-shm` 不存在且目录不可写时读不开（`sqlite.org/wal.html` §1 第 4 条） |
+| **A0. 启动链拆「只读 bootstrap / 读写 bootstrap」+ 5 处无条件写改条件写 + 分级 busy_timeout** | ✅ 天然 | **中偏小：5 处守卫 ~60–80 行 + 只读 bootstrap 分支 ~40 行** | 无需端点 | 不变（Cli） | ①`read_only(true)` 在需要 WAL 恢复时会拿到 `SQLITE_READONLY_RECOVERY`，必须能回退一次读写打开；②`-shm` 不存在且目录不可写时读不开（`sqlite.org/wal.html` §1 第 4 条） |
 | **A1. A0 + 8 处「读优先」`DEFERRED` 收敛到 `begin_immediate_with_retry`**（另有 33 处写优先无需动；`usage_repo.rs:111` 另属「读在事务外」的逻辑问题） | ✅ | ~60 行（8 处机械替换 + 1 处把读挪进事务） | 无需端点 | 不变 | 长事务仍可能超时；`517` 只在首条语句为读时发生，判据别用错 |
-| **B. `interprocess` 2.4.9 + NDJSON，写队列（读仍直连）** | ✅（Win/Linux/macOS 官方担保） | 中：传输 ~300 行 + 131 条写命令路由 + 帧协议 + 端点发现 | GUI 进程（ResidentHost）监听；socket 路径 = `~/.assetiweave/run/<hash>.sock`（Win: `\\.\pipe\assetiweave-<hash>`） | **必须降级 OneShot**（否则 CLI 无端点可用） | ①GUI 未启动时契约必须零退化；②GUI 退出瞬间的断连竞态；③stale socket 清理；④**修不掉只读命令的启动写锁**（除非同时改 A0） |
-| **C. `interprocess` + 读写全转发（CLI 变纯客户端）** | ✅ | 大：B + CLI 去掉 bootstrap + 全部 252 条读命令路由 + 流式结果 + 认证 | GUI 进程独占建池与建索引 | OneShot 全量回退（等价今天的代码路径） | ①GUI 变成 CLI 的单点故障；②版本不一致（CLI 0.8 vs GUI 0.7 契约）；③权限（谁都能连 → 需要 `PeerCreds` 校验）；④CI/无人值守场景必须保证纯 OneShot 可用 |
+| **B. `interprocess` 2.4.9 + NDJSON，写队列（读仍直连）** | ✅（Win/Linux/macOS 官方担保） | 中：传输 ~300 行 + 131 条写命令路由 + 帧协议 + 端点发现 | GUI 进程（ResidentHost）监听；socket 路径 = `~/.assetiweave/run/<hash>.sock`（Win: `\\.\pipe\assetiweave-<hash>`） | **必须降级 In-Process CLI**（否则 CLI 无端点可用） | ①GUI 未启动时契约必须零退化；②GUI 退出瞬间的断连竞态；③stale socket 清理；④**修不掉只读命令的启动写锁**（除非同时改 A0） |
+| **C. `interprocess` + 读写全转发（CLI 变纯客户端）** | ✅ | 大：B + CLI 去掉 bootstrap + 全部 252 条读命令路由 + 流式结果 + 认证 | GUI 进程独占建池与建索引 | In-Process CLI 全量回退（等价今天的代码路径） | ①GUI 变成 CLI 的单点故障；②版本不一致（CLI 0.8 vs GUI 0.7 契约）；③权限（谁都能连 → 需要 `PeerCreds` 校验）；④CI/无人值守场景必须保证纯 In-Process CLI 可用 |
 | **D. `tokio::net::UnixListener` + 手写 Windows named_pipe** | ✅ | 大：B + 两份 cfg 分叉 + Windows accept 循环 | 同 B | 同 B | 同 B + Windows 分支自研 bug 面 |
 | **E. tauri `ipc::Channel`** | — | — | — | — | **不适用**（前端↔后端，非进程间） |
 
@@ -312,9 +312,9 @@ Tantivy 单写者是否仍需单独解决？——**需要，但不是一个新�
 
 **代价（真实存在，必须量化）**：
 
-1. **GUI 是单点**。GUI 正在做长写事务（导入 / 整代重建）时，转发的读请求要么排队（CLI 从 50 ms 变成数百 ms 甚至数秒），要么必须设 deadline 后降级 OneShot（而这又要付 0.7–5 s）。所以每个请求必须带**明确的 deadline**，且 deadline 到期要能"优雅地失败并降级"，而不是无限等。
-2. **CLI 二进制可以瘦身**（不再需要 `asset_core` 的 sqlite/tantivy 依赖），但**不能**从包里去掉 OneShot 路径——否则无 GUI 场景失效。真正能省的是启动时的动态库加载与 page cache 压力。
-3. **版本不匹配风险**：GUI 0.7 与 CLI 0.8 的 `contract_version` 不一致时，`transport.rs:187-196` 会返回 `engine_incompatible`，CLI 必须能识别并降级到 OneShot，而不是报错退出。
+1. **GUI 是单点**。GUI 正在做长写事务（导入 / 整代重建）时，转发的读请求要么排队（CLI 从 50 ms 变成数百 ms 甚至数秒），要么必须设 deadline 后降级 In-Process CLI（而这又要付 0.7–5 s）。所以每个请求必须带**明确的 deadline**，且 deadline 到期要能"优雅地失败并降级"，而不是无限等。
+2. **CLI 二进制可以瘦身**（不再需要 `asset_core` 的 sqlite/tantivy 依赖），但**不能**从包里去掉 In-Process CLI 路径——否则无 GUI 场景失效。真正能省的是启动时的动态库加载与 page cache 压力。
+3. **版本不匹配风险**：GUI 0.7 与 CLI 0.8 的 `contract_version` 不一致时，`transport.rs:187-196` 会返回 `engine_incompatible`，CLI 必须能识别并降级到 In-Process CLI，而不是报错退出。
 
 ### D.3 无 GUI 场景的零退化：降级契约草案（可验收）
 
@@ -323,11 +323,11 @@ Tantivy 单写者是否仍需单独解决？——**需要，但不是一个新�
 | # | 契约条款 | 可验收条件（可自动化） |
 |---|---|---|
 | **C1 端点探测不超时预算** | 端点探测（尝试 `connect`）必须在 **≤ 200 ms** 内得出「可用/不可用」结论，且**不重试超过 1 次** | 注入一个"只 listen 不 accept"的假端点，`aiwc` 总耗时 ≤ 启动基线 + 200 ms + 一次命令本身；不得出现 10 s 级别等待 |
-| **C2 端点不可达 ⇒ 当次命令走 OneShot，退出码与直连完全一致** | 无 GUI 时 `aiwc <cmd>` 的 stdout / stderr / exit code 与「抹掉 IPC 代码的构建」逐字节相同（黄金样本对比，覆盖读/写/错误三类命令） | CI 里跑双份二进制 diff：`git stash` 前的 tag 与当前，同一 DB 副本，100 条命令输出哈希一致 |
-| **C3 端点半死（连上但不响应）⇒ 有界失败 + 有界降级** | 单次 RPC 的 deadline 默认 **2 s**（可 `ASSETIWEAVE_IPC_TIMEOUT_MS` 覆盖）；超时后**必须**回退 OneShot，或明确以 `ipc_timeout` 错误码退出（二选一，由 `--no-fallback` 决定），**绝不静默重试超过 1 次** | 注入"accept 后 sleep 10 s"的假端点：`aiwc` 在 ≤ 2 s + 单次 OneShot 时间内完成；日志里恰好 1 条 `ipc_timeout` + 1 条 `fallback_oneshot` |
-| **C4 写命令的语义不因路径而变** | 无论走队列还是 OneShot，写命令都在**同一个** `AppService` 方法里执行（同一校验、同一事件、同一幂等键）；队列只是传输层，不得引入第二条业务路径 | 写命令的 SQL 影响行数、outbox 事件条数、`conversation_search_index_state.source_revision` 增量，两条路径必须逐项相等 |
+| **C2 端点不可达 ⇒ 当次命令走 In-Process CLI，退出码与直连完全一致** | 无 GUI 时 `aiwc <cmd>` 的 stdout / stderr / exit code 与「抹掉 IPC 代码的构建」逐字节相同（黄金样本对比，覆盖读/写/错误三类命令） | CI 里跑双份二进制 diff：`git stash` 前的 tag 与当前，同一 DB 副本，100 条命令输出哈希一致 |
+| **C3 端点半死（连上但不响应）⇒ 有界失败 + 有界降级** | 单次 RPC 的 deadline 默认 **2 s**（可 `ASSETIWEAVE_IPC_TIMEOUT_MS` 覆盖）；超时后**必须**回退 In-Process CLI，或明确以 `ipc_timeout` 错误码退出（二选一，由 `--no-fallback` 决定），**绝不静默重试超过 1 次** | 注入"accept 后 sleep 10 s"的假端点：`aiwc` 在 ≤ 2 s + 单次 In-Process CLI 时间内完成；日志里恰好 1 条 `ipc_timeout` + 1 条 `fallback_oneshot` |
+| **C4 写命令的语义不因路径而变** | 无论走队列还是 In-Process CLI，写命令都在**同一个** `AppService` 方法里执行（同一校验、同一事件、同一幂等键）；队列只是传输层，不得引入第二条业务路径 | 写命令的 SQL 影响行数、outbox 事件条数、`conversation_search_index_state.source_revision` 增量，两条路径必须逐项相等 |
 | **C5 纯 CLI / CI 环境零 IPC 依赖** | 当 `ASSETIWEAVE_IPC=0`、或 socket 目录不存在、或 `CI=1` 时，**完全不产生任何 IPC 系统调用**（无 `connect`、无 socket 文件创建） | `dtrace`/`strace` 断言：以 `ASSETIWEAVE_IPC=0` 跑 100 条命令，`connect(` 调用数为 0；且不创建 `<home>/run/` 目录 |
-| **C6 端点生命周期自愈** | GUI 崩溃留下的 stale socket，下一次 CLI 启动必须**能自愈**（探测 → 判定 stale → 降级），不得报 `EADDRINUSE` 或卡死；GUI 下次启动必须能重新 bind | 手工 `kill -9` GUI 后立即跑 `aiwc`：成功（走 OneShot），且 stderr 无 panic；随后重启 GUI：`aiwc` 自动回到队列路径（日志有 `ipc_attached`） |
+| **C6 端点生命周期自愈** | GUI 崩溃留下的 stale socket，下一次 CLI 启动必须**能自愈**（探测 → 判定 stale → 降级），不得报 `EADDRINUSE` 或卡死；GUI 下次启动必须能重新 bind | 手工 `kill -9` GUI 后立即跑 `aiwc`：成功（走 In-Process CLI），且 stderr 无 panic；随后重启 GUI：`aiwc` 自动回到队列路径（日志有 `ipc_attached`） |
 
 建议把这 6 条写成 `docs/` 下的一份独立 `IPC_DEGRADATION_CONTRACT.md`，并在 `backend/cli/tests/` 里落成 6 个集成测试。**C1/C3/C6 是硬门槛**，任何一条不满足就不该上 UDS。
 
@@ -346,7 +346,7 @@ Tantivy 单写者是否仍需单独解决？——**需要，但不是一个新�
 建议新增 `ADR-0024: 单机写权威与 CLI 端点降级契约`，把 ADR-0004 收敛为两块：
 
 1. **保留（活契约）**：`AppService` 是唯一业务权威；engine 命令注册表 + `contract.json` 是唯一的能力清单与风险分级来源（252 条 / 121 读 / 131 写）。
-2. **显式作废（历史）**：①「Go CLI + stdio engine 进程」这条实现路线；②「禁止 CLI 直连数据库」——改为「**CLI 允许直连，但只允许在 OneShot 角色下直连**；有可用本机权威端点时优先复用，不可用时无感降级」。
+2. **显式作废（历史）**：①「Go CLI + stdio engine 进程」这条实现路线；②「禁止 CLI 直连数据库」——改为「**CLI 允许直连，但只允许在 `RuntimeRole::Cli` 角色下直连**；有可用本机权威端点时优先复用，不可用时无感降级」。
 3. **新增不变式**：
    - **I-1 启动期不得无条件写库**：`bootstrap` 链中任何写语句必须由读判定守卫，读路径（`aiwc overview`/`list`/`search`）在纯 WAL 读快照下必须能完成。
    - **I-2 单一索引写者**：Tantivy `IndexWriter` 只能由持有 DB 写入租约且租约有效的一方打开；租约必须可续。

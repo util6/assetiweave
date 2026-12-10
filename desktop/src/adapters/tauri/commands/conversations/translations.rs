@@ -5,10 +5,9 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{AiExecutionTaskSnapshot, BackgroundTaskRegistry};
 use crate::adapters::tauri::commands::agents::AI_EXECUTION_TASK_UPDATED_EVENT;
 use crate::backend::application::conversations::card_translation::{
-    ConversationTranslationConnectionRequest, ConversationTranslationModelsRequest,
-    ConversationTranslationModelsResult, ConversationTranslationRequest,
-    OpencodeTranslationAvailability, OpencodeTranslationRequest, OpencodeTranslationResult,
-    PreparedConversationCardTranslation, PromptOptimizationRequest, PromptOptimizationResult,
+    ActionAvailability, ConversationTranslationModelsResult, ConversationTranslationRequest,
+    ConversationTranslationResult, PreparedConversationCardTranslation, PromptOptimizationRequest,
+    PromptOptimizationResult,
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
@@ -156,28 +155,20 @@ pub(crate) async fn run_ai_execution_task(
 }
 
 #[tauri::command]
-pub(crate) async fn check_opencode_translation_availability(
+pub(crate) async fn check_translation_availability(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<OpencodeTranslationAvailability> {
-    AppService::from_runtime(&state.runtime).check_opencode_translation_availability()
+) -> RuntimeAppResult<ActionAvailability> {
+    AppService::from_runtime(&state.runtime)
+        .check_translation_availability()
+        .await
 }
 
 #[tauri::command]
 pub(crate) async fn check_prompt_optimization_availability(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<
-    crate::backend::application::conversations::card_translation::ActionAvailability,
-> {
-    AppService::from_runtime(&state.runtime).check_prompt_optimization_availability()
-}
-
-#[tauri::command]
-pub(crate) async fn translate_conversation_card_with_opencode(
-    state: State<'_, AppState>,
-    params: OpencodeTranslationRequest,
-) -> RuntimeAppResult<OpencodeTranslationResult> {
+) -> RuntimeAppResult<ActionAvailability> {
     AppService::from_runtime(&state.runtime)
-        .translate_conversation_card_with_opencode(params)
+        .check_prompt_optimization_availability()
         .await
 }
 
@@ -185,7 +176,7 @@ pub(crate) async fn translate_conversation_card_with_opencode(
 pub(crate) async fn translate_conversation_card(
     state: State<'_, AppState>,
     params: ConversationTranslationRequest,
-) -> RuntimeAppResult<OpencodeTranslationResult> {
+) -> RuntimeAppResult<ConversationTranslationResult> {
     AppService::from_runtime(&state.runtime)
         .translate_conversation_card(params)
         .await
@@ -202,21 +193,23 @@ pub(crate) async fn optimize_prompt(
 }
 
 #[tauri::command]
-pub(crate) async fn test_conversation_translation_connection(
+pub(crate) async fn list_conversation_translation_models(
     state: State<'_, AppState>,
-    params: ConversationTranslationConnectionRequest,
-) -> RuntimeAppResult<OpencodeTranslationAvailability> {
+) -> RuntimeAppResult<ConversationTranslationModelsResult> {
     AppService::from_runtime(&state.runtime)
-        .test_conversation_translation_connection(params)
+        .list_conversation_translation_models()
         .await
 }
 
+/// Reads the full「AI 业务绑定」view: four slots, their capability gates, the persisted
+/// binding and every control-plane instance with its slot-specific verdict (#407).
 #[tauri::command]
-pub(crate) async fn list_conversation_translation_models(
+pub(crate) async fn list_ai_business_bindings(
     state: State<'_, AppState>,
-    params: ConversationTranslationModelsRequest,
-) -> RuntimeAppResult<ConversationTranslationModelsResult> {
-    AppService::from_runtime(&state.runtime).list_conversation_translation_models(params)
+) -> RuntimeAppResult<crate::backend::application::agents::AiBusinessBindingsView> {
+    AppService::from_runtime(&state.runtime)
+        .ai_business_bindings()
+        .await
 }
 
 #[tauri::command]
@@ -228,7 +221,9 @@ pub(crate) async fn start_conversation_card_translation(
     let emitter: Arc<dyn AiExecutionTaskEmitter> = Arc::new(TauriAiExecutionTaskEmitter { app });
     let tasks = state.background_tasks.clone();
     let tenant_id = state.runtime.context().tenant.id.clone();
-    let prepared = AppService::prepare_conversation_card_translation(params)?;
+    let prepared = AppService::from_runtime(&state.runtime)
+        .prepare_conversation_card_translation(params)
+        .await?;
     let (snapshot, prepared, cancellation, progress) =
         prepare_ai_execution_task_for_tenant(&tenant_id, tasks.clone(), prepared, emitter.clone())?;
     let service = AppService::from_runtime(&state.runtime);

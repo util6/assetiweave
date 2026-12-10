@@ -27,7 +27,6 @@
     "frontend/src/components/groups/SkillGroupEditDialog.tsx": 1,
     "frontend/src/components/layout/ResizableColumns.tsx": 2,
     "frontend/src/components/memory/recent/MemoryNodeCard.tsx": 1,
-    "frontend/src/components/settings/AgentCapabilityDialog.tsx": 1,
     "frontend/src/components/settings/GlobalSettingsDialog.tsx": 7,
     "frontend/src/components/sources/SourceBulkMountControls.tsx": 1,
     "frontend/src/components/sources/SourceColumnView.tsx": 4,

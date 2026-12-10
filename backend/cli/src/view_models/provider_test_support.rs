@@ -53,6 +53,7 @@ pub fn snapshot(
         auth_status: ProviderAuthStatus::Authenticated,
         account_identifier: Some("dev@example.test".to_string()),
         version: Some("1.0.0".to_string()),
+        probed_version: None,
         capabilities: ProviderCapabilities {
             supports_streaming: true,
             supports_text_generation: true,

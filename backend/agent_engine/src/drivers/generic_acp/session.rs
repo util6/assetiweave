@@ -19,6 +19,12 @@ use agent_contracts::{
 use crate::acp::AcpSessionRuntime;
 use crate::core::AdapterRuntime;
 
+/// Independent short deadline for the teardown `session/delete`.
+///
+/// A wedged agent must never hold an execution teardown open: the answer is already decided by
+/// the time teardown runs.
+const SESSION_DELETE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2_500);
+
 /// Live generic ACP session bound to one application thread.
 pub struct GenericAcpSession {
     runtime: Arc<AcpSessionRuntime>,
@@ -105,6 +111,20 @@ impl ProviderSession for GenericAcpSession {
                         return Ok(existing.clone());
                     }
                 }
+            }
+            // `open_session` already created exactly one native session (and, for an internal
+            // one-shot task, permission-relocked it). Creating a second one here would orphan
+            // the first: teardown can only delete the id this slot holds, so the agent's own
+            // history would keep a session nobody can ever remove — the exact residue the
+            // traceless-execution contract forbids. Reuse the live session instead.
+            if let Ok(native) = self.native_session_id() {
+                let binding = self.binding_for(native)?;
+                self.runtime.emit_external(ProviderEvent::ThreadBound {
+                    thread_id: input.thread_id,
+                    provider_thread_id: binding.provider_thread_id.clone(),
+                    native_thread_id: binding.native_thread_id.clone(),
+                });
+                return Ok(binding);
             }
         }
         let response = self.runtime.new_session(self.workspace.clone()).await?;
@@ -202,6 +222,17 @@ impl ProviderSession for GenericAcpSession {
     ) -> Result<bool, ProviderError> {
         let _ = provider_thread_id;
         Ok(self.runtime.has_background_work())
+    }
+
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        let native = self.native_session_id()?;
+        self.runtime
+            .delete_session(SessionId::new(native), SESSION_DELETE_TIMEOUT)
+            .await
+    }
+
+    async fn wait_for_process_exit(&self, timeout: std::time::Duration) -> bool {
+        self.runtime.wait_for_process_exit(timeout).await
     }
 
     async fn close(&self) -> Result<(), ProviderError> {

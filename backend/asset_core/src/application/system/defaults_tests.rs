@@ -62,7 +62,7 @@ async fn converged_restart_never_writes_existing_profiles() {
     let root = isolated_root("converged-restart-zero-write");
     let db_path = root.join("app.db");
 
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
         .await
         .expect("seed a converged database");
     let service = AppService::from_runtime(&runtime);
@@ -95,7 +95,7 @@ async fn converged_restart_never_writes_existing_profiles() {
         .await
         .expect("open an independent read-only connection");
 
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
         .await
         .expect("restart the converged runtime");
     let service = AppService::from_runtime(&runtime);
@@ -152,7 +152,7 @@ async fn migration_and_bootstrap_runtime_fix_bad_defaults_across_tenants_and_kee
     let root = isolated_root("migration-bootstrap-multi-tenant");
     let db_path = root.join("app.db");
 
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
         .await
         .expect("seed initial runtime");
     let service = AppService::from_runtime(&runtime);
@@ -199,7 +199,7 @@ async fn migration_and_bootstrap_runtime_fix_bad_defaults_across_tenants_and_kee
     }
     raw_pool.close().await;
 
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
         .await
         .expect("re-run real MIGRATOR + bootstrap_runtime");
     let service = AppService::from_runtime(&runtime);
@@ -274,7 +274,7 @@ async fn fresh_database_seeds_one_builtin_profile_per_descriptor() {
     let root = isolated_root("fresh-profile-seeding");
     let db_path = root.join("app.db");
 
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
         .await
         .expect("bootstrap an empty database");
     let catalog = runtime.target_catalog();
@@ -329,7 +329,7 @@ async fn restart_and_descriptor_refresh_never_overwrite_a_saved_profile_path() {
         let root = isolated_root("profile-path-preservation");
         let db_path = root.join("app.db");
 
-        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
             .await
             .expect("bootstrap isolated runtime");
         let service = AppService::from_runtime(&runtime);
@@ -343,7 +343,7 @@ async fn restart_and_descriptor_refresh_never_overwrite_a_saved_profile_path() {
         drop(service);
         drop(runtime);
 
-        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
             .await
             .expect("restart the runtime");
         let service = AppService::from_runtime(&runtime);

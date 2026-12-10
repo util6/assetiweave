@@ -63,6 +63,12 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
         supports_steering_by_restart: false,
         supports_text_generation: true,
         supports_mcp_tools: true,
+        // `--no-session-persistence` keeps a one-shot turn off disk, so the driver natively
+        // satisfies the traceless-execution requirement.
+        supports_ephemeral_session: true,
+        supports_image_input: true,
+        supports_audio_input: false,
+        supports_embedded_context: true,
         native_permission_enforcement: true,
         supported_permission_modes: vec![
             agent_contracts::PermissionMode::Supervised,
@@ -71,6 +77,21 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
             agent_contracts::PermissionMode::FullAccess,
         ],
         max_recommended_handoff_chars: None,
+        // Overwritten per snapshot: a native driver's declaration is bound to the detected
+        // binary version, so it is only confirmed while that version is known.
+        probe_state: agent_contracts::CapabilityProbeState::Unprobed,
+    }
+}
+
+/// Binds the driver's declarative capability table to the detected binary version.
+///
+/// The table is a pure function of the runtime release, so it is confirmed only while
+/// that release is actually known; with no detected version there is nothing to bind
+/// the verdicts to and the snapshot stays unprobed.
+fn declared_capabilities(version: Option<&str>) -> ProviderCapabilities {
+    ProviderCapabilities {
+        probe_state: crate::core::declared_probe_state(version),
+        ..claude_capabilities()
     }
 }
 
@@ -402,6 +423,7 @@ fn unavailable_status(
         auth_status,
         account_identifier: config.account_identifier.clone(),
         version,
+        probed_version: None,
         capabilities: claude_capabilities(),
         models: models_for_instance(config),
         models_retained: false,
@@ -475,8 +497,9 @@ impl ProviderAdapter for ClaudeDriver {
                 state: ProviderHealthState::Ready,
                 auth_status,
                 account_identifier: config.account_identifier.clone(),
-                version,
-                capabilities: claude_capabilities(),
+                version: version.clone(),
+                probed_version: version.clone(),
+                capabilities: declared_capabilities(version.as_deref()),
                 models: models_for_instance(config),
                 models_retained: false,
                 usage_limits: None,
@@ -501,8 +524,11 @@ impl ProviderAdapter for ClaudeDriver {
                     auth_status
                 },
                 account_identifier: config.account_identifier.clone(),
-                version: probe.version.or(version),
-                capabilities: claude_capabilities(),
+                capabilities: declared_capabilities(
+                    probe.version.as_deref().or(version.as_deref()),
+                ),
+                probed_version: probe.version.clone().or_else(|| version.clone()),
+                version: probe.version.clone().or(version),
                 models: merge_reported(models_for_instance(config), &probe.models),
                 models_retained: false,
                 usage_limits: probe.usage,
@@ -594,6 +620,7 @@ impl ProviderAdapter for ClaudeDriver {
             resume_session: input.resume_native_thread_id.as_deref(),
             plan_mode,
             permission_mode: input.permission_mode,
+            ephemeral: input.is_ephemeral(),
         });
         let protocol = ClaudeProtocol::spawn(&binary.to_string_lossy(), &args, &env, &input.cwd)?;
         let session = ClaudeSession::open(

@@ -4,18 +4,24 @@ import { isTauriRuntime } from "./appUpdater";
 import {
   DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   normalizeConversationTranslationTargetLanguage,
-  type ConversationTranslationCli,
   type ConversationTranslationProvider,
   type ConversationTranslationTargetLanguage,
 } from "../store/settings/settingsSchema";
 
-export interface OpencodeTranslationAvailability {
+/**
+ * 一个 AI 业务槽位的可用性（对齐 Rust `ActionAvailability`）。
+ *
+ * `agent_id` 是**绑定实例** id；绑定需修复时为 `null` —— 不可用的绑定绝不能被报成可用。
+ */
+export interface AiSlotAvailability {
   available: boolean;
-  error: string | null;
+  agent_id: string | null;
+  installed: boolean;
   version: string | null;
+  error: string | null;
 }
 
-export interface OpencodeTranslationResult {
+export interface ConversationTranslationResult {
   translated_text: string;
 }
 
@@ -70,9 +76,13 @@ export interface AiExecutionTaskSnapshot {
   cleanup: AiExecutionCleanupReport | null;
 }
 
+/**
+ * 卡片翻译请求。
+ *
+ * 运行时实例与模型来自 `translation.card` 绑定（Issue 407），不再随请求下发：请求里带
+ * 引擎选择正是旧的跨实例静默回退的入口。
+ */
 export interface ConversationCardTranslationRequest {
-  agentId: string;
-  model: string;
   promptTemplate?: string;
   provider: ConversationTranslationProvider;
   targetLanguage: ConversationTranslationTargetLanguage;
@@ -86,28 +96,7 @@ export interface ConversationCardTranslationPromptRequest {
 }
 
 export interface ConversationTranslationCommandParams {
-  agent_id: string;
-  model: string;
   prompt: string;
-  provider: ConversationTranslationProvider;
-}
-
-export interface ConversationTranslationConnectionRequest {
-  agentId?: string;
-  cli: ConversationTranslationCli;
-  model: string;
-  prompt: string;
-  provider: ConversationTranslationProvider;
-}
-
-export interface ConversationTranslationModelsRequest {
-  cli: ConversationTranslationCli;
-  provider: ConversationTranslationProvider;
-}
-
-export interface ConversationTranslationAvailabilityRequest {
-  agentId: string;
-  model: string;
   provider: ConversationTranslationProvider;
 }
 
@@ -144,47 +133,33 @@ export function buildConversationCardTranslationPrompt({
     : `${rendered}\n\n<content>\n${text}\n</content>`;
 }
 
-export async function checkOpencodeTranslationAvailability(): Promise<OpencodeTranslationAvailability> {
-  if (!isTauriRuntime()) {
-    return {
-      available: false,
-      error: "opencode translation requires the desktop app runtime",
-      version: null,
-    };
-  }
-
-  return invoke<OpencodeTranslationAvailability>(
-    "check_opencode_translation_availability",
-  );
+function offlineSlotAvailability(reason: string): AiSlotAvailability {
+  return {
+    available: false,
+    agent_id: null,
+    installed: false,
+    version: null,
+    error: reason,
+  };
 }
 
-export async function checkConversationTranslationAvailability(
-  request: ConversationTranslationAvailabilityRequest,
-): Promise<OpencodeTranslationAvailability> {
-  if (request.provider === "cli") {
-    return checkOpencodeTranslationAvailability();
+/** 读取 `translation.card` 槽位当前是否可派发（绑定需修复时 `available` 为 false）。 */
+export async function checkConversationTranslationAvailability(): Promise<AiSlotAvailability> {
+  if (!isTauriRuntime()) {
+    return offlineSlotAvailability(
+      "card translation requires the desktop app runtime",
+    );
   }
-
-  return testConversationTranslationConnection({
-    ...request,
-    cli: request.agentId === "gemini" ? "gemini" : "opencode",
-    agentId: request.agentId,
-    prompt: "Reply with OK only.",
-  });
+  return invoke<AiSlotAvailability>("check_translation_availability");
 }
 
 export async function translateConversationCardContent(
   request: ConversationCardTranslationRequest,
-): Promise<OpencodeTranslationResult> {
-  if (!isTauriRuntime()) {
-    throw new Error("opencode translation requires the desktop app runtime");
-  }
-
+): Promise<ConversationTranslationResult> {
+  assertDesktopTranslationRuntime();
   const prompt = buildConversationCardTranslationPrompt(request);
-  return invoke<OpencodeTranslationResult>("translate_conversation_card", {
+  return invoke<ConversationTranslationResult>("translate_conversation_card", {
     params: {
-      agent_id: request.agentId,
-      model: request.model,
       prompt,
       provider: request.provider,
     } satisfies ConversationTranslationCommandParams,
@@ -200,8 +175,6 @@ export async function startConversationCardTranslation(
     "start_conversation_card_translation",
     {
       params: {
-        agent_id: request.agentId,
-        model: request.model,
         prompt,
         provider: request.provider,
       } satisfies ConversationTranslationCommandParams,
@@ -248,34 +221,8 @@ export async function cancelAiExecutionTask(
   });
 }
 
-export async function testConversationTranslationConnection(
-  request: ConversationTranslationConnectionRequest,
-): Promise<OpencodeTranslationAvailability> {
-  if (!isTauriRuntime()) {
-    return {
-      available: false,
-      error: "translation connection testing requires the desktop app runtime",
-      version: null,
-    };
-  }
-
-  return invoke<OpencodeTranslationAvailability>(
-    "test_conversation_translation_connection",
-    {
-      params: {
-        agent_id: request.agentId,
-        cli: request.cli,
-        model: request.model,
-        prompt: request.prompt,
-        provider: request.provider,
-      },
-    },
-  );
-}
-
-export async function listConversationTranslationModels(
-  request: ConversationTranslationModelsRequest,
-): Promise<ConversationTranslationModelsResult> {
+/** 列出 `translation.card` 绑定实例的模型；绑定需修复时返回显式错误而非别的实例。 */
+export async function listConversationTranslationModels(): Promise<ConversationTranslationModelsResult> {
   if (!isTauriRuntime()) {
     return {
       error: "translation model listing requires the desktop app runtime",
@@ -285,9 +232,6 @@ export async function listConversationTranslationModels(
 
   return invoke<ConversationTranslationModelsResult>(
     "list_conversation_translation_models",
-    {
-      params: request,
-    },
   );
 }
 

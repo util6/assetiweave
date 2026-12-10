@@ -1,3 +1,4 @@
+import { aiBusinessBindingsKey } from "../../store/settings/aiBindings";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { accountKeys } from "./accountQueries";
 import {
@@ -73,11 +74,21 @@ export const STATE_DOMAIN_PREFIXES: Record<
   // 图标中心（#391）复用既有 `settings` 域：后端写事务同事务推进 `settings`
   // 修订，前端据此精准失效，绝不引入第 7 个状态域或无参全量刷新。
   settings: () => ({
-    prefixes: [appSettingsKey, brandIconRegistryKey, iconRegistrySettingsKey],
+    prefixes: [
+      appSettingsKey,
+      brandIconRegistryKey,
+      iconRegistrySettingsKey,
+      // 写绑定与 `save_app_settings` 同事务推进 `settings` 修订，因此写完即失效重读，
+      // 不需要任何定时器去猜落盘时刻（ADR-0025）。
+      aiBusinessBindingsKey,
+    ],
   }),
   tenants: () => ({ prefixes: [tenantKeys.all] }),
   // 控制面域不在租户分片内，也不消费 scope；前缀来自 provider 键工厂。
-  providers: () => ({ prefixes: [providerKeys.root()] }),
+  // 「AI 业务绑定」读模型的能力门控结论来自控制面状态快照（探活/停用/卸载），因此同属本域。
+  providers: () => ({
+    prefixes: [providerKeys.root(), aiBusinessBindingsKey],
+  }),
 };
 
 /** 历史事件 payload 兼容扩展表（已无运行时文件扩展令牌）。 */

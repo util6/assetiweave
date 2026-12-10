@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codebuddy-session",
   "name": "CodeBuddy Session Parser",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.8.4",
+      "date": "2026-12-10",
+      "notes": [
+        "Ignore internal execution-scratch and assetiweave-probe workspaces, plus `<cache>/probe/<child>` probe directories, so host-internal probe runs no longer surface as user sessions."
+      ]
+    },
     {
       "version": "1.8.3",
       "date": "2026-12-06",

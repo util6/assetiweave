@@ -13,10 +13,7 @@ import {
   defaultSettings,
   DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   fontFamilyCss,
-  assignAgentToAction,
-  assignModelToAgentActions,
   normalizeStoredSettings,
-  resolveAgentCapability,
   resolveFontFamilyCss,
 } from "./settingsSchema";
 
@@ -222,8 +219,8 @@ describe("settingsSchema", () => {
         targetLanguage: "French\n\nCanadian",
       },
     });
-    expect(normalized.agentAssignments["translation.card"]).toEqual({
-      agentId: "gemini",
+    expect(normalized.aiBusinessBindings["translation.card"]).toEqual({
+      providerInstanceId: "gemini",
       modelId: "gemini-2.5-pro",
     });
     expect(normalized.conversationTranslation).toEqual({
@@ -294,7 +291,7 @@ describe("settingsSchema", () => {
     );
   });
 
-  it("migrates legacy translation runtime settings into canonical action assignments", () => {
+  it("migrates legacy translation runtime settings into the translation.card slot", () => {
     const settings = normalizeStoredSettings({
       conversationTranslation: {
         cli: "gemini",
@@ -304,8 +301,8 @@ describe("settingsSchema", () => {
       },
     });
 
-    expect(settings.agentAssignments["translation.card"]).toEqual({
-      agentId: "gemini",
+    expect(settings.aiBusinessBindings["translation.card"]).toEqual({
+      providerInstanceId: "gemini",
       modelId: "gemini-2.5-pro",
     });
     expect(settings.conversationTranslation).toEqual({
@@ -315,104 +312,19 @@ describe("settingsSchema", () => {
     });
   });
 
-  it("keeps canonical action assignments explicitly unassigned", () => {
-    const settings = normalizeStoredSettings({
-      agentAssignments: {
-        "translation.card": { agentId: "opencode", modelId: "model/a" },
-      },
-    });
-
-    expect(settings.agentAssignments).toEqual({
-      "translation.card": { agentId: "opencode", modelId: "model/a" },
-      "memory.generation": { agentId: "opencode", modelId: null },
-    });
-    expect(resolveAgentCapability(settings, "memory")).toEqual({
-      agentId: "",
-      model: "",
-    });
-  });
-
-  it("migrates service Agent assignments from the legacy runtime and keeps models per Agent", () => {
-    const settings = normalizeStoredSettings({
-      aiRuntime: { cli: "gemini", model: "gemini-2.5-pro" },
-      agentModels: { codex: "openai/gpt-5-codex" },
-      agentCapabilityAssignments: { memory: "codex" },
-    });
-
-    expect(settings.agentAssignments).toEqual({
-      "translation.card": { agentId: "gemini", modelId: "gemini-2.5-pro" },
-      "memory.extraction": { agentId: "codex", modelId: "openai/gpt-5-codex" },
-      "memory.generation": { agentId: "codex", modelId: "openai/gpt-5-codex" },
-      "memory.project": { agentId: "codex", modelId: "openai/gpt-5-codex" },
-      "memory.global": { agentId: "codex", modelId: "openai/gpt-5-codex" },
-      "memory.recall": { agentId: "codex", modelId: "openai/gpt-5-codex" },
-      "prompt.optimization": { agentId: "gemini", modelId: "gemini-2.5-pro" },
-    });
+  it("exposes exactly the four core AI business slots", () => {
+    const settings = normalizeStoredSettings({});
+    expect(Object.keys(settings.aiBusinessBindings).sort()).toEqual([
+      "memory.cognition",
+      "memory.recall",
+      "prompt.optimization",
+      "translation.card",
+    ]);
+    // 退役的伪槽位与四项记忆生成槽位不得再出现在设置里。
+    expect(settings).not.toHaveProperty("agentAssignments");
     expect(settings).not.toHaveProperty("agentCapabilityAssignments");
     expect(settings).not.toHaveProperty("agentModels");
     expect(settings).not.toHaveProperty("aiRuntime");
-  });
-
-  it("updates canonical action models when the Agent model changes", () => {
-    const assignments = assignModelToAgentActions(
-      {
-        "translation.card": {
-          agentId: "opencode",
-          modelId: "opencode/expired",
-        },
-        "memory.extraction": { agentId: "opencode", modelId: null },
-        "prompt.optimization": {
-          agentId: "opencode",
-          modelId: "opencode/expired",
-        },
-      },
-      "opencode",
-      "opencode/hy3-free",
-    );
-
-    expect(assignments["translation.card"]?.modelId).toBe("opencode/hy3-free");
-    expect(assignments["memory.extraction"]?.modelId).toBe("opencode/hy3-free");
-    expect(assignments["prompt.optimization"]?.modelId).toBe(
-      "opencode/hy3-free",
-    );
-  });
-
-  it("replaces an action Agent and its model atomically", () => {
-    const assignments = assignAgentToAction(
-      {
-        "translation.card": {
-          agentId: "opencode",
-          modelId: "opencode/expired",
-        },
-        "memory.extraction": { agentId: "opencode", modelId: null },
-        "prompt.optimization": { agentId: "opencode", modelId: null },
-      },
-      "translation.card",
-      "codex",
-      "openai/gpt-5",
-    );
-
-    expect(assignments["translation.card"]).toEqual({
-      agentId: "codex",
-      modelId: "openai/gpt-5",
-    });
-  });
-
-  it("resolves execution from the canonical action assignment", () => {
-    const settings = normalizeStoredSettings({
-      agentAssignments: {
-        "translation.card": {
-          agentId: "opencode",
-          modelId: "opencode/hy3-free",
-        },
-      },
-      agentModels: { opencode: "opencode/expired" },
-    });
-
-    expect(resolveAgentCapability(settings, "cardTranslation")).toEqual({
-      agentId: "opencode",
-      model: "opencode/hy3-free",
-    });
   });
 
   it("normalizes Memory generation, usage, and exclusion settings", () => {

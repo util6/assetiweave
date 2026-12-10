@@ -47,10 +47,9 @@ import { notify } from "../../store/notifications/notificationStore";
 import {
   checkConversationTranslationAvailability,
   translateConversationCardContent,
-  type ConversationTranslationAvailabilityRequest,
+  type AiSlotAvailability,
   type ConversationCardTranslationRequest,
-  type OpencodeTranslationAvailability,
-  type OpencodeTranslationResult,
+  type ConversationTranslationResult,
 } from "../../services/cardTranslation";
 import {
   checkPromptOptimizationAvailability,
@@ -66,10 +65,7 @@ import {
 import { useI18n } from "../../i18n/I18nProvider";
 import { abbreviateHomePath } from "../../utils/path";
 import { useAppSettings } from "../../store/settings/useAppSettings";
-import {
-  normalizeConversationTranslationTargetLanguage,
-  resolveAgentCapability,
-} from "../../store/settings/settingsSchema";
+import { normalizeConversationTranslationTargetLanguage } from "../../store/settings/settingsSchema";
 
 export interface PromptNote {
   attachments: PromptImageAttachment[];
@@ -169,9 +165,7 @@ export function PromptOverviewPage({
   optimizer = optimizePromptContent,
   translator = translateConversationCardContent,
 }: {
-  availabilityChecker?: (
-    request: ConversationTranslationAvailabilityRequest,
-  ) => Promise<OpencodeTranslationAvailability>;
+  availabilityChecker?: (action: PromptAction) => Promise<AiSlotAvailability>;
   onManualOpen: () => void;
   onReady?: () => void;
   optimizer?: (
@@ -179,7 +173,7 @@ export function PromptOverviewPage({
   ) => Promise<PromptOptimizationResult>;
   translator?: (
     request: ConversationCardTranslationRequest,
-  ) => Promise<OpencodeTranslationResult>;
+  ) => Promise<ConversationTranslationResult>;
 }) {
   const { t } = useI18n();
   const { settings } = useAppSettings();
@@ -211,14 +205,6 @@ export function PromptOverviewPage({
     translate: "idle",
   });
   const copiedResetTimerRef = useRef<number | null>(null);
-  const promptOptimizationAgent = resolveAgentCapability(
-    settings,
-    "promptOptimization",
-  );
-  const cardTranslationAgent = resolveAgentCapability(
-    settings,
-    "cardTranslation",
-  );
 
   useEffect(() => {
     onReady?.();
@@ -240,39 +226,13 @@ export function PromptOverviewPage({
   useEffect(() => {
     let cancelled = false;
     setAvailability({ optimize: "checking", translate: "checking" });
-    const checks: Array<
-      [
-        PromptAction,
-        ConversationTranslationAvailabilityRequest,
-        () => Promise<OpencodeTranslationAvailability>,
-      ]
-    > = [
-      [
-        "translate",
-        {
-          agentId: cardTranslationAgent.agentId,
-          model: cardTranslationAgent.model,
-          provider: "cli",
-        },
-        () =>
-          checkConversationTranslationAvailability({
-            agentId: cardTranslationAgent.agentId,
-            model: cardTranslationAgent.model,
-            provider: "cli",
-          }),
-      ],
-      [
-        "optimize",
-        {
-          agentId: promptOptimizationAgent.agentId,
-          model: promptOptimizationAgent.model,
-          provider: "cli",
-        },
-        checkPromptOptimizationAvailability,
-      ],
+    // 两个动作各自读自己的槽位绑定（Issue 407）：`prompt.optimization` 不再借用翻译的实例。
+    const checks: Array<[PromptAction, () => Promise<AiSlotAvailability>]> = [
+      ["translate", checkConversationTranslationAvailability],
+      ["optimize", checkPromptOptimizationAvailability],
     ];
-    for (const [action, request, defaultCheck] of checks) {
-      (availabilityChecker ? availabilityChecker(request) : defaultCheck())
+    for (const [action, defaultCheck] of checks) {
+      (availabilityChecker ? availabilityChecker(action) : defaultCheck())
         .then((result) => {
           if (cancelled) return;
           setAvailability((current) => ({
@@ -292,13 +252,7 @@ export function PromptOverviewPage({
     return () => {
       cancelled = true;
     };
-  }, [
-    availabilityChecker,
-    cardTranslationAgent.agentId,
-    cardTranslationAgent.model,
-    promptOptimizationAgent.agentId,
-    promptOptimizationAgent.model,
-  ]);
+  }, [availabilityChecker]);
 
   const defaultTagGroupLabel = t("prompt.tags.default");
   const promptTagLibrary = useMemo(() => buildPromptTagLibrary(notes), [notes]);
@@ -535,8 +489,6 @@ export function PromptOverviewPage({
         action === "optimize"
           ? (
               await optimizer({
-                agentId: promptOptimizationAgent.agentId,
-                model: promptOptimizationAgent.model,
                 provider: "cli",
                 promptTemplate: request.promptTemplate,
                 text: request.text ?? note.content,
@@ -544,8 +496,6 @@ export function PromptOverviewPage({
             ).optimized_text
           : (
               await translator({
-                agentId: cardTranslationAgent.agentId,
-                model: cardTranslationAgent.model,
                 provider: "cli",
                 promptTemplate: request.promptTemplate,
                 targetLanguage:

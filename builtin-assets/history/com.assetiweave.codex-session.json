@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.8",
+      "channel": "stable",
+      "released_at": "2026-12-10T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.8-universal.zip",
+      "artifact_size": 318066,
+      "artifact_sha256": "0b2bf06c121d88e25b833a0d61e813275280bc813d51b648d585ddd5980ed39b",
+      "changelog_markdown": "## 1.9.8\n\n- Ignore internal execution-scratch and assetiweave-probe workspaces, plus `<cache>/probe/<child>` probe directories, so host-internal probe runs no longer surface as user sessions.\n- Apply the same internal-workspace filter to the SQLite thread listing so probe threads are excluded at the query level.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.7",
       "channel": "stable",
       "released_at": "2026-12-06T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.7-universal.zip",
-      "artifact_size": 316757,
-      "artifact_sha256": "a2abf93bb57a601dbcc15125cc56cd17acbe732e8cabce69ef5eaae0df9e23cf",
+      "artifact_size": 317653,
+      "artifact_sha256": "c92a48823b2f99c89acdf9189472e42a22d48c27d099315d99abbbd21080c911",
       "changelog_markdown": "## 1.9.7\n\n- Treat user-forked T3 Code threads as standalone visible sessions instead of delegate_task lineage, and include lineage parts in version tokens.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

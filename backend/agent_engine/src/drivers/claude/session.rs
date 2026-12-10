@@ -42,6 +42,8 @@ pub(super) struct ClaudeSessionShared {
     pub session_ready: Notify,
     pub active_turn: Mutex<Option<TurnId>>,
     pub closed: AtomicBool,
+    /// True when the caller asked for a traceless single-turn session.
+    pub ephemeral: bool,
 }
 
 /// Concrete [`ProviderSession`] backed by one Claude Code process.
@@ -79,6 +81,7 @@ impl ClaudeSession {
             session_ready: Notify::new(),
             active_turn: Mutex::new(None),
             closed: AtomicBool::new(false),
+            ephemeral: input.is_ephemeral(),
         });
 
         if let Some(session) = native_session {
@@ -102,17 +105,45 @@ impl ClaudeSession {
         if let Some(session) = self.shared.native_session.read().await.clone() {
             return Ok(session);
         }
-        let _ = tokio::time::timeout(INIT_TIMEOUT, self.shared.session_ready.notified()).await;
-        self.shared
-            .native_session
-            .read()
-            .await
-            .clone()
-            .ok_or_else(|| ProviderError::Protocol {
-                operation: "claude_init".to_string(),
-                message: "Claude Code did not report a session id.".to_string(),
-                retryable: true,
-            })
+        let notified = self.shared.session_ready.notified();
+        tokio::pin!(notified);
+        // Interest is registered before `closed` is read, so a CLI that dies in between still
+        // wakes this wait instead of costing the full init timeout.
+        notified.as_mut().enable();
+        if !self.shared.closed.load(Ordering::SeqCst) {
+            let _ = tokio::time::timeout(INIT_TIMEOUT, notified).await;
+        }
+        match self.shared.native_session.read().await.clone() {
+            Some(session) => Ok(session),
+            None => Err(self.startup_failure()),
+        }
+    }
+
+    /// Explains why the CLI never reported a session id.
+    ///
+    /// An old build that rejects `--no-session-persistence` exits immediately, and a traceless
+    /// request can never succeed against it — that is an unsupported capability, not a
+    /// transient protocol hiccup, so it must not be reported as retryable.
+    fn startup_failure(&self) -> ProviderError {
+        let tail = self.shared.protocol.stderr_tail();
+        if self.shared.ephemeral && mentions_unsupported_traceless_flag(&tail) {
+            return ProviderError::UnsupportedCapability {
+                capability: "no_session_persistence".to_string(),
+                message: format!(
+                    "this Claude Code build rejects --no-session-persistence, so a traceless \
+                     one-shot execution is impossible: {tail}"
+                ),
+            };
+        }
+        ProviderError::Protocol {
+            operation: "claude_init".to_string(),
+            message: if tail.trim().is_empty() {
+                "Claude Code did not report a session id.".to_string()
+            } else {
+                format!("Claude Code did not report a session id: {tail}")
+            },
+            retryable: true,
+        }
     }
 
     fn user_frame(session_id: &str, text: &str) -> Value {
@@ -155,6 +186,24 @@ impl ClaudeSession {
             ));
         }
     }
+}
+
+/// True when a CLI's own stderr says it does not know the traceless flag.
+///
+/// Both halves are required: a mention of the flag alone could be an unrelated warning, and an
+/// "unknown option" alone could be about a different flag.
+fn mentions_unsupported_traceless_flag(stderr_tail: &str) -> bool {
+    let lowered = stderr_tail.to_lowercase();
+    lowered.contains("--no-session-persistence")
+        && [
+            "unknown option",
+            "unknown argument",
+            "unrecognized",
+            "invalid option",
+            "no such option",
+        ]
+        .iter()
+        .any(|marker| lowered.contains(marker))
 }
 
 async fn run_reader(shared: Arc<ClaudeSessionShared>) {
@@ -487,6 +536,10 @@ impl ProviderSession for ClaudeSession {
         _provider_thread_id: &ProviderThreadId,
     ) -> Result<bool, ProviderError> {
         Ok(self.shared.mapper.lock().await.background_count() > 0)
+    }
+
+    async fn wait_for_process_exit(&self, timeout: std::time::Duration) -> bool {
+        self.shared.protocol.wait_for_exit(timeout).await
     }
 
     async fn close(&self) -> Result<(), ProviderError> {

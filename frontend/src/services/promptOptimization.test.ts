@@ -31,17 +31,14 @@ describe("promptOptimization", () => {
 
     await expect(
       optimizePromptContent({
-        agentId: "opencode",
-        model: "model/a",
         provider: "cli",
         text: "完善任务",
       }),
     ).resolves.toEqual({ optimized_text: "明确验收标准" });
 
+    // Issue 407：实例与模型来自 `prompt.optimization` 绑定，请求里不得再带引擎选择。
     expect(invoke).toHaveBeenCalledWith("optimize_prompt", {
       params: {
-        agent_id: "opencode",
-        model: "model/a",
         prompt: expect.stringContaining("完善任务"),
         provider: "cli",
       },
@@ -52,12 +49,16 @@ describe("promptOptimization", () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     vi.mocked(invoke).mockResolvedValueOnce({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1.0.0",
     });
 
     await expect(checkPromptOptimizationAvailability()).resolves.toEqual({
       available: true,
+      agent_id: "opencode",
+      installed: true,
       error: null,
       version: "1.0.0",
     });

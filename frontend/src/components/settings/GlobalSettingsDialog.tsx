@@ -80,7 +80,6 @@ import {
 import { SkillBackupDirectorySetting } from "../backup/SkillBackupDirectorySetting";
 import { SkillBackupLibraryDialog } from "../backup/SkillBackupLibraryDialog";
 import { ConfirmDialog } from "../common/ConfirmDialog";
-import { AgentCapabilityDialog } from "./AgentCapabilityDialog";
 import { ModelManagementSettingsPanel } from "./ModelManagementSettingsPanel";
 import {
   classifyRawBinding,
@@ -88,7 +87,7 @@ import {
 } from "./modelManagementAdapters";
 import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
 import { IconCenterSettingsPanel } from "./IconCenterSettingsPanel";
-import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
+import { AiBindingSummaryCard } from "../runtime/bindings/AiBindingSummaryCard";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
 import { ConversationContentCardColorControl } from "./ConversationContentCardColors";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
@@ -133,11 +132,7 @@ import {
   fontFamilyOptions,
   normalizeConversationTranslationTargetLanguage,
   PROMPT_OPTIMIZATION_PROMPT_TEMPLATE_MAX_LENGTH,
-  assignAgentToAction,
-  modelsByAgentFromAssignments,
-  resolveAgentCapability,
   resolveFontFamilyCss,
-  type AgentCapabilityServiceId,
   TRANSLATION_PROMPT_TEMPLATE_MAX_LENGTH,
   TRANSLATION_TARGET_LANGUAGE_MAX_LENGTH,
   type ConversationTranslationProvider,
@@ -149,6 +144,7 @@ import {
   type SettingsPanelId,
 } from "../../store/settings/settingsSchema";
 import { useAppSettings } from "../../store/settings/useAppSettings";
+import type { AiBusinessSlotId } from "../../store/settings/aiBindings";
 
 import type { AppShortcut, Asset, SkillBackupSettings } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
@@ -212,7 +208,10 @@ export function GlobalSettingsDialog({
   onClose?: () => void;
   onAppShortcutsChange: (shortcuts: AppShortcut[]) => void;
   onNavigationModelChange: (model: NavigationModel) => void;
-  onOpenRuntimeWorkspace?: (tab?: "installed" | "market") => void;
+  onOpenRuntimeWorkspace?: (
+    tab?: "installed" | "market" | "bindings",
+    focusSlot?: AiBusinessSlotId,
+  ) => void;
   onSkillBackupLibraryChange?: () => Promise<void> | void;
   open?: boolean;
 }) {
@@ -395,12 +394,6 @@ export function GlobalSettingsDialog({
       : latestMemoryTask?.status === "succeeded"
         ? t("settings.memory.statusCompleted")
         : t("settings.memory.statusIdle");
-  const [agentCapabilityDialog, setAgentCapabilityDialog] = useState<{
-    agentId: string;
-    model?: string;
-    serviceId: AgentCapabilityServiceId;
-  } | null>(null);
-
   useEffect(() => {
     if (!open) {
       return;
@@ -514,44 +507,26 @@ export function GlobalSettingsDialog({
     onAppShortcutsChange(nextAppShortcuts);
   }
 
-  function openRuntimeWorkspace(tab: "installed" | "market" = "installed") {
-    setAgentCapabilityDialog(null);
+  function openRuntimeWorkspace(
+    tab: "installed" | "market" | "bindings" = "installed",
+    focusSlot?: AiBusinessSlotId,
+  ) {
     if (onOpenRuntimeWorkspace) {
-      onOpenRuntimeWorkspace(tab);
+      // 不传 focusSlot 时保持单参调用，避免给旧宿主塞一个 undefined 形参。
+      if (focusSlot) {
+        onOpenRuntimeWorkspace(tab, focusSlot);
+      } else {
+        onOpenRuntimeWorkspace(tab);
+      }
       return;
     }
-    useAppUiStore.getState().requestRuntimeTab(tab);
+    useAppUiStore.getState().requestRuntimeTab(tab, focusSlot);
     handleDialogClose();
   }
 
-  function openAgentSettings(_agentId: string) {
-    openRuntimeWorkspace("installed");
-  }
-
-  function openAgentCapabilityDialog(serviceId: AgentCapabilityServiceId) {
-    const { agentId, model } = resolveAgentCapability(settings, serviceId);
-    setAgentCapabilityDialog({
-      agentId,
-      model,
-      serviceId,
-    });
-  }
-
-  function selectAgentCapability(agentId: string) {
-    if (!agentCapabilityDialog) {
-      return;
-    }
-    const actionId = agentActionIdForService(agentCapabilityDialog.serviceId);
-    updateSetting(
-      "agentAssignments",
-      assignAgentToAction(
-        settings.agentAssignments,
-        actionId,
-        agentId,
-        modelsByAgentFromAssignments(settings.agentAssignments)[agentId] ?? "",
-      ),
-    );
-    setAgentCapabilityDialog(null);
+  /** 深链：关闭设置弹窗，切到「运行时管理 → AI 业务绑定」并定位目标业务行。 */
+  function openAiBusinessBindings(slotId: AiBusinessSlotId) {
+    openRuntimeWorkspace("bindings", slotId);
   }
 
   async function duplicateMemorySkill() {
@@ -1162,33 +1137,36 @@ export function GlobalSettingsDialog({
 
             {activePanel === "agents.runtime" && (
               <RuntimeWorkspaceRedirectPanel
+                onOpenAiBusinessBindings={openAiBusinessBindings}
                 onOpenRuntimeWorkspace={openRuntimeWorkspace}
               />
             )}
 
             {activePanel === "general.memory" && (
               <SettingsGroup>
-                <MemoryAgentAssignmentRow
-                  actionId="memory.extraction"
-                  label={t("settings.memory.extraction")}
-                  onOpen={() => openAgentCapabilityDialog("memory.extraction")}
-                  settings={settings}
-                  t={t}
-                />
-                <MemoryAgentAssignmentRow
-                  actionId="memory.generation"
+                <SettingRow
+                  icon={<Bot size={18} />}
                   label={t("settings.memory.generation")}
-                  onOpen={() => openAgentCapabilityDialog("memory.generation")}
-                  settings={settings}
-                  t={t}
-                />
-                <MemoryAgentAssignmentRow
-                  actionId="memory.recall"
+                >
+                  <AiBindingSummaryCard
+                    externalNotice={
+                      settings.memory.generationEnabled
+                        ? null
+                        : t("settings.memory.generationDisabledNotice")
+                    }
+                    onOpenBindings={openAiBusinessBindings}
+                    slotId="memory.cognition"
+                  />
+                </SettingRow>
+                <SettingRow
+                  icon={<Bot size={18} />}
                   label={t("settings.memory.recall")}
-                  onOpen={() => openAgentCapabilityDialog("memory.recall")}
-                  settings={settings}
-                  t={t}
-                />
+                >
+                  <AiBindingSummaryCard
+                    onOpenBindings={openAiBusinessBindings}
+                    slotId="memory.recall"
+                  />
+                </SettingRow>
                 <SettingRow
                   icon={<Cpu size={18} />}
                   label={t("settings.memory.generationEnabled")}
@@ -1420,21 +1398,9 @@ export function GlobalSettingsDialog({
                   icon={<Bot size={18} />}
                   label={t("settings.agentCapabilities.label")}
                 >
-                  <AgentCapabilitySetting
-                    agentId={
-                      resolveAgentCapability(settings, "promptOptimization")
-                        .agentId
-                    }
-                    description={t(
-                      "settings.agentCapabilities.promptOptimizationDescription",
-                    )}
-                    model={
-                      resolveAgentCapability(settings, "promptOptimization")
-                        .model
-                    }
-                    onOpen={() =>
-                      openAgentCapabilityDialog("promptOptimization")
-                    }
+                  <AiBindingSummaryCard
+                    onOpenBindings={openAiBusinessBindings}
+                    slotId="prompt.optimization"
                   />
                 </SettingRow>
                 <SettingRow
@@ -2031,18 +1997,14 @@ export function GlobalSettingsDialog({
                   icon={<Bot size={18} />}
                   label={t("settings.agentCapabilities.label")}
                 >
-                  <AgentCapabilitySetting
-                    agentId={
-                      resolveAgentCapability(settings, "cardTranslation")
-                        .agentId
+                  <AiBindingSummaryCard
+                    externalNotice={
+                      settings.conversationTranslation.provider === "cli"
+                        ? null
+                        : t("settings.conversation.translationNonAiNotice")
                     }
-                    description={t(
-                      "settings.agentCapabilities.cardTranslationDescription",
-                    )}
-                    model={
-                      resolveAgentCapability(settings, "cardTranslation").model
-                    }
-                    onOpen={() => openAgentCapabilityDialog("cardTranslation")}
+                    onOpenBindings={openAiBusinessBindings}
+                    slotId="translation.card"
                   />
                 </SettingRow>
                 <SettingRow
@@ -2256,37 +2218,8 @@ export function GlobalSettingsDialog({
         open={fullSyncConfirmOpen}
         title={t("settings.conversation.fullSyncConfirmTitle")}
       />
-      {agentCapabilityDialog ? (
-        <AgentCapabilityDialog
-          agentId={agentCapabilityDialog.agentId}
-          model={agentCapabilityDialog.model}
-          onAgentChange={selectAgentCapability}
-          onClose={() => setAgentCapabilityDialog(null)}
-          onOpenAgentSettings={openAgentSettings}
-        />
-      ) : null}
     </FullscreenDialogFrame>
   );
-}
-
-function agentActionIdForService(serviceId: AgentCapabilityServiceId) {
-  switch (serviceId) {
-    case "cardTranslation":
-      return "translation.card" as const;
-    case "memory":
-    case "memory.extraction":
-      return "memory.extraction" as const;
-    case "memory.generation":
-      return "memory.generation" as const;
-    case "memory.project":
-      return "memory.project" as const;
-    case "memory.global":
-      return "memory.global" as const;
-    case "memory.recall":
-      return "memory.recall" as const;
-    case "promptOptimization":
-      return "prompt.optimization" as const;
-  }
 }
 
 function SettingsGroup({ children }: { children: ReactNode }) {
@@ -2706,32 +2639,6 @@ function SettingRow({
       </div>
       <div className="shrink-0">{children}</div>
     </div>
-  );
-}
-
-function MemoryAgentAssignmentRow({
-  actionId,
-  label,
-  onOpen,
-  settings,
-  t,
-}: {
-  actionId: "memory.extraction" | "memory.generation" | "memory.recall";
-  label: string;
-  onOpen: () => void;
-  settings: Parameters<typeof resolveAgentCapability>[0];
-  t: Translator;
-}) {
-  const assignment = resolveAgentCapability(settings, actionId);
-  return (
-    <SettingRow icon={<Bot size={18} />} label={label}>
-      <AgentCapabilitySetting
-        agentId={assignment.agentId}
-        description={t("settings.memory.assignmentHint")}
-        model={assignment.model}
-        onOpen={onOpen}
-      />
-    </SettingRow>
   );
 }
 

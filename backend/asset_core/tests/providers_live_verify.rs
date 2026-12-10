@@ -1,25 +1,34 @@
-//! Real-host acceptance gate for `pnpm providers:verify-live` (issue 388).
+//! Real-host acceptance gate for `pnpm providers:verify-live` (issue 388, upgraded by 408).
 //!
-//! Three phases, all against the real host:
+//! Four phases, all against the real host:
 //!
 //! * **A · official CDN marketplace** — a live fetch of the official ACP registry that
 //!   asserts a long-tail catalog (`>= 20` entries) and that every brand icon came from
 //!   the trusted CDN host.
-//! * **B · golden triangle handshake** — `opencode` (ACP), `antigravity` (Homebrew
-//!   `agy acp`) and `codex` (`app-server`) are probed through `ProviderService::probe_active`
-//!   and must reach `Ready` with a non-empty dynamic model list. `claude` is verified too
-//!   when the host has it.
-//! * **C · single-environment business end-to-end** — the *real* business entry points
-//!   (`AppService::translate_conversation_card` / `AppService::optimize_prompt`) run one
-//!   minimal request each on the `NativePrimary` default instances, and the managed
-//!   scratch roots must be empty afterwards.
+//! * **B · golden triangle handshake + capability truth** — `opencode` (ACP), `antigravity`
+//!   (Homebrew `agy acp`) and `codex` (`app-server`) are probed through
+//!   `ProviderService::probe_active` and must reach `Ready` with a non-empty dynamic model
+//!   list. On top of that the *capability snapshot itself* is asserted: every engine must
+//!   report a non-empty `probed_version` and a `Confirmed` probe state, `codex` / `opencode`
+//!   must report `supports_ephemeral_session == true` (opencode specifically through
+//!   `sessionCapabilities.delete`), and `antigravity` must honestly report `false` for the
+//!   releases this gate has pinned as not advertising `delete`.
+//! * **C · capability gating rejection** — a stateless one-shot aimed at `antigravity` must
+//!   be refused by the execution port with `unsupported_capability` *before* any child
+//!   process exists, and the business boundary must refuse to dispatch it at all.
+//! * **D · single-environment business end-to-end + zero residue** — the *real* business
+//!   entry points (`AppService::translate_conversation_card` / `AppService::optimize_prompt`)
+//!   run through the #407 `translation.card` / `prompt.optimization` bindings on every
+//!   admitted engine, and neither the managed scratch roots nor the host's **real** external
+//!   session stores may gain anything attributable to this run.
 //!
 //! Non-destructive by construction: the whole run lives inside a throw-away
 //! `ASSETIWEAVE_HOME` (`tempfile`), so the user's `~/.assetiweave/control_plane.sqlite`,
 //! the business session database and the managed cache are never touched. Engine login
 //! state (`~/.codex`, `~/.claude`, `~/.gemini`, `~/.config/opencode`) is deliberately
 //! **not** redirected — a handshake without the host's real login state cannot succeed,
-//! so `HOME` stays exactly as it is.
+//! so `HOME` stays exactly as it is. Every external-store read in this file is strictly
+//! read-only (SQLite is opened `SQLITE_OPEN_READ_ONLY`, rollout files are only read).
 //!
 //! CI never runs it: `#[ignore]` keeps it out of the default run and
 //! `ASSETIWEAVE_PROVIDERS_LIVE_VERIFY=1` must be set explicitly.
@@ -36,18 +45,24 @@
 
 #![cfg(all(unix, not(target_os = "windows")))]
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use agent_contracts::{ProviderHealthState, ProviderInstanceId, ProviderStatusSnapshot};
+use agent_contracts::{
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionPort, AgentExecutionPortError,
+    AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionTarget, AiBusinessSlot,
+    CapabilityProbeState, ExecutionCancellation, ProviderHealthState, ProviderInstanceId,
+    ProviderStatusSnapshot,
+};
 use agent_providers::{
     bootstrap_control_plane, ControlPlanePaths, PathAnchors, ProviderService,
     ProviderServiceOptions, ACP_REGISTRY_SOURCE, ACP_TRUSTED_ICON_PREFIX,
 };
 use asset_core::application::conversations::card_translation::{
-    ConversationTranslationCli, ConversationTranslationProvider, ConversationTranslationRequest,
-    PromptOptimizationRequest,
+    ConversationTranslationProvider, ConversationTranslationRequest, PromptOptimizationRequest,
 };
 use asset_core::application::AppService;
 use asset_core::infrastructure::runtime::RuntimeRole;
@@ -59,9 +74,9 @@ const GOLDEN_TRIANGLE: [&str; 3] = ["opencode", "antigravity", "codex"];
 /// Optional engine verified only when the host has it installed.
 const OPTIONAL_ENGINES: [&str; 1] = ["claude"];
 
-/// Engines that speak their own native protocol (not ACP). Phase C prefers them for prompt
-/// optimization so both transports are covered by a real request.
-const NATIVE_ENGINES: [&str; 2] = ["codex", "claude"];
+/// Engines that must be admitted to the stateless-ephemeral workload class and therefore
+/// carry the real business end-to-end matrix in phase D.
+const ADMITTED_BUSINESS_ENGINES: [&str; 2] = ["opencode", "codex"];
 
 /// Lower bound for the live official CDN catalog.
 ///
@@ -69,9 +84,13 @@ const NATIVE_ENGINES: [&str; 2] = ["codex", "claude"];
 /// a structural lower bound rather than an equality assertion.
 const MIN_MARKET_ENTRIES: usize = 20;
 
-/// Engines whose handshake reports a real CLI version. `opencode` (generic ACP) and
-/// `antigravity` (`agy`) do not report one today; that is annotated instead of failed.
-const VERSION_REQUIRED: [&str; 2] = ["codex", "claude"];
+/// Antigravity releases this gate has observed **without** `sessionCapabilities.delete`.
+///
+/// The expectation is pinned to the observed release on purpose. A future Antigravity
+/// upgrade that starts advertising `delete` must make this gate fail loudly so a human
+/// re-accepts it — never silently pass on a stale assumption, and never silently flip the
+/// gate green because the assertion was written as "whatever the host says".
+const ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS: [&str; 1] = ["1.5.25"];
 
 /// Upper bound for one business request (translation / optimization).
 const BUSINESS_TIMEOUT: Duration = Duration::from_secs(120);
@@ -143,6 +162,10 @@ impl VerifyConfig {
             skip_business: env_flag("ASSETIWEAVE_VERIFY_SKIP_AI"),
         }
     }
+
+    fn selects(&self, provider: &str) -> bool {
+        self.providers.iter().any(|id| id == provider)
+    }
 }
 
 /// Collects human-readable failure lines; the JSON summary mirrors the same verdict.
@@ -164,6 +187,11 @@ impl Recorder {
         let line = format!("{scope}: {}", message.into());
         eprintln!("[providers-live] WARN {line}");
         self.warnings.push(line);
+    }
+
+    fn failed_in(&self, scope: &str) -> bool {
+        let prefix = format!("{scope}:");
+        self.failures.iter().any(|line| line.starts_with(&prefix))
     }
 }
 
@@ -204,6 +232,15 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
         );
         return (empty_report(config, Some(&home)), recorder.failures);
     }
+
+    // The unique directory name of this run's sandbox. Every external session row/file this
+    // run could possibly create carries it in its `directory` / `cwd`, which is what makes
+    // "did *we* leave residue?" answerable without being fooled by unrelated host activity.
+    let sandbox_marker = sandbox
+        .path()
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "aiw-providers-live-unknown".to_string());
 
     // Non-destructive isolation: every managed root the app or the provider control plane
     // resolves from `ASSETIWEAVE_HOME` (control plane DB, app DB, probe scratch,
@@ -263,6 +300,10 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
         })
         .unwrap_or_default();
 
+    // Baseline must be taken before the very first probe: phase B itself is one of the
+    // things that must leave nothing behind.
+    let baseline = ExternalSessions::capture(config, &mut recorder);
+
     let market = if config.skip_market {
         json!({ "status": "skipped", "reason": "--skip-market" })
     } else {
@@ -277,13 +318,43 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
     )
     .await;
 
+    let after_probes = ExternalSessions::capture(config, &mut recorder);
+
+    let app = match build_app_service(&home, &bootstrap).await {
+        Ok(service) => Some(service),
+        Err(error) => {
+            recorder.fail("business", format!("app runtime bootstrap failed: {error}"));
+            None
+        }
+    };
+
+    let gating = match app.as_ref() {
+        Some(service) => {
+            gating_phase(&bootstrap, service, config, &sandbox_marker, &mut recorder).await
+        }
+        None => json!({ "status": "skipped", "reason": "app runtime unavailable" }),
+    };
+
     let business = if config.skip_business {
         json!({ "status": "skipped", "reason": "--skip-ai" })
     } else {
-        business_phase(&home, &bootstrap, &config.providers, &mut recorder).await
+        match app.as_ref() {
+            Some(service) => business_phase(service, config, &mut recorder).await,
+            None => json!({ "status": "failed", "error": "app runtime unavailable" }),
+        }
     };
 
+    let after_business = ExternalSessions::capture(config, &mut recorder);
+
     let scratch = scratch_report(&home, &mut recorder);
+    let external = external_report(
+        &baseline,
+        &after_probes,
+        &after_business,
+        &sandbox_marker,
+        config,
+        &mut recorder,
+    );
 
     let ok = recorder.failures.is_empty();
     let report = json!({
@@ -296,8 +367,10 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
         "seededInstances": seeded,
         "market": market,
         "engines": engines,
+        "gating": gating,
         "business": business,
         "scratch": scratch,
+        "externalSessions": external,
         "failures": recorder.failures,
         "warnings": recorder.warnings,
     });
@@ -313,11 +386,29 @@ fn empty_report(config: &VerifyConfig, home: Option<&Path>) -> Value {
         "providers": config.providers,
         "market": { "status": "skipped", "reason": "aborted" },
         "engines": [],
+        "gating": { "status": "skipped", "reason": "aborted" },
         "business": { "status": "skipped", "reason": "aborted" },
         "scratch": { "probeEntries": 0, "executionEntries": 0 },
+        "externalSessions": { "status": "skipped", "reason": "aborted" },
         "failures": [],
         "warnings": [],
     })
+}
+
+/// Boots the throw-away business runtime on top of the real control plane.
+///
+/// The execution port is the *real* `AssetCoreExecutionBridge`, so the business entry points
+/// exercise the production pre-spawn capability gate rather than a double.
+async fn build_app_service(
+    home: &Path,
+    bootstrap: &agent_providers::ControlPlaneBootstrap,
+) -> Result<AppService, String> {
+    let db_path = home.join("app.sqlite");
+    let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::Cli)
+        .await
+        .map_err(|error| error.to_string())?;
+    runtime.replace_execution_port(bootstrap.execution_bridge.clone());
+    Ok(AppService::from_runtime(&runtime))
 }
 
 // ---------------------------------------------------------------------------
@@ -382,7 +473,7 @@ async fn market_phase(service: &ProviderService, recorder: &mut Recorder) -> Val
     }
 
     json!({
-        "status": if recorder.failures.iter().any(|line| line.starts_with("market:")) { "failed" } else { "passed" },
+        "status": if recorder.failed_in("market") { "failed" } else { "passed" },
         "source": ACP_REGISTRY_SOURCE,
         "state": state,
         "entries": entries,
@@ -396,7 +487,7 @@ async fn market_phase(service: &ProviderService, recorder: &mut Recorder) -> Val
 }
 
 // ---------------------------------------------------------------------------
-// phase B · golden triangle handshake
+// phase B · golden triangle handshake + capability truth
 // ---------------------------------------------------------------------------
 
 async fn engine_phase(
@@ -441,24 +532,12 @@ async fn engine_phase(
             Ok(snapshot) => {
                 let ready = snapshot.state == ProviderHealthState::Ready;
                 let models = snapshot.models.len();
-                let version = snapshot
+                let version_note = snapshot
                     .version
                     .clone()
-                    .filter(|value| !value.trim().is_empty());
-                let version_required = VERSION_REQUIRED.contains(&provider.as_str());
-                let version_note = if version.is_none() {
-                    if version_required {
-                        recorder.fail(
-                            "engine",
-                            format!("{provider}: the handshake reported no version"),
-                        );
-                        Some("handshake reported no version".to_string())
-                    } else {
-                        Some("该引擎不在握手中回报版本（已知情况，不判失败）".to_string())
-                    }
-                } else {
-                    None
-                };
+                    .filter(|value| !value.trim().is_empty())
+                    .is_none()
+                    .then(|| "该引擎不在握手中回报二进制版本（不判失败）".to_string());
                 if !ready {
                     recorder.fail(
                         "engine",
@@ -477,10 +556,13 @@ async fn engine_phase(
                         retry_reason.as_deref().unwrap_or("a transient failure")
                     );
                 }
+                let capabilities = capability_truth(provider, &snapshot, recorder);
+                let capability_ok = capabilities["status"] == json!("passed");
                 entries.push(engine_entry(
                     provider,
-                    ready && models > 0 && (!version_required || version.is_some()),
+                    ready && models > 0 && capability_ok,
                     &snapshot,
+                    capabilities,
                     elapsed,
                     attempts,
                     retry_reason,
@@ -507,10 +589,146 @@ async fn engine_phase(
     entries
 }
 
+/// Asserts the capability snapshot an active probe produced, and returns the observed truth.
+///
+/// The verdict never branches on a driver kind inside the gate itself: the expectations
+/// below are *acceptance expectations about this host*, written out explicitly so a live
+/// divergence fails loudly instead of being papered over.
+fn capability_truth(
+    provider: &str,
+    snapshot: &ProviderStatusSnapshot,
+    recorder: &mut Recorder,
+) -> Value {
+    let capabilities = &snapshot.capabilities;
+    let probed_version = snapshot
+        .probed_version
+        .clone()
+        .filter(|value| !value.trim().is_empty());
+    let probe_state = probe_state_code(capabilities.probe_state);
+
+    let mut problems: Vec<String> = Vec::new();
+
+    // Every actively probed engine must bind its verdicts to an observed release.
+    if probed_version.is_none() {
+        problems.push("probed_version 为空：能力结论没有绑定到任何实测版本".to_string());
+    }
+    if !capabilities.probe_state.is_confirmed() {
+        problems.push(format!(
+            "probe_state={probe_state}：主动探活后能力快照仍未确认"
+        ));
+    }
+
+    // Per-engine expectations about the stateless-ephemeral admission key.
+    let (expected_ephemeral, expectation) = match provider {
+        "codex" => (
+            Some(true),
+            "Codex 以 `thread/start { ephemeral: true }` 原生满足无痕单次执行".to_string(),
+        ),
+        "opencode" => (
+            Some(true),
+            "OpenCode 必须在握手中宣告 `sessionCapabilities.delete`".to_string(),
+        ),
+        "claude" => (
+            Some(true),
+            "Claude 以 `--no-session-persistence` 原生满足无痕单次执行".to_string(),
+        ),
+        "antigravity" => {
+            let version = probed_version
+                .clone()
+                .unwrap_or_else(|| "<unknown>".to_string());
+            if ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS.contains(&version.as_str()) {
+                (
+                    Some(false),
+                    format!(
+                        "Antigravity {version} 属于已钉死的「未宣告 delete」版本集合，\
+                         必须诚实回报 false"
+                    ),
+                )
+            } else {
+                (
+                    None,
+                    format!(
+                        "Antigravity {version} 不在已钉死的版本集合 {:?} 中；\
+                         该门禁必须由人重新验收后再放行",
+                        ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS
+                    ),
+                )
+            }
+        }
+        _ => (None, "该引擎不在本门禁的能力期望表内".to_string()),
+    };
+
+    match expected_ephemeral {
+        Some(expected) if capabilities.supports_ephemeral_session != expected => {
+            problems.push(format!(
+                "supports_ephemeral_session={}，期望 {expected}（{expectation}）",
+                capabilities.supports_ephemeral_session
+            ))
+        }
+        Some(_) => {}
+        None => problems.push(expectation.clone()),
+    }
+
+    // `opencode` proves the ACP path specifically: the admission key is only true because
+    // `sessionCapabilities.delete` was detected, so the protocol-level flag is asserted too.
+    if provider == "opencode" && !capabilities.supports_native_session_delete {
+        problems.push(
+            "supports_native_session_delete=false：握手未识别到 `sessionCapabilities.delete`"
+                .to_string(),
+        );
+    }
+    // The same protocol-level flag must stay false for a release pinned as not declaring it.
+    if provider == "antigravity"
+        && expected_ephemeral == Some(false)
+        && capabilities.supports_native_session_delete
+    {
+        problems.push(
+            "supports_native_session_delete=true：钉死版本集合内的 Antigravity 不应宣告 delete"
+                .to_string(),
+        );
+    }
+
+    for problem in &problems {
+        recorder.fail("capability", format!("{provider}: {problem}"));
+    }
+
+    json!({
+        "status": if problems.is_empty() { "passed" } else { "failed" },
+        "probedVersion": probed_version,
+        "probeState": probe_state,
+        "supportsEphemeralSession": capabilities.supports_ephemeral_session,
+        "supportsNativeSessionDelete": capabilities.supports_native_session_delete,
+        "supportsNativeResume": capabilities.supports_native_resume,
+        "supportsNativeSessionList": capabilities.supports_native_session_list,
+        "supportsNativeFork": capabilities.supports_native_fork,
+        "supportsTextGeneration": capabilities.supports_text_generation,
+        "supportsMcpTools": capabilities.supports_mcp_tools,
+        "supportsImageInput": capabilities.supports_image_input,
+        "supportsAudioInput": capabilities.supports_audio_input,
+        "supportsEmbeddedContext": capabilities.supports_embedded_context,
+        "expectedEphemeralSession": expected_ephemeral,
+        "expectation": expectation,
+        "pinnedNoDeleteVersions": ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS,
+        "problems": problems,
+    })
+}
+
+fn probe_state_code(state: CapabilityProbeState) -> &'static str {
+    match state {
+        CapabilityProbeState::Unprobed => "unprobed",
+        CapabilityProbeState::Confirmed => "confirmed",
+        CapabilityProbeState::VersionChangedNeedsRevalidation => {
+            "version_changed_needs_revalidation"
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn engine_entry(
     provider: &str,
     passed: bool,
     snapshot: &ProviderStatusSnapshot,
+    capabilities: Value,
     elapsed_ms: u128,
     attempts: u32,
     retry_reason: Option<String>,
@@ -522,10 +740,12 @@ fn engine_entry(
         "health": health_code(snapshot.state),
         "driver": snapshot.driver.to_string(),
         "version": snapshot.version,
+        "probedVersion": snapshot.probed_version,
         "models": snapshot.models.len(),
         "modelSample": snapshot.models.iter().take(3).map(|model| model.slug.clone()).collect::<Vec<_>>(),
         "authStatus": format!("{:?}", snapshot.auth_status).to_lowercase(),
         "message": snapshot.message,
+        "capabilities": capabilities,
         "elapsedMs": elapsed_ms,
         "attempts": attempts,
         "retried": retry_reason.is_some(),
@@ -584,225 +804,587 @@ async fn probe_with_retry(
 }
 
 // ---------------------------------------------------------------------------
-// phase C · business end-to-end
+// phase C · capability gating rejection
 // ---------------------------------------------------------------------------
 
-async fn business_phase(
-    home: &Path,
+/// Aims a stateless one-shot at `antigravity` and proves it never reaches a child process.
+///
+/// Two independent refusals are asserted:
+/// 1. the **execution port** refuses with `unsupported_capability` — the pre-spawn gate;
+/// 2. the **business boundary** refuses to dispatch at all (`ai_binding_needs_repair`).
+///
+/// "Before spawning" is proven structurally, not by timing: `admit_capabilities` is the only
+/// producer of `unsupported_capability`, it reads control-plane rows only, and the execution
+/// scratch directory — created inside `run_one_shot` — must not appear.
+async fn gating_phase(
     bootstrap: &agent_providers::ControlPlaneBootstrap,
-    providers: &[String],
+    service: &AppService,
+    config: &VerifyConfig,
+    sandbox_marker: &str,
     recorder: &mut Recorder,
 ) -> Value {
+    const GATED_ENGINE: &str = "antigravity";
+
+    if !config.selects(GATED_ENGINE) {
+        return json!({
+            "status": "skipped",
+            "reason": format!("{GATED_ENGINE} 不在 --provider 选择内"),
+        });
+    }
+    let Ok(instance) = ProviderInstanceId::parse(GATED_ENGINE) else {
+        recorder.fail(
+            "gating",
+            format!("'{GATED_ENGINE}' is not a valid instance id"),
+        );
+        return json!({ "status": "failed", "error": "invalid instance id" });
+    };
+
     let started = Instant::now();
-    let db_path = home.join("app.sqlite");
-    let runtime = match AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::OneShot).await {
-        Ok(runtime) => runtime,
+    let scratch_root = PathAnchors::current().cache.join("execution-scratch");
+    let scratch_before = entry_count(&scratch_root);
+    let sessions_before = ExternalSessions::capture(config, recorder);
+
+    // --- 1 · execution port (pre-spawn gate) --------------------------------------
+    let request = AgentExecutionRequest {
+        execution_id: uuid::Uuid::new_v4().to_string(),
+        target: AgentExecutionTarget::for_instance(instance.clone()),
+        purpose: AgentExecutionPurpose::Translation,
+        mode: AgentExecutionMode::OneShot,
+        prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+        tenant_id: None,
+        limits: AgentExecutionLimits::default(),
+        recall_tools: None,
+        cancellation: ExecutionCancellation::new(),
+        observer: None,
+    };
+    let port_started = Instant::now();
+    let port_outcome = bootstrap.execution_bridge.execute(request).await;
+    let port_elapsed = elapsed_ms(port_started);
+
+    let port = match port_outcome {
         Err(error) => {
-            recorder.fail("business", format!("app runtime bootstrap failed: {error}"));
-            return json!({ "status": "failed", "error": error.to_string() });
+            let code = error.code().to_string();
+            let (missing, unconfirmed) = match &error {
+                AgentExecutionPortError::UnsupportedCapability {
+                    missing,
+                    unconfirmed,
+                    ..
+                } => (missing.clone(), *unconfirmed),
+                _ => (Vec::new(), false),
+            };
+            if code != "unsupported_capability" {
+                recorder.fail(
+                    "gating",
+                    format!("执行门面以 {code} 拒绝，期望 unsupported_capability：{error}"),
+                );
+            }
+            if unconfirmed {
+                recorder.fail(
+                    "gating",
+                    format!(
+                        "{GATED_ENGINE} 已主动探活，门控却回报 unconfirmed=true（缺失列表为空），\
+                         这与「实测不支持」不是同一件事"
+                    ),
+                );
+            } else if !missing.iter().any(|item| item == "ephemeral_session") {
+                recorder.fail(
+                    "gating",
+                    format!("门控缺失能力列表未包含 ephemeral_session：{missing:?}"),
+                );
+            }
+            json!({
+                "status": "rejected",
+                "code": code,
+                "missing": missing,
+                "unconfirmed": unconfirmed,
+                "message": error.to_string(),
+                "elapsedMs": port_elapsed,
+            })
+        }
+        Ok(response) => {
+            recorder.fail(
+                "gating",
+                format!(
+                    "门控放行了不支持无痕会话的 {GATED_ENGINE}：返回 {} 字符",
+                    response.text.chars().count()
+                ),
+            );
+            json!({
+                "status": "admitted",
+                "chars": response.text.chars().count(),
+                "elapsedMs": port_elapsed,
+            })
         }
     };
-    runtime.replace_execution_port(bootstrap.execution_bridge.clone());
-    let service = AppService::from_runtime(&runtime);
 
-    let acp_engine = "opencode";
-    // Cover both transports: ACP (`opencode acp`) for the translation card, and a *native*
-    // protocol engine (`codex app-server` / `claude` stream-json) for prompt optimization.
-    let native_candidates: Vec<&str> = NATIVE_ENGINES
-        .iter()
-        .copied()
-        .filter(|engine| providers.iter().any(|id| id == engine))
-        .collect();
-
-    let translation = run_translation(&service, acp_engine, recorder).await;
-
-    let mut native_attempts: Vec<Value> = Vec::new();
-    let mut optimization = Value::Null;
-    if native_candidates.is_empty() {
-        // `--provider opencode` (or any ACP-only selection) cannot cover a native engine;
-        // the ACP path is then used for both requests and the report says so.
-        optimization = run_optimization(&service, acp_engine, recorder).await;
-    } else {
-        for engine in &native_candidates {
-            let (value, passed) = run_optimization_attempt(&service, engine).await;
-            native_attempts.push(value.clone());
-            if passed {
-                optimization = value;
-                break;
-            }
-        }
-        if optimization.is_null() {
-            let reasons = native_attempts
-                .iter()
-                .map(|attempt| {
-                    format!(
-                        "{}: {}",
-                        attempt["engine"].as_str().unwrap_or("?"),
-                        attempt["error"].as_str().unwrap_or("unknown error")
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("; ");
-            // The native engines are installed and handshake-clean, but their upstream
-            // transport is what it is (a gateway that cannot be reached, a host broker that
-            // rejects the turn). That is an environment verdict, not a code verdict, so the
-            // gate degrades to the ACP path and records the gap instead of faking a pass.
-            optimization = run_optimization(&service, acp_engine, recorder).await;
-            optimization["nativeFallback"] = json!({
-                "from": native_candidates,
-                "reasons": native_attempts,
-            });
-            let message = format!("原生协议路径未覆盖：{reasons}；已回退到 ACP 引擎 {acp_engine}");
-            if require_native() {
-                recorder.fail("business", message);
-            } else {
-                recorder.warn("business", message);
-            }
-        }
+    let scratch_after = entry_count(&scratch_root);
+    if scratch_after != scratch_before {
+        recorder.fail(
+            "gating",
+            format!(
+                "被拒绝的执行仍然创建了执行临时目录（before={scratch_before} after={scratch_after}），\
+                 说明门控没有在拉起子进程之前拦截"
+            ),
+        );
     }
 
-    let status = if recorder
-        .failures
-        .iter()
-        .any(|line| line.starts_with("business:"))
-    {
-        "failed"
-    } else {
-        "passed"
+    // --- 2 · business boundary ---------------------------------------------------
+    let business = match bind_all_slots(service, GATED_ENGINE).await {
+        Err(error) => {
+            recorder.fail("gating", format!("保存绑定失败：{error}"));
+            json!({ "status": "failed", "error": error })
+        }
+        Ok(()) => {
+            let view = match service.ai_business_bindings().await {
+                Ok(view) => view,
+                Err(error) => {
+                    recorder.fail("gating", format!("读取绑定视图失败：{error}"));
+                    return json!({
+                        "status": "failed",
+                        "engine": GATED_ENGINE,
+                        "port": port,
+                        "error": error.to_string(),
+                    });
+                }
+            };
+            let slot = view
+                .slots
+                .iter()
+                .find(|slot| slot.slot == AiBusinessSlot::TranslationCard.as_str());
+            let (repair_reason, missing_capabilities, selectable) = match slot {
+                Some(slot) => (
+                    slot.repair_reason.map(|reason| reason.as_str().to_string()),
+                    slot.missing_capabilities.clone(),
+                    slot.candidates
+                        .iter()
+                        .find(|candidate| candidate.instance_id == GATED_ENGINE)
+                        .map(|candidate| candidate.selectable)
+                        .unwrap_or(false),
+                ),
+                None => (None, Vec::new(), false),
+            };
+            if repair_reason.as_deref() != Some("capability_missing") {
+                recorder.fail(
+                    "gating",
+                    format!(
+                        "translation.card 绑定 {GATED_ENGINE} 后的 repairReason={repair_reason:?}，\
+                         期望 capability_missing"
+                    ),
+                );
+            }
+            if !missing_capabilities
+                .iter()
+                .any(|item| item == "ephemeral_session")
+            {
+                recorder.fail(
+                    "gating",
+                    format!(
+                        "绑定视图未把 ephemeral_session 列为缺失能力：{missing_capabilities:?}"
+                    ),
+                );
+            }
+            if selectable {
+                recorder.fail(
+                    "gating",
+                    format!("{GATED_ENGINE} 在无状态任务候选中仍可选（selectable=true）"),
+                );
+            }
+
+            let request = ConversationTranslationRequest {
+                provider: ConversationTranslationProvider::Cli,
+                prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+            };
+            let outcome = tokio::time::timeout(
+                BUSINESS_TIMEOUT,
+                service.translate_conversation_card(request),
+            )
+            .await;
+            let code = match outcome {
+                Ok(Err(error)) => {
+                    let code = error.code();
+                    if code != "ai_binding_needs_repair" {
+                        recorder.fail(
+                            "gating",
+                            format!(
+                                "业务边界以 {code} 拒绝，期望 ai_binding_needs_repair：{error}"
+                            ),
+                        );
+                    }
+                    code
+                }
+                Ok(Ok(result)) => {
+                    recorder.fail(
+                        "gating",
+                        format!(
+                            "业务边界放行了不支持无痕会话的 {GATED_ENGINE}：返回 {} 字符",
+                            result.translated_text.chars().count()
+                        ),
+                    );
+                    "admitted".to_string()
+                }
+                Err(_) => {
+                    recorder.fail("gating", "业务边界请求超时（说明它真的去执行了）");
+                    "timeout".to_string()
+                }
+            };
+            json!({
+                "status": if code == "ai_binding_needs_repair" { "rejected" } else { "admitted" },
+                "code": code,
+                "repairReason": repair_reason,
+                "missingCapabilities": missing_capabilities,
+                "candidateSelectable": selectable,
+            })
+        }
     };
+
+    // --- 3 · no external session appeared ----------------------------------------
+    let sessions_after = ExternalSessions::capture(config, recorder);
+    let residue = sessions_after.residue_since(&sessions_before, sandbox_marker);
+    if !residue.antigravity.is_empty() {
+        recorder.fail(
+            "gating",
+            format!(
+                "被拒绝的执行仍在 Antigravity 外部存储留下了 {} 条新会话：{:?}",
+                residue.antigravity.len(),
+                residue.antigravity
+            ),
+        );
+    }
+    if !residue.ours.is_empty() {
+        recorder.fail(
+            "gating",
+            format!("被拒绝的执行留下了本轮归属的残留：{:?}", residue.ours),
+        );
+    }
+
     json!({
-        "status": status,
-        "databasePath": db_path.display().to_string(),
-        "translation": translation,
-        "optimization": optimization,
-        "nativeCandidates": native_candidates,
-        "nativeAttempts": native_attempts,
+        "status": if recorder.failed_in("gating") { "failed" } else { "passed" },
+        "engine": GATED_ENGINE,
+        "slot": AiBusinessSlot::TranslationCard.as_str(),
+        "port": port,
+        "business": business,
+        "executionScratch": { "before": scratch_before, "after": scratch_after },
+        "antigravityConversations": {
+            "before": sessions_before.antigravity_conversations.len(),
+            "after": sessions_after.antigravity_conversations.len(),
+            "new": residue.antigravity,
+        },
+        "foreign": residue.foreign,
         "elapsedMs": elapsed_ms(started),
     })
 }
 
-/// `ASSETIWEAVE_VERIFY_REQUIRE_NATIVE=1` turns the ACP fallback into a hard failure, so a
-/// maintainer on a fully wired machine can demand real native-protocol coverage.
+// ---------------------------------------------------------------------------
+// phase D · business end-to-end through the four-slot binding contract
+// ---------------------------------------------------------------------------
+
+async fn business_phase(
+    service: &AppService,
+    config: &VerifyConfig,
+    recorder: &mut Recorder,
+) -> Value {
+    let started = Instant::now();
+    let engines: Vec<&str> = ADMITTED_BUSINESS_ENGINES
+        .iter()
+        .copied()
+        .filter(|engine| config.selects(engine))
+        .collect();
+
+    if engines.is_empty() {
+        return json!({
+            "status": "skipped",
+            "reason": "本次 --provider 选择内没有准入引擎（opencode / codex）",
+        });
+    }
+
+    let mut runs: Vec<Value> = Vec::new();
+    let mut bindings: Vec<Value> = Vec::new();
+
+    for engine in &engines {
+        // Every slot is bound to the engine under test through the #407 settings contract;
+        // the request itself carries no agent id, so a missing binding would be an explicit
+        // `ai_binding_needs_repair` rather than a silent fallback.
+        if let Err(error) = bind_all_slots(service, engine).await {
+            recorder.fail(
+                "business",
+                format!("binding save failed for {engine}: {error}"),
+            );
+            runs.push(json!({
+                "slot": AiBusinessSlot::TranslationCard.as_str(),
+                "engine": engine,
+                "status": "failed",
+                "error": error,
+            }));
+            continue;
+        }
+
+        let view = match service.ai_business_bindings().await {
+            Ok(view) => view,
+            Err(error) => {
+                recorder.fail("business", format!("reading bindings failed: {error}"));
+                continue;
+            }
+        };
+        for slot in &view.slots {
+            bindings.push(json!({
+                "slot": slot.slot,
+                "engine": engine,
+                "workloadClass": slot.workload_class,
+                "requiredCapabilities": slot.required_capabilities,
+                "providerInstanceId": slot.provider_instance_id,
+                "repairReason": slot.repair_reason.map(|reason| reason.as_str().to_string()),
+                "missingCapabilities": slot.missing_capabilities,
+            }));
+            if let Some(reason) = slot.repair_reason {
+                recorder.fail(
+                    "business",
+                    format!(
+                        "{engine}: 槽位 {} 绑定需修复（{}，缺失 {:?}）",
+                        slot.slot,
+                        reason.as_str(),
+                        slot.missing_capabilities
+                    ),
+                );
+            }
+        }
+
+        runs.push(run_translation_attempt(service, engine).await);
+        runs.push(run_optimization_attempt(service, engine).await);
+    }
+
+    // Verdict. A failure that violates one of *our* guarantees is always hard; an upstream
+    // environment failure (this account cannot serve the model, the gateway is unreachable) is
+    // an environment verdict, so it is recorded with its real message and only hard-failed
+    // when `ASSETIWEAVE_VERIFY_REQUIRE_NATIVE=1` — or when no engine completed the matrix at
+    // all, because then the gate would be green without proving anything.
+    let mut completed_engines: Vec<&str> = Vec::new();
+    let mut upstream_gaps: Vec<String> = Vec::new();
+    for engine in &engines {
+        let engine_runs: Vec<&Value> = runs
+            .iter()
+            .filter(|run| run["engine"].as_str() == Some(*engine))
+            .collect();
+        let all_passed = engine_runs.len() == 2
+            && engine_runs
+                .iter()
+                .all(|run| run["status"].as_str() == Some("passed"));
+        if all_passed {
+            completed_engines.push(engine);
+            continue;
+        }
+        for run in engine_runs {
+            let classification = run["classification"].as_str().unwrap_or("unknown");
+            let error = run["error"].as_str().unwrap_or("unknown error");
+            match classification {
+                "passed" => {}
+                "guarantee_violation" => recorder.fail(
+                    "business",
+                    format!(
+                        "{engine}: {} 违反本仓自身护栏（{}）：{error}",
+                        run["slot"].as_str().unwrap_or("?"),
+                        run["code"].as_str().unwrap_or("?")
+                    ),
+                ),
+                _ => upstream_gaps.push(format!(
+                    "{engine}/{}: {}",
+                    run["slot"].as_str().unwrap_or("?"),
+                    error
+                )),
+            }
+        }
+    }
+
+    if completed_engines.is_empty() {
+        recorder.fail(
+            "business",
+            format!("没有任何准入引擎跑通业务矩阵（尝试过 {engines:?}）"),
+        );
+    }
+    if !upstream_gaps.is_empty() {
+        let message = format!(
+            "上游环境未覆盖（不判失败，可用 ASSETIWEAVE_VERIFY_REQUIRE_NATIVE=1 升为硬失败）：{}",
+            upstream_gaps.join("; ")
+        );
+        if require_native() {
+            recorder.fail("business", message);
+        } else {
+            recorder.warn("business", message);
+        }
+    }
+
+    json!({
+        "status": if recorder.failed_in("business") { "failed" } else { "passed" },
+        "engines": engines,
+        "completedEngines": completed_engines,
+        "upstreamGaps": upstream_gaps,
+        "bindings": bindings,
+        "runs": runs,
+        "elapsedMs": elapsed_ms(started),
+    })
+}
+
+/// `ASSETIWEAVE_VERIFY_REQUIRE_NATIVE=1` turns an upstream environment gap into a hard
+/// failure, so a maintainer on a fully wired machine can demand real native coverage.
 fn require_native() -> bool {
     env_flag("ASSETIWEAVE_VERIFY_REQUIRE_NATIVE")
 }
 
-async fn run_translation(service: &AppService, agent_id: &str, recorder: &mut Recorder) -> Value {
-    let started = Instant::now();
-    let request = ConversationTranslationRequest {
-        provider: ConversationTranslationProvider::Cli,
-        agent_id: Some(agent_id.to_string()),
-        cli: ConversationTranslationCli::Opencode,
-        model: String::new(),
-        prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
-    };
-    match tokio::time::timeout(
-        BUSINESS_TIMEOUT,
-        service.translate_conversation_card(request),
-    )
-    .await
-    {
-        Ok(Ok(result)) => {
-            let chars = result.translated_text.trim().chars().count();
-            if chars == 0 {
-                recorder.fail("business", "translation returned empty text");
-            }
-            json!({
-                "status": if chars > 0 { "passed" } else { "failed" },
-                "engine": agent_id,
-                "chars": chars,
-                "preview": truncate(&result.translated_text, 120),
-                "elapsedMs": elapsed_ms(started),
-            })
-        }
-        Ok(Err(error)) => {
-            recorder.fail("business", format!("translation failed: {error}"));
-            json!({
-                "status": "failed",
-                "engine": agent_id,
-                "elapsedMs": elapsed_ms(started),
-                "error": error.to_string(),
-            })
-        }
-        Err(_) => {
-            recorder.fail("business", "translation timed out");
-            json!({ "status": "failed", "engine": agent_id, "error": "timeout" })
-        }
+/// Failure codes that mean one of **our** guarantees was violated. These are never
+/// downgraded to an environment note.
+const GUARANTEE_VIOLATION_CODES: [&str; 6] = [
+    "tool_call_denied",
+    "unsupported_capability",
+    "interactive_request_unsupported",
+    "output_limit",
+    "empty_output",
+    "session_closed_without_terminal",
+];
+
+fn classify_failure(code: &str) -> &'static str {
+    if GUARANTEE_VIOLATION_CODES.contains(&code) {
+        "guarantee_violation"
+    } else {
+        "upstream_environment"
     }
 }
 
-async fn run_optimization(service: &AppService, agent_id: &str, recorder: &mut Recorder) -> Value {
-    let (value, passed) = run_optimization_attempt(service, agent_id).await;
-    if !passed {
-        recorder.fail(
-            "business",
-            format!(
-                "prompt optimization failed on {agent_id}: {}",
-                value["error"].as_str().unwrap_or("unknown error")
-            ),
-        );
-    }
-    value
-}
-
-/// One optimization request on one engine, with at most one retry.
+/// Points all four AI business slots at `engine` (#407).
 ///
-/// The native protocol path carries the same known upstream transient as the probe, so a
-/// single retry is allowed — and always reported as `retried: true`.
-async fn run_optimization_attempt(service: &AppService, agent_id: &str) -> (Value, bool) {
+/// The business chains read their binding from app settings; the request itself no longer
+/// carries an agent id, so the live gate must bind explicitly.
+async fn bind_all_slots(service: &AppService, engine: &str) -> Result<(), String> {
+    let bindings: serde_json::Map<String, Value> = AiBusinessSlot::ALL
+        .into_iter()
+        .map(|slot| {
+            (
+                slot.as_str().to_string(),
+                json!({ "providerInstanceId": engine, "modelId": Value::Null }),
+            )
+        })
+        .collect();
+    service
+        .save_app_settings(json!({ "aiBusinessBindings": bindings }))
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+async fn run_translation_attempt(service: &AppService, engine: &str) -> Value {
+    let slot = AiBusinessSlot::TranslationCard;
     let started = Instant::now();
-    let mut retried = false;
     let mut attempts = 0u32;
     let mut last_error = String::new();
+    let mut last_code = String::new();
+
+    while attempts < 2 {
+        attempts += 1;
+        let request = ConversationTranslationRequest {
+            provider: ConversationTranslationProvider::Cli,
+            prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+        };
+        match tokio::time::timeout(
+            BUSINESS_TIMEOUT,
+            service.translate_conversation_card(request),
+        )
+        .await
+        {
+            Ok(Ok(result)) => {
+                let chars = result.translated_text.trim().chars().count();
+                return json!({
+                    "slot": slot.as_str(),
+                    "engine": engine,
+                    "status": if chars > 0 { "passed" } else { "failed" },
+                    "classification": if chars > 0 { "passed" } else { "guarantee_violation" },
+                    "code": if chars > 0 { Value::Null } else { json!("empty_output") },
+                    "chars": chars,
+                    "preview": truncate(&result.translated_text, 120),
+                    "elapsedMs": elapsed_ms(started),
+                    "attempts": attempts,
+                    "retried": attempts > 1,
+                    "error": if chars > 0 { Value::Null } else { json!("translation returned empty text") },
+                });
+            }
+            Ok(Err(error)) => {
+                last_code = error.code();
+                last_error = error.to_string();
+            }
+            Err(_) => {
+                last_code = "timeout".to_string();
+                last_error = "timeout".to_string();
+            }
+        }
+        eprintln!("[providers-live] {engine}: translation attempt {attempts} failed: {last_error}");
+    }
+
+    json!({
+        "slot": slot.as_str(),
+        "engine": engine,
+        "status": "failed",
+        "classification": classify_failure(&last_code),
+        "code": last_code,
+        "elapsedMs": elapsed_ms(started),
+        "attempts": attempts,
+        "retried": attempts > 1,
+        "error": last_error,
+    })
+}
+
+async fn run_optimization_attempt(service: &AppService, engine: &str) -> Value {
+    let slot = AiBusinessSlot::PromptOptimization;
+    let started = Instant::now();
+    let mut attempts = 0u32;
+    let mut last_error = String::new();
+    let mut last_code = String::new();
 
     while attempts < 2 {
         attempts += 1;
         let request = PromptOptimizationRequest {
             provider: ConversationTranslationProvider::Cli,
-            agent_id: Some(agent_id.to_string()),
-            cli: ConversationTranslationCli::Opencode,
-            model: String::new(),
             prompt: "Rewrite this into one concise instruction: please help me debug my rust code"
                 .to_string(),
         };
         match tokio::time::timeout(BUSINESS_TIMEOUT, service.optimize_prompt(request)).await {
             Ok(Ok(result)) => {
                 let chars = result.optimized_text.trim().chars().count();
-                return (
-                    json!({
-                        "status": if chars > 0 { "passed" } else { "failed" },
-                        "engine": agent_id,
-                        "chars": chars,
-                        "preview": truncate(&result.optimized_text, 120),
-                        "elapsedMs": elapsed_ms(started),
-                        "attempts": attempts,
-                        "retried": retried,
-                    }),
-                    chars > 0,
-                );
+                return json!({
+                    "slot": slot.as_str(),
+                    "engine": engine,
+                    "status": if chars > 0 { "passed" } else { "failed" },
+                    "classification": if chars > 0 { "passed" } else { "guarantee_violation" },
+                    "code": if chars > 0 { Value::Null } else { json!("empty_output") },
+                    "chars": chars,
+                    "preview": truncate(&result.optimized_text, 120),
+                    "elapsedMs": elapsed_ms(started),
+                    "attempts": attempts,
+                    "retried": attempts > 1,
+                    "error": if chars > 0 { Value::Null } else { json!("prompt optimization returned empty text") },
+                });
             }
-            Ok(Err(error)) => last_error = error.to_string(),
-            Err(_) => last_error = "timeout".to_string(),
+            Ok(Err(error)) => {
+                last_code = error.code();
+                last_error = error.to_string();
+            }
+            Err(_) => {
+                last_code = "timeout".to_string();
+                last_error = "timeout".to_string();
+            }
         }
-        if attempts == 1 {
-            retried = true;
-            eprintln!(
-                "[providers-live] {agent_id}: prompt optimization retried once after: {last_error}"
-            );
-        }
+        eprintln!(
+            "[providers-live] {engine}: prompt optimization attempt {attempts} failed: {last_error}"
+        );
     }
 
-    (
-        json!({
-            "status": "failed",
-            "engine": agent_id,
-            "elapsedMs": elapsed_ms(started),
-            "attempts": attempts,
-            "retried": retried,
-            "error": last_error,
-        }),
-        false,
-    )
+    json!({
+        "slot": slot.as_str(),
+        "engine": engine,
+        "status": "failed",
+        "classification": classify_failure(&last_code),
+        "code": last_code,
+        "elapsedMs": elapsed_ms(started),
+        "attempts": attempts,
+        "retried": attempts > 1,
+        "error": last_error,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -839,6 +1421,405 @@ fn entry_count(dir: &Path) -> usize {
     fs::read_dir(dir)
         .map(|entries| entries.filter_map(Result::ok).count())
         .unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
+// external session storage (strictly read-only)
+// ---------------------------------------------------------------------------
+
+/// Read-only fingerprint of the host's **real** external session stores.
+///
+/// `HOME` is deliberately not redirected by this gate, so these are the user's own files.
+/// Every read is read-only: SQLite is opened with `SQLITE_OPEN_READ_ONLY`, rollout files
+/// are only read, and conversation directories are only listed.
+#[derive(Clone, Debug, Default)]
+struct ExternalSessions {
+    /// `id -> directory` for OpenCode's `session` table.
+    opencode_session: BTreeMap<String, String>,
+    /// `id -> directory` for OpenCode's `session_v2` table.
+    opencode_session_v2: BTreeMap<String, String>,
+    /// `relative path -> cwd` for every Codex rollout file.
+    codex_rollouts: BTreeMap<String, String>,
+    /// Antigravity conversation id -> the store file backing it, across both profile roots.
+    antigravity_conversations: BTreeMap<String, PathBuf>,
+}
+
+impl ExternalSessions {
+    fn capture(config: &VerifyConfig, recorder: &mut Recorder) -> Self {
+        let Some(home) = dirs::home_dir() else {
+            recorder.fail("external", "could not resolve the host home directory");
+            return Self::default();
+        };
+        let mut snapshot = Self::default();
+
+        if config.selects("opencode") {
+            let db = home.join(".local/share/opencode/opencode.db");
+            for table in ["session", "session_v2"] {
+                match read_opencode_table(&db, table) {
+                    Ok(rows) => {
+                        if table == "session" {
+                            snapshot.opencode_session = rows;
+                        } else {
+                            snapshot.opencode_session_v2 = rows;
+                        }
+                    }
+                    Err(error) => recorder.fail(
+                        "external",
+                        format!("could not read OpenCode `{table}` read-only: {error}"),
+                    ),
+                }
+            }
+        }
+
+        if config.selects("codex") {
+            let root = home.join(".codex/sessions");
+            match read_codex_rollouts(&root) {
+                Ok(rows) => snapshot.codex_rollouts = rows,
+                Err(error) => recorder.fail(
+                    "external",
+                    format!(
+                        "could not read Codex rollouts under {}: {error}",
+                        root.display()
+                    ),
+                ),
+            }
+        }
+
+        if config.selects("antigravity") {
+            for root in [
+                home.join(".gemini/antigravity/conversations"),
+                home.join(".gemini/antigravity-acp/conversations"),
+            ] {
+                match read_antigravity_conversations(&root) {
+                    Ok(ids) => snapshot.antigravity_conversations.extend(ids),
+                    Err(error) => recorder.fail(
+                        "external",
+                        format!(
+                            "could not list Antigravity conversations under {}: {error}",
+                            root.display()
+                        ),
+                    ),
+                }
+            }
+        }
+
+        snapshot
+    }
+
+    fn counts(&self) -> Value {
+        json!({
+            "opencodeSession": self.opencode_session.len(),
+            "opencodeSessionV2": self.opencode_session_v2.len(),
+            "codexRollouts": self.codex_rollouts.len(),
+            "antigravityConversations": self.antigravity_conversations.len(),
+        })
+    }
+
+    /// Splits everything that appeared since `previous` into "attributable to this run" and
+    /// "unrelated concurrent host activity".
+    fn residue_since(&self, previous: &Self, sandbox_marker: &str) -> Residue {
+        let mut residue = Residue::default();
+
+        for (table, current, before) in [
+            (
+                "opencode.session",
+                &self.opencode_session,
+                &previous.opencode_session,
+            ),
+            (
+                "opencode.session_v2",
+                &self.opencode_session_v2,
+                &previous.opencode_session_v2,
+            ),
+        ] {
+            for (id, directory) in current {
+                if before.contains_key(id) {
+                    continue;
+                }
+                let label = format!("{table}:{id} (directory={directory})");
+                if directory.contains(sandbox_marker) {
+                    residue.ours.push(label);
+                } else {
+                    residue.foreign.push(label);
+                }
+            }
+        }
+
+        for (path, cwd) in &self.codex_rollouts {
+            if previous.codex_rollouts.contains_key(path) {
+                continue;
+            }
+            let label = format!("codex:{path} (cwd={cwd})");
+            if cwd.contains(sandbox_marker) {
+                residue.ours.push(label);
+            } else {
+                residue.foreign.push(label);
+            }
+        }
+
+        for id in self.antigravity_conversations.keys() {
+            if previous.antigravity_conversations.contains_key(id) {
+                continue;
+            }
+            residue.antigravity.push(id.clone());
+            // Antigravity keeps no working directory next to a conversation id, so the
+            // attribution has to come from the store file itself: the trajectory records the
+            // probe/execution workspace path, which carries this run's unique sandbox name.
+            let path = self
+                .antigravity_conversations
+                .get(id)
+                .cloned()
+                .unwrap_or_default();
+            if file_contains_marker(&path, sandbox_marker) {
+                residue.antigravity_ours.push(id.clone());
+            } else {
+                residue.foreign.push(format!("antigravity:{id}"));
+            }
+        }
+
+        residue
+    }
+}
+
+/// Everything that appeared in the external stores since a previous snapshot.
+#[derive(Debug, Default)]
+struct Residue {
+    /// New OpenCode / Codex entries whose working directory belongs to this run — hard residue.
+    ours: Vec<String>,
+    /// New entries from unrelated concurrent host activity — reported, never failed.
+    foreign: Vec<String>,
+    /// Every new Antigravity conversation id.
+    antigravity: Vec<String>,
+    /// The subset of [`Self::antigravity`] whose store file references this run's sandbox.
+    antigravity_ours: Vec<String>,
+}
+
+fn read_opencode_table(db: &Path, table: &str) -> Result<BTreeMap<String, String>, String> {
+    if !db.exists() {
+        return Err(format!("{} does not exist", db.display()));
+    }
+    let connection = rusqlite::Connection::open_with_flags(
+        db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| format!("open read-only: {error}"))?;
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .map_err(|error| format!("busy_timeout: {error}"))?;
+    let sql = format!("SELECT id, directory FROM {table}");
+    let mut statement = connection
+        .prepare(&sql)
+        .map_err(|error| format!("prepare `{sql}`: {error}"))?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|error| format!("query `{sql}`: {error}"))?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (id, directory) = row.map_err(|error| format!("row: {error}"))?;
+        out.insert(id, directory);
+    }
+    Ok(out)
+}
+
+fn read_codex_rollouts(root: &Path) -> Result<BTreeMap<String, String>, String> {
+    if !root.exists() {
+        return Err("sessions root does not exist".to_string());
+    }
+    let mut out = BTreeMap::new();
+    collect_codex_rollouts(root, root, &mut out)?;
+    Ok(out)
+}
+
+fn collect_codex_rollouts(
+    root: &Path,
+    dir: &Path,
+    out: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|error| format!("read_dir: {error}"))?;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_codex_rollouts(root, &path, out)?;
+            continue;
+        }
+        if path.extension().and_then(|value| value.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        out.insert(relative, codex_rollout_cwd(&path).unwrap_or_default());
+    }
+    Ok(())
+}
+
+/// Reads the `cwd` recorded in a rollout file's `session_meta` header line.
+fn codex_rollout_cwd(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let value: Value = serde_json::from_str(line.trim()).ok()?;
+    value
+        .get("payload")
+        .and_then(|payload| payload.get("cwd"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn read_antigravity_conversations(root: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    if !root.exists() {
+        // A host without that profile root simply has no conversations there.
+        return Ok(BTreeMap::new());
+    }
+    let entries = fs::read_dir(root).map_err(|error| format!("read_dir: {error}"))?;
+    let mut out: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(id) = antigravity_conversation_id(&name) else {
+            continue;
+        };
+        // Prefer the main store file over its `-shm` / `-wal` siblings for attribution.
+        let preferred = root.join(format!("{id}.db"));
+        let path = if preferred.exists() {
+            preferred
+        } else {
+            entry.path()
+        };
+        out.entry(id).or_insert(path);
+    }
+    Ok(out)
+}
+
+fn antigravity_conversation_id(file_name: &str) -> Option<String> {
+    for suffix in [".db-shm", ".db-wal", ".db", ".meta", ".json"] {
+        if let Some(stripped) = file_name.strip_suffix(suffix) {
+            if !stripped.is_empty() {
+                return Some(stripped.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Read-only substring scan used to attribute an Antigravity conversation to this run.
+fn file_contains_marker(path: &Path, marker: &str) -> bool {
+    const SCAN_LIMIT: u64 = 32 * 1024 * 1024;
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut reader = BufReader::new(file.take(SCAN_LIMIT));
+    let mut buffer = Vec::new();
+    if reader.read_to_end(&mut buffer).is_err() {
+        return false;
+    }
+    buffer
+        .windows(marker.len())
+        .any(|window| window == marker.as_bytes())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn external_report(
+    baseline: &ExternalSessions,
+    after_probes: &ExternalSessions,
+    after_business: &ExternalSessions,
+    sandbox_marker: &str,
+    config: &VerifyConfig,
+    recorder: &mut Recorder,
+) -> Value {
+    let probe_residue = after_probes.residue_since(baseline, sandbox_marker);
+    let post_probe_residue = after_business.residue_since(after_probes, sandbox_marker);
+    let total_residue = after_business.residue_since(baseline, sandbox_marker);
+
+    // 1 · OpenCode / Codex must never gain anything attributable to this run — not from the
+    //     probe, not from a business request. This is the ticket's zero-residue guarantee.
+    if !total_residue.ours.is_empty() {
+        recorder.fail(
+            "external",
+            format!(
+                "外部会话存储新增 {} 条本轮归属的会话：{:?}",
+                total_residue.ours.len(),
+                total_residue.ours
+            ),
+        );
+    }
+
+    // 2 · Antigravity must never *execute* after its probe: it is capability-gated out of the
+    //     stateless class, so any conversation appearing after phase B is a gate breach.
+    if !post_probe_residue.antigravity.is_empty() {
+        recorder.fail(
+            "external",
+            format!(
+                "探活之后 Antigravity 外部存储仍新增 {} 条会话（它已被门控禁止执行）：{:?}",
+                post_probe_residue.antigravity.len(),
+                post_probe_residue.antigravity
+            ),
+        );
+    }
+
+    // 3 · The Antigravity *probe* session cannot be deleted: 1.5.25 does not advertise
+    //     `sessionCapabilities.delete`, so the model-discovery session it must open is
+    //     inherently left behind. Spec #404 user story 13 accepts exactly this and requires
+    //     the conversation-sync layer to ignore it. It is therefore reported loudly, not
+    //     failed — but only when it is attributable to this run's probe.
+    if !probe_residue.antigravity_ours.is_empty() {
+        recorder.warn(
+            "external",
+            format!(
+                "Antigravity 探活在外部存储留下 {} 条会话 {:?}：该版本未宣告 session/delete，\
+                 探活拉取模型所建的会话按 spec 由会话同步忽略清单兜底，不计入本门禁的零残留范围",
+                probe_residue.antigravity_ours.len(),
+                probe_residue.antigravity_ours
+            ),
+        );
+    }
+
+    if !total_residue.foreign.is_empty() {
+        recorder.warn(
+            "external",
+            format!(
+                "外部会话存储新增 {} 条与本轮无关的会话（宿主并发活动，不判失败）：{:?}",
+                total_residue.foreign.len(),
+                total_residue.foreign
+            ),
+        );
+    }
+
+    let clean = total_residue.ours.is_empty() && post_probe_residue.antigravity.is_empty();
+    let residue = if clean { "none" } else { "present" };
+
+    json!({
+        "status": if recorder.failed_in("external") { "failed" } else { "passed" },
+        "sandboxMarker": sandbox_marker,
+        "providers": config.providers,
+        "baseline": baseline.counts(),
+        "afterProbes": after_probes.counts(),
+        "afterBusiness": after_business.counts(),
+        "probeResidue": {
+            "ours": probe_residue.ours,
+            "foreign": probe_residue.foreign,
+            "antigravity": probe_residue.antigravity,
+            "antigravityOurs": probe_residue.antigravity_ours,
+        },
+        "postProbeResidue": {
+            "ours": post_probe_residue.ours,
+            "foreign": post_probe_residue.foreign,
+            "antigravity": post_probe_residue.antigravity,
+            "antigravityOurs": post_probe_residue.antigravity_ours,
+        },
+        "residue": {
+            "ours": total_residue.ours,
+            "foreign": total_residue.foreign,
+            "probeAntigravity": probe_residue.antigravity_ours,
+            "postProbeAntigravity": post_probe_residue.antigravity,
+            "verdict": residue,
+        },
+        "clean": clean,
+    })
 }
 
 fn elapsed_ms(started: Instant) -> u128 {

@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 
 use super::{
-    acp_flavor::{capabilities_for_version, client_info, models_from_session},
+    acp_flavor::{capabilities_for_version, client_info, models_from_session, runtime_modes},
     auth::{
         guard_native_prompt, sign_out_instance, AntigravityAuthController,
         AntigravityCommandOrigin, AntigravityLifecycleOutcome,
@@ -28,13 +28,25 @@ use super::{
     platform::AntigravityPlatform,
     profile::{has_saved_sign_in, prepare_profile, AntigravityProfile},
     session::{
-        AntigravityNewSessionRequest, AntigravitySession, AntigravitySessionOptions,
-        AntigravityTransport,
+        AntigravityHandshake, AntigravityNewSessionRequest, AntigravitySession,
+        AntigravitySessionOptions, AntigravityTransport,
     },
     spawn::{build_launch_plan, AntigravityLaunchInput, AntigravityLaunchPlan},
     storage::{resolve_instance_directories, AntigravityInstanceDirectories},
     usage::AntigravityUsageReader,
 };
+
+/// Independent short deadline for the probe teardown `session/delete`.
+///
+/// A wedged agent must never hold a probe open: failure only warns, because the probe result
+/// itself is already complete.
+const SESSION_DELETE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2_500);
+
+/// Result of one two-phase active probe.
+struct AntigravityProbeOutcome {
+    models: Vec<ModelDescriptor>,
+    handshake: AntigravityHandshake,
+}
 
 /// Creates the ACP transport for one fully prepared Antigravity process.
 pub trait AntigravityTransportFactory: Send + Sync {
@@ -269,6 +281,93 @@ impl AntigravityDriver {
     ) -> ProviderCapabilities {
         capabilities_for_version(auth.auth_method.supports_usage_query(), version)
     }
+
+    /// Fills the capability snapshot from a real `initialize` handshake.
+    ///
+    /// Every session-lifecycle and multimodal field comes from what the agent advertised.
+    /// Only the driver's own client-side facts — which the handshake cannot speak to — are
+    /// layered on top, so a static default can never overwrite handshake truth.
+    fn capabilities_from_handshake(
+        &self,
+        auth: &AntigravityAuthConfig,
+        negotiated: &agent_client_protocol::schema::v1::AgentCapabilities,
+    ) -> ProviderCapabilities {
+        let mut capabilities = crate::acp::capabilities_from_handshake(negotiated);
+        capabilities.supports_native_subagents = true;
+        capabilities.subagents_read_only = true;
+        capabilities.supports_usage_query = auth.auth_method.supports_usage_query();
+        capabilities.native_permission_enforcement = true;
+        capabilities.supported_permission_modes = runtime_modes(false);
+        // Antigravity itself offers no plan mode, no elicitation and no background-work
+        // reporting; the generic ACP projection would otherwise claim the protocol maximum.
+        capabilities.supports_plan_mode = false;
+        capabilities.emits_proposed_plan = false;
+        capabilities.supports_structured_questions = false;
+        capabilities.supports_background_work_wait = false;
+        // `supports_text_generation` is deliberately **not** overridden here: it is a
+        // client-side protocol guarantee of any conformant ACP agent (the generic projection
+        // owns it), and pinning it off would keep an upgraded Antigravity permanently locked
+        // out of the stateless one-shot businesses even after it declares `session/delete`.
+        capabilities
+    }
+
+    /// Runs the two-phase active probe in a canonicalized throw-away workspace.
+    ///
+    /// Phase 1 is a bare `initialize` (zero session side effects); phase 2 creates one session
+    /// with explicitly empty `mcpServers` to read the model catalog. Teardown deletes that
+    /// session when the handshake declared `sessionCapabilities.delete`, waits for the child to
+    /// exit, and only then reclaims the scratch directory.
+    async fn run_active_probe(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<AntigravityProbeOutcome, ProviderError> {
+        let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
+        let cwd = crate::core::canonicalize_workspace(scratch.path())?;
+        let prepared = self.prepare(config, config.storage_layout, Some(&cwd), true)?;
+        let transport = self.transport_factory.spawn(&prepared.plan)?;
+        let handshake = transport
+            .initialize(client_info(prepared.executable.version.as_deref()))
+            .await?;
+        let native = transport
+            .new_session(AntigravityNewSessionRequest {
+                // The probe session itself must live in the canonicalized throw-away
+                // directory, not in the account's real Gemini home: a probe must not leave
+                // anything behind in the user's own profile.
+                cwd: cwd.clone(),
+                extra_roots: Vec::new(),
+                mcp_servers: Vec::new(),
+            })
+            .await?;
+        let models = models_from_session(&native.config_options, &BTreeMap::new());
+        if let Err(error) = transport.close_session(&native.session_id).await {
+            tracing::warn!(
+                action = "antigravity.probe.session_close_warning",
+                error = %error,
+                "the probe session could not be closed cleanly"
+            );
+        }
+        if handshake
+            .agent_capabilities
+            .session_capabilities
+            .delete
+            .is_some()
+        {
+            if let Err(error) = transport
+                .delete_session(&native.session_id, SESSION_DELETE_TIMEOUT)
+                .await
+            {
+                tracing::warn!(
+                    action = "antigravity.probe.session_delete_warning",
+                    error = %error,
+                    "the probe session could not be deleted from the agent's history"
+                );
+            }
+        }
+        transport.shutdown().await;
+        drop(prepared.lease);
+        drop(scratch);
+        Ok(AntigravityProbeOutcome { models, handshake })
+    }
 }
 
 #[async_trait]
@@ -283,6 +382,33 @@ impl ProviderAdapter for AntigravityDriver {
     ) -> Result<ProviderCapabilities, ProviderError> {
         let auth = AntigravityAuthConfig::from_instance_config(config)?;
         Ok(self.capabilities_for(&auth, self.runtime_version(config).as_deref()))
+    }
+
+    async fn probe_capabilities(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<agent_contracts::CapabilityProbe, ProviderError> {
+        let auth = AntigravityAuthConfig::from_instance_config(config)?;
+        let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
+        let cwd = crate::core::canonicalize_workspace(scratch.path())?;
+        let prepared = self.prepare(config, config.storage_layout, Some(&cwd), true)?;
+        let transport = self.transport_factory.spawn(&prepared.plan)?;
+        // Phase 1 only: a bare `initialize`. No session is created, so nothing is written into
+        // the agent's own history.
+        let handshake = transport
+            .initialize(client_info(prepared.executable.version.as_deref()))
+            .await;
+        transport.shutdown().await;
+        drop(prepared.lease);
+        drop(scratch);
+        let handshake = handshake?;
+        Ok(agent_contracts::CapabilityProbe {
+            capabilities: self.capabilities_from_handshake(&auth, &handshake.agent_capabilities),
+            probed_version: handshake
+                .agent_version
+                .or_else(|| prepared.executable.version.clone()),
+            auth_method: handshake.auth_method,
+        })
     }
 
     async fn probe_status(
@@ -324,7 +450,9 @@ impl ProviderAdapter for AntigravityDriver {
         } else {
             ProviderAuthStatus::Unauthenticated
         };
-        let capabilities = self.capabilities_for(&auth, version.as_deref());
+        // Passive: nothing has shaken hands, so the snapshot stays all-false + unprobed
+        // instead of publishing the version-table declaration as if it were observed truth.
+        let capabilities = ProviderCapabilities::default();
         let (state, error_code, mut message) = if !config.enabled {
             (ProviderHealthState::Disabled, None, None)
         } else if !installed {
@@ -362,6 +490,7 @@ impl ProviderAdapter for AntigravityDriver {
             auth_status,
             account_identifier: config.account_identifier.clone(),
             version,
+            probed_version: None,
             capabilities,
             models: Vec::new(),
             models_retained: true,
@@ -373,11 +502,11 @@ impl ProviderAdapter for AntigravityDriver {
         if mode == ProbeMode::ActiveRefresh && snapshot.installed && config.enabled {
             // Antigravity exposes no health endpoint: the honest active answer is a real
             // `agy acp` handshake in a throw-away workspace, which also yields the models.
-            match self.discover_models(config).await {
+            match self.run_active_probe(config).await {
                 // A handshake that reports no models proves the runtime started but not that
                 // it can serve a turn: the account/plan behind this profile cannot be sent a
                 // model, so the instance is not ready. Passive probes stay untouched.
-                Ok(models) if models.is_empty() => {
+                Ok(outcome) if outcome.models.is_empty() => {
                     snapshot.models.clear();
                     snapshot.state = ProviderHealthState::Error;
                     snapshot.available = false;
@@ -388,8 +517,14 @@ impl ProviderAdapter for AntigravityDriver {
                             .to_string(),
                     );
                 }
-                Ok(models) => {
-                    snapshot.models = models;
+                Ok(outcome) => {
+                    snapshot.models = outcome.models;
+                    snapshot.capabilities = self
+                        .capabilities_from_handshake(&auth, &outcome.handshake.agent_capabilities);
+                    snapshot.probed_version = outcome
+                        .handshake
+                        .agent_version
+                        .or_else(|| snapshot.version.clone());
                     snapshot.state = ProviderHealthState::Ready;
                     snapshot.available = true;
                     snapshot.error_code = None;
@@ -411,23 +546,7 @@ impl ProviderAdapter for AntigravityDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
-        let prepared = self.prepare(config, config.storage_layout, Some(scratch.path()), true)?;
-        let transport = self.transport_factory.spawn(&prepared.plan)?;
-        transport
-            .initialize(client_info(prepared.executable.version.as_deref()))
-            .await?;
-        let native = transport
-            .new_session(AntigravityNewSessionRequest {
-                cwd: prepared.profile.gemini_home.clone(),
-                extra_roots: Vec::new(),
-                mcp_servers: Vec::new(),
-            })
-            .await?;
-        let models = models_from_session(&native.config_options, &BTreeMap::new());
-        transport.close_session(&native.session_id).await?;
-        drop(prepared.lease);
-        Ok(models)
+        Ok(self.run_active_probe(config).await?.models)
     }
 
     async fn read_usage_limits(

@@ -6,7 +6,7 @@ use crate::backend::application::memory::recent::{
     RecentConversationSessionListParams, RecentConversationView,
 };
 use crate::backend::application::{AppResult, AppService, ConversationOutlineParams};
-use crate::backend::domain::agents::{ActionId, AgentId};
+
 use crate::backend::domain::conversations::outline::ConversationOutlineDetailLevel;
 use crate::backend::domain::conversations::ConversationOutline;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
@@ -104,33 +104,32 @@ impl AppService {
             skipped_count: 0,
         };
 
-        // 确定执行端口与 AgentId / Model
-        let (execution_port, agent_id, model) = match port_override {
-            Some(port) => {
-                let resolved =
-                    self.resolve_available_agent_for(&ActionId::new("memory.generation"));
-                let (agent_id, model) = match resolved {
-                    Ok((a, m)) => (a, m),
-                    Err(_) => (
-                        AgentId::parse("memory-generation").expect("static agent id is valid"),
-                        None,
-                    ),
-                };
-                (port, agent_id, model)
-            }
-            None => {
-                let resolved =
-                    self.resolve_available_agent_for(&ActionId::new("memory.generation"));
-                match resolved {
-                    Ok((agent_id, model)) => (self.agent_execution_port.as_ref(), agent_id, model),
-                    Err(_) => {
-                        // 无可用认知 Agent，止血关停，不向磁盘写入任何产物
-                        report.skipped_count = recent_sessions.len();
-                        return Ok(report);
-                    }
-                }
+        // 解析 `memory.cognition` 绑定。绑定失效（实例被停用/卸载/不再满足无痕门控）时
+        // 止血关停，绝不静默偷换到其他实例 —— 那会误耗主力付费配额。
+        let execution_port: &dyn AgentExecutionPort = match port_override {
+            Some(port) => port,
+            None => self.agent_execution_port.as_ref(),
+        };
+        let binding = match self
+            .resolve_ai_binding_with_port(
+                agent_contracts::AiBusinessSlot::MemoryCognition,
+                execution_port,
+            )
+            .await
+        {
+            Ok(binding) => binding,
+            Err(error) => {
+                tracing::warn!(
+                    action = "memory.cognition.binding",
+                    error = %error,
+                    "记忆认知提炼绑定需修复，本次全量回溯止血关停"
+                );
+                report.skipped_count = recent_sessions.len();
+                return Ok(report);
             }
         };
+        let instance_id = binding.instance_id;
+        let model = binding.model;
 
         for item in recent_sessions {
             let session = item.session;
@@ -213,7 +212,7 @@ impl AppService {
             // 执行 2 步轻量 Agent 循环（含 JSON 脱壳与单次重试）
             let loop_res = execute_inspect_commit_loop(
                 execution_port,
-                &agent_id,
+                &instance_id,
                 model.as_deref(),
                 &session.id,
                 &short_id,

@@ -32,6 +32,7 @@ fn open_input() -> OpenSessionRequest {
         interaction_mode: InteractionMode::Default,
         model_selection: None,
         resume_native_thread_id: None,
+        execution_mode: None,
     }
 }
 
@@ -460,5 +461,107 @@ fn turn_start_takes_the_tagged_sandbox_policy_object() {
     assert_eq!(
         sandbox_policy(PermissionMode::FullAccess),
         json!({ "type": "dangerFullAccess" })
+    );
+}
+
+/// Serves just enough of the app-server protocol to observe one `thread/start`.
+async fn observe_thread_start(
+    mode: agent_contracts::AgentExecutionMode,
+    permission_mode: PermissionMode,
+) -> Value {
+    let (protocol, server) = protocol_pair();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let (reader, mut writer) = tokio::io::split(server);
+        let mut lines = BufReader::new(reader).lines();
+        let mut tx = Some(tx);
+        while let Some(line) = lines.next_line().await.expect("line") {
+            let frame: Value = serde_json::from_str(&line).expect("json");
+            let Some(method) = frame.get("method").and_then(Value::as_str) else {
+                continue;
+            };
+            let id = frame.get("id").cloned();
+            match method {
+                "initialize" => {
+                    write(
+                        &mut writer,
+                        json!({ "id": id, "result": { "userAgent": "codex/0.174.0" } }),
+                    )
+                    .await;
+                }
+                "thread/start" => {
+                    if let Some(tx) = tx.take() {
+                        let _ = tx.send(frame["params"].clone());
+                    }
+                    write(
+                        &mut writer,
+                        json!({ "id": id, "result": { "thread": { "id": "native-thread-1" } } }),
+                    )
+                    .await;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let mut input = open_input();
+    input.execution_mode = Some(mode);
+    let session = open_with_protocol(input, protocol, None)
+        .await
+        .expect("session");
+    let mut ensure = ensure_input();
+    ensure.permission_mode = permission_mode;
+    session.ensure_thread(ensure).await.expect("thread");
+    rx.await.expect("thread/start observed")
+}
+
+#[tokio::test]
+async fn one_shot_thread_start_is_ephemeral_read_only_and_mounts_no_user_mcp_server() {
+    let params = observe_thread_start(
+        agent_contracts::AgentExecutionMode::OneShot,
+        PermissionMode::Supervised,
+    )
+    .await;
+    assert_eq!(params["ephemeral"], json!(true));
+    assert_eq!(params["sandbox"], json!("read-only"));
+    assert_eq!(params["approvalPolicy"], json!("untrusted"));
+    assert_eq!(
+        params["config"]["mcp_servers"],
+        json!({}),
+        "the user's own MCP servers must not be mounted into an internal one-shot task"
+    );
+}
+
+#[tokio::test]
+async fn one_shot_clamps_full_access_to_read_only_sandbox() {
+    let params = observe_thread_start(
+        agent_contracts::AgentExecutionMode::OneShot,
+        PermissionMode::FullAccess,
+    )
+    .await;
+    assert_eq!(params["ephemeral"], json!(true));
+    assert_eq!(params["sandbox"], json!("read-only"));
+    assert_eq!(params["approvalPolicy"], json!("untrusted"));
+    assert_eq!(params["config"]["mcp_servers"], json!({}));
+}
+
+#[tokio::test]
+async fn persistent_thread_start_keeps_native_state_and_user_mcp_servers() {
+    let params = observe_thread_start(
+        agent_contracts::AgentExecutionMode::Persistent {
+            context_key: "recall".to_string(),
+            replay: false,
+            restore_only: false,
+        },
+        PermissionMode::AutoAcceptEdits,
+    )
+    .await;
+    assert!(
+        params.get("ephemeral").is_none(),
+        "a persistent session must keep its native thread: {params}"
+    );
+    assert!(
+        params["config"].get("mcp_servers").is_none(),
+        "a persistent session must not lose the user's MCP servers: {params}"
     );
 }

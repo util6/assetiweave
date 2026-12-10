@@ -14,6 +14,24 @@ export const KNOWN_PROVIDERS = [...GOLDEN_TRIANGLE, "claude"];
 /** Lower bound for the live official CDN catalog, mirrored from the Rust gate. */
 export const MIN_MARKET_ENTRIES = 20;
 
+/**
+ * Engines that must be admitted to the stateless-ephemeral workload class and therefore
+ * carry the real business end-to-end matrix.
+ * @type {string[]}
+ */
+export const ADMITTED_BUSINESS_ENGINES = ["opencode", "codex"];
+
+/**
+ * Antigravity releases the Rust gate pins as **not** advertising
+ * `sessionCapabilities.delete`. Mirrored here so the node layer re-checks the same
+ * expectation instead of trusting a single `status` field.
+ * @type {string[]}
+ */
+export const ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS = ["1.5.25"];
+
+/** Engines whose native traceless mode must make them admissible. */
+const EPHEMERAL_REQUIRED = ["opencode", "codex", "claude"];
+
 const REPORT_BEGIN = "ASSETIWEAVE_VERIFY_REPORT_BEGIN";
 const REPORT_END = "ASSETIWEAVE_VERIFY_REPORT_END";
 
@@ -28,20 +46,29 @@ const USAGE_TEXT = `用法:
   --provider <id>        指定待核验的引擎（可重复或逗号分隔：opencode / antigravity / codex / claude）
                          缺省核验黄金三角 opencode + antigravity + codex
   --skip-market          跳过阶段 A（官方 CDN 市场拉取）
-  --skip-ai              跳过阶段 C（卡片翻译与提示词优化端到端）
+  --skip-ai              跳过阶段 D（卡片翻译与提示词优化端到端）
   --cargo-target-dir <p> 指定 Rust 编译缓存目录（默认取环境变量 CARGO_TARGET_DIR）
   -h, --help             显示帮助信息
 
-三个阶段：
+四个阶段：
   A · 官方 CDN ACP 市场：真实拉取 ${"https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"}
       并断言可用条目 >= ${MIN_MARKET_ENTRIES}、图标落在受信 CDN 域名内。
-  B · 黄金三角真机探活：ProviderService::probe_active 断言 Ready、版本与动态模型非空
-      （agy / opencode 不回报版本属已知情况；单引擎允许重试一次并在报告中标注）。
-  C · 单环境业务端到端：经 AppService::translate_conversation_card 与 optimize_prompt
-      真机跑通最小请求，并断言受管缓存下的临时执行目录无残留。
+  B · 黄金三角真机探活 + 能力真值：ProviderService::probe_active 断言 Ready 与动态模型非空，
+      并断言 probedVersion 非空、probeState=confirmed；codex / opencode 必须
+      supportsEphemeralSession=true（opencode 需精确识别 sessionCapabilities.delete）；
+      antigravity 必须对已钉死的版本集合 ${ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS.join("/")} 诚实回报 false，
+      版本不在集合内时直接判失败，要求人工重新验收。
+  C · 能力门控拒绝：把 antigravity 用于单轮卡片翻译，断言执行门面在拉起子进程之前以
+      unsupported_capability 拒绝（缺失能力含 ephemeral_session），业务边界以
+      ai_binding_needs_repair 拒绝，且外部会话存储零新增。
+  D · 业务端到端与零残留：经 translation.card / prompt.optimization 业务绑定在准入引擎上
+      真机跑通最小请求，并断言受管缓存临时目录与宿主外部会话存储均无本轮归属的残留。
+      违反本仓自身护栏（tool_call_denied / unsupported_capability / output_limit …）永远硬失败；
+      上游环境缺口（账号不支持该模型、网关不可达）默认记为警告，可用环境变量
+      ASSETIWEAVE_VERIFY_REQUIRE_NATIVE=1 升为硬失败。
 
 真机入口全程使用临时 ASSETIWEAVE_HOME（tempfile），不触碰 ~/.assetiweave 的
-control_plane.sqlite 与业务会话库，结束即清理。`;
+control_plane.sqlite 与业务会话库，结束即清理；外部会话存储只读。`;
 
 /**
  * 解析命令行参数。
@@ -177,7 +204,10 @@ export function parseReport(stdout) {
   if (end < 0) {
     return null;
   }
-  const body = lines.slice(begin + 1, end).join("\n").trim();
+  const body = lines
+    .slice(begin + 1, end)
+    .join("\n")
+    .trim();
   if (!body) {
     return null;
   }
@@ -210,7 +240,10 @@ export function checkMarket(market, options = {}) {
   if (!Number.isFinite(entries) || entries < MIN_MARKET_ENTRIES) {
     problems.push(`官方 CDN 可用条目 ${entries} < ${MIN_MARKET_ENTRIES}`);
   }
-  if (Array.isArray(market.iconViolations) && market.iconViolations.length > 0) {
+  if (
+    Array.isArray(market.iconViolations) &&
+    market.iconViolations.length > 0
+  ) {
     problems.push(`图标元数据越界: ${market.iconViolations.join(", ")}`);
   }
   return problems;
@@ -243,10 +276,177 @@ export function checkEngines(engines, options) {
 }
 
 /**
- * 校验阶段 C：翻译与优化都返回有效文本，且临时目录无残留。
+ * 校验阶段 B 的能力真值断言（与 Rust 侧独立复核，不只看 status）。
+ * @param {Array<object>} engines
+ * @param {{ providers: string[] }} options
+ * @returns {string[]}
+ */
+export function checkCapabilities(engines, options) {
+  const problems = [];
+  const list = Array.isArray(engines) ? engines : [];
+  for (const provider of options.providers) {
+    const entry = list.find((item) => item?.id === provider);
+    if (!entry) {
+      continue; // checkEngines already reports the missing entry
+    }
+    const capabilities = entry.capabilities;
+    if (!capabilities || typeof capabilities !== "object") {
+      problems.push(`引擎 ${provider} 缺少能力快照`);
+      continue;
+    }
+    if (capabilities.status !== "passed") {
+      problems.push(
+        `引擎 ${provider} 能力真值未通过（status=${JSON.stringify(capabilities.status)}）`,
+      );
+    }
+    const probedVersion =
+      typeof capabilities.probedVersion === "string"
+        ? capabilities.probedVersion.trim()
+        : "";
+    if (!probedVersion) {
+      problems.push(`引擎 ${provider} 的 probedVersion 为空`);
+    }
+    if (capabilities.probeState !== "confirmed") {
+      problems.push(
+        `引擎 ${provider} 的 probeState=${JSON.stringify(capabilities.probeState)}，期望 confirmed`,
+      );
+    }
+
+    if (EPHEMERAL_REQUIRED.includes(provider)) {
+      if (capabilities.supportsEphemeralSession !== true) {
+        problems.push(
+          `引擎 ${provider} 的 supportsEphemeralSession=${JSON.stringify(
+            capabilities.supportsEphemeralSession,
+          )}，期望 true`,
+        );
+      }
+    }
+    if (
+      provider === "opencode" &&
+      capabilities.supportsNativeSessionDelete !== true
+    ) {
+      problems.push("引擎 opencode 未识别到 sessionCapabilities.delete");
+    }
+    if (provider === "antigravity") {
+      if (!ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS.includes(probedVersion)) {
+        problems.push(
+          `引擎 antigravity 的 probedVersion=${JSON.stringify(
+            probedVersion,
+          )} 不在已钉死的「未宣告 delete」版本集合 ${ANTIGRAVITY_NO_SESSION_DELETE_VERSIONS.join(
+            "/",
+          )} 内，需要人工重新验收该门禁`,
+        );
+      } else if (capabilities.supportsEphemeralSession !== false) {
+        problems.push(
+          `引擎 antigravity（${probedVersion}）的 supportsEphemeralSession=${JSON.stringify(
+            capabilities.supportsEphemeralSession,
+          )}，期望 false`,
+        );
+      } else if (capabilities.supportsNativeSessionDelete !== false) {
+        problems.push(
+          `引擎 antigravity（${probedVersion}）的 supportsNativeSessionDelete=${JSON.stringify(
+            capabilities.supportsNativeSessionDelete,
+          )}，期望 false`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * 校验阶段 C：Antigravity 的无状态任务必须被门控在拉起子进程之前拒绝。
+ * @param {object | null} gating
+ * @param {{ providers: string[] }} options
+ * @returns {string[]}
+ */
+export function checkGating(gating, options) {
+  if (!options.providers.includes("antigravity")) {
+    return [];
+  }
+  if (!gating || typeof gating !== "object") {
+    return ["阶段 C 未执行：报告中缺少门控核验结果"];
+  }
+  if (gating.status === "skipped") {
+    return [
+      `阶段 C 被跳过（${gating.reason ?? "-"}），但 antigravity 在本次选择内`,
+    ];
+  }
+  const problems = [];
+  if (gating.status !== "passed") {
+    problems.push(`阶段 C 未通过（status=${JSON.stringify(gating.status)}）`);
+  }
+
+  const port = gating.port ?? {};
+  if (port.code !== "unsupported_capability") {
+    problems.push(
+      `执行门面未以 unsupported_capability 拒绝（code=${JSON.stringify(port.code)}）`,
+    );
+  }
+  if (port.unconfirmed !== false) {
+    problems.push(
+      `执行门面回报 unconfirmed=${JSON.stringify(port.unconfirmed)}；已主动探活的实例必须是「实测不支持」`,
+    );
+  }
+  const missing = Array.isArray(port.missing) ? port.missing : [];
+  if (!missing.includes("ephemeral_session")) {
+    problems.push(
+      `执行门面缺失能力列表未包含 ephemeral_session: ${JSON.stringify(missing)}`,
+    );
+  }
+
+  const business = gating.business ?? {};
+  if (business.code !== "ai_binding_needs_repair") {
+    problems.push(
+      `业务边界未以 ai_binding_needs_repair 拒绝（code=${JSON.stringify(business.code)}）`,
+    );
+  }
+  if (business.repairReason !== "capability_missing") {
+    problems.push(
+      `业务边界 repairReason=${JSON.stringify(business.repairReason)}，期望 capability_missing`,
+    );
+  }
+  const missingCapabilities = Array.isArray(business.missingCapabilities)
+    ? business.missingCapabilities
+    : [];
+  if (!missingCapabilities.includes("ephemeral_session")) {
+    problems.push(
+      `绑定视图缺失能力未包含 ephemeral_session: ${JSON.stringify(missingCapabilities)}`,
+    );
+  }
+  if (business.candidateSelectable !== false) {
+    problems.push(
+      "antigravity 在无状态任务候选中仍可选（candidateSelectable !== false）",
+    );
+  }
+
+  const scratch = gating.executionScratch ?? {};
+  if (Number(scratch.before ?? -1) !== Number(scratch.after ?? -2)) {
+    problems.push(
+      `被拒绝的执行创建了执行临时目录（before=${scratch.before} after=${scratch.after}）`,
+    );
+  }
+
+  const conversations = gating.antigravityConversations ?? {};
+  const created = Array.isArray(conversations.new) ? conversations.new : [];
+  if (created.length > 0) {
+    problems.push(
+      `被拒绝的执行在 Antigravity 外部存储留下了 ${created.length} 条新会话`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * 校验阶段 D：翻译与优化都返回有效文本，且临时目录无残留。
+ *
+ * 与 Rust 侧同一条判定：违反本仓自身护栏（`tool_call_denied` / `unsupported_capability` /
+ * `output_limit` …）永远硬失败；上游环境缺口（账号不支持该模型、网关不可达）只有在
+ * `--require-native` 或「没有任何准入引擎跑通矩阵」时才是硬失败。
+ *
  * @param {object | null} business
  * @param {object | null} scratch
- * @param {{ skipAi: boolean }} options
+ * @param {{ skipAi: boolean, providers: string[], requireNative?: boolean }} options
  * @returns {string[]}
  */
 export function checkBusiness(business, scratch, options = {}) {
@@ -260,27 +460,104 @@ export function checkBusiness(business, scratch, options = {}) {
   if (options.skipAi) {
     return problems;
   }
-  if (!business || business.status === "skipped") {
-    problems.push("阶段 C 未执行：报告中缺少业务端到端结果");
+  const providers = Array.isArray(options.providers) ? options.providers : [];
+  const expectedEngines = ADMITTED_BUSINESS_ENGINES.filter((engine) =>
+    providers.includes(engine),
+  );
+  if (expectedEngines.length === 0) {
     return problems;
   }
-  for (const key of ["translation", "optimization"]) {
-    const item = business[key];
-    if (!item) {
-      problems.push(`阶段 C 缺少 ${key} 结果`);
-      continue;
-    }
-    if (item.status !== "passed") {
-      problems.push(
-        `${key} 未通过（status=${JSON.stringify(item.status)}${
-          item.error ? `, error=${item.error}` : ""
-        }）`,
+  if (!business || business.status === "skipped") {
+    problems.push("阶段 D 未执行：报告中缺少业务端到端结果");
+    return problems;
+  }
+
+  const runs = Array.isArray(business.runs) ? business.runs : [];
+  if (runs.length === 0) {
+    problems.push("阶段 D 缺少业务请求记录");
+  }
+  for (const engine of expectedEngines) {
+    for (const slot of ["translation.card", "prompt.optimization"]) {
+      const run = runs.find(
+        (item) => item?.engine === engine && item?.slot === slot,
       );
-      continue;
+      if (!run) {
+        problems.push(`阶段 D 缺少 ${engine} 上的 ${slot} 请求`);
+        continue;
+      }
+      if (run.status === "passed") {
+        if (!Number.isFinite(Number(run.chars)) || Number(run.chars) <= 0) {
+          problems.push(`${engine} 上的 ${slot} 返回空文本`);
+        }
+        continue;
+      }
+      const classification = run.classification ?? "upstream_environment";
+      if (classification === "guarantee_violation") {
+        problems.push(
+          `${engine} 上的 ${slot} 违反本仓自身护栏（${run.code ?? "?"}）：${run.error ?? ""}`,
+        );
+      } else if (options.requireNative) {
+        problems.push(
+          `${engine} 上的 ${slot} 未通过（上游环境缺口，--require-native）：${run.error ?? ""}`,
+        );
+      }
     }
-    if (!Number.isFinite(Number(item.chars)) || Number(item.chars) <= 0) {
-      problems.push(`${key} 返回空文本`);
+  }
+
+  const completed = Array.isArray(business.completedEngines)
+    ? business.completedEngines
+    : [];
+  if (completed.length === 0) {
+    problems.push("没有任何准入引擎跑通业务矩阵");
+  }
+
+  const bindings = Array.isArray(business.bindings) ? business.bindings : [];
+  for (const binding of bindings) {
+    if (binding?.repairReason != null) {
+      problems.push(
+        `槽位 ${binding.slot} 在 ${binding.engine} 上绑定需修复（${binding.repairReason}）`,
+      );
     }
+  }
+  return problems;
+}
+
+/**
+ * 校验外部会话存储零残留。
+ *
+ * OpenCode（`session` + `session_v2`）与 Codex rollout 中任何本轮归属的新增都是硬失败；
+ * Antigravity 探活本身留下的会话（该版本未宣告 `session/delete`）按 spec 由会话同步忽略
+ * 清单兜底，因此只在「探活之后」出现的新会话才算门控泄漏。
+ *
+ * @param {object | null} external
+ * @returns {string[]}
+ */
+export function checkExternalSessions(external) {
+  if (!external || typeof external !== "object") {
+    return ["报告中缺少外部会话存储核验结果"];
+  }
+  if (external.status === "skipped") {
+    return [`外部会话存储核验被跳过（${external.reason ?? "-"}）`];
+  }
+  const problems = [];
+  const residue = external.residue ?? {};
+  const ours = Array.isArray(residue.ours) ? residue.ours : [];
+  if (ours.length > 0) {
+    problems.push(
+      `外部会话存储新增 ${ours.length} 条本轮归属的会话: ${ours.join(", ")}`,
+    );
+  }
+  const postProbe = external.postProbeResidue ?? {};
+  const leaked = Array.isArray(postProbe.antigravity)
+    ? postProbe.antigravity
+    : [];
+  if (leaked.length > 0) {
+    problems.push(
+      `探活之后 Antigravity 外部存储仍新增 ${leaked.length} 条会话: ${leaked.join(", ")}`,
+    );
+  }
+  if (external.clean !== true) {
+    problems.push("外部会话存储核验未标记为 clean");
   }
   return problems;
 }
@@ -288,7 +565,7 @@ export function checkBusiness(business, scratch, options = {}) {
 /**
  * 汇总全部阶段的判定与退出码。
  *
- * 只有「结构化报告 ok === true」且三个阶段复核都通过时才算绿；cargo 进程本身失败
+ * 只有「结构化报告 ok === true」且四个阶段复核都通过时才算绿；cargo 进程本身失败
  * （编译错误、测试 panic、缺少报告）一律非零。
  *
  * @param {{ report: object | null, cargoStatus: number | null, options: object }} input
@@ -304,11 +581,16 @@ export function aggregateResult({ report, cargoStatus, options }) {
   }
   if (report.ok !== true) {
     const failures = Array.isArray(report.failures) ? report.failures : [];
-    problems.push(...(failures.length > 0 ? failures : ["结构化摘要报告 ok=false"]));
+    problems.push(
+      ...(failures.length > 0 ? failures : ["结构化摘要报告 ok=false"]),
+    );
   }
   problems.push(...checkMarket(report.market, options));
   problems.push(...checkEngines(report.engines, options));
+  problems.push(...checkCapabilities(report.engines, options));
+  problems.push(...checkGating(report.gating, options));
   problems.push(...checkBusiness(report.business, report.scratch, options));
+  problems.push(...checkExternalSessions(report.externalSessions));
 
   const unique = [...new Set(problems)];
   const cargoOk = cargoStatus === 0;
@@ -348,31 +630,103 @@ export function formatReport(report, verdict, logger = console) {
   const engines = Array.isArray(report.engines) ? report.engines : [];
   for (const engine of engines) {
     const version = engine.version ?? "—";
-    const retry = engine.retried ? ` retried(${engine.retryReason ?? "transient"})` : "";
+    const retry = engine.retried
+      ? ` retried(${engine.retryReason ?? "transient"})`
+      : "";
     const note = engine.versionNote ? ` note=${engine.versionNote}` : "";
     lines.push(
       `  B · ${engine.id}: ${engine.status} health=${engine.health ?? "?"} ` +
         `version=${version} models=${engine.models ?? 0} ${engine.elapsedMs ?? "?"}ms${retry}${note}`,
     );
+    const capabilities = engine.capabilities ?? {};
+    if (
+      capabilities &&
+      typeof capabilities === "object" &&
+      "probeState" in capabilities
+    ) {
+      lines.push(
+        `      能力真值: ${capabilities.status ?? "?"} probedVersion=${capabilities.probedVersion ?? "—"} ` +
+          `probeState=${capabilities.probeState ?? "?"} ephemeral=${capabilities.supportsEphemeralSession} ` +
+          `delete=${capabilities.supportsNativeSessionDelete} resume=${capabilities.supportsNativeResume} ` +
+          `mcp=${capabilities.supportsMcpTools} text=${capabilities.supportsTextGeneration}`,
+      );
+    }
+  }
+
+  const gating = report.gating ?? {};
+  if (gating.status === "skipped") {
+    lines.push(`  C · 能力门控拒绝: skipped (${gating.reason ?? "-"})`);
+  } else {
+    const port = gating.port ?? {};
+    const business = gating.business ?? {};
+    const conversations = gating.antigravityConversations ?? {};
+    lines.push(
+      `  C · 能力门控拒绝: ${gating.status} engine=${gating.engine ?? "?"} slot=${gating.slot ?? "?"}`,
+    );
+    lines.push(
+      `      执行门面: ${port.status ?? "?"} code=${port.code ?? "?"} unconfirmed=${port.unconfirmed} ` +
+        `missing=${JSON.stringify(port.missing ?? [])} ${port.elapsedMs ?? "?"}ms`,
+    );
+    lines.push(
+      `      业务边界: ${business.status ?? "?"} code=${business.code ?? "?"} ` +
+        `repairReason=${business.repairReason ?? "—"} missing=${JSON.stringify(
+          business.missingCapabilities ?? [],
+        )} selectable=${business.candidateSelectable}`,
+    );
+    lines.push(
+      `      外部会话: before=${conversations.before ?? "?"} after=${conversations.after ?? "?"} ` +
+        `new=${(conversations.new ?? []).length}`,
+    );
   }
 
   const business = report.business ?? {};
   if (business.status === "skipped") {
-    lines.push(`  C · 业务端到端: skipped (${business.reason ?? "-"})`);
+    lines.push(`  D · 业务端到端: skipped (${business.reason ?? "-"})`);
   } else {
-    for (const key of ["translation", "optimization"]) {
-      const item = business[key] ?? {};
+    const runs = Array.isArray(business.runs) ? business.runs : [];
+    for (const run of runs) {
+      const detail =
+        run.status === "passed"
+          ? `chars=${run.chars ?? 0}`
+          : `${run.classification ?? "?"}/${run.code ?? "?"} ${run.error ?? ""}`;
       lines.push(
-        `  C · ${key}: ${item.status} engine=${item.engine ?? "?"} chars=${item.chars ?? 0} ` +
-          `${item.elapsedMs ?? "?"}ms${item.retried ? " (retried)" : ""}`,
+        `  D · ${run.slot}: ${run.status} engine=${run.engine ?? "?"} ${detail} ` +
+          `${run.elapsedMs ?? "?"}ms${run.retried ? " (retried)" : ""}`,
       );
     }
+    const completed = Array.isArray(business.completedEngines)
+      ? business.completedEngines
+      : [];
+    lines.push(`      跑通矩阵的引擎: ${completed.join(", ") || "<none>"}`);
   }
 
   const scratch = report.scratch ?? {};
   lines.push(
     `  临时目录清理: probe=${scratch.probeEntries ?? 0} execution=${scratch.executionEntries ?? 0}`,
   );
+
+  const external = report.externalSessions ?? {};
+  if (external.status === "skipped") {
+    lines.push(`  外部会话存储: skipped (${external.reason ?? "-"})`);
+  } else {
+    const baseline = external.baseline ?? {};
+    const after = external.afterBusiness ?? {};
+    const residue = external.residue ?? {};
+    const probeResidue = external.probeResidue ?? {};
+    lines.push(
+      `  外部会话存储: ${external.status} clean=${external.clean} ` +
+        `opencode(session ${baseline.opencodeSession ?? "?"}→${after.opencodeSession ?? "?"}, ` +
+        `session_v2 ${baseline.opencodeSessionV2 ?? "?"}→${after.opencodeSessionV2 ?? "?"}) ` +
+        `codex(${baseline.codexRollouts ?? "?"}→${after.codexRollouts ?? "?"}) ` +
+        `antigravity(${baseline.antigravityConversations ?? "?"}→${after.antigravityConversations ?? "?"})`,
+    );
+    lines.push(
+      `      本轮归属残留: ${(residue.ours ?? []).length} 条; ` +
+        `探活期 Antigravity 会话: ${(probeResidue.antigravityOurs ?? []).length} 条（协议未宣告 delete，spec 允许）; ` +
+        `无关并发活动: ${(residue.foreign ?? []).length} 条`,
+    );
+  }
+
   const warnings = Array.isArray(report.warnings) ? report.warnings : [];
   for (const warning of warnings) {
     lines.push(`  ! 警告: ${warning}`);
@@ -411,6 +765,11 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   const args = buildCargoArgs(parsed, { cargoTargetDir });
   const childEnv = buildVerifyEnv(parsed, env);
   const cwd = deps.cwd ?? repoRootFromScript();
+  const options = {
+    ...parsed,
+    requireNative:
+      String(env.ASSETIWEAVE_VERIFY_REQUIRE_NATIVE ?? "").trim() === "1",
+  };
 
   logger.log(
     `[providers-verify-live] 目标引擎: ${parsed.providers.join(", ")}` +
@@ -434,7 +793,7 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   const verdict = aggregateResult({
     report,
     cargoStatus: result.status ?? null,
-    options: parsed,
+    options,
   });
 
   if (report) {
@@ -447,7 +806,9 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   }
 
   if (!verdict.ok) {
-    logger.error(`[providers-verify-live] 失败: ${verdict.problems.join(" | ")}`);
+    logger.error(
+      `[providers-verify-live] 失败: ${verdict.problems.join(" | ")}`,
+    );
   }
   return verdict.exitCode;
 }

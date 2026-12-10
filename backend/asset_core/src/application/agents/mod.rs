@@ -1,5 +1,5 @@
 pub mod agent;
-pub mod composition;
+pub mod ai_bindings;
 pub mod session_item_view;
 pub mod session_view;
 
@@ -11,7 +11,11 @@ pub use crate::backend::infrastructure::agent_execution::{
     AgentConnectionResult, AgentModelOption, AgentModelsResult,
 };
 pub use agent::{AgentConnectionCheckRequest, AgentModelsRequest};
-pub use composition::resolve_agent_for;
+pub use ai_bindings::{
+    bindings_view, candidate_admission, candidate_view, persisted_binding, resolve_binding,
+    AiBindingCandidateView, AiBindingModelOption, AiBindingSlotView, AiBusinessBindingsView,
+    ResolvedAiBinding,
+};
 pub use session_view::{
     AgentSessionGetParams, AgentSessionGetResult, AgentSessionUnavailableView, AgentSessionView,
 };

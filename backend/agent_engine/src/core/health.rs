@@ -5,14 +5,31 @@
 //! resolves the executable and validates static configuration.
 
 use agent_contracts::{
-    DriverKind, ProbeMode, ProviderAuthStatus, ProviderCapabilities, ProviderHealthState,
-    ProviderInstanceConfig, ProviderStatusSnapshot,
+    CapabilityProbeState, DriverKind, ProbeMode, ProviderAuthStatus, ProviderCapabilities,
+    ProviderHealthState, ProviderInstanceConfig, ProviderStatusSnapshot,
 };
 use chrono::Utc;
 
 use crate::infrastructure::host_process::resolve_host_executable;
 
+/// Confirmation state for a driver whose capabilities are a pure function of the detected
+/// binary version.
+///
+/// A declaration is only as trustworthy as the version it was made for. With no detected
+/// version there is nothing to bind the verdict to, so the snapshot stays unprobed instead of
+/// claiming confirmation it cannot back.
+pub fn declared_probe_state(version: Option<&str>) -> CapabilityProbeState {
+    match version.map(str::trim).filter(|version| !version.is_empty()) {
+        Some(_) => CapabilityProbeState::Confirmed,
+        None => CapabilityProbeState::Unprobed,
+    }
+}
+
 /// Builds a [`ProviderStatusSnapshot`] without launching the provider process.
+///
+/// `capabilities` is taken verbatim from the caller, but its confirmation state is forced to
+/// [`CapabilityProbeState::Unprobed`]: nothing here shook hands, so a caller must never be
+/// able to hand a passive snapshot a set of pre-filled `true`s and have them read as truth.
 pub fn passive_status(
     config: &ProviderInstanceConfig,
     capabilities: &ProviderCapabilities,
@@ -49,7 +66,11 @@ pub fn passive_status(
         auth_status: ProviderAuthStatus::Unknown,
         account_identifier: config.account_identifier.clone(),
         version: None,
-        capabilities: capabilities.clone(),
+        probed_version: None,
+        capabilities: ProviderCapabilities {
+            probe_state: CapabilityProbeState::Unprobed,
+            ..capabilities.clone()
+        },
         models: Vec::new(),
         models_retained: false,
         usage_limits: None,

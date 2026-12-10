@@ -7,8 +7,9 @@
 use std::sync::Arc;
 
 use agent_contracts::{
-    DriverKind, ModelDescriptor, ProbeMode, ProviderAuthStatus, ProviderCapabilities,
-    ProviderError, ProviderHealthState, ProviderStatusSnapshot, UsageLimitsSnapshot,
+    CapabilityProbeState, DriverKind, ModelDescriptor, ProbeMode, ProviderAuthStatus,
+    ProviderCapabilities, ProviderError, ProviderHealthState, ProviderStatusSnapshot,
+    UsageLimitsSnapshot,
 };
 use chrono::Utc;
 
@@ -75,7 +76,7 @@ impl ProviderStatusCache {
             };
         }
 
-        ProviderStatusSnapshot {
+        let mut snapshot = ProviderStatusSnapshot {
             instance_id: config.instance_id.clone(),
             driver: config.driver.clone(),
             display_name: config.display_name.clone(),
@@ -92,6 +93,7 @@ impl ProviderStatusCache {
                 .version
                 .clone()
                 .or_else(|| runtime.and_then(|runtime| runtime.version.clone())),
+            probed_version: cached.probed_version.clone(),
             capabilities: cached.capabilities.clone(),
             models_retained: cached.models_retained
                 || (cached.error_code.is_some() && !cached.models.is_empty()),
@@ -100,7 +102,15 @@ impl ProviderStatusCache {
             checked_at: cached.checked_at,
             error_code: cached.error_code.clone(),
             message: cached.message.clone(),
-        }
+        };
+        // Passive hydration is where an upgraded binary is first noticed: the cached verdicts
+        // belong to `probed_version`, so a different detected version must stop them from
+        // being read as current truth.
+        invalidate_stale_capability_truth(
+            &mut snapshot,
+            runtime.and_then(|runtime| runtime.version.as_deref()),
+        );
+        snapshot
     }
 
     /// Runs a driver probe without starting an interactive session.
@@ -118,6 +128,7 @@ impl ProviderStatusCache {
         })?;
         let cached = self.repository.get_status(&config.instance_id).await?;
         let mut snapshot = adapter.probe_status(config, mode).await?;
+        carry_capability_truth(&mut snapshot, cached.as_ref());
         let custom = custom_supplements(&snapshot, cached.as_ref());
         if snapshot.models.is_empty() {
             if let Some(previous) = cached.as_ref() {
@@ -131,6 +142,44 @@ impl ProviderStatusCache {
         }
         snapshot.models = merge_model_lists(snapshot.models, custom);
         self.normalize(instance, runtime, &mut snapshot);
+        // Writing this row is what advances the `providers` domain: that domain has no
+        // `state_revisions` row of its own and is derived from `PRAGMA data_version` on
+        // `control_plane.sqlite` (see `desktop/src/state_invalidation/provider_pump.rs`), so a
+        // committed capability-cache write is the invalidation.
+        self.repository.upsert_status(&snapshot).await?;
+        Ok(snapshot)
+    }
+
+    /// Runs the **zero-session** `initialize` handshake and persists only the capability truth.
+    ///
+    /// This is the「零会话污染」seam a marketplace install or a custom ACP registration uses to
+    /// light up the capability matrix: no `session/new` is sent, so nothing can be written into
+    /// the agent's own history. Everything else in the previous write-back (models, usage,
+    /// health) is preserved, and a failed handshake writes nothing at all.
+    pub async fn handshake(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let config = &instance.config;
+        let adapter = self.registry.get(&config.driver).ok_or_else(|| {
+            ProviderServiceError::AdapterUnavailable {
+                driver: config.driver.as_str().to_string(),
+            }
+        })?;
+        let cached = self.repository.get_status(&config.instance_id).await?;
+        let probe = adapter.probe_capabilities(config).await?;
+
+        let mut snapshot = match cached {
+            Some(cached) => cached,
+            None => self.fallback_snapshot(instance, runtime),
+        };
+        snapshot.capabilities = probe.capabilities;
+        snapshot.probed_version = probe
+            .probed_version
+            .or_else(|| runtime.and_then(|runtime| runtime.version.clone()));
+        self.normalize(instance, runtime, &mut snapshot);
+        // Same `providers`-domain invalidation semantics as [`Self::probe`].
         self.repository.upsert_status(&snapshot).await?;
         Ok(snapshot)
     }
@@ -202,6 +251,7 @@ impl ProviderStatusCache {
         }
 
         self.normalize(instance, runtime, &mut snapshot);
+        // Same `providers`-domain invalidation semantics as [`Self::probe`].
         self.repository.upsert_status(&snapshot).await?;
         if let Some(progress) = progress {
             progress(crate::runtime::ProviderProgress {
@@ -265,6 +315,7 @@ impl ProviderStatusCache {
             auth_status: ProviderAuthStatus::Unknown,
             account_identifier: config.account_identifier.clone(),
             version: runtime.and_then(|runtime| runtime.version.clone()),
+            probed_version: None,
             capabilities: ProviderCapabilities::default(),
             models: self.manifest.models(&config.driver),
             models_retained: false,
@@ -315,6 +366,10 @@ impl ProviderStatusCache {
         if snapshot.version.is_none() {
             snapshot.version = runtime.and_then(|runtime| runtime.version.clone());
         }
+        let detected = runtime
+            .and_then(|runtime| runtime.version.clone())
+            .or_else(|| snapshot.version.clone());
+        invalidate_stale_capability_truth(snapshot, detected.as_deref());
         if !config.enabled {
             snapshot.state = ProviderHealthState::Disabled;
             snapshot.available = false;
@@ -340,6 +395,49 @@ impl ProviderStatusCache {
         cached: Option<&ProviderStatusSnapshot>,
     ) -> Option<UsageLimitsSnapshot> {
         cached.and_then(|snapshot| snapshot.usage_limits.clone())
+    }
+}
+
+/// Keeps previously confirmed capability truth when a fresh probe did not shake hands.
+///
+/// A passive probe must never erase a confirmed snapshot — that would make every background
+/// health check silently downgrade an instance back to「待探活确认」. It may only *invalidate*
+/// it, which [`invalidate_stale_capability_truth`] does when the binary version moved.
+fn carry_capability_truth(
+    snapshot: &mut ProviderStatusSnapshot,
+    cached: Option<&ProviderStatusSnapshot>,
+) {
+    if snapshot.capabilities.probe_state.is_confirmed() {
+        return;
+    }
+    let Some(previous) = cached else { return };
+    snapshot.capabilities = previous.capabilities.clone();
+    snapshot.probed_version = previous.probed_version.clone();
+}
+
+/// Marks a confirmed capability snapshot as needing revalidation when the binary on disk no
+/// longer matches the version its verdicts were observed against.
+///
+/// Only a *confirmed* snapshot can go stale: an unprobed one already refuses admission, and a
+/// snapshot already flagged must stay flagged until a real handshake replaces it.
+fn invalidate_stale_capability_truth(
+    snapshot: &mut ProviderStatusSnapshot,
+    detected: Option<&str>,
+) {
+    if !snapshot.capabilities.probe_state.is_confirmed() {
+        return;
+    }
+    let Some(probed) = snapshot.probed_version.as_deref() else {
+        return;
+    };
+    let Some(detected) = detected
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+    else {
+        return;
+    };
+    if detected != probed.trim() {
+        snapshot.capabilities.probe_state = CapabilityProbeState::VersionChangedNeedsRevalidation;
     }
 }
 

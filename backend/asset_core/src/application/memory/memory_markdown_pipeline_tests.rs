@@ -131,6 +131,29 @@ impl AgentExecutionPort for TestPipelineRuntime {
             usage: None,
         })
     }
+
+    /// The double replaces the whole port, so it must also advertise a capability snapshot
+    /// the `memory.cognition` gate can admit. A port that lists nothing is read as "binding
+    /// needs repair", never as "anything goes".
+    async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
+        vec![agent_contracts::AgentBindingCandidate {
+            target_id: "test-instance".to_string(),
+            provider_instance_id: agent_contracts::ProviderInstanceId::parse("test-instance").ok(),
+            display_name: "Test Instance".to_string(),
+            enabled: true,
+            available: true,
+            capabilities: agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_ephemeral_session: true,
+                supports_native_resume: true,
+                supports_mcp_tools: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            },
+            models: Vec::new(),
+            default_model: None,
+        }]
+    }
 }
 
 async fn setup_pipeline_fixture() -> (AppService, std::path::PathBuf, std::path::PathBuf) {
@@ -144,6 +167,16 @@ async fn setup_pipeline_fixture() -> (AppService, std::path::PathBuf, std::path:
     let service = AppService::open_with_db_path(db_dir.join("app.db"))
         .await
         .unwrap();
+    // The memory-cognition chain reads its binding from app settings; an unbound slot stops
+    // the pipeline instead of silently picking an engine.
+    service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "test-instance", "modelId": null }
+            }
+        }))
+        .await
+        .expect("bind memory.cognition for the pipeline fixture");
     (service, base, mem_dir)
 }
 

@@ -3,13 +3,15 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
-    SessionConfigSelectOptions, SessionId,
+    NewSessionResponse, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigSelectOption, SessionConfigSelectOptions, SessionId,
 };
 use agent_contracts::{
-    DriverKind, ModelDescriptor, OpenSessionRequest, PermissionMode, ProbeMode, ProviderAdapter,
+    plan_permission_relock, CapabilityProbe, DriverKind, ModelDescriptor, OpenSessionRequest,
+    PermissionLockOption, PermissionMode, PermissionRelock, ProbeMode, ProviderAdapter,
     ProviderCapabilities, ProviderError, ProviderHealthState, ProviderInstanceConfig,
     ProviderOptionDescriptor, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
     StorageLayout, ThreadId,
@@ -22,6 +24,7 @@ use super::session::GenericAcpSession;
 use crate::acp::events::convert_config_option;
 use crate::acp::{
     AcpClientOptions, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, SharedAcpFlavorHook,
+    ToolPolicy,
 };
 use crate::core::{canonicalize_workspace, passive_status, AdapterRuntime};
 use crate::sandbox::{
@@ -120,10 +123,34 @@ impl GenericAcpDriver {
     }
 }
 
+/// `clientInfo.name` a stateless internal one-shot task identifies itself with.
+///
+/// An agent may legitimately treat an unattended internal task differently from an interactive
+/// editor session, and a distinct identity is what lets it tell the two apart without the
+/// driver guessing at vendor-specific behaviour.
+pub const INTERNAL_TASK_CLIENT_NAME: &str = "assetiweave-internal-task";
+
+/// Deadline for waiting for the probe child process to exit before reclaiming its workspace.
+const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Result of one two-phase active probe.
+struct ActiveProbeOutcome {
+    models: Vec<ModelDescriptor>,
+    handshake: CapabilityProbe,
+}
+
+/// Independent short deadline for the discovery teardown `session/delete`.
+///
+/// A wedged agent must never hold a probe open: failure only warns, because the model catalog
+/// has already been read.
+const SESSION_DELETE_TIMEOUT: Duration = Duration::from_millis(2_500);
+
 /// Honest declarative capabilities of any ACP-compliant agent.
 ///
-/// ACP guarantees streaming, tool calls, permissions, elicitation, and cancellation. Features
-/// that depend on optional agent capabilities (usage limits, subagents, snapshots) stay false.
+/// This is the **pre-handshake** declaration only. It may never be the source of an active
+/// probe's capability snapshot: [`crate::acp::capabilities_from_handshake`] is the sole
+/// authority there, so an agent that does not declare `sessionCapabilities.delete` is never
+/// reported as supporting traceless execution.
 pub fn generic_capabilities() -> ProviderCapabilities {
     ProviderCapabilities {
         supports_streaming: true,
@@ -158,6 +185,29 @@ impl ProviderAdapter for GenericAcpDriver {
         Ok(generic_capabilities())
     }
 
+    async fn probe_capabilities(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<CapabilityProbe, ProviderError> {
+        let parsed = parse_instance_config(config)?;
+        let plan = self.plan(config);
+        plan.prepare()
+            .map_err(|error| ProviderError::RuntimeUnavailable {
+                message: format!(
+                    "cannot prepare ACP sandbox at {}: {error}",
+                    plan.root().display()
+                ),
+            })?;
+        // A bare `initialize` in a throw-away workspace: no session is created, so nothing is
+        // written into the agent's own history.
+        let scratch = ProbeScratchDir::create(&app_cache_root());
+        let outcome = self
+            .run_handshake(config, &parsed, &plan, scratch.path())
+            .await;
+        drop(scratch);
+        outcome
+    }
+
     async fn probe_status(
         &self,
         config: &ProviderInstanceConfig,
@@ -166,16 +216,26 @@ impl ProviderAdapter for GenericAcpDriver {
         let parsed = parse_instance_config(config)?;
         let plan = self.plan(config);
         let launch = resolve_launch(config, &parsed, &self.registry, &plan)?;
-        let mut snapshot = passive_status(config, &generic_capabilities(), &launch.program);
+        // A passive probe must not hand out the pre-handshake declaration: every optional
+        // capability stays false until a real `initialize` confirms it.
+        let mut snapshot =
+            passive_status(config, &ProviderCapabilities::default(), &launch.program);
         if mode == ProbeMode::Passive {
             return Ok(snapshot);
         }
         // An ACP agent has no separate health endpoint: the only honest "active" answer is a
         // real handshake. Discovery spawns the agent in a throw-away workspace, so this both
         // proves the launch vector works and returns the dynamic model catalog.
-        match self.discover_models(config).await {
-            Ok(models) => {
-                snapshot.models = models;
+        match self.run_active_probe(config).await {
+            Ok(outcome) => {
+                snapshot.models = outcome.models;
+                // Handshake truth replaces the static placeholder; the static default must
+                // never survive an active probe.
+                snapshot.capabilities = outcome.handshake.capabilities;
+                snapshot.probed_version = outcome
+                    .handshake
+                    .probed_version
+                    .or_else(|| snapshot.version.clone());
                 snapshot.state = ProviderHealthState::Ready;
                 snapshot.available = true;
                 snapshot.error_code = None;
@@ -196,25 +256,7 @@ impl ProviderAdapter for GenericAcpDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        let parsed = parse_instance_config(config)?;
-        let plan = self.plan(config);
-        let prepared_plan = plan.clone();
-        let root_display = plan.root().display().to_string();
-        tokio::task::spawn_blocking(move || prepared_plan.prepare())
-            .await
-            .map_err(|error| ProviderError::RuntimeUnavailable {
-                message: format!("ACP sandbox preparation task failed at {root_display}: {error}"),
-            })?
-            .map_err(|error| ProviderError::RuntimeUnavailable {
-                message: format!("cannot prepare ACP sandbox at {root_display}: {error}"),
-            })?;
-        let discovery_dir = ProbeScratchDir::create(&app_cache_root());
-        let outcome = self
-            .run_model_discovery(config, &parsed, &plan, discovery_dir.path())
-            .await;
-        // Dropping the scratch directory deletes it, whether or not the handshake succeeded.
-        drop(discovery_dir);
-        outcome
+        Ok(self.run_active_probe(config).await?.models)
     }
 
     async fn open_session(
@@ -239,6 +281,7 @@ impl ProviderAdapter for GenericAcpDriver {
         )?;
         let cwd = canonicalize_workspace(&input.cwd)?;
         let child_env = build_launch_environment(config, &plan, &launch);
+        let ephemeral = input.is_ephemeral();
 
         let mut options = AcpRuntimeOptions::new(
             input.thread_id,
@@ -255,6 +298,22 @@ impl ProviderAdapter for GenericAcpDriver {
                 .iter()
                 .filter_map(|root| canonicalize_workspace(root).ok())
                 .collect(),
+            client_name: if ephemeral {
+                INTERNAL_TASK_CLIENT_NAME.to_string()
+            } else {
+                AcpClientOptions::default().client_name
+            },
+            // Explicitly empty: an internal one-shot task mounts no MCP server, and a
+            // persistent session mounts only what the caller configured.
+            mcp_servers: Vec::new(),
+            // Safety lock ②: an internal one-shot task refuses every reverse RPC that could
+            // produce a tool side effect; only a session a human is driving opts into the
+            // interactive surface, and it does so explicitly.
+            tool_policy: if ephemeral {
+                ToolPolicy::LockedDown
+            } else {
+                ToolPolicy::Interactive
+            },
             ..AcpClientOptions::default()
         };
 
@@ -265,21 +324,36 @@ impl ProviderAdapter for GenericAcpDriver {
             cwd: cwd.clone(),
         };
         let runtime = Arc::new(
-            AcpSessionRuntime::spawn_process_with_hook(options, spawn, self.flavor_hook.clone())
+            self.connector
+                .connect(options, spawn, self.flavor_hook.clone())
                 .await?,
         );
-        let session_id = match input.resume_native_thread_id {
+        let created = match input.resume_native_thread_id {
             Some(native) => {
                 let native = SessionId::new(native);
                 match runtime.load_session(native.clone(), cwd.clone()).await {
-                    Ok(()) => native,
-                    Err(_) => runtime.new_session(cwd.clone()).await?.session_id,
+                    Ok(()) => NewSessionResponse::new(native),
+                    Err(_) => {
+                        runtime
+                            .new_session_with_cold_start_retry(cwd.clone())
+                            .await?
+                    }
                 }
             }
-            None => runtime.new_session(cwd.clone()).await?.session_id,
+            None => {
+                runtime
+                    .new_session_with_cold_start_retry(cwd.clone())
+                    .await?
+            }
         };
+        if ephemeral {
+            relock_session_permissions(&runtime, &created).await;
+        }
         Ok(Box::new(GenericAcpSession::new(
-            runtime, adapter, cwd, session_id,
+            runtime,
+            adapter,
+            cwd,
+            created.session_id,
         )))
     }
 }
@@ -303,6 +377,56 @@ impl GenericAcpDriver {
         )
     }
 
+    /// Prepares the instance sandbox off the async runtime.
+    async fn prepare_sandbox(&self, plan: &SandboxPlan) -> Result<(), ProviderError> {
+        let prepared_plan = plan.clone();
+        let root_display = plan.root().display().to_string();
+        tokio::task::spawn_blocking(move || prepared_plan.prepare())
+            .await
+            .map_err(|error| ProviderError::RuntimeUnavailable {
+                message: format!("ACP sandbox preparation task failed at {root_display}: {error}"),
+            })?
+            .map_err(|error| ProviderError::RuntimeUnavailable {
+                message: format!("cannot prepare ACP sandbox at {root_display}: {error}"),
+            })
+    }
+
+    /// Runs the full two-phase active probe and returns both the handshake truth and the models.
+    async fn run_active_probe(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<ActiveProbeOutcome, ProviderError> {
+        let parsed = parse_instance_config(config)?;
+        let plan = self.plan(config);
+        self.prepare_sandbox(&plan).await?;
+        let discovery_dir = ProbeScratchDir::create(&app_cache_root());
+        let outcome = self
+            .run_model_discovery(config, &parsed, &plan, discovery_dir.path())
+            .await;
+        // Dropping the scratch directory deletes it, whether or not the handshake succeeded.
+        // `run_model_discovery` has already waited for the child to exit, so nothing can
+        // recreate files after this point.
+        drop(discovery_dir);
+        outcome
+    }
+
+    /// Connects in `discovery_dir` and performs phase 1 only: a bare `initialize`.
+    async fn run_handshake(
+        &self,
+        config: &ProviderInstanceConfig,
+        parsed: &GenericAcpConfig,
+        plan: &SandboxPlan,
+        discovery_dir: &Path,
+    ) -> Result<CapabilityProbe, ProviderError> {
+        let (runtime, _cwd) = self
+            .connect_for_probe(config, parsed, plan, discovery_dir)
+            .await?;
+        let handshake = runtime.handshake().clone();
+        runtime.close().await;
+        runtime.wait_for_process_exit(PROCESS_EXIT_TIMEOUT).await;
+        Ok(handshake)
+    }
+
     /// Performs an active ACP handshake in `discovery_dir` and extracts the advertised models.
     async fn run_model_discovery(
         &self,
@@ -310,19 +434,49 @@ impl GenericAcpDriver {
         parsed: &GenericAcpConfig,
         plan: &SandboxPlan,
         discovery_dir: &Path,
-    ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+    ) -> Result<ActiveProbeOutcome, ProviderError> {
+        let (runtime, cwd) = self
+            .connect_for_probe(config, parsed, plan, discovery_dir)
+            .await?;
+        let handshake = runtime.handshake().clone();
+        let models = discover_models_from_runtime(&runtime, &cwd).await;
+        runtime.close().await;
+        runtime.wait_for_process_exit(PROCESS_EXIT_TIMEOUT).await;
+        Ok(ActiveProbeOutcome {
+            models: models?,
+            handshake,
+        })
+    }
+
+    /// Spawns the agent in a canonicalized throw-away workspace with no host MCP servers.
+    async fn connect_for_probe(
+        &self,
+        config: &ProviderInstanceConfig,
+        parsed: &GenericAcpConfig,
+        plan: &SandboxPlan,
+        discovery_dir: &Path,
+    ) -> Result<(AcpSessionRuntime, PathBuf), ProviderError> {
         let launch = resolve_launch(config, parsed, &self.registry, plan)?;
         let child_env = build_launch_environment(config, plan, &launch);
-        let cwd = discovery_dir.to_path_buf();
+        // A probe must never run in a symlinked or relative path: the agent resolves its own
+        // state relative to `cwd`, and a canonical path is what makes teardown predictable.
+        let cwd = canonicalize_workspace(discovery_dir)?;
         let mut options = AcpRuntimeOptions::new(
             discovery_thread_id()?,
             discovery_session_id()?,
             config.instance_id.clone(),
             cwd.clone(),
         );
-        options.capabilities = generic_capabilities();
         options.child_environment = child_env.clone();
-        options.client = AcpClientOptions::default();
+        // Explicitly empty: a probe must not mount any host MCP server into the agent.
+        options.client = AcpClientOptions {
+            mcp_servers: Vec::new(),
+            extra_roots: Vec::new(),
+            // A probe is an internal task: it must have no tool surface at all, so it states
+            // the locked-down policy rather than inheriting whatever the default happens to be.
+            tool_policy: ToolPolicy::LockedDown,
+            ..AcpClientOptions::default()
+        };
         let spawn = AcpSpawnSpec {
             program: launch.program,
             args: launch.args,
@@ -333,18 +487,22 @@ impl GenericAcpDriver {
             .connector
             .connect(options, spawn, self.flavor_hook.clone())
             .await?;
-        let outcome = discover_models_from_runtime(&runtime, &cwd).await;
-        runtime.close().await;
-        outcome
+        Ok((runtime, cwd))
     }
 }
 
-/// Runs one throwaway session, reads its config options, and closes it.
+/// Runs one throwaway session, reads its config options, and removes it again.
+///
+/// Teardown order is close → delete → (caller) wait for process exit. `session/delete` is what
+/// actually keeps the probe session out of the agent's own history, and it is only attempted
+/// when phase 1 confirmed the agent declares it.
 async fn discover_models_from_runtime(
     runtime: &AcpSessionRuntime,
     cwd: &Path,
 ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-    let session = runtime.new_session(cwd.to_path_buf()).await?;
+    let session = runtime
+        .new_session_with_cold_start_retry(cwd.to_path_buf())
+        .await?;
     let config_options = session.config_options.as_deref().unwrap_or(&[]);
     let models = models_from_config_options(config_options);
     if runtime.supports_session_close() {
@@ -353,6 +511,18 @@ async fn discover_models_from_runtime(
                 action = "generic_acp.discover_models.session_close_warning",
                 error = %error,
                 "ACP discovery session could not be closed cleanly"
+            );
+        }
+    }
+    if runtime.supports_session_delete() {
+        if let Err(error) = runtime
+            .delete_session(session.session_id.clone(), SESSION_DELETE_TIMEOUT)
+            .await
+        {
+            tracing::warn!(
+                action = "generic_acp.discover_models.session_delete_warning",
+                error = %error,
+                "ACP discovery session could not be deleted from the agent's history"
             );
         }
     }
@@ -419,6 +589,73 @@ fn models_from_config_options(
         });
     }
     Ok(models)
+}
+
+/// Forces a freshly created one-shot session back into an approval-required permission mode.
+///
+/// The recognition is a declarative predicate owned by the contract layer, so this function
+/// contains no driver or agent name. When nothing is confidently recognised the session
+/// continues: locks ② and ③ still prevent any tool side effect.
+async fn relock_session_permissions(runtime: &AcpSessionRuntime, session: &NewSessionResponse) {
+    let options: Vec<PermissionLockOption> = session
+        .config_options
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(permission_lock_option)
+        .collect();
+    match plan_permission_relock(&options) {
+        PermissionRelock::Relock { option_id, value } => {
+            if let Err(error) = runtime
+                .set_config_option(session.session_id.clone(), &option_id, &value)
+                .await
+            {
+                tracing::warn!(
+                    action = "generic_acp.permission_relock_failed",
+                    option_id = %option_id,
+                    error = %error,
+                    "could not force the session permission mode back to approval-required"
+                );
+            }
+        }
+        PermissionRelock::Unrecognized => {
+            tracing::warn!(
+                action = "generic_acp.permission_relock_unrecognized",
+                "no permission selector could be confidently recognised; continuing without a re-lock"
+            );
+        }
+        PermissionRelock::NoSelector | PermissionRelock::AlreadyLocked { .. } => {}
+    }
+}
+
+/// Projects one ACP session config option onto the contract-layer predicate input.
+fn permission_lock_option(option: &SessionConfigOption) -> Option<PermissionLockOption> {
+    let SessionConfigKind::Select(select) = &option.kind else {
+        return None;
+    };
+    let values: Vec<String> = match &select.options {
+        SessionConfigSelectOptions::Ungrouped(entries) => entries
+            .iter()
+            .map(|entry| entry.value.to_string())
+            .collect(),
+        SessionConfigSelectOptions::Grouped(groups) => groups
+            .iter()
+            .flat_map(|group| group.options.iter())
+            .map(|entry| entry.value.to_string())
+            .collect(),
+        _ => Vec::new(),
+    };
+    Some(PermissionLockOption {
+        id: option.id.to_string(),
+        name: option.name.clone(),
+        category: option
+            .category
+            .as_ref()
+            .and_then(|category| serde_json::to_value(category).ok())
+            .and_then(|value| value.as_str().map(str::to_string)),
+        current_value: select.current_value.to_string(),
+        values,
+    })
 }
 
 fn is_model_option(option: &SessionConfigOption) -> bool {

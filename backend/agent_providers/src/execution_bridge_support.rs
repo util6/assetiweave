@@ -4,7 +4,7 @@
 //! paths: phase notification, session teardown, interrupt, id derivation, and the
 //! mapping from contract/service errors (and thread snapshots) to bridge outputs.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPortError,
@@ -14,20 +14,108 @@ use agent_contracts::{
 
 use crate::error::ProviderServiceError;
 
-pub(crate) async fn close_session(
+/// Short deadline for each teardown step.
+///
+/// Teardown runs after the answer is already decided, so a wedged agent must never be allowed
+/// to hold a scratch directory open: every step is bounded and a failure only degrades the
+/// cleanup report.
+const TEARDOWN_STEP_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Tracks one turn's lifecycle so teardown knows whether it still has to cancel.
+#[derive(Debug, Default)]
+pub(crate) struct TurnTracker {
+    /// Provider turn id, once the provider reported one.
+    pub(crate) provider_turn_id: Option<ProviderTurnId>,
+    /// True once a terminal turn event was observed.
+    pub(crate) settled: bool,
+}
+
+/// Tears one session down in the only order that cannot leave a trace behind.
+///
+/// 1. cancel a turn that never settled (otherwise `session/delete` races an in-flight prompt);
+/// 2. `session/delete`, so the agent forgets the session before its process goes away;
+/// 3. close the connection;
+/// 4. wait for the owned child process to actually exit — only after this may the caller
+///    reclaim the scratch directory, because a live child can recreate files inside it.
+pub(crate) async fn teardown_session(
     session: &dyn ProviderSession,
+    binding: &ProviderThreadBinding,
+    tracker: &TurnTracker,
     observer: Option<&dyn AgentExecutionObserver>,
 ) -> AgentExecutionCleanup {
+    let mut failures = 0usize;
+
+    if !tracker.settled {
+        notify_phase(observer, AgentExecutionPhase::Cancelling);
+        let cancel = tokio::time::timeout(
+            TEARDOWN_STEP_TIMEOUT,
+            session.interrupt_turn(InterruptTurnRequest {
+                binding: binding.clone(),
+                provider_turn_id: tracker
+                    .provider_turn_id
+                    .clone()
+                    .unwrap_or_else(fallback_provider_turn_id),
+                request_runtime_restart: false,
+            }),
+        )
+        .await;
+        if !matches!(cancel, Ok(Ok(()))) {
+            failures += 1;
+        }
+    }
+
     notify_phase(observer, AgentExecutionPhase::Closing);
-    let closed = session.close().await.is_ok();
+    let deleted = match tokio::time::timeout(TEARDOWN_STEP_TIMEOUT, session.delete_session()).await
+    {
+        Ok(Ok(deleted)) => Some(deleted),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "session deletion failed during teardown");
+            failures += 1;
+            None
+        }
+        Err(_) => {
+            tracing::warn!("session deletion timed out during teardown");
+            failures += 1;
+            None
+        }
+    };
+
+    let closed = match tokio::time::timeout(TEARDOWN_STEP_TIMEOUT, session.close()).await {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "session close failed during teardown");
+            false
+        }
+        Err(_) => {
+            tracing::warn!("session close timed out during teardown");
+            false
+        }
+    };
+    if !closed {
+        failures += 1;
+    }
+
+    let reaped = session.wait_for_process_exit(TEARDOWN_STEP_TIMEOUT).await;
+    if !reaped {
+        failures += 1;
+    }
+
     notify_phase(observer, AgentExecutionPhase::CleaningUp);
     AgentExecutionCleanup {
-        process_reaped: closed,
+        process_reaped: reaped,
         workspace_removed: false,
-        failure_count: usize::from(!closed),
+        failure_count: failures,
         session_closed: Some(closed),
-        session_deleted: None,
+        session_deleted: deleted,
     }
+}
+
+/// Teardown-only turn id for the rare case where a turn must be cancelled before the provider
+/// ever reported one. The provider rejects an unknown id, which is the honest answer.
+fn fallback_provider_turn_id() -> ProviderTurnId {
+    ProviderTurnId::parse("turn-teardown").unwrap_or_else(|_| {
+        ProviderTurnId::parse(format!("turn-{}", uuid::Uuid::new_v4())).expect("generated turn id")
+    })
 }
 
 pub(crate) async fn interrupt_if_possible(
@@ -115,3 +203,7 @@ pub(crate) fn port_error(error: ProviderServiceError) -> AgentExecutionPortError
         },
     }
 }
+
+#[cfg(test)]
+#[path = "execution_bridge_support_tests.rs"]
+mod tests;

@@ -213,6 +213,7 @@ pub fn claude_launch_args(options: ClaudeLaunchOptions<'_>) -> Vec<String> {
         resume_session,
         plan_mode,
         permission_mode,
+        ephemeral,
     } = options;
     let mut args = vec![
         "-p".to_string(),
@@ -252,6 +253,10 @@ pub fn claude_launch_args(options: ClaudeLaunchOptions<'_>) -> Vec<String> {
     if let Some(session) = resume_session.filter(|session| !session.trim().is_empty()) {
         args.push("--resume".to_string());
         args.push(session.to_string());
+    }
+    if ephemeral {
+        // `claude --no-session-persistence` (Claude Code 2.1.x) keeps the turn off disk.
+        args.push("--no-session-persistence".to_string());
     }
     args.extend(config.launch_args.iter().cloned());
     args

@@ -1,5 +1,4 @@
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::agents::definition::AgentId;
 use crate::backend::domain::memory::{
     MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload, TopicTree,
 };
@@ -365,7 +364,7 @@ pub fn format_topic_tree_summary(
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_inspect_commit_loop<F>(
     port: &dyn AgentExecutionPort,
-    agent_id: &AgentId,
+    instance_id: &agent_contracts::ProviderInstanceId,
     model: Option<&str>,
     session_id: &str,
     short_id: &str,
@@ -386,7 +385,8 @@ where
         existing_tree_summary,
     );
 
-    let decision = execute_prompt_with_single_retry(port, agent_id, model, &step1_prompt).await?;
+    let decision =
+        execute_prompt_with_single_retry(port, instance_id, model, &step1_prompt).await?;
 
     match decision {
         MemoryAgentDecision::Commit(commit) => {
@@ -403,7 +403,7 @@ where
 
             let step2_prompt = build_step2_prompt(&step1_prompt, target_turn, &q, &a);
             let step2_decision =
-                execute_prompt_with_single_retry(port, agent_id, model, &step2_prompt).await?;
+                execute_prompt_with_single_retry(port, instance_id, model, &step2_prompt).await?;
 
             match step2_decision {
                 MemoryAgentDecision::Commit(commit) => {
@@ -443,7 +443,7 @@ where
 
 async fn execute_prompt_with_single_retry(
     port: &dyn AgentExecutionPort,
-    agent_id: &AgentId,
+    instance_id: &agent_contracts::ProviderInstanceId,
     model: Option<&str>,
     initial_prompt: &str,
 ) -> AppResult<MemoryAgentDecision> {
@@ -453,7 +453,7 @@ async fn execute_prompt_with_single_retry(
     loop {
         let req = AgentExecutionRequest {
             execution_id: format!("memgen-{}", uuid::Uuid::new_v4()),
-            target: AgentExecutionTarget::for_legacy_agent(agent_id.as_str())
+            target: AgentExecutionTarget::for_instance(instance_id.clone())
                 .with_model(model.map(str::to_string)),
             purpose: AgentExecutionPurpose::MemoryGeneration,
             mode: AgentExecutionMode::OneShot,

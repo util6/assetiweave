@@ -286,92 +286,89 @@ async fn list_agent_models_reports_port_error_as_unavailable() {
 }
 
 #[tokio::test]
-async fn resolve_available_agent_for_keeps_the_configured_agent_when_present() {
-    let mut port = FakePort::new();
-    port.targets = vec![
-        target("claude", "Claude", true),
-        target("codex", "Codex", true),
-    ];
-    let (service, root) = service_with_port(Arc::new(port)).await;
-    service
-        .runtime
-        .update_app_settings_value(serde_json::json!({
-            "agentAssignments": {
-                "memory.generation": { "agentId": "claude" }
-            }
-        }));
+async fn save_app_settings_rejects_an_unknown_binding_slot() {
+    let (service, root) = service_with_port(Arc::new(FakePort::new())).await;
 
-    let (agent_id, model) = service
-        .resolve_available_agent_for(&ActionId::new("memory.generation"))
-        .expect("configured agent resolves");
-    assert_eq!(agent_id.as_str(), "claude");
-    assert!(model.is_none());
+    let err = service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.generation": { "providerInstanceId": "claude" }
+            }
+        }))
+        .await
+        .expect_err("a retired slot key must be refused");
+    assert!(err.to_string().contains("ai_binding_slot_unknown"));
 
     let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]
-async fn resolve_available_agent_for_falls_back_to_a_present_target() {
+async fn save_app_settings_rejects_a_malformed_instance_slug() {
+    let (service, root) = service_with_port(Arc::new(FakePort::new())).await;
+
+    let err = service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "translation.card": { "providerInstanceId": "not a slug!" }
+            }
+        }))
+        .await
+        .expect_err("an unparseable instance slug must be refused");
+    assert!(err.to_string().contains("ai_binding_invalid"));
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn save_app_settings_keeps_a_binding_whose_instance_is_gone() {
+    // A binding to an uninstalled instance must stay persistable so the UI can present it
+    // as「绑定需修复」instead of the migration silently dropping the user's record.
+    let (service, root) = service_with_port(Arc::new(FakePort::new())).await;
+
+    service
+        .save_app_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "translation.card": { "providerInstanceId": "uninstalled", "modelId": null }
+            }
+        }))
+        .await
+        .expect("an unusable binding must still be saved");
+
+    let view = service.ai_business_bindings().await.expect("bindings view");
+    let slot = view
+        .slots
+        .iter()
+        .find(|slot| slot.slot == "translation.card")
+        .expect("slot present");
+    assert_eq!(
+        slot.repair_reason,
+        Some(agent_contracts::AiBindingRepairReason::InstanceMissing)
+    );
+    assert_eq!(slot.provider_instance_id.as_deref(), Some("uninstalled"));
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn resolve_ai_binding_never_substitutes_another_instance() {
     let mut port = FakePort::new();
     port.targets = vec![target("codex", "Codex", true)];
     let (service, root) = service_with_port(Arc::new(port)).await;
     service
         .runtime
         .update_app_settings_value(serde_json::json!({
-            "agentAssignments": {
-                "memory.generation": { "agentId": "claude" }
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "claude" }
             }
         }));
 
-    let (agent_id, model) = service
-        .resolve_available_agent_for(&ActionId::new("memory.generation"))
-        .expect("falls back to first available target");
-    assert_eq!(agent_id.as_str(), "codex");
-    assert!(model.is_none());
-
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[tokio::test]
-async fn save_app_settings_validates_agent_assignments_against_execution_port() {
-    let mut port = FakePort::new();
-    port.targets = vec![
-        target("claude", "Claude", true),
-        target("codex", "Codex", false),
-    ];
-    let (service, root) = service_with_port(Arc::new(port)).await;
-
-    // 1. Selecting an available target from the execution port succeeds.
-    service
-        .save_app_settings(serde_json::json!({
-            "agentAssignments": {
-                "prompt.optimization": { "agentId": "claude" }
-            }
-        }))
+    // The bound instance is absent while a perfectly good one exists — the good one must
+    // NOT be silently substituted.
+    let error = service
+        .resolve_ai_binding(agent_contracts::AiBusinessSlot::MemoryCognition)
         .await
-        .expect("available target should validate");
-
-    // 2. Selecting a missing target returns agent_not_installed.
-    let err = service
-        .save_app_settings(serde_json::json!({
-            "agentAssignments": {
-                "prompt.optimization": { "agentId": "missing-agent" }
-            }
-        }))
-        .await
-        .expect_err("missing target should fail");
-    assert!(err.to_string().contains("agent_not_installed"));
-
-    // 3. Selecting an unavailable target returns agent_not_ready.
-    let err = service
-        .save_app_settings(serde_json::json!({
-            "agentAssignments": {
-                "prompt.optimization": { "agentId": "codex" }
-            }
-        }))
-        .await
-        .expect_err("unavailable target should fail");
-    assert!(err.to_string().contains("agent_not_ready"));
+        .expect_err("must not fall back to another instance");
+    assert_eq!(error.view().code, "ai_binding_needs_repair");
 
     let _ = std::fs::remove_dir_all(root);
 }

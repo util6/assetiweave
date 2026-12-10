@@ -21,9 +21,9 @@ import type { TranslationKey } from "../../i18n/messages";
 import {
   updateConversationPartTranslation,
   type AiExecutionPhase,
+  type AiSlotAvailability,
   type ConversationCardTranslationRequest,
-  type OpencodeTranslationAvailability,
-  type OpencodeTranslationResult,
+  type ConversationTranslationResult,
   type ConversationPartTranslationUpdateRequest,
 } from "../../services/cardTranslation";
 import { revealPath } from "../../services/catalog";
@@ -538,7 +538,7 @@ export function ConversationContentCards({
   recordKind?: ConversationRecordKind;
   resultPreviewLineLimit?: number;
   t: Translator;
-  translationAvailabilityChecker?: () => Promise<OpencodeTranslationAvailability>;
+  translationAvailabilityChecker?: () => Promise<AiSlotAvailability>;
   translationSaver?: (
     request: ConversationPartTranslationUpdateRequest,
   ) => Promise<void>;
@@ -546,7 +546,7 @@ export function ConversationContentCards({
   translationTaskController?: ConversationTranslationTaskController;
   translator?: (
     request: ConversationCardTranslationRequest,
-  ) => Promise<OpencodeTranslationResult>;
+  ) => Promise<ConversationTranslationResult>;
   visibility: ConversationContentVisibility;
 }) {
   const displayNodes = nodes;
@@ -923,8 +923,6 @@ function ConversationExecutionContent({
 }
 
 const DEFAULT_TRANSLATION_SETTINGS: ResolvedConversationTranslationSettings = {
-  agentId: "opencode",
-  model: "",
   promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   provider: "cli",
   targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,

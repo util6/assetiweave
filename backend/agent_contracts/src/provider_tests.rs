@@ -82,7 +82,9 @@ fn provider_status_snapshot_roundtrips_json_and_generates_schema() {
         auth_status: ProviderAuthStatus::Authenticated,
         account_identifier: Some("dev@example.com".to_string()),
         version: Some("0.50.0".to_string()),
+        probed_version: Some("0.50.0".to_string()),
         capabilities: ProviderCapabilities {
+            probe_state: CapabilityProbeState::Confirmed,
             supports_streaming: true,
             supports_conversation_rollback: true,
             supported_permission_modes: vec![
@@ -107,4 +109,54 @@ fn provider_status_snapshot_roundtrips_json_and_generates_schema() {
     let schema = schemars::schema_for!(ProviderStatusSnapshot);
     let schema_json = serde_json::to_value(&schema).expect("schema to json");
     assert!(schema_json.get("properties").is_some() || schema_json.get("$defs").is_some());
+}
+
+#[test]
+fn capability_truth_defaults_to_unprobed_and_absorbs_legacy_rows() {
+    // A row persisted before capability confirmation existed must still deserialize, and it
+    // must read as「待探活确认」rather than as a fake supported badge.
+    let legacy = serde_json::json!({
+        "instance_id": "codex-main",
+        "driver": "codex",
+        "enabled": true,
+        "installed": true,
+        "available": true,
+        "state": "ready",
+        "auth_status": "authenticated",
+        "version": "0.50.0",
+        "checked_at": "2026-12-09T00:00:00Z"
+    });
+    let decoded: ProviderStatusSnapshot =
+        serde_json::from_value(legacy).expect("legacy snapshot must deserialize");
+
+    assert_eq!(
+        decoded.capabilities.probe_state,
+        CapabilityProbeState::Unprobed
+    );
+    assert_eq!(decoded.probed_version, None);
+    assert!(!decoded.capabilities.supports_ephemeral_session);
+    assert!(!decoded.capabilities.supports_image_input);
+    assert!(!decoded.capabilities.supports_audio_input);
+    assert!(!decoded.capabilities.supports_embedded_context);
+}
+
+#[test]
+fn capability_probe_state_wire_names_are_stable() {
+    assert_eq!(
+        serde_json::to_value(CapabilityProbeState::Unprobed).expect("unprobed"),
+        serde_json::json!("unprobed")
+    );
+    assert_eq!(
+        serde_json::to_value(CapabilityProbeState::Confirmed).expect("confirmed"),
+        serde_json::json!("confirmed")
+    );
+    assert_eq!(
+        serde_json::to_value(CapabilityProbeState::VersionChangedNeedsRevalidation)
+            .expect("revalidate"),
+        serde_json::json!("version_changed_needs_revalidation")
+    );
+    assert_eq!(
+        CapabilityProbeState::default(),
+        CapabilityProbeState::Unprobed
+    );
 }

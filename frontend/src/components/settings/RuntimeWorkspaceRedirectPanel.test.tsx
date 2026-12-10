@@ -58,7 +58,10 @@ function renderPanel() {
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={createAppI18nSync("zh")}>
         <div data-testid="redirect-panel-host">
-          <RuntimeWorkspaceRedirectPanel onOpenRuntimeWorkspace={vi.fn()} />
+          <RuntimeWorkspaceRedirectPanel
+            onOpenAiBusinessBindings={vi.fn()}
+            onOpenRuntimeWorkspace={vi.fn()}
+          />
         </div>
         <NotificationBanner />
       </I18nProvider>
@@ -67,9 +70,7 @@ function renderPanel() {
 }
 
 function sourceInput(): HTMLInputElement {
-  return screen.getByLabelText(
-    "ACP 市场注册表源地址",
-  ) as HTMLInputElement;
+  return screen.getByLabelText("ACP 市场注册表源地址") as HTMLInputElement;
 }
 
 beforeEach(() => {
@@ -133,7 +134,9 @@ describe("RuntimeWorkspaceRedirectPanel registry source", () => {
     ).toBeTruthy();
     const panelHost = screen.getByTestId("redirect-panel-host");
     expect(within(panelHost).queryByRole("status")).toBeNull();
-    expect(within(panelHost).queryByText("已保存，ACP 市场正在刷新。")).toBeNull();
+    expect(
+      within(panelHost).queryByText("已保存，ACP 市场正在刷新。"),
+    ).toBeNull();
   });
 
   it("restores the official default without calling save", async () => {
@@ -159,13 +162,13 @@ describe("RuntimeWorkspaceRedirectPanel registry source", () => {
     ).toBeTruthy();
     const panelHost = screen.getByTestId("redirect-panel-host");
     expect(within(panelHost).queryByRole("status")).toBeNull();
-    expect(within(panelHost).queryByText("已保存，ACP 市场正在刷新。")).toBeNull();
+    expect(
+      within(panelHost).queryByText("已保存，ACP 市场正在刷新。"),
+    ).toBeNull();
   });
 
   it("surfaces a backend validation failure and skips the refresh", async () => {
-    setAcpMarketRegistrySource.mockRejectedValueOnce(
-      "本地注册表源路径不存在",
-    );
+    setAcpMarketRegistrySource.mockRejectedValueOnce("本地注册表源路径不存在");
     renderPanel();
     await waitFor(() => expect(sourceInput().value).toBe(CUSTOM.source));
 

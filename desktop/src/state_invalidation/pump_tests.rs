@@ -39,10 +39,10 @@ impl Harness {
         let db_path = directory.path().join("app.db");
 
         // Two bootstraps = two independent pools and request contexts over one file.
-        let writer = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::OneShot)
+        let writer = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli)
             .await
             .expect("writer runtime");
-        let resident = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::OneShot)
+        let resident = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli)
             .await
             .expect("resident runtime");
         let resident_tenant = resident.context().tenant.id.clone();

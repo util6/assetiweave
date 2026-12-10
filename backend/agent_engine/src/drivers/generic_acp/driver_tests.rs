@@ -432,6 +432,7 @@ async fn open_session_rejects_missing_executable() {
         interaction_mode: agent_contracts::provider::InteractionMode::default(),
         model_selection: None,
         resume_native_thread_id: None,
+        execution_mode: None,
     };
     let error = driver.open_session(input).await.err().expect("spawn fails");
     assert!(error.to_string().contains("was not found"));
@@ -490,4 +491,317 @@ async fn active_probe_reports_a_failed_handshake_as_an_error_state() {
         "a handshake that advertises no model catalog is not Ready"
     );
     assert!(status.models.is_empty());
+}
+
+/// `agentCapabilities` of an agent that can resume and close but never delete a session.
+fn no_delete_capabilities() -> Value {
+    serde_json::json!({
+        "loadSession": false,
+        "promptCapabilities": { "image": true, "audio": false, "embeddedContext": false },
+        "sessionCapabilities": { "resume": {}, "close": {} }
+    })
+}
+
+#[tokio::test]
+async fn active_probe_persists_handshake_truth_instead_of_static_defaults() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        agent_capabilities: Some(no_delete_capabilities()),
+        agent_info: Some(serde_json::json!({ "name": "agent", "version": "1.2.3" })),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "true"})),
+            ProbeMode::ActiveRefresh,
+        )
+        .await
+        .expect("status");
+
+    assert_eq!(
+        status.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed
+    );
+    assert_eq!(status.probed_version.as_deref(), Some("1.2.3"));
+    assert!(
+        !status.capabilities.supports_native_session_delete,
+        "an agent that never declared session/delete must not inherit a static default"
+    );
+    assert!(!status.capabilities.supports_ephemeral_session);
+    assert!(status.capabilities.supports_native_resume);
+    assert!(status.capabilities.supports_image_input);
+    assert!(!status.capabilities.supports_audio_input);
+}
+
+#[tokio::test]
+async fn active_probe_reports_traceless_execution_only_when_delete_is_declared() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        agent_capabilities: Some(serde_json::json!({
+            "sessionCapabilities": { "resume": {}, "close": {}, "delete": {} }
+        })),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "true"})),
+            ProbeMode::ActiveRefresh,
+        )
+        .await
+        .expect("status");
+
+    assert!(status.capabilities.supports_native_session_delete);
+    assert!(status.capabilities.supports_ephemeral_session);
+    assert!(
+        sent_method(&connector.handles()[0], "session/delete"),
+        "a declared session/delete must actually be used to clean the probe session up"
+    );
+}
+
+#[tokio::test]
+async fn discovery_never_asks_an_agent_without_delete_to_delete() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        agent_capabilities: Some(no_delete_capabilities()),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("models");
+
+    assert!(!sent_method(&connector.handles()[0], "session/delete"));
+}
+
+#[tokio::test]
+async fn a_transient_cold_start_internal_error_is_retried_exactly_once() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        new_session_error_once: Some(-32603),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let models = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("the cold-start retry must succeed");
+
+    assert_eq!(models.len(), 2);
+    let new_sessions = connector.handles()[0]
+        .sent_frames()
+        .iter()
+        .filter(|frame| frame.get("method").and_then(Value::as_str) == Some("session/new"))
+        .count();
+    assert_eq!(new_sessions, 2, "exactly one retry, never a loop");
+}
+
+#[tokio::test]
+async fn lightweight_capability_handshake_creates_no_session() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        agent_capabilities: Some(no_delete_capabilities()),
+        agent_info: Some(serde_json::json!({ "name": "agent", "version": "9.9.9" })),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let probe = driver
+        .probe_capabilities(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("probe");
+
+    assert_eq!(probe.probed_version.as_deref(), Some("9.9.9"));
+    assert!(!probe.capabilities.supports_ephemeral_session);
+    let handle = connector.handles()[0].clone();
+    assert!(sent_method(&handle, "initialize"));
+    assert!(
+        !sent_method(&handle, "session/new"),
+        "lighting up capabilities must not create a session"
+    );
+}
+
+#[tokio::test]
+async fn passive_probe_claims_nothing_at_all() {
+    let root = tempfile::tempdir().expect("root");
+    let driver = GenericAcpDriver::new(root.path());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "echo"})),
+            ProbeMode::Passive,
+        )
+        .await
+        .expect("status");
+
+    assert_eq!(
+        status.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::Unprobed
+    );
+    assert_eq!(status.probed_version, None);
+    assert_eq!(
+        status.capabilities,
+        agent_contracts::ProviderCapabilities::default(),
+        "a passive probe must not publish the pre-handshake declaration as truth"
+    );
+    assert!(!status.capabilities.supports_native_resume);
+    assert!(!status.capabilities.supports_mcp_tools);
+    assert!(!status.capabilities.supports_ephemeral_session);
+}
+
+fn ephemeral_open_input(cwd: &std::path::Path) -> agent_contracts::OpenSessionRequest {
+    agent_contracts::OpenSessionRequest {
+        thread_id: agent_contracts::ThreadId::parse("thread-1").expect("thread"),
+        provider_session_id: agent_contracts::ProviderSessionId::parse("session-1")
+            .expect("session"),
+        instance_config: config(serde_json::json!({"command": "true"})),
+        storage_layout: agent_contracts::StorageLayout::T3Isolated,
+        cwd: cwd.to_string_lossy().into_owned(),
+        extra_roots: Vec::new(),
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+        interaction_mode: agent_contracts::provider::InteractionMode::default(),
+        model_selection: None,
+        resume_native_thread_id: None,
+        execution_mode: Some(agent_contracts::AgentExecutionMode::OneShot),
+    }
+}
+
+fn permission_selector_fixture() -> Vec<Value> {
+    vec![serde_json::json!({
+        "id": "permission_mode",
+        "name": "Permission mode",
+        "category": "permission",
+        "type": "select",
+        "currentValue": "yolo",
+        "options": [
+            {"value": "default", "name": "Ask"},
+            {"value": "yolo", "name": "Never ask"}
+        ]
+    })]
+}
+
+#[tokio::test]
+async fn one_shot_session_is_locked_down_and_identifies_itself_as_an_internal_task() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+
+    driver
+        .open_session(ephemeral_open_input(workspace.path()))
+        .await
+        .expect("session");
+
+    let frames = connector.handles()[0].sent_frames();
+    let initialize = frames
+        .iter()
+        .find(|frame| frame.get("method").and_then(Value::as_str) == Some("initialize"))
+        .expect("initialize");
+    assert_eq!(
+        initialize["params"]["clientInfo"]["name"],
+        Value::String(super::INTERNAL_TASK_CLIENT_NAME.to_string())
+    );
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["terminal"],
+        Value::Bool(false)
+    );
+    let new_session = frames
+        .iter()
+        .find(|frame| frame.get("method").and_then(Value::as_str) == Some("session/new"))
+        .expect("session/new");
+    assert_eq!(
+        new_session["params"]["mcpServers"],
+        Value::Array(Vec::new()),
+        "an internal one-shot task must mount no MCP server"
+    );
+}
+
+#[tokio::test]
+async fn one_shot_session_relocks_an_auto_approve_permission_selector_before_prompting() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: permission_selector_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+
+    driver
+        .open_session(ephemeral_open_input(workspace.path()))
+        .await
+        .expect("session");
+
+    let frames = connector.handles()[0].sent_frames();
+    let relock = frames
+        .iter()
+        .find(|frame| {
+            frame.get("method").and_then(Value::as_str) == Some("session/set_config_option")
+        })
+        .expect("permission selector must be forced back");
+    assert_eq!(
+        relock["params"]["configId"],
+        Value::String("permission_mode".to_string())
+    );
+    assert_eq!(
+        relock["params"]["value"],
+        Value::String("default".to_string())
+    );
+}
+
+#[tokio::test]
+async fn persistent_session_keeps_its_interactive_client_identity_and_tools() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut input = ephemeral_open_input(workspace.path());
+    input.execution_mode = Some(agent_contracts::AgentExecutionMode::Persistent {
+        context_key: "recall".to_string(),
+        replay: false,
+        restore_only: false,
+    });
+
+    driver.open_session(input).await.expect("session");
+
+    let frames = connector.handles()[0].sent_frames();
+    let initialize = frames
+        .iter()
+        .find(|frame| frame.get("method").and_then(Value::as_str) == Some("initialize"))
+        .expect("initialize");
+    assert_eq!(
+        initialize["params"]["clientInfo"]["name"],
+        Value::String("AssetIWeave".to_string())
+    );
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["terminal"],
+        Value::Bool(true)
+    );
+}
+
+#[tokio::test]
+async fn one_shot_session_survives_a_single_cold_start_internal_error() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        new_session_error_once: Some(-32603),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+
+    driver
+        .open_session(ephemeral_open_input(workspace.path()))
+        .await
+        .expect("the cold-start retry must absorb one transient -32603");
+
+    let attempts = connector.handles()[0]
+        .sent_frames()
+        .iter()
+        .filter(|frame| frame.get("method").and_then(Value::as_str) == Some("session/new"))
+        .count();
+    assert_eq!(attempts, 2, "exactly one retry, never a loop");
 }

@@ -4,7 +4,7 @@
 > 如果你需要面向用户和 AI Agent 的详细使用指南、命令说明与例程速查，请参阅 [CLI 用户指南](cli-user-guide.md)。
 
 > [!IMPORTANT]
-> **架构跃迁公告**：当前 AssetIWeave CLI 已全面重构升级为纯 **Rust Native 客户端 (`backend/cli`)**。全新的二进制 `aiwc`（兼容全称 `assetiweave-cli`）以 **OneShot In-Process** 方式直接调用统一业务门面 `AppService`，彻底消除了历史基于 stdio JSON-RPC 的跨进程开销，达到微秒级启动。历史 Go 编写的 Cobra 客户端代码已只读归档于 `cli/` 目录。
+> **架构跃迁公告**：当前 AssetIWeave CLI 已全面重构升级为纯 **Rust Native 客户端 (`backend/cli`)**。全新的二进制 `aiwc`（兼容全称 `assetiweave-cli`）以 **In-Process CLI** 方式直接调用统一业务门面 `AppService`，彻底消除了历史基于 stdio JSON-RPC 的跨进程开销，达到微秒级启动。历史 Go 编写的 Cobra 客户端代码已只读归档于 `cli/` 目录。
 
 AssetIWeave CLI 遵循清晰的分层与设计收口：
 
@@ -14,7 +14,7 @@ AI / 用户 / 脚本
   ├── 2. 底层 RPC 接口与 Schema   schema [method] / api call <method> --json '<params>'
   └── 3. 输出呈现模式             --format table (默认, 优雅表格) / --format json (结构化)
                 │
-                ▼ (OneShot In-Process Direct)
+                ▼ (In-Process CLI Direct)
        backend/asset_core 中的 AppService 统一业务服务门面
                 │
                 ▼

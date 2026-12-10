@@ -14,14 +14,15 @@ use agent_client_protocol::schema::v1::{
     NewSessionResponse, PromptResponse, SessionId, StopReason,
 };
 use agent_contracts::{
-    ProviderCapabilities, ProviderError, ProviderEvent, ProviderEventStream, ProviderInstanceId,
-    ProviderSessionId, ProviderThreadBinding, ProviderThreadSnapshot, RuntimeRequestResponse,
-    ThreadId, TurnId, TurnTerminalStatus,
+    CapabilityProbe, ProviderCapabilities, ProviderError, ProviderEvent, ProviderEventStream,
+    ProviderInstanceId, ProviderSessionId, ProviderThreadBinding, ProviderThreadSnapshot,
+    RuntimeRequestResponse, ThreadId, TurnId, TurnTerminalStatus,
 };
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::bridge::AcpBridge;
+use super::capabilities;
 use super::client::{AcpClientOptions, AcpConnection};
 use super::flavor::{self, SharedAcpFlavorHook};
 use super::protocol_log::{NdjsonProtocolLogger, NullProtocolLogger, ProtocolLogSink};
@@ -80,6 +81,7 @@ pub struct AcpSessionRuntime {
     thread_id: ThreadId,
     provider_session_id: ProviderSessionId,
     capabilities: ProviderCapabilities,
+    handshake: CapabilityProbe,
     client: Arc<AcpConnection>,
     bridge: AcpBridge,
     process: Option<AcpProcessHandle>,
@@ -88,6 +90,12 @@ pub struct AcpSessionRuntime {
     background: Arc<AtomicUsize>,
     cancel_timeout: Duration,
 }
+
+/// JSON-RPC internal-error code an agent may answer with while still warming up.
+const COLD_START_INTERNAL_ERROR: i32 = -32603;
+
+/// Short backoff before the single cold-start `session/new` retry.
+const COLD_START_RETRY_BACKOFF: Duration = Duration::from_millis(250);
 
 impl AcpSessionRuntime {
     /// Spawns a real child process and connects to it.
@@ -142,9 +150,13 @@ impl AcpSessionRuntime {
         .await?;
         let negotiated = serde_json::to_value(connection.agent_capabilities())
             .unwrap_or(serde_json::Value::Null);
+        // Handshake truth is the base of the capability snapshot. A static default passed in
+        // through `options.capabilities` may never overwrite what the agent actually
+        // advertised, so it is deliberately not part of this merge.
+        let handshake = capabilities::handshake_probe(connection.initialize_response());
         let capabilities = flavor::supplement_capabilities(
             flavor.as_deref(),
-            options.capabilities.clone(),
+            handshake.capabilities.clone(),
             &negotiated,
         );
         let connection = Arc::new(connection);
@@ -162,6 +174,7 @@ impl AcpSessionRuntime {
             thread_id: options.thread_id,
             provider_session_id: options.provider_session_id,
             capabilities,
+            handshake,
             client: connection,
             bridge,
             process,
@@ -187,9 +200,28 @@ impl AcpSessionRuntime {
         &self.capabilities
     }
 
+    /// Returns the raw handshake projection, before any dialect-hook supplement.
+    ///
+    /// Active probes persist this: it is the agent's own answer, untouched by anything the
+    /// client-side driver believes.
+    pub fn handshake(&self) -> &CapabilityProbe {
+        &self.handshake
+    }
+
     /// Returns the child PID when this runtime owns a real process.
     pub fn process_id(&self) -> Option<u32> {
         self.process.as_ref().map(AcpProcessHandle::pid)
+    }
+
+    /// Waits until the owned child process has exited (immediately true for injected transports).
+    ///
+    /// Callers must await this **before** reclaiming a scratch directory, otherwise a child
+    /// that is still writing into it can recreate files after deletion.
+    pub async fn wait_for_process_exit(&self, timeout: Duration) -> bool {
+        let Some(process) = self.process.as_ref() else {
+            return true;
+        };
+        tokio::time::timeout(timeout, process.wait()).await.is_ok()
     }
 
     /// Returns the live normalized event stream.
@@ -214,6 +246,33 @@ impl AcpSessionRuntime {
         self.client.new_session(cwd).await
     }
 
+    /// Creates a new ACP session, retrying **once** after a short backoff when the agent
+    /// answers a cold-start `-32603`.
+    ///
+    /// Any other failure is returned immediately; a single retry is the whole tolerance, so a
+    /// genuinely broken agent is never masked by a retry loop.
+    pub async fn new_session_with_cold_start_retry(
+        &self,
+        cwd: PathBuf,
+    ) -> Result<NewSessionResponse, ProviderError> {
+        match self.client.new_session_typed(cwd.clone()).await {
+            Ok(response) => Ok(response),
+            Err(error) if i32::from(error.code) == COLD_START_INTERNAL_ERROR => {
+                tracing::warn!(
+                    action = "acp.session.new.cold_start_retry",
+                    "the agent answered session/new with a transient internal error; retrying once"
+                );
+                tokio::time::sleep(COLD_START_RETRY_BACKOFF).await;
+                self.client.new_session(cwd).await
+            }
+            Err(error) => Err(ProviderError::Protocol {
+                operation: "session/new".to_string(),
+                message: error.to_string(),
+                retryable: true,
+            }),
+        }
+    }
+
     /// Returns true when the negotiated agent advertises the `session/close` capability.
     pub fn supports_session_close(&self) -> bool {
         self.client
@@ -223,9 +282,29 @@ impl AcpSessionRuntime {
             .is_some()
     }
 
+    /// Returns true when the negotiated agent advertises the `session/delete` capability.
+    pub fn supports_session_delete(&self) -> bool {
+        self.client
+            .agent_capabilities()
+            .session_capabilities
+            .delete
+            .is_some()
+    }
+
     /// Closes an ACP session (only meaningful when [`Self::supports_session_close`] is true).
     pub async fn close_session(&self, session_id: SessionId) -> Result<(), ProviderError> {
         self.client.close_session(session_id).await
+    }
+
+    /// Deletes an ACP session with its own short deadline.
+    ///
+    /// Returns `Ok(false)` when the agent never declared `sessionCapabilities.delete`.
+    pub async fn delete_session(
+        &self,
+        session_id: SessionId,
+        timeout: Duration,
+    ) -> Result<bool, ProviderError> {
+        self.client.delete_session(session_id, timeout).await
     }
 
     /// Loads an existing ACP session.
@@ -277,12 +356,13 @@ impl AcpSessionRuntime {
             match outcome {
                 Ok(response) => {
                     let status = terminal_status(response.stop_reason);
+                    let error = stop_reason_error(response.stop_reason);
                     bridge.emit(ProviderEvent::TurnTerminal {
                         thread_id,
                         turn_id: turn_id.clone(),
                         provider_turn_id: None,
                         status,
-                        error: None,
+                        error,
                         prompt_dropped: false,
                         thread_reusable: !matches!(status, TurnTerminalStatus::Failed),
                     });
@@ -316,6 +396,19 @@ impl AcpSessionRuntime {
     /// Updates the session model through the ACP `config_option` channel.
     pub async fn set_model(&self, session_id: SessionId, model: &str) -> Result<(), ProviderError> {
         self.client.set_model(session_id, model).await.map(|_| ())
+    }
+
+    /// Sets any session config option by id.
+    pub async fn set_config_option(
+        &self,
+        session_id: SessionId,
+        config_id: &str,
+        value: &str,
+    ) -> Result<(), ProviderError> {
+        self.client
+            .set_config_option(session_id, config_id, value)
+            .await
+            .map(|_| ())
     }
 
     /// Requests cancellation, waiting until the prompt has been dispatched to the agent.
@@ -609,14 +702,42 @@ fn is_runtime_fatal(error: &ProviderError) -> bool {
     )
 }
 
+/// Maps a prompt stop reason onto a terminal status.
+///
+/// Only `end_turn` is a success. Every other variant — including any future one this build
+/// does not know yet — is a failure, so a schema bump can never turn a truncated or refused
+/// answer into a completed turn that silently yields partial text.
 fn terminal_status(reason: StopReason) -> TurnTerminalStatus {
     match reason {
         StopReason::EndTurn => TurnTerminalStatus::Completed,
-        StopReason::MaxTokens | StopReason::MaxTurnRequests => TurnTerminalStatus::Failed,
-        StopReason::Refusal => TurnTerminalStatus::Failed,
         StopReason::Cancelled => TurnTerminalStatus::Cancelled,
-        _ => TurnTerminalStatus::Completed,
+        StopReason::MaxTokens | StopReason::MaxTurnRequests | StopReason::Refusal => {
+            TurnTerminalStatus::Failed
+        }
+        _ => TurnTerminalStatus::Failed,
     }
+}
+
+/// Explains a turn the agent ended for any reason other than `end_turn`.
+///
+/// The status alone would collapse a refusal, a token-limit truncation and a cancellation into
+/// one opaque failure, so the wire name of the stop reason travels with the terminal event. A
+/// truncated answer is never returned as text, and now it also says what truncated it.
+fn stop_reason_error(reason: StopReason) -> Option<ProviderError> {
+    if matches!(reason, StopReason::EndTurn) {
+        return None;
+    }
+    let wire = serde_json::to_value(reason)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{reason:?}"));
+    Some(ProviderError::Protocol {
+        operation: "session/prompt".to_string(),
+        message: format!(
+            "the agent ended the turn with '{wire}' instead of 'end_turn'; a truncated answer is never returned"
+        ),
+        retryable: false,
+    })
 }
 
 /// Returns the stop reason mapped by the runtime (public for flavor drivers).

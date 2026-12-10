@@ -155,7 +155,10 @@ impl AppService {
         progress.update_stage_status("agent_execution", StageStatus::Running);
 
         let prompt = build_recall_prompt(&session, &turn);
-        let agent_id = AgentId::parse(&session.agent_id)
+        // `session.agent_id` is the instance id captured from the `memory.recall` binding
+        // when the session was created. Address it directly: a legacy/driver fallback here
+        // would silently re-route a recall turn onto another engine.
+        let instance_id = agent_contracts::ProviderInstanceId::parse(session.agent_id.as_str())
             .map_err(|error| AppError::Validation(error.to_string()))?;
         let cancellation = ExecutionCancellation::new();
         if cancel_token.is_cancelled() {
@@ -169,7 +172,7 @@ impl AppService {
         });
         let request = AgentExecutionRequest {
             execution_id: format!("memory-recall-{turn_id}"),
-            target: AgentExecutionTarget::for_legacy_agent(agent_id.as_str())
+            target: AgentExecutionTarget::for_instance(instance_id)
                 .with_model(session.model.clone()),
             purpose: AgentExecutionPurpose::Recall,
             mode: AgentExecutionMode::Persistent {
@@ -477,11 +480,17 @@ impl AppService {
         .map_err(Into::into)
     }
 
-    pub fn resolve_recall_assignment(&self) -> AppResult<(AgentId, Option<String>)> {
-        let settings = self.app_settings_value();
-        crate::backend::application::agents::composition::resolve_agent_for(
-            &crate::backend::domain::agents::ActionId::new("memory.recall"),
-            &settings,
-        )
+    /// Resolves the `memory.recall` binding.
+    ///
+    /// Async because the capability gate reads the live control-plane snapshot; a binding
+    /// that no longer satisfies the stateful-tool-session class fails loudly instead of
+    /// being silently rerouted to another instance.
+    pub async fn resolve_recall_assignment(&self) -> AppResult<(AgentId, Option<String>)> {
+        let binding = self
+            .resolve_ai_binding(agent_contracts::AiBusinessSlot::MemoryRecall)
+            .await?;
+        let agent_id = AgentId::parse(binding.instance_id.as_str())
+            .map_err(|error| AppError::Validation(error.to_string()))?;
+        Ok((agent_id, binding.model))
     }
 }

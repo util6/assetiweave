@@ -9,7 +9,18 @@ export const INTERNAL_RUNTIME_DIR_SEGMENTS = [
   "/smoke_workspace/",
   "/.system_generated/",
   "/test-scratch/",
+  "/execution-scratch/",
+  "/assetiweave-probe/",
 ];
+
+/**
+ * A bare `probe` segment is a plausible user project name, so it only counts as internal when a
+ * child segment follows it (`<cache>/probe/<pid>-<seq>`).
+ */
+export function hasProbeChildSegment(padded) {
+  const index = padded.indexOf("/probe/");
+  return index >= 0 && index + "/probe/".length < padded.length;
+}
 
 const APP_DATA_DIR_SEGMENTS = [
   "/.assetiweave/",
@@ -58,8 +69,10 @@ export function findGitRoot(startDir) {
 export function isInternalExecutionPath(cwd) {
   if (!cwd || typeof cwd !== "string") return false;
   const norm = cwd.replace(/\\/g, "/").toLowerCase();
+  const padded = `${norm}/`;
   return (
-    INTERNAL_RUNTIME_DIR_SEGMENTS.some((segment) => norm.includes(segment)) ||
+    INTERNAL_RUNTIME_DIR_SEGMENTS.some((segment) => padded.includes(segment)) ||
+    hasProbeChildSegment(padded) ||
     norm.includes("/mock_")
   );
 }

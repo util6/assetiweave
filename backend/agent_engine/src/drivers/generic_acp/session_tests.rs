@@ -12,13 +12,22 @@ use agent_contracts::{
 };
 
 use super::GenericAcpSession;
-use crate::acp::{replay_transport, AcpRuntimeOptions, AcpSessionRuntime, ReplayScript};
+use crate::acp::{
+    replay_transport, AcpRuntimeOptions, AcpSessionRuntime, ReplayHandle, ReplayScript,
+};
 use crate::core::AdapterRuntime;
 
 async fn session() -> (GenericAcpSession, tempfile::TempDir) {
+    let (session, workspace, _handle) = session_with_handle().await;
+    (session, workspace)
+}
+
+/// Same fixture as [`session`], but keeps the replay handle so a test can assert on the exact
+/// frames the client sent.
+async fn session_with_handle() -> (GenericAcpSession, tempfile::TempDir, ReplayHandle) {
     let workspace = tempfile::tempdir().expect("workspace");
     let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("cwd");
-    let (transport, _handle) = replay_transport(ReplayScript::default());
+    let (transport, handle) = replay_transport(ReplayScript::default());
     let options = AcpRuntimeOptions::new(
         ThreadId::parse("thread-1").expect("thread"),
         ProviderSessionId::parse("session-1").expect("session"),
@@ -43,7 +52,16 @@ async fn session() -> (GenericAcpSession, tempfile::TempDir) {
     (
         GenericAcpSession::new(Arc::new(runtime), adapter, cwd, session_id),
         workspace,
+        handle,
     )
+}
+
+fn count_sent(handle: &ReplayHandle, method: &str) -> usize {
+    handle
+        .sent_frames()
+        .iter()
+        .filter(|frame| frame.get("method").and_then(serde_json::Value::as_str) == Some(method))
+        .count()
 }
 
 fn binding() -> agent_contracts::ProviderThreadBinding {
@@ -86,6 +104,66 @@ async fn ensure_thread_reuses_matching_binding() {
         .await
         .expect("binding");
     assert_eq!(thread.native_thread_id, existing.native_thread_id);
+}
+
+/// `open_session` already created the one native session, so `ensure_thread` must adopt it
+/// instead of creating a second one. A second session would be orphaned: teardown deletes only
+/// the id the session slot holds, leaving an undeletable row in the agent's own history.
+#[tokio::test]
+async fn ensure_thread_adopts_the_session_open_session_already_created() {
+    let (session, _workspace, handle) = session_with_handle().await;
+    let before = count_sent(&handle, "session/new");
+    assert_eq!(before, 1, "the fixture must start with exactly one session");
+
+    let binding = session
+        .ensure_thread(EnsureThreadRequest {
+            thread_id: ThreadId::parse("thread-1").expect("thread"),
+            title: None,
+            model_selection: ModelSelection {
+                instance_id: ProviderInstanceId::parse("generic-one").expect("instance"),
+                model: "Default".to_string(),
+                options: Default::default(),
+            },
+            permission_mode: PermissionMode::Supervised,
+            interaction_mode: agent_contracts::provider::InteractionMode::default(),
+            existing_binding: None,
+            force_new_native_thread: false,
+        })
+        .await
+        .expect("binding");
+
+    assert_eq!(
+        count_sent(&handle, "session/new"),
+        before,
+        "ensure_thread must not create a second native session"
+    );
+    assert_eq!(binding.native_thread_id.as_deref(), Some("replay-session"));
+}
+
+/// An explicit `force_new_native_thread` still opens a fresh native session.
+#[tokio::test]
+async fn ensure_thread_opens_a_new_session_when_forced() {
+    let (session, _workspace, handle) = session_with_handle().await;
+    let before = count_sent(&handle, "session/new");
+
+    session
+        .ensure_thread(EnsureThreadRequest {
+            thread_id: ThreadId::parse("thread-1").expect("thread"),
+            title: None,
+            model_selection: ModelSelection {
+                instance_id: ProviderInstanceId::parse("generic-one").expect("instance"),
+                model: "Default".to_string(),
+                options: Default::default(),
+            },
+            permission_mode: PermissionMode::Supervised,
+            interaction_mode: agent_contracts::provider::InteractionMode::default(),
+            existing_binding: None,
+            force_new_native_thread: true,
+        })
+        .await
+        .expect("binding");
+
+    assert_eq!(count_sent(&handle, "session/new"), before + 1);
 }
 
 #[tokio::test]

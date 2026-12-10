@@ -159,7 +159,7 @@ xattr -dr com.apple.quarantine "/Applications/AssetIWeave.app"
 
 ## CLI 自动化
 
-CLI 是纯 Rust Native 的可执行入口，由 `backend/cli` 以 OneShot In-Process 方式直连统一业务门面 `AppService`，与桌面 App 共用完全一致的业务规则与事务一致性，不再经过任何跨进程 JSON-RPC。主命令名为 `aiwc`，`assetiweave-cli` 作为兼容全名指向同一二进制。
+CLI 是纯 Rust Native 的可执行入口，由 `backend/cli` 以 In-Process CLI 方式直连统一业务门面 `AppService`，与桌面 App 共用完全一致的业务规则与事务一致性，不再经过任何跨进程 JSON-RPC。主命令名为 `aiwc`，`assetiweave-cli` 作为兼容全名指向同一二进制。
 
 ```bash
 aiwc doc
@@ -244,7 +244,7 @@ flowchart TB
 | --- | --- |
 | Desktop | React 19、TypeScript、Vite、Tailwind CSS、Tauri 2 |
 | Service / Engine | Rust，统一扫描、存储、挂载、部署计划与文件系统规则 |
-| CLI | Rust Native（clap），以 OneShot In-Process 方式直连 `AppService`，提供友好命令与通用 API 调用 |
+| CLI | Rust Native（clap），以 In-Process CLI 方式直连 `AppService`，提供友好命令与通用 API 调用 |
 | Storage | SQLite + 本地文件系统 |
 
 开发时的目录职责、文件落点和新旧架构边界见 [仓库目录与架构边界](docs/knowledge/repository-structure.md)。

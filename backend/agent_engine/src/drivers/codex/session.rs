@@ -49,6 +49,9 @@ pub(super) struct CodexSessionShared {
     pub turn_native: Mutex<HashMap<TurnId, String>>,
     pub turn_order: Mutex<Vec<String>>,
     pub closed: AtomicBool,
+    /// Traceless execution: a new thread must be created ephemeral and must not mount the
+    /// user's own MCP servers.
+    pub ephemeral: bool,
 }
 
 async fn emit(shared: &CodexSessionShared, event: ProviderEvent) {
@@ -126,6 +129,7 @@ impl CodexSession {
             turn_native: Mutex::new(HashMap::new()),
             turn_order: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
+            ephemeral: input.is_ephemeral(),
         });
 
         initialize(&shared, input.extra_roots.clone()).await?;
@@ -336,6 +340,18 @@ fn approval_policy(mode: agent_contracts::PermissionMode) -> (&'static str, &'st
     }
 }
 
+/// Ephemeral one-shot tasks must always stay read-only regardless of caller permission mode.
+fn effective_permission_mode(
+    ephemeral: bool,
+    requested: agent_contracts::PermissionMode,
+) -> agent_contracts::PermissionMode {
+    if ephemeral {
+        agent_contracts::PermissionMode::Supervised
+    } else {
+        requested
+    }
+}
+
 /// The tagged `sandboxPolicy` object `turn/start` expects for a permission mode.
 fn sandbox_policy(mode: agent_contracts::PermissionMode) -> Value {
     use agent_contracts::PermissionMode;
@@ -420,13 +436,22 @@ impl ProviderSession for CodexSession {
                 native
             }
             None => {
-                let (approval, sandbox_mode) = approval_policy(input.permission_mode);
+                let permission_mode =
+                    effective_permission_mode(self.shared.ephemeral, input.permission_mode);
+                let (approval, sandbox_mode) = approval_policy(permission_mode);
                 let mut params = json!({
                     "cwd": self.shared.cwd,
                     "approvalPolicy": approval,
                     "sandbox": sandbox_mode,
                     "config": {},
                 });
+                if self.shared.ephemeral {
+                    // `thread/start { ephemeral: true }` keeps the whole thread in memory, and
+                    // an empty `mcp_servers` override stops the host `~/.codex/config.toml`
+                    // servers from being mounted into an internal one-shot task.
+                    params["ephemeral"] = json!(true);
+                    params["config"]["mcp_servers"] = json!({});
+                }
                 if let Some(model) = &model {
                     params["model"] = Value::String(model.clone());
                 }
@@ -468,8 +493,10 @@ impl ProviderSession for CodexSession {
             .ok_or_else(|| ProviderError::Validation {
                 message: "Codex thread is not bound yet.".to_string(),
             })?;
-        let (approval, _sandbox_mode) = approval_policy(input.permission_mode);
-        let sandbox = sandbox_policy(input.permission_mode);
+        let permission_mode =
+            effective_permission_mode(self.shared.ephemeral, input.permission_mode);
+        let (approval, _sandbox_mode) = approval_policy(permission_mode);
+        let sandbox = sandbox_policy(permission_mode);
         let collaboration_mode = match input.interaction_mode {
             agent_contracts::provider::InteractionMode::Plan => "plan",
             agent_contracts::provider::InteractionMode::Default => "default",
@@ -755,6 +782,10 @@ impl ProviderSession for CodexSession {
             .get("terminals")
             .and_then(Value::as_array)
             .is_some_and(|terminals| !terminals.is_empty()))
+    }
+
+    async fn wait_for_process_exit(&self, timeout: Duration) -> bool {
+        self.shared.protocol.wait_for_exit(timeout).await
     }
 
     async fn close(&self) -> Result<(), ProviderError> {

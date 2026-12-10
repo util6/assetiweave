@@ -8,14 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::ProviderError,
     events::{ApprovalDecision, ProviderEvent},
+    execution_port::AgentExecutionMode,
     extensions::{PackedPrompt, StorageLayout},
     ids::{
         DriverKind, MessageId, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
         ProviderTurnId, RuntimeRequestId, ThreadId, TurnId,
     },
     provider::{
-        InteractionMode, ModelDescriptor, ModelSelection, PermissionMode, ProbeMode,
-        ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot, UsageLimitsSnapshot,
+        CapabilityProbe, InteractionMode, ModelDescriptor, ModelSelection, PermissionMode,
+        ProbeMode, ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot,
+        UsageLimitsSnapshot,
     },
 };
 
@@ -98,6 +100,26 @@ pub struct OpenSessionRequest {
     pub model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_native_thread_id: Option<String>,
+    /// Session persistence intent.
+    ///
+    /// `None` keeps today's behaviour: an ordinary interactive session whose native state is
+    /// kept so it can be resumed later. `Some(AgentExecutionMode::OneShot)` asks the driver
+    /// for a traceless single turn, which each driver must honour in its own way:
+    /// Codex turns on `thread/start { ephemeral: true }`, Claude adds
+    /// `--no-session-persistence` **at spawn time**, and ACP agents get an internal-task
+    /// client identity plus a mandatory `session/delete` teardown.
+    ///
+    /// This lives on the request rather than in a separate trait method precisely because
+    /// those decisions are made while spawning, before any session exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_mode: Option<AgentExecutionMode>,
+}
+
+impl OpenSessionRequest {
+    /// Returns true when the caller asked for a traceless single-turn session.
+    pub fn is_ephemeral(&self) -> bool {
+        matches!(self.execution_mode, Some(AgentExecutionMode::OneShot))
+    }
 }
 
 /// Input parameters for [`ProviderSession::ensure_thread`].
@@ -298,6 +320,23 @@ pub trait ProviderSession: Send + Sync {
         Ok(false)
     }
 
+    /// Deletes the native session so a traceless execution leaves nothing in the agent's history.
+    ///
+    /// Returns `Ok(false)` when the protocol declares no deletion at all, so callers can invoke
+    /// this unconditionally; a driver that declares deletion but fails returns `Err`.
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        Ok(false)
+    }
+
+    /// Waits until any owned child process has actually exited.
+    ///
+    /// Teardown must await this **before** reclaiming a scratch directory: a child that is
+    /// still writing can recreate files after the directory is removed. A session that owns no
+    /// child process returns `true` immediately.
+    async fn wait_for_process_exit(&self, _timeout: std::time::Duration) -> bool {
+        true
+    }
+
     /// Gracefully closes the session and reaps any owned child process.
     async fn close(&self) -> Result<(), ProviderError>;
 }
@@ -313,6 +352,22 @@ pub trait ProviderAdapter: Send + Sync {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<ProviderCapabilities, ProviderError>;
+
+    /// Runs a lightweight capability handshake that must not create any session.
+    ///
+    /// This is the「零会话污染」seam used right after a marketplace install or a custom ACP
+    /// registration to light up the capability matrix. The default implementation falls back
+    /// to the driver's declarative capabilities for the currently detected binary version.
+    async fn probe_capabilities(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<CapabilityProbe, ProviderError> {
+        Ok(CapabilityProbe {
+            capabilities: self.capabilities(config).await?,
+            probed_version: None,
+            auth_method: None,
+        })
+    }
 
     /// Probes status and cached/live availability according to `mode` ([`ProbeMode::Passive`] must not start full sessions).
     async fn probe_status(

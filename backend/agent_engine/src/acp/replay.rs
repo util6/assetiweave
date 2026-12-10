@@ -67,6 +67,20 @@ pub struct ReplayScript {
     pub prompt_error: Option<String>,
     /// `session/new` `configOptions` payload (recorded ACP session config options).
     pub config_options: Vec<Value>,
+    /// Overrides the `agentCapabilities` object returned by `initialize`.
+    ///
+    /// `None` keeps the historical fully-capable fixture. Tests that must prove a negative
+    /// capability verdict (an agent that does **not** declare `sessionCapabilities.delete`)
+    /// set this explicitly.
+    pub agent_capabilities: Option<Value>,
+    /// `agentInfo` returned by `initialize` (`{ name, version }`).
+    pub agent_info: Option<Value>,
+    /// `authMethods` returned by `initialize`.
+    pub auth_methods: Option<Vec<Value>>,
+    /// JSON-RPC error code the **first** `session/new` fails with, before succeeding.
+    ///
+    /// Models an agent that is still warming up on cold start and answers `-32603` once.
+    pub new_session_error_once: Option<i64>,
 }
 
 impl Default for ReplayScript {
@@ -78,6 +92,10 @@ impl Default for ReplayScript {
             crash_on_prompt: false,
             prompt_error: None,
             config_options: Vec::new(),
+            agent_capabilities: None,
+            agent_info: None,
+            auth_methods: None,
+            new_session_error_once: None,
         }
     }
 }
@@ -121,7 +139,7 @@ pub fn replay_transport(script: ReplayScript) -> (AcpLines, ReplayHandle) {
 }
 
 async fn run_agent(
-    script: ReplayScript,
+    mut script: ReplayScript,
     agent_tx: mpsc::UnboundedSender<std::io::Result<String>>,
     client_rx: &mut mpsc::UnboundedReceiver<String>,
     sent: Arc<Mutex<Vec<Value>>>,
@@ -164,27 +182,38 @@ async fn run_agent(
             .unwrap_or_default();
         match method {
             "initialize" => {
-                respond(
-                    &agent_tx,
-                    frame.get("id").cloned(),
-                    json!({
-                        "protocolVersion": 1,
-                        "agentCapabilities": {
-                            "loadSession": true,
-                            "mcpCapabilities": {
-                                "http": true,
-                                "sse": true
-                            },
-                            "sessionCapabilities": {
-                                "resume": {},
-                                "close": {},
-                                "delete": {}
-                            }
-                        }
-                    }),
-                );
+                let agent_capabilities = script
+                    .agent_capabilities
+                    .clone()
+                    .unwrap_or_else(default_agent_capabilities);
+                let mut result = json!({
+                    "protocolVersion": 1,
+                    "agentCapabilities": agent_capabilities
+                });
+                if let Some(agent_info) = script.agent_info.clone() {
+                    result["agentInfo"] = agent_info;
+                }
+                if let Some(auth_methods) = script.auth_methods.clone() {
+                    result["authMethods"] = Value::Array(auth_methods);
+                }
+                respond(&agent_tx, frame.get("id").cloned(), result);
             }
             "session/new" => {
+                if let Some(code) = script.new_session_error_once {
+                    script.new_session_error_once = None;
+                    send(
+                        &agent_tx,
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": frame.get("id").cloned().unwrap_or(Value::Null),
+                            "error": {
+                                "code": code,
+                                "message": "Internal error"
+                            }
+                        }),
+                    );
+                    continue;
+                }
                 respond(
                     &agent_tx,
                     frame.get("id").cloned(),
@@ -197,7 +226,7 @@ async fn run_agent(
             "session/load" | "session/resume" => {
                 respond(&agent_tx, frame.get("id").cloned(), json!({}));
             }
-            "session/close" => {
+            "session/close" | "session/delete" => {
                 respond(&agent_tx, frame.get("id").cloned(), json!({}));
             }
             "session/prompt" => {
@@ -345,6 +374,22 @@ fn respond(
         agent_tx,
         json!({"jsonrpc": "2.0", "id": id.unwrap_or(Value::Null), "result": result}),
     );
+}
+
+/// The fully-capable `agentCapabilities` object the historical fixture answered with.
+fn default_agent_capabilities() -> Value {
+    json!({
+        "loadSession": true,
+        "mcpCapabilities": {
+            "http": true,
+            "sse": true
+        },
+        "sessionCapabilities": {
+            "resume": {},
+            "close": {},
+            "delete": {}
+        }
+    })
 }
 
 fn send(agent_tx: &mpsc::UnboundedSender<std::io::Result<String>>, frame: Value) {

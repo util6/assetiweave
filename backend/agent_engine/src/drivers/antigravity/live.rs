@@ -23,11 +23,12 @@ use std::{
 };
 
 use agent_client_protocol::schema::v1::{
-    CancelNotification, ClientCapabilities, CloseSessionRequest, FileSystemCapabilities, McpServer,
-    NewSessionRequest, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, ResumeSessionRequest, SelectedPermissionOutcome,
-    SessionConfigOptionValue, SessionConfigValueId, SessionId, SessionModeId, SessionNotification,
-    SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason,
+    CancelNotification, ClientCapabilities, CloseSessionRequest, DeleteSessionRequest,
+    FileSystemCapabilities, McpServer, NewSessionRequest, PromptRequest, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest,
+    SelectedPermissionOutcome, SessionConfigOptionValue, SessionConfigValueId, SessionId,
+    SessionModeId, SessionNotification, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    StopReason,
 };
 use agent_client_protocol::{
     on_receive_notification, on_receive_request, Agent, Client, ConnectionTo, JsonRpcRequest,
@@ -43,8 +44,9 @@ use super::{
     acp_flavor::AntigravityClientInfo,
     driver::AntigravityTransportFactory,
     session::{
-        AntigravityNativeSession, AntigravityNewSessionRequest, AntigravityPermissionResponse,
-        AntigravityResumeSessionRequest, AntigravityTransport, AntigravityUpdateSink,
+        AntigravityHandshake, AntigravityNativeSession, AntigravityNewSessionRequest,
+        AntigravityPermissionResponse, AntigravityResumeSessionRequest, AntigravityTransport,
+        AntigravityUpdateSink,
     },
     spawn::AntigravityLaunchPlan,
 };
@@ -55,6 +57,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Deadline before an unanswered permission request is cancelled.
 const PERMISSION_TIMEOUT: Duration = Duration::from_secs(120);
+/// Deadline for waiting for the child process to exit before reclaiming its scratch directory.
+const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Monotonic permission-request identifier.
 static PERMISSION_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -113,6 +117,9 @@ struct LiveLink {
     permissions: Arc<Mutex<Vec<PendingPermission>>>,
     shutdown: Mutex<Option<oneshot::Sender<()>>>,
     actor: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Negotiated handshake facts, recorded by `initialize` so later calls can honour the
+    /// agent's own capability declarations instead of a static default.
+    handshake: Mutex<Option<AntigravityHandshake>>,
 }
 
 struct PendingPermission {
@@ -294,12 +301,16 @@ async fn connect(plan: &AntigravityLaunchPlan) -> Result<LiveLink, ProviderError
         permissions,
         shutdown: Mutex::new(Some(shutdown_tx)),
         actor: Mutex::new(Some(actor)),
+        handshake: Mutex::new(None),
     })
 }
 
 #[async_trait::async_trait]
 impl AntigravityTransport for AgyAcpTransport {
-    async fn initialize(&self, client_info: AntigravityClientInfo) -> Result<(), ProviderError> {
+    async fn initialize(
+        &self,
+        client_info: AntigravityClientInfo,
+    ) -> Result<AntigravityHandshake, ProviderError> {
         let link = self.link().await?;
         let request = agent_client_protocol::schema::v1::InitializeRequest::new(
             agent_client_protocol::schema::ProtocolVersion::V1,
@@ -312,13 +323,24 @@ impl AntigravityTransport for AgyAcpTransport {
             ClientCapabilities::new().fs(FileSystemCapabilities::new().read_text_file(true)),
         );
         let pending = link.connection.send_request(request).block_task();
-        match tokio::time::timeout(INITIALIZE_TIMEOUT, pending).await {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(error)) => Err(request_error("initialize", error)),
-            Err(_) => Err(ProviderError::Timeout {
-                message: "Antigravity did not answer the ACP initialize handshake".to_string(),
-            }),
+        let response = match tokio::time::timeout(INITIALIZE_TIMEOUT, pending).await {
+            Ok(Ok(response)) => response,
+            Ok(Err(error)) => return Err(request_error("initialize", error)),
+            Err(_) => {
+                return Err(ProviderError::Timeout {
+                    message: "Antigravity did not answer the ACP initialize handshake".to_string(),
+                })
+            }
+        };
+        let handshake = AntigravityHandshake {
+            agent_version: crate::acp::probed_version(&response),
+            auth_method: crate::acp::auth_method(&response),
+            agent_capabilities: response.agent_capabilities,
+        };
+        if let Ok(mut slot) = link.handshake.lock() {
+            *slot = Some(handshake.clone());
         }
+        Ok(handshake)
     }
 
     async fn new_session(
@@ -476,6 +498,55 @@ impl AntigravityTransport for AgyAcpTransport {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn delete_session(
+        &self,
+        session_id: &str,
+        timeout: Duration,
+    ) -> Result<bool, ProviderError> {
+        let link = self.link().await?;
+        let supports_delete = link
+            .handshake
+            .lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref().map(|handshake| {
+                    handshake
+                        .agent_capabilities
+                        .session_capabilities
+                        .delete
+                        .is_some()
+                })
+            })
+            .unwrap_or(false);
+        if !supports_delete {
+            return Ok(false);
+        }
+        let pending = link
+            .connection
+            .send_request(DeleteSessionRequest::new(SessionId::new(
+                session_id.to_string(),
+            )))
+            .block_task();
+        match tokio::time::timeout(timeout, pending).await {
+            Ok(Ok(_)) => Ok(true),
+            Ok(Err(error)) => Err(request_error("session/delete", error)),
+            Err(_) => Err(ProviderError::Timeout {
+                message: format!("Antigravity session/delete timed out after {timeout:?}"),
+            }),
+        }
+    }
+
+    async fn shutdown(&self) {
+        let link = {
+            let mut guard = self.link.lock().await;
+            guard.take()
+        };
+        let Some(link) = link else { return };
+        link.terminate();
+        // Wait for the child to really be gone before the caller reclaims its scratch directory.
+        let _ = tokio::time::timeout(PROCESS_EXIT_TIMEOUT, link.process.wait()).await;
     }
 }
 

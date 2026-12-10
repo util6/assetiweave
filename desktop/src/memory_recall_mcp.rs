@@ -25,7 +25,7 @@ pub fn run_memory_recall_mcp_stdio() {
         Ok(path) => {
             match tokio_runtime.block_on(backend::application::AppService::bootstrap_runtime(
                 path,
-                backend::infrastructure::runtime::RuntimeRole::OneShot,
+                backend::infrastructure::runtime::RuntimeRole::Cli,
             )) {
                 Ok(runtime) => runtime,
                 Err(error) => {

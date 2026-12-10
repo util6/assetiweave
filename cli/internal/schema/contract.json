@@ -145,6 +145,7 @@
     "cancel_agent_model_probe",
     "optimize_prompt",
     "check_prompt_optimization_availability",
+    "list_ai_business_bindings",
     "list_accounts",
     "get_account",
     "create_account",
@@ -245,9 +246,7 @@
     "conversation.search.index.rebuild",
     "conversation.part.translation.update",
     "conversation.card.translation.run",
-    "check_opencode_translation_availability",
-    "translate_conversation_card_with_opencode",
-    "test_conversation_translation_connection",
+    "check_translation_availability",
     "list_conversation_translation_models",
     "search_conversation_records",
     "search_recent_incremental_conversation_records",
@@ -6584,7 +6583,6 @@
       "params_schema": {
         "required": [
           "provider",
-          "model",
           "prompt"
         ],
         "type": "object",
@@ -6597,26 +6595,6 @@
               "apple"
             ],
             "description": "AI provider family"
-          },
-          "agent_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "agent id"
-          },
-          "cli": {
-            "type": "string",
-            "enum": [
-              "opencode",
-              "gemini"
-            ],
-            "description": "CLI Agent when provider is cli"
-          },
-          "model": {
-            "type": "string",
-            "description": "Optional model identifier"
           },
           "prompt": {
             "type": "string",
@@ -6775,7 +6753,6 @@
       "params_schema": {
         "required": [
           "provider",
-          "model",
           "prompt"
         ],
         "type": "object",
@@ -6788,26 +6765,6 @@
               "apple"
             ],
             "description": "AI provider family"
-          },
-          "agent_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "agent id"
-          },
-          "cli": {
-            "type": "string",
-            "enum": [
-              "opencode",
-              "gemini"
-            ],
-            "description": "CLI Agent when provider is cli"
-          },
-          "model": {
-            "type": "string",
-            "description": "Optional model identifier"
           },
           "prompt": {
             "type": "string",
@@ -6825,6 +6782,25 @@
       "method": "check_prompt_optimization_availability",
       "canonical_method": "prompt.optimization.availability",
       "description": "Check the Agent assigned to prompt optimization",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_ai_business_bindings",
+      "canonical_method": "agent.business.bindings.list",
+      "description": "Read the four AI business binding slots with their capability gates and candidates",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
@@ -10937,9 +10913,9 @@
       "params_schema": {
         "required": [
           "provider",
-          "model",
           "prompt"
         ],
+        "description": "A card-translation request.\n\nThe runtime instance and model come from the `translation.card` binding, never from the\nrequest: that is what removes the old silent cross-instance fallback.",
         "type": "object",
         "properties": {
           "provider": {
@@ -10950,26 +10926,6 @@
               "apple"
             ],
             "description": "Translation provider family"
-          },
-          "agent_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "agent id"
-          },
-          "cli": {
-            "type": "string",
-            "enum": [
-              "opencode",
-              "gemini"
-            ],
-            "description": "CLI translator when provider is cli"
-          },
-          "model": {
-            "type": "string",
-            "description": "Optional model identifier"
           },
           "prompt": {
             "type": "string",
@@ -12393,9 +12349,9 @@
       "params_schema": {
         "required": [
           "provider",
-          "model",
           "prompt"
         ],
+        "description": "A card-translation request.\n\nThe runtime instance and model come from the `translation.card` binding, never from the\nrequest: that is what removes the old silent cross-instance fallback.",
         "type": "object",
         "properties": {
           "provider": {
@@ -12406,26 +12362,6 @@
               "apple"
             ],
             "description": "Translation provider family"
-          },
-          "agent_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "agent id"
-          },
-          "cli": {
-            "type": "string",
-            "enum": [
-              "opencode",
-              "gemini"
-            ],
-            "description": "CLI translator when provider is cli"
-          },
-          "model": {
-            "type": "string",
-            "description": "Optional model identifier"
           },
           "prompt": {
             "type": "string",
@@ -12440,9 +12376,9 @@
     },
     {
       "contract_version": 3,
-      "method": "check_opencode_translation_availability",
-      "canonical_method": "conversation.card.translation.opencode-status",
-      "description": "Check whether opencode is available for content card translation",
+      "method": "check_translation_availability",
+      "canonical_method": "conversation.card.translation.availability",
+      "description": "Check whether the card-translation slot binding is usable",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
@@ -12459,122 +12395,18 @@
     },
     {
       "contract_version": 3,
-      "method": "translate_conversation_card_with_opencode",
-      "canonical_method": "conversation.card.translation.opencode-run",
-      "description": "Translate a conversation content card with opencode",
-      "risk": "write",
-      "confirmation_required": false,
-      "exposure": "app",
-      "supports_dry_run": false,
-      "params_schema": {
-        "required": [
-          "prompt"
-        ],
-        "type": "object",
-        "properties": {
-          "prompt": {
-            "type": "string",
-            "description": "Rendered translation prompt passed to the OpenCode ACP agent"
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": null,
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
-      "method": "test_conversation_translation_connection",
-      "canonical_method": "conversation.card.translation.connection-test",
-      "description": "Run a lightweight translation prompt to test provider connectivity",
-      "risk": "read",
-      "confirmation_required": false,
-      "exposure": "app",
-      "supports_dry_run": false,
-      "params_schema": {
-        "required": [
-          "provider",
-          "model",
-          "prompt"
-        ],
-        "type": "object",
-        "properties": {
-          "provider": {
-            "type": "string",
-            "enum": [
-              "cli",
-              "google",
-              "apple"
-            ],
-            "description": "Translation provider family"
-          },
-          "agent_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "agent id"
-          },
-          "cli": {
-            "type": "string",
-            "enum": [
-              "opencode",
-              "gemini"
-            ],
-            "description": "CLI translator when provider is cli"
-          },
-          "model": {
-            "type": "string",
-            "description": "Optional model identifier"
-          },
-          "prompt": {
-            "type": "string",
-            "description": "Connection test prompt"
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": null,
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
       "method": "list_conversation_translation_models",
       "canonical_method": "conversation.card.translation.model-list",
-      "description": "List available translation models for the selected provider",
+      "description": "List the models of the instance bound to the card-translation slot",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
       "supports_dry_run": false,
       "params_schema": {
-        "required": [
-          "provider",
-          "cli"
-        ],
         "type": "object",
-        "properties": {
-          "provider": {
-            "type": "string",
-            "enum": [
-              "cli",
-              "google",
-              "apple"
-            ],
-            "description": "Translation provider family"
-          },
-          "cli": {
-            "type": "string",
-            "enum": [
-              "opencode",
-              "gemini"
-            ],
-            "description": "CLI translator when provider is cli"
-          }
-        },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
       },
       "cli": null,
       "since": "0.1.0",
