@@ -26,6 +26,7 @@ struct FakeState {
     configs: Vec<(String, String, String)>,
     permissions: Vec<AntigravityPermissionResponse>,
     closed: Vec<String>,
+    shutdowns: usize,
     scripted: VecDeque<ScriptedPrompt>,
 }
 
@@ -177,6 +178,10 @@ impl AntigravityTransport for FakeTransport {
     async fn close_session(&self, session_id: &str) -> Result<(), ProviderError> {
         self.state().closed.push(session_id.to_string());
         Ok(())
+    }
+
+    async fn shutdown(&self) {
+        self.state().shutdowns += 1;
     }
 }
 
@@ -761,4 +766,20 @@ async fn start_turn_rejects_a_binding_from_another_instance() {
         .await
         .expect_err("instance mismatch");
     assert!(matches!(error, ProviderError::Validation { .. }));
+}
+
+/// The scratch directory may only be reclaimed once the child is really gone, so waiting for the
+/// process must actually shut the transport down — reporting "already reaped" without asking the
+/// transport would let a live child recreate files inside a directory that was just removed.
+#[tokio::test]
+async fn waiting_for_the_process_shuts_the_transport_down() {
+    let transport = std::sync::Arc::new(FakeTransport::new());
+    let session = session(&transport);
+
+    assert!(
+        session
+            .wait_for_process_exit(Duration::from_millis(1))
+            .await
+    );
+    assert_eq!(transport.state().shutdowns, 1);
 }

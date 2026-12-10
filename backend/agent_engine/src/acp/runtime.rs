@@ -356,12 +356,13 @@ impl AcpSessionRuntime {
             match outcome {
                 Ok(response) => {
                     let status = terminal_status(response.stop_reason);
+                    let error = stop_reason_error(response.stop_reason);
                     bridge.emit(ProviderEvent::TurnTerminal {
                         thread_id,
                         turn_id: turn_id.clone(),
                         provider_turn_id: None,
                         status,
-                        error: None,
+                        error,
                         prompt_dropped: false,
                         thread_reusable: !matches!(status, TurnTerminalStatus::Failed),
                     });
@@ -395,6 +396,19 @@ impl AcpSessionRuntime {
     /// Updates the session model through the ACP `config_option` channel.
     pub async fn set_model(&self, session_id: SessionId, model: &str) -> Result<(), ProviderError> {
         self.client.set_model(session_id, model).await.map(|_| ())
+    }
+
+    /// Sets any session config option by id.
+    pub async fn set_config_option(
+        &self,
+        session_id: SessionId,
+        config_id: &str,
+        value: &str,
+    ) -> Result<(), ProviderError> {
+        self.client
+            .set_config_option(session_id, config_id, value)
+            .await
+            .map(|_| ())
     }
 
     /// Requests cancellation, waiting until the prompt has been dispatched to the agent.
@@ -688,14 +702,42 @@ fn is_runtime_fatal(error: &ProviderError) -> bool {
     )
 }
 
+/// Maps a prompt stop reason onto a terminal status.
+///
+/// Only `end_turn` is a success. Every other variant — including any future one this build
+/// does not know yet — is a failure, so a schema bump can never turn a truncated or refused
+/// answer into a completed turn that silently yields partial text.
 fn terminal_status(reason: StopReason) -> TurnTerminalStatus {
     match reason {
         StopReason::EndTurn => TurnTerminalStatus::Completed,
-        StopReason::MaxTokens | StopReason::MaxTurnRequests => TurnTerminalStatus::Failed,
-        StopReason::Refusal => TurnTerminalStatus::Failed,
         StopReason::Cancelled => TurnTerminalStatus::Cancelled,
-        _ => TurnTerminalStatus::Completed,
+        StopReason::MaxTokens | StopReason::MaxTurnRequests | StopReason::Refusal => {
+            TurnTerminalStatus::Failed
+        }
+        _ => TurnTerminalStatus::Failed,
     }
+}
+
+/// Explains a turn the agent ended for any reason other than `end_turn`.
+///
+/// The status alone would collapse a refusal, a token-limit truncation and a cancellation into
+/// one opaque failure, so the wire name of the stop reason travels with the terminal event. A
+/// truncated answer is never returned as text, and now it also says what truncated it.
+fn stop_reason_error(reason: StopReason) -> Option<ProviderError> {
+    if matches!(reason, StopReason::EndTurn) {
+        return None;
+    }
+    let wire = serde_json::to_value(reason)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{reason:?}"));
+    Some(ProviderError::Protocol {
+        operation: "session/prompt".to_string(),
+        message: format!(
+            "the agent ended the turn with '{wire}' instead of 'end_turn'; a truncated answer is never returned"
+        ),
+        retryable: false,
+    })
 }
 
 /// Returns the stop reason mapped by the runtime (public for flavor drivers).

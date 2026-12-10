@@ -628,6 +628,26 @@ impl ProviderSession for AntigravitySession {
         Ok(pending)
     }
 
+    async fn wait_for_process_exit(&self, _timeout: std::time::Duration) -> bool {
+        // The transport owns the child process, and shutting it down is what actually waits for
+        // the process to be gone. Reporting "already reaped" without asking the transport would
+        // let a live child recreate files inside a scratch directory that was just removed.
+        self.transport.shutdown().await;
+        true
+    }
+
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        let native_id = lock(&self.shared.native)
+            .as_ref()
+            .map(|native| native.session_id.clone());
+        let Some(native_id) = native_id else {
+            return Ok(false);
+        };
+        self.transport
+            .delete_session(&native_id, std::time::Duration::from_millis(2_500))
+            .await
+    }
+
     async fn close(&self) -> Result<(), ProviderError> {
         if self.closed.swap(true, Ordering::SeqCst) {
             return Ok(());

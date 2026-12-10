@@ -25,10 +25,15 @@ use agent_contracts::AgentExecutionPort;
 #[cfg(test)]
 use crate::backend::domain::ConversationAdapterTrustState;
 
+/// Process role of a bootstrapped runtime.
+///
+/// `Cli` is deliberately **not** named after the AI single-turn execution mode: this enum
+/// describes which *process* owns the runtime, and the AI one-shot mode lives in
+/// [`agent_contracts::AgentExecutionMode::OneShot`]. The two used to share a name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeRole {
     ResidentHost,
-    OneShot,
+    Cli,
 }
 
 /// 绑定到一次请求的不可变上下文快照。

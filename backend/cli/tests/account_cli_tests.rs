@@ -76,7 +76,7 @@ struct SeededAccounts {
 }
 
 async fn seed_test_accounts(home: &Path) -> SeededAccounts {
-    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::Cli)
         .await
         .expect("bootstrap isolated runtime");
     let service = AppService::from_runtime(&runtime);

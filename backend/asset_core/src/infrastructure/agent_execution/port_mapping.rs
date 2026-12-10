@@ -73,6 +73,21 @@ pub fn ai_error_from_port(
             agent_id: AgentId::parse(&target).unwrap_or_else(|_| fallback_agent_id.clone()),
         },
         AgentExecutionPortError::ResumeUnavailable { .. } => AiExecutionError::ResumeUnavailable,
+        // The capability gate denied the workload before any child process existed; the legacy
+        // bridge has no dedicated variant, so it is reported as a protocol-level refusal that
+        // keeps the machine-readable detail.
+        AgentExecutionPortError::UnsupportedCapability {
+            purpose,
+            missing,
+            unconfirmed,
+        } => AiExecutionError::ProtocolDetail {
+            operation: "unsupported_capability",
+            detail: if unconfirmed {
+                format!("{purpose}: capabilities are not yet confirmed by a capability probe")
+            } else {
+                format!("{purpose}: missing {}", missing.join(", "))
+            },
+        },
         AgentExecutionPortError::RecallToolsUnavailable { .. } => {
             AiExecutionError::RecallToolsUnavailable
         }

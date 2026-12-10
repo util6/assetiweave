@@ -63,7 +63,11 @@ export function sessionRows({
     filters.push(`NOT (${isSubagentExpr})`);
   }
   if (cwdCol) {
-    filters.push(`NOT (${quoteIdent(cwdCol)} LIKE '%agent-executions%' OR ${quoteIdent(cwdCol)} LIKE '%agent-runs%' OR ${quoteIdent(cwdCol)} LIKE '%.assetiweave%')`);
+    // `%probe%` would drop threads from any user project whose name contains "probe", so the
+    // probe workspace is matched as a real path segment with a child directory after it.
+    filters.push(
+      `NOT (${quoteIdent(cwdCol)} LIKE '%agent-executions%' OR ${quoteIdent(cwdCol)} LIKE '%agent-runs%' OR ${quoteIdent(cwdCol)} LIKE '%.assetiweave%' OR ${quoteIdent(cwdCol)} LIKE '%/execution-scratch/%' OR ${quoteIdent(cwdCol)} LIKE '%/assetiweave-probe/%' OR ${quoteIdent(cwdCol)} LIKE '%/probe/%')`,
+    );
   }
   if (sessionId != null) {
     filters.push(`${quoteIdent(idCol)} = ${quoteSqlString(sessionId)}`);

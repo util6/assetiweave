@@ -46,7 +46,7 @@ async fn cli_search_conversations_forwards_semantic_roles_kinds_union_and_includ
     let db_path = home.join("app.db");
 
     {
-        let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::OneShot)
+        let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::Cli)
             .await
             .expect("bootstrap isolated runtime");
         let service = AppService::from_runtime(&runtime);

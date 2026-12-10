@@ -479,6 +479,8 @@ async fn an_unchanged_binary_keeps_the_capability_truth_confirmed() {
 #[tokio::test]
 async fn a_passive_probe_never_erases_confirmed_capability_truth() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    // The scenario under test: a background health check that does not shake hands.
+    adapter.set_capability_probe_state(agent_contracts::CapabilityProbeState::Unprobed);
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts.create_instance("codex-work", DriverKind::Codex).await;
     ts.service
@@ -513,6 +515,8 @@ async fn a_passive_probe_never_erases_confirmed_capability_truth() {
 #[tokio::test]
 async fn a_passive_probe_persists_the_revalidation_flag_after_an_upgrade() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    // The scenario under test: a background health check that does not shake hands.
+    adapter.set_capability_probe_state(agent_contracts::CapabilityProbeState::Unprobed);
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts.create_instance("codex-work", DriverKind::Codex).await;
     ts.service

@@ -130,7 +130,7 @@ fn write_adapter_package(dir: &Path) {
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {
-    let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::Cli)
         .await
         .expect("bootstrap runtime");
     AppService::from_runtime(&runtime)

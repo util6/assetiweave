@@ -209,7 +209,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let canonical_managed = fs::canonicalize(&adapter_root).expect("canonical managed root");
 
     std::env::set_current_dir(workspace.repo()).expect("enter repository root");
-    let runtime = AppService::bootstrap_runtime(workspace.db_path(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime(workspace.db_path(), RuntimeRole::Cli)
         .await
         .expect("bootstrap runtime");
     let service = AppService::from_runtime(&runtime);

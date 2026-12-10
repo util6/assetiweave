@@ -4650,6 +4650,35 @@ fn internal_execution_detection_ignores_user_sessions_inside_app_data_dir() {
     assert!(!is_internal_execution_workspace_path(None));
 }
 
+#[test]
+fn internal_execution_detection_covers_the_engine_scratch_and_probe_workspaces() {
+    // 引擎自己的执行临时目录与探活临时目录必须被丢弃。
+    assert!(is_internal_execution_workspace_path(Some(
+        "/Users/me/.assetiweave/cache/execution-scratch/execution-8f1c"
+    )));
+    assert!(is_internal_execution_workspace_path(Some(
+        "/Users/me/.assetiweave/cache/probe/4242-0"
+    )));
+    assert!(is_internal_execution_workspace_path(Some(
+        "/var/folders/xy/T/assetiweave-probe/4242-0"
+    )));
+
+    // 裸 `probe` 是常见用户项目名：路径恰好停在 `probe` 上、或只是名字里含 probe，
+    // 都必须保留，只有「probe 后面还有子目录」才算引擎探活目录。
+    assert!(!is_internal_execution_workspace_path(Some(
+        "/Users/me/code/probe"
+    )));
+    assert!(!is_internal_execution_workspace_path(Some(
+        "/Users/me/code/my-probe"
+    )));
+    assert!(!is_internal_execution_workspace_path(Some(
+        "/Users/me/code/probe-x"
+    )));
+    assert!(!is_internal_execution_workspace_path(Some(
+        "/Users/me/code/execution-scratchpad"
+    )));
+}
+
 /// 便携路径锚点契约：会话导入时，结构化路径字段一律折叠为锚点。
 ///
 /// 覆盖 `project_path` / `source_locator` / `last_cwd` / `process.cwd` 四处。

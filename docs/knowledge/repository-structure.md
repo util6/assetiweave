@@ -229,7 +229,7 @@ desktop/src/adapters/engine/registry/          # CommandSpec 注册表（唯一�
 
 规则：
 
-- 契约的真相源是 Rust 侧 `CommandSpec` 注册表（方法名、`canonical_method`、`risk`、`exposure`、CLI verb 与参数 schema）。Rust `aiwc` 通过 OneShot In-Process `AppService` 直接消费同一门面，并不读该 JSON；快照的职责是「生成后提交、可 diff 审计」。
+- 契约的真相源是 Rust 侧 `CommandSpec` 注册表（方法名、`canonical_method`、`risk`、`exposure`、CLI verb 与参数 schema）。Rust `aiwc` 通过 In-Process CLI `AppService` 直接消费同一门面，并不读该 JSON；快照的职责是「生成后提交、可 diff 审计」。
 - `cli/` 下的 Go 客户端已归档脱钩（不参与日常编译与 CI），`contract.json` 保留在原路径以维持 ADR-0004 的既有引用。
 - 修改 Engine command、参数 DTO、风险、exposure 或 CLI verb 后必须运行 `pnpm cli:contract` 并一并提交差异。
 - 不手工修改 `contract.json` 来“修复”CLI。

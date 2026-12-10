@@ -13,7 +13,7 @@ fn temporary_database_path() -> PathBuf {
 #[tokio::test]
 async fn test_activate_tenant_success_and_fault_compensation() {
     let db_path = temporary_database_path();
-    let runtime = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli)
         .await
         .expect("bootstrap runtime");
 

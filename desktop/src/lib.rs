@@ -102,7 +102,7 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
         .build()
         .map_err(|error| format!("初始化 Tokio 运行时失败: {error}"))?;
     rt.block_on(async {
-        let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::OneShot)
+        let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::Cli)
             .await
             .map_err(|error| format!("数据库和运行时初始化失败: {error}"))?;
         // #378: the startup self-check must exercise the same provider control
@@ -689,7 +689,7 @@ pub fn run_engine_stdio() {
     let engine_db_path = backend::infrastructure::path_utils::app_db_path();
     let (_app_runtime, runtime) = match engine_db_path {
         Ok(path) => match tokio_runtime.block_on(async {
-            let runtime = AppService::bootstrap_runtime(path, RuntimeRole::OneShot)
+            let runtime = AppService::bootstrap_runtime(path, RuntimeRole::Cli)
                 .await
                 .map_err(|error| error.to_string())?;
             let providers = providers_bootstrap::bootstrap_provider_service().await?;

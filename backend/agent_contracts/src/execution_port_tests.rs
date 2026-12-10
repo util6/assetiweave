@@ -69,6 +69,29 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
 }
 
 #[test]
+fn unsupported_capability_error_carries_the_missing_capability_list() {
+    let err = AgentExecutionPortError::UnsupportedCapability {
+        purpose: "translation".to_string(),
+        missing: vec!["ephemeral_session".to_string()],
+        unconfirmed: false,
+    };
+    assert_eq!(err.code(), "unsupported_capability");
+    assert!(!err.retryable());
+    let view = err.to_view();
+    assert_eq!(view.code, "unsupported_capability");
+    assert!(view.message.contains("ephemeral_session"));
+
+    // The unconfirmed case must stay distinguishable: nothing was denied, the snapshot was
+    // simply never observed, so the message must say so instead of listing phantom gaps.
+    let unconfirmed = AgentExecutionPortError::UnsupportedCapability {
+        purpose: "translation".to_string(),
+        missing: Vec::new(),
+        unconfirmed: true,
+    };
+    assert!(unconfirmed.to_view().message.contains("not yet confirmed"));
+}
+
+#[test]
 fn port_error_preserves_usage_limit_semantics() {
     let reset = Utc::now();
     let err = AgentExecutionPortError::Provider(ProviderError::usage_limit(

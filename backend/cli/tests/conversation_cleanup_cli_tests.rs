@@ -65,7 +65,7 @@ fn tool_part_session(external_id: &str, prompt: &str) -> NormalizedConversationS
 }
 
 async fn seed(home: &Path) -> Seeded {
-    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::Cli)
         .await
         .expect("bootstrap isolated runtime");
     let service = AppService::from_runtime(&runtime);
@@ -464,7 +464,7 @@ fn collect_memory_files(
 }
 
 async fn cleanup_snapshot(home: &Path) -> CleanupSnapshot {
-    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::OneShot)
+    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::Cli)
         .await
         .expect("bootstrap isolated runtime");
     let service = AppService::from_runtime(&runtime);
