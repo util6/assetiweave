@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::ProviderError,
     events::{ApprovalDecision, ProviderEvent},
+    execution_port::AgentExecutionMode,
     extensions::{PackedPrompt, StorageLayout},
     ids::{
         DriverKind, MessageId, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
@@ -99,6 +100,18 @@ pub struct OpenSessionRequest {
     pub model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_native_thread_id: Option<String>,
+    /// Lifecycle the session is being opened for.
+    ///
+    /// This is the signal a driver cannot recover later: Claude decides
+    /// `--no-session-persistence` at spawn time, Codex decides `thread/start { ephemeral }` at
+    /// thread creation, and the ACP internal-task `clientInfo` / empty `mcpServers` are built
+    /// inside `open_session`. It lives on the request rather than behind an optional trait
+    /// method so that no driver can silently ignore it.
+    ///
+    /// The serde default is [`AgentExecutionMode::OneShot`]: an unspecified request fails
+    /// closed into the traceless mode rather than quietly keeping native state.
+    #[serde(default)]
+    pub execution_mode: AgentExecutionMode,
 }
 
 /// Input parameters for [`ProviderSession::ensure_thread`].
@@ -297,6 +310,23 @@ pub trait ProviderSession: Send + Sync {
     ) -> Result<bool, ProviderError> {
         let _ = provider_thread_id;
         Ok(false)
+    }
+
+    /// Deletes the native session so a traceless execution leaves nothing in the agent's history.
+    ///
+    /// Returns `Ok(false)` when the protocol declares no deletion at all, so callers can invoke
+    /// this unconditionally; a driver that declares deletion but fails returns `Err`.
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        Ok(false)
+    }
+
+    /// Waits until any owned child process has actually exited.
+    ///
+    /// Teardown must await this **before** reclaiming a scratch directory: a child that is
+    /// still writing can recreate files after the directory is removed. A session that owns no
+    /// child process returns `true` immediately.
+    async fn wait_for_process_exit(&self, _timeout: std::time::Duration) -> bool {
+        true
     }
 
     /// Gracefully closes the session and reaps any owned child process.

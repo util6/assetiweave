@@ -156,6 +156,15 @@ impl ClaudeProtocol {
         self.incoming.lock().await.recv().await
     }
 
+    /// Waits until the owned child process has actually exited.
+    pub async fn wait_for_exit(&self, timeout: std::time::Duration) -> bool {
+        let Some(child) = self.child.as_ref() else {
+            return true;
+        };
+        let mut child = child.lock().await;
+        tokio::time::timeout(timeout, child.wait()).await.is_ok()
+    }
+
     /// Terminates the child process, if this client owns one.
     pub async fn kill(&self) {
         if let Some(child) = self.child.as_ref() {

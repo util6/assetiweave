@@ -628,6 +628,18 @@ impl ProviderSession for AntigravitySession {
         Ok(pending)
     }
 
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        let native_id = lock(&self.shared.native)
+            .as_ref()
+            .map(|native| native.session_id.clone());
+        let Some(native_id) = native_id else {
+            return Ok(false);
+        };
+        self.transport
+            .delete_session(&native_id, std::time::Duration::from_millis(2_500))
+            .await
+    }
+
     async fn close(&self) -> Result<(), ProviderError> {
         if self.closed.swap(true, Ordering::SeqCst) {
             return Ok(());

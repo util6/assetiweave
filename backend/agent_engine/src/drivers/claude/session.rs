@@ -489,6 +489,10 @@ impl ProviderSession for ClaudeSession {
         Ok(self.shared.mapper.lock().await.background_count() > 0)
     }
 
+    async fn wait_for_process_exit(&self, timeout: std::time::Duration) -> bool {
+        self.shared.protocol.wait_for_exit(timeout).await
+    }
+
     async fn close(&self) -> Result<(), ProviderError> {
         if self.shared.closed.swap(true, Ordering::SeqCst) {
             return Ok(());

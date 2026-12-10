@@ -38,9 +38,9 @@
 要点：
 
 - #1 与 #5 是**生产常态下的并发对**。二者之间没有任何单实例保护——`tauri-plugin-single-instance` 未引入（`desktop/Cargo.toml` 无该依赖），所以**同时开两个 GUI 也会互撞**。
-- #2 到 #4 都在 `RuntimeRole::OneShot` 下建自己的池（`desktop/src/lib.rs:690`、`:628`，入口分别是 `:607` 与 `:674`），都会与 GUI 争同一把写锁。
+- #2 到 #4 都在 `RuntimeRole::Cli` 下建自己的池（`desktop/src/lib.rs:690`、`:628`，入口分别是 `:607` 与 `:674`），都会与 GUI 争同一把写锁。
 - **#4 是最容易被忽略、却最频繁的一个**：它不是"手动跑二进制"，而是 **GUI 在正常 AI 使用中被自动拉起的第三个进程**。`recall_mcp_servers` 用 `std::env::current_exe()` 把自己再 exec 一遍，并显式注入 `ASSETIWEAVE_DB_PATH`（`agent_engine/src/infrastructure/backends/acp.rs:388-392`、`:397-400`）。⇒ 每跑一次 recall agent，就多一个进程完整 bootstrap 同一个 1.6 GB 库（并按 §A.5 实测要拿一次写锁）。这条路径把"第三个写者"从理论可能性变成了**每次 AI 回忆都会发生的事实**，而且它与 GUI 自身的 `SessionMemoryConsumer`（`desktop/src/lib.rs:213`）在时间上高度重叠。
-- #5 的 `CliService::bootstrap()` 对失败**不做任何重试**，只把错误包装成 `context("failed to bootstrap AppService in OneShot CLI mode")`（`backend/cli/src/service/mod.rs:38`）。这就是「CLI 只能靠 shell 循环重试」的代码出处。
+- #5 的 `CliService::bootstrap()` 对失败**不做任何重试**，只把错误包装成 `context("failed to bootstrap AppService in In-Process CLI mode")`（`backend/cli/src/service/mod.rs:38`）。这就是「CLI 只能靠 shell 循环重试」的代码出处。
 
 ### A.2 谁在打开 Tantivy（单写者语义）
 
@@ -138,7 +138,7 @@ Tantivy 版本：`0.26.1`（`Cargo.toml` 依赖声明 `tantivy = "0.26.1"`，`Ca
 |---|---|---|
 | 无竞争，页缓存热 | `aiwc overview` | **0.72 / 0.73 / 0.74 / 0.84 s** |
 | 无竞争，页缓存冷 | `aiwc overview` | **4.78 / 5.84 s** |
-| 另一进程持 `BEGIN IMMEDIATE`（写锁） | `aiwc overview` | **10.57 s / 10.75 s 后 `Error: failed to bootstrap AppService in OneShot CLI mode: error returned from database: (code: 5) database is locked`**，`user 0.01 s` |
+| 另一进程持 `BEGIN IMMEDIATE`（写锁） | `aiwc overview` | **10.57 s / 10.75 s 后 `Error: failed to bootstrap AppService in In-Process CLI mode: error returned from database: (code: 5) database is locked`**，`user 0.01 s` |
 | 另一进程持 `BEGIN` + `SELECT`（读快照） | `aiwc overview` | **成功**（4.65 s 冷缓存 / 0.72 s 热） |
 | 不 bootstrap 的基线 | `aiwc --version` | **0.01–0.05 s** |
 
@@ -181,7 +181,7 @@ Tantivy 版本：`0.26.1`（`Cargo.toml` 依赖声明 `tantivy = "0.26.1"`，`Ca
 | ① 唯一业务权威 `AppService` | `ADR:18` | ✅ 仍然成立。GUI / CLI / engine / MCP 全部经 `AppService`（`bootstrap.rs:44`、`cli/src/service/mod.rs:23`） | **活契约** |
 | ② Go CLI 通过 Stdio JSON 与 `assetiweave-engine` 通信 | `ADR:19` | ❌ Go CLI 留在 `cli/`（115 个 `.go` 文件）但**只用于归档测试**（`package.json: "cli:test:go:archive"`）；真实发布的 `aiwc` 是 Rust（`scripts/build-cli.js:21` `cargo build -p cli --bin aiwc`） | **历史** |
 | ③ 契约 CodeGen 到 `cli/internal/schema/contract.json` | `ADR:20` | ✅ 文件仍在生成（2026-11-13，`protocol_version=1`、`contract_version=3`、252 条命令），生产脚本 `pnpm cli:contract` 仍在 | **活契约（但是"无人消费的契约"）** |
-| ④ 禁止 CLI 直连数据库 | `ADR:21` | ❌ **已被推翻**。`aiwc` 现在就是直连：`CliService::bootstrap()` → `AppService::open_for_engine()` → `bootstrap_runtime(..., RuntimeRole::OneShot)`（`cli/src/service/mod.rs:23`、`system.rs:38-49`），自己建池。CLI 版本静态声明里也直接写了 `"in_process_runtime"`（`cli/src/service/mod.rs:51`） | **历史（且与现状冲突）** |
+| ④ 禁止 CLI 直连数据库 | `ADR:21` | ❌ **已被推翻**。`aiwc` 现在就是直连：`CliService::bootstrap()` → `AppService::open_for_engine()` → `bootstrap_runtime(..., RuntimeRole::Cli)`（`cli/src/service/mod.rs:23`、`system.rs:38-49`），自己建池。CLI 版本静态声明里也直接写了 `"in_process_runtime"`（`cli/src/service/mod.rs:51`） | **历史（且与现状冲突）** |
 
 **结论**：ADR-0004 需要一次明确的演进（见 §E），因为它现在同时是「唯一权威」的活基石和「禁止 CLI 直连」的失效教条。任何 Wave 2 的 IPC 方案都在事实上挑战第 ④ 条。
 

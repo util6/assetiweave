@@ -609,6 +609,7 @@ impl ProviderAdapter for ClaudeDriver {
             resume_session: input.resume_native_thread_id.as_deref(),
             plan_mode,
             permission_mode: input.permission_mode,
+            ephemeral: input.execution_mode.is_ephemeral(),
         });
         let protocol = ClaudeProtocol::spawn(&binary.to_string_lossy(), &args, &env, &input.cwd)?;
         let session = ClaudeSession::open(

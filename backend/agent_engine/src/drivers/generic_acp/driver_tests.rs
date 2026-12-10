@@ -432,6 +432,7 @@ async fn open_session_rejects_missing_executable() {
         interaction_mode: agent_contracts::provider::InteractionMode::default(),
         model_selection: None,
         resume_native_thread_id: None,
+        execution_mode: agent_contracts::AgentExecutionMode::OneShot,
     };
     let error = driver.open_session(input).await.err().expect("spawn fails");
     assert!(error.to_string().contains("was not found"));
@@ -643,4 +644,156 @@ async fn passive_probe_reports_capabilities_as_unprobed() {
         agent_contracts::CapabilityProbeState::Unprobed
     );
     assert_eq!(status.probed_version, None);
+}
+
+fn ephemeral_open_input(cwd: &std::path::Path) -> agent_contracts::OpenSessionRequest {
+    agent_contracts::OpenSessionRequest {
+        thread_id: agent_contracts::ThreadId::parse("thread-1").expect("thread"),
+        provider_session_id: agent_contracts::ProviderSessionId::parse("session-1")
+            .expect("session"),
+        instance_config: config(serde_json::json!({"command": "true"})),
+        storage_layout: agent_contracts::StorageLayout::T3Isolated,
+        cwd: cwd.to_string_lossy().into_owned(),
+        extra_roots: Vec::new(),
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+        interaction_mode: agent_contracts::provider::InteractionMode::default(),
+        model_selection: None,
+        resume_native_thread_id: None,
+        execution_mode: agent_contracts::AgentExecutionMode::OneShot,
+    }
+}
+
+fn permission_selector_fixture() -> Vec<Value> {
+    vec![serde_json::json!({
+        "id": "permission_mode",
+        "name": "Permission mode",
+        "category": "permission",
+        "type": "select",
+        "currentValue": "yolo",
+        "options": [
+            {"value": "default", "name": "Ask"},
+            {"value": "yolo", "name": "Never ask"}
+        ]
+    })]
+}
+
+#[tokio::test]
+async fn one_shot_session_is_locked_down_and_identifies_itself_as_an_internal_task() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+
+    driver
+        .open_session(ephemeral_open_input(workspace.path()))
+        .await
+        .expect("session");
+
+    let frames = connector.handles()[0].sent_frames();
+    let initialize = frames
+        .iter()
+        .find(|frame| frame.get("method").and_then(Value::as_str) == Some("initialize"))
+        .expect("initialize");
+    assert_eq!(
+        initialize["params"]["clientInfo"]["name"],
+        Value::String(super::INTERNAL_TASK_CLIENT_NAME.to_string())
+    );
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["terminal"],
+        Value::Bool(false)
+    );
+    let new_session = frames
+        .iter()
+        .find(|frame| frame.get("method").and_then(Value::as_str) == Some("session/new"))
+        .expect("session/new");
+    assert_eq!(
+        new_session["params"]["mcpServers"],
+        Value::Array(Vec::new()),
+        "an internal one-shot task must mount no MCP server"
+    );
+}
+
+#[tokio::test]
+async fn one_shot_session_relocks_an_auto_approve_permission_selector_before_prompting() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: permission_selector_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+
+    driver
+        .open_session(ephemeral_open_input(workspace.path()))
+        .await
+        .expect("session");
+
+    let frames = connector.handles()[0].sent_frames();
+    let relock = frames
+        .iter()
+        .find(|frame| {
+            frame.get("method").and_then(Value::as_str) == Some("session/set_config_option")
+        })
+        .expect("permission selector must be forced back");
+    assert_eq!(
+        relock["params"]["configId"],
+        Value::String("permission_mode".to_string())
+    );
+    assert_eq!(
+        relock["params"]["value"],
+        Value::String("default".to_string())
+    );
+}
+
+#[tokio::test]
+async fn persistent_session_keeps_its_interactive_client_identity_and_tools() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut input = ephemeral_open_input(workspace.path());
+    input.execution_mode = agent_contracts::AgentExecutionMode::Persistent {
+        context_key: "recall".to_string(),
+        replay: false,
+        restore_only: false,
+    };
+
+    driver.open_session(input).await.expect("session");
+
+    let frames = connector.handles()[0].sent_frames();
+    let initialize = frames
+        .iter()
+        .find(|frame| frame.get("method").and_then(Value::as_str) == Some("initialize"))
+        .expect("initialize");
+    assert_eq!(
+        initialize["params"]["clientInfo"]["name"],
+        Value::String("AssetIWeave".to_string())
+    );
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["terminal"],
+        Value::Bool(true)
+    );
+}
+
+#[tokio::test]
+async fn one_shot_session_survives_a_single_cold_start_internal_error() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        new_session_error_once: Some(-32603),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let workspace = tempfile::tempdir().expect("workspace");
+
+    driver
+        .open_session(ephemeral_open_input(workspace.path()))
+        .await
+        .expect("the cold-start retry must absorb one transient -32603");
+
+    let attempts = connector.handles()[0]
+        .sent_frames()
+        .iter()
+        .filter(|frame| frame.get("method").and_then(Value::as_str) == Some("session/new"))
+        .count();
+    assert_eq!(attempts, 2, "exactly one retry, never a loop");
 }

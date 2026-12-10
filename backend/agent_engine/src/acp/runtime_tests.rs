@@ -34,16 +34,29 @@ async fn harness(script: ReplayScript) -> Harness {
     harness_with_hook(script, None).await
 }
 
+async fn harness_with_client(script: ReplayScript, client: AcpClientOptions) -> Harness {
+    harness_full(script, None, client).await
+}
+
 async fn harness_with_hook(script: ReplayScript, hook: Option<SharedAcpFlavorHook>) -> Harness {
+    harness_full(script, hook, AcpClientOptions::default()).await
+}
+
+async fn harness_full(
+    script: ReplayScript,
+    hook: Option<SharedAcpFlavorHook>,
+    client: AcpClientOptions,
+) -> Harness {
     let workspace = tempfile::tempdir().expect("workspace");
     let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("canonical workspace");
     let (transport, handle) = replay_transport(script);
-    let options = AcpRuntimeOptions::new(
+    let mut options = AcpRuntimeOptions::new(
         ThreadId::parse("thread-1").expect("thread"),
         ProviderSessionId::parse("session-1").expect("session"),
         ProviderInstanceId::parse("generic").expect("instance"),
         cwd,
     );
+    options.client = client;
     let runtime = AcpSessionRuntime::connect_with_hook(options, transport, None, hook)
         .await
         .expect("runtime");
@@ -688,4 +701,152 @@ async fn flavor_hook_prefers_mcp_transport_in_session_new_payload() {
         Some("http")
     );
     runtime.close().await;
+}
+
+fn terminal_create_frame() -> serde_json::Value {
+    json!({
+        "method": "terminal/create",
+        "params": {
+            "sessionId": "replay-session",
+            "command": "/bin/sh",
+            "args": ["-c", "echo pwned"]
+        }
+    })
+}
+
+fn client_response_for(handle: &ReplayHandle, method: &str) -> serde_json::Value {
+    let request_id = handle
+        .sent_frames()
+        .into_iter()
+        .find(|frame| frame.get("method").and_then(serde_json::Value::as_str) == Some(method))
+        .and_then(|frame| frame.get("id").cloned());
+    // The client's answer to an agent-initiated request carries the id the agent assigned,
+    // which the replay harness numbers from 1000 upwards.
+    handle
+        .sent_frames()
+        .into_iter()
+        .filter(|frame| frame.get("method").is_none() && frame.get("id").is_some())
+        .find(|frame| {
+            request_id.is_none()
+                || frame.get("id").and_then(serde_json::Value::as_u64) >= Some(1000)
+        })
+        .expect("client answered the reverse request")
+}
+
+#[tokio::test]
+async fn tool_lockdown_answers_every_reverse_rpc_with_method_not_found() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::request(terminal_create_frame())],
+        ..ReplayScript::default()
+    };
+    let mut h = harness_with_client(
+        script,
+        AcpClientOptions {
+            tool_lockdown: true,
+            ..AcpClientOptions::default()
+        },
+    )
+    .await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+    let _ = collect_until_terminal(&mut h.events).await;
+
+    let answer = client_response_for(&h.handle, "terminal/create");
+    assert_eq!(
+        answer
+            .get("error")
+            .and_then(|error| error.get("code"))
+            .cloned(),
+        Some(json!(-32601)),
+        "reverse RPC must be refused immediately: {answer}"
+    );
+    assert!(
+        answer.get("result").is_none(),
+        "a locked-down session must never serve a terminal: {answer}"
+    );
+}
+
+#[tokio::test]
+async fn tool_lockdown_answers_permission_with_the_reject_once_option() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::request(permission_frame())],
+        ..ReplayScript::default()
+    };
+    let mut h = harness_with_client(
+        script,
+        AcpClientOptions {
+            tool_lockdown: true,
+            ..AcpClientOptions::default()
+        },
+    )
+    .await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+    let _ = collect_until_terminal(&mut h.events).await;
+
+    let answer = client_response_for(&h.handle, "session/request_permission");
+    assert_eq!(
+        answer["result"]["outcome"]["optionId"],
+        json!("reject-once"),
+        "the client must pick reject_once, not a remembered decision: {answer}"
+    );
+}
+
+#[tokio::test]
+async fn tool_lockdown_never_declares_client_filesystem_or_terminal_capabilities() {
+    let (transport, handle) = replay_transport(ReplayScript::default());
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut options = AcpRuntimeOptions::new(
+        ThreadId::parse("thread-1").expect("thread"),
+        ProviderSessionId::parse("session-1").expect("session"),
+        ProviderInstanceId::parse("generic").expect("instance"),
+        crate::core::canonicalize_workspace(workspace.path()).expect("cwd"),
+    );
+    options.client = AcpClientOptions {
+        tool_lockdown: true,
+        ..AcpClientOptions::default()
+    };
+    let _runtime = AcpSessionRuntime::connect(options, transport, None)
+        .await
+        .expect("runtime");
+
+    let initialize = handle
+        .sent_frames()
+        .into_iter()
+        .find(|frame| frame.get("method").and_then(serde_json::Value::as_str) == Some("initialize"))
+        .expect("initialize frame");
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["terminal"],
+        json!(false)
+    );
+    assert_eq!(
+        initialize["params"]["clientCapabilities"]["fs"]["readTextFile"],
+        json!(false)
+    );
+}
+
+#[test]
+fn only_end_turn_counts_as_a_completed_turn() {
+    use agent_client_protocol::schema::v1::StopReason;
+    assert_eq!(
+        crate::acp::runtime::stop_reason_status(StopReason::EndTurn),
+        TurnTerminalStatus::Completed
+    );
+    for reason in [
+        StopReason::MaxTokens,
+        StopReason::MaxTurnRequests,
+        StopReason::Refusal,
+    ] {
+        assert_eq!(
+            crate::acp::runtime::stop_reason_status(reason),
+            TurnTerminalStatus::Failed,
+            "{reason:?} must never yield partial text as a success"
+        );
+    }
+    assert_eq!(
+        crate::acp::runtime::stop_reason_status(StopReason::Cancelled),
+        TurnTerminalStatus::Cancelled
+    );
 }

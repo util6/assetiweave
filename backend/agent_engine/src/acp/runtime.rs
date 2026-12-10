@@ -397,6 +397,19 @@ impl AcpSessionRuntime {
         self.client.set_model(session_id, model).await.map(|_| ())
     }
 
+    /// Sets any session config option by id.
+    pub async fn set_config_option(
+        &self,
+        session_id: SessionId,
+        config_id: &str,
+        value: &str,
+    ) -> Result<(), ProviderError> {
+        self.client
+            .set_config_option(session_id, config_id, value)
+            .await
+            .map(|_| ())
+    }
+
     /// Requests cancellation, waiting until the prompt has been dispatched to the agent.
     pub async fn interrupt(&self, session_id: &SessionId) -> Result<(), ProviderError> {
         let turn_id = self
@@ -688,13 +701,19 @@ fn is_runtime_fatal(error: &ProviderError) -> bool {
     )
 }
 
+/// Maps a prompt stop reason onto a terminal status.
+///
+/// Only `end_turn` is a success. Every other variant — including any future one this build
+/// does not know yet — is a failure, so a schema bump can never turn a truncated or refused
+/// answer into a completed turn that silently yields partial text.
 fn terminal_status(reason: StopReason) -> TurnTerminalStatus {
     match reason {
         StopReason::EndTurn => TurnTerminalStatus::Completed,
-        StopReason::MaxTokens | StopReason::MaxTurnRequests => TurnTerminalStatus::Failed,
-        StopReason::Refusal => TurnTerminalStatus::Failed,
         StopReason::Cancelled => TurnTerminalStatus::Cancelled,
-        _ => TurnTerminalStatus::Completed,
+        StopReason::MaxTokens | StopReason::MaxTurnRequests | StopReason::Refusal => {
+            TurnTerminalStatus::Failed
+        }
+        _ => TurnTerminalStatus::Failed,
     }
 }
 

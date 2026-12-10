@@ -19,6 +19,12 @@ use agent_contracts::{
 use crate::acp::AcpSessionRuntime;
 use crate::core::AdapterRuntime;
 
+/// Independent short deadline for the teardown `session/delete`.
+///
+/// A wedged agent must never hold an execution teardown open: the answer is already decided by
+/// the time teardown runs.
+const SESSION_DELETE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2_500);
+
 /// Live generic ACP session bound to one application thread.
 pub struct GenericAcpSession {
     runtime: Arc<AcpSessionRuntime>,
@@ -202,6 +208,17 @@ impl ProviderSession for GenericAcpSession {
     ) -> Result<bool, ProviderError> {
         let _ = provider_thread_id;
         Ok(self.runtime.has_background_work())
+    }
+
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        let native = self.native_session_id()?;
+        self.runtime
+            .delete_session(SessionId::new(native), SESSION_DELETE_TIMEOUT)
+            .await
+    }
+
+    async fn wait_for_process_exit(&self, timeout: std::time::Duration) -> bool {
+        self.runtime.wait_for_process_exit(timeout).await
     }
 
     async fn close(&self) -> Result<(), ProviderError> {

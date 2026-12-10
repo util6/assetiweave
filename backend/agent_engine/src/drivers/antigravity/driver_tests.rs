@@ -429,6 +429,7 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
                 interaction_mode: InteractionMode::Default,
                 model_selection: None,
                 resume_native_thread_id: None,
+                execution_mode: agent_contracts::AgentExecutionMode::OneShot,
             })
             .await
             .expect("open session");
@@ -481,6 +482,7 @@ async fn open_session_reuses_the_native_gemini_home() {
             interaction_mode: InteractionMode::Default,
             model_selection: None,
             resume_native_thread_id: None,
+            execution_mode: agent_contracts::AgentExecutionMode::OneShot,
         })
         .await
         .expect("a native session opens over the host profile");

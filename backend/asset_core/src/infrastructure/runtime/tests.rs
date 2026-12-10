@@ -404,7 +404,7 @@ async fn runtime_config_db_path_matches_injected_path() {
     ));
     let runtime = crate::backend::application::AppService::bootstrap_runtime(
         temp_db.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap test runtime");
@@ -421,7 +421,7 @@ async fn non_default_db_path_anchors_memory_root_beside_database() {
     let temp_db = temp_dir.join("db").join("app.db");
     let runtime = crate::backend::application::AppService::bootstrap_runtime(
         temp_db.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap test runtime");
@@ -484,7 +484,7 @@ async fn bootstrap_oneshot_and_resident_host_share_database_and_differ_in_reside
     // 1. Bootstrap OneShot
     let oneshot_runtime = crate::backend::application::AppService::bootstrap_runtime(
         temp_db.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap OneShot");

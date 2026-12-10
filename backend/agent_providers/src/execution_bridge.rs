@@ -26,8 +26,8 @@ use crate::{
     domain::ProviderInstanceRecord,
     error::ProviderServiceError,
     execution_bridge_support::{
-        close_session, elapsed_ms, notify_phase, port_contract_error, port_error, snapshot_text,
-        thread_id_for,
+        elapsed_ms, notify_phase, port_contract_error, port_error, snapshot_text, teardown_session,
+        thread_id_for, TurnTracker,
     },
     execution_workspace::{finish_with_cleanup, ExecutionWorkspace},
     model_preferences::apply_model_preferences,
@@ -258,6 +258,7 @@ impl AssetCoreExecutionBridge {
         selection: &ModelSelection,
         thread_id: ThreadId,
         cwd: &Path,
+        execution_mode: &AgentExecutionMode,
         observer: Option<&dyn AgentExecutionObserver>,
     ) -> Result<Box<dyn ProviderSession>, AgentExecutionPortError> {
         let adapter: Arc<dyn ProviderAdapter> = self
@@ -288,6 +289,7 @@ impl AssetCoreExecutionBridge {
             interaction_mode: InteractionMode::Default,
             model_selection: Some(selection.clone()),
             resume_native_thread_id: None,
+            execution_mode: execution_mode.clone(),
         };
         notify_phase(observer, AgentExecutionPhase::Initializing);
         let session = adapter
@@ -378,12 +380,14 @@ impl AssetCoreExecutionBridge {
                 &selection,
                 thread_id.clone(),
                 cwd,
+                &request.mode,
                 observer.as_deref(),
             )
             .await?;
         let binding = self
             .ensure_thread(session.as_ref(), thread_id.clone(), &selection, None)
             .await?;
+        let mut tracker = TurnTracker::default();
         let outcome = self
             .drive_turn(
                 request,
@@ -391,10 +395,13 @@ impl AssetCoreExecutionBridge {
                 &binding,
                 thread_id,
                 &selection,
+                true,
+                &mut tracker,
                 observer.as_deref(),
             )
             .await;
-        let cleanup = close_session(session.as_ref(), observer.as_deref()).await;
+        let cleanup =
+            teardown_session(session.as_ref(), &binding, &tracker, observer.as_deref()).await;
         let _ = observer.as_ref().map(|obs| obs.on_cleanup(cleanup));
 
         let outcome = outcome?;
@@ -433,6 +440,7 @@ impl AssetCoreExecutionBridge {
                         &selection,
                         thread_id.clone(),
                         workspace.cwd(),
+                        &request.mode,
                         observer.as_deref(),
                     )
                     .await?;
@@ -472,6 +480,7 @@ impl AssetCoreExecutionBridge {
                     &selection,
                     entry.thread_id.clone(),
                     workspace.cwd(),
+                    &request.mode,
                     observer.as_deref(),
                 )
                 .await?;
@@ -520,6 +529,7 @@ impl AssetCoreExecutionBridge {
             });
         }
 
+        let mut tracker = TurnTracker::default();
         let outcome = self
             .drive_turn(
                 request,
@@ -527,6 +537,8 @@ impl AssetCoreExecutionBridge {
                 &entry.binding,
                 entry.thread_id.clone(),
                 &selection,
+                false,
+                &mut tracker,
                 observer.as_deref(),
             )
             .await;
@@ -610,6 +622,9 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
             });
         }
         let record = self.resolve_target(&request.target).await?;
+        // Admission runs before anything can spawn: `open_session` is the only place a child
+        // process is created, and a refused execution must never reach it.
+        self.admit_capabilities(request.purpose, &record).await?;
         let observer = request.observer.clone();
         let response = match &request.mode {
             AgentExecutionMode::OneShot => self.run_one_shot(&request, record, observer).await,
@@ -804,6 +819,10 @@ pub fn execution_error_view(error: &AgentExecutionPortError) -> AgentExecutionEr
 // `execution_bridge` so it can read the bridge's private shutdown flag.
 #[path = "execution_bridge_turn.rs"]
 mod turn;
+
+// The capability admission gate lives in a sibling file for the same file-size reason.
+#[path = "execution_bridge_gate.rs"]
+mod gate;
 
 #[cfg(test)]
 #[path = "execution_bridge_tests.rs"]

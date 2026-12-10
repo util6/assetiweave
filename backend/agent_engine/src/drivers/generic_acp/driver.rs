@@ -6,14 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
-    SessionConfigSelectOptions, SessionId,
+    NewSessionResponse, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigSelectOption, SessionConfigSelectOptions, SessionId,
 };
 use agent_contracts::{
-    CapabilityProbe, CapabilityProbeState, DriverKind, ModelDescriptor, OpenSessionRequest,
-    PermissionMode, ProbeMode, ProviderAdapter, ProviderCapabilities, ProviderError,
-    ProviderHealthState, ProviderInstanceConfig, ProviderOptionDescriptor, ProviderSession,
-    ProviderSessionId, ProviderStatusSnapshot, StorageLayout, ThreadId,
+    plan_permission_relock, CapabilityProbe, CapabilityProbeState, DriverKind, ModelDescriptor,
+    OpenSessionRequest, PermissionLockOption, PermissionMode, PermissionRelock, ProbeMode,
+    ProviderAdapter, ProviderCapabilities, ProviderError, ProviderHealthState,
+    ProviderInstanceConfig, ProviderOptionDescriptor, ProviderSession, ProviderSessionId,
+    ProviderStatusSnapshot, StorageLayout, ThreadId,
 };
 use async_trait::async_trait;
 
@@ -120,6 +121,13 @@ impl GenericAcpDriver {
         &self.app_data_root
     }
 }
+
+/// `clientInfo.name` a stateless internal one-shot task identifies itself with.
+///
+/// An agent may legitimately treat an unattended internal task differently from an interactive
+/// editor session, and a distinct identity is what lets it tell the two apart without the
+/// driver guessing at vendor-specific behaviour.
+pub const INTERNAL_TASK_CLIENT_NAME: &str = "assetiweave-internal-task";
 
 /// Deadline for waiting for the probe child process to exit before reclaiming its workspace.
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -270,6 +278,7 @@ impl ProviderAdapter for GenericAcpDriver {
         )?;
         let cwd = canonicalize_workspace(&input.cwd)?;
         let child_env = build_launch_environment(config, &plan, &launch);
+        let ephemeral = input.execution_mode.is_ephemeral();
 
         let mut options = AcpRuntimeOptions::new(
             input.thread_id,
@@ -286,6 +295,16 @@ impl ProviderAdapter for GenericAcpDriver {
                 .iter()
                 .filter_map(|root| canonicalize_workspace(root).ok())
                 .collect(),
+            client_name: if ephemeral {
+                INTERNAL_TASK_CLIENT_NAME.to_string()
+            } else {
+                AcpClientOptions::default().client_name
+            },
+            // Explicitly empty: an internal one-shot task mounts no MCP server, and a
+            // persistent session mounts only what the caller configured.
+            mcp_servers: Vec::new(),
+            // Safety lock ②: refuse every reverse RPC that could produce a tool side effect.
+            tool_lockdown: ephemeral,
             ..AcpClientOptions::default()
         };
 
@@ -296,21 +315,36 @@ impl ProviderAdapter for GenericAcpDriver {
             cwd: cwd.clone(),
         };
         let runtime = Arc::new(
-            AcpSessionRuntime::spawn_process_with_hook(options, spawn, self.flavor_hook.clone())
+            self.connector
+                .connect(options, spawn, self.flavor_hook.clone())
                 .await?,
         );
-        let session_id = match input.resume_native_thread_id {
+        let created = match input.resume_native_thread_id {
             Some(native) => {
                 let native = SessionId::new(native);
                 match runtime.load_session(native.clone(), cwd.clone()).await {
-                    Ok(()) => native,
-                    Err(_) => runtime.new_session(cwd.clone()).await?.session_id,
+                    Ok(()) => NewSessionResponse::new(native),
+                    Err(_) => {
+                        runtime
+                            .new_session_with_cold_start_retry(cwd.clone())
+                            .await?
+                    }
                 }
             }
-            None => runtime.new_session(cwd.clone()).await?.session_id,
+            None => {
+                runtime
+                    .new_session_with_cold_start_retry(cwd.clone())
+                    .await?
+            }
         };
+        if ephemeral {
+            relock_session_permissions(&runtime, &created).await;
+        }
         Ok(Box::new(GenericAcpSession::new(
-            runtime, adapter, cwd, session_id,
+            runtime,
+            adapter,
+            cwd,
+            created.session_id,
         )))
     }
 }
@@ -543,6 +577,73 @@ fn models_from_config_options(
         });
     }
     Ok(models)
+}
+
+/// Forces a freshly created one-shot session back into an approval-required permission mode.
+///
+/// The recognition is a declarative predicate owned by the contract layer, so this function
+/// contains no driver or agent name. When nothing is confidently recognised the session
+/// continues: locks ② and ③ still prevent any tool side effect.
+async fn relock_session_permissions(runtime: &AcpSessionRuntime, session: &NewSessionResponse) {
+    let options: Vec<PermissionLockOption> = session
+        .config_options
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(permission_lock_option)
+        .collect();
+    match plan_permission_relock(&options) {
+        PermissionRelock::Relock { option_id, value } => {
+            if let Err(error) = runtime
+                .set_config_option(session.session_id.clone(), &option_id, &value)
+                .await
+            {
+                tracing::warn!(
+                    action = "generic_acp.permission_relock_failed",
+                    option_id = %option_id,
+                    error = %error,
+                    "could not force the session permission mode back to approval-required"
+                );
+            }
+        }
+        PermissionRelock::Unrecognized => {
+            tracing::warn!(
+                action = "generic_acp.permission_relock_unrecognized",
+                "no permission selector could be confidently recognised; continuing without a re-lock"
+            );
+        }
+        PermissionRelock::NoSelector | PermissionRelock::AlreadyLocked { .. } => {}
+    }
+}
+
+/// Projects one ACP session config option onto the contract-layer predicate input.
+fn permission_lock_option(option: &SessionConfigOption) -> Option<PermissionLockOption> {
+    let SessionConfigKind::Select(select) = &option.kind else {
+        return None;
+    };
+    let values: Vec<String> = match &select.options {
+        SessionConfigSelectOptions::Ungrouped(entries) => entries
+            .iter()
+            .map(|entry| entry.value.to_string())
+            .collect(),
+        SessionConfigSelectOptions::Grouped(groups) => groups
+            .iter()
+            .flat_map(|group| group.options.iter())
+            .map(|entry| entry.value.to_string())
+            .collect(),
+        _ => Vec::new(),
+    };
+    Some(PermissionLockOption {
+        id: option.id.to_string(),
+        name: option.name.clone(),
+        category: option
+            .category
+            .as_ref()
+            .and_then(|category| serde_json::to_value(category).ok())
+            .and_then(|value| value.as_str().map(str::to_string)),
+        current_value: select.current_value.to_string(),
+        values,
+    })
 }
 
 fn is_model_option(option: &SessionConfigOption) -> bool {

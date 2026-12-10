@@ -595,7 +595,7 @@ async fn business_phase(
 ) -> Value {
     let started = Instant::now();
     let db_path = home.join("app.sqlite");
-    let runtime = match AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::OneShot).await {
+    let runtime = match AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli).await {
         Ok(runtime) => runtime,
         Err(error) => {
             recorder.fail("business", format!("app runtime bootstrap failed: {error}"));

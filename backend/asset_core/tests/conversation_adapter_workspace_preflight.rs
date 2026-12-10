@@ -64,7 +64,7 @@ impl TempHome {
     }
 
     async fn service(&self) -> AppService {
-        let runtime = AppService::bootstrap_runtime(self.db_path(), RuntimeRole::OneShot)
+        let runtime = AppService::bootstrap_runtime(self.db_path(), RuntimeRole::Cli)
             .await
             .expect("bootstrap runtime");
         AppService::from_runtime(&runtime)

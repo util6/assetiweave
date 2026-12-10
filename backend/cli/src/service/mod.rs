@@ -61,7 +61,7 @@ impl CliService {
                 let err_detail = format!("{:#}", err);
                 if err_detail.contains("missing in the resolved migrations") {
                     anyhow::bail!(
-                        "failed to bootstrap AppService in OneShot CLI mode: detected outdated aiwc binary against database migrations.\n\
+                        "failed to bootstrap AppService in In-Process CLI mode: detected outdated aiwc binary against database migrations.\n\
                          Caused by:\n    {}\n\n\
                          Hint: If developing in assetiweave workspace, set ASSETIWEAVE_ENV=development to use target/debug/aiwc, or run:\n    \
                          cargo build -p cli --bin aiwc\n\
@@ -70,7 +70,7 @@ impl CliService {
                         err_detail
                     );
                 }
-                Err(err).context("failed to bootstrap AppService in OneShot CLI mode")
+                Err(err).context("failed to bootstrap AppService in In-Process CLI mode")
             }
         }
     }

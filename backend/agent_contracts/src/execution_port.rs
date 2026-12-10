@@ -40,6 +40,21 @@ pub enum AgentExecutionPurpose {
 }
 
 impl AgentExecutionPurpose {
+    /// Stable machine-readable identifier, safe to persist and to show in diagnostics.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Translation => "translation",
+            Self::PromptOptimization => "prompt_optimization",
+            Self::SessionMemory => "session_memory",
+            Self::MemoryGeneration => "memory_generation",
+            Self::ProjectMemory => "project_memory",
+            Self::GlobalMemory => "global_memory",
+            Self::Recall => "recall",
+            Self::ConnectionTest => "connection_test",
+            Self::ModelDiscovery => "model_discovery",
+        }
+    }
+
     /// Returns true if this execution belongs to the Memory pipeline or Recall.
     pub const fn is_memory_work(self) -> bool {
         matches!(
@@ -120,6 +135,16 @@ pub enum AgentExecutionMode {
         #[serde(default)]
         restore_only: bool,
     },
+}
+
+impl AgentExecutionMode {
+    /// True when this mode must leave no trace and must not be able to run tools.
+    ///
+    /// This is the single predicate every driver reads to decide spawn-time / session-time
+    /// tracelessness, so the definition cannot drift between drivers.
+    pub const fn is_ephemeral(&self) -> bool {
+        matches!(self, Self::OneShot)
+    }
 }
 
 /// Read-only Recall MCP scope forwarded to Recall executions.
@@ -439,6 +464,19 @@ pub enum AgentExecutionPortError {
     InvalidRequest { message: String },
     #[error("target agent '{target}' was not found or is not ready")]
     AgentNotFound { target: String },
+    /// The resolved instance does not satisfy the capabilities this business workload requires.
+    ///
+    /// `missing` carries the machine-readable capability ids that were actually denied;
+    /// `unconfirmed` marks the distinct case where nothing was denied but the capability
+    /// snapshot was never observed, so the reason is「尚未探活确认」rather than「实测不支持」.
+    #[error("{}", unsupported_capability_message(purpose, missing, *unconfirmed))]
+    UnsupportedCapability {
+        purpose: String,
+        #[serde(default)]
+        missing: Vec<String>,
+        #[serde(default)]
+        unconfirmed: bool,
+    },
     #[error("{message}")]
     ResumeUnavailable { message: String },
     #[error("{message}")]
@@ -467,6 +505,7 @@ impl AgentExecutionPortError {
             Self::Provider(err) => err.error_code(),
             Self::InvalidRequest { .. } => "invalid_request",
             Self::AgentNotFound { .. } => "agent_not_found",
+            Self::UnsupportedCapability { .. } => "unsupported_capability",
             Self::ResumeUnavailable { .. } => "resume_unavailable",
             Self::RecallToolsUnavailable { .. } => "recall_tools_unavailable",
             Self::Cancelled { .. } => "cancelled",
@@ -485,6 +524,7 @@ impl AgentExecutionPortError {
             Self::ExecutionFailed { retryable, .. } => *retryable,
             Self::InvalidRequest { .. }
             | Self::AgentNotFound { .. }
+            | Self::UnsupportedCapability { .. }
             | Self::ResumeUnavailable { .. }
             | Self::RecallToolsUnavailable { .. }
             | Self::Cancelled { .. }
@@ -501,6 +541,22 @@ impl AgentExecutionPortError {
             retryable: self.retryable(),
         }
     }
+}
+
+/// Renders the [`AgentExecutionPortError::UnsupportedCapability`] message.
+///
+/// The unconfirmed case has no missing capability to name, so it says so explicitly instead
+/// of rendering an empty list that would read like "nothing is wrong".
+fn unsupported_capability_message(purpose: &str, missing: &[String], unconfirmed: bool) -> String {
+    if unconfirmed {
+        return format!(
+            "capabilities for purpose '{purpose}' are not yet confirmed by a capability probe"
+        );
+    }
+    format!(
+        "purpose '{purpose}' requires capabilities this agent does not provide: {}",
+        missing.join(", ")
+    )
 }
 
 /// Narrow capability port through which `asset_core` consumers invoke external AI execution.

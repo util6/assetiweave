@@ -64,6 +64,10 @@ pub struct FakeAdapter {
     discover_delay: Mutex<Option<Duration>>,
     discoveries: AtomicUsize,
     last_discover_config: Mutex<Option<ProviderInstanceConfig>>,
+    declared_capabilities: Mutex<ProviderCapabilities>,
+    probe_state: Mutex<agent_contracts::CapabilityProbeState>,
+    teardown_order: Arc<Mutex<Vec<&'static str>>>,
+    delete_supported: std::sync::atomic::AtomicBool,
 }
 
 impl FakeAdapter {
@@ -91,7 +95,37 @@ impl FakeAdapter {
             discover_delay: Mutex::new(None),
             discoveries: AtomicUsize::new(0),
             last_discover_config: Mutex::new(None),
+            declared_capabilities: Mutex::new(capabilities()),
+            probe_state: Mutex::new(agent_contracts::CapabilityProbeState::Confirmed),
+            teardown_order: Arc::new(Mutex::new(Vec::new())),
+            delete_supported: std::sync::atomic::AtomicBool::new(true),
         }
+    }
+
+    /// Makes `delete_session` report the protocol as not declaring deletion.
+    pub fn set_delete_unsupported(&self) {
+        self.delete_supported
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The teardown calls the bridge made, in order.
+    pub fn teardown_order(&self) -> Vec<&'static str> {
+        self.teardown_order.lock().expect("lock").clone()
+    }
+
+    /// Overrides the capability contract the double advertises.
+    pub fn set_declared_capabilities(&self, capabilities: ProviderCapabilities) {
+        *self.declared_capabilities.lock().expect("lock") = capabilities;
+    }
+
+    /// Returns the capability contract the double currently advertises.
+    pub fn declared_capabilities(&self) -> ProviderCapabilities {
+        self.declared_capabilities.lock().expect("lock").clone()
+    }
+
+    /// Overrides how trustworthy the advertised capabilities are.
+    pub fn set_capability_probe_state(&self, state: agent_contracts::CapabilityProbeState) {
+        *self.probe_state.lock().expect("lock") = state;
     }
 
     /// Overrides the catalog returned by dynamic discovery (defaults to [`Self::set_models`]).
@@ -215,7 +249,7 @@ impl ProviderAdapter for FakeAdapter {
         &self,
         _config: &ProviderInstanceConfig,
     ) -> Result<ProviderCapabilities, ProviderError> {
-        Ok(capabilities())
+        Ok(self.declared_capabilities())
     }
 
     async fn probe_status(
@@ -238,8 +272,8 @@ impl ProviderAdapter for FakeAdapter {
                 account_identifier: config.account_identifier.clone(),
                 version: Some("1.0.0".to_string()),
                 probed_version: None,
-                capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
-                capabilities: capabilities(),
+                capability_probe_state: *self.probe_state.lock().expect("lock"),
+                capabilities: self.declared_capabilities(),
                 models: self.models.lock().expect("lock").clone(),
                 models_retained: false,
                 usage_limits: self.usage.lock().expect("lock").clone(),
@@ -290,7 +324,7 @@ impl ProviderAdapter for FakeAdapter {
         Ok(Box::new(FakeSession {
             driver: self.driver.clone(),
             instance_id: input.instance_config.instance_id.clone(),
-            capabilities: capabilities(),
+            capabilities: self.declared_capabilities(),
             events,
             text: self.response_text.lock().expect("lock").clone(),
             usage: self.response_usage.lock().expect("lock").clone(),
@@ -302,6 +336,10 @@ impl ProviderAdapter for FakeAdapter {
             permission_requests: Arc::clone(&self.permission_requests),
             runtime_request_responses: Arc::clone(&self.runtime_request_responses),
             injected_events: self.injected_events.lock().expect("lock").clone(),
+            teardown_order: Arc::clone(&self.teardown_order),
+            delete_supported: self
+                .delete_supported
+                .load(std::sync::atomic::Ordering::SeqCst),
         }))
     }
 }
@@ -321,6 +359,8 @@ pub struct FakeSession {
     permission_requests: Arc<Mutex<Vec<PermissionMode>>>,
     runtime_request_responses: Arc<Mutex<Vec<RuntimeRequestResponse>>>,
     injected_events: Vec<ProviderEvent>,
+    teardown_order: Arc<Mutex<Vec<&'static str>>>,
+    delete_supported: bool,
 }
 
 #[async_trait]
@@ -497,7 +537,18 @@ impl ProviderSession for FakeSession {
         })
     }
 
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        self.teardown_order.lock().expect("lock").push("delete");
+        Ok(self.delete_supported)
+    }
+
+    async fn wait_for_process_exit(&self, _timeout: Duration) -> bool {
+        self.teardown_order.lock().expect("lock").push("wait");
+        true
+    }
+
     async fn close(&self) -> Result<(), ProviderError> {
+        self.teardown_order.lock().expect("lock").push("close");
         self.closed.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -509,6 +560,11 @@ fn capabilities() -> ProviderCapabilities {
         supports_text_generation: true,
         supports_usage_query: true,
         supports_turn_token_usage: true,
+        // The double really does answer a turn without persisting anything and really does
+        // keep a native thread across turns, so it may advertise both.
+        supports_ephemeral_session: true,
+        supports_native_resume: true,
+        supports_mcp_tools: true,
         ..ProviderCapabilities::default()
     }
 }

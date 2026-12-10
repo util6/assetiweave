@@ -186,6 +186,43 @@ impl ProviderAdapter for DummyAdapter {
 }
 
 #[test]
+fn open_session_request_defaults_to_the_traceless_one_shot_mode() {
+    // Fail closed: a request that omits the execution mode must not silently keep native state,
+    // so the deserialized default is the ephemeral one-shot mode.
+    let request: OpenSessionRequest = serde_json::from_value(serde_json::json!({
+        "thread_id": "t-1",
+        "provider_session_id": "ps-1",
+        "instance_config": serde_json::to_value(ProviderInstanceConfig::new(
+            ProviderInstanceId::parse("acp-a").expect("valid id"),
+            DriverKind::GenericAcp,
+        ))
+        .expect("config json"),
+        "cwd": "/tmp/ws",
+    }))
+    .expect("request json");
+    assert!(request.execution_mode.is_ephemeral());
+}
+
+#[test]
+fn session_teardown_hooks_default_to_a_safe_no_op() {
+    let session = DummySession {
+        instance_id: ProviderInstanceId::parse("acp-a").expect("valid id"),
+        session_id: ProviderSessionId::parse("ps-1").expect("valid session id"),
+        caps: ProviderCapabilities::default(),
+    };
+    block_on(async {
+        // A driver that declares nothing must report "not deleted" rather than claiming success,
+        // and must report its (absent) child process as already reaped.
+        assert!(!session.delete_session().await.expect("delete"));
+        assert!(
+            session
+                .wait_for_process_exit(std::time::Duration::from_millis(1))
+                .await
+        );
+    });
+}
+
+#[test]
 fn provider_adapter_and_session_traits_compose_end_to_end() {
     let adapter: Box<dyn ProviderAdapter> = Box::new(DummyAdapter);
     let id_a = ProviderInstanceId::parse("acp-a").expect("valid id");
@@ -225,6 +262,7 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
                 interaction_mode: InteractionMode::Default,
                 model_selection: None,
                 resume_native_thread_id: None,
+                execution_mode: crate::AgentExecutionMode::OneShot,
             })
             .await
             .expect("open session");
