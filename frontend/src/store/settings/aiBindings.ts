@@ -9,7 +9,18 @@
  *    `unconfirmed` / `probeState`，前端不推理「Antigravity 不支持」之类的结论。
  * 2. **绝不静默偷换实例。** 绑定失效只会呈现为「绑定需修复」，不会自动落到别的实例。
  */
-import type { CapabilityProbeState } from "../../types/agentProviders";
+import {
+  capabilityLabels,
+  type CapabilityProbeState,
+} from "../../types/agentProviders";
+
+/**
+ * 「AI 业务绑定」读模型的共享查询键。
+ *
+ * 放在这一层而不是 `components/runtime/bindings`，是因为 `app/query/stateDomains` 需要它来
+ * 派生失效前缀 —— 域映射表只能依赖下层模块，不能反向依赖业务组件。
+ */
+export const aiBusinessBindingsKey = ["ai-business-bindings"] as const;
 
 /** 四个核心 AI 业务槽位 id（与 Rust `AiBusinessSlot::as_str` 一致）。 */
 export type AiBusinessSlotId =
@@ -108,34 +119,14 @@ export const AI_BUSINESS_GROUP_LABELS: Record<
 };
 
 /**
- * 能力 id → 中文标签。
- *
- * 与 `components/runtime/capabilityMatrix.ts` 的词汇保持一致，避免同一能力在两处叫不同名字。
+ * 能力标签词汇表的**唯一**真值在 `types/agentProviders.ts`，这里只做转发：
+ * 详情面板能力全景与本模块的置灰原因必须永远同词，绝不允许各自复制一份。
  */
-export const CAPABILITY_LABELS: Record<string, string> = {
-  text_generation: "文本生成",
-  ephemeral_session: "无痕单次执行",
-  native_session_delete: "会话自清理",
-  native_resume: "跨轮恢复",
-  native_session_list: "会话列举",
-  native_fork: "会话分支",
-  mcp_tools: "宿主 MCP 挂载",
-  structured_questions: "结构化提问",
-  permission_approval: "权限审批",
-  plan_mode: "规划模式",
-  image_input: "图片输入",
-  audio_input: "音频输入",
-  embedded_context: "嵌入上下文",
-};
-
-/** 能力 id → 中文标签；未知 id 原样回显，绝不吞掉后端给的原因。 */
-export function capabilityLabel(id: string): string {
-  return CAPABILITY_LABELS[id] ?? id;
-}
-
-export function capabilityLabels(ids: readonly string[]): string[] {
-  return ids.map(capabilityLabel);
-}
+export {
+  CAPABILITY_LABELS,
+  capabilityLabel,
+  capabilityLabels,
+} from "../../types/agentProviders";
 
 /** 一个候选实例的模型选项（已按收藏置顶、隐藏过滤处理）。 */
 export interface AiBindingModelOption {

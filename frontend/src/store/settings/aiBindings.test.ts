@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { CAPABILITY_LABELS as SHARED_CAPABILITY_LABELS } from "../../types/agentProviders";
 import {
   AI_BUSINESS_SLOT_IDS,
+  CAPABILITY_LABELS,
   candidateDisabledReason,
   capabilityLabel,
   defaultAiBusinessBindings,
@@ -201,5 +203,11 @@ describe("aiBindings", () => {
   it("labels known capabilities and echoes unknown ids verbatim", () => {
     expect(capabilityLabel("mcp_tools")).toBe("宿主 MCP 挂载");
     expect(capabilityLabel("future_capability")).toBe("future_capability");
+  });
+});
+
+describe("capability label vocabulary", () => {
+  it("is the single shared map, not a private copy that can drift", () => {
+    expect(CAPABILITY_LABELS).toBe(SHARED_CAPABILITY_LABELS);
   });
 });

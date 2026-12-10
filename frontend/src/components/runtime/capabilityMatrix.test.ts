@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  CapabilityProbeState,
-  ProviderCapabilities,
+import {
+  CAPABILITY_LABELS as SHARED_CAPABILITY_LABELS,
+  type CapabilityProbeState,
+  type ProviderCapabilities,
 } from "../../types/agentProviders";
 import {
   buildCapabilityMatrix,
@@ -181,5 +182,19 @@ describe("probeStateLabel", () => {
     expect(probeStateLabel("version_changed_needs_revalidation")).toBe(
       "版本已变更 · 待重验",
     );
+  });
+});
+
+describe("capability matrix labels", () => {
+  it("renders every item label from the single shared capability vocabulary", () => {
+    const shared = new Set(Object.values(SHARED_CAPABILITY_LABELS));
+    for (const entry of matrix("confirmed")) {
+      for (const capability of entry.items) {
+        expect(
+          shared.has(capability.label),
+          `${capability.key} must not carry a private label: ${capability.label}`,
+        ).toBe(true);
+      }
+    }
   });
 });

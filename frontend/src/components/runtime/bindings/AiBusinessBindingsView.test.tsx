@@ -4,12 +4,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiBusinessBindingsView } from "./AiBusinessBindingsView";
-import { aiBusinessBindingsKey } from "./useAiBusinessBindings";
+import { aiBusinessBindingsKey } from "../../../store/settings/aiBindings";
 import { defaultSettings } from "../../../store/settings/settingsSchema";
 import type { AiBusinessBindingsView as BindingsView } from "../../../store/settings/aiBindings";
 
 const updateSettingMock = vi.hoisted(() => vi.fn());
 const checkProviderRuntimeMock = vi.hoisted(() => vi.fn());
+const notifyMock = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  warning: vi.fn(),
+}));
+
+vi.mock("../../../store/notifications/notificationStore", () => ({
+  notify: notifyMock,
+}));
 
 vi.mock("../../../store/settings/useAppSettings", () => ({
   useAppSettings: () => ({
@@ -143,6 +153,8 @@ function renderView(
 describe("AiBusinessBindingsView", () => {
   beforeEach(() => {
     updateSettingMock.mockReset();
+    notifyMock.success.mockReset();
+    notifyMock.error.mockReset();
     checkProviderRuntimeMock.mockReset().mockResolvedValue({ id: "task-1" });
     vi.stubGlobal(
       "ResizeObserver",
@@ -212,6 +224,38 @@ describe("AiBusinessBindingsView", () => {
     await waitFor(() =>
       expect(checkProviderRuntimeMock).toHaveBeenCalledWith("opencode"),
     );
+  });
+
+  it("submits the background re-probe silently", async () => {
+    renderView();
+
+    const reprobeButtons = await screen.findAllByRole("button", {
+      name: /重新探活/,
+    });
+    reprobeButtons[0].click();
+
+    await waitFor(() =>
+      expect(checkProviderRuntimeMock).toHaveBeenCalledWith("opencode"),
+    );
+    // 后台长任务静默提交：进行中状态由按钮忙碌态与任务中心承担，绝不弹「已发起」。
+    expect(notifyMock.success).not.toHaveBeenCalled();
+  });
+
+  it("still reports a rejected background submit", async () => {
+    checkProviderRuntimeMock.mockRejectedValue(new Error("探活提交失败"));
+    renderView();
+
+    const reprobeButtons = await screen.findAllByRole("button", {
+      name: /重新探活/,
+    });
+    reprobeButtons[0].click();
+
+    await waitFor(() =>
+      expect(notifyMock.error).toHaveBeenCalledWith("探活提交失败", {
+        dedupeKey: "ai-bindings-reprobe-error",
+      }),
+    );
+    expect(notifyMock.success).not.toHaveBeenCalled();
   });
 
   it("writes only the changed slot when the user picks a model", async () => {
