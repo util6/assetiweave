@@ -43,6 +43,7 @@ function fakeAlarms() {
       created.push({ name, info });
     },
     clear: vi.fn(async () => true),
+    onAlarm: { addListener: vi.fn() },
   };
 }
 

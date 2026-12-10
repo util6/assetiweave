@@ -1,0 +1,151 @@
+:root {
+  color-scheme: light dark;
+  --surface: #f7f4ee;
+  --ink: #1f1d1a;
+  --muted: #6f6a61;
+  --accent: #3d6b52;
+  --danger: #a2402f;
+  --border: rgba(31, 29, 26, 0.12);
+}
+
+body {
+  margin: 0;
+  width: 320px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.popup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.popup-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.popup-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.popup-status {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(31, 29, 26, 0.08);
+}
+
+.popup-status--online {
+  background: rgba(61, 107, 82, 0.16);
+  color: var(--accent);
+}
+
+.popup-status--offline {
+  background: rgba(162, 64, 47, 0.12);
+  color: var(--danger);
+}
+
+.popup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.popup-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.popup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.popup-field-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.popup-input {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.popup-button {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.popup-button--primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.popup-button--danger {
+  border-color: transparent;
+  background: var(--danger);
+  color: #fff;
+}
+
+.popup-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.popup-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.popup-account {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.popup-account-name {
+  font-weight: 600;
+}
+
+.popup-account-id,
+.popup-account-empty,
+.popup-last-sync,
+.popup-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.popup-error {
+  color: var(--danger);
+}

@@ -14,6 +14,7 @@ export interface AlarmCreateInfo {
 export interface AlarmsApi {
   create(name: string, info: AlarmCreateInfo): void;
   clear(name: string): Promise<boolean>;
+  onAlarm: { addListener(listener: (alarm: { name: string }) => void): void };
 }
 
 export interface StorageArea {
@@ -25,6 +26,15 @@ export interface StorageArea {
 export interface RuntimeApi {
   getManifest(): { version: string };
   sendMessage(message: unknown): Promise<unknown>;
+  onMessage: {
+    addListener(
+      listener: (
+        message: unknown,
+        sender: unknown,
+        sendResponse: (response: unknown) => void,
+      ) => boolean | void,
+    ): void;
+  };
 }
 
 export interface TabInfo {
