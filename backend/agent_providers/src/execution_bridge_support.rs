@@ -80,7 +80,17 @@ pub(crate) async fn teardown_session(
         }
     };
 
-    let closed = session.close().await.is_ok();
+    let closed = match tokio::time::timeout(TEARDOWN_STEP_TIMEOUT, session.close()).await {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "session close failed during teardown");
+            false
+        }
+        Err(_) => {
+            tracing::warn!("session close timed out during teardown");
+            false
+        }
+    };
     if !closed {
         failures += 1;
     }

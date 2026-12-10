@@ -120,3 +120,39 @@ async fn teardown_completes_even_when_the_child_never_exits() {
     );
     assert_eq!(adapter.teardown_order().last(), Some(&"wait"));
 }
+
+/// Every teardown step must be bounded, `close` included: a wedged agent must never hold the
+/// scratch directory open, and a `close` timeout must **not** skip the process-exit wait that
+/// the caller needs before reclaiming that directory.
+#[tokio::test]
+async fn a_wedged_close_is_bounded_and_still_waits_for_process_exit() {
+    let adapter = FakeAdapter::new(DriverKind::GenericAcp);
+    adapter.set_close_wedges();
+    let (adapter, session, binding) = session_and_binding(adapter).await;
+    let tracker = TurnTracker {
+        provider_turn_id: None,
+        settled: true,
+    };
+
+    let started = std::time::Instant::now();
+    let cleanup = tokio::time::timeout(
+        Duration::from_secs(20),
+        teardown_session(session.as_ref(), &binding, &tracker, None),
+    )
+    .await
+    .expect("a wedged close must not hold teardown open forever");
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "teardown must stay bounded, took {elapsed:?}"
+    );
+    assert_eq!(
+        adapter.teardown_order(),
+        vec!["delete", "close", "wait"],
+        "the process-exit wait must still run after a close timeout"
+    );
+    assert_eq!(cleanup.session_closed, Some(false));
+    assert!(cleanup.process_reaped);
+    assert!(cleanup.failure_count >= 1);
+}
