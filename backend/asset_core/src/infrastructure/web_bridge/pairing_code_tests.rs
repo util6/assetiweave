@@ -26,6 +26,8 @@ fn verify_accepts_both_spellings() {
 fn verify_rejects_after_ttl() {
     let now = Instant::now();
     let mut slot = PairingCodeSlot::issue(now);
+    assert!(!slot.is_expired(now));
+    assert!(slot.is_expired(now + PAIRING_CODE_TTL));
     let display = slot.display();
     assert_eq!(
         slot.verify(&display, now + PAIRING_CODE_TTL),

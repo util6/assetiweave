@@ -10,12 +10,12 @@
 use super::pairing::BridgeAuthError;
 use super::protocol::{
     envelope_err, envelope_ok, HelloRequest, HelloResponse, IngestRequest, PairRequest,
-    PollRequest, TaskResultRequest, TaskResultResponse, BRIDGE_PROTOCOL_VERSION,
-    BRIDGE_SERVER_VERSION,
+    PollRequest, TaskResultRequest, BRIDGE_PROTOCOL_VERSION, BRIDGE_SERVER_VERSION,
 };
 use crate::backend::application::AppService;
 use crate::backend::infrastructure::runtime::AppRuntime;
-use crate::backend::infrastructure::web_bridge::{BridgeListenerStatus, CompanionTaskSettlement};
+use crate::backend::infrastructure::web_bridge::BridgeListenerStatus;
+use crate::backend::store::WebCompanionPairing;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -167,6 +167,19 @@ fn app_error_response(error: crate::backend::application::AppError) -> Response 
     error_response(status, code, error.to_string())
 }
 
+async fn authenticate_request(
+    service: &AppService,
+    headers: &HeaderMap,
+) -> Result<WebCompanionPairing, Box<Response>> {
+    service
+        .authenticate_web_companion(
+            bearer_token(headers).as_deref(),
+            origin_header(headers).as_deref(),
+        )
+        .await
+        .map_err(|error| Box::new(auth_error_response(error)))
+}
+
 async fn handle_hello(
     State(runtime): State<Arc<AppRuntime>>,
     headers: HeaderMap,
@@ -191,17 +204,11 @@ async fn handle_hello(
         );
     }
     let service = AppService::from_runtime(&runtime);
-    let paired = service
-        .authenticate_web_companion(
-            bearer_token(&headers).as_deref(),
-            origin_header(&headers).as_deref(),
-        )
-        .await
-        .is_ok();
+    let paired = authenticate_request(&service, &headers).await.is_ok();
     json_response(
         StatusCode::OK,
         envelope_ok(HelloResponse {
-            server_id: runtime.web_bridge_state().server_id().to_string(),
+            server_id: service.local_web_bridge_server_id(),
             server_version: BRIDGE_SERVER_VERSION.to_string(),
             protocol_version: BRIDGE_PROTOCOL_VERSION,
             paired,
@@ -238,14 +245,8 @@ async fn handle_poll(
         Err(response) => return *response,
     };
     let service = AppService::from_runtime(&runtime);
-    if let Err(error) = service
-        .authenticate_web_companion(
-            bearer_token(&headers).as_deref(),
-            origin_header(&headers).as_deref(),
-        )
-        .await
-    {
-        return auth_error_response(error);
+    if let Err(response) = authenticate_request(&service, &headers).await {
+        return *response;
     }
     match service.poll_web_companion(&request).await {
         Ok(Some(response)) => json_response(StatusCode::OK, envelope_ok(response)),
@@ -264,14 +265,8 @@ async fn handle_ingest(
         Err(response) => return *response,
     };
     let service = AppService::from_runtime(&runtime);
-    if let Err(error) = service
-        .authenticate_web_companion(
-            bearer_token(&headers).as_deref(),
-            origin_header(&headers).as_deref(),
-        )
-        .await
-    {
-        return auth_error_response(error);
+    if let Err(response) = authenticate_request(&service, &headers).await {
+        return *response;
     }
     match service.ingest_web_companion_sessions(&request).await {
         Ok(response) => json_response(StatusCode::OK, envelope_ok(response)),
@@ -290,21 +285,11 @@ async fn handle_task_result(
         Err(response) => return *response,
     };
     let service = AppService::from_runtime(&runtime);
-    if let Err(error) = service
-        .authenticate_web_companion(
-            bearer_token(&headers).as_deref(),
-            origin_header(&headers).as_deref(),
-        )
-        .await
-    {
-        return auth_error_response(error);
+    if let Err(response) = authenticate_request(&service, &headers).await {
+        return *response;
     }
-    let settlement = CompanionTaskSettlement {
-        status: request.status,
-        site_reports: request.site_reports,
-    };
-    let settled = runtime
-        .web_bridge_state()
-        .settle_task(task_id.trim(), settlement);
-    json_response(StatusCode::OK, envelope_ok(TaskResultResponse { settled }))
+    match service.settle_web_companion_task(&task_id, request) {
+        Ok(response) => json_response(StatusCode::OK, envelope_ok(response)),
+        Err(error) => app_error_response(error),
+    }
 }

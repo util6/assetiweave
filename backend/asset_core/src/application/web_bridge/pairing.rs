@@ -82,6 +82,11 @@ impl AppService {
         self.runtime.web_bridge_state()
     }
 
+    /// 返回当前常驻桥接实例 ID（供 `/v1/hello` 经 `AppService` 读取）。
+    pub fn local_web_bridge_server_id(&self) -> String {
+        self.bridge_state().server_id().to_string()
+    }
+
     /// 桥接状态查询（桌面端 / Engine 唯一入口）。
     pub async fn local_web_bridge_status(&self) -> AppResult<WebBridgeStatusView> {
         let state = self.bridge_state();

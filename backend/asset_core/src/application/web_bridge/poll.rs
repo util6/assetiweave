@@ -17,8 +17,17 @@ use std::time::Duration;
 pub const POLL_WAIT_TIMEOUT: Duration = Duration::from_secs(25);
 
 impl AppService {
-    /// 构造下发给伴侣的同步配置。
+    /// 构造下发给伴侣的同步配置（不按扩展站点过滤）。
     pub async fn web_companion_sync_config(&self) -> AppResult<SyncConfig> {
+        self.web_companion_sync_config_for_sites(None).await
+    }
+
+    /// 构造下发给伴侣的同步配置；若传入非空 `supported_sites`，`enabled_sites`
+    /// 与 `cursors` 均严格收窄为「插件已启用 ∩ 伴侣声明支持」的站点集合。
+    pub async fn web_companion_sync_config_for_sites(
+        &self,
+        supported_sites: Option<&[String]>,
+    ) -> AppResult<SyncConfig> {
         let pool = self.pool();
         let tenant_id = self.tenant_id();
         let enablement = self.load_plugin_enablement().await?;
@@ -29,14 +38,33 @@ impl AppService {
             .await
             .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
 
+        let supported_filter: Option<BTreeSet<String>> = supported_sites.and_then(|sites| {
+            let set: BTreeSet<String> = sites
+                .iter()
+                .map(|site| site.trim().to_string())
+                .filter(|site| !site.is_empty())
+                .collect();
+            if set.is_empty() {
+                None
+            } else {
+                Some(set)
+            }
+        });
+
         let enabled_sites: Vec<String> = adapters
             .iter()
             .filter(|adapter| is_web_record_adapter(Some(adapter), &adapter.id))
             .filter(|adapter| enablement.is_adapter_enabled(&adapter.id))
+            .filter(|adapter| {
+                supported_filter
+                    .as_ref()
+                    .is_none_or(|supported| supported.contains(&adapter.id))
+            })
             .map(|adapter| adapter.id.clone())
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
+        let enabled_set: BTreeSet<&str> = enabled_sites.iter().map(String::as_str).collect();
 
         let accounts = crate::backend::store::list_accounts_sqlx(
             pool,
@@ -68,6 +96,9 @@ impl AppService {
                 });
                 continue;
             }
+            if !enabled_set.contains(config.site_id.as_str()) {
+                continue;
+            }
             let source =
                 crate::backend::application::conversations::conversation_streams::load_source(
                     pool,
@@ -96,10 +127,15 @@ impl AppService {
         request: &PollRequest,
     ) -> AppResult<Option<PollResponse>> {
         if let Some(discovered) = request.discovered_accounts.as_deref() {
+            let enablement = self.load_plugin_enablement().await?;
             for item in discovered {
+                let site_id = item.site_id.trim();
+                if site_id.is_empty() || !enablement.is_adapter_enabled(site_id) {
+                    continue;
+                }
                 resolve_or_create_companion_account(
                     self,
-                    &item.site_id,
+                    site_id,
                     &item.account_identifier,
                     item.display_name.as_deref(),
                     item.avatar_url.as_deref(),
@@ -107,28 +143,31 @@ impl AppService {
                 .await?;
             }
         }
-        let sync_config = self.web_companion_sync_config().await?;
         let state = self.runtime.web_bridge_state();
         let immediate = matches!(request.poll_mode.as_deref(), Some("immediate"));
-        let task = if immediate {
-            state.next_task(&request.inflight_task_ids)
-        } else {
-            self.await_companion_task(&request.inflight_task_ids, POLL_WAIT_TIMEOUT)
-                .await
-        };
-        match task {
-            Some(task) => Ok(Some(PollResponse {
-                sync_config,
-                task: Some(task),
-            })),
-            // `immediate`：立即返回 200，任务允许为 null。
-            None if immediate => Ok(Some(PollResponse {
-                sync_config,
-                task: None,
-            })),
-            // `wait`：25 秒内始终没有任务 → HTTP 204 空闲。
-            None => Ok(None),
+        if immediate {
+            let sync_config = self
+                .web_companion_sync_config_for_sites(Some(&request.supported_sites))
+                .await?;
+            let task = state.next_task(&request.inflight_task_ids);
+            return Ok(Some(PollResponse { sync_config, task }));
         }
+
+        let Some(task) = self
+            .await_companion_task(&request.inflight_task_ids, POLL_WAIT_TIMEOUT)
+            .await
+        else {
+            // `wait`：25 秒内始终没有任务 → HTTP 204 空闲。
+            return Ok(None);
+        };
+        // 唤醒后再实时构造 `sync_config`，避免长轮询等待期间启停/账号状态变更导致陈旧配置。
+        let sync_config = self
+            .web_companion_sync_config_for_sites(Some(&request.supported_sites))
+            .await?;
+        Ok(Some(PollResponse {
+            sync_config,
+            task: Some(task),
+        }))
     }
 
     /// 长轮询：先注册通知再检查队列，避免丢唤醒。

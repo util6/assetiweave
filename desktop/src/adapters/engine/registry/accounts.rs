@@ -3,6 +3,12 @@
 use super::types::*;
 use crate::backend::application::AppService;
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+struct WebCompanionInstanceRevokeParams {
+    instance_id: String,
+}
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "list_accounts",
@@ -118,6 +124,75 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
             param!("purge_history", "Also remove web conversation history and isolated profile", ["purgeHistory"])
+        ],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "get_local_web_bridge_status",
+        "web_bridge.status.get",
+        "Get local web bridge listener status and pairing summary",
+        Read,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.local_web_bridge_status().await,
+        &[],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "generate_local_web_bridge_pairing_code",
+        "web_bridge.pairing_code.generate",
+        "Generate an 8-digit in-memory pairing code for web companion pairing",
+        Write,
+        App,
+        false,
+        NoParams,
+        Service => |service, _params| crate::backend::application::AppResult::Ok(service.generate_local_web_bridge_pairing_code()),
+        &[],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "list_web_companion_instances",
+        "web_bridge.instance.list",
+        "List paired browser web companion instances without secrets",
+        Read,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.list_web_companion_instances().await,
+        &[],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "revoke_web_companion_instance",
+        "web_bridge.instance.revoke",
+        "Revoke a paired browser web companion instance by instance ID",
+        Write,
+        App,
+        false,
+        WebCompanionInstanceRevokeParams,
+        ServiceAsync => |service, params| service.revoke_web_companion_instance(&params.instance_id).await,
+        &[param!("instance_id", "Paired web companion instance identifier", ["instanceId"])],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "start_web_companion_sync_task",
+        "web_bridge.sync.start",
+        "Start a web companion sync pipeline task",
+        Write,
+        App,
+        false,
+        crate::backend::application::web_bridge::WebCompanionSyncParams,
+        Service => |service, params| service.start_web_companion_sync_task_view(params),
+        &[
+            param!("site_ids", "Optional site IDs to sync", ["siteIds"]),
+            param!("account_identifiers", "Optional account identifiers to sync", ["accountIdentifiers"]),
+            param!("mode", "Sync mode: incremental or full")
         ],
         None,
         since: "0.7.0", deprecated: false

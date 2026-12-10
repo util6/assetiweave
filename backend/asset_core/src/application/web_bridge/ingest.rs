@@ -18,6 +18,7 @@ use crate::backend::domain::{
 };
 use chrono::Utc;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// 标准化快照文件名（与 `gemini-web` 等适配器的 `resolveSessionsPath` 首选项一致）。
@@ -30,6 +31,21 @@ impl AppService {
         request: &IngestRequest,
     ) -> AppResult<IngestResponse> {
         let site_id = request.site_id.trim();
+        if site_id.is_empty() {
+            return Err(AppError::Validation(
+                "site_id must not be empty".to_string(),
+            ));
+        }
+        // 先校验插件启用态，避免停用插件通过 ingest 越权自动建号。
+        if !self
+            .load_plugin_enablement()
+            .await?
+            .is_adapter_enabled(site_id)
+        {
+            return Err(AppError::Conflict(format!(
+                "plugin_disabled: conversation plugin is not enabled for site {site_id}"
+            )));
+        }
         let account = resolve_or_create_companion_account(
             self,
             site_id,
@@ -42,15 +58,6 @@ impl AppService {
             return Err(AppError::Conflict(format!(
                 "account_disabled: companion account {} is disabled by the user",
                 account.id
-            )));
-        }
-        if !self
-            .load_plugin_enablement()
-            .await?
-            .is_adapter_enabled(site_id)
-        {
-            return Err(AppError::Conflict(format!(
-                "plugin_disabled: conversation plugin is not enabled for site {site_id}"
             )));
         }
         let web_sync = crate::backend::store::load_web_sync_config_sqlx(
@@ -83,7 +90,17 @@ impl AppService {
 
         let work_dir = self.resolve_snapshot_dir(&source)?;
         merge_snapshot(&work_dir, &request.sessions)?;
-        let projected = self.project_snapshot_through_adapter(&source).await?;
+        let incoming_ids: HashSet<&str> = request
+            .sessions
+            .iter()
+            .map(|session| session.external_id.as_str())
+            .collect();
+        let projected: Vec<NormalizedConversationSession> = self
+            .project_snapshot_through_adapter(&source)
+            .await?
+            .into_iter()
+            .filter(|session| incoming_ids.contains(session.external_id.as_str()))
+            .collect();
 
         let result = self
             .persist_companion_ingest(&account.id, &source, &projected, request.cursor.as_ref())
@@ -162,7 +179,7 @@ impl AppService {
                 .map_err(AppError::Store)?;
         }
         if let Some(mut config) =
-            crate::backend::store::load_web_sync_config_sqlx(pool, tenant_id, account_id)
+            crate::backend::store::load_web_sync_config_sqlx_tx(&mut tx, tenant_id, account_id)
                 .await
                 .map_err(AppError::Store)?
         {

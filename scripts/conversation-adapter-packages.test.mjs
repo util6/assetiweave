@@ -348,7 +348,7 @@ const EXPECTED_CARD_KIND_LEAVES = {
   "claude-code": ["ambient", "command", "file-change", "reasoning", "result", "subagent", "tool"],
   codebuddy: ["ambient", "command", "file-change", "reasoning", "result", "subagent", "tool"],
   codex: ["ambient", "command", "file-change", "plan", "result", "skill", "skill-content", "subagent", "tool"],
-  "gemini-web": ["command", "file-change", "result", "tool"],
+  "gemini-web": ["command", "file-change", "reasoning", "result", "tool"],
   opencode: ["ambient", "command", "file-change", "result", "subagent", "tool"],
   "qwen-web": ["command", "file-change", "result", "tool"],
   zcode: ["ambient", "command", "file-change", "result", "tool"],

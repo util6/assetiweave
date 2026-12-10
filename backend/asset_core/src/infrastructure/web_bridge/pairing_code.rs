@@ -56,6 +56,11 @@ impl PairingCodeSlot {
         self.expires_at.saturating_duration_since(now).as_secs()
     }
 
+    /// 是否已超过 TTL。
+    pub fn is_expired(&self, now: Instant) -> bool {
+        now >= self.expires_at
+    }
+
     /// 校验候选配对码。成功即单次消费；失败会累进错误计数。
     pub fn verify(&mut self, candidate: &str, now: Instant) -> Result<(), PairingCodeError> {
         if now >= self.expires_at {

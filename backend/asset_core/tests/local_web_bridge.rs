@@ -808,4 +808,202 @@ async fn companion_sync_skips_fast_when_no_companion_is_online() {
     assert!(!temp.home().join("web-profiles").exists());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells() {
+    let temp = TempHome::new("no-zombie-resurrect");
+    // 第一次启动：落盘 schema，插入一个空邮箱僵尸账号与绑定数据流+会话，然后按 14 位迁移清理。
+    {
+        let bridge = boot(&temp).await;
+        let pool = bridge.service.pool();
+        let tenant = bridge.service.tenant_id().to_string();
+        let now = "2026-12-01T00:00:00Z".to_string();
+
+        sqlx::query(
+            "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, \
+             account_identifier, avatar_url, status, last_verified_at, expires_at, last_error_code, \
+             last_error_message, metadata_json, created_at, updated_at) \
+             VALUES (?1, 'zombie-empty', 'web', 'google', 'cookie_jar', 'zombie', NULL, NULL, \
+             'needs_reauth', NULL, NULL, NULL, NULL, NULL, ?2, ?2)",
+        )
+        .bind(&tenant)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .expect("insert zombie account");
+        sqlx::query(
+            "INSERT INTO web_sync_account_configs (tenant_id, account_id, site_id, browser_engine, \
+             browser_binary_stored_path, profile_stored_path, source_id, keep_alive_enabled, \
+             keep_alive_interval_hours, last_synced_at) \
+             VALUES (?1, 'zombie-empty', 'gemini-web', NULL, NULL, 'zombie-profile', \
+             'zombie-stream', 0, 24, NULL)",
+        )
+        .bind(&tenant)
+        .execute(pool)
+        .await
+        .expect("insert zombie config");
+        sqlx::query(
+            "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+             config_json, created_at, updated_at) \
+             VALUES (?1, 'zombie-stream', 'gemini-web', 'zombie', 'directory', 'zombie-dir', NULL, ?2, ?2)",
+        )
+        .bind(&tenant)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .expect("insert zombie stream");
+        sqlx::query(
+            "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+             title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
+             VALUES (?1, 'zombie-session', 'zombie-stream', 'gemini-web', 'ext-zombie', \
+             'kept history', ?2, ?2, NULL, 'fp-zombie', 0, ?2, ?2)",
+        )
+        .bind(&tenant)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .expect("insert zombie session");
+
+        for statement in MIGRATION_SQL.split(";\n") {
+            let trimmed = statement.trim();
+            if !trimmed.is_empty() {
+                sqlx::query(trimmed)
+                    .execute(pool)
+                    .await
+                    .expect("run migration sql");
+            }
+        }
+    }
+
+    // 第二次真实引导：不能把无账号归属的 `zombie-stream` 重新纳管出僵尸 `cookie_jar` 账号。
+    let rebooted = AppService::bootstrap_runtime(temp.db_path(), RuntimeRole::Cli)
+        .await
+        .expect("reboot runtime");
+    let pool = rebooted.db().pool();
+
+    let web_accounts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE domain = 'web'")
+            .fetch_one(pool)
+            .await
+            .expect("count web accounts");
+    assert_eq!(web_accounts, 0, "cleaned empty shell must stay deleted");
+
+    let kept_streams: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_streams WHERE id = 'zombie-stream'")
+            .fetch_one(pool)
+            .await
+            .expect("count zombie stream");
+    let kept_sessions: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM web_record_sessions WHERE id = 'zombie-session'")
+            .fetch_one(pool)
+            .await
+            .expect("count zombie session");
+    assert_eq!(kept_streams, 1);
+    assert_eq!(kept_sessions, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn multi_batch_ingest_counts_only_current_batch_and_enforces_plugin_enablement() {
+    let temp = TempHome::new("batch-and-gates");
+    let bridge = boot(&temp).await;
+    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    let token = token_of(&body);
+
+    // 停用 gemini-web 插件后，ingest 不得越权自动建号。
+    bridge
+        .service
+        .set_conversation_adapter_enabled("gemini-web", false)
+        .await
+        .expect("disable gemini-web");
+    let blocked = post(
+        bridge.port,
+        "/v1/ext/ingest",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "site_id": "gemini-web",
+            "account": {"account_identifier": "blocked@example.com"},
+            "sessions": [session("c_blocked", "hello", "answer")],
+        }),
+    )
+    .await;
+    assert_eq!(blocked.status, 409);
+    let created: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM accounts WHERE account_identifier = 'blocked@example.com'",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("count blocked accounts");
+    assert_eq!(created, 0, "disabled plugin must not auto-create accounts");
+
+    // 重新启用插件后，同一账号连续分两批回传各 1 条会话：第二批只报告 1 条（不重复累加第一批）。
+    bridge
+        .service
+        .set_conversation_adapter_enabled("gemini-web", true)
+        .await
+        .expect("enable gemini-web");
+    let batch1 = post(
+        bridge.port,
+        "/v1/ext/ingest",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "site_id": "gemini-web",
+            "account": {"account_identifier": "dana@example.com"},
+            "sessions": [session("c_dana_1", "hello 1", "answer 1")],
+            "cursor": {"max_updated_at": "2026-12-10T00:00:00Z"}
+        }),
+    )
+    .await;
+    assert_eq!(batch1.status, 200);
+    assert_eq!(batch1.body.unwrap()["data"]["imported_sessions"], json!(1));
+
+    let batch2 = post(
+        bridge.port,
+        "/v1/ext/ingest",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "site_id": "gemini-web",
+            "account": {"account_identifier": "dana@example.com"},
+            "sessions": [session("c_dana_2", "hello 2", "answer 2")],
+            "cursor": {"max_updated_at": "2026-12-11T00:00:00Z"}
+        }),
+    )
+    .await;
+    assert_eq!(batch2.status, 200);
+    let data = batch2.body.unwrap()["data"].clone();
+    assert_eq!(data["imported_sessions"], json!(1));
+    assert_eq!(data["changed_sessions"], json!(1));
+
+    // poll 按 supported_sites 与启用态过滤 cursors / enabled_sites。
+    let filtered_poll = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "poll_mode": "immediate",
+            "supported_sites": ["chatgpt-web"],
+            "inflight_task_ids": []
+        }),
+    )
+    .await;
+    assert_eq!(filtered_poll.status, 200);
+    let sync_config = filtered_poll.body.unwrap()["data"]["sync_config"].clone();
+    assert_eq!(sync_config["enabled_sites"], json!([]));
+    assert_eq!(sync_config["cursors"], json!([]));
+
+    // 任务结算端点校验 status 枚举。
+    let bad_settlement = post(
+        bridge.port,
+        "/v1/ext/tasks/companion-test/result",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({"status": "bogus", "site_reports": []}),
+    )
+    .await;
+    assert_eq!(bad_settlement.status, 400);
+}
+
 const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");

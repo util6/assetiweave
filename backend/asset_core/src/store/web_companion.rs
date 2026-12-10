@@ -152,5 +152,5 @@ async fn bump_settings_revision(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) ->
 }
 
 #[cfg(test)]
-#[path = "../web_companion_tests.rs"]
+#[path = "web_companion_tests.rs"]
 mod tests;

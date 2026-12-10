@@ -37,46 +37,12 @@ pub async fn import_web_record_sessions_sqlx(
         tx.commit().await.map_err(StoreError::external)?;
     }
 
-    let mut warning_count = 0usize;
-    let mut skipped_session_count = 0usize;
-    let mut changed_session_count = 0usize;
+    let mut counters = WebRecordImportCounters::default();
     for batch in sessions.chunks(CONVERSATION_IMPORT_BATCH_SIZE) {
         let mut tx = crate::backend::store::begin_immediate(pool).await?;
-        let mut batch_changed = 0usize;
-        for normalized in batch {
-            let session = web_record_session_from_normalized(source, normalized, &now);
-            if web_record_session_is_unchanged_sqlx_tx(&mut tx, tenant_id, &session).await? {
-                skipped_session_count += 1;
-                continue;
-            }
-            warning_count += normalized
-                .turns
-                .iter()
-                .filter(|turn| turn.prompt.trim().is_empty())
-                .count();
-            let prepared = prepare_session_snapshot(
-                ConversationRecordKind::Web,
-                &source.id,
-                &session.id,
-                &session.adapter_id,
-                None,
-                session.started_at.as_deref(),
-                session.updated_at.as_deref(),
-                &normalized.turns,
-                &now,
-            );
-            upsert_web_record_session_sqlx_tx(&mut tx, tenant_id, &session).await?;
-            replace_session_snapshot_sqlx_tx(
-                &mut tx,
-                tenant_id,
-                ConversationRecordKind::Web,
-                &session,
-                &prepared,
-            )
-            .await?;
-            changed_session_count += 1;
-            batch_changed += 1;
-        }
+        let batch_changed =
+            import_web_record_batch_tx(&mut tx, tenant_id, source, batch, &now, &mut counters)
+                .await?;
         if batch_changed > 0 {
             crate::backend::store::bump_state_revision_sqlx(
                 &mut tx,
@@ -100,23 +66,13 @@ pub async fn import_web_record_sessions_sqlx(
     .await?;
     tx.commit().await.map_err(StoreError::external)?;
 
-    Ok(ConversationImportResult {
-        source_id: source.id.clone(),
-        adapter_id: source.adapter_id.clone(),
-        dry_run: false,
-        sync_run_id: Some(sync_run_id),
-        session_count: sessions.len(),
-        skipped_session_count,
-        changed_session_count,
+    Ok(build_web_record_import_result(
+        source,
+        sync_run_id,
+        sessions,
         turn_count,
-        warning_count,
-        warnings: Vec::new(),
-        failed_session_count: 0,
-        session_failures: Vec::new(),
-        session_warnings: Vec::new(),
-        status: crate::backend::domain::ConversationSyncStatus::Completed,
-        succeeded_external_ids: sessions.iter().map(|s| s.external_id.clone()).collect(),
-    })
+        counters,
+    ))
 }
 
 /// 事务内网页会话入库（#410）。
@@ -139,43 +95,10 @@ pub async fn import_web_record_sessions_sqlx_tx(
 
     clear_legacy_conversation_records_for_source_sqlx_tx(tx, tenant_id, &source.id).await?;
 
-    let mut warning_count = 0usize;
-    let mut skipped_session_count = 0usize;
-    let mut changed_session_count = 0usize;
-    for normalized in sessions {
-        let session = web_record_session_from_normalized(source, normalized, &now);
-        if web_record_session_is_unchanged_sqlx_tx(tx, tenant_id, &session).await? {
-            skipped_session_count += 1;
-            continue;
-        }
-        warning_count += normalized
-            .turns
-            .iter()
-            .filter(|turn| turn.prompt.trim().is_empty())
-            .count();
-        let prepared = prepare_session_snapshot(
-            ConversationRecordKind::Web,
-            &source.id,
-            &session.id,
-            &session.adapter_id,
-            None,
-            session.started_at.as_deref(),
-            session.updated_at.as_deref(),
-            &normalized.turns,
-            &now,
-        );
-        upsert_web_record_session_sqlx_tx(tx, tenant_id, &session).await?;
-        replace_session_snapshot_sqlx_tx(
-            tx,
-            tenant_id,
-            ConversationRecordKind::Web,
-            &session,
-            &prepared,
-        )
-        .await?;
-        changed_session_count += 1;
-    }
-    if changed_session_count > 0 {
+    let mut counters = WebRecordImportCounters::default();
+    let batch_changed =
+        import_web_record_batch_tx(tx, tenant_id, source, sessions, &now, &mut counters).await?;
+    if batch_changed > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             tx,
             tenant_id,
@@ -193,23 +116,92 @@ pub async fn import_web_record_sessions_sqlx_tx(
     )
     .await?;
 
-    Ok(ConversationImportResult {
+    Ok(build_web_record_import_result(
+        source,
+        sync_run_id,
+        sessions,
+        turn_count,
+        counters,
+    ))
+}
+
+#[derive(Default)]
+struct WebRecordImportCounters {
+    warning_count: usize,
+    skipped_session_count: usize,
+    changed_session_count: usize,
+}
+
+async fn import_web_record_batch_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    tenant_id: &str,
+    source: &ConversationStream,
+    batch: &[NormalizedConversationSession],
+    now: &str,
+    counters: &mut WebRecordImportCounters,
+) -> StoreResult<usize> {
+    let mut batch_changed = 0usize;
+    for normalized in batch {
+        let session = web_record_session_from_normalized(source, normalized, now);
+        if web_record_session_is_unchanged_sqlx_tx(tx, tenant_id, &session).await? {
+            counters.skipped_session_count += 1;
+            continue;
+        }
+        counters.warning_count += normalized
+            .turns
+            .iter()
+            .filter(|turn| turn.prompt.trim().is_empty())
+            .count();
+        let prepared = prepare_session_snapshot(
+            ConversationRecordKind::Web,
+            &source.id,
+            &session.id,
+            &session.adapter_id,
+            None,
+            session.started_at.as_deref(),
+            session.updated_at.as_deref(),
+            &normalized.turns,
+            now,
+        );
+        upsert_web_record_session_sqlx_tx(tx, tenant_id, &session).await?;
+        replace_session_snapshot_sqlx_tx(
+            tx,
+            tenant_id,
+            ConversationRecordKind::Web,
+            &session,
+            &prepared,
+        )
+        .await?;
+        counters.changed_session_count += 1;
+        batch_changed += 1;
+    }
+    Ok(batch_changed)
+}
+
+fn build_web_record_import_result(
+    source: &ConversationStream,
+    sync_run_id: String,
+    sessions: &[NormalizedConversationSession],
+    turn_count: usize,
+    counters: WebRecordImportCounters,
+) -> ConversationImportResult {
+    ConversationImportResult {
         source_id: source.id.clone(),
         adapter_id: source.adapter_id.clone(),
         dry_run: false,
         sync_run_id: Some(sync_run_id),
         session_count: sessions.len(),
-        skipped_session_count,
-        changed_session_count,
+        skipped_session_count: counters.skipped_session_count,
+        changed_session_count: counters.changed_session_count,
         turn_count,
-        warning_count,
+        warning_count: counters.warning_count,
         warnings: Vec::new(),
         failed_session_count: 0,
         session_failures: Vec::new(),
         session_warnings: Vec::new(),
         status: crate::backend::domain::ConversationSyncStatus::Completed,
         succeeded_external_ids: sessions.iter().map(|s| s.external_id.clone()).collect(),
-    })
+    }
 }
 
 /// Web 记录会话是否未发生变化：同样只比较不透明版本令牌。

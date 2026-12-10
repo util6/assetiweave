@@ -104,9 +104,17 @@ impl WebBridgeState {
         (display, remaining)
     }
 
-    /// 当前是否仍有未过期的待消费配对码。
+    /// 当前是否仍有未过期的待消费配对码；若已过期顺手清槽。
     pub fn has_pending_pairing_code(&self) -> bool {
-        self.lock().pairing_code.is_some()
+        let mut guard = self.lock();
+        if let Some(slot) = guard.pairing_code.as_ref() {
+            if slot.is_expired(Instant::now()) {
+                guard.pairing_code = None;
+                return false;
+            }
+            return true;
+        }
+        false
     }
 
     /// 校验并**单次消费**配对码。
@@ -116,7 +124,12 @@ impl WebBridgeState {
             return Err(PairingCodeError::Missing);
         };
         let outcome = slot.verify(candidate, Instant::now());
-        if outcome.is_ok() || matches!(outcome, Err(PairingCodeError::Locked)) {
+        if outcome.is_ok()
+            || matches!(
+                outcome,
+                Err(PairingCodeError::Locked | PairingCodeError::Expired)
+            )
+        {
             guard.pairing_code = None;
         }
         outcome
@@ -147,9 +160,11 @@ impl WebBridgeState {
         guard.pending_tasks.remove(index)
     }
 
-    /// 是否有任何待下发任务（无论是否已被领取）。
-    pub fn has_pending_tasks(&self) -> bool {
-        !self.lock().pending_tasks.is_empty()
+    /// 取消或超时后清理待派发队列与结算通道。
+    pub fn cancel_task(&self, task_id: &str) {
+        let mut guard = self.lock();
+        guard.pending_tasks.retain(|task| task.task_id != task_id);
+        guard.settlements.remove(task_id);
     }
 
     /// 结算一个任务；返回该任务是否确实在等待结算。

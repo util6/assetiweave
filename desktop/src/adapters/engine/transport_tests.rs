@@ -1455,11 +1455,6 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "start_web_account_login",
         "set_web_account_keepalive",
         "start_web_account_verify_task",
-        "get_local_web_bridge_status",
-        "generate_local_web_bridge_pairing_code",
-        "list_web_companion_instances",
-        "revoke_web_companion_instance",
-        "start_web_companion_sync_task",
     ])
 }
 
