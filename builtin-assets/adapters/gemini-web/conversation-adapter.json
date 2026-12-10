@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "gemini-web",
   "name": "Gemini Web",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -106,6 +106,21 @@
         "diff"
       ],
       "icon_hint": "diff"
+    },
+    {
+      "id": "gemini-web.reasoning",
+      "semantic_role": "reasoning",
+      "label": "Reasoning",
+      "labels": {
+        "zh": "思考过程",
+        "en": "Reasoning"
+      },
+      "default_renderer": "markdown",
+      "allowed_renderers": [
+        "markdown",
+        "plain"
+      ],
+      "icon_hint": "brain"
     }
   ]
 }

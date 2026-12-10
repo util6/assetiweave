@@ -153,6 +153,11 @@
     "set_account_enabled",
     "verify_account",
     "delete_account",
+    "get_local_web_bridge_status",
+    "generate_local_web_bridge_pairing_code",
+    "list_web_companion_instances",
+    "revoke_web_companion_instance",
+    "start_web_companion_sync_task",
     "conversation.adapter_package.register_local",
     "conversation.adapter_package.upgrade_workspace",
     "conversation.adapter_package.inspect",
@@ -6962,14 +6967,23 @@
           },
           "auth_type": {
             "description": "Authentication type",
-            "type": "string",
-            "enum": [
-              "browser_profile",
-              "cookie_jar",
-              "oauth_token",
-              "api_key",
-              "config_directory",
-              "none"
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "browser_profile",
+                  "cookie_jar",
+                  "oauth_token",
+                  "api_key",
+                  "config_directory",
+                  "none"
+                ]
+              },
+              {
+                "description": "本地网页桥接（#410）：账号由伴侣浏览器扩展经 `127.0.0.1` 桥接喂数据，\n零磁盘凭据落盘，也不存在浏览器 Profile / Cookie Jar。",
+                "type": "string",
+                "const": "companion_bridge"
+              }
             ],
             "aliases": [
               "authType"
@@ -7102,14 +7116,23 @@
               },
               "auth_type": {
                 "description": "认证形态。`oauth_token` 为 OAuth 2.0 预留槽位（Spec 1 不实现授权流程）。",
-                "type": "string",
-                "enum": [
-                  "browser_profile",
-                  "cookie_jar",
-                  "oauth_token",
-                  "api_key",
-                  "config_directory",
-                  "none"
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "browser_profile",
+                      "cookie_jar",
+                      "oauth_token",
+                      "api_key",
+                      "config_directory",
+                      "none"
+                    ]
+                  },
+                  {
+                    "description": "本地网页桥接（#410）：账号由伴侣浏览器扩展经 `127.0.0.1` 桥接喂数据，\n零磁盘凭据落盘，也不存在浏览器 Profile / Cookie Jar。",
+                    "type": "string",
+                    "const": "companion_bridge"
+                  }
                 ]
               },
               "cookie_jar": {
@@ -7408,6 +7431,146 @@
           }
         },
         "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "get_local_web_bridge_status",
+      "canonical_method": "web_bridge.status.get",
+      "description": "Get local web bridge listener status and pairing summary",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "generate_local_web_bridge_pairing_code",
+      "canonical_method": "web_bridge.pairing_code.generate",
+      "description": "Generate an 8-digit in-memory pairing code for web companion pairing",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_web_companion_instances",
+      "canonical_method": "web_bridge.instance.list",
+      "description": "List paired browser web companion instances without secrets",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "revoke_web_companion_instance",
+      "canonical_method": "web_bridge.instance.revoke",
+      "description": "Revoke a paired browser web companion instance by instance ID",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "instance_id"
+        ],
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "description": "Paired web companion instance identifier",
+            "aliases": [
+              "instanceId"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "start_web_companion_sync_task",
+      "canonical_method": "web_bridge.sync.start",
+      "description": "Start a web companion sync pipeline task",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "site_ids": {
+            "description": "Optional site IDs to sync",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "aliases": [
+              "siteIds"
+            ]
+          },
+          "account_identifiers": {
+            "description": "Optional account identifiers to sync",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null,
+            "aliases": [
+              "accountIdentifiers"
+            ]
+          },
+          "mode": {
+            "description": "Sync mode: incremental or full",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "description": "伴侣同步任务入参。",
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
       },
       "cli": null,
       "since": "0.7.0",

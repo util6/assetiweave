@@ -865,4 +865,29 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         tauri_command: Some("update_source"),
         note: None,
     },
+    SurfaceMapping {
+        canonical_method: "web_bridge.instance.list",
+        tauri_command: Some("list_web_companion_instances"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "web_bridge.instance.revoke",
+        tauri_command: Some("revoke_web_companion_instance"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "web_bridge.pairing_code.generate",
+        tauri_command: Some("generate_local_web_bridge_pairing_code"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "web_bridge.status.get",
+        tauri_command: Some("get_local_web_bridge_status"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "web_bridge.sync.start",
+        tauri_command: Some("start_web_companion_sync_task"),
+        note: None,
+    },
 ];

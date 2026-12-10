@@ -9,6 +9,9 @@ use crate::backend::application::accounts::{
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::system::TaskView;
+use crate::backend::application::web_bridge::{
+    WebBridgePairingCodeView, WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncParams,
+};
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::infrastructure::tasks::TaskHandle;
 
@@ -166,6 +169,56 @@ pub(crate) fn start_web_account_verify_task(
 ) -> RuntimeAppResult<TaskView> {
     let service = AppService::from_runtime(&state.runtime);
     let handle = service.start_web_account_verify_task(params)?;
+    task_view_from_handle(&state, handle)
+}
+
+/// #410：本地网页桥接状态查询（监听端口、端口冲突诊断、已配对/在线实例数）。
+#[tauri::command]
+pub(crate) async fn get_local_web_bridge_status(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<WebBridgeStatusView> {
+    AppService::from_runtime(&state.runtime)
+        .local_web_bridge_status()
+        .await
+}
+
+/// #410：生成内存存活、5 分钟有效、单次消费的 8 位数字配对码。
+#[tauri::command]
+pub(crate) fn generate_local_web_bridge_pairing_code(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<WebBridgePairingCodeView> {
+    Ok(AppService::from_runtime(&state.runtime).generate_local_web_bridge_pairing_code())
+}
+
+/// #410：列出全部已配对的伴侣扩展实例（不含令牌或其摘要）。
+#[tauri::command]
+pub(crate) async fn list_web_companion_instances(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<Vec<WebCompanionInstanceView>> {
+    AppService::from_runtime(&state.runtime)
+        .list_web_companion_instances()
+        .await
+}
+
+/// #410：按实例独立撤销（解绑）一个已配对伴侣。
+#[tauri::command]
+pub(crate) async fn revoke_web_companion_instance(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> RuntimeAppResult<bool> {
+    AppService::from_runtime(&state.runtime)
+        .revoke_web_companion_instance(&instance_id)
+        .await
+}
+
+/// #410：触发一次网页伴侣同步（ADR-0017 多阶段流水线；无在线伴侣时秒级跳过）。
+#[tauri::command]
+pub(crate) fn start_web_companion_sync_task(
+    state: State<'_, AppState>,
+    params: Option<WebCompanionSyncParams>,
+) -> RuntimeAppResult<TaskView> {
+    let service = AppService::from_runtime(&state.runtime);
+    let handle = service.start_web_companion_sync_task(params.unwrap_or_default())?;
     task_view_from_handle(&state, handle)
 }
 

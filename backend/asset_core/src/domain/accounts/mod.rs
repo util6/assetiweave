@@ -52,6 +52,9 @@ impl AccountDomain {
 pub enum AccountAuthType {
     BrowserProfile,
     CookieJar,
+    /// 本地网页桥接（#410）：账号由伴侣浏览器扩展经 `127.0.0.1` 桥接喂数据，
+    /// 零磁盘凭据落盘，也不存在浏览器 Profile / Cookie Jar。
+    CompanionBridge,
     // 显式 rename：`rename_all = "snake_case"` 会把 `OAuthToken` 拆成 `o_auth_token`，
     // 与 `as_str()`/数据库落盘/前端 TS 的 `oauth_token` 分叉。这里锁定为 `oauth_token`。
     #[serde(rename = "oauth_token")]
@@ -66,16 +69,23 @@ impl AccountAuthType {
     pub const ALL: &'static [Self] = &[
         Self::BrowserProfile,
         Self::CookieJar,
+        Self::CompanionBridge,
         Self::OAuthToken,
         Self::ApiKey,
         Self::ConfigDirectory,
         Self::None,
     ];
 
+    /// 该认证形态是否完全不落盘任何凭据文件。
+    pub const fn is_credential_free(self) -> bool {
+        matches!(self, Self::CompanionBridge)
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::BrowserProfile => "browser_profile",
             Self::CookieJar => "cookie_jar",
+            Self::CompanionBridge => "companion_bridge",
             Self::OAuthToken => "oauth_token",
             Self::ApiKey => "api_key",
             Self::ConfigDirectory => "config_directory",
@@ -87,6 +97,7 @@ impl AccountAuthType {
         match value {
             "browser_profile" => Some(Self::BrowserProfile),
             "cookie_jar" => Some(Self::CookieJar),
+            "companion_bridge" => Some(Self::CompanionBridge),
             "oauth_token" => Some(Self::OAuthToken),
             "api_key" => Some(Self::ApiKey),
             "config_directory" => Some(Self::ConfigDirectory),
@@ -283,6 +294,8 @@ impl AccountCredentialSnapshot {
             AccountAuthType::BrowserProfile | AccountAuthType::CookieJar => {
                 self.has_browser_session()
             }
+            // 桥接账号不落盘任何凭据，完整性恒成立。
+            AccountAuthType::CompanionBridge => true,
             AccountAuthType::OAuthToken => self
                 .oauth
                 .as_ref()

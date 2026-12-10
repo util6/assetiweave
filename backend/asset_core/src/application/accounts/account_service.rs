@@ -248,6 +248,11 @@ impl AppService {
         task_ctx: Option<&crate::backend::infrastructure::tasks::TaskContext>,
     ) -> AppResult<AccountVerifyResult> {
         let mut account = self.require_account(&params.account_id).await?;
+        // #410：`companion_bridge` 账号既不拉起受控浏览器，也不读任何凭据文件——
+        // 健康态只由桥接配置完整性（邮箱标识 + 网页绑定配置）决定。
+        if account.auth_type.is_credential_free() {
+            return self.verify_companion_bridge_account(account).await;
+        }
         if account.is_web() {
             if let Some(runtime_result) =
                 self.verify_web_account_runtime(&account, task_ctx).await?
@@ -287,6 +292,37 @@ impl AppService {
             error_code,
             message,
         })
+    }
+
+    /// `companion_bridge` 账号的健康态判定（#410）。
+    ///
+    /// 零凭据文件读取、零受控浏览器拉起：健康态只由「账号邮箱标识 + 网页绑定配置」
+    /// 的完整性决定。用户手动停用的账号绝不越权改回 `Active`。
+    async fn verify_companion_bridge_account(
+        &self,
+        account: Account,
+    ) -> AppResult<AccountVerifyResult> {
+        let web_sync = self.load_web_sync_optional(&account).await?;
+        let has_identifier = account
+            .account_identifier
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        let (assessed, error_code, message) = match (has_identifier, web_sync.as_ref()) {
+            (true, Some(_)) => (AccountStatus::Active, None, None),
+            (false, _) => (
+                AccountStatus::NeedsReauth,
+                Some("companion_account_identifier_missing".to_string()),
+                Some("companion bridge account has no account identifier".to_string()),
+            ),
+            (true, None) => (
+                AccountStatus::NeedsReauth,
+                Some("companion_binding_missing".to_string()),
+                Some("companion bridge account has no web sync binding".to_string()),
+            ),
+        };
+        self.persist_account_verify_outcome(&account, assessed, error_code, message, None)
+            .await
     }
 
     /// 解绑/删除账号。
@@ -436,7 +472,9 @@ pub(super) fn validate_auth_type_for_domain(
     let compatible = match domain {
         AccountDomain::Web => matches!(
             auth_type,
-            AccountAuthType::BrowserProfile | AccountAuthType::CookieJar
+            AccountAuthType::BrowserProfile
+                | AccountAuthType::CookieJar
+                | AccountAuthType::CompanionBridge
         ),
         AccountDomain::Acp => matches!(
             auth_type,

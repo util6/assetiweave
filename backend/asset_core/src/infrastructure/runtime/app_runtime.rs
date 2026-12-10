@@ -99,6 +99,8 @@ pub struct AppRuntime {
     pub(super) system_browser_reader:
         Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>,
     pub(super) web_takeover_gate: Arc<tokio::sync::Mutex<()>>,
+    /// 本地网页桥接（#410）的进程内运行态：配对码、待下发任务与监听器状态。
+    pub(super) web_bridge_state: Arc<crate::backend::infrastructure::web_bridge::WebBridgeState>,
     pub(super) target_catalog_dir: PathBuf,
     pub(super) target_catalog: RegistrySnapshot<TargetCatalog>,
     pub(super) builtin_conversation_adapters: Arc<Vec<ConversationAdapter>>,
@@ -182,6 +184,9 @@ impl AppRuntime {
             browser_runtime,
             system_browser_reader,
             web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
+            web_bridge_state: Arc::new(
+                crate::backend::infrastructure::web_bridge::WebBridgeState::new(),
+            ),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
             builtin_conversation_adapters: Arc::new(builtin_conversation_adapters),
@@ -282,6 +287,9 @@ impl AppRuntime {
             browser_runtime,
             system_browser_reader,
             web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
+            web_bridge_state: Arc::new(
+                crate::backend::infrastructure::web_bridge::WebBridgeState::new(),
+            ),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
             builtin_conversation_adapters: Arc::new(builtin_conversation_adapters),
@@ -447,6 +455,13 @@ impl AppRuntime {
 
     pub fn web_takeover_gate(&self) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(&self.web_takeover_gate)
+    }
+
+    /// 本地网页桥接的进程内运行态（#410）。
+    pub fn web_bridge_state(
+        &self,
+    ) -> Arc<crate::backend::infrastructure::web_bridge::WebBridgeState> {
+        Arc::clone(&self.web_bridge_state)
     }
 
     pub fn store_conversation_search_result(

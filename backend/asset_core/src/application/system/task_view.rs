@@ -232,6 +232,9 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::WebAccountKeepalive => {
                     "网页账号保活".to_string()
                 }
+                crate::backend::infrastructure::tasks::TaskKind::WebCompanionSync => {
+                    "网页伴侣同步".to_string()
+                }
                 crate::backend::infrastructure::tasks::TaskKind::ProviderOps => {
                     "运行时探活".to_string()
                 }

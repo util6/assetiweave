@@ -65,6 +65,7 @@ impl TaskKind {
             | Self::WebAccountVerify
             | Self::WebAccountSync
             | Self::WebAccountKeepalive
+            | Self::WebCompanionSync
             | Self::BrandIconSync
             | Self::ProviderOps => ResourcePool::Network,
 

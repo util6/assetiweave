@@ -1,3 +1,6 @@
+// #410 已关闭启动期自动纳管，以免把 14 位迁移清理掉的空邮箱僵尸网页账号壳重新复活；
+// 以下测试直接调用 `adopt_legacy_web_sources()` 验证其幂等性与凭据迁入行为，直至 #413 退役。
+
 use super::super::params::AccountListParams;
 use super::*;
 use crate::backend::domain::{
@@ -146,6 +149,10 @@ async fn startup_adopts_legacy_web_sources_idempotently_without_touching_records
     let reopened = AppService::open_with_db_path(db_path.clone())
         .await
         .expect("reopen service");
+    reopened
+        .adopt_legacy_web_sources()
+        .await
+        .expect("adopt legacy web sources");
     let accounts = reopened
         .list_accounts(AccountListParams::default())
         .await
@@ -176,10 +183,17 @@ async fn startup_adopts_legacy_web_sources_idempotently_without_touching_records
     );
     drop(reopened);
 
-    // 第二次启动必须零新增、零重复导入。
+    // 第二次调用必须零新增、零重复导入。
     let third = AppService::open_with_db_path(db_path)
         .await
         .expect("reopen service again");
+    assert_eq!(
+        third
+            .adopt_legacy_web_sources()
+            .await
+            .expect("adopt legacy web sources again"),
+        0
+    );
     assert_eq!(
         third
             .list_accounts(AccountListParams::default())
@@ -236,6 +250,10 @@ async fn legacy_probe_credentials_are_imported_into_the_credential_store() {
     let reopened = AppService::open_with_db_path(db_path)
         .await
         .expect("reopen");
+    reopened
+        .adopt_legacy_web_sources()
+        .await
+        .expect("adopt legacy web sources");
     let accounts = reopened
         .list_accounts(AccountListParams::default())
         .await
@@ -269,6 +287,13 @@ async fn non_web_sources_are_not_adopted() {
     let reopened = AppService::open_with_db_path(db_path)
         .await
         .expect("reopen");
+    assert_eq!(
+        reopened
+            .adopt_legacy_web_sources()
+            .await
+            .expect("adopt legacy web sources"),
+        0
+    );
     assert!(reopened
         .list_accounts(AccountListParams::default())
         .await
@@ -298,6 +323,10 @@ async fn adopted_profile_directory_lives_under_the_managed_root() {
     let reopened = AppService::open_with_db_path(db_path)
         .await
         .expect("reopen");
+    reopened
+        .adopt_legacy_web_sources()
+        .await
+        .expect("adopt legacy web sources");
     let accounts = reopened
         .list_accounts(AccountListParams::default())
         .await
@@ -374,6 +403,10 @@ async fn harvester_only_third_party_source_is_adopted_without_conversation_adapt
     let reopened = AppService::open_with_db_path(db_path)
         .await
         .expect("reopen");
+    reopened
+        .adopt_legacy_web_sources()
+        .await
+        .expect("adopt legacy web sources");
     let accounts = reopened
         .list_accounts(AccountListParams::default())
         .await

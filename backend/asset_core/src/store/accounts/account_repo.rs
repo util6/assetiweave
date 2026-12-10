@@ -286,6 +286,22 @@ pub async fn load_web_sync_config_sqlx(
         .transpose()
 }
 
+pub async fn load_web_sync_config_sqlx_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    tenant_id: &str,
+    account_id: &str,
+) -> StoreResult<Option<WebSyncAccountConfig>> {
+    sqlx::query(LOAD_WEB_CONFIG_SQL)
+        .bind(tenant_id)
+        .bind(account_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(StoreError::external)?
+        .as_ref()
+        .map(map_web_config)
+        .transpose()
+}
+
 /// 按对话来源反查绑定的网页账号配置，用于存量迁移的幂等判定。
 pub async fn find_web_sync_config_by_source_sqlx(
     pool: &SqlitePool,

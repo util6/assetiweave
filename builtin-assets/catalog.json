@@ -135,7 +135,7 @@
     {
       "id": "com.assetiweave.gemini-web",
       "name": "Gemini Web Harvester",
-      "version": "0.6.3",
+      "version": "0.6.4",
       "record_kind": "web",
       "provider": "gemini",
       "adapter_id": "gemini-web",
@@ -147,8 +147,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "cc2d9c4d8ed6d7595f6045d5cf569dbfdedbc3789d792d8394adde3e94213a12",
-      "expected_content_hash": "3a3390d1453daaea53c28547a5f91c42ac2c0b7ebbea1ae3b901835fec61037d",
+      "expected_package_hash": "aaef7bb5a1d0342cb380ade154e7df6d2431345abeb6d0fde1ef0bd014a8a78d",
+      "expected_content_hash": "638a3ed1a0c1b67faaa4096806b2992116a507a01dad472d98be01fa34e6b1f7",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/gemini-web"
