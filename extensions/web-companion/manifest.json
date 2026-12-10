@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "AssetIWeave Web Companion",
+  "version": "0.1.0",
+  "description": "AssetIWeave 伴侣扩展：零网页侵入地同步浏览器内 AI 会话到本地 AssetIWeave 桌面端。",
+  "minimum_chrome_version": "116",
+  "permissions": ["alarms", "storage", "tabs"],
+  "host_permissions": ["https://gemini.google.com/*", "http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "AssetIWeave Web Companion",
+    "default_popup": "popup.html"
+  }
+}
