@@ -304,7 +304,10 @@ impl AntigravityDriver {
         capabilities.emits_proposed_plan = false;
         capabilities.supports_structured_questions = false;
         capabilities.supports_background_work_wait = false;
-        capabilities.supports_text_generation = false;
+        // `supports_text_generation` is deliberately **not** overridden here: it is a
+        // client-side protocol guarantee of any conformant ACP agent (the generic projection
+        // owns it), and pinning it off would keep an upgraded Antigravity permanently locked
+        // out of the stateless one-shot businesses even after it declares `session/delete`.
         capabilities
     }
 

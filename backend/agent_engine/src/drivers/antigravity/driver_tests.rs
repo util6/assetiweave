@@ -803,3 +803,80 @@ async fn passive_probe_claims_nothing_at_all() {
     assert!(!status.capabilities.supports_ephemeral_session);
     assert!(!status.capabilities.supports_mcp_tools);
 }
+
+/// A future Antigravity release that declares `sessionCapabilities.delete` must unlock the
+/// stateless one-shot businesses with **zero application code change** (#404 User Story 3).
+///
+/// Text generation is a client-side protocol guarantee of any conformant ACP agent, so the
+/// driver must never pin it off: doing so would keep card translation / prompt optimisation /
+/// memory cognition permanently blocked even after the agent gains `session/delete`.
+#[tokio::test]
+async fn a_release_that_declares_session_delete_unlocks_stateless_businesses() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let transport = std::sync::Arc::new(StubTransport::declaring_session_delete());
+    factory.push(transport.clone());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("create token dir");
+    std::fs::write(&token, b"{}").expect("write token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::ActiveRefresh)
+        .await
+        .expect("probe");
+
+    assert!(
+        status.capabilities.supports_text_generation,
+        "text generation is an ACP client-side guarantee and must survive the handshake projection"
+    );
+    let admission = agent_contracts::admission_for_purpose(
+        agent_contracts::AgentExecutionPurpose::Translation,
+        &status.capabilities,
+    );
+    assert!(
+        admission.allowed,
+        "an upgraded Antigravity must be admitted without code change, missing: {:?}",
+        admission.missing_ids()
+    );
+}
+
+/// The upgrade unlock must not admit today's Antigravity prematurely: without a declared
+/// `sessionCapabilities.delete` the stateless class stays blocked, and the blocking reason
+/// must be the *missing ephemeral capability*, never a fabricated "no text generation".
+#[tokio::test]
+async fn a_release_without_session_delete_stays_blocked_for_the_ephemeral_reason_only() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let transport = std::sync::Arc::new(StubTransport::new());
+    factory.push(transport.clone());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("create token dir");
+    std::fs::write(&token, b"{}").expect("write token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::ActiveRefresh)
+        .await
+        .expect("probe");
+
+    assert!(status.capabilities.supports_text_generation);
+    let admission = agent_contracts::admission_for_purpose(
+        agent_contracts::AgentExecutionPurpose::Translation,
+        &status.capabilities,
+    );
+    assert!(!admission.allowed);
+    assert_eq!(
+        admission.missing_ids(),
+        vec!["ephemeral_session"],
+        "the only honest blocker is the missing session/delete declaration"
+    );
+}
