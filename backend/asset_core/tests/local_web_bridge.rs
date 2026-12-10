@@ -1,0 +1,811 @@
+//! #410：`LocalWebBridge + AppService + 临时 SQLite` 端到端黑盒集成测试。
+//!
+//! 每个用例都在独立的临时 `ASSETIWEAVE_HOME` 与临时 SQLite 上引导运行时，
+//! 把真实的 `gemini-web` 适配器包安装进受管目录，并在 `127.0.0.1:<随机空闲端口>`
+//! 上启动桥接服务，然后只用 HTTP 线级协议与 SQLite 断言行为。
+
+use asset_core::application::accounts::AccountSetEnabledParams;
+use asset_core::application::web_bridge::start_local_web_bridge_on_port;
+use asset_core::application::{
+    AppService, ConversationAdapterLocalRegisterParams, ConversationSearchParams,
+};
+use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
+use asset_core::infrastructure::runtime::{AppRuntime, RuntimeRole};
+use serde_json::{json, Value};
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use uuid::Uuid;
+
+static HOME_LOCK: Mutex<()> = Mutex::new(());
+
+const CHROME_ORIGIN: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+const MOZ_ORIGIN: &str = "moz-extension://6c7c1f0e-4a2b-4c3d-9e5f-0a1b2c3d4e5f";
+
+struct TempHome {
+    root: PathBuf,
+    previous: Option<OsString>,
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl TempHome {
+    fn new(label: &str) -> Self {
+        let guard = HOME_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let root = std::env::temp_dir().join(format!("aiw-410-{label}-{}", Uuid::new_v4()));
+        let home = root.join("home");
+        fs::create_dir_all(&home).expect("create temp home");
+        let previous = std::env::var_os("ASSETIWEAVE_HOME");
+        std::env::set_var("ASSETIWEAVE_HOME", &home);
+        Self {
+            root,
+            previous,
+            _guard: guard,
+        }
+    }
+
+    fn db_path(&self) -> PathBuf {
+        self.root.join("app.db")
+    }
+
+    fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+}
+
+impl Drop for TempHome {
+    fn drop(&mut self) {
+        match self.previous.take() {
+            Some(value) => std::env::set_var("ASSETIWEAVE_HOME", value),
+            None => std::env::remove_var("ASSETIWEAVE_HOME"),
+        }
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// 仓库里的真实 `gemini-web` 适配器包目录。
+fn gemini_web_package_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/gemini-web")
+}
+
+async fn free_port() -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    listener.local_addr().expect("local addr").port()
+}
+
+struct Bridge {
+    service: AppService,
+    #[allow(dead_code)]
+    runtime: Arc<AppRuntime>,
+    port: u16,
+}
+
+async fn boot(temp: &TempHome) -> Bridge {
+    let runtime = AppService::bootstrap_runtime(temp.db_path(), RuntimeRole::Cli)
+        .await
+        .expect("bootstrap runtime");
+    let service = AppService::from_runtime(&runtime);
+    service
+        .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
+            package_dir: gemini_web_package_dir().to_string_lossy().to_string(),
+            origin: ConversationAdapterPackageOrigin::LocalDirectory,
+            source_url: None,
+            git_ref: None,
+            git_commit: None,
+            dry_run: false,
+            yes: true,
+        })
+        .await
+        .expect("register gemini-web package");
+    service
+        .set_conversation_adapter_enabled("gemini-web", true)
+        .await
+        .expect("enable gemini-web plugin");
+    let port = free_port().await;
+    start_local_web_bridge_on_port(&runtime, port).await;
+    Bridge {
+        service,
+        runtime,
+        port,
+    }
+}
+
+struct HttpResponse {
+    status: u16,
+    body: Option<Value>,
+}
+
+async fn post(
+    port: u16,
+    path: &str,
+    origin: Option<&str>,
+    token: Option<&str>,
+    body: Value,
+) -> HttpResponse {
+    let payload = body.to_string();
+    let mut request = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        payload.len()
+    );
+    if let Some(origin) = origin {
+        request.push_str(&format!("Origin: {origin}\r\n"));
+    }
+    if let Some(token) = token {
+        request.push_str(&format!("Authorization: Bearer {token}\r\n"));
+    }
+    request.push_str("\r\n");
+    request.push_str(&payload);
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect bridge");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.expect("read response");
+    let text = String::from_utf8_lossy(&raw).to_string();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_str(), ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .expect("status line");
+    let parsed = serde_json::from_str::<Value>(body.trim()).ok();
+    HttpResponse {
+        status,
+        body: parsed,
+    }
+}
+
+async fn pair(bridge: &Bridge, origin: &str, code: &str) -> (u16, Option<Value>) {
+    let response = post(
+        bridge.port,
+        "/v1/pair",
+        Some(origin),
+        None,
+        json!({
+            "code": code,
+            "browser": "chrome",
+            "profile_label": "Default",
+            "extension_version": "1.0.0"
+        }),
+    )
+    .await;
+    (response.status, response.body)
+}
+
+fn token_of(body: &Option<Value>) -> String {
+    body.as_ref()
+        .and_then(|value| value["data"]["token"].as_str())
+        .expect("pair token")
+        .to_string()
+}
+
+fn session(external_id: &str, prompt: &str, answer: &str) -> Value {
+    json!({
+        "external_id": external_id,
+        "title": format!("session {external_id}"),
+        "project_path": null,
+        "started_at": "2026-12-10T00:00:00Z",
+        "updated_at": "2026-12-10T00:00:00Z",
+        "source_locator": format!("https://gemini.google.com/app/{external_id}"),
+        "source_fingerprint": format!("fp-{external_id}"),
+        "turns": [{
+            "external_id": format!("{external_id}-turn-1"),
+            "turn_index": 0,
+            "prompt": prompt,
+            "title": null,
+            "started_at": null,
+            "ended_at": null,
+            "model": "gemini",
+            "parts": [
+                {
+                    "role": "assistant",
+                    "kind": "text",
+                    "text": answer,
+                    "language": null,
+                    "command": null,
+                    "cwd": null,
+                    "status": null,
+                    "exit_code": null,
+                    "metadata_json": "{\"content_card\":{\"type\":\"reasoning\",\"format\":\"markdown\"}}"
+                },
+                {
+                    "role": "assistant",
+                    "kind": "text",
+                    "text": answer,
+                    "language": null,
+                    "command": null,
+                    "cwd": null,
+                    "status": null,
+                    "exit_code": null,
+                    "metadata_json": null
+                }
+            ]
+        }]
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_and_authentication_reject_bad_origin_token_and_reused_code() {
+    let temp = TempHome::new("security");
+    let bridge = boot(&temp).await;
+
+    // 公开探活：未配对时 paired = false。
+    let hello = post(
+        bridge.port,
+        "/v1/hello",
+        Some(CHROME_ORIGIN),
+        None,
+        json!({"client":"web-companion","extension_version":"1.0.0","protocol_version":1}),
+    )
+    .await;
+    assert_eq!(hello.status, 200);
+    assert_eq!(hello.body.unwrap()["data"]["paired"], json!(false));
+
+    // 非法 Origin 必须被精确拒绝（403）。
+    let bad_origin = post(
+        bridge.port,
+        "/v1/pair",
+        Some("https://evil.example.com"),
+        None,
+        json!({"code":"12345678","browser":"chrome","extension_version":"1.0.0"}),
+    )
+    .await;
+    assert_eq!(bad_origin.status, 403);
+
+    // 没有待消费配对码时配对失败（401）。
+    let missing = pair(&bridge, CHROME_ORIGIN, "1234-5678").await;
+    assert_eq!(missing.0, 401);
+
+    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let wrong = pair(&bridge, CHROME_ORIGIN, "0000-0000").await;
+    assert_eq!(wrong.0, 401, "wrong pairing code must be rejected");
+
+    let (status, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    assert_eq!(status, 200);
+    let token = token_of(&body);
+
+    // 单次消费：同一配对码立即失效。
+    let reused = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    assert_eq!(
+        reused.0, 401,
+        "a consumed pairing code must not be reusable"
+    );
+
+    // 错误令牌 → 401。
+    let bad_token = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some("not-a-real-token"),
+        json!({"poll_mode":"immediate","supported_sites":[],"inflight_task_ids":[]}),
+    )
+    .await;
+    assert_eq!(bad_token.status, 401);
+
+    // 令牌有效但 Origin 与配对锁定值不一致 → 403。
+    let bad_origin_ext = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(MOZ_ORIGIN),
+        Some(&token),
+        json!({"poll_mode":"immediate","supported_sites":[],"inflight_task_ids":[]}),
+    )
+    .await;
+    assert_eq!(bad_origin_ext.status, 403);
+
+    // 正确组合 → 200 且下发已启用站点。
+    let ok = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({"poll_mode":"immediate","supported_sites":["gemini-web"],"inflight_task_ids":[]}),
+    )
+    .await;
+    assert_eq!(ok.status, 200);
+    let payload = ok.body.expect("poll body");
+    assert_eq!(
+        payload["data"]["sync_config"]["enabled_sites"],
+        json!(["gemini-web"])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_token_digest_is_persisted_and_no_cookie_files_are_written() {
+    let temp = TempHome::new("no-plaintext");
+    let bridge = boot(&temp).await;
+    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    let token = token_of(&body);
+
+    let stored: Vec<String> = sqlx::query_scalar("SELECT token_sha256 FROM web_companion_pairings")
+        .fetch_all(bridge.service.pool())
+        .await
+        .expect("read digests");
+    assert_eq!(stored.len(), 1);
+    assert_ne!(stored[0], token, "the plaintext token must never be stored");
+
+    let dump: String = sqlx::query_scalar(
+        "SELECT group_concat(instance_id || '|' || token_sha256 || '|' || locked_origin) \
+         FROM web_companion_pairings",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("dump pairings");
+    assert!(!dump.contains(&token));
+
+    // `companion_bridge` 账号绝不落盘任何 Cookie 凭据文件。
+    let credentials_dir = temp.root.join("credentials");
+    let credential_files = fs::read_dir(&credentials_dir)
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    assert_eq!(credential_files, 0, "no credential file may be written");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_browser_profiles_pair_simultaneously_and_revoke_independently() {
+    let temp = TempHome::new("two-profiles");
+    let bridge = boot(&temp).await;
+
+    let code_a = bridge.service.generate_local_web_bridge_pairing_code();
+    let (status_a, body_a) = pair(&bridge, CHROME_ORIGIN, &code_a.code).await;
+    assert_eq!(status_a, 200);
+    let token_a = token_of(&body_a);
+
+    let code_b = bridge.service.generate_local_web_bridge_pairing_code();
+    let (status_b, body_b) = pair(&bridge, MOZ_ORIGIN, &code_b.code).await;
+    assert_eq!(status_b, 200);
+    let token_b = token_of(&body_b);
+    assert_ne!(token_a, token_b);
+
+    let instances = bridge
+        .service
+        .list_web_companion_instances()
+        .await
+        .expect("list instances");
+    assert_eq!(instances.len(), 2);
+
+    let revoked = bridge
+        .service
+        .revoke_web_companion_instance(&instances[0].instance_id)
+        .await
+        .expect("revoke");
+    assert!(revoked);
+
+    let after = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some(&token_a),
+        json!({"poll_mode":"immediate","supported_sites":[],"inflight_task_ids":[]}),
+    )
+    .await;
+    assert_eq!(
+        after.status, 401,
+        "a revoked instance token must stop working"
+    );
+
+    let survivor = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(MOZ_ORIGIN),
+        Some(&token_b),
+        json!({"poll_mode":"immediate","supported_sites":[],"inflight_task_ids":[]}),
+    )
+    .await;
+    assert_eq!(survivor.status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() {
+    let temp = TempHome::new("ingest");
+    let bridge = boot(&temp).await;
+    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    let token = token_of(&body);
+
+    let accounts_before: i64 =
+        sqlx::query_scalar("SELECT revision FROM state_revisions WHERE domain = 'accounts'")
+            .fetch_optional(bridge.service.pool())
+            .await
+            .expect("accounts revision")
+            .unwrap_or(0);
+    let conversations_before: i64 =
+        sqlx::query_scalar("SELECT revision FROM state_revisions WHERE domain = 'conversations'")
+            .fetch_optional(bridge.service.pool())
+            .await
+            .expect("conversations revision")
+            .unwrap_or(0);
+
+    for (identifier, external_id, keyword) in [
+        ("alice@example.com", "c_alice", "aliceremarkablekeyword"),
+        ("bob@example.com", "c_bob", "bobremarkablekeyword"),
+    ] {
+        let response = post(
+            bridge.port,
+            "/v1/ext/ingest",
+            Some(CHROME_ORIGIN),
+            Some(&token),
+            json!({
+                "task_id": null,
+                "site_id": "gemini-web",
+                "account": {"account_identifier": identifier, "display_name": identifier, "avatar_url": null},
+                "sessions": [session(external_id, "hello", keyword)],
+                "cursor": {"max_updated_at": "2026-12-10T00:00:00Z", "version": 1}
+            }),
+        )
+        .await;
+        assert_eq!(response.status, 200, "ingest failed: {:?}", response.body);
+        assert_eq!(
+            response.body.unwrap()["data"]["imported_sessions"],
+            json!(1)
+        );
+    }
+
+    // 两个邮箱 → 两个独立账号、两个独立数据流，互不串流。
+    let account_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM accounts WHERE domain = 'web' AND auth_type = 'companion_bridge'",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("count accounts");
+    assert_eq!(account_count, 2);
+
+    let crosstalk: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM web_record_sessions s \
+         JOIN web_sync_account_configs w ON w.source_id = s.source_id \
+         JOIN accounts a ON a.id = w.account_id \
+         WHERE (a.account_identifier = 'alice@example.com' AND s.external_id = 'c_bob') \
+            OR (a.account_identifier = 'bob@example.com' AND s.external_id = 'c_alice')",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("crosstalk check");
+    assert_eq!(crosstalk, 0, "sessions must never cross account streams");
+
+    // 声明式卡片投影：reasoning 过程卡片落为 `process` 零件，回答落为 `answer` 零件。
+    let process_parts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM web_record_parts WHERE kind = 'process'")
+            .fetch_one(bridge.service.pool())
+            .await
+            .expect("process parts");
+    let answered_turns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM web_record_turns WHERE response IS NOT NULL AND response <> ''",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("answered turns");
+    assert!(
+        process_parts >= 2,
+        "reasoning parts must be projected: {process_parts}"
+    );
+    assert!(
+        answered_turns >= 2,
+        "answer turns must be projected: {answered_turns}"
+    );
+
+    // 全文检索命中。
+    let hits = bridge
+        .service
+        .search_conversation_records(ConversationSearchParams {
+            record_kind: Some("web".to_string()),
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+            query: "aliceremarkablekeyword".to_string(),
+            content_types: Vec::new(),
+            card_kinds: Vec::new(),
+            semantic_roles: Vec::new(),
+            include_prompts: None,
+            include_cards: None,
+            include_answers: None,
+            since: None,
+            until: None,
+            timeline: false,
+            limit: None,
+            offset: None,
+            search_options: None,
+        })
+        .await
+        .expect("search");
+    assert!(hits.total_count > 0, "search must hit the ingested body");
+
+    // 水位推进到 `conversation_streams.config_json.web_sync_cursor`。
+    let cursors: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_streams WHERE config_json LIKE '%web_sync_cursor%'",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("cursor rows");
+    assert_eq!(cursors, 2);
+
+    // 同事务推进 accounts + conversations。
+    let accounts_after: i64 =
+        sqlx::query_scalar("SELECT revision FROM state_revisions WHERE domain = 'accounts'")
+            .fetch_one(bridge.service.pool())
+            .await
+            .expect("accounts revision");
+    let conversations_after: i64 =
+        sqlx::query_scalar("SELECT revision FROM state_revisions WHERE domain = 'conversations'")
+            .fetch_one(bridge.service.pool())
+            .await
+            .expect("conversations revision");
+    assert!(accounts_after > accounts_before);
+    assert!(conversations_after > conversations_before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn disabled_account_refuses_new_sessions_and_stays_disabled() {
+    let temp = TempHome::new("disabled");
+    let bridge = boot(&temp).await;
+    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    let token = token_of(&body);
+
+    let first = post(
+        bridge.port,
+        "/v1/ext/ingest",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "site_id": "gemini-web",
+            "account": {"account_identifier": "carol@example.com"},
+            "sessions": [session("c_carol_1", "hello", "firstanswer")],
+            "cursor": {"max_updated_at": "2026-12-10T00:00:00Z"}
+        }),
+    )
+    .await;
+    assert_eq!(first.status, 200);
+    let account_id = first.body.unwrap()["data"]["account_id"]
+        .as_str()
+        .expect("account id")
+        .to_string();
+
+    bridge
+        .service
+        .set_account_enabled(AccountSetEnabledParams {
+            account_id: account_id.clone(),
+            enabled: false,
+        })
+        .await
+        .expect("disable account");
+
+    let refused = post(
+        bridge.port,
+        "/v1/ext/ingest",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "site_id": "gemini-web",
+            "account": {"account_identifier": "carol@example.com"},
+            "sessions": [session("c_carol_2", "hello", "secondanswer")],
+            "cursor": {"max_updated_at": "2026-12-11T00:00:00Z"}
+        }),
+    )
+    .await;
+    assert_eq!(refused.status, 409, "a disabled account must refuse writes");
+
+    let status: String = sqlx::query_scalar("SELECT status FROM accounts WHERE id = ?1")
+        .bind(&account_id)
+        .fetch_one(bridge.service.pool())
+        .await
+        .expect("account status");
+    assert_eq!(status, "disabled", "verification must never re-enable");
+
+    let sessions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM web_record_sessions WHERE external_id = 'c_carol_2'",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("session count");
+    assert_eq!(sessions, 0);
+
+    // `/v1/ext/poll` 的 disabled_accounts 覆盖该账号。
+    let poll = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({"poll_mode":"immediate","supported_sites":["gemini-web"],"inflight_task_ids":[]}),
+    )
+    .await;
+    assert_eq!(poll.status, 200);
+    assert_eq!(
+        poll.body.unwrap()["data"]["sync_config"]["disabled_accounts"],
+        json!([{"site_id":"gemini-web","account_identifier":"carol@example.com"}])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
+    let temp = TempHome::new("migration");
+    let bridge = boot(&temp).await;
+    let pool = bridge.service.pool();
+    let tenant = bridge.service.tenant_id().to_string();
+    let now = "2026-12-01T00:00:00Z".to_string();
+
+    // 造两条存量网页账号：一条有邮箱，一条是空壳；两者都带历史会话。
+    for (id, identifier, source_id) in [
+        (
+            "legacy-with-mail",
+            Some("legacy@example.com"),
+            "legacy-src-a",
+        ),
+        ("legacy-empty", None, "legacy-src-b"),
+    ] {
+        sqlx::query(
+            "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, \
+             account_identifier, avatar_url, status, last_verified_at, expires_at, last_error_code, \
+             last_error_message, metadata_json, created_at, updated_at) \
+             VALUES (?1, ?2, 'web', 'google', 'browser_profile', 'legacy', ?3, NULL, 'needs_reauth', \
+             NULL, NULL, 'session_expired', 'boom', NULL, ?4, ?4)",
+        )
+        .bind(&tenant)
+        .bind(id)
+        .bind(identifier)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .expect("insert legacy account");
+        sqlx::query(
+            "INSERT INTO web_sync_account_configs (tenant_id, account_id, site_id, browser_engine, \
+             browser_binary_stored_path, profile_stored_path, source_id, keep_alive_enabled, \
+             keep_alive_interval_hours, last_synced_at) \
+             VALUES (?1, ?2, 'gemini-web', NULL, NULL, ?3, ?4, 0, 24, NULL)",
+        )
+        .bind(&tenant)
+        .bind(id)
+        .bind(format!("{id}-profile"))
+        .bind(source_id)
+        .execute(pool)
+        .await
+        .expect("insert legacy web config");
+        sqlx::query(
+            "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+             config_json, created_at, updated_at) \
+             VALUES (?1, ?2, 'gemini-web', 'legacy', 'directory', ?3, NULL, ?4, ?4)",
+        )
+        .bind(&tenant)
+        .bind(source_id)
+        .bind(format!("{source_id}-dir"))
+        .bind(&now)
+        .execute(pool)
+        .await
+        .expect("insert legacy stream");
+        sqlx::query(
+            "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+             title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
+             VALUES (?1, ?2, ?3, 'gemini-web', ?4, 'legacy session', ?5, ?5, NULL, 'legacy-fp', 0, ?5, ?5)",
+        )
+        .bind(&tenant)
+        .bind(format!("{id}-session"))
+        .bind(source_id)
+        .bind(format!("{id}-external"))
+        .bind(&now)
+        .execute(pool)
+        .await
+        .expect("insert legacy session");
+    }
+
+    let sessions_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM web_record_sessions")
+        .fetch_one(pool)
+        .await
+        .expect("count sessions");
+    let streams_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_streams")
+        .fetch_one(pool)
+        .await
+        .expect("count streams");
+
+    for statement in MIGRATION_SQL.split(";\n") {
+        let trimmed = statement.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        sqlx::query(trimmed)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("migration statement failed: {error}\n{trimmed}"));
+    }
+
+    let auth_type: String =
+        sqlx::query_scalar("SELECT auth_type FROM accounts WHERE id = 'legacy-with-mail'")
+            .fetch_one(pool)
+            .await
+            .expect("auth type");
+    assert_eq!(auth_type, "companion_bridge");
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM accounts WHERE id = 'legacy-with-mail'")
+            .fetch_one(pool)
+            .await
+            .expect("status");
+    assert_eq!(status, "active");
+
+    let error_code: Option<String> =
+        sqlx::query_scalar("SELECT last_error_code FROM accounts WHERE id = 'legacy-with-mail'")
+            .fetch_one(pool)
+            .await
+            .expect("error code");
+    assert_eq!(error_code, None);
+
+    let source_id: String = sqlx::query_scalar(
+        "SELECT source_id FROM web_sync_account_configs WHERE account_id = 'legacy-with-mail'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("source id preserved");
+    assert_eq!(source_id, "legacy-src-a");
+
+    let shell: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE id = 'legacy-empty'")
+        .fetch_one(pool)
+        .await
+        .expect("shell count");
+    assert_eq!(shell, 0, "empty-identifier shells must be removed");
+
+    let sessions_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM web_record_sessions")
+        .fetch_one(pool)
+        .await
+        .expect("count sessions");
+    let streams_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_streams")
+        .fetch_one(pool)
+        .await
+        .expect("count streams");
+    assert_eq!(
+        sessions_after, sessions_before,
+        "history must be 100% preserved"
+    );
+    assert_eq!(
+        streams_after, streams_before,
+        "streams must be 100% preserved"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn companion_sync_skips_fast_when_no_companion_is_online() {
+    let temp = TempHome::new("offline");
+    let bridge = boot(&temp).await;
+    assert!(!bridge
+        .service
+        .has_online_web_companion()
+        .await
+        .expect("online check"));
+
+    let started = std::time::Instant::now();
+    let handle = bridge
+        .service
+        .start_web_companion_sync_task(Default::default())
+        .expect("start task");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let snapshot = bridge
+            .runtime
+            .task_runtime()
+            .get(handle.task_id())
+            .expect("task snapshot");
+        if !snapshot.state.is_active() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "companion_offline must settle within seconds"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "no online companion must not hang"
+    );
+    // 零浏览器拉起：本用例从未创建任何浏览器 Profile 目录。
+    assert!(!temp.home().join("web-profiles").exists());
+}
+
+const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");
