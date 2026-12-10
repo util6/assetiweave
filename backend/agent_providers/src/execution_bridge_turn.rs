@@ -19,9 +19,15 @@ use futures_util::StreamExt;
 
 use crate::execution_bridge_support::{interrupt_if_possible, notify_phase, port_contract_error};
 
-use super::{AssetCoreExecutionBridge, TurnOutcome, EXECUTION_PERMISSION_MODE};
+use super::{AssetCoreExecutionBridge, TurnOutcome, TurnTracker, EXECUTION_PERMISSION_MODE};
 
 impl AssetCoreExecutionBridge {
+    /// Runs one turn and streams its events.
+    ///
+    /// `tracker` is written as soon as the provider reports a turn id and marked settled when a
+    /// terminal event arrives, so the caller can decide whether teardown still has to cancel.
+    /// `ephemeral` selects the no-tool lock: a stateless one-shot task must never run a tool.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn drive_turn(
         &self,
         request: &AgentExecutionRequest,
@@ -29,6 +35,8 @@ impl AssetCoreExecutionBridge {
         binding: &ProviderThreadBinding,
         thread_id: ThreadId,
         selection: &ModelSelection,
+        ephemeral: bool,
+        tracker: &mut TurnTracker,
         observer: Option<&dyn AgentExecutionObserver>,
     ) -> Result<TurnOutcome, AgentExecutionPortError> {
         if self.cancelled.load(Ordering::Acquire) || request.cancellation.is_cancelled() {
@@ -109,7 +117,8 @@ impl AssetCoreExecutionBridge {
                             }
                             match event {
                                 ProviderEvent::TurnStarted { provider_turn_id: id, .. } => {
-                                    provider_turn_id = id;
+                                    provider_turn_id = id.clone();
+                                    tracker.provider_turn_id = id;
                                 }
                                 ProviderEvent::TextDelta { delta, .. } => {
                                     text.push_str(&delta);
@@ -130,6 +139,22 @@ impl AssetCoreExecutionBridge {
                                 }
                                 ProviderEvent::TurnTerminal { status, error, thread_reusable, .. } => {
                                     terminal = Some((status, error, thread_reusable));
+                                    tracker.settled = true;
+                                }
+                                // Safety lock ②: a stateless one-shot task must never produce a
+                                // tool side effect. The first tool event is cut off on the spot
+                                // rather than after the turn finishes, so nothing can complete.
+                                ProviderEvent::ToolCallStarted { .. }
+                                | ProviderEvent::ToolCallOutputDelta { .. }
+                                | ProviderEvent::ToolCallCompleted { .. }
+                                    if ephemeral =>
+                                {
+                                    interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
+                                    return Err(AgentExecutionPortError::ExecutionFailed {
+                                        code: "tool_call_denied".to_string(),
+                                        message: "the agent attempted a tool call during a stateless one-shot execution".to_string(),
+                                        retryable: false,
+                                    });
                                 }
                                 ProviderEvent::ApprovalRequested {
                                     request_id,

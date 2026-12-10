@@ -12,6 +12,7 @@ pub mod events;
 pub mod execution_port;
 pub mod extensions;
 pub mod ids;
+pub mod permission_lock;
 pub mod provider;
 pub mod workload;
 
@@ -54,6 +55,7 @@ pub use ids::{
     ProviderTurnId, RunId, RuntimeRequestId, SubagentId, TeamSlotId, TeamWorkspaceId, ThreadId,
     TurnId,
 };
+pub use permission_lock::{plan_permission_relock, PermissionLockOption, PermissionRelock};
 pub use provider::{
     is_default_model_sentinel, is_valid_env_var_name, CapabilityProbe, CapabilityProbeState,
     InstanceModelPreferences, ModelDescriptor, ModelPreference, ModelSelection, PermissionMode,

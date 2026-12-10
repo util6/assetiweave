@@ -136,6 +136,7 @@ fn launch_args_carry_resume_model_and_plan_mode() {
         resume_session: Some("session-123"),
         plan_mode: true,
         permission_mode: agent_contracts::PermissionMode::Supervised,
+        ephemeral: false,
     });
     assert!(args
         .windows(2)
@@ -155,6 +156,7 @@ fn launch_args_carry_resume_model_and_plan_mode() {
         resume_session: None,
         plan_mode: false,
         permission_mode: agent_contracts::PermissionMode::FullAccess,
+        ephemeral: false,
     });
     assert!(!default_args.iter().any(|arg| arg == "--model"));
     assert!(default_args
@@ -186,6 +188,7 @@ fn compact_settings_reach_argv_and_environment() {
         resume_session: None,
         plan_mode: false,
         permission_mode: agent_contracts::PermissionMode::Supervised,
+        ephemeral: false,
     });
     assert!(args
         .windows(2)
@@ -197,5 +200,38 @@ fn compact_settings_reach_argv_and_environment() {
         env.get("CLAUDE_CODE_COMPACT_IDLE_THREADS")
             .map(String::as_str),
         Some("auto")
+    );
+}
+
+#[test]
+fn ephemeral_launch_disables_session_persistence() {
+    let temp = tempdir().expect("temp");
+    let config = config(temp.path(), "claude-work");
+    let args = claude_launch_args(ClaudeLaunchOptions {
+        config: &config,
+        model: None,
+        resume_session: None,
+        plan_mode: false,
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+        ephemeral: true,
+    });
+    assert!(
+        args.iter().any(|arg| arg == "--no-session-persistence"),
+        "an ephemeral Claude turn must not write a session to disk: {args:?}"
+    );
+
+    let persistent = claude_launch_args(ClaudeLaunchOptions {
+        config: &config,
+        model: None,
+        resume_session: None,
+        plan_mode: false,
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+        ephemeral: false,
+    });
+    assert!(
+        !persistent
+            .iter()
+            .any(|arg| arg == "--no-session-persistence"),
+        "a persistent session must keep its resumable transcript: {persistent:?}"
     );
 }

@@ -49,6 +49,9 @@ pub(super) struct CodexSessionShared {
     pub turn_native: Mutex<HashMap<TurnId, String>>,
     pub turn_order: Mutex<Vec<String>>,
     pub closed: AtomicBool,
+    /// Traceless execution: a new thread must be created ephemeral and must not mount the
+    /// user's own MCP servers.
+    pub ephemeral: bool,
 }
 
 async fn emit(shared: &CodexSessionShared, event: ProviderEvent) {
@@ -126,6 +129,7 @@ impl CodexSession {
             turn_native: Mutex::new(HashMap::new()),
             turn_order: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
+            ephemeral: input.is_ephemeral(),
         });
 
         initialize(&shared, input.extra_roots.clone()).await?;
@@ -427,6 +431,13 @@ impl ProviderSession for CodexSession {
                     "sandbox": sandbox_mode,
                     "config": {},
                 });
+                if self.shared.ephemeral {
+                    // `thread/start { ephemeral: true }` keeps the whole thread in memory, and
+                    // an empty `mcp_servers` override stops the host `~/.codex/config.toml`
+                    // servers from being mounted into an internal one-shot task.
+                    params["ephemeral"] = json!(true);
+                    params["config"]["mcp_servers"] = json!({});
+                }
                 if let Some(model) = &model {
                     params["model"] = Value::String(model.clone());
                 }
@@ -755,6 +766,10 @@ impl ProviderSession for CodexSession {
             .get("terminals")
             .and_then(Value::as_array)
             .is_some_and(|terminals| !terminals.is_empty()))
+    }
+
+    async fn wait_for_process_exit(&self, timeout: Duration) -> bool {
+        self.shared.protocol.wait_for_exit(timeout).await
     }
 
     async fn close(&self) -> Result<(), ProviderError> {

@@ -23,9 +23,80 @@ async fn service_with_instance() -> (
         .await
         .expect("create");
     let id = record.config.instance_id.clone();
+    ts.service
+        .probe_passive(&id)
+        .await
+        .expect("passive probe confirms the fake driver");
     let service = Arc::new(ts.service.clone());
     let dir = ts.dir;
     (dir, service, adapter, id)
+}
+
+#[tokio::test]
+async fn unprobed_instance_is_refused_before_any_child_process_is_spawned() {
+    // A fresh instance that was never probed: no persisted capability row exists at all.
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts
+        .service
+        .create_instance(ts.instance_config("codex-work", DriverKind::Codex), None)
+        .await
+        .expect("create");
+    let id = record.config.instance_id.clone();
+    let service = Arc::new(ts.service.clone());
+    let bridge = service.execution_bridge();
+
+    let error = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(id),
+            "translate",
+        ))
+        .await
+        .expect_err("unprobed instance must be refused");
+
+    match error {
+        AgentExecutionPortError::UnsupportedCapability {
+            missing,
+            unconfirmed,
+            ..
+        } => {
+            assert!(unconfirmed, "an unprobed snapshot denies nothing");
+            assert!(missing.is_empty(), "phantom missing list: {missing:?}");
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+    assert_eq!(adapter.open_session_count(), 0, "gate must precede spawn");
+}
+
+#[tokio::test]
+async fn confirmed_instance_without_traceless_execution_names_the_missing_capability() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let mut capabilities = adapter.declared_capabilities();
+    capabilities.supports_ephemeral_session = false;
+    adapter.set_declared_capabilities(capabilities);
+    service.probe_passive(&id).await.expect("passive probe");
+    let bridge = service.execution_bridge();
+
+    let error = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(id),
+            "translate",
+        ))
+        .await
+        .expect_err("missing capability must be refused");
+
+    match error {
+        AgentExecutionPortError::UnsupportedCapability {
+            missing,
+            unconfirmed,
+            ..
+        } => {
+            assert!(!unconfirmed);
+            assert_eq!(missing, vec!["ephemeral_session".to_string()]);
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+    assert_eq!(adapter.open_session_count(), 0, "gate must precede spawn");
 }
 
 #[tokio::test]
@@ -61,6 +132,10 @@ async fn legacy_agent_id_falls_back_to_first_ready_instance_of_driver() {
     other.instance_id = ProviderInstanceId::parse("codex-zeta").expect("id");
     let second = service.create_instance(other, None).await.expect("second");
     assert_eq!(second.config.instance_id.as_str(), "codex-zeta");
+    service
+        .probe_passive(&second.config.instance_id)
+        .await
+        .expect("passive probe");
 
     let bridge = service.execution_bridge();
     let response = bridge
@@ -194,6 +269,14 @@ async fn empty_output_is_rejected_and_session_is_closed() {
     assert_eq!(adapter.closed_sessions(), 1);
 }
 
+fn turn_id() -> agent_contracts::TurnId {
+    agent_contracts::TurnId::parse("turn-1").expect("turn id")
+}
+
+fn item_id() -> agent_contracts::ItemId {
+    agent_contracts::ItemId::parse("item-1").expect("item id")
+}
+
 fn scratch_root(root: &Path) -> std::path::PathBuf {
     root.join("cache").join("execution-scratch")
 }
@@ -275,6 +358,7 @@ async fn explicit_isolated_directory_is_used_verbatim_and_not_cleaned_up() {
         .await
         .expect("create instance with isolated dir");
     let id = record.config.instance_id.clone();
+    ts.service.probe_passive(&id).await.expect("passive probe");
     let expected = ts.anchors.cache.join("explicit-isolation");
     let host_cwd = std::env::current_dir().expect("host cwd");
     let service = Arc::new(ts.service.clone());
@@ -507,4 +591,94 @@ async fn discover_models_hydrates_runtime_binary_and_sensitive_env() {
         .env_overrides
         .iter()
         .any(|var| var.name == "OPENCODE_API_KEY" && var.value == "secret-value"));
+}
+
+#[tokio::test]
+async fn one_shot_teardown_cancels_deletes_closes_and_waits_before_reclaiming_the_workspace() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let bridge = service.execution_bridge();
+    bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(id),
+            "translate",
+        ))
+        .await
+        .expect("execute");
+
+    let order = adapter.teardown_order();
+    let position = |step: &str| {
+        order
+            .iter()
+            .position(|entry| *entry == step)
+            .unwrap_or_else(|| panic!("{step} missing from teardown order {order:?}"))
+    };
+    assert!(
+        position("delete") < position("close"),
+        "session/delete must precede closing the connection: {order:?}"
+    );
+    assert!(
+        position("close") < position("wait"),
+        "the child process must be waited for after the connection closes: {order:?}"
+    );
+    // The scratch dir is gone only because every step above already ran.
+    let cwd = adapter.last_open_request().expect("session").cwd;
+    assert!(!std::path::Path::new(&cwd).exists());
+}
+
+#[tokio::test]
+async fn a_one_shot_turn_that_tries_to_run_a_tool_is_cut_off_immediately() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let thread = ThreadId::parse("thread-tool").expect("thread id");
+    adapter.set_injected_events(vec![ProviderEvent::ToolCallStarted {
+        thread_id: thread,
+        turn_id: turn_id(),
+        item_id: item_id(),
+        tool_name: "shell".to_string(),
+        kind: agent_contracts::ToolCallKind::CommandExecution,
+        input: None,
+    }]);
+    let bridge = service.execution_bridge();
+
+    let error = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(id),
+            "translate",
+        ))
+        .await
+        .expect_err("a tool call must abort a one-shot turn");
+
+    match error {
+        AgentExecutionPortError::ExecutionFailed {
+            code, retryable, ..
+        } => {
+            assert_eq!(code, "tool_call_denied");
+            assert!(!retryable);
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+    assert!(adapter.interrupts() >= 1, "the turn must be interrupted");
+}
+
+#[tokio::test]
+async fn a_persistent_turn_may_still_use_tools() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let thread = ThreadId::parse("thread-tool").expect("thread id");
+    adapter.set_injected_events(vec![ProviderEvent::ToolCallStarted {
+        thread_id: thread,
+        turn_id: turn_id(),
+        item_id: item_id(),
+        tool_name: "recall_search".to_string(),
+        kind: agent_contracts::ToolCallKind::McpToolCall,
+        input: None,
+    }]);
+    let bridge = service.execution_bridge();
+    let mut request = execution_request(AgentExecutionTarget::for_instance(id), "recall");
+    request.mode = AgentExecutionMode::Persistent {
+        context_key: "tenant-a:recall".to_string(),
+        replay: false,
+        restore_only: false,
+    };
+
+    let response = bridge.execute(request).await.expect("tools stay available");
+    assert_eq!(response.text, "fake response");
 }

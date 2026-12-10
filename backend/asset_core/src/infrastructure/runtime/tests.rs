@@ -404,7 +404,7 @@ async fn runtime_config_db_path_matches_injected_path() {
     ));
     let runtime = crate::backend::application::AppService::bootstrap_runtime(
         temp_db.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap test runtime");
@@ -421,7 +421,7 @@ async fn non_default_db_path_anchors_memory_root_beside_database() {
     let temp_db = temp_dir.join("db").join("app.db");
     let runtime = crate::backend::application::AppService::bootstrap_runtime(
         temp_db.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap test runtime");
@@ -481,23 +481,23 @@ async fn bootstrap_oneshot_and_resident_host_share_database_and_differ_in_reside
     let temp_db =
         std::env::temp_dir().join(format!("assetiweave-test-role-{}.db", uuid::Uuid::new_v4()));
 
-    // 1. Bootstrap OneShot
+    // 1. Bootstrap the in-process CLI role
     let oneshot_runtime = crate::backend::application::AppService::bootstrap_runtime(
         temp_db.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
     )
     .await
-    .expect("bootstrap OneShot");
+    .expect("bootstrap In-Process CLI");
     assert_eq!(oneshot_runtime.config().db_path, temp_db);
 
-    // OneShot does not start resident background services (event dispatcher)
+    // The CLI role does not start resident background services (event dispatcher)
     assert!(oneshot_runtime.dispatcher.lock().unwrap().is_none());
 
     // Observe persistent data through the initialized database
     let settings_oneshot = oneshot_runtime.app_settings_value();
     assert!(settings_oneshot.is_object());
 
-    // Cleanly shutdown OneShot
+    // Cleanly shut the CLI runtime down
     let oneshot_report = oneshot_runtime
         .shutdown_with_grace(Duration::from_millis(200))
         .await;

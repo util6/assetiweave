@@ -46,7 +46,7 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
     for pass in 0..2 {
         let runtime = crate::backend::application::AppService::bootstrap_runtime_with_managed_root(
             db_path.clone(),
-            RuntimeRole::OneShot,
+            RuntimeRole::Cli,
             managed_root.clone(),
         )
         .await
@@ -94,7 +94,7 @@ async fn bootstrap_projects_no_built_in_adapters_for_an_empty_managed_directory(
 
     let runtime = crate::backend::application::AppService::bootstrap_runtime_with_managed_root(
         root.join("app.db"),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
         managed_root.clone(),
     )
     .await
@@ -133,7 +133,7 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
 
     let runtime = crate::backend::application::AppService::bootstrap_runtime_with_managed_root(
         db_path.clone(),
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
         managed_root.clone(),
     )
     .await
@@ -173,7 +173,7 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     .expect("tamper adapter script");
     let runtime = crate::backend::application::AppService::bootstrap_runtime_with_managed_root(
         db_path,
-        RuntimeRole::OneShot,
+        RuntimeRole::Cli,
         managed_root,
     )
     .await

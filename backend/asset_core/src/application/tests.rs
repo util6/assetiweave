@@ -1077,7 +1077,7 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
 
     let runtime = AppService::bootstrap_runtime(
         db_path.clone(),
-        crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+        crate::backend::infrastructure::runtime::RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap application runtime");
@@ -1101,7 +1101,7 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
 
     let tenant_runtime = AppService::bootstrap_runtime(
         db_path,
-        crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+        crate::backend::infrastructure::runtime::RuntimeRole::Cli,
     )
     .await
     .expect("bootstrap runtime for active tenant");

@@ -42,6 +42,14 @@ pub struct AcpClientOptions {
     pub mcp_servers: Vec<McpServer>,
     /// Additional workspace roots sent with session setup.
     pub extra_roots: Vec<PathBuf>,
+    /// Refuses every reverse RPC that could produce a tool side effect.
+    ///
+    /// This is the client half of the no-tool safety lock for a stateless one-shot task: no
+    /// terminal is created, no host file is read or written, no MCP server is mounted, and no
+    /// elicitation is answered. `session/request_permission` is the one exception — it is
+    /// answered with the agent's own `reject_once` option so the agent learns the operation was
+    /// refused instead of hanging on an unanswered request.
+    pub tool_lockdown: bool,
 }
 
 impl Default for AcpClientOptions {
@@ -52,6 +60,7 @@ impl Default for AcpClientOptions {
             initialize_timeout: Duration::from_secs(90),
             mcp_servers: Vec::new(),
             extra_roots: Vec::new(),
+            tool_lockdown: false,
         }
     }
 }
@@ -82,9 +91,17 @@ impl AcpConnection {
         let (ready_tx, ready_rx) = oneshot::channel();
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let (disconnect_tx, disconnect_rx) = watch::channel(None);
-        let capabilities = ClientCapabilities::new()
-            .fs(FileSystemCapabilities::new().read_text_file(true))
-            .terminal(true);
+        // A locked-down connection must not advertise the very capabilities it will refuse:
+        // an agent that sees `terminal: true` will plan around a host shell that can never run.
+        let capabilities = if options.tool_lockdown {
+            ClientCapabilities::new()
+                .fs(FileSystemCapabilities::new().read_text_file(false))
+                .terminal(false)
+        } else {
+            ClientCapabilities::new()
+                .fs(FileSystemCapabilities::new().read_text_file(true))
+                .terminal(true)
+        };
         let initialize_request =
             InitializeRequest::new(agent_client_protocol::schema::ProtocolVersion::V1)
                 .client_info(Implementation::new(
@@ -100,6 +117,7 @@ impl AcpConnection {
         let ext_notification_bridge = bridge.clone();
         let ext_notification_flavor = flavor.clone();
         let ext_notification_instance = instance_id.clone();
+        let tool_lockdown = options.tool_lockdown;
         let permission_bridge = bridge.clone();
         let elicitation_bridge = bridge.clone();
         let terminal_create = bridge.clone();
@@ -163,6 +181,19 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: RequestPermissionRequest, responder, _cx| {
+                        if tool_lockdown {
+                            // Refuse this one operation without teaching the agent a
+                            // remembered decision: `reject_once` when offered, otherwise the
+                            // protocol's own "no answer" outcome.
+                            let outcome = match reject_once_option(&request) {
+                                Some(option_id) => RequestPermissionOutcome::Selected(
+                                    SelectedPermissionOutcome::new(option_id),
+                                ),
+                                None => RequestPermissionOutcome::Cancelled,
+                            };
+                            responder.respond(RequestPermissionResponse::new(outcome))?;
+                            return Ok(());
+                        }
                         let choice = permission_bridge.request_permission(&request).await;
                         let outcome = match choice {
                             PermissionChoice::Selected(option_id) => {
@@ -179,6 +210,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: CreateElicitationRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         let choice = elicitation_bridge.request_input(&request).await;
                         let action = match choice {
                             InputChoice::Accept(answers) => ElicitationAction::Accept(
@@ -195,6 +232,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: CreateTerminalRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         match terminal_create.terminals().create(&request).await {
                             Ok(terminal_id) => {
                                 responder.respond(CreateTerminalResponse::new(terminal_id))?;
@@ -209,6 +252,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: TerminalOutputRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         match terminal_output
                             .terminals()
                             .output(&request.terminal_id)
@@ -227,6 +276,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: WaitForTerminalExitRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         match terminal_wait.terminals().wait(&request.terminal_id).await {
                             Ok(status) => {
                                 responder.respond(WaitForTerminalExitResponse::new(status))?;
@@ -241,6 +296,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: KillTerminalRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         match terminal_kill.terminals().kill(&request.terminal_id).await {
                             Ok(()) => {
                                 responder.respond(KillTerminalResponse::new())?;
@@ -255,6 +316,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: ReleaseTerminalRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         match terminal_release
                             .terminals()
                             .release(&request.terminal_id)
@@ -273,6 +340,12 @@ impl AcpConnection {
                 )
                 .on_receive_request(
                     async move |request: ReadTextFileRequest, responder, _cx| {
+                        if tool_lockdown {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            )?;
+                            return Ok(());
+                        }
                         match read_text_file(&request).await {
                             Ok(content) => {
                                 responder.respond(ReadTextFileResponse::new(content))?;
@@ -374,6 +447,11 @@ impl AcpConnection {
 
     /// Applies seam 3: orders configured servers so the hooked preferred transport leads.
     fn session_mcp_servers(&self) -> Vec<McpServer> {
+        // A locked-down session mounts nothing: an MCP server is a tool surface, and the whole
+        // point of the lock is that a one-shot task has none.
+        if self.options.tool_lockdown {
+            return Vec::new();
+        }
         let offered = flavor::offered_mcp_transports(self.agent_capabilities());
         let preferred = self
             .flavor
@@ -523,18 +601,36 @@ impl AcpConnection {
             })
     }
 
+    /// Sets an arbitrary session config option.
+    ///
+    /// The id is supplied by the caller rather than hardcoded, which is what lets the generic
+    /// driver lock a permission selector the contract layer recognised without this file ever
+    /// naming a driver or an agent.
+    pub async fn set_config_option(
+        &self,
+        session_id: SessionId,
+        config_id: &str,
+        value: &str,
+    ) -> Result<SetSessionConfigOptionResponse, ProviderError> {
+        let request = SetSessionConfigOptionRequest::new(
+            session_id,
+            agent_client_protocol::schema::v1::SessionConfigId::new(config_id),
+            value,
+        );
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map_err(|error| request_error("session/set_config_option", error))
+    }
+
     /// Sets the `model` session config option (callers must clean sentinels first).
     pub async fn set_model(
         &self,
         session_id: SessionId,
         model: &str,
     ) -> Result<SetSessionConfigOptionResponse, ProviderError> {
-        let request = SetSessionConfigOptionRequest::new(session_id, "model", model);
-        self.connection
-            .send_request(request)
-            .block_task()
-            .await
-            .map_err(|error| request_error("session/set_config_option", error))
+        self.set_config_option(session_id, "model", model).await
     }
 
     /// Returns true when the agent advertised a capability flag.
@@ -562,6 +658,20 @@ impl AcpConnection {
         }
         Ok(())
     }
+}
+
+/// Returns the id of the agent's own「reject this once」permission option, when it offers one.
+fn reject_once_option(request: &RequestPermissionRequest) -> Option<String> {
+    request
+        .options
+        .iter()
+        .find(|option| {
+            matches!(
+                option.kind,
+                agent_client_protocol::schema::v1::PermissionOptionKind::RejectOnce
+            )
+        })
+        .map(|option| option.option_id.to_string())
 }
 
 async fn read_text_file(request: &ReadTextFileRequest) -> Result<String, String> {

@@ -673,6 +673,13 @@ async fn codex_runtime_with_instance(
         .await
         .expect("create instance");
 
+    // The capability gate admits an execution only from a probe-confirmed snapshot, so seed one
+    // here: these tests are about runtime leases, not about admission.
+    service
+        .probe_passive(&instance.config.instance_id)
+        .await
+        .expect("passive probe");
+
     (
         Arc::new(service),
         adapter,
@@ -815,6 +822,11 @@ async fn generic_acp_instance_and_session_block_custom_agent_uninstall() {
     ));
 
     let bridge = service.execution_bridge();
+    // The capability gate admits an execution only from a probe-confirmed snapshot.
+    service
+        .probe_passive(&instance.config.instance_id)
+        .await
+        .expect("passive probe");
     let mut request = execution_request(
         AgentExecutionTarget::for_instance(instance.config.instance_id.clone()),
         "hello",

@@ -108,6 +108,11 @@ pub struct ClaudeLaunchOptions<'a> {
     pub resume_session: Option<&'a str>,
     pub plan_mode: bool,
     pub permission_mode: PermissionMode,
+    /// Traceless execution: the CLI must not write the session to disk.
+    ///
+    /// This has to be decided here because the flag is fixed at spawn time; there is no later
+    /// moment at which the session could be made traceless.
+    pub ephemeral: bool,
 }
 
 #[cfg(test)]

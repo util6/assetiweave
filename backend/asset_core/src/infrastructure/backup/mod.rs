@@ -1,4 +1,4 @@
-//! OneShot / Shutdown Infrastructure Path.
+//! In-Process CLI / Shutdown Infrastructure Path.
 //!
 //! This module intentionally owns an independent Tokio runtime and SQLite
 //! pool because it may run while the resident `AppRuntime` is closing or
@@ -323,7 +323,7 @@ fn snapshot_sqlite_database(
     target_path: &Path,
     policy: &SnapshotPolicy,
 ) -> InfraResult<SnapshotOutcome> {
-    // OneShot / Shutdown Infrastructure Path: VACUUM INTO needs a short-lived
+    // In-Process CLI / Shutdown Infrastructure Path: VACUUM INTO needs a short-lived
     // independent connection so the resident pool can be closing safely.
     let temp_path = temporary_target_path(target_path);
     if temp_path.exists() {

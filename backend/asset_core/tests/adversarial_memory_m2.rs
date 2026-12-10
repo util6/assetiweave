@@ -44,7 +44,7 @@ impl TestHarness {
     async fn create_service(&self) -> AppService {
         let runtime = AppService::bootstrap_runtime(
             self.db_path.clone(),
-            asset_core::infrastructure::runtime::RuntimeRole::OneShot,
+            asset_core::infrastructure::runtime::RuntimeRole::Cli,
         )
         .await
         .unwrap();

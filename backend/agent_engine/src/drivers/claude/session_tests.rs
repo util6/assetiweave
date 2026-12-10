@@ -375,3 +375,72 @@ async fn unknown_runtime_request_is_rejected() {
         .expect_err("unknown request");
     assert!(matches!(error, ProviderError::Validation { .. }));
 }
+
+/// An old Claude Code that does not know `--no-session-persistence` exits immediately. The
+/// traceless request must fail with a diagnostic that names the flag instead of an opaque
+/// "did not report a session id" timeout.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_old_cli_without_the_traceless_flag_reports_a_clear_diagnostic() {
+    let mut input = open_input();
+    input.execution_mode = Some(agent_contracts::AgentExecutionMode::OneShot);
+    let protocol = ClaudeProtocol::spawn(
+        "/bin/sh",
+        &[
+            "-c".to_string(),
+            "echo 'error: unknown option --no-session-persistence' >&2; exit 2".to_string(),
+        ],
+        &std::collections::HashMap::new(),
+        "/tmp",
+    )
+    .expect("spawn");
+    let session = open_with_protocol(input, protocol, None)
+        .await
+        .expect("session");
+
+    let error = session
+        .ensure_thread(ensure_input())
+        .await
+        .expect_err("an unsupported flag must fail the session");
+    assert!(
+        matches!(
+            error,
+            ProviderError::UnsupportedCapability { ref capability, .. }
+                if capability == "no_session_persistence"
+        ),
+        "unexpected error: {error:?}"
+    );
+}
+
+/// A CLI that dies for an unrelated reason must keep the generic protocol diagnostic; only the
+/// missing flag may be promoted to an unsupported-capability error.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unrelated_startup_failure_keeps_the_generic_protocol_error() {
+    let protocol = ClaudeProtocol::spawn(
+        "/bin/sh",
+        &[
+            "-c".to_string(),
+            "echo 'error: credentials expired' >&2; exit 2".to_string(),
+        ],
+        &std::collections::HashMap::new(),
+        "/tmp",
+    )
+    .expect("spawn");
+    let session = open_with_protocol(open_input(), protocol, None)
+        .await
+        .expect("session");
+
+    let error = session
+        .ensure_thread(ensure_input())
+        .await
+        .expect_err("a dead CLI must fail the session");
+    assert!(
+        matches!(error, ProviderError::Protocol { .. }),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        error.to_string().contains("credentials expired"),
+        "the child's own diagnostic must survive: {error}"
+    );
+}

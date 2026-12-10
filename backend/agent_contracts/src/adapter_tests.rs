@@ -185,6 +185,25 @@ impl ProviderAdapter for DummyAdapter {
 }
 
 #[test]
+fn session_teardown_hooks_default_to_a_safe_no_op() {
+    let session = DummySession {
+        instance_id: ProviderInstanceId::parse("acp-a").expect("valid id"),
+        session_id: ProviderSessionId::parse("ps-1").expect("valid session id"),
+        caps: ProviderCapabilities::default(),
+    };
+    block_on(async {
+        // A driver that declares nothing must report "not deleted" rather than claiming success,
+        // and must report its (absent) child process as already reaped.
+        assert!(!session.delete_session().await.expect("delete"));
+        assert!(
+            session
+                .wait_for_process_exit(std::time::Duration::from_millis(1))
+                .await
+        );
+    });
+}
+
+#[test]
 fn provider_adapter_and_session_traits_compose_end_to_end() {
     let adapter: Box<dyn ProviderAdapter> = Box::new(DummyAdapter);
     let id_a = ProviderInstanceId::parse("acp-a").expect("valid id");

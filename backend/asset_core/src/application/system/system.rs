@@ -35,7 +35,7 @@ impl AppService {
         let config = crate::backend::infrastructure::runtime::RuntimeConfig::from_environment()?;
         let runtime = AppService::bootstrap_runtime(
             config.db_path,
-            crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+            crate::backend::infrastructure::runtime::RuntimeRole::Cli,
         )
         .await?;
         Ok(Self::from_runtime(&runtime))
@@ -82,7 +82,7 @@ impl AppService {
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
         let runtime = AppService::bootstrap_runtime_isolated(
             db_path,
-            crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+            crate::backend::infrastructure::runtime::RuntimeRole::Cli,
         )
         .await?;
         Ok(Self::from_runtime(&runtime))

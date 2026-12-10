@@ -320,6 +320,23 @@ pub trait ProviderSession: Send + Sync {
         Ok(false)
     }
 
+    /// Deletes the native session so a traceless execution leaves nothing in the agent's history.
+    ///
+    /// Returns `Ok(false)` when the protocol declares no deletion at all, so callers can invoke
+    /// this unconditionally; a driver that declares deletion but fails returns `Err`.
+    async fn delete_session(&self) -> Result<bool, ProviderError> {
+        Ok(false)
+    }
+
+    /// Waits until any owned child process has actually exited.
+    ///
+    /// Teardown must await this **before** reclaiming a scratch directory: a child that is
+    /// still writing can recreate files after the directory is removed. A session that owns no
+    /// child process returns `true` immediately.
+    async fn wait_for_process_exit(&self, _timeout: std::time::Duration) -> bool {
+        true
+    }
+
     /// Gracefully closes the session and reaps any owned child process.
     async fn close(&self) -> Result<(), ProviderError>;
 }

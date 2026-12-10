@@ -65,14 +65,23 @@ pub use super::row_mappers::*;
 // 内部运行时目录白名单：只有真正落在应用运行时工作区里的会话才丢弃。
 // 不能用 `.assetiweave` 前缀判定——用户的正常会话读 memory / 写 library 时
 // projectPath 也会指向 `~/.assetiweave/...`，用前缀会把用户会话整条吞掉。
-const INTERNAL_EXECUTION_DIR_SEGMENTS: [&str; 6] = [
+const INTERNAL_EXECUTION_DIR_SEGMENTS: [&str; 8] = [
     "/agent-executions/",
     "/agent-runs/",
     "/agent-runtimes/",
     "/smoke_workspace/",
     "/.system_generated/",
     "/test-scratch/",
+    "/execution-scratch/",
+    "/assetiweave-probe/",
 ];
+
+/// 探活临时目录的唯一父段名。
+///
+/// 裸 `probe` 是极常见的用户项目目录名，所以不能只按「路径里出现 `/probe/`」判定：
+/// 只有当它后面还跟着至少一个子段（真实探活目录形如 `<cache>/probe/<pid>-<seq>`）时
+/// 才算内部运行时工作区。
+const PROBE_DIR_SEGMENT: &str = "/probe/";
 
 pub(super) fn is_internal_execution_workspace_path(project_path: Option<&str>) -> bool {
     let Some(path) = project_path else {
@@ -81,9 +90,16 @@ pub(super) fn is_internal_execution_workspace_path(project_path: Option<&str>) -
     let normalized = path.replace('\\', "/").to_lowercase();
     // 补一个尾斜杠，兼容路径正好停在运行时目录名上的情况。
     let padded = format!("{normalized}/");
-    INTERNAL_EXECUTION_DIR_SEGMENTS
+    if INTERNAL_EXECUTION_DIR_SEGMENTS
         .iter()
         .any(|segment| padded.contains(segment))
+    {
+        return true;
+    }
+    // `/probe/` 必须后面还有内容：路径恰好停在 `probe` 上时用户项目目录不能被吞掉。
+    padded
+        .find(PROBE_DIR_SEGMENT)
+        .is_some_and(|index| index + PROBE_DIR_SEGMENT.len() < padded.len())
 }
 
 /// 把单个路径折叠为便携锚点（`/Users/me/x` → `~/x`）。
