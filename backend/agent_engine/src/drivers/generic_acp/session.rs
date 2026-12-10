@@ -112,6 +112,20 @@ impl ProviderSession for GenericAcpSession {
                     }
                 }
             }
+            // `open_session` already created exactly one native session (and, for an internal
+            // one-shot task, permission-relocked it). Creating a second one here would orphan
+            // the first: teardown can only delete the id this slot holds, so the agent's own
+            // history would keep a session nobody can ever remove — the exact residue the
+            // traceless-execution contract forbids. Reuse the live session instead.
+            if let Ok(native) = self.native_session_id() {
+                let binding = self.binding_for(native)?;
+                self.runtime.emit_external(ProviderEvent::ThreadBound {
+                    thread_id: input.thread_id,
+                    provider_thread_id: binding.provider_thread_id.clone(),
+                    native_thread_id: binding.native_thread_id.clone(),
+                });
+                return Ok(binding);
+            }
         }
         let response = self.runtime.new_session(self.workspace.clone()).await?;
         self.store_native_session(&response.session_id);

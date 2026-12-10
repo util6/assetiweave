@@ -63,6 +63,20 @@ fn tool_kind(item_type: &str) -> ToolCallKind {
     }
 }
 
+/// Item types that carry the conversation itself and therefore have **no** tool side effect.
+///
+/// Codex streams `item/started` / `item/completed` for every item in a turn, including the
+/// user's own message and the model's answer. Treating those as tool calls would make the
+/// stateless one-shot no-tool lock abort every single translation before the model could
+/// answer, so they must be recognised and dropped. Unknown item types deliberately stay on
+/// the tool side: the safety lock must fail closed.
+fn is_conversational_item(item_type: &str) -> bool {
+    matches!(
+        item_type,
+        "userMessage" | "agentMessage" | "reasoning" | "plan" | "todoList" | "error"
+    )
+}
+
 fn tool_status(status: &str) -> ToolCallStatus {
     match status {
         "completed" => ToolCallStatus::Completed,
@@ -367,11 +381,23 @@ impl CodexEventMapper {
         let native_status = id_of(&turn, "status").unwrap_or_else(|| "completed".to_string());
         let error = turn.get("error");
         let error_info = error.and_then(|error| id_of(error, "codexErrorInfo"));
-        let provider_error = classify_codex_turn_error(
-            error.and_then(|error| id_of(error, "message")).as_deref(),
-            error_info.as_deref(),
-            None,
-        );
+        let error_message = error.and_then(|error| id_of(error, "message"));
+        let provider_error =
+            classify_codex_turn_error(error_message.as_deref(), error_info.as_deref(), None)
+                // A failed turn that is not a usage limit must keep its upstream message. Dropping it
+                // leaves the caller with a bare「provider turn failed」, which makes an environment
+                // problem (an unsupported model on this account, a gateway outage) undiagnosable.
+                .or_else(|| {
+                    let message = error_message?;
+                    Some(ProviderError::Protocol {
+                        operation: "turn/completed".to_string(),
+                        message: match error_info.as_deref() {
+                            Some(info) => format!("{message} ({info})"),
+                            None => message,
+                        },
+                        retryable: false,
+                    })
+                });
         let status = terminal_status(&native_status);
         vec![ProviderEvent::TurnTerminal {
             thread_id: self.thread_id.clone(),
@@ -424,6 +450,13 @@ impl CodexEventMapper {
                 child_thread_id: None,
                 native_session_id: id_of(item, "threadId"),
             }];
+        }
+
+        // The user's own message and the model's answer are items too, but they are not tool
+        // side effects. Emitting `ToolCallStarted` for them would trip the stateless one-shot
+        // no-tool lock on every turn before the model could answer at all.
+        if is_conversational_item(&item_type) {
+            return Vec::new();
         }
 
         let input = item.get("input").cloned().or_else(|| {
@@ -512,7 +545,7 @@ impl CodexEventMapper {
             }];
         }
 
-        if item_type == "reasoning" || item_type == "plan" {
+        if is_conversational_item(&item_type) {
             return Vec::new();
         }
 

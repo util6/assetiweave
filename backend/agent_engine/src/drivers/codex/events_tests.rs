@@ -242,3 +242,91 @@ fn maps_rate_limits_and_plan_updates() {
         other => panic!("unexpected events: {other:?}"),
     }
 }
+
+/// Codex streams `item/started` / `item/completed` for the user's own message and the model's
+/// answer too. Those must never surface as tool calls: the stateless one-shot no-tool lock
+/// aborts on the first tool event, so a false positive makes every Codex one-shot fail before
+/// the model can answer.
+#[test]
+fn conversational_items_are_never_reported_as_tool_calls() {
+    let mut mapper = mapper();
+    mapper.expect_turn(turn());
+    mapper.handle_notification(
+        "turn/started",
+        &json!({ "turn": { "id": "native-turn-1" } }),
+    );
+
+    for item_type in [
+        "userMessage",
+        "agentMessage",
+        "reasoning",
+        "plan",
+        "todoList",
+        "error",
+    ] {
+        let started = mapper.handle_notification(
+            "item/started",
+            &json!({
+                "turnId": "native-turn-1",
+                "item": { "id": format!("item-{item_type}"), "type": item_type },
+            }),
+        );
+        assert!(
+            started.is_empty(),
+            "item/started for {item_type} must not become a tool call: {started:?}"
+        );
+    }
+
+    for item_type in ["userMessage", "reasoning", "plan", "todoList", "error"] {
+        let completed = mapper.handle_notification(
+            "item/completed",
+            &json!({
+                "turnId": "native-turn-1",
+                "item": { "id": format!("done-{item_type}"), "type": item_type },
+            }),
+        );
+        assert!(
+            completed.is_empty(),
+            "item/completed for {item_type} must not become a tool call: {completed:?}"
+        );
+    }
+}
+
+/// A failed turn that is not a usage limit must keep the upstream message: swallowing it into
+/// a bare「provider turn failed」makes an environment problem undiagnosable.
+#[test]
+fn a_failed_turn_keeps_its_upstream_message() {
+    let mut mapper = mapper();
+    mapper.expect_turn(turn());
+    mapper.handle_notification(
+        "turn/started",
+        &json!({ "turn": { "id": "native-turn-1" } }),
+    );
+
+    let events = mapper.handle_notification(
+        "turn/completed",
+        &json!({
+            "turn": {
+                "id": "native-turn-1",
+                "status": "failed",
+                "error": {
+                    "message": "The 'gpt-6-astra' model is not supported when using Codex with a ChatGPT account.",
+                    "codexErrorInfo": "modelNotFound",
+                },
+            },
+        }),
+    );
+
+    let error = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::TurnTerminal { error, .. } => error.clone(),
+            _ => None,
+        })
+        .expect("a failed turn must carry an error");
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("gpt-6-astra") && rendered.contains("modelNotFound"),
+        "the upstream message must survive: {rendered}"
+    );
+}
