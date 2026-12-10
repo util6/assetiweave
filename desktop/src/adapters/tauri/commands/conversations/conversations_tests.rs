@@ -29,13 +29,12 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = get_conversation_adapter_package_task;
     let _ = install_conversation_script;
     let _ = get_conversation_script_install_task;
-    let _ = check_opencode_translation_availability;
+    let _ = check_translation_availability;
     let _ = check_prompt_optimization_availability;
-    let _ = translate_conversation_card_with_opencode;
     let _ = translate_conversation_card;
     let _ = optimize_prompt;
-    let _ = test_conversation_translation_connection;
     let _ = list_conversation_translation_models;
+    let _ = list_ai_business_bindings;
     let _ = start_conversation_card_translation;
     let _ = update_conversation_part_translation;
     let _ = sync_conversations;

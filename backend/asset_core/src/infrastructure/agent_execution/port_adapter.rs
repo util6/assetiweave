@@ -100,9 +100,13 @@ pub fn parse_model_descriptors_from_bytes(bytes: &[u8]) -> Vec<ModelDescriptor> 
         .collect()
 }
 
-/// Executes a legacy [`AiExecutionRequest`] through an [`AgentExecutionPort`] so callers such as
-/// desktop background tasks keep their existing error and result contracts during migration.
-pub async fn execute_legacy_compat_via_port(
+/// Executes a bound [`AiExecutionRequest`] through an [`AgentExecutionPort`].
+///
+/// The target is addressed by `provider_instance_id` **only**: `legacy_agent_id` is left
+/// unset so the execution bridge has no legacy/driver fallback to reach for. A caller that
+/// passes an id the control plane does not know gets `agent_not_found`, never a different
+/// instance (#407).
+pub async fn execute_bound_via_port(
     port: &dyn AgentExecutionPort,
     request: AiExecutionRequest,
 ) -> Result<AiExecutionResult, AiExecutionError> {
@@ -120,8 +124,14 @@ pub async fn execute_legacy_compat_via_port(
     };
     let port_request = AgentExecutionRequest {
         execution_id: request.execution_id,
-        target: AgentExecutionTarget::for_legacy_agent(fallback_agent_id.as_str())
-            .with_model(request.model),
+        target: AgentExecutionTarget::for_instance(
+            agent_contracts::ProviderInstanceId::parse(fallback_agent_id.as_str()).map_err(
+                |error| AiExecutionError::Output {
+                    message: format!("invalid bound instance id: {error}"),
+                },
+            )?,
+        )
+        .with_model(request.model),
         purpose: map_ai_purpose(request.purpose),
         mode,
         prompt: request.prompt,

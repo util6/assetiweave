@@ -1,7 +1,19 @@
+use agent_contracts::AiBusinessSlot;
+use serde_json::{json, Map, Value};
+
 use crate::backend::infrastructure::{
     app_settings::DEFAULT_AI_RUNTIME_CLI, InfraError, InfraResult,
 };
-use serde_json::{json, Value};
+
+/// Settings key holding the four core AI business bindings (#407).
+pub const AI_BUSINESS_BINDINGS_KEY: &str = "aiBusinessBindings";
+
+/// Canonical settings schema version produced by this build.
+///
+/// Bumped from 3 because the nine legacy action keys converged into four instance-level
+/// binding slots and the legacy `agentAssignments` / `agentCapabilityAssignments` /
+/// `agentModels` / `aiRuntime` migration inputs are no longer emitted.
+pub const CANONICAL_SETTINGS_SCHEMA_VERSION: u64 = 4;
 
 pub fn normalize_settings_paths(mut settings: Value) -> InfraResult<Value> {
     normalize_shared_ai_settings(&mut settings);
@@ -21,10 +33,11 @@ pub fn canonicalize_settings(settings: Value) -> InfraResult<Value> {
     let Some(root) = settings.as_object_mut() else {
         return Ok(settings);
     };
-    // These maps were migration inputs. Canonical action assignments contain
-    // the complete agent/model selection and are the only execution source.
+    // Migration inputs only: `aiBusinessBindings` is the sole execution source.
+    root.remove("agentAssignments");
     root.remove("agentCapabilityAssignments");
     root.remove("agentModels");
+    root.remove("aiRuntime");
     if let Some(translation) = root
         .get_mut("conversationTranslation")
         .and_then(Value::as_object_mut)
@@ -86,6 +99,13 @@ pub fn canonicalize_settings(settings: Value) -> InfraResult<Value> {
     Ok(settings)
 }
 
+/// Structural convergence of every legacy shape into the four `aiBusinessBindings` slots.
+///
+/// This layer is deliberately **pure**: it cannot see the control-plane instance list, so it
+/// keeps the legacy tool name verbatim in `providerInstanceId`. Whether that name still
+/// resolves to a live instance — and whether that instance satisfies the slot's capability
+/// gate — is decided at the business boundary, which reports「绑定需修复」instead of
+/// silently substituting another instance.
 fn normalize_shared_ai_settings(settings: &mut Value) {
     let Some(root) = settings.as_object_mut() else {
         return;
@@ -101,77 +121,30 @@ fn normalize_shared_ai_settings(settings: &mut Value) {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-
-    let cli = normalize_ai_runtime_cli(
-        stored_runtime
-            .get("cli")
-            .or_else(|| legacy_translation.get("cli")),
-    );
-    let model = normalize_ai_runtime_model(
+    let runtime_cli = {
+        let cli = normalize_identifier(
+            stored_runtime
+                .get("cli")
+                .or_else(|| legacy_translation.get("cli")),
+        );
+        if cli.is_empty() {
+            DEFAULT_AI_RUNTIME_CLI.to_string()
+        } else {
+            cli
+        }
+    };
+    let runtime_model = normalize_model(
         stored_runtime
             .get("model")
             .or_else(|| legacy_translation.get("model")),
     );
+
+    let bindings = build_ai_business_bindings(root, &runtime_cli, &runtime_model);
+    root.insert(AI_BUSINESS_BINDINGS_KEY.to_string(), Value::Object(bindings));
     root.insert(
-        "aiRuntime".to_string(),
-        json!({ "cli": cli, "model": model }),
+        "settingsSchemaVersion".to_string(),
+        json!(CANONICAL_SETTINGS_SCHEMA_VERSION),
     );
-    let mut agent_capabilities = root
-        .get("agentCapabilityAssignments")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let supported_capabilities = [
-        "cardTranslation",
-        "memory",
-        "memory.extraction",
-        "memory.generation",
-        "memory.project",
-        "memory.global",
-        "promptOptimization",
-    ];
-    let unknown_capabilities = agent_capabilities
-        .keys()
-        .filter(|key| !supported_capabilities.contains(&key.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    for key in unknown_capabilities {
-        agent_capabilities.remove(&key);
-        tracing::warn!(
-            action = "settings.agent_capability",
-            capability = %key,
-            "未知的 Agent capability 已禁用"
-        );
-    }
-    for service_id in ["cardTranslation", "memory", "promptOptimization"] {
-        let agent_id = normalize_agent_capability_agent_id(agent_capabilities.get(service_id), cli);
-        agent_capabilities.insert(service_id.to_string(), Value::String(agent_id));
-    }
-    let memory_agent = agent_capabilities
-        .get("memory")
-        .and_then(Value::as_str)
-        .unwrap_or(cli)
-        .to_string();
-    for service_id in [
-        "memory.extraction",
-        "memory.generation",
-        "memory.project",
-        "memory.global",
-        "memory.recall",
-    ] {
-        let agent_id =
-            normalize_agent_capability_agent_id(agent_capabilities.get(service_id), &memory_agent);
-        agent_capabilities.insert(service_id.to_string(), Value::String(agent_id));
-    }
-    root.insert(
-        "agentCapabilityAssignments".to_string(),
-        Value::Object(agent_capabilities),
-    );
-    root.insert(
-        "agentAssignments".to_string(),
-        normalize_canonical_agent_assignments(root, cli, &model),
-    );
-    root.insert("settingsSchemaVersion".to_string(), json!(3));
 
     let mut translation = legacy_translation;
     translation.remove("cli");
@@ -233,99 +206,144 @@ fn normalize_shared_ai_settings(settings: &mut Value) {
     root.insert("memory".to_string(), Value::Object(memory));
 }
 
-fn normalize_canonical_agent_assignments(
-    root: &serde_json::Map<String, Value>,
-    default_agent: &str,
+/// Legacy `agentAssignments` action keys that fold into `memory.cognition`, in merge order.
+///
+/// Only `memory.generation` ever had a production read point, so it wins; the three dead
+/// siblings are consulted afterwards purely so an existing user choice is not lost.
+const MEMORY_COGNITION_LEGACY_ACTIONS: [&str; 4] = [
+    "memory.generation",
+    "memory.extraction",
+    "memory.project",
+    "memory.global",
+];
+
+fn build_ai_business_bindings(
+    root: &Map<String, Value>,
+    runtime_cli: &str,
     runtime_model: &str,
-) -> Value {
-    let legacy = root
+) -> Map<String, Value> {
+    let canonical = root.get(AI_BUSINESS_BINDINGS_KEY).and_then(Value::as_object);
+    let assignments = root.get("agentAssignments").and_then(Value::as_object);
+    let capabilities = root
         .get("agentCapabilityAssignments")
         .and_then(Value::as_object);
     let agent_models = root.get("agentModels").and_then(Value::as_object);
-    let existing = root.get("agentAssignments").and_then(Value::as_object);
-    let has_canonical_assignments = existing.is_some();
-    let action_sources = [
-        ("translation.card", "cardTranslation"),
-        ("memory.extraction", "memory.extraction"),
-        ("memory.generation", "memory.generation"),
-        ("memory.project", "memory.project"),
-        ("memory.global", "memory.global"),
-        ("memory.recall", "memory.recall"),
-        ("prompt.optimization", "promptOptimization"),
-    ];
-    let mut assignments = serde_json::Map::new();
-    for (action_id, legacy_id) in action_sources {
-        let existing_assignment = existing
-            .and_then(|values| values.get(action_id))
-            .and_then(Value::as_object);
-        if has_canonical_assignments
-            && existing_assignment.is_none()
-            && !matches!(
-                action_id,
-                "memory.generation" | "memory.project" | "memory.global" | "memory.recall"
-            )
-        {
-            continue;
-        }
-        let fallback_agent = if action_id == "memory.generation" {
-            legacy
-                .and_then(|values| values.get("memory"))
-                .and_then(Value::as_str)
-                .unwrap_or(default_agent)
-        } else {
-            default_agent
+
+    let mut bindings = Map::new();
+    for slot in AiBusinessSlot::ALL {
+        let legacy_actions: &[&str] = match slot {
+            AiBusinessSlot::TranslationCard => &["translation.card"],
+            AiBusinessSlot::PromptOptimization => &["prompt.optimization"],
+            AiBusinessSlot::MemoryCognition => &MEMORY_COGNITION_LEGACY_ACTIONS,
+            AiBusinessSlot::MemoryRecall => &["memory.recall"],
         };
-        let legacy_agent = legacy
-            .and_then(|values| values.get(legacy_id))
-            .and_then(Value::as_str)
-            .unwrap_or(fallback_agent);
-        let agent_id = existing_assignment
-            .and_then(|assignment| assignment.get("agentId"))
-            .and_then(Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or(legacy_agent);
-        let model_id = existing_assignment
-            .and_then(|assignment| assignment.get("modelId"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .or_else(|| {
-                agent_models
-                    .and_then(|models| models.get(agent_id))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-            })
-            .or_else(|| (agent_id == default_agent).then_some(runtime_model))
-            .filter(|value| !value.is_empty());
-        assignments.insert(
-            action_id.to_string(),
-            json!({ "agentId": agent_id, "modelId": model_id }),
+        let legacy_service_ids: &[&str] = match slot {
+            AiBusinessSlot::TranslationCard => &["cardTranslation"],
+            AiBusinessSlot::PromptOptimization => &["promptOptimization"],
+            AiBusinessSlot::MemoryCognition => &[
+                "memory.generation",
+                "memory.extraction",
+                "memory.project",
+                "memory.global",
+                "memory",
+            ],
+            AiBusinessSlot::MemoryRecall => &["memory.recall", "memory"],
+        };
+
+        let (instance_id, model_id) = if let Some(entry) = canonical
+            .and_then(|values| values.get(slot.as_str()))
+            .and_then(Value::as_object)
+        {
+            // A canonical slot is authoritative: an explicitly unbound slot stays unbound
+            // rather than being refilled from a legacy key the user has since removed.
+            (
+                normalize_identifier(entry.get("providerInstanceId")),
+                normalize_optional_model(entry.get("modelId")),
+            )
+        } else {
+            let from_assignment = legacy_actions.iter().find_map(|action| {
+                assignments
+                    .and_then(|values| values.get(*action))
+                    .and_then(Value::as_object)
+            });
+            let instance_id = from_assignment
+                .and_then(|assignment| {
+                    let id = normalize_identifier(assignment.get("agentId"));
+                    (!id.is_empty()).then_some(id)
+                })
+                .or_else(|| {
+                    legacy_service_ids.iter().find_map(|service| {
+                        let id = normalize_identifier(
+                            capabilities.and_then(|values| values.get(*service)),
+                        );
+                        (!id.is_empty()).then_some(id)
+                    })
+                })
+                .unwrap_or_else(|| runtime_cli.to_string());
+            let model_id = from_assignment
+                .and_then(|assignment| normalize_optional_model(assignment.get("modelId")))
+                .or_else(|| {
+                    agent_models
+                        .and_then(|models| models.get(&instance_id))
+                        .and_then(|model| {
+                            let model = normalize_model(Some(model));
+                            (!model.is_empty()).then_some(model)
+                        })
+                })
+                .or_else(|| (instance_id == runtime_cli).then(|| runtime_model.to_string()))
+                .filter(|model| !model.is_empty());
+            (instance_id, model_id)
+        };
+
+        bindings.insert(
+            slot.as_str().to_string(),
+            json!({ "providerInstanceId": instance_id, "modelId": model_id }),
         );
     }
-    if let Some(existing) = existing {
+
+    if let Some(existing) = canonical {
         for key in existing.keys() {
-            if !assignments.contains_key(key) {
+            if AiBusinessSlot::parse(key).is_none() {
                 tracing::warn!(
-                    action = "settings.agent_assignment",
-                    action_id = %key,
-                    "未知的 Agent action assignment 已隔离"
+                    action = "settings.ai_business_binding",
+                    slot = %key,
+                    "未知的 AI 业务绑定槽位已隔离"
                 );
             }
         }
     }
-    Value::Object(assignments)
+
+    bindings
 }
 
-fn normalize_ai_runtime_cli(value: Option<&Value>) -> &'static str {
-    if value.and_then(Value::as_str) == Some("gemini") {
-        "gemini"
+/// Normalizes an identifier-ish string (agent id / instance id / legacy tool name).
+///
+/// Control characters become spaces, whitespace collapses, and anything longer than 128
+/// bytes is rejected as empty. The value is intentionally **not** validated against the
+/// control plane here — that is the business boundary's job.
+fn normalize_identifier(value: Option<&Value>) -> String {
+    let Some(value) = value.and_then(Value::as_str) else {
+        return String::new();
+    };
+    let normalized = value
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    let normalized = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.len() <= 128 {
+        normalized
     } else {
-        DEFAULT_AI_RUNTIME_CLI
+        String::new()
     }
 }
 
-fn normalize_ai_runtime_model(value: Option<&Value>) -> String {
+fn normalize_model(value: Option<&Value>) -> String {
     let Some(value) = value.and_then(Value::as_str) else {
         return String::new();
     };
@@ -347,26 +365,9 @@ fn normalize_ai_runtime_model(value: Option<&Value>) -> String {
     }
 }
 
-fn normalize_agent_capability_agent_id(value: Option<&Value>, fallback: &str) -> String {
-    let Some(value) = value.and_then(Value::as_str) else {
-        return fallback.to_string();
-    };
-    let normalized = value
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect::<String>();
-    let normalized = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
-    if normalized.is_empty() || normalized.len() > 128 {
-        fallback.to_string()
-    } else {
-        normalized
-    }
+fn normalize_optional_model(value: Option<&Value>) -> Option<String> {
+    let model = normalize_model(value);
+    (!model.is_empty()).then_some(model)
 }
 
 fn normalize_json_path_setting(value: &mut Value, path: &[&str]) -> InfraResult<()> {

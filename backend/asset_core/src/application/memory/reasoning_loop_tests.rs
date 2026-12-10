@@ -251,7 +251,7 @@ async fn test_inspect_and_commit_two_step_cycle() {
 
     let runtime =
         MockAgentRuntime::new(vec![Ok(step1_resp.to_string()), Ok(step2_resp.to_string())]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![
         (
@@ -317,7 +317,7 @@ async fn test_inspect_strict_fuse_at_max_one_round() {
 
     let runtime =
         MockAgentRuntime::new(vec![Ok(step1_resp.to_string()), Ok(step2_resp.to_string())]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![(1, "Q1".to_string(), "A1".to_string())];
     let qa_lookup = |_t| Some(("Q1 full".to_string(), "A1 full".to_string()));
@@ -352,7 +352,7 @@ async fn test_single_retry_on_syntax_error() {
         Ok(broken_first.to_string()),
         Ok(valid_retry.to_string()),
     ]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![(1, "Q".to_string(), "A".to_string())];
     let qa_lookup = |_t| None;
@@ -388,7 +388,7 @@ async fn test_retry_failure_aborts() {
         Ok(broken_first.to_string()),
         Ok(broken_second.to_string()),
     ]);
-    let agent_id = AgentId::parse("test-agent").unwrap();
+    let agent_id = agent_contracts::ProviderInstanceId::parse("test-agent").unwrap();
 
     let turns = vec![(1, "Q".to_string(), "A".to_string())];
     let qa_lookup = |_t| None;

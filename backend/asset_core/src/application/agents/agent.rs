@@ -1,13 +1,17 @@
 use agent_contracts::{
-    AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary, ModelDescriptor,
+    AiBusinessSlot, AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary,
+    ModelDescriptor,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::backend::application::agents::ai_bindings::{
+    bindings_view, resolve_binding, AiBusinessBindingsView, ResolvedAiBinding,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult;
 use crate::backend::domain::agents::{
-    ActionId, AgentCatalogEntry, AgentConnectionCheckMode, AgentId, DeclaredAgentCapabilities,
+    AgentCatalogEntry, AgentConnectionCheckMode, AgentId, DeclaredAgentCapabilities,
 };
 use crate::backend::infrastructure::agent_execution::{
     AgentConnectionResult, AgentModelOption, AgentModelsResult,
@@ -99,41 +103,28 @@ impl AppService {
         Ok(())
     }
 
-    pub fn resolve_available_agent_for(
-        &self,
-        action: &ActionId,
-    ) -> AppResult<(AgentId, Option<String>)> {
-        let settings = self.app_settings_value();
-        let (agent_id, model) =
-            crate::backend::application::agents::composition::resolve_agent_for(action, &settings)?;
-        let targets = self.agent_execution_port.list_available_targets();
-        if targets
-            .iter()
-            .any(|target| target_matches_agent(target, agent_id.as_str()))
-        {
-            return Ok((agent_id, model));
-        }
-        if let Some(first_available) = targets.into_iter().find(|target| target.available) {
-            if let Ok(fallback_id) = AgentId::parse(&first_available.target_id) {
-                tracing::warn!(
-                    action = %action.as_str(),
-                    configured_agent = %agent_id.as_str(),
-                    fallback_agent = %fallback_id.as_str(),
-                    "Configured agent is not available in the control plane; falling back to the first available target"
-                );
-                return Ok((fallback_id, None));
-            }
-        }
-        Ok((agent_id, model))
+    /// Reads the full「AI 业务绑定」view: four slots, their declared capability gates, the
+    /// persisted binding, and every control-plane instance with its slot-specific verdict.
+    pub async fn ai_business_bindings(&self) -> AppResult<AiBusinessBindingsView> {
+        let settings = crate::backend::infrastructure::app_settings::BackendSettings::from_value(
+            &self.app_settings_value(),
+        )?;
+        let candidates = self.agent_execution_port.list_binding_candidates().await;
+        Ok(bindings_view(&settings, &candidates))
     }
-}
 
-fn target_matches_agent(target: &AgentTargetSummary, agent_id: &str) -> bool {
-    target.target_id == agent_id
-        || target
-            .provider_instance_id
-            .as_ref()
-            .is_some_and(|instance_id| instance_id.as_str() == agent_id)
+    /// Resolves one slot into a dispatchable binding.
+    ///
+    /// **Never** substitutes another instance: an unusable binding surfaces as
+    /// `ai_binding_needs_repair` so the user can rebind, instead of silently spending a
+    /// different (possibly paid) engine's quota.
+    pub async fn resolve_ai_binding(&self, slot: AiBusinessSlot) -> AppResult<ResolvedAiBinding> {
+        let settings = crate::backend::infrastructure::app_settings::BackendSettings::from_value(
+            &self.app_settings_value(),
+        )?;
+        let candidates = self.agent_execution_port.list_binding_candidates().await;
+        resolve_binding(&settings, slot, &candidates)
+    }
 }
 
 fn catalog_entry_from_target(target: AgentTargetSummary) -> AgentCatalogEntry {

@@ -769,6 +769,10 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
             .unwrap_or_default()
     }
 
+    async fn list_binding_candidates(&self) -> Vec<agent_contracts::AgentBindingCandidate> {
+        self.binding_candidates().await
+    }
+
     fn cancel_all(&self) {
         self.cancelled.store(true, Ordering::Release);
         let persistent = Arc::clone(&self.persistent);
@@ -804,6 +808,12 @@ pub fn execution_error_view(error: &AgentExecutionPortError) -> AgentExecutionEr
 // `execution_bridge` so it can read the bridge's private shutdown flag.
 #[path = "execution_bridge_turn.rs"]
 mod turn;
+
+// Capability-aware binding candidates for the「AI 业务绑定」view (#407). Also a child
+// module so it can read the bridge's private `service` handle without touching any
+// existing hunk of this file.
+#[path = "execution_bridge_bindings.rs"]
+mod bindings;
 
 #[cfg(test)]
 #[path = "execution_bridge_tests.rs"]

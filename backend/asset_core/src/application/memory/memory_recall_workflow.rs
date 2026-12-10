@@ -79,7 +79,7 @@ impl AppService {
         params: MemoryRecallSessionCreateParams,
     ) -> AppResult<MemoryRecallSession> {
         let now = Utc::now().to_rfc3339();
-        let (agent_id, model) = self.resolve_recall_assignment()?;
+        let (agent_id, model) = self.resolve_recall_assignment().await?;
         let id = Uuid::new_v4().to_string();
         let session = MemoryRecallSession {
             id: id.clone(),

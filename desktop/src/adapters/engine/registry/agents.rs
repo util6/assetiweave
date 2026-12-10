@@ -29,7 +29,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        Service => |service, _params| service.check_prompt_optimization_availability(),
+        ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
         &[],
         None
     ),
@@ -111,7 +111,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| service.check_prompt_optimization_availability(),
+        ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
         &[],
         None
     ),

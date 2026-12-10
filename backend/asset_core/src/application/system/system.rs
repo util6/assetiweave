@@ -253,8 +253,7 @@ impl AppService {
         &self,
         settings: Value,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
-        self.validate_agent_capability_assignments(&settings)
-            .await?;
+        self.validate_ai_business_bindings(&settings)?;
         self.validate_memory_settings(&settings).await?;
         let home = self.runtime.config().home_dir.clone();
         // #345: a settings save bumps this tenant's `settings` revision in the
@@ -288,58 +287,57 @@ impl AppService {
         Ok(file)
     }
 
-    async fn validate_agent_capability_assignments(&self, settings: &Value) -> AppResult<()> {
-        let Some(assignments) = settings.get("agentAssignments").and_then(Value::as_object) else {
+    /// Structural validation of the four AI business binding slots.
+    ///
+    /// Deliberately **not** a liveness gate: a binding whose instance was uninstalled,
+    /// disabled or no longer satisfies the slot's capability class must still be
+    /// persistable so the UI can present it as「绑定需修复」. Rejecting it here would force
+    /// the migration layer to silently drop the user's record. Only malformed shapes
+    /// (unknown slot, non-string id, unparseable instance slug) are refused.
+    fn validate_ai_business_bindings(&self, settings: &Value) -> AppResult<()> {
+        let Some(bindings) = settings
+            .get(
+                crate::backend::infrastructure::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY,
+            )
+            .and_then(Value::as_object)
+        else {
             return Ok(());
         };
-        let previous = self.app_settings_value();
-        let previous_assignments = previous.get("agentAssignments").and_then(Value::as_object);
-        let targets = self.agent_execution_port.list_available_targets();
-        for (action_id, value) in assignments {
-            let Some(agent_id) = value
-                .get("agentId")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            else {
+        for (slot_id, value) in bindings {
+            let Some(slot) = agent_contracts::AiBusinessSlot::parse(slot_id) else {
                 return Err(AppError::Validation(format!(
-                    "agent_not_installed: invalid assignment for {action_id}"
+                    "ai_binding_slot_unknown: {slot_id}"
                 )));
             };
-            if previous_assignments
-                .and_then(|values| values.get(action_id))
-                .and_then(|assignment| assignment.get("agentId"))
+            let Some(object) = value.as_object() else {
+                return Err(AppError::Validation(format!(
+                    "ai_binding_invalid: {slot_id} must be an object"
+                )));
+            };
+            let Some(instance_id) = object
+                .get("providerInstanceId")
                 .and_then(Value::as_str)
-                == Some(agent_id)
+                .map(str::trim)
+            else {
+                return Err(AppError::Validation(format!(
+                    "ai_binding_invalid: {slot_id} providerInstanceId must be a string"
+                )));
+            };
+            if !instance_id.is_empty()
+                && agent_contracts::ProviderInstanceId::parse(instance_id).is_err()
             {
-                continue;
+                return Err(AppError::Validation(format!(
+                    "ai_binding_invalid: {} providerInstanceId is not a valid instance slug",
+                    slot.as_str()
+                )));
             }
-            match action_id.as_str() {
-                "translation.card"
-                | "memory.extraction"
-                | "memory.generation"
-                | "memory.project"
-                | "memory.global"
-                | "memory.recall"
-                | "prompt.optimization" => {}
-                other => {
+            if let Some(model) = object.get("modelId") {
+                if !model.is_null() && !model.is_string() {
                     return Err(AppError::Validation(format!(
-                        "agent_capability_unsupported: unknown action {other}"
+                        "ai_binding_invalid: {} modelId must be a string or null",
+                        slot.as_str()
                     )));
                 }
-            }
-            let target = targets
-                .iter()
-                .find(|candidate| {
-                    candidate.target_id == agent_id
-                        || candidate
-                            .provider_instance_id
-                            .as_ref()
-                            .is_some_and(|id| id.as_str() == agent_id)
-                })
-                .ok_or_else(|| AppError::NotFound(format!("agent_not_installed: {agent_id}")))?;
-            if !target.available {
-                return Err(AppError::Conflict(format!("agent_not_ready: {agent_id}")));
             }
         }
         Ok(())
