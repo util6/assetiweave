@@ -61,7 +61,7 @@ aiwc conversation sync --dry-run
 aiwc conversation sync
 ```
 
-用 `conversation list --format json` 时，先看信封同级 `meta.sync.status`（`ok` / `partial` / `failed` / `empty` / `skipped`）与 `meta.last_sync_at`，`status != "ok"` 再决定是否补一次显式 `sync`。
+用 `conversation list --format json` 时，先看信封同级 `meta.sync.status`（`ok` / `partial` / `failed` / `empty` / `skipped`）与 `meta.last_sync_at`，`status != "ok"` 再决定是否补一次显式 `sync`。注意 `failed` 优先于 `partial`：超时取消一律判 `failed`（即使另有数据源成功）；`Last sync` 读取失败会降级为 `never` 并在 stderr 留一行提示，`meta.last_sync_at` 为 `null` 不代表「从未同步过」。
 
 网页采集脚本失效、认证过期或环境缺失时，不在本 Skill 内猜测修复；改用 `assetiweave-web-conversation-repair`。
 

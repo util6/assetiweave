@@ -473,7 +473,9 @@ Hint: use --time 24h to see delta activity, or aiwc conversation outline <SHORT_
 Last sync: 2h ago
 ```
 
-`Last sync` 三态：有成功 session 同步记录 → 相对时间（`45s ago` / `3m ago` / `2h ago` / `5d ago`，超过 30 天显示 `YYYY-MM-DD`）；当前作用域内无成功同步记录 → 字面量 `never`（**不等于**「从未同步过」——适配器 unregister 后历史时间会从作用域聚合里消失）；`--adapter` 指向 web 适配器 → `—`（session 同步时间对 web 作用域无意义）。
+`Last sync` 三态：有成功 session 同步记录 → 相对时间（`45s ago` / `3m ago` / `2h ago` / `5d ago`，超过 30 天显示 `YYYY-MM-DD`）；当前作用域内无成功同步记录 → 字面量 `never`（**不等于**「从未同步过」——适配器 unregister 后历史时间会从作用域聚合里消失）；`--adapter` 指向 web 适配器 → `—`（session 同步时间对 web 作用域无意义）。**其中 `—` 在人类表格里当前取不到**：`--adapter` 是 JSON 扩展参数（必须带 `--format json`），所以表格实际只会出现「相对时间」与 `never` 两种；web 作用域只在 JSON 侧体现为 `last_sync_at: null` + `sync.status: "empty"`。
+
+**读取失败也降级，不会让 list 失败**：同步时间读不出来（SQLite 锁竞争等）时，命令照常出表并展示 `Last sync: never`，同时在 stderr 打一行 `Warning: could not read the last sync time (...)`；`--adapter` 下适配器表读不出来时，按「非 web 作用域」继续读历史时间，stderr 是一行 `Warning: could not read conversation adapters (...); assuming a non-web scope for the Last sync line`。两种情况都不带 `Hint:`、退出码 0。所以 `never` 有两种来源（确实无记录 / 读取失败），展示上不可区分，只能靠 stderr 留痕分辨；反过来，没有告警也不能断定「一定同步过」。
 
 `--format json` 的信封同级新增可选 `meta`，`data` 结构完全不变（旧消费逻辑零破坏）：
 
@@ -506,9 +508,9 @@ Last sync: 2h ago
 }
 ```
 
-- `meta.sync.status` 五态：`ok` / `partial`（部分适配器失败）/ `failed`（整体失败，含预算超时与 SQLite 锁竞争）/ `empty`（无可同步对象，空跑）/ `skipped`（`--no-sync`，只读缓存快照）。
+- `meta.sync.status` 五态：`ok` / `partial`（有数据源成功，但另有数据源失败**或被跳过**）/ `failed`（整体失败，含超时取消与 SQLite 锁竞争）/ `empty`（无可同步对象，空跑）/ `skipped`（`--no-sync`，只读缓存快照）。**超时取消一律判 `failed`，优先于 `partial`**：即使另有数据源成功，本轮也是被掐断的，不能当成「部分成功」。
 - `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
-- `meta.last_sync_at`：「当前作用域内最近一次成功 session 同步的记录时间」，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示当前作用域内没有成功同步记录。
+- `meta.last_sync_at`：「当前作用域内最近一次成功 session 同步的记录时间」，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示本次拿不到成功同步时间（没有记录，或读取失败——后者 stderr 会有告警）。
 - **降级不阻塞**：轻同步 `partial` / `failed` / 超时都不会让命令失败——stderr 打一行 `Warning: ...`，`data` 照常返回，**退出码仍为 0**。
 - 只有 `conversation list` 带 `meta`；其余命令的 JSON 输出与改造前**逐字节一致**（不会出现 `"meta": null`）。
 
