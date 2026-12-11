@@ -22,11 +22,11 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 - **所有命令强制携带 `--format json`**：
   AI 调用任何 `aiwc` CLI 命令时，**必须显式附加 `--format json` 参数**，统一解析标准 JSON 信封 `{"ok": true, "data": ...}`（错误时为 `{"ok": false, "error": ...}`）。严禁在不带 `--format json` 的默认终端表格（Table）模式下调用。
 - **人模式极简 = JSON 扩展参数必须显式开门**：
-  部分低频精密参数（如 `conversation list` 的 `--unprocessed`、`--parent`、`--adapter`、`--current-project`）在人模式下被隐藏，它们只在带 `--format json` 时可用；漏加会得到 `JSON_MODE_REQUIRED` 错误与可直接照抄的修复提示。看到该错误时补 `--format json`，不要去掉参数。
+  部分低频精密参数（如 `conversation list` 的 `--unprocessed`、`--parent`、`--adapter`、`--current-project`）在人模式下被隐藏，它们只在带 `--format json` 时可用；漏加会得到 `JSON_MODE_REQUIRED` 错误与可直接照抄的修复提示。看到该错误时补 `--format json`，不要去掉参数。注意 `--no-sync` **不属**这一层：它是人类可见参数，两种模式都可直接使用。
 - **乐观执行与零试探原则**：
   默认假设运行时正常，直接按本文档契约调用业务命令；**严禁在启动时执行 `doctor` 或逐条 `--help` 试探**。只有契约确实存疑时，才跑一次 `--help-all` 自省。
-- **执行 `conversation` 命令前必须先增量同步（Sync-Before-Read）**：
-  在单次任务中，首次执行任何 `aiwc conversation ...` 命令（`list`、`search`、`outline`、`card get`）前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保本地 SQLite 会话库与索引已纳入最新对话与新增轮次。同一轮任务内同步一次即可，后续连续 `outline`/`card get` 下钻无需重复同步；如仅需排查本地编程会话可附加 `--kind session`；常规场景严禁擅自使用 `--full` / `--force`；若遇 SQLite 瞬时锁占用按第 5 节间隔 3~5 秒重试。
+- **`conversation list` 自带前置轻同步，其余取证命令按需同步**：
+  `aiwc conversation list` 在列举前**默认会先跑一次轻量本地增量同步**（仅 `session` 记录、跳过联网查价、10 秒预算、带 `--adapter` 时收敛到该适配器），所以 `list` **不需要**任何手工 `sync` 前置，直接调用即可；需要零写入时加 `--no-sync` 显式跳过。`search` / `outline` / `card get` **保持纯读、不自带同步**——只有在确实需要刚落盘的最新记录时，才在其前执行一次 `aiwc conversation sync --incremental --format json`（同一轮任务内一次即可）；如仅需排查本地编程会话可附加 `--kind session`；常规场景严禁擅自使用 `--full` / `--force`；若遇 SQLite 瞬时锁占用按第 5 节间隔 3~5 秒重试。
 
 
 ---
@@ -34,36 +34,36 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 ## 1. 逐级取证事实求证协议 (Progressive Evidence & Fact Verification Protocol)
 
 ### 双入口取证流 (Dual-Entry Verification Flow)
-> **前置同步铁律**：只要本次任务会调用任何 `aiwc conversation` 命令（无论走入口 A 还是入口 B），在首次调用前**必须先执行一次** `aiwc conversation sync --incremental --format json`（同一轮任务内同步一次即可）。
+> **同步边界**：走 `aiwc conversation list` 时**不要**手工前置 `sync`（命令自带一次轻量增量同步），需要零写入时用 `--no-sync`；只有直接走 `search` / `outline` / `card get` 且需要最新记录时，才先执行一次 `aiwc conversation sync --incremental --format json`（同一轮任务内一次即可）。
 
 用户的使用场景分为两种入口，**两者必须最终无缝汇入三档逐级取证链路**：
 
 1. **入口 A：精确短 ID 入口 (Direct Short-ID Entry)**
    - 当用户 Prompt、问题输入或记忆锚点中已提供 8 位十六进制短 ID（例如 `dff13ef0`）或完整 Session/Turn/Card ID 时（支持一次传入 1 个或多个 ID）：
-   - **完成前置增量同步后，直接调用**骨架还原命令（推荐 L1 骨架档）：
+   - **直接调用**骨架还原命令（推荐 L1 骨架档）；仅当该会话是刚刚产生、可能尚未落库时，才先补一次 `aiwc conversation sync --incremental --format json`：
      ```bash
-     aiwc conversation sync --incremental --format json
      aiwc conversation outline <id1> [<id2> ...] --layer outline --format json
+     # 需要刚落盘的最新记录时，才在前面加一行：
+     # aiwc conversation sync --incremental --format json
      ```
 
 2. **入口 B：自然语言模糊回忆与近期工作入口 (Natural Language Recall Entry · 用户核心场景)**
    - 当用户用自然语言提问回忆历史事实、近期研发进展、待探索悬空分支或排查经过时：
-   - **第 1 步：前置增量同步并定位候选会话或记忆分支**：
-     若本次流程需要检索或读取 `conversation` 记录，**先执行一次增量同步**再执行 `search` / `list`（纯调用 `aiwc memory recent get` / `aiwc memory project get` 读取已沉淀的记忆缓存视图时可不前置 `sync`，但一旦衔接任何 `conversation` 命令必须先完成一次增量同步）：
+   - **第 1 步：定位候选会话或记忆分支**：
+     `aiwc conversation list` **自带轻量前置同步**，直接用即可；`aiwc conversation search` 是纯读、不自带同步，若需要刚落盘的最新记录，在 `search` 前补一次增量同步（纯调用 `aiwc memory recent get` / `aiwc memory project get` 读取已沉淀的记忆缓存视图时无需任何同步）：
      ```bash
-     # 首次执行 conversation 命令前必须先增量同步（同轮任务内一次即可）
-     aiwc conversation sync --incremental --format json
-
-     # 按关键词跨会话检索命中卡片
+     # 按关键词跨会话检索命中卡片（需要最新记录时才先执行下面注释掉的那行）
+     # aiwc conversation sync --incremental --format json
      aiwc conversation search --query "<关键词>" --limit 10 --format json
 
-     # 或查看近期活跃会话列表（含 project_slug 与水位）
+     # 或查看近期活跃会话列表（自带前置轻同步；--no-sync 可显式跳过，零写入）
      aiwc conversation list --time 48h --format json
 
      # 或读取近期工作（读时时间段纯粹切片：--time <N>h|<N>d，或 --all）
      aiwc memory recent get --time 48h --format json
      aiwc memory project get --current-project --format json
      ```
+   - **第 1.5 步：先看 `meta` 再决定是否补同步**：`conversation list --format json` 的信封同级带 `meta.sync.status`（`ok` / `partial` / `failed` / `empty` / `skipped`）与 `meta.last_sync_at`。`status` 非 `ok` 时才考虑补一次显式 `sync`；`last_sync_at` 可用来向用户说明数据截止时间（`null` 只表示当前作用域内没有成功同步记录，**不等于**「从未同步过」）。
    - **第 2 步：提取 Session 短 ID 并立刻衔接取证**：
      一旦从搜索命中结果、会话列表或记忆锚点（`[<short-id>#T<turn>]`）中定位到候选会话，**必须当场提取其 8 位短 ID，立即无缝触发 L1 骨架还原**（若有多个候选短 ID，可一次批量传入）：
      ```bash
@@ -80,15 +80,28 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 
 | 何时用 | 用哪条 | 为什么是它 |
 | --- | --- | --- |
-| 本轮第一次要碰 `conversation` 数据 | `aiwc conversation sync`（默认 `--incremental`） | 不先同步就会读到旧索引，甚至把「还没落库」误判成「历史里没有」；常规严禁 `--full` / `--force` |
+| 接下来要走纯读命令（`search` / `outline` / `card get`）且需要最新记录 | `aiwc conversation sync`（默认 `--incremental`） | 这三条纯读命令**不自带同步**，不先同步就会读到旧索引；`conversation list` 已自带轻同步，不要给它手工前置 `sync`；常规严禁 `--full` / `--force` |
 | 只知道关键词，不知道落在哪个会话 | `aiwc conversation search` | 跨全部索引做卡片级检索；命中子代理内部会附带父会话面包屑 |
-| 知道大概主题/项目，要挑会话 | `aiwc conversation list` | 会话粒度清单，带 `project_slug`、`watermark`、`unprocessed_turns`；时间一律用 `--time <N>h` / `<N>d` |
+| 知道大概主题/项目，要挑会话 | `aiwc conversation list` | 会话粒度清单，带 `project_slug`、`watermark`、`unprocessed_turns`；**默认先做一次轻量增量同步**（`--no-sync` 可显式跳过），不需要手工 `sync` 前置；时间一律用 `--time <N>h` / `<N>d`；信封 `meta` 见下 |
 | 已拿到 session / turn / card ID（含 8 位短 ID） | `aiwc conversation outline` | 唯一的结构骨架入口，按 `--layer` 选信息量档位 |
 | 已定位到某张卡片，要看正文 | `aiwc conversation card get` | O(1) 直读单卡正文，避免为一张卡片展开整个会话 |
 | 想先看记忆层已经沉淀了什么，再决定是否下钻原始会话 | `aiwc memory recent get` / `aiwc memory project get` | 读时切片与项目投影，零写入，比扫原始会话省一个数量级 Token |
 | 需要强类型状态树做程序化判断 | `aiwc memory state get` | 直接给 `.state/projects/<slug>.json` 的树结构，不受 Markdown 投影裁剪 |
 | 要把某个悬空叶子打勾或作废 | `aiwc memory status` | 严格二态的唯一写入口，自动重绘 Markdown |
 | 要把一轮提炼结果落盘 | `aiwc memory commit` | 批量、原子，并自动推进水位（详见 `assetiweave-memory-generation` Skill） |
+
+> **`conversation list` 的 `meta` 契约（数据新鲜度）**：`data` 仍是原来的会话数组（结构未变），信封同级新增可选 `meta`：
+>
+> ```json
+> { "ok": true, "data": [ ...会话数组... ],
+>   "meta": { "last_sync_at": "2026-12-11T01:20:03+00:00",
+>             "sync": { "status": "ok", "warning": null } } }
+> ```
+>
+> - `meta.sync.status` 五态：`ok`（正常）/ `partial`（部分适配器失败）/ `failed`（整体失败或超时）/ `empty`（无可同步对象，空跑）/ `skipped`（显式 `--no-sync`）。
+> - `meta.sync.warning`：失败时的单行告警（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
+> - `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示当前作用域内没有成功同步记录（**不等于**「从未同步过」——适配器被 unregister 后历史记录也会从作用域聚合里消失）。
+> - 轻同步失败/超时**不阻塞**：只降级为 stderr 一行告警，`data` 照常返回、退出码仍为 0；不带 `meta` 的其他命令输出与之前逐字节一致。
 
 **选型判断标准**：能命中关键词就别遍历列表；能从记忆层读到结论就别下钻原始会话；能读骨架就别拉正文；能批量传 ID 就别逐个 `outline`。
 
