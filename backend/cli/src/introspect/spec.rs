@@ -42,6 +42,15 @@ const MUTATING_VERBS: &[&str] = &[
 /// 需要显式确认的开关名。
 const CONFIRMATION_FLAGS: &[&str] = &["--yes", "--confirm", "--force"];
 
+/// 动词本身只读、但因编排而写状态的完整命令路径。
+///
+/// 只按 `join(" ")` 后的完整路径精确匹配：绝不能把 `"list"` 塞进
+/// [`MUTATING_VERBS`]，那会把所有域的 `list` 一律误判为写命令。
+const MUTATING_PATHS: &[&str] = &[
+    // #422：list 默认先做轻量增量同步，会写本地状态。
+    "conversation list",
+];
+
 /// 单个参数（选项或位置参数）的语法事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArgSpec {
@@ -456,7 +465,11 @@ fn derive_risk(
         .next()
         .filter(|segment| !segment.is_empty())
         .unwrap_or(name);
-    let mutates_state = MUTATING_VERBS.contains(&verb) || supports_dry_run || requires_confirmation;
+    // #422：`conversation list` 默认先做一次轻量增量同步，会写本地 SQLite 状态。
+    let mutates_state = MUTATING_VERBS.contains(&verb)
+        || supports_dry_run
+        || requires_confirmation
+        || MUTATING_PATHS.contains(&path);
 
     RiskProfile {
         supports_dry_run,
