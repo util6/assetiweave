@@ -271,7 +271,7 @@ async fn migrate_to_m005(pool: &SqlitePool) {
     assert!(!previous.is_empty(), "the pre-M006 schema must exist");
     let legacy = Migrator {
         migrations: std::borrow::Cow::Owned(previous),
-        ..Migrator::default()
+        ..Migrator::DEFAULT
     };
     legacy.run(pool).await.expect("legacy migrations");
 }
