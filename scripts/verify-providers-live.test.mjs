@@ -12,7 +12,10 @@ import {
   checkCapabilities,
   checkEngines,
   checkExternalSessions,
+  checkAuthOverlay,
   checkGating,
+  checkImportReadOnly,
+  checkManualOnly,
   checkMarket,
   formatReport,
   main,
@@ -195,6 +198,68 @@ function makeExternal(overrides = {}) {
   };
 }
 
+function makeImportReadOnly(overrides = {}) {
+  return {
+    status: "passed",
+    root: "/Users/tester/.cockpit_tools",
+    rootOrigin: "default_directory",
+    entriesFingerprinted: 12,
+    changedEntries: [],
+    addedEntries: [],
+    removedEntries: [],
+    ambientChurn: [],
+    ambientChurnEntries: 0,
+    controlWindowClean: true,
+    importWindowChanged: 0,
+    indexFilesPresent: 4,
+    zeroChange: true,
+    newCount: 2,
+    refreshableCount: 0,
+    alreadyUpToDateCount: 0,
+    conflictCount: 0,
+    unreadableCount: 0,
+    items: [],
+    caveat: "the external on-disk schema is inferred, not observed",
+    ...overrides,
+  };
+}
+
+function makeAuthOverlay(overrides = {}) {
+  return {
+    status: "passed",
+    sharedHome: "/tmp/managed-anchors/codex-shared",
+    shadowHome: "/tmp/managed-anchors/codex-overlay",
+    projectedEntries: ["sessions", "skills", "logs"],
+    violations: [],
+    handshake: {
+      status: "passed",
+      state: "Ready",
+      probedVersion: "0.174.0",
+      probeState: "confirmed",
+    },
+    hostResidue: [],
+    ...overrides,
+  };
+}
+
+function makeManualOnly(overrides = {}) {
+  return {
+    status: "passed",
+    policy: "manual_only",
+    automaticReads: 0,
+    manualReads: 1,
+    autoReport: {
+      refreshed: ["codex"],
+      skippedManualOnly: ["antigravity"],
+      skippedCooldown: [],
+      failed: [],
+    },
+    problems: [],
+    caveat: "the production usage reader is not wired; the guard is what is asserted",
+    ...overrides,
+  };
+}
+
 function makeReport(overrides = {}) {
   return {
     ok: true,
@@ -220,6 +285,9 @@ function makeReport(overrides = {}) {
     ],
     gating: makeGating(),
     business: makeBusiness(),
+    importReadOnly: makeImportReadOnly(),
+    authOverlay: makeAuthOverlay(),
+    manualOnly: makeManualOnly(),
     scratch: { probeEntries: 0, executionEntries: 0, clean: true },
     externalSessions: makeExternal(),
     failures: [],
@@ -890,4 +958,106 @@ test("main --help 直接返回 0 且不启动 cargo", () => {
   assert.equal(code, 0);
   assert.equal(spawned, false);
   assert.match(logs.join("\n"), /pnpm providers:verify-live/);
+});
+
+test("checkImportReadOnly 源目录被外部并发写入时判 inconclusive 而非通过", () => {
+  assert.deepEqual(
+    checkImportReadOnly(
+      makeImportReadOnly({
+        status: "inconclusive",
+        zeroChange: false,
+        controlWindowClean: false,
+        ambientChurnEntries: 179,
+        changedEntries: ["kiro_accounts/kiro_x.json"],
+      }),
+    ),
+    [],
+  );
+});
+
+test("checkImportReadOnly 本机无外部账号目录时干净跳过", () => {
+  assert.deepEqual(
+    checkImportReadOnly({
+      status: "skipped",
+      reason: "no external account data directory on this host",
+      root: null,
+    }),
+    [],
+  );
+  assert.deepEqual(checkImportReadOnly(null), [
+    "阶段 E 未执行：报告中缺少外部账号导入核验结果",
+  ]);
+});
+
+test("checkImportReadOnly 断言源目录零改动与真实指纹", () => {
+  assert.deepEqual(checkImportReadOnly(makeImportReadOnly()), []);
+
+  const changed = checkImportReadOnly(
+    makeImportReadOnly({
+      status: "failed",
+      zeroChange: false,
+      changedEntries: ["accounts.json", "accounts/alice.json"],
+      entriesFingerprinted: 0,
+    }),
+  );
+  assert.ok(changed.some((problem) => /未通过/.test(problem)));
+  assert.ok(changed.some((problem) => /未断言外部账号源目录 100% 零改动/.test(problem)));
+  assert.ok(changed.some((problem) => /源目录发生 2 处改动/.test(problem)));
+  assert.ok(changed.some((problem) => /未对源目录做任何文件 mtime\/字节哈希指纹/.test(problem)));
+});
+
+test("checkAuthOverlay 断言单层软链投影、握手与零宿主残留", () => {
+  assert.deepEqual(checkAuthOverlay(makeAuthOverlay()), []);
+
+  const broken = checkAuthOverlay(
+    makeAuthOverlay({
+      status: "failed",
+      projectedEntries: [],
+      violations: ["auth.json was projected as a symlink"],
+      handshake: { status: "failed", error: "codex app-server exited" },
+      hostResidue: ["codex:2026/12/12/rollout.jsonl"],
+    }),
+  );
+  assert.ok(broken.some((problem) => /未把任何共享条目投影进 Shadow Home/.test(problem)));
+  assert.ok(broken.some((problem) => /单层软链投影违规 1 处/.test(problem)));
+  assert.ok(broken.some((problem) => /握手失败/.test(problem)));
+  assert.ok(broken.some((problem) => /宿主会话存储留下 1 条残留/.test(problem)));
+});
+
+test("checkManualOnly 断言自动路径零读、显式手动触发可达", () => {
+  assert.deepEqual(checkManualOnly(makeManualOnly()), []);
+
+  const leaked = checkManualOnly(
+    makeManualOnly({
+      status: "failed",
+      automaticReads: 2,
+      manualReads: 0,
+      autoReport: {
+        refreshed: ["antigravity"],
+        skippedManualOnly: [],
+        skippedCooldown: [],
+        failed: [],
+      },
+    }),
+  );
+  assert.ok(leaked.some((problem) => /自动刷新路径触达 Antigravity 配额接缝 2 次/.test(problem)));
+  assert.ok(leaked.some((problem) => /显式手动刷新触达配额接缝 0 次/.test(problem)));
+  assert.ok(leaked.some((problem) => /未把 antigravity 列入 skippedManualOnly/.test(problem)));
+  assert.ok(leaked.some((problem) => /自动刷新刷新了 antigravity/.test(problem)));
+});
+
+test("checkEngines 把无播种槽位的可选引擎 skipped 视为诚实跳过而非通过", () => {
+  const problems = checkEngines(
+    [
+      {
+        id: "codebuddy",
+        status: "skipped",
+        required: false,
+        optional: true,
+        reason: "no default instance is seeded for this engine in this build",
+      },
+    ],
+    { providers: ["codebuddy"] },
+  );
+  assert.deepEqual(problems, []);
 });

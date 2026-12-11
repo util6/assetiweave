@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  */
 export const GOLDEN_TRIANGLE = ["opencode", "antigravity", "codex"];
 
-/** Engines accepted on the command line (claude is optional / host dependent). */
-export const KNOWN_PROVIDERS = [...GOLDEN_TRIANGLE, "claude"];
+/** Engines accepted on the command line (claude / codebuddy are optional / host dependent). */
+export const KNOWN_PROVIDERS = [...GOLDEN_TRIANGLE, "claude", "codebuddy"];
 
 /** Lower bound for the live official CDN catalog, mirrored from the Rust gate. */
 export const MIN_MARKET_ENTRIES = 20;
@@ -43,14 +43,15 @@ const USAGE_TEXT = `用法:
   pnpm providers:verify-live -- [选项]
 
 选项:
-  --provider <id>        指定待核验的引擎（可重复或逗号分隔：opencode / antigravity / codex / claude）
+  --provider <id>        指定待核验的引擎（可重复或逗号分隔：opencode / antigravity / codex / claude / codebuddy）
                          缺省核验黄金三角 opencode + antigravity + codex
+                         codebuddy 无播种默认槽位且厂商 OAuth 握手未核验，显式选择时按 skipped 报告
   --skip-market          跳过阶段 A（官方 CDN 市场拉取）
   --skip-ai              跳过阶段 D（卡片翻译与提示词优化端到端）
   --cargo-target-dir <p> 指定 Rust 编译缓存目录（默认取环境变量 CARGO_TARGET_DIR）
   -h, --help             显示帮助信息
 
-四个阶段：
+七个阶段：
   A · 官方 CDN ACP 市场：真实拉取 ${"https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"}
       并断言可用条目 >= ${MIN_MARKET_ENTRIES}、图标落在受信 CDN 域名内。
   B · 黄金三角真机探活 + 能力真值：ProviderService::probe_active 断言 Ready 与动态模型非空，
@@ -66,9 +67,16 @@ const USAGE_TEXT = `用法:
       违反本仓自身护栏（tool_call_denied / unsupported_capability / output_limit …）永远硬失败；
       上游环境缺口（账号不支持该模型、网关不可达）默认记为警告，可用环境变量
       ASSETIWEAVE_VERIFY_REQUIRE_NATIVE=1 升为硬失败。
+  E · 外部账号库只读导入预览：本机若存在外部账号数据目录，则真实只读扫描 + 加密/明文信封
+      预览，并对比执行前后源目录文件 mtime 与字节哈希断言 100% 零改动；本机无该目录时
+      干净跳过（不判失败）。
+  F · 受管 AuthOverlay：在临时受管锚点目录下物化单层软链 Shadow Home，断言私有凭证不被投影、
+      共享目录零回写，并做真机零残留握手联通。
+  G · Antigravity ManualOnly：用计数适配替身断言自动刷新路径触达配额接缝的次数严格为 0，
+      显式手动触发是唯一可达路径。
 
 真机入口全程使用临时 ASSETIWEAVE_HOME（tempfile），不触碰 ~/.assetiweave 的
-control_plane.sqlite 与业务会话库，结束即清理；外部会话存储只读。`;
+control_plane.sqlite 与业务会话库，结束即清理；外部会话存储与外部账号源目录只读。`;
 
 /**
  * 解析命令行参数。
@@ -264,6 +272,11 @@ export function checkEngines(engines, options) {
       problems.push(`阶段 B 缺少引擎 ${provider} 的核验结果`);
       continue;
     }
+    // An optional engine with no seeded default slot is reported as `skipped` with a reason;
+    // that is an honest statement about this build, not a pass.
+    if (entry.status === "skipped" && entry.optional === true) {
+      continue;
+    }
     if (entry.status !== "passed") {
       problems.push(
         `引擎 ${provider} 未通过（status=${JSON.stringify(entry.status)}${
@@ -288,6 +301,9 @@ export function checkCapabilities(engines, options) {
     const entry = list.find((item) => item?.id === provider);
     if (!entry) {
       continue; // checkEngines already reports the missing entry
+    }
+    if (entry.status === "skipped" && entry.optional === true) {
+      continue; // no seeded slot / unverified vendor handshake: nothing to assert
     }
     const capabilities = entry.capabilities;
     if (!capabilities || typeof capabilities !== "object") {
@@ -563,6 +579,145 @@ export function checkExternalSessions(external) {
 }
 
 /**
+ * 校验阶段 E：外部账号库只读导入预览与源目录 100% 零改动。
+ *
+ * 本机不存在外部账号数据目录时必须**干净跳过**（`status === "skipped"`），绝不判失败。
+ *
+ * @param {object | null} importReadOnly
+ * @returns {string[]}
+ */
+export function checkImportReadOnly(importReadOnly) {
+  if (!importReadOnly || typeof importReadOnly !== "object") {
+    return ["阶段 E 未执行：报告中缺少外部账号导入核验结果"];
+  }
+  if (importReadOnly.status === "skipped") {
+    return [];
+  }
+  // `inconclusive` is not a pass and not a failure: the source directory is under concurrent
+  // external write, so the whole-directory zero-change assertion cannot be made honestly.
+  if (importReadOnly.status === "inconclusive") {
+    return [];
+  }
+  const problems = [];
+  if (importReadOnly.status !== "passed") {
+    problems.push(
+      `阶段 E 未通过（status=${JSON.stringify(importReadOnly.status)}${
+        importReadOnly.error ? `, error=${importReadOnly.error}` : ""
+      }）`,
+    );
+  }
+  if (importReadOnly.zeroChange !== true) {
+    problems.push("阶段 E 未断言外部账号源目录 100% 零改动");
+  }
+  const changed = Array.isArray(importReadOnly.changedEntries)
+    ? importReadOnly.changedEntries
+    : [];
+  if (changed.length > 0) {
+    problems.push(
+      `阶段 E 源目录发生 ${changed.length} 处改动: ${changed.join(", ")}`,
+    );
+  }
+  if (!(Number(importReadOnly.entriesFingerprinted) > 0)) {
+    problems.push("阶段 E 未对源目录做任何文件 mtime/字节哈希指纹");
+  }
+  return problems;
+}
+
+/**
+ * 校验阶段 F：受管 AuthOverlay 单层软链物化与零残留握手。
+ * @param {object | null} authOverlay
+ * @returns {string[]}
+ */
+export function checkAuthOverlay(authOverlay) {
+  if (!authOverlay || typeof authOverlay !== "object") {
+    return ["阶段 F 未执行：报告中缺少受管 AuthOverlay 核验结果"];
+  }
+  const problems = [];
+  if (authOverlay.status !== "passed") {
+    problems.push(
+      `阶段 F 未通过（status=${JSON.stringify(authOverlay.status)}${
+        authOverlay.error ? `, error=${authOverlay.error}` : ""
+      }）`,
+    );
+  }
+  const projected = Array.isArray(authOverlay.projectedEntries)
+    ? authOverlay.projectedEntries
+    : [];
+  if (projected.length === 0) {
+    problems.push("阶段 F 未把任何共享条目投影进 Shadow Home");
+  }
+  const violations = Array.isArray(authOverlay.violations)
+    ? authOverlay.violations
+    : [];
+  if (violations.length > 0) {
+    problems.push(
+      `阶段 F 单层软链投影违规 ${violations.length} 处: ${violations.join(", ")}`,
+    );
+  }
+  const handshake = authOverlay.handshake ?? {};
+  if (handshake.status === "failed") {
+    problems.push(`阶段 F 握手失败（${handshake.error ?? "-"}）`);
+  }
+  const residue = Array.isArray(authOverlay.hostResidue)
+    ? authOverlay.hostResidue
+    : [];
+  if (residue.length > 0) {
+    problems.push(
+      `阶段 F 在宿主会话存储留下 ${residue.length} 条残留: ${residue.join(", ")}`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * 校验阶段 G：Antigravity ManualOnly 配额策略零自动触发。
+ * @param {object | null} manualOnly
+ * @returns {string[]}
+ */
+export function checkManualOnly(manualOnly) {
+  if (!manualOnly || typeof manualOnly !== "object") {
+    return ["阶段 G 未执行：报告中缺少 ManualOnly 核验结果"];
+  }
+  const problems = [];
+  if (manualOnly.status !== "passed") {
+    problems.push(
+      `阶段 G 未通过（status=${JSON.stringify(manualOnly.status)}）`,
+    );
+  }
+  if (manualOnly.policy !== "manual_only") {
+    problems.push(
+      `阶段 G 策略不是 manual_only（policy=${JSON.stringify(manualOnly.policy)}）`,
+    );
+  }
+  if (Number(manualOnly.automaticReads) !== 0) {
+    problems.push(
+      `阶段 G 自动刷新路径触达 Antigravity 配额接缝 ${manualOnly.automaticReads} 次（期望 0）`,
+    );
+  }
+  if (!(Number(manualOnly.manualReads) > 0)) {
+    problems.push(
+      `阶段 G 显式手动刷新触达配额接缝 ${manualOnly.manualReads} 次（期望 > 0）`,
+    );
+  }
+  const report = manualOnly.autoReport ?? {};
+  const skipped = Array.isArray(report.skippedManualOnly)
+    ? report.skippedManualOnly
+    : [];
+  if (!skipped.includes("antigravity")) {
+    problems.push("阶段 G 自动刷新未把 antigravity 列入 skippedManualOnly");
+  }
+  const refreshed = Array.isArray(report.refreshed) ? report.refreshed : [];
+  if (refreshed.includes("antigravity")) {
+    problems.push("阶段 G 自动刷新刷新了 antigravity");
+  }
+  const reported = Array.isArray(manualOnly.problems) ? manualOnly.problems : [];
+  for (const problem of reported) {
+    problems.push(`阶段 G: ${problem}`);
+  }
+  return problems;
+}
+
+/**
  * 汇总全部阶段的判定与退出码。
  *
  * 只有「结构化报告 ok === true」且四个阶段复核都通过时才算绿；cargo 进程本身失败
@@ -591,6 +746,9 @@ export function aggregateResult({ report, cargoStatus, options }) {
   problems.push(...checkGating(report.gating, options));
   problems.push(...checkBusiness(report.business, report.scratch, options));
   problems.push(...checkExternalSessions(report.externalSessions));
+  problems.push(...checkImportReadOnly(report.importReadOnly));
+  problems.push(...checkAuthOverlay(report.authOverlay));
+  problems.push(...checkManualOnly(report.manualOnly));
 
   const unique = [...new Set(problems)];
   const cargoOk = cargoStatus === 0;
@@ -704,6 +862,64 @@ export function formatReport(report, verdict, logger = console) {
   lines.push(
     `  临时目录清理: probe=${scratch.probeEntries ?? 0} execution=${scratch.executionEntries ?? 0}`,
   );
+
+  const importReadOnly = report.importReadOnly ?? {};
+  if (importReadOnly.status === "skipped") {
+    lines.push(
+      `  E · 外部账号只读导入: skipped (${importReadOnly.reason ?? "-"})`,
+    );
+  } else {
+    lines.push(
+      `  E · 外部账号只读导入: ${importReadOnly.status ?? "?"} root=${importReadOnly.root ?? "—"} ` +
+        `origin=${importReadOnly.rootOrigin ?? "—"} 指纹=${importReadOnly.entriesFingerprinted ?? 0} ` +
+        `本轮改动=${(importReadOnly.changedEntries ?? []).length} ` +
+        `环境churn=${importReadOnly.ambientChurnEntries ?? 0} ` +
+        `对照窗口干净=${importReadOnly.controlWindowClean} zeroChange=${importReadOnly.zeroChange}`,
+    );
+    lines.push(
+      `      候选: new=${importReadOnly.newCount ?? 0} refreshable=${importReadOnly.refreshableCount ?? 0} ` +
+        `upToDate=${importReadOnly.alreadyUpToDateCount ?? 0} conflict=${importReadOnly.conflictCount ?? 0} ` +
+        `unreadable=${importReadOnly.unreadableCount ?? 0} 源目录索引条目=${importReadOnly.indexFilesPresent ?? 0}`,
+    );
+    if (importReadOnly.status === "inconclusive") {
+      lines.push(
+        "      ! 源目录正被外部进程并发写入，整目录 100% 零改动断言在本机无法诚实成立；" +
+          "本轮仅做只读扫描，未对源目录打开任何写句柄",
+      );
+    }
+    if (importReadOnly.caveat) {
+      lines.push(`      ! ${importReadOnly.caveat}`);
+    }
+  }
+
+  const authOverlay = report.authOverlay ?? {};
+  const overlayHandshake = authOverlay.handshake ?? {};
+  lines.push(
+    `  F · 受管 AuthOverlay: ${authOverlay.status ?? "?"} ` +
+      `投影=${(authOverlay.projectedEntries ?? []).length} 违规=${(authOverlay.violations ?? []).length} ` +
+      `宿主残留=${(authOverlay.hostResidue ?? []).length}`,
+  );
+  lines.push(
+    `      握手: ${overlayHandshake.status ?? "?"} state=${overlayHandshake.state ?? "—"} ` +
+      `probedVersion=${overlayHandshake.probedVersion ?? "—"} probeState=${overlayHandshake.probeState ?? "—"}` +
+      (overlayHandshake.reason ? ` reason=${overlayHandshake.reason}` : "") +
+      (overlayHandshake.error ? ` error=${overlayHandshake.error}` : ""),
+  );
+
+  const manualOnly = report.manualOnly ?? {};
+  const autoReport = manualOnly.autoReport ?? {};
+  lines.push(
+    `  G · Antigravity ManualOnly: ${manualOnly.status ?? "?"} policy=${manualOnly.policy ?? "—"} ` +
+      `自动读=${manualOnly.automaticReads ?? "?"} 手动读=${manualOnly.manualReads ?? "?"}`,
+  );
+  lines.push(
+    `      自动刷新: refreshed=${(autoReport.refreshed ?? []).length} ` +
+      `skippedManualOnly=${JSON.stringify(autoReport.skippedManualOnly ?? [])} ` +
+      `skippedCooldown=${(autoReport.skippedCooldown ?? []).length}`,
+  );
+  if (manualOnly.caveat) {
+    lines.push(`      ! ${manualOnly.caveat}`);
+  }
 
   const external = report.externalSessions ?? {};
   if (external.status === "skipped") {

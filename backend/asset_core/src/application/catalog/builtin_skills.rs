@@ -62,6 +62,13 @@ const EMBEDDED_SKILLS: &[EmbeddedSkill] = &[
         skill: MEMORY_GENERATION_SKILL,
         manifest: MEMORY_GENERATION_MANIFEST,
     },
+    EmbeddedSkill {
+        directory: "assetiweave-account-assets",
+        name: "assetiweave-account-assets",
+        id: "assetiweave.account-assets",
+        skill: ACCOUNT_ASSETS_SKILL,
+        manifest: ACCOUNT_ASSETS_MANIFEST,
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

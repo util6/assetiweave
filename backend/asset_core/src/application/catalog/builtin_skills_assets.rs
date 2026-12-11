@@ -28,6 +28,11 @@ pub(super) const MEMORY_GENERATION_SKILL: &[u8] =
 pub(super) const MEMORY_GENERATION_MANIFEST: &[u8] = include_bytes!(
     "../../../../../builtin-assets/skills/assetiweave-memory-generation/assetiweave.skill.json"
 );
+pub(super) const ACCOUNT_ASSETS_SKILL: &[u8] =
+    include_bytes!("../../../../../builtin-assets/skills/assetiweave-account-assets/SKILL.md");
+pub(super) const ACCOUNT_ASSETS_MANIFEST: &[u8] = include_bytes!(
+    "../../../../../builtin-assets/skills/assetiweave-account-assets/assetiweave.skill.json"
+);
 
 pub(super) struct EmbeddedFile {
     pub(super) relative_path: &'static str,
@@ -89,6 +94,16 @@ pub(super) const EMBEDDED_FILES: &[EmbeddedFile] = &[
     EmbeddedFile {
         relative_path: "assetiweave-memory-generation/assetiweave.skill.json",
         contents: MEMORY_GENERATION_MANIFEST,
+        executable: false,
+    },
+    EmbeddedFile {
+        relative_path: "assetiweave-account-assets/SKILL.md",
+        contents: ACCOUNT_ASSETS_SKILL,
+        executable: false,
+    },
+    EmbeddedFile {
+        relative_path: "assetiweave-account-assets/assetiweave.skill.json",
+        contents: ACCOUNT_ASSETS_MANIFEST,
         executable: false,
     },
 ];
