@@ -26,6 +26,7 @@ pub mod error;
 pub mod execution_bridge;
 mod execution_bridge_support;
 mod execution_workspace;
+pub mod gateway_templates;
 pub mod manifest;
 pub mod model_preferences;
 pub mod paths;
@@ -40,9 +41,9 @@ pub mod session_leases;
 pub mod status;
 
 pub use account_import::{
-    AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
-    AccountImportReport, AccountImportService, AccountImportSourceKind, AccountImportSourceRoots,
-    ExternalAccountCandidate,
+    AccountImportDiscovery, AccountImportFailure, AccountImportItemStatus, AccountImportPreview,
+    AccountImportPreviewItem, AccountImportReport, AccountImportService, AccountImportSourceKind,
+    AccountImportSourceRoots, AccountImportUnreadable, ExternalAccountCandidate, RootOrigin,
 };
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
@@ -62,6 +63,10 @@ pub use domain::{
 };
 pub use error::ProviderServiceError;
 pub use execution_bridge::AssetCoreExecutionBridge;
+pub use gateway_templates::{
+    plan_instance, template, GatewayInstancePlan, GatewayTemplate, GatewayWireApi, QuotaProtocol,
+    BUILTIN_TEMPLATES,
+};
 pub use manifest::ModelManifestStore;
 pub use model_preferences::apply_model_preferences;
 pub use paths::{ControlPlanePaths, PathAnchors};
@@ -75,7 +80,9 @@ pub use runtime::{
     BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime, ManagedRuntimeRequest,
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
-pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
+pub use service::{
+    GatewayInstanceRequest, ProviderCredentialWrite, ProviderService, ProviderServiceOptions,
+};
 pub use service_parameters::{
     validate_driver_config, EnvVarInput, RuntimeParamsOutcome, RuntimeParamsPatch,
 };

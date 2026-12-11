@@ -15,25 +15,41 @@ fn write_json(path: &Path, value: serde_json::Value) {
 fn fixture(root: &Path) -> AccountImportSourceRoots {
     let codex = root.join("codex");
     write_json(
-        &codex.join("accounts.json"),
+        &codex.join("codex_accounts.json"),
         json!({"version":"1.0","accounts":[{"id":"acc_one","email":"one@example.com"}]}),
     );
     write_json(
         &codex.join("accounts/acc_one.json"),
-        json!({"id":"acc_one","email":"one@example.com","auth_mode":"chatgpt","token":"secret"}),
+        json!({
+            "id":"acc_one",
+            "email":"one@example.com",
+            "auth_mode":"chatgpt",
+            "access_token":"super-secret-token-value"
+        }),
     );
 
     let claude = root.join("claude");
     write_json(
-        &claude.join("accounts.json"),
+        &claude.join("claude_accounts.json"),
         json!({"version":"1.0","accounts":[{"id":"claude_acc","email":"claude@example.com"}]}),
     );
     write_json(
         &claude.join("accounts/claude_acc.json"),
-        json!({"id":"claude_acc","email":"claude@example.com","auth_mode":"oauth"}),
+        json!({
+            "id":"claude_acc",
+            "email":"claude@example.com",
+            "auth_mode":"oauth",
+            "access_token":"super-secret-token-value"
+        }),
     );
 
     AccountImportSourceRoots::new(Some(codex), Some(claude), None, None)
+}
+
+fn discover(root: &Path, roots: &AccountImportSourceRoots) -> AccountImportDiscovery {
+    AccountImportService::new(sandbox_anchors(root))
+        .discover(roots)
+        .expect("discover")
 }
 
 fn existing(id: &str, driver: DriverKind, account: Option<&str>) -> ProviderInstanceRecord {
@@ -54,11 +70,11 @@ fn discovers_external_accounts_without_writing_to_the_source() {
         .join("accounts/acc_one.json");
     let before = std::fs::read(&snapshot_path).expect("before");
 
-    let service = AccountImportService::new(sandbox_anchors(dir.path()));
-    let candidates = service.discover(&roots).expect("discover");
-    assert_eq!(candidates.len(), 2);
+    let discovery = discover(dir.path(), &roots);
+    assert_eq!(discovery.candidates.len(), 2);
 
-    let codex = candidates
+    let codex = discovery
+        .candidates
         .iter()
         .find(|candidate| candidate.instance_id.as_str() == "acc_one")
         .expect("codex account");
@@ -68,7 +84,7 @@ fn discovers_external_accounts_without_writing_to_the_source() {
     assert_eq!(codex.auth_method.as_deref(), Some("oauth"));
     assert!(codex.credential.is_some());
     assert!(
-        !format!("{codex:?}").contains("secret"),
+        !format!("{codex:?}").contains("super-secret-token-value"),
         "the raw snapshot must never reach Debug output"
     );
 
@@ -80,10 +96,9 @@ fn discovers_external_accounts_without_writing_to_the_source() {
 fn imported_candidates_always_declare_the_managed_overlay_layout() {
     let dir = tempfile::tempdir().expect("temp dir");
     let roots = fixture(dir.path());
-    let service = AccountImportService::new(sandbox_anchors(dir.path()));
-    let candidates = service.discover(&roots).expect("discover");
+    let discovery = discover(dir.path(), &roots);
 
-    for candidate in &candidates {
+    for candidate in &discovery.candidates {
         let config = candidate.to_config();
         assert_eq!(
             config.storage_layout,
@@ -94,6 +109,10 @@ fn imported_candidates_always_declare_the_managed_overlay_layout() {
             config.import_source.is_some(),
             "the provenance fingerprint must be persisted so a re-import is a no-op"
         );
+        assert!(
+            config.shared_home_dir.is_some() && config.isolated_dir.is_some(),
+            "an AuthOverlay instance needs both halves or the driver falls back to the native slot"
+        );
     }
 }
 
@@ -102,19 +121,20 @@ fn a_second_import_of_an_unchanged_source_is_already_up_to_date() {
     let dir = tempfile::tempdir().expect("temp dir");
     let roots = fixture(dir.path());
     let service = AccountImportService::new(sandbox_anchors(dir.path()));
-    let candidates = service.discover(&roots).expect("discover");
+    let discovery = discover(dir.path(), &roots);
 
     // First pass: nothing exists yet.
-    let first = service.preview(candidates.clone(), &[]);
+    let first = service.preview(discovery.clone(), &[]);
     assert_eq!(first.new_count, 2);
     assert_eq!(first.refreshable_count, 0);
 
     // Second pass against rows that already carry this import's fingerprint.
-    let persisted: Vec<ProviderInstanceRecord> = candidates
+    let persisted: Vec<ProviderInstanceRecord> = discovery
+        .candidates
         .iter()
         .map(|candidate| ProviderInstanceRecord::new(candidate.to_config(), Utc::now()))
         .collect();
-    let second = service.preview(candidates, &persisted);
+    let second = service.preview(discovery, &persisted);
     assert_eq!(second.new_count, 0);
     assert_eq!(second.refreshable_count, 0);
     assert_eq!(second.already_up_to_date_count, 2);
@@ -126,13 +146,13 @@ fn a_moved_upstream_snapshot_reads_as_refreshable() {
     let dir = tempfile::tempdir().expect("temp dir");
     let roots = fixture(dir.path());
     let service = AccountImportService::new(sandbox_anchors(dir.path()));
-    let candidates = service.discover(&roots).expect("discover");
+    let discovery = discover(dir.path(), &roots);
 
-    let mut stale = candidates[0].to_config();
+    let mut stale = discovery.candidates[0].to_config();
     stale.import_source = Some("codex:0000".to_string());
     let persisted = vec![ProviderInstanceRecord::new(stale, Utc::now())];
 
-    let preview = service.preview(candidates, &persisted);
+    let preview = service.preview(discovery, &persisted);
     assert_eq!(preview.refreshable_count, 1);
 }
 
@@ -141,10 +161,10 @@ fn an_instance_id_owned_by_another_driver_is_a_conflict() {
     let dir = tempfile::tempdir().expect("temp dir");
     let roots = fixture(dir.path());
     let service = AccountImportService::new(sandbox_anchors(dir.path()));
-    let candidates = service.discover(&roots).expect("discover");
+    let discovery = discover(dir.path(), &roots);
 
     let persisted = vec![existing("acc_one", DriverKind::Antigravity, None)];
-    let preview = service.preview(candidates, &persisted);
+    let preview = service.preview(discovery, &persisted);
     assert_eq!(preview.conflict_count, 1);
     assert_eq!(preview.new_count, 1);
 }
@@ -154,8 +174,9 @@ fn a_missing_source_directory_discovers_nothing_instead_of_failing() {
     let dir = tempfile::tempdir().expect("temp dir");
     let roots =
         AccountImportSourceRoots::new(Some(dir.path().join("does-not-exist")), None, None, None);
-    let service = AccountImportService::new(sandbox_anchors(dir.path()));
-    assert!(service.discover(&roots).expect("discover").is_empty());
+    let discovery = discover(dir.path(), &roots);
+    assert!(discovery.candidates.is_empty());
+    assert!(discovery.unreadable.is_empty());
 }
 
 #[test]

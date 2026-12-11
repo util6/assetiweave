@@ -211,3 +211,54 @@ fn a_shadow_home_replaced_by_a_link_is_refused() {
         "unexpected error: {error:?}"
     );
 }
+
+#[test]
+fn an_instance_owned_config_toml_survives_the_projection() {
+    let temp = tempdir().expect("temp");
+    let shared = temp.path().join("shared");
+    let shadow = temp.path().join("shadow");
+    fs::create_dir_all(&shared).expect("shared");
+    fs::write(shared.join("config.toml"), "model = \"gpt-5\"\n").expect("native config");
+    fs::create_dir_all(&shadow).expect("shadow");
+    // A gateway instance owns its own `config.toml` so it can declare a dedicated
+    // `model_providers` entry without touching the user's `~/.codex/config.toml`.
+    fs::write(
+        shadow.join("config.toml"),
+        "[model_providers.\"custom:gw\"]\nwire_api = \"responses\"\n",
+    )
+    .expect("instance config");
+
+    let layout = resolve_codex_home_layout(&config(&shared, Some(&shadow)), temp.path());
+    materialize_codex_shadow_home(&layout).expect("materialize");
+
+    let instance_config = fs::read_to_string(shadow.join("config.toml")).expect("read");
+    assert!(
+        instance_config.contains("custom:gw"),
+        "the instance's own gateway config must never be replaced by a symlink"
+    );
+    assert!(
+        fs::symlink_metadata(shadow.join("config.toml"))
+            .expect("meta")
+            .file_type()
+            .is_file(),
+        "it must stay a real file"
+    );
+}
+
+#[test]
+fn a_missing_config_toml_is_still_projected_from_the_shared_home() {
+    let temp = tempdir().expect("temp");
+    let shared = temp.path().join("shared");
+    let shadow = temp.path().join("shadow");
+    fs::create_dir_all(&shared).expect("shared");
+    fs::write(shared.join("config.toml"), "model = \"gpt-5\"\n").expect("native config");
+
+    let layout = resolve_codex_home_layout(&config(&shared, Some(&shadow)), temp.path());
+    materialize_codex_shadow_home(&layout).expect("materialize");
+
+    #[cfg(unix)]
+    assert!(fs::symlink_metadata(shadow.join("config.toml"))
+        .expect("meta")
+        .file_type()
+        .is_symlink());
+}

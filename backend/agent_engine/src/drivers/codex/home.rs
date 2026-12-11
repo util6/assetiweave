@@ -34,6 +34,16 @@ const PRIVATE_ENTRY_NAMES: [&str; 3] = ["auth.json", "auth.lock", "models_cache.
 /// Entries that stay local to the Shadow Home instead of being projected.
 const SHADOW_LOCAL_ENTRY_NAMES: [&str; 4] = ["log", "memories", "tmp", ".DS_Store"];
 
+/// Entries an instance may deliberately **own** inside its Shadow Home.
+///
+/// A Coding Plan / compatible-gateway instance writes its own `config.toml` so it can declare a
+/// dedicated `model_providers` entry without ever touching the user's `~/.codex/config.toml`.
+/// When the Shadow Home already holds a real `config.toml`, the projection must leave it alone:
+/// replacing it with a symlink would silently drop the gateway declaration, and treating it as
+/// a copied home would refuse a layout this crate itself asked for. A *missing* `config.toml`
+/// is still projected exactly as before.
+const INSTANCE_OWNED_ENTRY_NAMES: [&str; 1] = ["config.toml"];
+
 /// Runtime locks a Shadow Home may create first; they guard shared state and are re-linked.
 const REPLACEABLE_SHARED_RUNTIME_ENTRIES: [&str; 3] = [
     "mcp-oauth-locks",
@@ -328,6 +338,14 @@ pub fn materialize_codex_shadow_home(layout: &CodexHomeLayout) -> Result<(), Cod
 
     for entry in entries {
         if PRIVATE_ENTRY_NAMES.contains(&entry.as_str()) {
+            continue;
+        }
+        if INSTANCE_OWNED_ENTRY_NAMES.contains(&entry.as_str())
+            && matches!(
+                read_link_state(&shadow.join(&entry))?,
+                LinkState::NotSymlink
+            )
+        {
             continue;
         }
         ensure_symlink(

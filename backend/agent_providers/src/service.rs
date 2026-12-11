@@ -352,6 +352,8 @@ impl ProviderService {
 mod service_accounts;
 #[path = "service_import.rs"]
 mod service_import;
+
+pub use service_import::GatewayInstanceRequest;
 #[path = "service_status.rs"]
 mod service_status;
 #[path = "service_usage.rs"]
