@@ -240,6 +240,27 @@ impl ProviderRepository {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// Id of the instance currently holding this driver's native-primary slot, if any.
+    ///
+    /// A driver may own many managed instances but only one `native_primary`: every managed
+    /// layout points *at* the vendor's native home, so a second native-primary would claim the
+    /// same directory twice.
+    pub async fn find_native_primary_instance_id(
+        &self,
+        driver: &DriverKind,
+    ) -> Result<Option<ProviderInstanceId>, ProviderServiceError> {
+        let raw: Option<String> = sqlx::query_scalar(
+            "SELECT instance_id FROM provider_instances \
+             WHERE driver_kind = ?1 AND storage_layout = 'native_primary' \
+             ORDER BY created_at ASC, instance_id ASC LIMIT 1",
+        )
+        .bind(driver.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        raw.map(|value| ProviderInstanceId::parse(value).map_err(Into::into))
+            .transpose()
+    }
+
     /// Enabled instance references to a driver. Only these block an uninstall;
     /// a disabled instance no longer holds an active runtime reference.
     ///

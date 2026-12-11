@@ -50,6 +50,11 @@ pub enum ProviderServiceError {
          disable it instead"
     )]
     NativePrimaryProtected { instance_id: String },
+    #[error(
+        "driver '{driver}' already has a native-primary instance ('{existing}'); only one \
+         instance per engine may use the machine's own vendor directories"
+    )]
+    NativePrimaryAlreadyExists { driver: String, existing: String },
     #[error("invalid provider request: {message}")]
     Invalid { message: String },
     #[error("credential storage failed: {message}")]
@@ -80,6 +85,7 @@ impl ProviderServiceError {
             Self::MaintenanceBusy { .. } => "maintenance_busy",
             Self::AdapterUnavailable { .. } => "adapter_unavailable",
             Self::NativePrimaryProtected { .. } => "native_primary_protected",
+            Self::NativePrimaryAlreadyExists { .. } => "native_primary_already_exists",
             Self::Invalid { .. } => "invalid_request",
             Self::Credential { .. } => "credential_error",
             Self::QuotaHttpStatus { .. } => "quota_http_status",

@@ -8,19 +8,45 @@
 
 use agent_contracts::{
     ModelDescriptor, ProviderAuthStatus, ProviderHealthState, ProviderInstanceConfig,
-    ProviderInstanceId, ProviderStatusSnapshot,
+    ProviderInstanceId, ProviderStatusSnapshot, StorageLayout,
 };
 use chrono::Utc;
 
-use crate::{
-    acp_market::effective_runtime_driver,
-    domain::ProviderInstanceRecord,
-    error::ProviderServiceError,
-};
+use crate::{acp_market::effective_runtime_driver, domain::ProviderInstanceRecord, error::ProviderServiceError};
 
 use super::{ProviderCredentialWrite, ProviderService};
 
 impl ProviderService {
+    /// Rejects a second native-primary instance for one driver.
+    ///
+    /// Every managed layout (`auth_overlay` / `isolated_data`) points *at* the vendor's native
+    /// home, so two native-primary instances of one engine would claim the same directory twice
+    /// and fight over its credential files. A driver therefore owns at most one native-primary
+    /// slot; `existing_instance_id` is excluded so an instance can update itself.
+    async fn ensure_single_native_primary(
+        &self,
+        config: &ProviderInstanceConfig,
+        exclude: Option<&ProviderInstanceId>,
+    ) -> Result<(), ProviderServiceError> {
+        if config.storage_layout != StorageLayout::NativePrimary {
+            return Ok(());
+        }
+        let Some(existing) = self
+            .repository
+            .find_native_primary_instance_id(&config.driver)
+            .await?
+        else {
+            return Ok(());
+        };
+        if exclude.is_some_and(|id| id == &existing) {
+            return Ok(());
+        }
+        Err(ProviderServiceError::NativePrimaryAlreadyExists {
+            driver: config.driver.as_str().to_string(),
+            existing: existing.to_string(),
+        })
+    }
+
     // ---- instances ------------------------------------------------------
 
     pub async fn list_instances(
@@ -59,6 +85,7 @@ impl ProviderService {
                 id: config.instance_id.to_string(),
             });
         }
+        self.ensure_single_native_primary(&config, None).await?;
 
         let previous = self.credentials.read(&config.instance_id)?;
         let wrote_credential = if let Some(credential) = credential {
@@ -112,6 +139,8 @@ impl ProviderService {
                 entity: "provider instance",
                 id: config.instance_id.to_string(),
             })?;
+        self.ensure_single_native_primary(&config, Some(&config.instance_id))
+            .await?;
 
         let previous = if credential.is_some() {
             self.credentials.read(&config.instance_id)?

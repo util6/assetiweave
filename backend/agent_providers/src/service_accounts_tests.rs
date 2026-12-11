@@ -153,6 +153,107 @@ async fn an_auth_overlay_instance_never_touches_the_managed_stream_port() {
 }
 
 #[tokio::test]
+async fn a_driver_can_own_only_one_native_primary_slot() {
+    let ts = TestService::new().await;
+    ts.service
+        .create_instance(
+            config("codex", DriverKind::Codex, StorageLayout::NativePrimary),
+            None,
+        )
+        .await
+        .expect("first native primary");
+
+    let error = ts
+        .service
+        .create_instance(
+            config("codex-alt", DriverKind::Codex, StorageLayout::NativePrimary),
+            None,
+        )
+        .await
+        .expect_err("a second native primary for the same engine must be refused");
+    assert!(
+        matches!(
+            error,
+            ProviderServiceError::NativePrimaryAlreadyExists { .. }
+        ),
+        "unexpected error: {error:?}"
+    );
+    assert_eq!(
+        ts.service.list_instances().await.expect("list").len(),
+        1,
+        "the refused create must not leave a row behind"
+    );
+
+    // A different engine has its own slot.
+    ts.service
+        .create_instance(
+            config("claude", DriverKind::Claude, StorageLayout::NativePrimary),
+            None,
+        )
+        .await
+        .expect("a different driver owns its own native slot");
+}
+
+#[tokio::test]
+async fn a_managed_instance_cannot_be_promoted_onto_an_occupied_native_slot() {
+    let ts = TestService::new().await;
+    ts.service
+        .create_instance(
+            config("codex", DriverKind::Codex, StorageLayout::NativePrimary),
+            None,
+        )
+        .await
+        .expect("native primary");
+    let managed = ts
+        .service
+        .create_instance(
+            config("codex-work", DriverKind::Codex, StorageLayout::AuthOverlay),
+            None,
+        )
+        .await
+        .expect("managed instance");
+
+    let mut promoted = managed.config.clone();
+    promoted.storage_layout = StorageLayout::NativePrimary;
+    let error = ts
+        .service
+        .update_instance(promoted, None)
+        .await
+        .expect_err("promotion onto an occupied slot must be refused");
+    assert!(
+        matches!(
+            error,
+            ProviderServiceError::NativePrimaryAlreadyExists { .. }
+        ),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_native_slot_holder_may_update_itself() {
+    let ts = TestService::new().await;
+    let record = ts
+        .service
+        .create_instance(
+            config("codex", DriverKind::Codex, StorageLayout::NativePrimary),
+            None,
+        )
+        .await
+        .expect("native primary");
+
+    // The guard excludes the instance itself, so ordinary edits keep working.
+    let mut edited = record.config.clone();
+    edited.display_name = Some("Renamed".to_string());
+    let updated = ts
+        .service
+        .update_instance(edited, None)
+        .await
+        .expect("self update must not trip the single-slot guard");
+    assert_eq!(updated.config.display_name.as_deref(), Some("Renamed"));
+    assert_eq!(updated.config.storage_layout, StorageLayout::NativePrimary);
+}
+
+#[tokio::test]
 async fn the_four_account_asset_columns_round_trip() {
     let ts = TestService::new().await;
     let mut cfg = config("codex-work", DriverKind::Codex, StorageLayout::AuthOverlay);
