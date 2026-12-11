@@ -17,7 +17,8 @@ pub use driver::ClaudeDriver;
 pub use events::{ClaudeEventMapper, ClaudePendingRequest, ClaudeServerRequest};
 pub use home::{
     claude_auth_hint, claude_environment, claude_launch_args, expand_portable_path,
-    resolve_claude_home, ClaudeAuthHint, ClaudeHomeLayout, ClaudeRoutePreset,
+    materialize_claude_overlay, resolve_claude_home, ClaudeAuthHint, ClaudeHomeError,
+    ClaudeHomeLayout, ClaudeHomeMode, ClaudeRoutePreset,
 };
 pub use models::{default_models, models_for_instance, resolve_model_id, with_default};
 pub use options::{
