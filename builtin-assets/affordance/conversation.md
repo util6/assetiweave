@@ -93,7 +93,7 @@ List normalized conversation sessions. Not an unconditional read-only command: b
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Writes local state by default: the implicit pre-list incremental sync updates the local SQLite index and sync cursors before the query runs, so this command is reported as `mutates_state=true` in `--help-all`. Use `--no-sync` for a pure read of the cached snapshot.
+Writes local state by default: the implicit pre-list incremental sync updates the local SQLite index and sync cursors before the query runs, so `--help-all` reports it as `mutates_state=yes` in Markdown (and as `derived.mutates_state: true` in its JSON form). Use `--no-sync` for a pure read of the cached snapshot.
 
 ## outline
 
