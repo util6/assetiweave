@@ -114,8 +114,8 @@ AssetIWeave 早期基于 ADR-0011 构建的 `agent_market` 与 `AgentExecutionRu
    - 启动/状态探针通过 `ProbeMode::PassiveCached` 与 `ProbeMode::ActiveCheck` 明确区分“零子进程开销缓存检查”与“主动探活”，杜绝目录渲染触发子进程风暴。
    - `ProviderEvent::TurnStarted` 与 `ProviderEvent::TurnTerminal` 作为生命周期状态机硬门控。
 3. **三处极简平衡扩展点（严禁过度抽象）**：
-   - `StorageLayout`（枚举：`T3Isolated` | `SharedHost` | `AppManagedWorktree`）：直接描述工作区与存储落盘策略，不设计冗余策略 Trait 工厂。
-   - `PromptPacker`（单方法 Trait：`pack_prompt(&self, input: PromptPackInput) -> PackedPrompt`）+ `T3CompatPacker` 默认实现：按需在首轮附着环境提示前缀，禁止叠床架屋的多层 Prompt 中间件链。
+   - `StorageLayout`：直接描述工作区与存储落盘策略，不设计冗余策略 Trait 工厂。**（枚举取值已于 #416 演进，详见 §7；本节保留原始决策记录，不再是当前契约。）**
+   - `PromptPacker`（单方法 Trait：`pack_prompt(&self, input: PromptPackInput) -> PackedPrompt`）+ 默认实现（**#416 更名为 `StandardPromptPacker`，详见 §7**）：按需在首轮附着环境提示前缀，禁止叠床架屋的多层 Prompt 中间件链。
    - `EventProjector`（单方法异步 Trait：`project_event(&self, envelope: &OrderedEventEnvelope, ctx: &mut dyn ProjectionContext) -> Result<(), ProjectionError>`）：以零耦合方式支持外部或 Memory 模块消费有序事件，不引入泛化事件总线。
 
 ---
@@ -128,3 +128,47 @@ AssetIWeave 早期基于 ADR-0011 构建的 `agent_market` 与 `AgentExecutionRu
   - `control_plane.sqlite` 物理隔离保证高频事件流和配额心跳不会拖慢主库的资产索引与对话检索。
 - **权衡与治理**：
   - Wave 0–Wave 2 期间同时存在 `AgentExecutionPort` 与 `LegacyAgentExecutionPort` 过渡层；需严格遵守“禁删旧 `agent_market` 直至 Wave 2 全量切换验证完毕”的收敛纪律。
+
+---
+
+## 7. 演进说明 (Evolution Note · #416)
+
+本 ADR 的决策方向（控制面专库隔离、多账号实例目录、契约窄接口、被动探测）全部仍然有效，
+但两处**具体取值**已经与代码事实漂移，本节按 ADR 只增不改的惯例记录订正结果。
+原始章节保留原样以留存决策轨迹，**以本节为准**。
+
+### 7.1 §5.3 的 `StorageLayout` 枚举已作废
+
+原文写作 `T3Isolated | SharedHost | AppManagedWorktree`。这三个取值从未落地；实际契约
+（`backend/agent_contracts/src/extensions.rs`）自 #421 起为三态，并已由 #416 完成去品牌化：
+
+| 取值 | 语义 | 落盘策略 |
+| --- | --- | --- |
+| `native_primary` | 机器自身的厂商目录，零干预 | 每个引擎有且仅有一个；可停用，**不可删除** |
+| `auth_overlay`（默认） | 只隔离账号凭据 | 受管目录 `@local-data/provider-accounts/<driver>/<instance_id>/`（`0700`），凭据 `0600` 原子写；会话/归档/Skill/共享写锁以**单层直接软链接**（ADR-0001）指回原生目录 |
+| `isolated_data` | 配置共享、数据根按实例受管 | OpenCode：`XDG_CONFIG_HOME` 留在原生根，只把 `XDG_DATA_HOME` 移到受管目录 |
+
+三态与引擎侧 `agent_engine::sandbox::SandboxLayout` 一一对应，由 `sandbox_layout_for()` 映射。
+持久化层由控制面迁移 `M006` 重建 `provider_instances.storage_layout` CHECK
+（`native_primary` / `auth_overlay` / `isolated_data`），历史 `t3_isolated` 行按引擎映射：
+OpenCode → `isolated_data`，其余 → `auth_overlay`。
+
+`T3CompatPacker` 同批更名为 `StandardPromptPacker`（默认实现语义不变）。
+
+### 7.2 §2 拓扑图中的两个 Crate 从未落地
+
+原文拓扑列出 `agent_orchestrator`（Wave 3）与 `remote-control`（S09 / #282）。**这两个 Crate
+在仓库中不存在**，当前 workspace 成员为：
+
+```text
+desktop  ·  backend/{agent_contracts, agent_engine, agent_providers, asset_core, cli, plugin_manager}
+```
+
+依赖方向保持 DAG：`desktop` / `cli`（宿主组合根）→ `asset_core` / `agent_providers`；
+`agent_providers` → `agent_contracts` + `plugin_manager`；`agent_providers` **不依赖**
+`asset_core` 或 `agent_engine`。§2 提到的 `cp_threads` / `cp_events` / `cp_team_workspaces` /
+`cp_team_slots` / `failover_pools` / `provider_usage_windows` 同样未落地。
+
+跨库反向调用（`agent_providers` 需要主库写一行 `conversation_streams`）因此通过
+`agent_contracts::ManagedConversationStreamPort` 窄接口声明、在宿主组合根注入实现解决，
+与 `AgentExecutionPort` 同构但方向相反（#416）。
