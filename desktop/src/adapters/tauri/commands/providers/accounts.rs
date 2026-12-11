@@ -47,7 +47,7 @@ fn parse_layout(raw: &str) -> RuntimeAppResult<StorageLayout> {
     })
 }
 
-async fn view_for(
+pub(super) async fn view_for(
     service: &agent_providers::ProviderService,
     record: ProviderInstanceRecord,
 ) -> RuntimeAppResult<ProviderInstanceView> {

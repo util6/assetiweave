@@ -37,6 +37,10 @@ const updateProviderInstanceModels = vi.fn();
 const updateProviderInstanceRuntimeParams = vi.fn();
 const updateProviderInstanceEnvVars = vi.fn();
 const updateProviderInstanceModelPreferences = vi.fn();
+const previewAccountImport = vi.fn();
+const applyAccountImport = vi.fn();
+const listGatewayTemplates = vi.fn();
+const createGatewayInstance = vi.fn();
 
 vi.mock("../../services/agentProviders", () => ({
   listProviderStatuses: () => listProviderStatuses(),
@@ -55,6 +59,10 @@ vi.mock("../../services/agentProviders", () => ({
     updateProviderInstanceEnvVars(id, vars),
   updateProviderInstanceModelPreferences: (id: string, prefs: unknown) =>
     updateProviderInstanceModelPreferences(id, prefs),
+  previewAccountImport: (path?: string | null) => previewAccountImport(path),
+  applyAccountImport: (path?: string | null) => applyAccountImport(path),
+  listGatewayTemplates: () => listGatewayTemplates(),
+  createGatewayInstance: (input: unknown) => createGatewayInstance(input),
   registerCustomProviderRuntime: vi.fn(),
   getAcpMarketCatalog: vi.fn(),
   refreshAcpMarketCatalog: vi.fn(),
@@ -171,6 +179,50 @@ beforeEach(() => {
   });
   updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_WORK);
   updateProviderInstanceModelPreferences.mockResolvedValue([]);
+  previewAccountImport.mockResolvedValue({
+    items: [
+      {
+        instanceId: "acc_one",
+        driver: "codex",
+        sourceKind: "codex",
+        displayName: "one@example.com",
+        accountIdentifier: "one@example.com",
+        region: null,
+        planLabel: "plus",
+        source: "codex:/tmp/accounts.json",
+        status: "new",
+        message: null,
+      },
+    ],
+    unreadable: [],
+    newCount: 1,
+    refreshableCount: 0,
+    alreadyUpToDateCount: 0,
+    conflictCount: 0,
+    root: "/tmp/cockpit",
+    rootOrigin: "default_directory",
+  });
+  applyAccountImport.mockResolvedValue({
+    imported: ["acc_one"],
+    refreshed: [],
+    probed: ["acc_one"],
+    skipped: 0,
+    failed: [],
+  });
+  listGatewayTemplates.mockResolvedValue([
+    {
+      id: "deepseek",
+      label: "DeepSeek",
+      description: "DeepSeek 官方 Anthropic 兼容端点。",
+      hosts: ["claude"],
+      baseUrl: "https://api.deepseek.com/anthropic",
+      defaultModels: ["deepseek-v4-pro"],
+      quotaProtocol: "http_balance",
+      wireApi: "anthropic_messages",
+      authEnvKey: "ANTHROPIC_AUTH_TOKEN",
+    },
+  ]);
+  createGatewayInstance.mockResolvedValue(CLAUDE_WORK);
 });
 
 afterEach(() => {
@@ -327,17 +379,60 @@ describe("accounts workspace", () => {
     expect(await screen.findByText(/网页同步账号属于主库账号域/)).toBeTruthy();
   });
 
-  it("keeps the add / import triggers as disabled reserved slots", async () => {
+  it("previews an external import read-only and applies the selected accounts", async () => {
     renderPage();
     await screen.findByText("Claude 工作号");
+    fireEvent.click(screen.getByRole("button", { name: /外部导入/ }));
+
     expect(
-      (screen.getByRole("button", { name: /添加账号/ }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+      await screen.findByRole("heading", { name: "从外部账号库导入" }),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(previewAccountImport).toHaveBeenCalledWith(null);
+    });
+    expect(await screen.findByText("one@example.com")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /导入 1 个账号/ }));
+    await waitFor(() => {
+      expect(applyAccountImport).toHaveBeenCalledWith(null);
+    });
     expect(
-      (screen.getByRole("button", { name: /外部导入/ }) as HTMLButtonElement)
-        .disabled,
+      useNotificationStore
+        .getState()
+        .notifications.some((item) => item.tone === "success"),
     ).toBe(true);
+  });
+
+  it("creates a gateway account from a template without ever echoing the key back", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+    fireEvent.click(screen.getByRole("button", { name: /添加账号/ }));
+
+    expect(
+      await screen.findByRole("heading", { name: "添加账号" }),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("glm-work"), {
+      target: { value: "ds-work" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("GLM 编程套餐"), {
+      target: { value: "DeepSeek 工作号" },
+    });
+    const keyInput = document.querySelector('input[type="password"]');
+    fireEvent.change(keyInput as HTMLInputElement, {
+      target: { value: "sk-live" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /创建账号/ }));
+
+    await waitFor(() => {
+      expect(createGatewayInstance).toHaveBeenCalledWith(
+        expect.objectContaining({
+          templateId: "deepseek",
+          host: "claude",
+          instanceId: "ds-work",
+          apiKey: "sk-live",
+        }),
+      );
+    });
   });
 
   it("isolates the local list scroll from the primary detail scroll that drives header collapse", async () => {

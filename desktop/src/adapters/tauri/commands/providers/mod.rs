@@ -16,6 +16,8 @@ pub(crate) mod check;
 #[macro_use]
 pub(crate) mod custom;
 #[macro_use]
+pub(crate) mod import;
+#[macro_use]
 pub(crate) mod instances;
 #[macro_use]
 pub(crate) mod lifecycle;
@@ -36,6 +38,9 @@ pub(crate) use accounts::{
 };
 pub(crate) use check::check_provider_runtime;
 pub(crate) use custom::register_custom_provider_runtime;
+pub(crate) use import::{
+    apply_account_import, create_gateway_instance, list_gateway_templates, preview_account_import,
+};
 pub(crate) use instances::{list_provider_instances, set_provider_instance_enabled};
 pub(crate) use lifecycle::{
     install_acp_market_runtime, uninstall_provider_runtime, upgrade_acp_market_runtime,

@@ -3,7 +3,9 @@ import { Download, KeyRound, Plus } from "lucide-react";
 
 import { PillTabs, type PillTabItem } from "../../components/common/PillTabs";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
+import { AddAccountDialog } from "../../components/accounts/AddAccountDialog";
 import { AgentAccountsView } from "../../components/accounts/AgentAccountsView";
+import { ExternalImportDialog } from "../../components/accounts/ExternalImportDialog";
 import { WebAccountsPanel } from "../../components/accounts/WebAccountsPanel";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { Button } from "../../components/ui/button";
@@ -24,8 +26,7 @@ const TABS: PillTabItem<AccountsTabId>[] = [
  * 「Agent 账号与凭证」的左栏是 local 滚动面、右栏详情是唯一的 primary 滚动面；
  * 「网页同步账号」是单一 primary 滚动面。页头折叠只由 primary 驱动。
  *
- * 顶栏的「+ 添加账号」与「外部导入」是**预留触发位**：向导由工单 418 落地，
- * 在那之前保持禁用，绝不渲染任何假数据。
+ * 顶栏的「+ 添加账号」与「外部导入」由工单 418 落地为真实向导。
  */
 export function AccountsPage({
   onOpenEngineLedger,
@@ -42,6 +43,8 @@ export function AccountsPage({
     (state) => state.clearAccountsRequestedTab,
   );
   const [activeTab, setActiveTab] = useState<AccountsTabId>("agent");
+  const [dialog, setDialog] = useState<"add" | "import" | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [deepLink, setDeepLink] = useState<{
     brand: string | null;
     instanceId: string | null;
@@ -68,11 +71,19 @@ export function AccountsPage({
         <PageHeader
           actions={
             <div className="flex items-center gap-2">
-              <Button disabled size="sm" variant="default">
+              <Button
+                onClick={() => setDialog("add")}
+                size="sm"
+                variant="default"
+              >
                 <Plus aria-hidden className="mr-1.5 size-4" />
                 添加账号
               </Button>
-              <Button disabled size="sm" variant="outline">
+              <Button
+                onClick={() => setDialog("import")}
+                size="sm"
+                variant="outline"
+              >
                 <Download aria-hidden className="mr-1.5 size-4" />
                 外部导入
               </Button>
@@ -98,11 +109,24 @@ export function AccountsPage({
         <AgentAccountsView
           brandFilter={deepLink.brand}
           focusInstanceId={deepLink.instanceId}
+          key={`agent-${reloadToken}`}
           onOpenEngineLedger={onOpenEngineLedger}
         />
       ) : (
         <WebAccountsPanel />
       )}
+      {dialog === "add" ? (
+        <AddAccountDialog
+          onClose={() => setDialog(null)}
+          onCreated={() => setReloadToken((token) => token + 1)}
+        />
+      ) : null}
+      {dialog === "import" ? (
+        <ExternalImportDialog
+          onClose={() => setDialog(null)}
+          onImported={() => setReloadToken((token) => token + 1)}
+        />
+      ) : null}
     </WorkspacePageShell>
   );
 }

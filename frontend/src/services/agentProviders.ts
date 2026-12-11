@@ -8,6 +8,12 @@
  * 非 Tauri 运行（`pnpm dev` 纯浏览器预览）时读接口降级为空数据，写/探活接口显式拦截。
  */
 import { invoke } from "@tauri-apps/api/core";
+import type {
+  AccountImportPreviewView,
+  AccountImportReportView,
+  CreateGatewayInstanceInput,
+  GatewayTemplateView,
+} from "../types/accountImport";
 import type { TaskView } from "../types/taskCenter";
 import type {
   AcpMarketCatalogView,
@@ -266,5 +272,75 @@ export async function uninstallProviderRuntime(
   assertTauriRuntime();
   return invoke<TaskView>("uninstall_provider_runtime", {
     params: { driver, disableInstances },
+  });
+}
+
+// ---- 外部账号导入与网关模板（#418） ----------------------------------------
+
+const EMPTY_IMPORT_PREVIEW: AccountImportPreviewView = {
+  items: [],
+  unreadable: [],
+  newCount: 0,
+  refreshableCount: 0,
+  alreadyUpToDateCount: 0,
+  conflictCount: 0,
+  root: null,
+  rootOrigin: null,
+};
+
+const EMPTY_IMPORT_REPORT: AccountImportReportView = {
+  imported: [],
+  refreshed: [],
+  probed: [],
+  skipped: 0,
+  failed: [],
+};
+
+/**
+ * 只读预览外部账号库：源目录 100% 零写入。
+ *
+ * `path` 为空时后端按「显式目录 → 环境变量 → 数据根指针 → 默认目录 → 历史目录」
+ * 的优先级自行探测。
+ */
+export async function previewAccountImport(
+  path?: string | null,
+): Promise<AccountImportPreviewView> {
+  if (!isTauriRuntime()) return EMPTY_IMPORT_PREVIEW;
+  return invoke<AccountImportPreviewView>("preview_account_import", {
+    params: { path: path ?? null },
+  });
+}
+
+/** 执行导入：写入 `0600` 凭证库并当场物化引擎原生凭证，再派发后台两阶段探活。 */
+export async function applyAccountImport(
+  path?: string | null,
+): Promise<AccountImportReportView> {
+  assertTauriRuntime();
+  return invoke<AccountImportReportView>("apply_account_import", {
+    params: { path: path ?? null },
+  });
+}
+
+/** 内置 Coding Plan / 兼容网关模板注册表。 */
+export async function listGatewayTemplates(): Promise<GatewayTemplateView[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<GatewayTemplateView[]>("list_gateway_templates");
+}
+
+/** 用模板创建实例；API Key 只落 `0600` 敏感环境文件，绝不明文入 SQLite。 */
+export async function createGatewayInstance(
+  input: CreateGatewayInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("create_gateway_instance", {
+    params: {
+      templateId: input.templateId,
+      host: input.host,
+      instanceId: input.instanceId,
+      displayName: input.displayName ?? null,
+      baseUrl: input.baseUrl ?? null,
+      apiKey: input.apiKey,
+      defaultModel: input.defaultModel ?? null,
+    },
   });
 }
