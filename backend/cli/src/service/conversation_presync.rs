@@ -16,10 +16,10 @@ use serde_json::Value;
 use crate::text::single_line_truncated;
 
 /// 前置同步预算的窄作用域环境变量：只在 list 前置同步这一处读取。
-pub const SYNC_TIMEOUT_ENV: &str = "ASSETIWEAVE_CONVERSATION_LIST_SYNC_TIMEOUT_MS";
+const SYNC_TIMEOUT_ENV: &str = "ASSETIWEAVE_CONVERSATION_LIST_SYNC_TIMEOUT_MS";
 
 /// 默认预算（毫秒）：10 秒。
-pub const DEFAULT_SYNC_TIMEOUT_MS: u64 = 10_000;
+const DEFAULT_SYNC_TIMEOUT_MS: u64 = 10_000;
 
 /// 单行告警的最大字符数，超出截断（避免把整段错误日志塞进一行）。
 const WARNING_MAX_CHARS: usize = 200;
@@ -29,14 +29,7 @@ const WARNING_MAX_CHARS: usize = 200;
 pub enum ConversationSyncStatus {
     /// 同步正常完成，没有任何失败或跳过。
     Ok,
-    /// 至少一个数据源成功，但另有数据源失败 / 插件被跳过。
-    ///
-    /// **对 spec 的补充解释**：spec #422 只写了「`errors` 非空 → `partial`」，
-    /// 这里把**插件被跳过**（`skippedPlugins` 非空 + `results` 非空）也算作 `partial`。
-    /// 理由：被跳过的数据源同样是「本该同步却没同步」——若报 `ok`，用户会以为
-    /// 列表已经反映了全部本地会话，从而静默地看着陈旧数据。与其静默，不如降级
-    /// 成 `partial` 并在 `meta.sync.warning` 里点名被跳过的插件。
-    /// 这一条是**有意解释**，不是遗漏，不要回退成只认 `errors`。
+    /// 至少一个数据源成功，但另有数据源失败 / 已启用插件不可用。
     Partial,
     /// 同步整体失败（含超时、取消），或没有任何数据源成功。
     Failed,
@@ -76,13 +69,6 @@ impl PresyncOutcome {
     }
 
     /// 作用域内没有可同步的对象（例如 `--adapter` 指向 web 适配器）：不触发同步，也不告警。
-    ///
-    /// **spec 未定义的第三态（有意解释）**：`--adapter <web>` 时判 `empty` 而不是
-    /// `skipped`。web 记录走的是网页采集流水线，本地 session 同步对它天然没有对象；
-    /// 这与「用户显式 `--no-sync`」是两回事，所以不能报 `skipped`（那会把「本来就没得同步」
-    /// 说成「用户主动跳过」），更不能落到 `failed` 的 `no matching conversation sources`。
-    /// 同理，表尾 `Last sync:` 对 web 作用域展示 `—` 而不是 `never`：session 同步时间
-    /// 对 web 记录没有意义，展示 `never` 会误导用户以为需要跑一次同步。
     pub fn empty() -> Self {
         Self {
             status: ConversationSyncStatus::Empty,
@@ -97,7 +83,7 @@ pub fn sync_budget() -> Duration {
 }
 
 /// [`sync_budget`] 的纯函数内核（便于单测，不读进程环境）。
-pub fn sync_budget_from(raw: Option<&str>) -> Duration {
+fn sync_budget_from(raw: Option<&str>) -> Duration {
     let millis = raw
         .and_then(|value| value.trim().parse::<u64>().ok())
         .unwrap_or(DEFAULT_SYNC_TIMEOUT_MS);
@@ -112,7 +98,8 @@ pub fn sync_budget_from(raw: Option<&str>) -> Duration {
 ///    **或超时取消**」）；这一条**优先于** `partial`，因为「有数据源成功」不能
 ///    改变「本轮是被掐断的」这一事实；
 /// 3. `results` 为空且 `errors` 非空 → `failed`（没有任何数据源成功）；
-/// 4. `results` 非空且（`errors` 非空 或 `skippedPlugins` 非空）→ `partial`；
+/// 4. `results` 非空且（`errors` 非空 或 存在非 `plugin_disabled` 的异常跳过插件）→ `partial`
+///    （用户主动禁用的 `plugin_disabled` 插件不视作异常跳过，绝不降级为 `partial`）；
 /// 5. 其余 → `ok`。
 pub fn classify_sync_result(value: &Value, budget_ms: u64) -> PresyncOutcome {
     let outcome_code = value
@@ -129,6 +116,10 @@ pub fn classify_sync_result(value: &Value, budget_ms: u64) -> PresyncOutcome {
     let results = array_of(value, "results");
     let errors = array_of(value, "errors");
     let skipped = array_of(value, "skippedPlugins");
+    let unavailable_plugins: Vec<&Value> = skipped
+        .into_iter()
+        .filter(|plugin| field(plugin, "reason") != Some("plugin_disabled"))
+        .collect();
 
     // 预算到点时，取消会以「单源错误」而不是顶层 Err 的形式回来（`source_id=None`
     // 的预同步会把单源错误收进 `errors`），所以这里也要能识别出超时。**必须排在
@@ -138,7 +129,7 @@ pub fn classify_sync_result(value: &Value, budget_ms: u64) -> PresyncOutcome {
             status: ConversationSyncStatus::Failed,
             warning: Some(single_line(&format!(
                 "conversation presync timed out after {budget_ms}ms ({})",
-                describe_failures(&errors, &skipped)
+                describe_failures(&errors, &unavailable_plugins)
             ))),
         };
     }
@@ -148,17 +139,17 @@ pub fn classify_sync_result(value: &Value, budget_ms: u64) -> PresyncOutcome {
             status: ConversationSyncStatus::Failed,
             warning: Some(single_line(&format!(
                 "conversation presync failed: {}",
-                describe_failures(&errors, &skipped)
+                describe_failures(&errors, &unavailable_plugins)
             ))),
         };
     }
 
-    if !results.is_empty() && (!errors.is_empty() || !skipped.is_empty()) {
+    if !results.is_empty() && (!errors.is_empty() || !unavailable_plugins.is_empty()) {
         return PresyncOutcome {
             status: ConversationSyncStatus::Partial,
             warning: Some(single_line(&format!(
                 "conversation presync incomplete: {}",
-                describe_failures(&errors, &skipped)
+                describe_failures(&errors, &unavailable_plugins)
             ))),
         };
     }

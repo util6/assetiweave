@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! #422: scope-aware "last successful conversation sync" aggregation and the
 //! conversation read-path boundary guard.
 //!

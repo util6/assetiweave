@@ -17,7 +17,7 @@ use crate::render::core::{OutputContext, Renderable};
 use crate::service::conversation_presync::PresyncOutcome;
 use crate::view_models::{format_relative_time, ConversationSessionViewModel};
 
-/// 表尾 `Last sync:` 的三态（Table 的唯一渲染契约，JSON 只做投影）。
+/// 表尾 `Last sync:` 的两态（Table 的渲染契约，JSON 同源投影）。
 ///
 /// `last_sync_at` 描述的是「当前作用域内最近一次**成功** session 同步的记录时间」，
 /// 与本次运行是否执行同步无关：`--no-sync` 也照常展示历史记录。
@@ -28,16 +28,8 @@ pub enum LastSyncView {
     /// 当前作用域内无成功 session 同步记录（与本次是否执行同步无关）。
     ///
     /// 注意：这只表示「当前作用域内没有成功同步记录」，**不等于**「从未同步过」——
-    /// 适配器被 unregister 后历史记录也会从作用域里消失。
+    /// 适配器被 unregister 后或作用域指向 web 适配器时也会呈现此态。
     Never,
-    /// `--adapter` 指向 web 适配器：session 同步时间对它没有意义，展示 `—`。
-    ///
-    /// **spec 未定义的第三态（有意解释）**：spec 只定义了「有成功记录 → 相对时间」
-    /// 与「无成功记录 → `never`」两态。web 作用域落在两者之外——web 记录走网页采集
-    /// 流水线，本地 session 同步从来不会跑，展示 `never` 会让用户以为「该去跑一次同步」。
-    /// 所以这里单列一态展示 `—`，并且 JSON 侧与 `never` 一样投影为 `null`
-    /// （三键形状锁死，不新增 `scope` 键）。不要把它回退成 `never`。
-    WebScope,
 }
 
 /// 会话列表视图：会话行 + 表尾提示 + 前置同步结论。
@@ -78,12 +70,11 @@ impl ConversationSessionsViewModel {
         }
     }
 
-    /// Table 侧的 `Last sync:` 值（三态折叠只在这里发生）。
+    /// Table 侧的 `Last sync:` 值（两态折叠只在这里发生）。
     fn last_sync_value(&self, now: chrono::DateTime<chrono::Utc>) -> String {
         match &self.last_sync {
             LastSyncView::At(at) => format_relative_time(Some(at), now),
             LastSyncView::Never => "never".to_string(),
-            LastSyncView::WebScope => "—".to_string(),
         }
     }
 
@@ -226,11 +217,10 @@ impl Renderable for ConversationSessionsViewModel {
     fn to_json_meta(&self) -> Option<serde_json::Value> {
         // `last_sync_at` = 当前作用域内最近一次**成功** session 同步的记录时间，
         // 与本次是否执行同步无关（`--no-sync` 时同样给出历史值，只是 `sync.status` 为
-        // `skipped`）。JSON 消费者无法区分 `never` 与 web 作用域：两者都投影为 `null`；
-        // 这是 spec 锁死的三键形状，不要为了消除这点差异新增 `scope` 键。
+        // `skipped`）。
         let last_sync_at = match &self.last_sync {
             LastSyncView::At(at) => serde_json::Value::String(at.clone()),
-            LastSyncView::Never | LastSyncView::WebScope => serde_json::Value::Null,
+            LastSyncView::Never => serde_json::Value::Null,
         };
         Some(serde_json::json!({
             "last_sync_at": last_sync_at,

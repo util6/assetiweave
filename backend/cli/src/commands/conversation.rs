@@ -2,11 +2,11 @@ use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
     ConversationDataCommands,
 };
+use crate::args::OutputFormat;
 use crate::error::CliError;
 use crate::render::{
     self, CommandOutput, ConversationSessionsViewModel, LastSyncView, OutputRenderer,
 };
-use crate::service::conversation_presync::adapter_is_web_scope;
 use crate::service::CliService;
 use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
@@ -56,16 +56,20 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
 
             // 前置轻量增量同步：先把本地新增会话拉进库，再列举。任何失败都降级为
             // 单行告警并继续列举，退出码保持 0（#422）。
+            // 仅 Table 模式向 stderr 打印 `Warning:`；JSON 模式通过 `meta.sync.warning`
+            // 暴露，保持 stderr 干净。
             let presync = service
                 .presync_conversations_for_list(l.no_sync, l.adapter.as_deref())
                 .await;
-            if let Some(warning) = presync.warning.as_deref() {
-                eprintln!("Warning: {warning}");
+            if format == OutputFormat::Table {
+                if let Some(warning) = presync.warning.as_deref() {
+                    eprintln!("Warning: {warning}");
+                }
             }
 
             let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
-            let last_sync = resolve_last_sync_view(&service, l.adapter.as_deref()).await;
+            let last_sync = resolve_last_sync_view(&service, l.adapter.as_deref(), format).await;
             let vm = ConversationSessionsViewModel::new(
                 &sessions,
                 window_desc,
@@ -279,82 +283,52 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
     Ok(())
 }
 
-/// 折叠表尾 `Last sync:` 的三态（Table 展示与 JSON `meta` 同源取值）。
+/// 折叠表尾 `Last sync:` 的两态（Table 展示与 JSON `meta` 同源取值）。
 ///
 /// `last_sync_at` 的语义是「当前作用域内最近一次**成功** session 同步的记录时间」，
 /// 与本次是否执行同步**无关**——所以 `--no-sync` 也要照常读它，否则用户昨天同步过、
 /// 今天为了翻页加 `--no-sync` 就会看到假的 `never`。
 ///
-/// **永不失败**：适配器表或游标表读失败（`SQLITE_BUSY` / 锁竞争）时降级为
-/// [`LastSyncView::Never`] 并往 stderr 打一行提示，绝不把整条 `list` 拖成 exit 1——
-/// spec #422 要求「无论何种同步状态，均继续执行会话列表查询并以退出码 0 正常返回」。
-async fn resolve_last_sync_view(service: &CliService, adapter: Option<&str>) -> LastSyncView {
-    let adapters = match adapter {
-        // 只有带 `--adapter` 时才需要适配器表（判定 web 作用域）；省掉一次无谓查询。
-        Some(_) => service
-            .list_conversation_adapters()
-            .await
-            .map_err(|error| format!("{error:#}")),
-        None => Ok(Vec::new()),
-    };
+/// **永不失败**：游标表读失败（`SQLITE_BUSY` / 锁竞争）时降级为 [`LastSyncView::Never`]，
+/// Table 模式向 stderr 打一行提示，JSON 模式记入进程日志并保持 stderr 干净，绝不把
+/// 整条 `list` 拖成 exit 1——spec #422 要求「无论何种同步状态，均继续执行会话列表查询并以退出码 0 正常返回」。
+async fn resolve_last_sync_view(
+    service: &CliService,
+    adapter: Option<&str>,
+    format: OutputFormat,
+) -> LastSyncView {
     let last_sync = service
         .conversation_last_sync_at(adapter)
         .await
         .map_err(|error| format!("{error:#}"));
 
-    let (view, notice) = fold_last_sync_view(adapter, adapters, last_sync);
+    let (view, notice) = fold_last_sync_view(last_sync);
     if let Some(notice) = notice {
-        eprintln!("Warning: {notice}");
+        if format == OutputFormat::Table {
+            eprintln!("Warning: {notice}");
+        } else {
+            tracing::warn!(error = %notice, "conversation list: failed to read last sync time");
+        }
     }
     view
 }
 
 /// [`resolve_last_sync_view`] 的纯函数内核（便于单测：不碰 IO，直接喂 `Result`）。
-///
-/// 判定顺序：
-/// 1. `--adapter` 指向 web 适配器 → `WebScope`（展示 `—`，绝不展示 `never`）；
-/// 2. 否则看当前作用域最近一次成功同步时间：有 → `At`，无 → `Never`。
-///
-/// 任一读取失败都不返回错误，只降级 + 提示：
-/// - 适配器表读失败 → 无法判定 web 作用域，按「非 web」继续；
-/// - 游标读失败 → `Never`（`Last sync: never` 会误导，所以提示里点名是读失败）。
 fn fold_last_sync_view(
-    adapter: Option<&str>,
-    adapters: Result<Vec<asset_core::domain::conversations::ConversationAdapter>, String>,
     last_sync: Result<Option<String>, String>,
 ) -> (LastSyncView, Option<String>) {
-    let mut notice: Option<String> = None;
-    if let Some(adapter_id) = adapter {
-        match adapters {
-            Ok(adapters) => {
-                if adapter_is_web_scope(&adapters, adapter_id) {
-                    return (LastSyncView::WebScope, None);
-                }
-            }
-            Err(error) => {
-                notice = Some(one_line(format!(
-                    "could not read conversation adapters ({error}); assuming a non-web scope for the Last sync line"
-                )));
-            }
-        }
-    }
     match last_sync {
-        Ok(Some(at)) => (LastSyncView::At(at), notice),
-        Ok(None) => (LastSyncView::Never, notice),
+        Ok(Some(at)) => (LastSyncView::At(at), None),
+        Ok(None) => (LastSyncView::Never, None),
         Err(error) => {
-            let read_failure = one_line(format!("could not read the last sync time ({error})"));
-            let combined = match notice {
-                Some(notice) => Some(one_line(format!("{notice}; {read_failure}"))),
-                None => Some(read_failure),
-            };
-            (LastSyncView::Never, combined)
+            let notice = crate::text::single_line_truncated(
+                &format!("could not read the last sync time ({error})"),
+                200,
+                "…",
+            );
+            (LastSyncView::Never, Some(notice))
         }
     }
-}
-
-/// 把可能带换行的错误文本折成一行（stderr 上的一条提示必须是单行）。
-fn one_line(text: String) -> String {
-    crate::text::single_line_truncated(&text, 200, "…")
 }
 
 /// Enable/disable share one path: update SQLite `plugin_enablements`, then

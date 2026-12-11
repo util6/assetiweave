@@ -299,24 +299,20 @@ Hint: run with '<N>h' or '<N>d' (e.g. --time 24h, --time 7d)
 | 同步范围 | 仅 `session` 记录，不触发 web 记录采集 |
 | 成本 | 跳过按需联网查价；默认 **10 秒预算**（`ASSETIWEAVE_CONVERSATION_LIST_SYNC_TIMEOUT_MS` 毫秒可覆盖） |
 | 作用域 | 带 `--adapter <id>` 时收敛到该适配器；指向 web 适配器时判为「无可同步对象」，不发起同步也不告警 |
-| 失败处理 | 不阻塞列举：折叠成 stderr 单行告警 `Warning: ...`，**退出码仍为 0** |
+| 失败处理 | 不阻塞列举：Table 模式向 stderr 输出单行 `Warning: ...`，JSON 模式经 `meta.sync.warning` 暴露且保持 stderr 干净，**退出码仍为 0** |
 | 跳过开关 | `--no-sync` 显式跳过本次隐式同步（翻页、离线排查缓存、验证 `sync --dry-run` 零副作用时用） |
 
 因此，走 `list` 时**不需要**再手动执行 `aiwc conversation sync`；`search` / `outline` / `card get` 仍保持纯读、不自带同步，需要最新记录时才按需前置一次 `sync`。
 
-人类模式在表格底部（或空结果提示之后）固定输出一行，三态取值：
+人类模式在表格底部（或空结果提示之后）固定输出一行，两态取值：
 
 | 场景 | 输出 |
 | --- | --- |
 | 当前作用域内存在成功的 session 同步记录 | `Last sync: 2h ago`（相对时间：`45s ago` / `3m ago` / `2h ago` / `5d ago`，超过 30 天显示 `YYYY-MM-DD`） |
 | 当前作用域内无成功同步记录 | `Last sync: never`（字面量，不本地化、不写成「从未同步」） |
-| `--adapter` 指向 web 适配器 | `Last sync: —`（session 同步时间对 web 作用域无意义）——**人类表格当前取不到这一态**，见下方可达性说明 |
-| 同步时间读取失败 | 展示 `Last sync: never`，stderr 一行 `Warning: could not read the last sync time (...)`（**不带 `Hint:`**），命令照常输出、退出码 0 |
-| 适配器表读取失败（仅 `--adapter` 时） | 按「非 web 作用域」继续读历史时间（该行仍可能是相对时间或 `never`），stderr 一行 `Warning: could not read conversation adapters (...); assuming a non-web scope for the Last sync line` |
+| 同步时间读取失败 | 展示 `Last sync: never`（Table 模式向 stderr 打印 `Warning: could not read the last sync time (...)`，不带 `Hint:`；JSON 模式仅记入进程日志），命令照常输出、退出码 0 |
 
-> 最后两行是**降级**而非诊断：同步时间读不出来时，`never` 与「确实没有同步记录」在展示上不可区分，只在 stderr 留痕。因此「没有 stderr 告警」不能反推「一定同步过」，判断数据新鲜度请以 `meta.last_sync_at` 结合 stderr 为准。
-
-> **可达性**：`—` 需要作用域指向 web 适配器，而指定适配器的 `--adapter` 属 JSON 扩展层参数（无 `--format json` 会被 `JSON_MODE_REQUIRED` 拒绝），因此**人类表格永远不会显示 `Last sync: —`**，实际只会出现「相对时间」与 `never` 两种（外加读取失败降级成的 `never`）。web 作用域在 JSON 侧表现为 `last_sync_at: null` 且 `sync.status: "empty"`。
+> 读取失败属于非阻塞降级：`never` 与「确实没有同步记录」在展示上不可区分，Table 模式可查看 stderr 留痕。
 
 JSON 模式不改变 `data`（仍是原来的会话数组，旧消费逻辑零破坏），而在成功信封同级新增可选 `meta`：
 
@@ -349,11 +345,10 @@ JSON 模式不改变 `data`（仍是原来的会话数组，旧消费逻辑零�
 }
 ```
 
-- `meta.sync.status` 五态：`ok`（正常完成）/ `partial`（至少一个数据源成功，另有数据源失败或插件被跳过）/ `failed`（整体失败，含 10 秒预算超时与 SQLite 锁竞争）/ `empty`（无已安装、已启用或可用的本地 session 适配器，零写入空跑）/ `skipped`（显式 `--no-sync`，此时只读缓存快照、不写任何状态）。
-  - 其中 `partial` 对 spec 是**补充解释**：spec 只写了「`errors` 非空」，这里把「有数据源成功了，但有插件被跳过（`skippedPlugins` 非空）」也算作 `partial`。理由是「被跳过」同样意味着列表可能不含全部本地会话，若报 `ok` 就是静默陈旧；具体被跳过的插件与原因会写进 `meta.sync.warning`。
+- `meta.sync.status` 五态：`ok`（正常完成）/ `partial`（至少一个数据源成功，另有数据源失败或已启用插件不可用；用户主动禁用的 `plugin_disabled` 插件不触发 `partial`）/ `failed`（整体失败，含 10 秒预算超时与 SQLite 锁竞争）/ `empty`（无已安装、已启用或可用的本地 session 适配器，或 `--adapter` 指向 web 适配器，零写入空跑）/ `skipped`（显式 `--no-sync`，此时只读缓存快照、不写任何状态）。
   - `failed` 的判定**优先于** `partial`：只要本轮出现超时取消，即使另有数据源成功，也统一报 `failed`——本轮是被掐断的，不能当成「部分成功」。
-- `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning:` 同源，冲突/换行已折叠为一行），无告警为 `null`。
-- `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间（RFC3339）。它与本次是否执行同步**无关**——`--no-sync` 时仍给出历史时间；`null` 表示「当前作用域内没有成功同步记录」，**不等于**「从未同步过」（适配器 unregister 后，其历史成功时间会从作用域聚合里消失，属预期）。读取同步时间失败时同样投影为 `null`（此时 stderr 有一行 `Warning: could not read the last sync time (...)`），即 `null` 的含义是「本次拿不到成功同步时间」，不是「一定没有同步过」。
+- `meta.sync.warning`：失败时的单行摘要（JSON 模式下以此字段暴露，不额外污染 stderr），无告警为 `null`。
+- `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间（RFC3339）。它与本次是否执行同步**无关**——`--no-sync` 时仍给出历史时间；`null` 表示当前作用域内拿不到成功同步时间（无记录、web 作用域或读取失败；适配器 unregister 后，其历史成功时间也会从作用域聚合里消失）。
 - 产物形状锁死为三键 `{ last_sync_at, sync: { status, warning } }`；JSON 消费者无法区分「never」与「web 作用域」（两者都投影为 `null`），需要区分时用 `aiwc conversation adapter list --format json` 看 capability。
 - 只有 `conversation list` 带 `meta`；其余命令的 JSON 输出与改造前**逐字节一致**（`meta` 为空时绝不写 `"meta": null`）。
 

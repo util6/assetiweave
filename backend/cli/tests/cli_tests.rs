@@ -2277,13 +2277,14 @@ fn test_conversation_sync_dry_run_zero_side_effect() {
     let mut list_cmd = aiwc_command();
     let list_assert = list_cmd
         .env("HOME", temp_dir.path())
-        .args(["conversation", "list", "--format", "json"])
+        .args(["conversation", "list", "--no-sync", "--format", "json"])
         .assert()
         .success();
 
     let list_out = String::from_utf8(list_assert.get_output().stdout.clone()).unwrap();
     let list_json: Value = serde_json::from_str(&list_out).expect("valid json output");
     assert_eq!(list_json["ok"], true);
+    assert_eq!(list_json["meta"]["sync"]["status"], "skipped");
     let sessions = list_json["data"].as_array().expect("sessions array");
     assert!(
         sessions.is_empty(),

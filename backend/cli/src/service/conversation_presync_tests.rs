@@ -136,19 +136,39 @@ fn non_timeout_errors_are_not_labelled_as_timeouts() {
 }
 
 #[test]
-fn skipped_plugins_alone_fold_into_partial() {
+fn disabled_plugins_do_not_downgrade_ok_to_partial() {
     let value = json!({
         "outcome": "ran",
         "results": [{ "source_id": "codex-live" }],
         "errors": [],
-        "skippedPlugins": [{ "pluginId": "com.assetiweave.demo", "reason": "plugin_disabled" }]
+        "skippedPlugins": [{ "pluginId": "com.assetiweave.disabled", "reason": "plugin_disabled" }]
+    });
+    let outcome = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
+    assert_eq!(outcome.status, ConversationSyncStatus::Ok);
+    assert_eq!(outcome.warning, None);
+}
+
+#[test]
+fn unavailable_enabled_plugin_folds_into_partial_and_excludes_disabled() {
+    let value = json!({
+        "outcome": "ran",
+        "results": [{ "source_id": "codex-live" }],
+        "errors": [],
+        "skippedPlugins": [
+            { "pluginId": "com.assetiweave.disabled", "reason": "plugin_disabled" },
+            { "pluginId": "com.assetiweave.broken", "reason": "plugin_unavailable" }
+        ]
     });
     let outcome = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
     assert_eq!(outcome.status, ConversationSyncStatus::Partial);
     let warning = outcome.warning.expect("partial must carry a warning");
     assert_single_line(&warning);
-    assert!(warning.contains("com.assetiweave.demo"), "{warning}");
-    assert!(warning.contains("plugin_disabled"), "{warning}");
+    assert!(warning.contains("com.assetiweave.broken"), "{warning}");
+    assert!(warning.contains("plugin_unavailable"), "{warning}");
+    assert!(
+        !warning.contains("com.assetiweave.disabled"),
+        "disabled plugin must not pollute partial warning: {warning}"
+    );
 }
 
 #[test]

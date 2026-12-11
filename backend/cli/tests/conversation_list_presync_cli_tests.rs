@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! #422：`aiwc conversation list` 前置轻量同步、非阻塞降级与 `Last sync` 契约。
 //!
 //! 全部走黑盒：在临时 `HOME` 里用 `adapter upgrade` 装一个**伪装成 `codex`** 的
@@ -51,11 +53,27 @@ impl Sandbox {
         command
     }
 
-    /// 写包 + `adapter upgrade --yes`：非 dry-run 的升级会自动启用适配器并播种
-    /// 内置 `codex-live` / `claude-code-live` 来源行。
+    /// 写包 + `adapter upgrade --yes`：不声明启用，用于验证被禁用插件不会污染 `partial`。
+    fn install_disabled(&self, adapter_id: &str, script: Script) {
+        self.upgrade_fixture(adapter_id, "session", script);
+    }
+
+    /// 写 web 包 + `adapter upgrade --yes` + 启用，用于验证 `list` 默认跳过 web 适配器。
+    fn install_web(&self, adapter_id: &str, script: Script) {
+        self.upgrade_fixture(adapter_id, "web", script);
+        self.enable_adapter(adapter_id);
+    }
+
+    /// 写包 + `adapter upgrade --yes` + `adapter enable`：非 dry-run 的升级会播种内置来源行，
+    /// 再显式写入 ADR-0025 的 `plugin_enablements` 声明。
     fn install(&self, adapter_id: &str, script: Script) {
+        self.upgrade_fixture(adapter_id, "session", script);
+        self.enable_adapter(adapter_id);
+    }
+
+    fn upgrade_fixture(&self, adapter_id: &str, record_kind: &str, script: Script) {
         let dir = self._dir.path().join(format!("fixture-{adapter_id}"));
-        write_adapter_package(&dir, adapter_id, script);
+        write_adapter_package(&dir, adapter_id, record_kind, script);
         let output = self
             .command()
             .args(["conversation", "adapter", "upgrade"])
@@ -69,6 +87,9 @@ impl Sandbox {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    fn enable_adapter(&self, adapter_id: &str) {
         // `upgrade` 只落适配器行 + 播种内置来源，不写 `plugin_enablements`；
         // 启用是 ADR-0025 的唯一声明源，必须显式声明，否则同步空跑（no_enabled_plugins）。
         let enable = self
@@ -131,10 +152,20 @@ impl Sandbox {
     }
 }
 
-fn write_adapter_package(dir: &Path, adapter_id: &str, script: Script) {
+fn write_adapter_package(dir: &Path, adapter_id: &str, record_kind: &str, script: Script) {
     use std::os::unix::fs::PermissionsExt;
 
     let package_id = format!("com.assetiweave.{adapter_id}-fixture");
+    let capabilities = if record_kind == "web" {
+        r#"["probe", "web_records", "list_sessions", "read_session"]"#
+    } else {
+        r#"["probe", "list_sessions", "read_session"]"#
+    };
+    let input_kinds = if record_kind == "web" {
+        r#"["directory"]"#
+    } else {
+        r#"["live"]"#
+    };
     std::fs::create_dir_all(dir).expect("create package dir");
     std::fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -145,9 +176,9 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, script: Script) {
   "name": "Presync Fixture",
   "version": "9.9.9",
   "min_core_version": "0.1.0",
-  "record_kind": "session",
+  "record_kind": "{record_kind}",
   "adapter_manifest": "conversation-adapter.json",
-  "capabilities": ["probe", "list_sessions", "read_session"],
+  "capabilities": {capabilities},
   "runtime": {{ "protocol": "stdio-ndjson-v1" }},
   "changelog": []
 }}"#
@@ -164,8 +195,8 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, script: Script) {
   "version": "9.9.9",
   "protocol_version": 1,
   "command": ["adapter.sh"],
-  "capabilities": ["probe", "list_sessions", "read_session"],
-  "input_kinds": ["live"]
+  "capabilities": {capabilities},
+  "input_kinds": {input_kinds}
 }}"#
         ),
     )
@@ -394,13 +425,7 @@ fn failing_adapter_degrades_to_one_warning_and_keeps_exit_zero() {
         output.status.success(),
         "a failing presync must never fail the command"
     );
-    let status = json["meta"]["sync"]["status"]
-        .as_str()
-        .expect("status string");
-    assert!(
-        status == "failed" || status == "partial",
-        "a failing adapter must degrade to failed/partial, got {status}"
-    );
+    assert_eq!(json["meta"]["sync"]["status"], "failed");
     let warning = json["meta"]["sync"]["warning"]
         .as_str()
         .expect("a degraded presync must carry a warning");
@@ -408,11 +433,27 @@ fn failing_adapter_degrades_to_one_warning_and_keeps_exit_zero() {
         warning.contains("codex"),
         "the warning must name the adapter: {warning}"
     );
-
-    let stderr = stderr_text(&output);
     assert!(
-        stderr.contains(warning),
-        "the warning must reach stderr: {stderr}"
+        !stderr_text(&output).contains("Warning:"),
+        "JSON mode must expose warnings via meta without polluting stderr: {}",
+        stderr_text(&output)
+    );
+    assert_eq!(json["data"].as_array().expect("array").len(), 0);
+
+    let table = sandbox.list_output(&[]);
+    assert!(
+        table.status.success(),
+        "table mode must also keep exit 0 on failed presync"
+    );
+    let table_stdout = String::from_utf8_lossy(&table.stdout).to_string();
+    assert!(
+        table_stdout.contains("Last sync: never"),
+        "table mode must still print Last sync on failure: {table_stdout}"
+    );
+    let stderr = stderr_text(&table);
+    assert!(
+        stderr.contains("Warning:") && stderr.contains("codex"),
+        "table mode must emit a single-line warning on stderr: {stderr}"
     );
     assert!(
         !stderr.contains("Hint:"),
@@ -423,7 +464,6 @@ fn failing_adapter_degrades_to_one_warning_and_keeps_exit_zero() {
         .filter(|line| !line.trim().is_empty())
         .collect();
     assert_eq!(lines.len(), 1, "stderr must be one line: {stderr}");
-    assert_eq!(json["data"].as_array().expect("array").len(), 0);
 }
 
 #[test]
@@ -508,5 +548,103 @@ fn adapter_filter_only_syncs_the_named_adapter() {
             .count("SELECT COUNT(*) FROM conversation_sessions WHERE adapter_id = 'claude-code'"),
         0,
         "--adapter codex must not sync other adapters"
+    );
+}
+
+#[test]
+fn partial_sync_when_one_adapter_succeeds_and_another_fails() {
+    let sandbox = Sandbox::new();
+    sandbox.install("codex", Script::Session);
+    sandbox.install("claude-code", Script::Failing);
+
+    let (json, output) = sandbox.list_json(&[]);
+    assert!(output.status.success());
+    assert_eq!(json["meta"]["sync"]["status"], "partial");
+    assert_eq!(json["data"].as_array().expect("array").len(), 1);
+    assert!(
+        json["meta"]["last_sync_at"].is_string(),
+        "partial sync with one succeeding adapter must record last_sync_at: {json}"
+    );
+    let warning = json["meta"]["sync"]["warning"]
+        .as_str()
+        .expect("partial sync must carry a warning");
+    assert!(
+        warning.contains("claude-code"),
+        "partial warning must name the failing adapter: {warning}"
+    );
+    assert!(
+        !stderr_text(&output).contains("Warning:"),
+        "JSON mode must keep stderr clean: {}",
+        stderr_text(&output)
+    );
+
+    let table = sandbox.list_output(&[]);
+    assert!(table.status.success());
+    let stdout = String::from_utf8_lossy(&table.stdout).to_string();
+    assert!(stdout.contains("Last sync:"), "{stdout}");
+    let stderr = stderr_text(&table);
+    assert!(
+        stderr.contains("Warning:") && stderr.contains("claude-code"),
+        "table mode must print one stderr warning naming the failing adapter: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Hint:"),
+        "table warning must not print next-step guidance: {stderr}"
+    );
+    let lines: Vec<&str> = stderr
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    assert_eq!(lines.len(), 1, "stderr must be one line: {stderr}");
+}
+
+#[test]
+fn disabled_adapter_does_not_turn_ok_into_partial() {
+    let sandbox = Sandbox::new();
+    sandbox.install("codex", Script::Session);
+    sandbox.install_disabled("claude-code", Script::Failing);
+
+    let (json, output) = sandbox.list_json(&[]);
+    assert!(output.status.success());
+    assert_eq!(
+        json["meta"]["sync"]["status"], "ok",
+        "disabled adapters are intentional and must not degrade ok to partial: {json}"
+    );
+    assert!(json["meta"]["sync"]["warning"].is_null());
+    assert_eq!(json["data"].as_array().expect("array").len(), 1);
+
+    let table = sandbox.list_output(&[]);
+    assert!(table.status.success());
+    assert!(
+        !stderr_text(&table).contains("Warning:"),
+        "disabled adapters must not emit stderr warnings: {}",
+        stderr_text(&table)
+    );
+}
+
+#[test]
+fn default_list_skips_web_adapter_and_web_adapter_filter_is_empty() {
+    let sandbox = Sandbox::new();
+    sandbox.install("codex", Script::Session);
+    sandbox.install_web("chatgpt-web", Script::Failing);
+
+    let (json, output) = sandbox.list_json(&[]);
+    assert!(output.status.success());
+    assert_eq!(
+        json["meta"]["sync"]["status"], "ok",
+        "default list presync must skip web adapters even if failing: {json}"
+    );
+    assert!(json["meta"]["sync"]["warning"].is_null());
+    assert_eq!(json["data"].as_array().expect("array").len(), 1);
+
+    let (web_json, web_output) = sandbox.list_json(&["--adapter", "chatgpt-web"]);
+    assert!(web_output.status.success());
+    assert_eq!(web_json["meta"]["sync"]["status"], "empty");
+    assert!(web_json["meta"]["sync"]["warning"].is_null());
+    assert!(web_json["meta"]["last_sync_at"].is_null());
+    assert!(
+        !stderr_text(&web_output).contains("Warning:"),
+        "web adapter scope must stay silent: {}",
+        stderr_text(&web_output)
     );
 }

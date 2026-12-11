@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::*;
 use crate::backend::application::conversations::conversation_sync_pipeline::ConversationSyncOptions;
 use crate::backend::domain::{
@@ -44,13 +46,11 @@ struct Fixture {
 
 /// 造一个能被 sync 命中的适配器 + 数据流，并让它的轮次带上 `model`
 /// （收尾查价台账 `local_model_bindings` 是否写入，是查价块跑没跑的观测点）。
-#[cfg(unix)]
 async fn install_fixture(service: &AppService, label: &str) -> Fixture {
     install_fixture_with_script(service, label, FAST_SCRIPT).await
 }
 
 /// 每轮读取睡 1s 的慢适配器：用于验证预算到点后的取消/超时语义。
-#[cfg(unix)]
 async fn install_slow_fixture(service: &AppService, label: &str) -> Fixture {
     install_fixture_with_script(service, label, SLOW_SCRIPT).await
 }
@@ -84,7 +84,6 @@ case "$request" in
 esac
 "#;
 
-#[cfg(unix)]
 async fn install_fixture_with_script(
     service: &AppService,
     label: &str,
@@ -204,7 +203,6 @@ fn temp_db_path(label: &str) -> std::path::PathBuf {
     root.join("app.db")
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn skip_price_lookup_option_omits_pricing_stage_and_ledger() {
     let service = AppService::open_with_db_path(temp_db_path("presync-stage"))
@@ -270,7 +268,6 @@ async fn skip_price_lookup_option_omits_pricing_stage_and_ledger() {
     fs::remove_dir_all(fixture.root).ok();
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn presync_entry_skips_price_lookup_while_explicit_sync_still_prices() {
     let service = AppService::open_with_db_path(temp_db_path("presync-public"))
@@ -320,7 +317,6 @@ async fn presync_entry_skips_price_lookup_while_explicit_sync_still_prices() {
     fs::remove_dir_all(fixture.root).ok();
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn presync_with_zero_budget_is_a_deterministic_cancel_error() {
     let service = AppService::open_with_db_path(temp_db_path("presync-budget-zero"))
@@ -352,7 +348,6 @@ async fn presync_with_zero_budget_is_a_deterministic_cancel_error() {
     fs::remove_dir_all(fixture.root).ok();
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn presync_with_budget_reports_a_decidable_timeout_error() {
     let service = AppService::open_with_db_path(temp_db_path("presync-budget-timeout"))
@@ -406,7 +401,6 @@ async fn presync_with_budget_reports_a_decidable_timeout_error() {
     fs::remove_dir_all(fixture.root).ok();
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn presync_with_budget_completes_normally_inside_the_budget() {
     let service = AppService::open_with_db_path(temp_db_path("presync-budget-ok"))
@@ -437,7 +431,6 @@ async fn presync_with_budget_completes_normally_inside_the_budget() {
     fs::remove_dir_all(fixture.root).ok();
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn presync_entry_honours_cancellation_without_touching_state() {
     let service = AppService::open_with_db_path(temp_db_path("presync-cancel"))
