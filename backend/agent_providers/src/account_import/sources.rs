@@ -88,6 +88,17 @@ const ENVELOPE_FIELDS: [&str; 4] = [
     "token_encrypted",
 ];
 
+/// Fields a **sealed record** — a per-account file that *is* the envelope rather than holding
+/// one — declares its sealed bytes and nonce under.
+const SEALED_BYTES_FIELDS: [&str; 4] = ["ciphertext", "cipherText", "data", "payload"];
+const SEALED_NONCE_FIELDS: [&str; 4] = ["nonce", "iv", "ivB64", "iv_b64"];
+
+/// Nested objects the real stores keep their OAuth material under.
+const NESTED_CREDENTIAL_FIELDS: [&str; 2] = ["tokens", "token"];
+
+/// Credential field spellings the real stores use that the native renderers do not know.
+const SECRET_ALIASES: [(&str, &str); 1] = [("openai_api_key", "api_key")];
+
 /// Field names whose value names the owning platform.
 const PLATFORM_FIELDS: [&str; 6] = ["platform", "source", "engine", "app", "product", "kind"];
 
@@ -159,11 +170,11 @@ fn read_layout(
             continue;
         }
         let detail_path = detail_path_for(root, layout, &account_id);
-        let snapshot = match read_snapshot(detail_path.as_deref(), &account_id, &row) {
+        let snapshot = match read_snapshot(detail_path.as_deref(), &account_id, &row, key) {
             Some(snapshot) => snapshot,
             None => continue,
         };
-        if is_pending_oauth(&snapshot) || declares_foreign_platform(&snapshot) {
+        if is_pending_oauth(&snapshot.record) || declares_foreign_platform(&snapshot.record) {
             continue;
         }
 
@@ -174,7 +185,7 @@ fn read_layout(
             Ok(candidate) => discovery.candidates.push(candidate),
             Err(reason) => discovery.unreadable.push(AccountImportUnreadable {
                 source_kind: layout.kind,
-                account_identifier: account_email(&snapshot),
+                account_identifier: account_email(&snapshot.record),
                 source: format!("{}:{}", layout.kind, root.display()),
                 reason,
             }),
@@ -183,27 +194,39 @@ fn read_layout(
     Ok(())
 }
 
+/// What one account read from a source root looks like.
+struct Snapshot {
+    /// Index summary merged with the decoded account record.
+    record: Value,
+    /// Credential already opened out of a sealed per-account file, when the file was one.
+    sealed_secret: Option<Value>,
+}
+
 /// Builds one candidate, or the reason it cannot be imported read-only.
 #[allow(clippy::too_many_lines)]
 fn build_candidate(
     service: &AccountImportService,
     layout: &SourceLayout,
     account_id: &str,
-    snapshot: &Value,
+    snapshot: &Snapshot,
     key: Option<&LocalKey>,
     source: String,
 ) -> Result<Result<ExternalAccountCandidate, String>, ProviderServiceError> {
-    let secret = extract_secret(snapshot, key);
+    let secret = snapshot
+        .sealed_secret
+        .clone()
+        .or_else(|| extract_secret(&snapshot.record, key));
     let Some(secret) = secret else {
         return Ok(Err(
             "凭证无法在只读且不触碰系统钥匙串的前提下解码（缺少本地密钥或信封格式不受支持）"
                 .to_string(),
         ));
     };
-    let raw = serde_json::to_vec(snapshot).unwrap_or_default();
+    let record = &snapshot.record;
+    let raw = serde_json::to_vec(record).unwrap_or_default();
     let fingerprint = fingerprint(&raw);
 
-    let region = snapshot
+    let region = record
         .get("region")
         .and_then(Value::as_str)
         .map(str::trim)
@@ -211,9 +234,9 @@ fn build_candidate(
         .map(str::to_string)
         .or_else(|| layout.region.map(str::to_string));
 
-    let shared_home_dir = snapshot
+    let shared_home_dir = record
         .get("home_path")
-        .or_else(|| snapshot.get("homePath"))
+        .or_else(|| record.get("homePath"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -227,12 +250,12 @@ fn build_candidate(
         source_kind: layout.kind,
         driver: driver.clone(),
         instance_id,
-        display_name: account_display_name(snapshot),
-        account_identifier: account_email(snapshot),
-        auth_method: snapshot
+        display_name: account_display_name(record),
+        account_identifier: account_email(record),
+        auth_method: record
             .get("auth_mode")
-            .or_else(|| snapshot.get("authMode"))
-            .or_else(|| snapshot.get("auth_method"))
+            .or_else(|| record.get("authMode"))
+            .or_else(|| record.get("auth_method"))
             .and_then(Value::as_str)
             .map(normalize_auth_mode)
             .map(|mode| normalize_driver_auth_mode(layout.kind, &mode)),
@@ -244,7 +267,7 @@ fn build_candidate(
         launch_args: Vec::new(),
         env_overrides: Vec::new(),
         region,
-        plan_label: account_plan(snapshot),
+        plan_label: account_plan(record),
         source_fingerprint: fingerprint,
         credential: Some(raw),
         secret: Some(secret),
@@ -390,13 +413,92 @@ fn detail_path_for(root: &Path, layout: &SourceLayout, account_id: &str) -> Opti
 /// A corrupt primary file falls back to its read-only `.bak` sibling, and the fallback is only
 /// accepted when the backup still describes **the same account id** — a stale backup from a
 /// different account must never be adopted silently.
-fn read_snapshot(detail: Option<&Path>, account_id: &str, row: &Value) -> Option<Value> {
-    let from_detail = detail.and_then(|path| read_json_with_backup(path, account_id));
+fn read_snapshot(
+    detail: Option<&Path>,
+    account_id: &str,
+    row: &Value,
+    key: Option<&LocalKey>,
+) -> Option<Snapshot> {
+    let from_detail = detail.and_then(|path| read_record_with_backup(path, account_id, key));
     match from_detail {
-        Some(detail) => Some(merge_objects(row, &detail)),
-        None if row.is_object() => Some(row.clone()),
+        Some((record, sealed_secret)) => Some(Snapshot {
+            record: merge_objects(row, &record),
+            sealed_secret: sealed_secret.map(normalize_sealed_secret),
+        }),
+        None if row.is_object() => Some(Snapshot {
+            record: row.clone(),
+            sealed_secret: None,
+        }),
         None => None,
     }
+}
+
+/// True when `value` is a **sealed record**: a per-account file that is itself the envelope
+/// instead of carrying one under [`ENVELOPE_FIELDS`].
+///
+/// The real store writes every per-account file in this shape, so the detail file's own
+/// `ciphertext` + `nonce` pair — never a nested field — is what has to be recognised.
+fn is_sealed_record(value: &Value) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    let carries = |names: &[&str]| {
+        names.iter().any(|name| {
+            map.get(*name)
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty())
+        })
+    };
+    carries(&SEALED_BYTES_FIELDS) && carries(&SEALED_NONCE_FIELDS)
+}
+
+/// Opens a sealed record with the local key, returning the account record it protects.
+///
+/// A record that is not sealed, a missing key and a tag that does not verify all return the
+/// value untouched: the caller then reports the account as unreadable rather than importing
+/// something it could not read.
+fn open_sealed_record(value: Value, key: Option<&LocalKey>) -> (Value, Option<Value>) {
+    if !is_sealed_record(&value) {
+        return (value, None);
+    }
+    let Some(key) = key else {
+        return (value, None);
+    };
+    match decrypt_envelope(&value, key) {
+        Some(plaintext) => {
+            let record = plaintext_to_value(&plaintext);
+            (record.clone(), Some(record))
+        }
+        None => (value, None),
+    }
+}
+
+/// Lifts the credential the real stores keep nested or spelled differently onto the flat shape
+/// the native credential renderers read.
+///
+/// Nothing is dropped or renamed in place: a nested field is only added when the record does
+/// not already declare it, so the decoded record stays a faithful copy of the upstream one.
+fn normalize_sealed_secret(record: Value) -> Value {
+    let Value::Object(mut map) = record else {
+        return record;
+    };
+    for container in NESTED_CREDENTIAL_FIELDS {
+        let Some(Value::Object(inner)) = map.get(container).cloned() else {
+            continue;
+        };
+        for (name, value) in inner {
+            map.entry(name).or_insert(value);
+        }
+    }
+    for (from, to) in SECRET_ALIASES {
+        if map.contains_key(to) {
+            continue;
+        }
+        if let Some(value) = map.get(from).cloned() {
+            map.insert(to.to_string(), value);
+        }
+    }
+    Value::Object(map)
 }
 
 /// Shallow merge: `overlay` wins per field, `base` supplies the summary fields.
@@ -412,23 +514,23 @@ fn merge_objects(base: &Value, overlay: &Value) -> Value {
 }
 
 /// Parses `path`, falling back to `path.bak` when the primary is corrupt or mismatched.
-fn read_json_with_backup(path: &Path, expected_id: &str) -> Option<Value> {
-    let primary = fs::read(path).ok().and_then(|bytes| {
-        serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .filter(|value| id_matches(value, expected_id))
-    });
-    if primary.is_some() {
-        return primary;
+fn read_record_with_backup(
+    path: &Path,
+    expected_id: &str,
+    key: Option<&LocalKey>,
+) -> Option<(Value, Option<Value>)> {
+    let parse = |candidate: &Path| {
+        let bytes = fs::read(candidate).ok()?;
+        let value = serde_json::from_slice::<Value>(&bytes).ok()?;
+        let (record, sealed) = open_sealed_record(value, key);
+        id_matches(&record, expected_id).then_some((record, sealed))
+    };
+    if let Some(found) = parse(path) {
+        return Some(found);
     }
     let mut backup_name = path.file_name()?.to_os_string();
     backup_name.push(".bak");
-    let backup = path.with_file_name(backup_name);
-    fs::read(&backup).ok().and_then(|bytes| {
-        serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .filter(|value| id_matches(value, expected_id))
-    })
+    parse(&path.with_file_name(backup_name))
 }
 
 fn id_matches(value: &Value, expected: &str) -> bool {
@@ -463,6 +565,11 @@ fn read_json_index(path: &Path) -> Option<Vec<Value>> {
 /// or a `-shm` file on this connection, so the source directory stays byte-identical. A file
 /// that cannot be opened (for example a WAL database whose shared-memory file is absent) is
 /// reported as `None` so the caller falls back to the JSON generation.
+///
+/// A table is only accepted when it actually yields rows carrying an account id. The real
+/// store keeps its accounts in `summaries` and parks a one-row `account_index_state` bookkeeping
+/// table beside it; picking a table by name alone therefore reads the bookkeeping table, finds
+/// no id column, and silently discovers nothing at all.
 fn read_sqlite_index(path: &Path) -> Option<Vec<Value>> {
     if !path.is_file() {
         return None;
@@ -470,7 +577,28 @@ fn read_sqlite_index(path: &Path) -> Option<Vec<Value>> {
     use rusqlite::{Connection, OpenFlags};
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = Connection::open_with_flags(path, flags).ok()?;
-    let table = pick_account_table(&connection)?;
+    account_table_candidates(&connection)
+        .into_iter()
+        .find_map(|table| read_table_rows(&connection, &table))
+}
+
+/// Every table that could hold accounts, account-named tables first.
+fn account_table_candidates(connection: &rusqlite::Connection) -> Vec<String> {
+    let Ok(mut statement) = connection.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = statement.query_map([], |row| row.get::<_, String>(0)) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = rows.filter_map(Result::ok).collect();
+    names.sort_by_key(|name| !name.to_ascii_lowercase().contains("account"));
+    names
+}
+
+/// Reads every row of `table` as a JSON object, or `None` when it holds no identifiable account.
+fn read_table_rows(connection: &rusqlite::Connection, table: &str) -> Option<Vec<Value>> {
     let quoted = table.replace('"', "\"\"");
     let mut statement = connection
         .prepare(&format!("SELECT * FROM \"{quoted}\""))
@@ -491,27 +619,7 @@ fn read_sqlite_index(path: &Path) -> Option<Vec<Value>> {
         .ok()?
         .filter_map(Result::ok)
         .collect::<Vec<_>>();
-    if rows.is_empty() {
-        return None;
-    }
-    Some(rows)
-}
-
-/// Picks the table that holds accounts, preferring one whose name mentions `account`.
-fn pick_account_table(connection: &rusqlite::Connection) -> Option<String> {
-    let mut statement = connection
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-        .ok()?;
-    let names: Vec<String> = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .ok()?
-        .filter_map(Result::ok)
-        .collect();
-    names
-        .iter()
-        .find(|name| name.to_ascii_lowercase().contains("account"))
-        .or_else(|| names.first())
-        .cloned()
+    rows.iter().any(|row| row_id(row).is_some()).then_some(rows)
 }
 
 fn sqlite_value(value: rusqlite::types::ValueRef<'_>) -> Value {

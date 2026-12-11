@@ -89,6 +89,7 @@ fn fixture(root: &Path) {
         &root.join("codex_accounts.json"),
         &json!({"accounts":[
             {"id":"cx_one","email":"cx@example.com","plan":"plus"},
+            {"id":"cx_sealed","email":"sealed@example.com"},
             {"id":"cx_zcode","email":"z@example.com","platform":"zcode"}
         ]}),
     );
@@ -104,15 +105,30 @@ fn fixture(root: &Path) {
             }))
         }),
     );
+    // The real store seals a whole per-account file into a top-level envelope.
+    write(
+        &root.join("codex_accounts/cx_sealed.json"),
+        &top_level_envelope_file(
+            "codex",
+            &json!({
+                "id":"cx_sealed",
+                "email":"sealed@example.com",
+                "auth_mode":"oauth",
+                "tokens":{"access_token":"cx-sealed-access","refresh_token":"cx-sealed-refresh"}
+            }),
+        ),
+    );
 
-    // --- Claude Code: SQLite summary index.
+    // --- Claude Code: SQLite summary index, with the real store's bookkeeping table beside it.
     let claude_db = root.join("claude_accounts.sqlite");
     {
         let connection = Connection::open(&claude_db).expect("open");
         connection
             .execute_batch(
-                "CREATE TABLE accounts (id TEXT, email TEXT, plan TEXT, pending_oauth INTEGER);
-                 INSERT INTO accounts VALUES ('cl_one','cl@example.com','max',0);",
+                "CREATE TABLE summaries (source INTEGER, position INTEGER, account_id TEXT, email TEXT, plan_type TEXT);
+                 INSERT INTO summaries VALUES (0, 0, 'cl_one', 'cl@example.com', 'max');
+                 CREATE TABLE account_index_state (singleton INTEGER, state TEXT);
+                 INSERT INTO account_index_state VALUES (1, '{\"complete\":true}');",
             )
             .expect("seed");
     }
@@ -323,6 +339,11 @@ fn both_envelope_generations_decode_in_memory() {
     // Legacy `token_encrypted` blob.
     assert_eq!(secret_of("cx_one")["access_token"], json!("cx-access"));
     assert_eq!(secret_of("cl_one")["subscription_type"], json!("max"));
+    // A per-account file that is itself the envelope.
+    assert_eq!(
+        secret_of("cx_sealed")["access_token"],
+        json!("cx-sealed-access")
+    );
 }
 
 #[test]
@@ -390,6 +411,128 @@ fn an_undecodable_credential_is_reported_instead_of_half_imported() {
     assert!(
         !discovery.unreadable.is_empty(),
         "accounts that cannot be decoded read-only must be surfaced, not hidden"
+    );
+}
+
+/// The real store seals a whole per-account file into a top-level `SecureAccountEnvelope`:
+/// the account record is the *plaintext*, not a field beside the envelope.
+fn top_level_envelope_file(kind: &str, plaintext: &Value) -> Value {
+    json!({
+        "version": 1,
+        "kind": kind,
+        "algorithm": "AES-256-GCM",
+        "key_id": "local-secure-account-storage-v1",
+        "nonce": STANDARD.encode(NONCE),
+        "ciphertext": STANDARD.encode(seal(plaintext.to_string().as_bytes())),
+    })
+}
+
+#[test]
+fn a_per_account_file_that_is_itself_an_envelope_decodes_into_a_candidate() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path().join("data-root");
+    write_raw(&root.join("secure-account-storage.key"), &KEY);
+    write(
+        &root.join("codex_accounts.json"),
+        &json!({"accounts":[{"id":"cx_sealed","email":"sealed@example.com"}]}),
+    );
+    write(
+        &root.join("codex_accounts/cx_sealed.json"),
+        &top_level_envelope_file(
+            "codex",
+            &json!({
+                "id":"cx_sealed",
+                "email":"sealed@example.com",
+                "auth_mode":"chatgpt",
+                "plan_type":"plus",
+                "tokens":{"access_token":"cx-access","refresh_token":"cx-refresh"}
+            }),
+        ),
+    );
+
+    let discovery = discover(&root);
+    assert!(
+        discovery.unreadable.is_empty(),
+        "a sealed per-account file must not be reported as unreadable: {:?}",
+        discovery.unreadable
+    );
+    let codex = discovery
+        .candidates
+        .iter()
+        .find(|candidate| candidate.instance_id.as_str() == "cx_sealed")
+        .expect("the sealed codex account");
+    assert_eq!(
+        codex.account_identifier.as_deref(),
+        Some("sealed@example.com")
+    );
+    assert_eq!(codex.plan_label.as_deref(), Some("plus"));
+    assert_eq!(codex.auth_method.as_deref(), Some("oauth"));
+    // The nested token bundle is lifted so the native credential renderer can read it.
+    let secret = codex.secret.as_ref().expect("secret");
+    assert_eq!(secret["access_token"], json!("cx-access"));
+    assert_eq!(secret["refresh_token"], json!("cx-refresh"));
+}
+
+#[test]
+fn a_sealed_per_account_file_that_cannot_be_opened_is_reported_not_hidden() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path().join("data-root");
+    write(
+        &root.join("codex_accounts.json"),
+        &json!({"accounts":[{"id":"cx_sealed","email":"sealed@example.com"}]}),
+    );
+    write(
+        &root.join("codex_accounts/cx_sealed.json"),
+        &top_level_envelope_file("codex", &json!({"id":"cx_sealed","tokens":{}})),
+    );
+
+    let discovery = discover(&root);
+    assert!(discovery.candidates.is_empty());
+    assert_eq!(discovery.unreadable.len(), 1);
+}
+
+#[test]
+fn a_sqlite_index_whose_account_table_is_not_the_first_account_named_table_still_reads() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path().join("data-root");
+    write_raw(&root.join("secure-account-storage.key"), &KEY);
+    // The real store's index holds its accounts in `summaries` and keeps a one-row
+    // `account_index_state` bookkeeping table next to it.
+    {
+        let connection = Connection::open(root.join("codex_accounts.sqlite")).expect("open");
+        connection
+            .execute_batch(
+                "CREATE TABLE summaries (source INTEGER, position INTEGER, account_id TEXT, email TEXT);
+                 INSERT INTO summaries VALUES (0, 0, 'cx_real', 'real@example.com');
+                 CREATE TABLE account_index_state (singleton INTEGER, state TEXT);
+                 INSERT INTO account_index_state VALUES (1, '{\"complete\":true}');",
+            )
+            .expect("seed");
+    }
+    write(
+        &root.join("codex_accounts/cx_real.json"),
+        &top_level_envelope_file(
+            "codex",
+            &json!({
+                "id":"cx_real",
+                "email":"real@example.com",
+                "tokens":{"access_token":"cx-real-access"}
+            }),
+        ),
+    );
+
+    let discovery = discover(&root);
+    assert!(
+        discovery.unreadable.is_empty(),
+        "unexpected unreadable: {:?}",
+        discovery.unreadable
+    );
+    assert!(
+        discovery
+            .candidates
+            .iter()
+            .any(|candidate| candidate.instance_id.as_str() == "cx_real"),
+        "the account table must be found even when a bookkeeping table is named first"
     );
 }
 

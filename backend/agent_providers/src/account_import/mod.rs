@@ -20,18 +20,21 @@
 //! pending-OAuth filtering and dual-region CodeBuddy stores — plus the conversion of a decoded
 //! snapshot into the target engine's native `AuthOverlay` credential files.
 //!
-//! # Honest limit: the external schema is inferred, not observed
+//! # Schema status: validated against a real store, with known gaps
 //!
-//! **No real `~/.cockpit_tools` data was available while this module was written.** Every
-//! index file name (`accounts.json`, `antigravity_accounts.sqlite`, `codex_accounts.*`,
-//! `claude_accounts.*`, `codebuddy_accounts.*`, `codebuddy_cn_accounts.*`), every envelope
-//! field (`SecureAccountEnvelope` and the historical `token_encrypted`) and every account
-//! field name below is **inferred from the ticket's filenames plus tolerant multi-alias
-//! parsing** — `sources.rs` deliberately accepts several spellings per field for exactly this
-//! reason. Nothing here has been validated against a real third-party store, so a machine
-//! whose store uses a spelling this build does not list will read as "no accounts found" or
-//! "credential not decodable read-only" rather than importing anything wrong. Treat the alias
-//! lists as a hypothesis to be confirmed against real data, not as a verified contract.
+//! The on-disk contract below was confirmed against a real `~/.cockpit_tools` root, which
+//! corrected two assumptions this module was originally written on:
+//!
+//! * a per-account file is **itself** a top-level `SecureAccountEnvelope` (`version` / `kind` /
+//!   `algorithm` / `nonce` / `ciphertext`), so the account record is the envelope's *plaintext*
+//!   and not a field beside an embedded envelope;
+//! * a `<source>_accounts.sqlite` index keeps its accounts in `summaries` (keyed by
+//!   `account_id`) and parks a one-row `account_index_state` bookkeeping table beside it.
+//!
+//! Field names that are still **inferred** (`region`, `home_path`, plan labels, the auth-mode
+//! vocabulary) keep their tolerant multi-alias parsing: a spelling this build does not list
+//! degrades to a missing badge, never to a wrong import. A credential that cannot be opened
+//! with the local key is reported as unreadable rather than half-imported.
 
 mod envelope;
 mod materialize;
