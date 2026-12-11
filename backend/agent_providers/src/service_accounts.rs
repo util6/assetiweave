@@ -12,7 +12,10 @@ use agent_contracts::{
 };
 use chrono::Utc;
 
-use crate::{acp_market::effective_runtime_driver, domain::ProviderInstanceRecord, error::ProviderServiceError};
+use crate::{
+    acp_market::effective_runtime_driver, domain::ProviderInstanceRecord,
+    error::ProviderServiceError,
+};
 
 use super::{ProviderCredentialWrite, ProviderService};
 

@@ -24,8 +24,10 @@ pub(crate) type CliProviderHandle = ControlPlaneBootstrap;
 pub(crate) async fn bootstrap(
     main_pool_port: MainDbManagedStreamPort,
 ) -> Result<CliProviderHandle> {
-    let mut options = ProviderServiceOptions::default();
-    options.managed_stream_port = Some(Arc::new(main_pool_port));
+    let options = ProviderServiceOptions {
+        managed_stream_port: Some(Arc::new(main_pool_port)),
+        ..ProviderServiceOptions::default()
+    };
     bootstrap_control_plane(options, false, |paths| {
         builtin_provider_adapters(
             paths.home_dir.join("generic-acp"),

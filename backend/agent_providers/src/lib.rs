@@ -39,6 +39,11 @@ pub mod service_parameters;
 pub mod session_leases;
 pub mod status;
 
+pub use account_import::{
+    AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
+    AccountImportReport, AccountImportService, AccountImportSourceKind, AccountImportSourceRoots,
+    ExternalAccountCandidate,
+};
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
     validate_registry_source, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
@@ -48,11 +53,6 @@ pub use acp_market::{
 };
 pub use bootstrap::{
     bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,
-};
-pub use account_import::{
-    AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
-    AccountImportReport, AccountImportService, AccountImportSourceKind, AccountImportSourceRoots,
-    ExternalAccountCandidate,
 };
 pub use coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator};
 pub use credentials::ProviderCredentialStore;

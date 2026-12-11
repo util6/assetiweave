@@ -171,10 +171,21 @@ fn the_shadow_home_is_private_and_the_shared_home_is_left_alone() {
     let layout = resolve_codex_home_layout(&config(&shared, Some(&shadow)), temp.path());
     materialize_codex_shadow_home(&layout).expect("materialize");
 
-    let shadow_mode = fs::metadata(&shadow).expect("shadow meta").permissions().mode() & 0o777;
-    assert_eq!(shadow_mode, 0o700, "the managed shadow home must be private");
+    let shadow_mode = fs::metadata(&shadow)
+        .expect("shadow meta")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        shadow_mode, 0o700,
+        "the managed shadow home must be private"
+    );
 
-    let shared_mode = fs::metadata(&shared).expect("shared meta").permissions().mode() & 0o777;
+    let shared_mode = fs::metadata(&shared)
+        .expect("shared meta")
+        .permissions()
+        .mode()
+        & 0o777;
     assert_eq!(
         shared_mode, 0o755,
         "the vendor's own home must not be chmod-ed by us"

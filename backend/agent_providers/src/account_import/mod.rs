@@ -51,7 +51,12 @@ pub enum AccountImportSourceKind {
 
 impl AccountImportSourceKind {
     /// Every source kind this build knows how to read.
-    pub const ALL: [Self; 4] = [Self::Codex, Self::Claude, Self::Antigravity, Self::CodeBuddy];
+    pub const ALL: [Self; 4] = [
+        Self::Codex,
+        Self::Claude,
+        Self::Antigravity,
+        Self::CodeBuddy,
+    ];
 
     /// The engine an imported candidate belongs to.
     pub const fn driver(self) -> DriverKind {
@@ -315,9 +320,7 @@ impl AccountImportService {
             match status {
                 AccountImportItemStatus::New => preview.new_count += 1,
                 AccountImportItemStatus::Refreshable => preview.refreshable_count += 1,
-                AccountImportItemStatus::AlreadyUpToDate => {
-                    preview.already_up_to_date_count += 1
-                }
+                AccountImportItemStatus::AlreadyUpToDate => preview.already_up_to_date_count += 1,
                 AccountImportItemStatus::Conflict => preview.conflict_count += 1,
             }
             preview.items.push(AccountImportPreviewItem {
@@ -381,12 +384,13 @@ fn classify_existing(
     } else {
         "; the upstream snapshot has changed"
     };
-    (status, Some(format!("{}{suffix}", template.replace("{}", argument))))
+    (
+        status,
+        Some(format!("{}{suffix}", template.replace("{}", argument))),
+    )
 }
 
-fn dedupe_candidates(
-    candidates: Vec<ExternalAccountCandidate>,
-) -> Vec<ExternalAccountCandidate> {
+fn dedupe_candidates(candidates: Vec<ExternalAccountCandidate>) -> Vec<ExternalAccountCandidate> {
     let mut seen_ids = HashSet::new();
     let mut seen_accounts = HashSet::new();
     let mut deduped = Vec::new();

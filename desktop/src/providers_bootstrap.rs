@@ -37,11 +37,10 @@ pub(crate) async fn bootstrap_provider_service(
     main_pool: sqlx::SqlitePool,
     tenant_id: &str,
 ) -> Result<ProviderBootstrap, String> {
-    let mut options = ProviderServiceOptions::default();
-    options.managed_stream_port = Some(Arc::new(MainDbManagedStreamPort::new(
-        main_pool,
-        tenant_id,
-    )));
+    let options = ProviderServiceOptions {
+        managed_stream_port: Some(Arc::new(MainDbManagedStreamPort::new(main_pool, tenant_id))),
+        ..ProviderServiceOptions::default()
+    };
     bootstrap_control_plane(options, true, |paths| {
         builtin_provider_adapters(
             paths.home_dir.join("generic-acp"),

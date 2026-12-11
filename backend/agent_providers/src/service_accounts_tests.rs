@@ -110,7 +110,11 @@ async fn an_isolated_data_instance_registers_and_unregisters_its_stream() {
     let record = ts
         .service
         .create_instance(
-            config("opencode-work", DriverKind::OpenCode, StorageLayout::IsolatedData),
+            config(
+                "opencode-work",
+                DriverKind::OpenCode,
+                StorageLayout::IsolatedData,
+            ),
             None,
         )
         .await

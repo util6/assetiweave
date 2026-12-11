@@ -118,7 +118,10 @@ fn the_managed_data_root_is_private() {
         .permissions()
         .mode()
         & 0o777;
-    assert_eq!(mode, 0o700, "the managed data root holds the OAuth database");
+    assert_eq!(
+        mode, 0o700,
+        "the managed data root holds the OAuth database"
+    );
 }
 
 #[cfg(unix)]

@@ -6,8 +6,8 @@
 
 use crate::{
     account_import::{
-        AccountImportItemStatus, AccountImportPreview, AccountImportReport,
-        AccountImportService, AccountImportSourceRoots, ExternalAccountCandidate,
+        AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportService,
+        AccountImportSourceRoots, ExternalAccountCandidate,
     },
     error::ProviderServiceError,
     runtime::ProgressCallback,
@@ -33,11 +33,8 @@ impl ProviderService {
 
     /// Applies an import using the environment-resolved source roots.
     pub async fn apply_account_import(&self) -> Result<AccountImportReport, ProviderServiceError> {
-        self.apply_account_import_with_progress(
-            &crate::account_import::default_roots(),
-            None,
-        )
-        .await
+        self.apply_account_import_with_progress(&crate::account_import::default_roots(), None)
+            .await
     }
 
     /// Applies an import from explicit roots.
@@ -100,10 +97,12 @@ impl ProviderService {
                     AccountImportItemStatus::New => report.imported.push(instance_id),
                     _ => report.refreshed.push(instance_id),
                 },
-                Err(error) => report.failed.push(crate::account_import::AccountImportFailure {
-                    instance_id: item.instance_id,
-                    message: error.user_message(),
-                }),
+                Err(error) => report
+                    .failed
+                    .push(crate::account_import::AccountImportFailure {
+                        instance_id: item.instance_id,
+                        message: error.user_message(),
+                    }),
             }
         }
         Ok(report)

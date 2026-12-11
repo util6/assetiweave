@@ -10,7 +10,7 @@ use agent_contracts::provider::InteractionMode;
 use agent_contracts::{
     DriverKind, PackedPrompt, PromptContextNote, PromptPackInput, PromptPacker,
     ProviderCapabilities, ProviderError, ProviderInstanceConfig, ProviderInstanceId,
-    ProviderThreadBinding, ProviderThreadId, StorageLayout, StandardPromptPacker,
+    ProviderThreadBinding, ProviderThreadId, StandardPromptPacker, StorageLayout,
 };
 
 /// Runtime support shared by all adapters.

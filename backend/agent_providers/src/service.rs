@@ -350,12 +350,12 @@ impl ProviderService {
 // `service` so they can reach the private service state.
 #[path = "service_accounts.rs"]
 mod service_accounts;
+#[path = "service_import.rs"]
+mod service_import;
 #[path = "service_status.rs"]
 mod service_status;
 #[path = "service_usage.rs"]
 mod service_usage;
-#[path = "service_import.rs"]
-mod service_import;
 
 // Runtime lifecycle (discover/install/upgrade/uninstall) lives in a sibling file
 // but stays a child module of `service` so it can reach the private service state.

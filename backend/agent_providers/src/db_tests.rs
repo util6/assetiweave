@@ -254,7 +254,6 @@ async fn open_control_plane_pool_still_rejects_unknown_modified_checksums() {
     );
 }
 
-
 // --- M006: account-asset layout upgrade ---------------------------------------------
 
 /// Version of the account-asset migration under test.
@@ -419,8 +418,14 @@ async fn m006_preserves_every_row_and_every_child_row_across_the_rebuild() {
 
     let codex = by_id("codex");
     assert_eq!(codex.get::<String, _>("display_name"), "Codex native");
-    assert_eq!(codex.get::<String, _>("account_identifier"), "native@example.com");
-    assert_eq!(codex.get::<String, _>("isolated_dir"), "~/.assetiweave/local-data/a");
+    assert_eq!(
+        codex.get::<String, _>("account_identifier"),
+        "native@example.com"
+    );
+    assert_eq!(
+        codex.get::<String, _>("isolated_dir"),
+        "~/.assetiweave/local-data/a"
+    );
     assert_eq!(codex.get::<String, _>("shared_home_dir"), "~/.codex");
     assert_eq!(codex.get::<String, _>("auth_method"), "oauth");
     assert_eq!(codex.get::<String, _>("default_model"), "gpt-x");
@@ -470,11 +475,10 @@ async fn m006_preserves_every_row_and_every_child_row_across_the_rebuild() {
     assert_eq!(child_counts(&pool).await, before);
 
     // And the schema is referentially clean.
-    let violations: Vec<(String, i64, i64, String)> =
-        sqlx::query_as("PRAGMA foreign_key_check")
-            .fetch_all(&pool)
-            .await
-            .expect("fk check");
+    let violations: Vec<(String, i64, i64, String)> = sqlx::query_as("PRAGMA foreign_key_check")
+        .fetch_all(&pool)
+        .await
+        .expect("fk check");
     assert!(violations.is_empty(), "dangling references: {violations:?}");
 
     pool.close().await;

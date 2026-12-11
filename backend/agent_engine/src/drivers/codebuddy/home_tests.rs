@@ -162,10 +162,18 @@ fn the_overlay_is_private_and_the_native_config_dir_is_left_alone() {
     };
     materialize_codebuddy_overlay(&layout).expect("materialize");
 
-    let overlay_mode = std::fs::metadata(&overlay).expect("overlay meta").permissions().mode() & 0o777;
+    let overlay_mode = std::fs::metadata(&overlay)
+        .expect("overlay meta")
+        .permissions()
+        .mode()
+        & 0o777;
     assert_eq!(overlay_mode, 0o700, "the managed overlay must be private");
 
-    let native_mode = std::fs::metadata(&native).expect("native meta").permissions().mode() & 0o777;
+    let native_mode = std::fs::metadata(&native)
+        .expect("native meta")
+        .permissions()
+        .mode()
+        & 0o777;
     assert_eq!(
         native_mode, 0o755,
         "the vendor's own config dir must not be chmod-ed by us"

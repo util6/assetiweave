@@ -64,10 +64,7 @@ fn discovers_external_accounts_without_writing_to_the_source() {
         .expect("codex account");
     assert_eq!(codex.driver, DriverKind::Codex);
     assert_eq!(codex.source_kind, AccountImportSourceKind::Codex);
-    assert_eq!(
-        codex.account_identifier.as_deref(),
-        Some("one@example.com")
-    );
+    assert_eq!(codex.account_identifier.as_deref(), Some("one@example.com"));
     assert_eq!(codex.auth_method.as_deref(), Some("oauth"));
     assert!(codex.credential.is_some());
     assert!(
@@ -155,12 +152,8 @@ fn an_instance_id_owned_by_another_driver_is_a_conflict() {
 #[test]
 fn a_missing_source_directory_discovers_nothing_instead_of_failing() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let roots = AccountImportSourceRoots::new(
-        Some(dir.path().join("does-not-exist")),
-        None,
-        None,
-        None,
-    );
+    let roots =
+        AccountImportSourceRoots::new(Some(dir.path().join("does-not-exist")), None, None, None);
     let service = AccountImportService::new(sandbox_anchors(dir.path()));
     assert!(service.discover(&roots).expect("discover").is_empty());
 }

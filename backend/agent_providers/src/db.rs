@@ -130,10 +130,9 @@ pub async fn open_control_plane_pool(
 /// restored by construction — but "by construction" is exactly the kind of claim that
 /// rots. This check makes a violation a startup failure instead of a silent orphan.
 async fn verify_foreign_key_integrity(pool: &SqlitePool) -> Result<(), ProviderServiceError> {
-    let violations: Vec<(String, i64, i64, String)> =
-        sqlx::query_as("PRAGMA foreign_key_check")
-            .fetch_all(pool)
-            .await?;
+    let violations: Vec<(String, i64, i64, String)> = sqlx::query_as("PRAGMA foreign_key_check")
+        .fetch_all(pool)
+        .await?;
     if let Some((table, rowid, parent, _)) = violations.first() {
         return Err(ProviderServiceError::Invalid {
             message: format!(

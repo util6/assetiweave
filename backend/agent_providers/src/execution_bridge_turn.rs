@@ -12,8 +12,8 @@ use agent_contracts::{
     provider::InteractionMode, AgentExecutionObserver, AgentExecutionPhase,
     AgentExecutionPortError, AgentExecutionRequest, ApprovalDecision, MessageId, ModelSelection,
     PromptPackInput, PromptPacker, ProviderEvent, ProviderSession, ProviderThreadBinding,
-    ProviderTurnId, RuntimeRequestResponse, StartTurnRequest, StandardPromptPacker, ThreadId, TurnId,
-    TurnMessageInput, TurnTerminalStatus, TurnUsage,
+    ProviderTurnId, RuntimeRequestResponse, StandardPromptPacker, StartTurnRequest, ThreadId,
+    TurnId, TurnMessageInput, TurnTerminalStatus, TurnUsage,
 };
 use futures_util::StreamExt;
 
