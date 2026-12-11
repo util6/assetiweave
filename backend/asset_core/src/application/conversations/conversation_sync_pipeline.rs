@@ -48,6 +48,17 @@ fn collect_synced_session_ids_with_prefix(results: &[Value], prefix: &str) -> Ve
     ids.into_iter().collect()
 }
 
+/// 仅内部可见的同步编排选项（#422）。
+///
+/// **绝不能**变成 `ConversationSyncParams` 的字段：那个结构体的字段集合就是
+/// Engine RPC `conversation.sync` 的 JSON Schema（`additionalProperties: false`），
+/// 加字段等于对外契约变更。
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ConversationSyncOptions {
+    /// 跳过收尾的 8 秒按需联网查价（CLI `conversation list` 前置轻量同步用）。
+    pub skip_price_lookup: bool,
+}
+
 impl AppService {
     pub async fn sync_conversations_with_control<F>(
         &self,
@@ -55,6 +66,31 @@ impl AppService {
         cancellation: Option<&tokio_util::sync::CancellationToken>,
         task_id: Option<&str>,
         on_progress: &mut F,
+    ) -> AppResult<Value>
+    where
+        F: FnMut(usize, usize, Option<String>, &[String]) + Send,
+    {
+        self.sync_conversations_with_control_and_options(
+            params,
+            cancellation,
+            task_id,
+            on_progress,
+            ConversationSyncOptions::default(),
+        )
+        .await
+    }
+
+    /// `sync_conversations_with_control` 的唯一实现，额外接受内部编排选项。
+    ///
+    /// 显式 `aiwc conversation sync` 走默认选项（`skip_price_lookup = false`），
+    /// 查价行为 100% 不变；只有 CLI `conversation list` 前置同步会置 true。
+    pub(crate) async fn sync_conversations_with_control_and_options<F>(
+        &self,
+        params: ConversationSyncParams,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+        task_id: Option<&str>,
+        on_progress: &mut F,
+        options: ConversationSyncOptions,
     ) -> AppResult<Value>
     where
         F: FnMut(usize, usize, Option<String>, &[String]) + Send,
@@ -203,7 +239,7 @@ impl AppService {
                     metadata: None,
                 });
             }
-            if !params.dry_run && !empty_run {
+            if !params.dry_run && !empty_run && !options.skip_price_lookup {
                 // 收尾的按需查价是同步的最后一个阶段，必须在任务描述符里显式声明，
                 // 否则 Task Center 会在它仍运行时显示全部阶段已完成。
                 stages.push(TaskStage {
@@ -701,7 +737,7 @@ impl AppService {
             .sum::<u64>();
         // 本次同步新落库轮次里出现的模型按需查价：这是尽力而为的副作用，
         // 拉价失败只记 warn，绝不让同步整体失败，也不阻塞主同步流程。
-        let newly_priced_models = if params.dry_run || empty_run {
+        let newly_priced_models = if params.dry_run || empty_run || options.skip_price_lookup {
             0
         } else {
             let task_ctx = task_id.and_then(|tid| task_runtime.task_context(tid).ok());

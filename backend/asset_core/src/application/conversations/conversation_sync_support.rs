@@ -36,6 +36,63 @@ impl AppService {
             .await
     }
 
+    /// 当前作用域内最近一次**成功**同步完成时间（`RFC3339` 文本；无记录为 `None`）。
+    ///
+    /// 作用域口径（ADR-0025 / #422）：
+    /// - 只认 `plugin_enablements` 声明为启用的适配器（经 `list_conversation_adapters`
+    ///   水合后的 `enabled` 字段），不读 `conversation_streams` 的启停；
+    /// - 只认本地 `session` 适配器，`web_records` capability 或 `<id>-web` 后缀一律排除；
+    /// - 传入 `adapter_id` 时收敛到该适配器；无可用适配器直接返回 `None`；
+    /// - 只聚合 `completed` / `partial_success` 游标（`failed` / `cancelled` / `running`
+    ///   不算成功），取 `julianday` 最大者。
+    ///
+    /// 纯读，零数据库迁移，绝不触发同步。
+    pub async fn latest_conversation_sync_at(
+        &self,
+        adapter_id: Option<&str>,
+    ) -> AppResult<Option<String>> {
+        let adapters = self.list_conversation_adapters().await?;
+        let eligible: Vec<String> = adapters
+            .into_iter()
+            .filter(|adapter| adapter.enabled)
+            .filter(|adapter| !is_web_record_adapter(Some(adapter), &adapter.id))
+            .filter(|adapter| adapter_id.is_none_or(|id| id == adapter.id))
+            .map(|adapter| adapter.id)
+            .collect();
+        if eligible.is_empty() {
+            return Ok(None);
+        }
+        crate::backend::store::latest_successful_conversation_sync_at_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            &eligible,
+        )
+        .await
+        .map_err(AppError::Store)
+    }
+
+    /// CLI `aiwc conversation list` 的前置轻量增量同步入口（#422）。
+    ///
+    /// 与显式 `aiwc conversation sync` **同源**（同一套编排流水线），唯一差异是跳过
+    /// 收尾的 8 秒按需联网查价，并透传 `CancellationToken` 让调用方可施加超时。
+    /// 不写 Task Center（`task_id = None`），参数结构与显式同步完全一致。
+    pub async fn sync_conversations_for_presync(
+        &self,
+        params: ConversationSyncParams,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+    ) -> AppResult<Value> {
+        self.sync_conversations_with_control_and_options(
+            params,
+            cancellation,
+            None,
+            &mut |_, _, _, _| {},
+            super::conversation_sync_pipeline::ConversationSyncOptions {
+                skip_price_lookup: true,
+            },
+        )
+        .await
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn sync_single_conversation_source(
         &self,
@@ -451,3 +508,7 @@ pub fn is_web_record_adapter(adapter: Option<&ConversationAdapter>, adapter_id: 
             .any(|capability| capability == "web_records")
     }) || adapter_id.ends_with("-web")
 }
+
+#[cfg(test)]
+#[path = "conversation_sync_support_tests.rs"]
+mod tests;
