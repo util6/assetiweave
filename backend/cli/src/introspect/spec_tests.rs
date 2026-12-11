@@ -100,8 +100,41 @@ fn test_collect_derives_risk_profile() {
     assert!(!candidates.risk.requires_confirmation);
     assert!(!candidates.risk.mutates_state);
 
+    // #422：`list` 默认先做一次轻量增量同步（写本地 SQLite 状态），因此不再是纯只读。
     let list = by_path("conversation list");
-    assert!(!list.risk.mutates_state);
+    assert!(list.risk.mutates_state);
+
+    // 其余会话检索/下钻命令保持纯读，不得被 `list` 的特判波及。
+    for path in [
+        "conversation search",
+        "conversation outline",
+        "conversation card",
+        "conversation card get",
+        "conversation data candidates",
+        "conversation data audit",
+    ] {
+        assert!(
+            !by_path(path).risk.mutates_state,
+            "`{path}` 必须保持只读（mutates_state=false）"
+        );
+    }
+}
+
+#[test]
+fn test_other_domain_lists_stay_read_only() {
+    // #422 只翻转 `conversation list` 的完整路径，其他域的 `list` 仍是纯只读。
+    for domain in ["account", "source"] {
+        let subtree = collect_domain(domain);
+        let list = subtree
+            .flatten()
+            .into_iter()
+            .find(|node| node.path == format!("{domain} list"))
+            .unwrap_or_else(|| panic!("missing `{domain} list`"));
+        assert!(
+            !list.risk.mutates_state,
+            "`{domain} list` 必须保持只读（mutates_state=false）"
+        );
+    }
 }
 
 #[test]

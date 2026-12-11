@@ -6,6 +6,7 @@ Manage normalized AI conversation records, dialogue turn trees, and memory cards
 - Exploring dialogue history, investigating previous architectural decisions, or retrieving past troubleshooting sessions.
 - Inspecting conversation hierarchy (sessions, turns, cards) through compact outlines.
 - Synchronizing recent chat sessions from local AI assistants and IDE plugins.
+- Listing sessions that already reflect recent local activity: `list` syncs local sessions incrementally before querying, so no manual `sync` is needed first.
 
 ### Avoid when
 - Managing mounted prompt/rule/skill assets directly (use `aiwc skill` or `aiwc asset` instead).
@@ -23,7 +24,7 @@ Manage normalized AI conversation records, dialogue turn trees, and memory cards
 - `aiwc skill builtin read assetiweave-memory`
 
 ### Risk
-Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync` and `data repair`.
+Mostly read-only: `search`, `outline` and `card get` query local indexes without writing state. `list` is the exception — it runs one lightweight local incremental sync (local sessions only) before listing and therefore writes local SQLite state; pass `--no-sync` to keep it a pure read. Other stateful modifications are restricted to `sync` and `data repair`.
 
 ## search
 
@@ -55,10 +56,11 @@ Read-only: Safe, queries Tantivy index and SQLite cache without side effects or 
 
 ## list
 
-List normalized conversation sessions.
+List normalized conversation sessions. Not an unconditional read-only command: by default it first runs one lightweight local incremental sync (local `session` records only), then reads the cache.
 
 ### Use this when
 - Browsing recent conversation sessions across local IDEs and agents.
+- Starting a session-inventory or memory-extraction workflow without hand-running `aiwc conversation sync` first: `list` already syncs local sessions incrementally, so newly finished local sessions show up immediately.
 - Filtering dialogue history by relative time window (`--time 24h`, `--time 7d`), project path, or free-text query.
 - Discovering session IDs to pass to `outline`.
 - Selecting local IDE / agent sessions by source project with `--current-project`, or enumerating the subagent sessions dispatched under one parent with `--parent <SESSION_ID>`. Both belong to the JSON extension layer: they only unlock under an explicit `--format json`, otherwise the CLI rejects them with `JSON_MODE_REQUIRED`.
@@ -66,16 +68,24 @@ List normalized conversation sessions.
 ### Avoid when
 - Searching for specific keywords or message contents across conversations (use `aiwc conversation search` instead).
 - Inspecting turns or cards within a known session (use `aiwc conversation outline <SESSION_ID>` instead).
+- You need a guaranteed zero-write read of the cached snapshot: pass `--no-sync` (or use `aiwc conversation search` / `outline` / `card get`, which never sync).
 
 ### Examples
 - `aiwc conversation list --limit 10`
 - `aiwc conversation list --time 24h`
+- `aiwc conversation list --no-sync --limit 10`
+- `aiwc conversation list --no-sync --offset 15 --limit 15`
 - `aiwc conversation list --format json --current-project`
 - `aiwc conversation list --format json --adapter codex`
 - `aiwc conversation list --format json --parent 8f3a1c2b`
 
 ### Output notes
-- Human options are only `--time`, `--project`, `--query` and `--limit`; `--format table` prints a compact session table.
+- Human options are `--time`, `--project`, `--query`, `--limit` and `--no-sync`; `--format table` prints a compact session table.
+- The implicit pre-list sync is deliberately narrow: `mode=incremental`, `record_kind=session` (local sessions only — never a `web` adapter), no on-demand online price lookup, and a 10-second budget after which the sync is cancelled. Passing `--adapter <ID>` narrows the sync to that one adapter.
+- `--no-sync` skips the implicit sync entirely: the command reads the existing SQLite snapshot and writes nothing; JSON `meta.sync.status` becomes `skipped`, while `meta.last_sync_at` still reports the historical record.
+- The table always ends with a `Last sync:` line, including when the list is empty. Three states: a relative time = latest successful sync in the current scope; `never` = no successful sync record within the current scope (this scope simply has none — it does not mean the machine has never synced anything); `—` = the scope is a `web` adapter, for which the local session sync time is meaningless.
+- `--format json` keeps `data` as the session array and adds an optional sibling `meta` object: `meta.last_sync_at` is an RFC3339 string or `null`, and `meta.sync.status` is one of `ok` / `partial` / `failed` / `empty` / `skipped`, with `meta.sync.warning` holding `null` or a one-line summary. Commands that do not opt into this contract keep the two-key envelope byte-for-byte.
+- Degradation never blocks the list: on `partial` (some local adapters errored) or `failed` (overall error, SQLite lock contention, or the 10-second timeout) the command still prints the cached sessions with exit code `0` and emits a single-line warning on `stderr` — no next-step guidance. `empty` means no installed / enabled / usable local session adapter, and is also exit code `0`.
 - `--offset`, `--unprocessed`, `--parent`, `--adapter` and `--current-project` are registered JSON extension parameters: `--help` hides them from human mode and running them without `--format json` fails with the `JSON_MODE_REQUIRED` error code plus a copy-pasteable hint. `aiwc conversation list --help-all` lists them under `JSON-mode Options (requires --format json)`.
 
 ### Related skills
@@ -83,7 +93,7 @@ List normalized conversation sessions.
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Read-only: Safe, queries existing SQLite index without modifying state.
+Writes local state by default: the implicit pre-list incremental sync updates the local SQLite index and sync cursors before the query runs, so this command is reported as `mutates_state=true` in `--help-all`. Use `--no-sync` for a pure read of the cached snapshot.
 
 ## outline
 

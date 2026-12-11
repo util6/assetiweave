@@ -178,7 +178,7 @@ fn test_help_all_json_marks_registered_json_only_flags() {
     assert!(json_only.iter().all(|arg| arg["json_only"] == true));
 
     let human = command["human_options"].as_array().expect("human_options");
-    for visible in ["limit", "project", "query", "time"] {
+    for visible in ["limit", "project", "query", "time", "no_sync"] {
         assert!(
             human
                 .iter()
@@ -187,6 +187,40 @@ fn test_help_all_json_marks_registered_json_only_flags() {
         );
     }
     assert!(!db.exists());
+}
+
+#[test]
+fn test_help_all_json_only_conversation_list_mutates_state() {
+    // #422：`conversation list` 默认先做轻量增量同步，风险画像必须反映写状态；
+    // 其余纯读命令保持 false。
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+
+    let mut list_cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let list_assert = isolated(&mut list_cmd, temp.path(), &db)
+        .args(["conversation", "list", "--help-all", "--format", "json"])
+        .assert()
+        .success();
+    let list_json: Value =
+        serde_json::from_slice(&list_assert.get_output().stdout).expect("json envelope");
+    assert_eq!(
+        list_json["data"]["command"]["derived"]["mutates_state"], true,
+        "`conversation list` 的 derived.mutates_state 必须为 true"
+    );
+
+    let mut search_cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let search_assert = isolated(&mut search_cmd, temp.path(), &db)
+        .args(["conversation", "search", "--help-all", "--format", "json"])
+        .assert()
+        .success();
+    let search_json: Value =
+        serde_json::from_slice(&search_assert.get_output().stdout).expect("json envelope");
+    assert_eq!(
+        search_json["data"]["command"]["derived"]["mutates_state"], false,
+        "`conversation search` 的 derived.mutates_state 必须保持 false"
+    );
+
+    assert!(!db.exists(), "--help-all 不得创建数据库：{}", db.display());
 }
 
 #[test]
