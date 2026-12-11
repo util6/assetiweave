@@ -12,6 +12,7 @@ use asset_core::domain::{
 use std::sync::Arc;
 
 pub mod account;
+pub mod account_agent;
 pub mod conversation;
 pub mod conversation_presync;
 pub mod harvester;
@@ -102,6 +103,11 @@ impl CliService {
     /// `aiwc provider` 操作门面（#381）。
     pub fn provider(&self) -> provider::ProviderOperations<'_> {
         provider::ProviderOperations::new(&self.provider_service)
+    }
+
+    /// `aiwc account` 控制面 Agent 账号资产门面（#420）。
+    pub fn agent_account(&self) -> account_agent::AgentAccountOperations<'_> {
+        account_agent::AgentAccountOperations::new(&self.provider_service)
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {

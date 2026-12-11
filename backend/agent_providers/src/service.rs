@@ -266,6 +266,16 @@ impl ProviderService {
 
     // ---- managed conversation streams (narrow port) ----------------------
 
+    /// True when the composition root injected a managed conversation-stream port.
+    ///
+    /// Without it an [`StorageLayout::IsolatedData`] write silently skips its internal stream
+    /// registration, so a host that reports "registered" must be able to ask this first.
+    ///
+    /// [`StorageLayout::IsolatedData`]: agent_contracts::StorageLayout::IsolatedData
+    pub fn has_managed_stream_port(&self) -> bool {
+        self.managed_stream_port.is_some()
+    }
+
     /// Portable-path anchor of the managed data root one instance owns.
     ///
     /// An explicit `isolated_dir` wins; otherwise the driver-side default
