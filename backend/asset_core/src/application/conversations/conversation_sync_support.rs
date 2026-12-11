@@ -71,6 +71,16 @@ impl AppService {
         .map_err(AppError::Store)
     }
 
+    /// [`AppService::conversation_last_sync_at`] 的等价别名。
+    ///
+    /// 跨工单接线期双名并存：任一对接方都不会因命名分歧编译失败。
+    pub async fn latest_conversation_sync_at(
+        &self,
+        adapter_id: Option<&str>,
+    ) -> AppResult<Option<String>> {
+        self.conversation_last_sync_at(adapter_id).await
+    }
+
     /// CLI `aiwc conversation list` 的前置轻量增量同步入口（#422）。
     ///
     /// 与显式 `aiwc conversation sync` **同源**（同一套编排流水线），唯一差异是跳过
@@ -99,8 +109,11 @@ impl AppService {
     /// 同步在最近的安全检查点退出；`await` 结束立即 `abort()` 定时器，绝不留悬挂任务。
     ///
     /// 超时语义是**可判定的错误**：预算耗尽后若同步以错误结束，统一归一为
-    /// `AppError::Timeout("conversation presync exceeded <budget> budget: <cause>")`，
-    /// 绝不返回半完成的 `Ok`，让 CLI 能区分「超时降级」与「正常完成」。
+    /// `AppError::Timeout("conversation presync exceeded <budget> budget: <cause>")`
+    /// （消息里保留 `cancelled` 措辞），绝不返回半完成的 `Ok`，让 CLI 能沿用
+    /// `format!("{err:#}")` 字符串匹配区分「超时降级」与「正常完成」。
+    ///
+    /// `budget` 为零时在进入同步前就 `cancel()`，因此零预算必定是确定性取消。
     pub async fn sync_conversations_for_presync_with_budget(
         &self,
         params: ConversationSyncParams,
@@ -108,17 +121,25 @@ impl AppService {
     ) -> AppResult<Value> {
         let cancellation = tokio_util::sync::CancellationToken::new();
         let budget_reached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let timer_token = cancellation.clone();
-        let timer_flag = std::sync::Arc::clone(&budget_reached);
-        let timer = tokio::spawn(async move {
-            tokio::time::sleep(budget).await;
-            timer_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-            timer_token.cancel();
-        });
+        let timer = if budget.is_zero() {
+            budget_reached.store(true, std::sync::atomic::Ordering::SeqCst);
+            cancellation.cancel();
+            None
+        } else {
+            let timer_token = cancellation.clone();
+            let timer_flag = std::sync::Arc::clone(&budget_reached);
+            Some(tokio::spawn(async move {
+                tokio::time::sleep(budget).await;
+                timer_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                timer_token.cancel();
+            }))
+        };
         let result = self
             .sync_conversations_for_presync(params, Some(&cancellation))
             .await;
-        timer.abort();
+        if let Some(timer) = timer {
+            timer.abort();
+        }
         match result {
             Err(error) if budget_reached.load(std::sync::atomic::Ordering::SeqCst) => {
                 Err(AppError::Timeout(format!(
