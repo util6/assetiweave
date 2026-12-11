@@ -1,0 +1,168 @@
+use super::*;
+use serde_json::json;
+
+fn assert_single_line(warning: &str) {
+    assert!(
+        !warning.contains('\n'),
+        "warning must be a single line: {warning}"
+    );
+    assert!(
+        !warning.contains('\r'),
+        "warning must not contain CR: {warning}"
+    );
+    assert!(
+        !warning.contains("Hint:"),
+        "warning must not carry guidance: {warning}"
+    );
+}
+
+#[test]
+fn clean_run_is_ok_without_warning() {
+    let value = json!({
+        "outcome": "ran",
+        "results": [{ "source_id": "codex-live" }],
+        "errors": [],
+        "skippedPlugins": []
+    });
+    let outcome = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
+    assert_eq!(outcome.status, ConversationSyncStatus::Ok);
+    assert_eq!(outcome.warning, None);
+}
+
+#[test]
+fn every_non_ran_outcome_folds_into_empty() {
+    for outcome in [
+        "no_installed_plugins",
+        "no_enabled_plugins",
+        "enabled_plugins_unavailable",
+    ] {
+        let value =
+            json!({ "outcome": outcome, "results": [], "errors": [], "skippedPlugins": [] });
+        let classified = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
+        assert_eq!(
+            classified.status,
+            ConversationSyncStatus::Empty,
+            "{outcome} must map to empty"
+        );
+        assert_eq!(classified.warning, None, "{outcome} must not warn");
+    }
+}
+
+#[test]
+fn no_successful_source_folds_into_failed_and_names_the_adapter() {
+    let value = json!({
+        "outcome": "ran",
+        "results": [],
+        "errors": [{ "source_id": "codex-live", "adapter_id": "codex", "message": "adapter exited 1" }],
+        "skippedPlugins": []
+    });
+    let outcome = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
+    assert_eq!(outcome.status, ConversationSyncStatus::Failed);
+    let warning = outcome.warning.expect("failed must carry a warning");
+    assert_single_line(&warning);
+    assert!(
+        warning.contains("codex"),
+        "must name the adapter: {warning}"
+    );
+    assert!(
+        warning.contains("adapter exited 1"),
+        "must name the cause: {warning}"
+    );
+}
+
+#[test]
+fn some_sources_failing_folds_into_partial() {
+    let value = json!({
+        "outcome": "ran",
+        "results": [{ "source_id": "claude-code-live" }],
+        "errors": [{ "source_id": "codex-live", "adapter_id": "codex", "message": "adapter exited 1" }],
+        "skippedPlugins": []
+    });
+    let outcome = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
+    assert_eq!(outcome.status, ConversationSyncStatus::Partial);
+    let warning = outcome.warning.expect("partial must carry a warning");
+    assert_single_line(&warning);
+    assert!(
+        warning.contains("codex"),
+        "must name the failed adapter: {warning}"
+    );
+}
+
+#[test]
+fn skipped_plugins_alone_fold_into_partial() {
+    let value = json!({
+        "outcome": "ran",
+        "results": [{ "source_id": "codex-live" }],
+        "errors": [],
+        "skippedPlugins": [{ "pluginId": "com.assetiweave.demo", "reason": "plugin_disabled" }]
+    });
+    let outcome = classify_sync_result(&value, DEFAULT_SYNC_TIMEOUT_MS);
+    assert_eq!(outcome.status, ConversationSyncStatus::Partial);
+    let warning = outcome.warning.expect("partial must carry a warning");
+    assert_single_line(&warning);
+    assert!(warning.contains("com.assetiweave.demo"), "{warning}");
+    assert!(warning.contains("plugin_disabled"), "{warning}");
+}
+
+#[test]
+fn budget_cancellation_reported_as_a_source_error_folds_into_failed_timeout() {
+    let value = json!({
+        "outcome": "ran",
+        "results": [],
+        "errors": [{ "source_id": "codex-live", "adapter_id": "codex", "message": "conversation sync cancelled" }],
+        "skippedPlugins": []
+    });
+    let outcome = classify_sync_result(&value, 1);
+    assert_eq!(outcome.status, ConversationSyncStatus::Failed);
+    let warning = outcome.warning.expect("timeout must warn");
+    assert_single_line(&warning);
+    assert!(warning.contains("timed out"), "{warning}");
+    assert!(warning.contains("1ms"), "must name the budget: {warning}");
+}
+
+#[test]
+fn sync_errors_fold_into_failed_with_a_single_line_warning() {
+    let failed = classify_sync_error("store exploded\nsecond line", DEFAULT_SYNC_TIMEOUT_MS);
+    assert_eq!(failed.status, ConversationSyncStatus::Failed);
+    let warning = failed.warning.expect("failed must warn");
+    assert_single_line(&warning);
+    assert!(warning.contains("store exploded"), "{warning}");
+    assert!(warning.contains("second line"), "{warning}");
+}
+
+#[test]
+fn budget_exhaustion_folds_into_failed_and_mentions_the_budget() {
+    let timed_out = classify_sync_error(
+        "conversation presync exceeded 1ms budget: conversation sync cancelled",
+        1,
+    );
+    assert_eq!(timed_out.status, ConversationSyncStatus::Failed);
+    let warning = timed_out.warning.expect("timeout must warn");
+    assert_single_line(&warning);
+    assert!(warning.contains("1ms"), "must name the budget: {warning}");
+}
+
+#[test]
+fn budget_falls_back_to_ten_seconds_when_unset_or_unparsable() {
+    assert_eq!(
+        sync_budget_from(None),
+        std::time::Duration::from_millis(10_000)
+    );
+    assert_eq!(
+        sync_budget_from(Some("not-a-number")),
+        std::time::Duration::from_millis(10_000)
+    );
+    assert_eq!(
+        sync_budget_from(Some(" 250 ")),
+        std::time::Duration::from_millis(250)
+    );
+}
+
+#[test]
+fn status_strings_are_the_json_contract() {
+    assert_eq!(ConversationSyncStatus::Ok.as_str(), "ok");
+    assert_eq!(ConversationSyncStatus::Partial.as_str(), "partial");
+    assert_eq!(ConversationSyncStatus::Failed.as_str(), "failed");
+    assert_eq!(ConversationSyncStatus::Empty.as_str(), "empty");
+    assert_eq!(ConversationSyncStatus::Skipped.as_str(), "skipped");
+}

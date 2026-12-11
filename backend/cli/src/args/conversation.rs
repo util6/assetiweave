@@ -175,6 +175,9 @@ pub struct ConversationListArgs {
     #[arg(long, default_value_t = 15, help = "Maximum sessions count")]
     pub limit: usize,
 
+    #[arg(long, help = "Skip the implicit incremental sync before listing")]
+    pub no_sync: bool,
+
     #[arg(
         long,
         hide = true,

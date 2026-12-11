@@ -10,6 +10,9 @@ mod conversation_cleanup_cli_tests;
 #[path = "conversation_adapter_toggle_cli_tests.rs"]
 mod conversation_adapter_toggle_cli_tests;
 
+#[path = "conversation_list_presync_cli_tests.rs"]
+mod conversation_list_presync_cli_tests;
+
 #[path = "help_all_cli_tests.rs"]
 mod help_all_cli_tests;
 
@@ -1232,7 +1235,7 @@ fn test_conversation_list_time_filter_rejects_legacy_syntax() {
 }
 
 #[test]
-fn test_conversation_list_help_only_exposes_four_core_flags() {
+fn test_conversation_list_help_only_exposes_five_core_flags() {
     let assert = aiwc_command()
         .args(["conversation", "list", "--help"])
         .assert()
@@ -1252,7 +1255,7 @@ fn test_conversation_list_help_only_exposes_four_core_flags() {
         );
     }
 
-    let core = ["--time", "--project", "--query", "--limit"];
+    let core = ["--time", "--project", "--query", "--limit", "--no-sync"];
     for flag in core {
         assert!(
             option_rows.iter().any(|row| row.starts_with(flag)),
@@ -1266,7 +1269,7 @@ fn test_conversation_list_help_only_exposes_four_core_flags() {
     assert_eq!(
         core_count,
         core.len(),
-        "人类可见层只能有 4 个核心参数: {option_rows:?}"
+        "人类可见层只能有 5 个核心参数: {option_rows:?}"
     );
 }
 

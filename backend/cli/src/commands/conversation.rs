@@ -3,7 +3,10 @@ use crate::args::conversation::{
     ConversationDataCommands,
 };
 use crate::error::CliError;
-use crate::render::{self, CommandOutput, OutputRenderer};
+use crate::render::{
+    self, CommandOutput, ConversationSessionsViewModel, LastSyncView, OutputRenderer,
+};
+use crate::service::conversation_presync::{is_web_scope_adapter, ConversationSyncStatus};
 use crate::service::CliService;
 use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
@@ -50,14 +53,29 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                 .as_ref()
                 .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
             let window_desc = window.as_ref().map(|window| window.describe());
+
+            // 前置轻量增量同步：先把本地新增会话拉进库，再列举。任何失败都降级为
+            // 单行告警并继续列举，退出码保持 0（#422）。
+            let presync = service
+                .presync_conversations_for_list(l.no_sync, l.adapter.as_deref())
+                .await;
+            if let Some(warning) = presync.warning.as_deref() {
+                eprintln!("Warning: {warning}");
+            }
+
             let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
-            render::render_conversation_sessions(
+            let last_sync =
+                resolve_last_sync_view(&service, l.adapter.as_deref(), presync.status).await?;
+            let vm = ConversationSessionsViewModel::new(
                 &sessions,
-                format,
-                window_desc.as_deref(),
+                window_desc,
                 &watermarks,
+                last_sync,
+                presync.status,
+                presync.warning,
             );
+            renderer.emit(CommandOutput::structured(vm))?;
         }
         ConversationCommands::Outline(o) => {
             if let Some(ref layer_id) = o.layer {
@@ -261,6 +279,32 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
         },
     }
     Ok(())
+}
+
+/// 折叠表尾 `Last sync:` 的三态（Table 展示与 JSON `meta` 同源取值）。
+///
+/// 判定顺序：
+/// 1. `--adapter` 指向 web 适配器 → `WebScope`（展示 `—`，绝不展示 `never`）；
+/// 2. 本次 `--no-sync` → `Never`（本次运行没有同步事实，作用域时间留空）；
+/// 3. 否则查当前作用域最近一次成功同步时间：有 → `At`，无 → `Never`。
+async fn resolve_last_sync_view(
+    service: &CliService,
+    adapter: Option<&str>,
+    status: ConversationSyncStatus,
+) -> Result<LastSyncView> {
+    if let Some(adapter_id) = adapter {
+        let adapters = service.list_conversation_adapters().await?;
+        if is_web_scope_adapter(&adapters, adapter_id) {
+            return Ok(LastSyncView::WebScope);
+        }
+    }
+    if status == ConversationSyncStatus::Skipped {
+        return Ok(LastSyncView::Never);
+    }
+    match service.conversation_last_sync_at(adapter).await? {
+        Some(at) => Ok(LastSyncView::At(at)),
+        None => Ok(LastSyncView::Never),
+    }
 }
 
 /// Enable/disable share one path: update SQLite `plugin_enablements`, then
