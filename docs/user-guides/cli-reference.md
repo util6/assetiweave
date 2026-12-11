@@ -344,6 +344,8 @@ JSON 模式不改变 `data`（仍是原来的会话数组，旧消费逻辑零�
 ```
 
 - `meta.sync.status` 五态：`ok`（正常完成）/ `partial`（至少一个数据源成功，另有数据源失败或插件被跳过）/ `failed`（整体失败，含 10 秒预算超时与 SQLite 锁竞争）/ `empty`（无已安装、已启用或可用的本地 session 适配器，零写入空跑）/ `skipped`（显式 `--no-sync`，此时只读缓存快照、不写任何状态）。
+  - 其中 `partial` 对 spec 是**补充解释**：spec 只写了「`errors` 非空」，这里把「有数据源成功了，但有插件被跳过（`skippedPlugins` 非空）」也算作 `partial`。理由是「被跳过」同样意味着列表可能不含全部本地会话，若报 `ok` 就是静默陈旧；具体被跳过的插件与原因会写进 `meta.sync.warning`。
+  - `failed` 的判定**优先于** `partial`：只要本轮出现超时取消，即使另有数据源成功，也统一报 `failed`——本轮是被掐断的，不能当成「部分成功」。
 - `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning:` 同源，冲突/换行已折叠为一行），无告警为 `null`。
 - `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间（RFC3339）。它与本次是否执行同步**无关**——`--no-sync` 时仍给出历史时间；`null` 表示「当前作用域内没有成功同步记录」，**不等于**「从未同步过」（适配器 unregister 后，其历史成功时间会从作用域聚合里消失，属预期）。
 - 产物形状锁死为三键 `{ last_sync_at, sync: { status, warning } }`；JSON 消费者无法区分「never」与「web 作用域」（两者都投影为 `null`），需要区分时用 `aiwc conversation adapter list --format json` 看 capability。
