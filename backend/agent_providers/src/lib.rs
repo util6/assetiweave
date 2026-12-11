@@ -88,6 +88,7 @@ pub use status::ProviderStatusCache;
 pub use agent_contracts::{
     DriverKind, InstanceModelPreferences, ModelDescriptor, ModelPreference, PortablePath,
     ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
+    StorageLayout,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 

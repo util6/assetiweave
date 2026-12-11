@@ -133,6 +133,7 @@ const CLAUDE_INSTANCE: ProviderInstanceView = {
   runtimeDriver: "claude",
   displayName: "Claude Code",
   enabled: true,
+  storageLayout: "native_primary",
   binaryOverridePath: null,
   launchArgs: [],
   defaultModel: null,
@@ -871,6 +872,7 @@ describe("runtime management workspace", () => {
       runtimeDriver: "kiro",
       displayName: "Kiro CLI",
       enabled: true,
+      storageLayout: "auth_overlay",
     };
     const kiroRuntime: ProviderRuntimeView = {
       driver: "kiro",
@@ -1115,6 +1117,7 @@ describe("runtime management workspace", () => {
       runtimeDriver: "custom-acp-demo",
       displayName: "本地自研 ACP",
       enabled: true,
+      storageLayout: "auth_overlay",
     };
     const customRuntime: ProviderRuntimeView = {
       driver: "custom-acp-demo",

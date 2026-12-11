@@ -10,6 +10,8 @@
 //! [`AppState::provider_service`]: crate::adapters::app_state::AppState
 
 #[macro_use]
+pub(crate) mod accounts;
+#[macro_use]
 pub(crate) mod check;
 #[macro_use]
 pub(crate) mod custom;
@@ -29,6 +31,9 @@ pub(crate) mod runtimes;
 #[macro_use]
 pub(crate) mod status;
 
+pub(crate) use accounts::{
+    create_provider_instance, delete_provider_instance, update_provider_instance,
+};
 pub(crate) use check::check_provider_runtime;
 pub(crate) use custom::register_custom_provider_runtime;
 pub(crate) use instances::{list_provider_instances, set_provider_instance_enabled};

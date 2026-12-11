@@ -12,6 +12,7 @@ import type { TaskView } from "../types/taskCenter";
 import type {
   AcpMarketCatalogView,
   AcpRegistrySourceView,
+  CreateProviderInstanceInput,
   ProviderCustomModelInput,
   ProviderEnvVarInput,
   ProviderInstanceView,
@@ -20,6 +21,7 @@ import type {
   ProviderRuntimeView,
   ProviderStatusSnapshot,
   RegisterCustomProviderRuntimeInput,
+  UpdateProviderInstanceInput,
   UpdateRuntimeParamsResult,
 } from "../types/agentProviders";
 import { isTauriRuntime } from "./runtime";
@@ -84,6 +86,46 @@ export async function setProviderInstanceEnabled(
   assertTauriRuntime();
   return invoke<ProviderStatusSnapshot>("set_provider_instance_enabled", {
     params: { instanceId, enabled },
+  });
+}
+
+/**
+ * 新建受管账号实例。
+ *
+ * `storageLayout` 必填：静默走默认值正是导入账号拿到「没人选过的目录策略」的原因。
+ * 凭据不从这里提交 —— 它由登录或外部账号导入写入 0600 凭据库。
+ */
+export async function createProviderInstance(
+  input: CreateProviderInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("create_provider_instance", {
+    params: input,
+  });
+}
+
+/** 账号资产 patch：缺省字段保持库中原值，凭据引用不被覆盖。 */
+export async function updateProviderInstance(
+  input: UpdateProviderInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("update_provider_instance", {
+    params: input,
+  });
+}
+
+/**
+ * 物理删除受管实例及其凭据。
+ *
+ * `native_primary` 实例是本机该引擎的唯一原生槽位，控制面会拒绝删除并以校验错误返回，
+ * 调用方应改为提供「停用」。
+ */
+export async function deleteProviderInstance(
+  instanceId: string,
+): Promise<void> {
+  assertTauriRuntime();
+  return invoke<void>("delete_provider_instance", {
+    params: { instanceId },
   });
 }
 

@@ -162,18 +162,76 @@ export interface ProviderModelPreference {
   hidden: boolean;
 }
 
+/**
+ * 目录隔离布局，对应 `agent_contracts::StorageLayout`。
+ *
+ * - `native_primary`：直通机器自身的厂商目录；每个引擎有且仅有一个，可停用但不可删除。
+ * - `auth_overlay`：只隔离账号凭据，会话/归档/Skill 仍走单层软链接回到原生目录。
+ * - `isolated_data`：配置共享、数据根按实例受管（OpenCode）。
+ */
+export type ProviderStorageLayout =
+  "native_primary" | "auth_overlay" | "isolated_data";
+
 export interface ProviderInstanceView {
   instanceId: string;
   driver: string;
   runtimeDriver?: string;
   displayName?: string | null;
   enabled: boolean;
+  storageLayout: ProviderStorageLayout;
+  authMethod?: string | null;
+  accountIdentifier?: string | null;
+  accentColor?: string | null;
+  /** 受管数据/凭据根，ADR-0020 便携锚点。 */
+  isolatedDir?: string | null;
+  /** 共享的厂商原生目录，ADR-0020 便携锚点。 */
+  sharedHomeDir?: string | null;
+  roleNotes?: string | null;
+  gatewayTemplateId?: string | null;
+  importSource?: string | null;
+  region?: string | null;
   binaryOverridePath?: string | null;
   launchArgs?: string[];
   defaultModel?: string | null;
   driverConfig?: Record<string, unknown> | null;
   envVars?: ProviderEnvVarView[];
   modelPreferences?: ProviderModelPreference[];
+}
+
+/** 新建受管实例入参：`storageLayout` 必填，不允许静默走默认值。 */
+export interface CreateProviderInstanceInput {
+  instanceId: string;
+  driver: string;
+  storageLayout: ProviderStorageLayout;
+  displayName?: string | null;
+  authMethod?: string | null;
+  accountIdentifier?: string | null;
+  accentColor?: string | null;
+  isolatedDir?: string | null;
+  sharedHomeDir?: string | null;
+  roleNotes?: string | null;
+  gatewayTemplateId?: string | null;
+  region?: string | null;
+}
+
+/**
+ * 账号资产 patch 入参：缺省字段保持库中原值不变。
+ *
+ * 刻意不是整份 `ProviderInstanceConfig` —— 整份回写会抹掉 `credentialRef`
+ * 与驱动自持的启动字段。
+ */
+export interface UpdateProviderInstanceInput {
+  instanceId: string;
+  displayName?: string | null;
+  storageLayout?: ProviderStorageLayout | null;
+  authMethod?: string | null;
+  accountIdentifier?: string | null;
+  accentColor?: string | null;
+  isolatedDir?: string | null;
+  sharedHomeDir?: string | null;
+  roleNotes?: string | null;
+  gatewayTemplateId?: string | null;
+  region?: string | null;
 }
 
 /** 运行参数「patch」入参：`null` 表示清空该字段（回退自动探测 / 默认模型）。 */
