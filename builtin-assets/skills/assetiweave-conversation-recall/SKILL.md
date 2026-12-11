@@ -52,12 +52,16 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 
 ## 同步边界
 
-默认检索已有数据。只有用户要求最新记录，或结果明显缺少近期 Session 时，才先预览并同步：
+默认检索已有数据。**`aiwc conversation list` 已自带一次轻量前置同步**（仅 `session` 记录、跳过联网查价、10 秒预算），所以列会话时**不需要**手工 `sync`；需要严格零写入（翻页、离线排查、验证 `sync --dry-run` 零副作用）时加 `--no-sync`。
+
+`search` / `outline` / `card get` 保持纯读、**不自带同步**：只有用户明确要求最新记录、或结果明显缺少近期 Session 时，才在它们之前按需同步一次（先 dry-run 预览，再执行）：
 
 ```bash
 aiwc conversation sync --dry-run
 aiwc conversation sync
 ```
+
+用 `conversation list --format json` 时，先看信封同级 `meta.sync.status`（`ok` / `partial` / `failed` / `empty` / `skipped`）与 `meta.last_sync_at`，`status != "ok"` 再决定是否补一次显式 `sync`。
 
 网页采集脚本失效、认证过期或环境缺失时，不在本 Skill 内猜测修复；改用 `assetiweave-web-conversation-repair`。
 

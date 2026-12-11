@@ -39,8 +39,10 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
 ### 六条最高执行红线（违反将导致严重耗时劣化、因果倒置或记忆丢失）
 1. **强制 `--format json`**：
    AI 调用任何 `aiwc` CLI 命令时，**必须显式加上 `--format json` 参数**，统一解析 `{"ok": true, "data": ...}` 标准信封，严禁在默认的人类终端表格（Table）模式下调用。
-2. **执行 `conversation` 命令前必须先增量同步**：
-   每次启动记忆提炼流程、执行 `aiwc conversation list` 等任何 `conversation` 命令前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保最新会话与新增轮次已落库；严禁跳过同步直接拉取未处理列表或误判为空；整轮提炼开头同步一次即可（分批推进期间无需重复同步），常规提炼严禁使用 `--full` / `--force`。
+2. **`conversation list` 自带前置轻量同步，不要再手工 `sync` 叠一层**：
+   `aiwc conversation list` 在列举前会**默认先跑一次轻量本地增量同步**（仅 `session` 记录、跳过联网查价、10 秒预算超时保护、带 `--adapter` 时收敛到该适配器），所以提炼流程**直接从** `aiwc conversation list --unprocessed --limit 200 --format json` 起步即可。
+   **严禁**再在 `list` 前手工前置 `aiwc conversation sync`——显式 `sync` 会走含 8 秒按需查价的全量同步，与 `list` 内置的轻同步叠加即双重同步，纯属白等一倍时间。
+   只有两种情况才需要显式 `sync`：① 直接走 `conversation search` / `conversation outline` / `conversation card get`（这三条**保持纯读**、不自带同步）且确实需要最新记录；② 想强制全量重扫（`--full`）或只同步某个数据源。常规提炼严禁 `--full` / `--force`。
 3. **严禁契约摸索、源码逆向与临时采集脚本**：
    命令的可见参数、隐藏的 JSON 扩展参数、默认值与冲突关系，一律以 `aiwc <domain> --help-all` 一跳自省为准。执行过程中**严禁 `grep` 或读取仓库 Rust 源码查字段、严禁编写临时 Python 脚本循环调用 CLI 试探**；只有 `--help-all` 与本文档都答不上来时，才可停下来说明能力缺口。
 4. **防因果倒置与时间正序分批**：
@@ -52,24 +54,22 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
 
 ---
 
-## 1. 标准执行工作流（前置同步 + 4 步极速提炼）
+## 1. 标准执行工作流（4 步极速提炼，`list` 自带前置轻同步）
 
-一次完整的近期记忆生成应在 **4~7 次工具调用** 内完成：
-
-### Step 0：前置增量同步（确保本地会话状态最新）
-在执行 `aiwc conversation list` 或任何 `conversation` 取证命令前，先执行 **1 次**增量同步以确保本地 SQLite 已写入最新会话与轮次：
-```bash
-aiwc conversation sync --incremental --format json
-```
-- **单轮只同步一次**：整轮记忆提炼开头执行一次即可，后续 Step 1~Step 4（包括积压会话分批推进期间）无需重复调用 `sync`。
-- **禁止全量重扫**：常规提炼严禁使用 `--full` / `--force`，避免全量重解析带来高额耗时。
-- **瞬时锁重试**：若遇 `error returned from database: (code: 5) database is locked`，属桌面端并发写库瞬时占用，间隔 3~5 秒重试同一命令即可。
+一次完整的近期记忆生成应在 **3~6 次工具调用** 内完成：
 
 ### Step 1：单次调用获取全部未处理增量会话（默认不限时间窗口）
-调用 `conversation list` 并开启 `--unprocessed` 过滤（该参数属 JSON 扩展层，必须同时带 `--format json`）。**默认不要叠加 `--time`**——窄窗口会漏掉「起始时间早已滑出窗口、但水位仍为 0 的历史积压会话」：
+`conversation list` 在列举前**已自动完成一次轻量增量同步**，因此这里**不需要**任何手工 `sync` 前置步骤，直接调用即可。调用时开启 `--unprocessed` 过滤（该参数属 JSON 扩展层，必须同时带 `--format json`）。**默认不要叠加 `--time`**——窄窗口会漏掉「起始时间早已滑出窗口、但水位仍为 0 的历史积压会话」：
 ```bash
 aiwc conversation list --unprocessed --limit 200 --format json
 ```
+- **数据新鲜度自检（可选，零额外调用）**：本次返回的信封同级带 `meta`，先看 `meta.sync.status` 再决定是否补救——
+  - `ok`：轻同步正常完成，直接用这份 `data` 开始提炼，**无需**再调 `sync`；
+  - `partial`：部分适配器失败（`meta.sync.warning` 里点名哪个），其余数据仍是新的，**照常提炼**，必要时按 warning 提示单独补一次 `aiwc conversation sync --adapter <失败的适配器> --format json`；
+  - `failed`：轻同步整体失败或超时（10 秒预算），`data` 仍是上次同步后落库的数据；若要最新记录，补一次 `aiwc conversation sync --incremental --format json`，否则按现状提炼并在结论里说明数据可能滞后；
+  - `empty`：当前作用域没有可同步对象（未安装/未启用本地 session 适配器），零写入，属正常空跑，不是错误。
+  `meta.last_sync_at` 是「当前作用域内最近一次成功 session 同步的记录时间」（`null` 表示当前作用域内没有成功同步记录，**不等于**「从未同步过」），可用它向用户说明数据截止时间。
+- **瞬时锁重试**：若遇 `error returned from database: (code: 5) database is locked`，属桌面端并发写库瞬时占用，间隔 3~5 秒重试同一命令即可。
 - **时间正序与因果防倒置**：
   - `aiwc conversation list --unprocessed` 返回的所有会话**天然按时间正序（ASC，从最早发生的会话到最新发生的会话）排列**。
   - **铁律**：必须严格按返回列表的顺序（从旧到新）处理，绝不能按更新时间倒序挑拣，确保先发生的会话先落地、后发生的会话能够自然接续和闭环先前的未决节点。
@@ -148,9 +148,10 @@ aiwc memory commit --file /tmp/aiwc_memory_commit.json --format json
 > **注意**：以下所有命令均必须携带 `--format json`。本节只固化**输出/提交的数据契约**（字段语义、列序、锚点规则），命令自身的可见参数与隐藏的 JSON 扩展参数以 `aiwc <domain> --help-all` 为准，不在此重复抄写。
 
 
-### 2.1 `aiwc conversation sync` —— 前置增量同步（确保会话最新）
+### 2.1 `aiwc conversation sync` —— 按需显式同步（常规提炼不必调用）
+> `conversation list` 已自带前置轻量同步（仅 `session`、跳过联网查价、10 秒预算），**常规提炼流程不需要本节命令**。仅在下列场景才显式调用：直接走 `search` / `outline` / `card get` 且需要最新记录；`meta.sync.status` 为 `partial` / `failed` 需要补救；或要强制全量 / 指定单一数据源。
 ```bash
-# 推荐口径：增量同步全量已启用数据源（整轮记忆提炼开头执行一次即可）
+# 需要最新记录时补一次增量同步（含 web 记录与按需查价，比 list 内置的轻同步更重）
 aiwc conversation sync --incremental --format json
 
 # 仅增量同步本地编程会话（跳过 web 记录）
@@ -159,15 +160,18 @@ aiwc conversation sync --incremental --kind session --format json
 - 统一返回 `{"ok": true, "data": ...}` 标准 JSON 信封（汇总本次同步的会话与增量结果）。
 - **禁止全量重扫**：常规记忆提炼严禁附加 `--full` / `--force`，避免触发全量会话重解析。
 
-### 2.2 `aiwc conversation list` —— 查询未处理增量会话（默认全量正序）
+### 2.2 `aiwc conversation list` —— 查询未处理增量会话（默认全量正序，自带前置轻同步）
 ```bash
-# 推荐口径：不限时间窗口，按时间正序回溯全部未处理会话
+# 推荐口径：不限时间窗口，按时间正序回溯全部未处理会话（内置轻量增量同步，无需手工 sync）
 aiwc conversation list --unprocessed --limit 200 --format json
 
 # 仅在用户明确要求「只看最近 N 天」时追加相对时间切片
 aiwc conversation list --time 48h --unprocessed --format json
+
+# 需要零写入时显式跳过内置同步（翻页、离线排查、验证 sync --dry-run 零副作用时用）
+aiwc conversation list --unprocessed --limit 200 --no-sync --format json
 ```
-输出信封示例：
+输出信封示例（`data` 结构不变，新增同级可选 `meta`）：
 ```json
 {
   "ok": true,
@@ -183,9 +187,20 @@ aiwc conversation list --time 48h --unprocessed --format json
       "project_name": "assetiweave",
       "project_slug": "code-space-assetiweave"
     }
-  ]
+  ],
+  "meta": {
+    "last_sync_at": "2026-12-11T01:20:03+00:00",
+    "sync": {
+      "status": "ok",
+      "warning": null
+    }
+  }
 }
 ```
+- `meta.sync.status` 五态：`ok`（正常）/ `partial`（部分适配器失败）/ `failed`（整体失败或超时）/ `empty`（无可同步对象，空跑）/ `skipped`（显式 `--no-sync`）。
+- `meta.sync.warning` 是失败时的单行告警文本（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
+- `meta.last_sync_at` = 当前作用域内最近一次**成功** session 同步的记录时间；与本次是否执行同步无关（`--no-sync` 时仍是历史时间），`null` 表示当前作用域内没有成功同步记录。
+- **降级不阻塞**：轻同步失败/超时只降级为 stderr 一行告警，`data` 照常返回、退出码仍为 0。
 
 ### 2.3 `aiwc conversation outline` —— 三档探索协议（支持批量）
 ```bash
@@ -198,6 +213,7 @@ aiwc conversation outline <id1> --layer process --format json
 # L3 细节探查档：完整卡片与包含 ambient/result 的全量过程
 aiwc conversation outline <id1> --layer detail --format json
 ```
+- **纯读、不自带同步**：`outline` / `card get` 与 `search` 一样没有隐式同步；若需要刚落盘的最新记录，先执行一次 `aiwc conversation sync --incremental --format json`。
 - **三档列序契约**：
   - **`--layer outline`（5 列）**：
     `columns = ["index", "turn_id", "prompt", "answer", "started_at"]`
@@ -319,7 +335,7 @@ aiwc memory project get --current-project --format json
 
 | 场景 | ❌ 错误做法（严禁） | ✅ 正确做法（标准） |
 | :--- | :--- | :--- |
-| **同步前置** | 跳过 `sync` 直接调用 `conversation list --unprocessed`，漏掉新会话/新轮次或误判为空短路 | 在首次调用任何 `conversation` 命令前先执行一次 `aiwc conversation sync --incremental --format json` |
+| **同步前置误解** | 在 `conversation list` 前手工再跑一次 `aiwc conversation sync --incremental`，两轮同步叠加白等一倍时间；或误以为 `list` 是纯只读快照、在需要零写入的场景（翻页、离线排查、验证 `sync --dry-run`）不知道用 `--no-sync` | `list` 默认就带轻量前置同步，直接调用即可；需要零写入时加 `--no-sync`；只有 `search` / `outline` / `card get` 需要最新记录、或 `meta.sync.status` 非 `ok` 需补救时才显式 `sync` |
 | **状态赋值** | 节点或父节点设置 `status: "continued"`（导致 CLI 报错拒绝） | 严格二态：仅使用 `completed`、`unexplored`，废案使用 `dismissed` |
 | **增量发现顺序** | 倒序挑选会话进行提炼（因果倒置，后发生的会话先提炼导致无法承接旧节点） | 严格按 `conversation list --unprocessed` 返回的时间正序（从旧到新）依次提炼 |
 | **多轮时间绑定** | 节点沿用数周前父会话的轮次时间，或随意捏造时间戳 | 绑定当前会话最新产出结论的真实 `turn_index`，由后端自动注入真实 `turn_started_at` |
