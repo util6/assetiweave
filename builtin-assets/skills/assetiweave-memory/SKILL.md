@@ -98,10 +98,10 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 >             "sync": { "status": "ok", "warning": null } } }
 > ```
 >
-> - `meta.sync.status` 五态：`ok`（正常）/ `partial`（部分适配器失败）/ `failed`（整体失败或超时）/ `empty`（无可同步对象，空跑）/ `skipped`（显式 `--no-sync`）。
+> - `meta.sync.status` 五态：`ok`（正常）/ `partial`（有数据源成功，但另有数据源失败或插件被跳过）/ `failed`（整体失败，含超时取消与 SQLite 锁竞争；**超时取消优先于 `partial`**）/ `empty`（无可同步对象，空跑）/ `skipped`（显式 `--no-sync`）。
 > - `meta.sync.warning`：失败时的单行告警（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
-> - `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示当前作用域内没有成功同步记录（**不等于**「从未同步过」——适配器被 unregister 后历史记录也会从作用域聚合里消失）。
-> - 轻同步失败/超时**不阻塞**：只降级为 stderr 一行告警，`data` 照常返回、退出码仍为 0；不带 `meta` 的其他命令输出与之前逐字节一致。
+> - `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示本次拿不到成功同步时间（没有记录，或读取失败——后者 stderr 会有告警；**不等于**「从未同步过」——适配器被 unregister 后历史记录也会从作用域聚合里消失）。
+> - 轻同步失败/超时**不阻塞**：只降级为 stderr 一行告警，`data` 照常返回、退出码仍为 0。同步时间读取失败同样降级为 `never` + stderr 一行提示（不带 `Hint:`），因此 `never` 与「确实无记录」在展示上不可区分，不能靠「没有告警」反推「一定同步过」。不带 `meta` 的其他命令输出与之前逐字节一致。
 
 **选型判断标准**：能命中关键词就别遍历列表；能从记忆层读到结论就别下钻原始会话；能读骨架就别拉正文；能批量传 ID 就别逐个 `outline`。
 

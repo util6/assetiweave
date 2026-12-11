@@ -65,10 +65,10 @@ aiwc conversation list --unprocessed --limit 200 --format json
 ```
 - **数据新鲜度自检（可选，零额外调用）**：本次返回的信封同级带 `meta`，先看 `meta.sync.status` 再决定是否补救——
   - `ok`：轻同步正常完成，直接用这份 `data` 开始提炼，**无需**再调 `sync`；
-  - `partial`：部分适配器失败（`meta.sync.warning` 里点名哪个），其余数据仍是新的，**照常提炼**，必要时按 warning 提示单独补一次 `aiwc conversation sync --adapter <失败的适配器> --format json`；
-  - `failed`：轻同步整体失败或超时（10 秒预算），`data` 仍是上次同步后落库的数据；若要最新记录，补一次 `aiwc conversation sync --incremental --format json`，否则按现状提炼并在结论里说明数据可能滞后；
-  - `empty`：当前作用域没有可同步对象（未安装/未启用本地 session 适配器），零写入，属正常空跑，不是错误。
-  `meta.last_sync_at` 是「当前作用域内最近一次成功 session 同步的记录时间」（`null` 表示当前作用域内没有成功同步记录，**不等于**「从未同步过」），可用它向用户说明数据截止时间。
+  - `partial`：有数据源成功，但另有数据源失败**或插件被跳过**（`meta.sync.warning` 里点名哪个），其余数据仍是新的，**照常提炼**，必要时按 warning 提示单独补一次 `aiwc conversation sync --adapter <失败的适配器> --format json`；
+  - `failed`：轻同步整体失败或**超时取消**（10 秒预算，含 SQLite 锁竞争）——**超时取消一律判 `failed`，优先于 `partial`**，即使另有数据源成功也不算「部分成功」；`data` 仍是上次同步后落库的数据，若要最新记录，补一次 `aiwc conversation sync --incremental --format json`，否则按现状提炼并在结论里说明数据可能滞后；
+  - `empty`：当前作用域没有可同步对象（未安装/未启用/不可用的本地 session 适配器），零写入，属正常空跑，不是错误。
+  `meta.last_sync_at` 是「当前作用域内最近一次成功 session 同步的记录时间」（`null` 表示本次拿不到成功同步时间：没有记录，或读取失败——后者 stderr 会有一行 `Warning: could not read the last sync time (...)`；**不等于**「从未同步过」），可用它向用户说明数据截止时间。
 - **瞬时锁重试**：若遇 `error returned from database: (code: 5) database is locked`，属桌面端并发写库瞬时占用，间隔 3~5 秒重试同一命令即可。
 - **时间正序与因果防倒置**：
   - `aiwc conversation list --unprocessed` 返回的所有会话**天然按时间正序（ASC，从最早发生的会话到最新发生的会话）排列**。
@@ -197,9 +197,9 @@ aiwc conversation list --unprocessed --limit 200 --no-sync --format json
   }
 }
 ```
-- `meta.sync.status` 五态：`ok`（正常）/ `partial`（部分适配器失败）/ `failed`（整体失败或超时）/ `empty`（无可同步对象，空跑）/ `skipped`（显式 `--no-sync`）。
+- `meta.sync.status` 五态：`ok`（正常）/ `partial`（有数据源成功，但另有数据源失败或插件被跳过）/ `failed`（整体失败，含超时取消与 SQLite 锁竞争；**超时取消优先于 `partial`**）/ `empty`（无可同步对象，空跑）/ `skipped`（显式 `--no-sync`）。
 - `meta.sync.warning` 是失败时的单行告警文本（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
-- `meta.last_sync_at` = 当前作用域内最近一次**成功** session 同步的记录时间；与本次是否执行同步无关（`--no-sync` 时仍是历史时间），`null` 表示当前作用域内没有成功同步记录。
+- `meta.last_sync_at` = 当前作用域内最近一次**成功** session 同步的记录时间；与本次是否执行同步无关（`--no-sync` 时仍是历史时间），`null` 表示本次拿不到成功同步时间（没有记录，或读取失败——后者 stderr 会有告警）。
 - **降级不阻塞**：轻同步失败/超时只降级为 stderr 一行告警，`data` 照常返回、退出码仍为 0。
 
 ### 2.3 `aiwc conversation outline` —— 三档探索协议（支持批量）
