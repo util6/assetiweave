@@ -2,9 +2,8 @@ use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
 use asset_core::application::{
-    mounting::SourceInput, AppService, AssetRefParams, ConversationSyncMode,
-    ConversationSyncParams, ImportSkillParams, ListAssetsParams, SourceAddParams,
-    SourceRemoveParams, SourceScanParams,
+    mounting::SourceInput, AppService, AssetRefParams, ImportSkillParams, ListAssetsParams,
+    SourceAddParams, SourceRemoveParams, SourceScanParams,
 };
 use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
@@ -20,17 +19,8 @@ pub mod provider;
 pub mod provider_plan;
 pub mod system;
 
-pub struct ConversationSearchCliRequest {
-    pub query: String,
-    pub kinds: Vec<String>,
-    pub semantic_roles: Vec<String>,
-    pub include_answers: Option<bool>,
-    pub limit: usize,
-    pub offset: usize,
-    pub since: Option<String>,
-    pub until: Option<String>,
-    pub timeline: bool,
-}
+/// 会话搜索的 CLI 入参（定义在 [`conversation`] 子模块，这里保留原路径的再导出）。
+pub use conversation::ConversationSearchCliRequest;
 
 pub struct CliService {
     app_service: AppService,
@@ -385,153 +375,6 @@ impl CliService {
         self.app_service
             .list_target_profile_descriptors()
             .context("failed to list target profile descriptors")
-    }
-
-    // --- Conversations ---
-
-    pub async fn search_conversations(
-        &self,
-        request: ConversationSearchCliRequest,
-    ) -> Result<asset_core::application::ConversationSearchResult> {
-        let params = asset_core::application::ConversationSearchParams {
-            record_kind: None,
-            adapter_id: None,
-            source_id: None,
-            project_path: None,
-            query: request.query,
-            content_types: vec![],
-            card_kinds: request.kinds,
-            semantic_roles: request.semantic_roles,
-            include_prompts: None,
-            include_cards: None,
-            include_answers: request.include_answers,
-            since: request.since,
-            until: request.until,
-            timeline: request.timeline,
-            limit: Some(request.limit),
-            offset: Some(request.offset),
-            search_options: None,
-        };
-        self.app_service
-            .search_conversation_records(params)
-            .await
-            .context("failed to search conversation records")
-    }
-
-    pub async fn list_conversation_sessions(
-        &self,
-        args: &crate::args::conversation::ConversationListArgs,
-        since: Option<String>,
-    ) -> Result<Vec<asset_core::domain::conversations::ConversationSessionListItem>> {
-        let project_path = if args.current_project {
-            std::env::current_dir()
-                .ok()
-                .map(|p| p.to_string_lossy().to_string())
-        } else {
-            args.project.clone()
-        };
-        let base_params = asset_core::application::ConversationSessionListParams {
-            adapter_id: args.adapter.clone(),
-            source_id: None,
-            query: args.query.clone(),
-            limit: Some(args.limit),
-            offset: Some(args.offset),
-            project_path,
-            since,
-            until: None,
-            window: None,
-            range: None,
-            parent_session_id: args.parent.clone(),
-            order_asc: false,
-            model_tag_ids: None,
-        };
-
-        if !args.unprocessed {
-            return self
-                .app_service
-                .list_conversation_sessions(base_params)
-                .await
-                .context("failed to list conversation sessions");
-        }
-
-        // 未处理过滤与分页顺序由后端统一收口（过滤在分页之前完成）。
-        self.app_service
-            .list_unprocessed_conversation_sessions(
-                asset_core::application::memory::UnprocessedSessionScanParams {
-                    list: base_params,
-                    limit: args.limit,
-                    offset: args.offset,
-                },
-            )
-            .await
-            .context("failed to list unprocessed conversation sessions")
-    }
-
-    pub async fn list_conversation_adapters(
-        &self,
-    ) -> Result<Vec<asset_core::domain::conversations::ConversationAdapter>> {
-        self.app_service
-            .list_conversation_adapters()
-            .await
-            .context("failed to list conversation adapters")
-    }
-
-    /// `aiwc conversation list` 的前置轻量增量同步编排（#422）。
-    ///
-    /// 在列举之前把本地新增会话拉进库；与显式 `conversation sync` 同源，
-    /// 但跳过 8 秒按需查价并带预算超时保护。
-    ///
-    /// **任何失败都不会向上传播**：结果折叠成 5 态 + 单行告警，命令层照常列举、
-    /// 退出码保持 0。预算来自窄作用域环境变量
-    /// `ASSETIWEAVE_CONVERSATION_LIST_SYNC_TIMEOUT_MS`（默认 10s）。
-    pub async fn presync_conversations_for_list(
-        &self,
-        skip: bool,
-        adapter: Option<&str>,
-    ) -> conversation_presync::PresyncOutcome {
-        if skip {
-            return conversation_presync::PresyncOutcome::skipped();
-        }
-        // web 适配器的记录不走 session 同步流水线：按作用域直接判为「无可同步对象」，
-        // 不要让它落到 `no matching conversation sources` 的 failed 告警里。
-        if let Some(adapter_id) = adapter {
-            let adapters = self.list_conversation_adapters().await.unwrap_or_default();
-            if conversation_presync::is_web_scope_adapter(&adapters, adapter_id) {
-                return conversation_presync::PresyncOutcome::empty();
-            }
-        }
-        let params = ConversationSyncParams {
-            source_id: None,
-            adapter_id: adapter.map(str::to_string),
-            record_kind: Some("session".to_string()),
-            mode: ConversationSyncMode::Incremental,
-            dry_run: false,
-        };
-        let budget = conversation_presync::sync_budget();
-        match self
-            .app_service
-            .sync_conversations_for_presync_with_budget(params, budget)
-            .await
-        {
-            Ok(value) => {
-                conversation_presync::classify_sync_result(&value, budget.as_millis() as u64)
-            }
-            Err(err) => conversation_presync::classify_sync_error(
-                &format!("{err:#}"),
-                budget.as_millis() as u64,
-            ),
-        }
-    }
-
-    /// 当前作用域内最近一次**成功**的会话同步时间（`RFC3339` 文本，无记录为 `None`）。
-    ///
-    /// 作用域口径完全由 `AppService` 收口（已启用 + 非 web 的本地 session 适配器），
-    /// CLI 只做转发，绝不直接读 SQLite。
-    pub async fn conversation_last_sync_at(&self, adapter: Option<&str>) -> Result<Option<String>> {
-        self.app_service
-            .conversation_last_sync_at(adapter)
-            .await
-            .context("failed to read the last conversation sync time")
     }
 
     // --- Sub-operations Accessors ---

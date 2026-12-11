@@ -1,4 +1,5 @@
 use super::*;
+use asset_core::application::AppError;
 use serde_json::json;
 
 fn assert_single_line(warning: &str) {
@@ -89,6 +90,52 @@ fn some_sources_failing_folds_into_partial() {
 }
 
 #[test]
+fn cancellation_wins_over_partial_even_when_some_sources_succeeded() {
+    // spec: 「failed：同步整体报错（如 SQLite 锁竞争、运行时错误）**或超时取消**」。
+    // 只要有一个取消/超时项，本轮就是被掐断的，不能因为另一个数据源成功就报 partial。
+    let value = json!({
+        "outcome": "ran",
+        "results": [{ "source_id": "claude-code-live" }],
+        "errors": [{ "source_id": "codex-live", "adapter_id": "codex", "message": "conversation sync cancelled" }],
+        "skippedPlugins": []
+    });
+    let outcome = classify_sync_result(&value, 1);
+    assert_eq!(outcome.status, ConversationSyncStatus::Failed);
+    let warning = outcome.warning.expect("timeout must warn");
+    assert_single_line(&warning);
+    assert!(warning.contains("timed out"), "{warning}");
+    assert!(warning.contains("1ms"), "{warning}");
+}
+
+#[test]
+fn typed_timeout_and_cancelled_errors_are_classified_as_timeouts() {
+    for error in [
+        AppError::Timeout("budget exhausted".to_string()),
+        AppError::Cancelled("conversation sync cancelled".to_string()),
+    ] {
+        let outcome = classify_sync_error(&error, 250);
+        assert_eq!(outcome.status, ConversationSyncStatus::Failed);
+        let warning = outcome.warning.expect("timeout must warn");
+        assert_single_line(&warning);
+        assert!(warning.contains("timed out"), "{warning}");
+        assert!(warning.contains("250ms"), "{warning}");
+        assert!(warning.contains("stale"), "{warning}");
+    }
+}
+
+#[test]
+fn non_timeout_errors_are_not_labelled_as_timeouts() {
+    let outcome = classify_sync_error(
+        &AppError::External("adapter exited 1".to_string()),
+        DEFAULT_SYNC_TIMEOUT_MS,
+    );
+    let warning = outcome.warning.expect("failed must warn");
+    assert_single_line(&warning);
+    assert!(!warning.contains("timed out"), "{warning}");
+    assert!(warning.contains("adapter exited 1"), "{warning}");
+}
+
+#[test]
 fn skipped_plugins_alone_fold_into_partial() {
     let value = json!({
         "outcome": "ran",
@@ -122,7 +169,10 @@ fn budget_cancellation_reported_as_a_source_error_folds_into_failed_timeout() {
 
 #[test]
 fn sync_errors_fold_into_failed_with_a_single_line_warning() {
-    let failed = classify_sync_error("store exploded\nsecond line", DEFAULT_SYNC_TIMEOUT_MS);
+    let failed = classify_sync_error(
+        &AppError::Storage("store exploded\nsecond line".to_string()),
+        DEFAULT_SYNC_TIMEOUT_MS,
+    );
     assert_eq!(failed.status, ConversationSyncStatus::Failed);
     let warning = failed.warning.expect("failed must warn");
     assert_single_line(&warning);
@@ -133,7 +183,10 @@ fn sync_errors_fold_into_failed_with_a_single_line_warning() {
 #[test]
 fn budget_exhaustion_folds_into_failed_and_mentions_the_budget() {
     let timed_out = classify_sync_error(
-        "conversation presync exceeded 1ms budget: conversation sync cancelled",
+        &AppError::Timeout(
+            "conversation presync exceeded 1ms budget: cancelled (conversation sync cancelled)"
+                .to_string(),
+        ),
         1,
     );
     assert_eq!(timed_out.status, ConversationSyncStatus::Failed);
@@ -161,10 +214,10 @@ fn budget_falls_back_to_ten_seconds_when_unset_or_unparsable() {
 #[test]
 fn web_scope_adapter_is_detected_by_capability_or_suffix() {
     let adapters = vec![web_capability_adapter("chatgpt")];
-    assert!(is_web_scope_adapter(&adapters, "chatgpt"));
-    assert!(is_web_scope_adapter(&[], "chatgpt-web"));
-    assert!(!is_web_scope_adapter(&[], "codex"));
-    assert!(!is_web_scope_adapter(&[session_adapter("codex")], "codex"));
+    assert!(adapter_is_web_scope(&adapters, "chatgpt"));
+    assert!(adapter_is_web_scope(&[], "chatgpt-web"));
+    assert!(!adapter_is_web_scope(&[], "codex"));
+    assert!(!adapter_is_web_scope(&[session_adapter("codex")], "codex"));
 }
 
 fn web_capability_adapter(id: &str) -> asset_core::domain::conversations::ConversationAdapter {
