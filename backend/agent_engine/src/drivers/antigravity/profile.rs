@@ -124,23 +124,31 @@ fn write_private_file(path: &Path, contents: &str) -> Result<(), ProviderError> 
     })
 }
 
-/// Creates the isolated profile directories and writes the auth-method settings file.
+/// Materializes a managed overlay profile and writes the auth-method settings file.
 ///
-/// Host credentials are never read or linked here; only a method-selecting settings file reaches
-/// the profile, and the returned paths stay below the instance hash.
+/// Host credentials are never read or copied here: the overlay projects the native home's shared
+/// entries through single-layer symlinks and keeps only the instance's own credential files
+/// local, and the returned paths stay below `accounts_root/<instance_id>`.
+///
+/// A [`StorageLayout::NativePrimary`] profile *is* the host's own `~/.gemini`; preparing it would
+/// mutate the user's install, so it is refused rather than silently written to.
 pub fn prepare_profile(
     directories: &AntigravityInstanceDirectories,
     auth: &AntigravityAuthConfig,
     _platform: AntigravityPlatform,
 ) -> Result<AntigravityProfile, ProviderError> {
+    let Some(native_home) = directories.native_home.as_deref() else {
+        return Err(ProviderError::Validation {
+            message: format!(
+                "Antigravity profile '{}' is the machine's own native GEMINI_HOME and must not \
+                 be prepared; only a managed overlay is materialized.",
+                directories.profile.display()
+            ),
+        });
+    };
     let profile = AntigravityProfile::from_directories(directories);
-    for directory in [
-        &profile.gemini_home,
-        &profile.acp_directory,
-        &profile.temp_directory,
-    ] {
-        ensure_private_directory(directory)?;
-    }
+    super::overlay::materialize_antigravity_overlay(native_home, &profile.gemini_home)?;
+    ensure_private_directory(&profile.temp_directory)?;
     write_private_file(&profile.settings_path, &auth.profile_settings_json())?;
     Ok(profile)
 }

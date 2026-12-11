@@ -8,6 +8,17 @@ fn instance(id: &str) -> ProviderInstanceId {
     ProviderInstanceId::parse(id).expect("valid instance id")
 }
 
+fn resolve(root: &Path, id: &str, layout: StorageLayout) -> AntigravityInstanceDirectories {
+    resolve_instance_directories(
+        root,
+        &root.join("accounts"),
+        &root.join("native"),
+        &instance(id),
+        layout,
+    )
+    .expect("layout resolves")
+}
+
 #[test]
 fn storage_key_is_deterministic_and_case_sensitive() {
     let key = instance_storage_key(&instance("antigravity-work"));
@@ -18,29 +29,24 @@ fn storage_key_is_deterministic_and_case_sensitive() {
 }
 
 #[test]
-fn t3_isolated_layout_places_every_instance_under_its_own_hash() {
+fn an_overlay_profile_is_named_by_the_instance_id_under_accounts_root() {
     let root = Path::new("/tmp/asset-iweave-state");
-    let first = resolve_instance_directories(
-        root,
-        &instance("google-personal"),
-        StorageLayout::AuthOverlay,
-    )
-    .expect("layout resolves");
-    let second =
-        resolve_instance_directories(root, &instance("google-work"), StorageLayout::AuthOverlay)
-            .expect("layout resolves");
+    let first = resolve(root, "google-personal", StorageLayout::AuthOverlay);
+    let second = resolve(root, "google-work", StorageLayout::AuthOverlay);
 
     assert_ne!(first.profile, second.profile);
     assert_ne!(first.runtime_temp, second.runtime_temp);
-    assert!(first
-        .profile
-        .starts_with(root.join("providers").join("antigravity")));
-    assert!(first.runtime_temp.starts_with(root.join("antigravity-tmp")));
+    // The ticket anchor: @local-data/provider-accounts/antigravity/<instance_id>.
+    assert_eq!(first.profile, root.join("accounts").join("google-personal"));
+    assert_eq!(second.profile, root.join("accounts").join("google-work"));
+    // The overlay projects from the native home.
     assert_eq!(
-        first.profile.file_name().and_then(|name| name.to_str()),
-        Some(instance_storage_key(&instance("google-personal")).as_str())
+        first.native_home.as_deref(),
+        Some(root.join("native").as_path())
     );
-    // The runtime temp prefix is the first 12 hash characters.
+    assert!(first.is_overlay());
+    // The runtime temp prefix stays short for Windows' 260-character limit.
+    assert!(first.runtime_temp.starts_with(root.join("antigravity-tmp")));
     assert_eq!(
         first
             .runtime_temp
@@ -51,13 +57,19 @@ fn t3_isolated_layout_places_every_instance_under_its_own_hash() {
 }
 
 #[test]
+fn the_profile_directory_is_no_longer_a_sha256_hash() {
+    let root = Path::new("/state");
+    let dirs = resolve(root, "google-personal", StorageLayout::AuthOverlay);
+    assert_eq!(
+        dirs.profile.file_name().and_then(|name| name.to_str()),
+        Some("google-personal"),
+        "the managed root must be readable and instance-scoped, not a hash"
+    );
+}
+
+#[test]
 fn acp_paths_stay_inside_the_instance_profile() {
-    let dirs = resolve_instance_directories(
-        Path::new("/state"),
-        &instance("work"),
-        StorageLayout::AuthOverlay,
-    )
-    .expect("layout resolves");
+    let dirs = resolve(Path::new("/state"), "work", StorageLayout::AuthOverlay);
     assert_eq!(dirs.acp_directory(), dirs.profile.join("antigravity-acp"));
     assert_eq!(
         dirs.token_path(),
@@ -76,21 +88,37 @@ fn acp_paths_stay_inside_the_instance_profile() {
 }
 
 #[test]
-fn native_primary_layout_reuses_the_host_gemini_home() {
-    let dirs = resolve_instance_directories(
-        Path::new("/state"),
-        &instance("work"),
-        StorageLayout::NativePrimary,
-    )
-    .expect("native primary resolves");
-    let home = dirs::home_dir().expect("host home");
-    assert_eq!(dirs.profile, home.join(".gemini"));
+fn native_primary_reuses_the_native_home_and_never_projects() {
+    let root = Path::new("/state");
+    let dirs = resolve(root, "work", StorageLayout::NativePrimary);
+    assert_eq!(dirs.profile, root.join("native"));
     assert_eq!(
         dirs.acp_directory(),
-        home.join(".gemini").join("antigravity-acp")
+        root.join("native").join("antigravity-acp")
     );
     assert!(
-        dirs.runtime_temp.starts_with(Path::new("/state")),
+        dirs.native_home.is_none(),
+        "a native-primary profile is the native home; nothing may be projected or chmod-ed"
+    );
+    assert!(!dirs.is_overlay());
+    assert!(
+        dirs.runtime_temp.starts_with(root),
         "only the runtime temp directory stays inside app state"
+    );
+}
+
+#[test]
+fn the_isolated_data_layout_is_refused() {
+    let error = resolve_instance_directories(
+        Path::new("/state"),
+        Path::new("/state/accounts"),
+        Path::new("/state/native"),
+        &instance("work"),
+        StorageLayout::IsolatedData,
+    )
+    .expect_err("isolated data has no Antigravity meaning");
+    assert!(
+        matches!(error, ProviderError::Validation { .. }),
+        "unexpected error: {error:?}"
     );
 }

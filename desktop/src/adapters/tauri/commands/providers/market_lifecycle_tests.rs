@@ -280,6 +280,11 @@ async fn setup_isolated_host(
             cp_paths.home_dir.join("generic-acp"),
             cp_paths.home_dir.join("antigravity"),
             cp_paths.managed_runtimes_dir.join("antigravity-acp"),
+            cp_paths
+                .home_dir
+                .join("local-data")
+                .join("provider-accounts")
+                .join("antigravity"),
         )
     })
     .await

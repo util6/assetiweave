@@ -27,6 +27,7 @@ pub fn builtin_provider_adapters(
     generic_acp_app_data_root: impl Into<PathBuf>,
     antigravity_state_dir: impl Into<PathBuf>,
     antigravity_managed_root: impl Into<PathBuf>,
+    antigravity_accounts_root: impl Into<PathBuf>,
 ) -> Vec<Arc<dyn ProviderAdapter>> {
     let host_home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
     let app_data_root: PathBuf = generic_acp_app_data_root.into();
@@ -36,6 +37,7 @@ pub fn builtin_provider_adapters(
         Arc::new(GenericAcpDriver::new(app_data_root.clone())),
         Arc::new(AntigravityDriver::new(
             antigravity_state_dir,
+            antigravity_accounts_root,
             AntigravityInstallation::new(antigravity_managed_root.into()),
             Arc::new(AgyAcpTransportFactory),
         )),

@@ -13,6 +13,8 @@ use super::{
 fn profile_for(root: &std::path::Path, instance: &str) -> AntigravityProfile {
     let directories = resolve_instance_directories(
         root,
+        &root.join("accounts"),
+        &root.join("native"),
         &ProviderInstanceId::parse(instance).expect("id"),
         StorageLayout::AuthOverlay,
     )

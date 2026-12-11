@@ -8,6 +8,7 @@ fn builds_one_adapter_per_first_class_driver() {
         root.join("generic-acp"),
         root.join("antigravity"),
         root.join("runtimes"),
+        root.join("local-data/provider-accounts/antigravity"),
     );
     assert_eq!(adapters.len(), 6, "six first-class adapters");
 

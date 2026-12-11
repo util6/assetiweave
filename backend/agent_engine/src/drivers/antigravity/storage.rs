@@ -2,18 +2,13 @@
 //!
 //! [`StorageLayout::NativePrimary`] reuses the developer's real `~/.gemini`: a single local
 //! machine already has exactly one Antigravity login there, and an empty profile can never be
-//! signed in. [`StorageLayout::AuthOverlay`] places a thin managed directory below the control
-//! plane's state root and keeps its own files private to the instance (`0700` directories,
-//! `0600` atomic writes, a linked directory or file is refused rather than followed).
+//! signed in. [`StorageLayout::AuthOverlay`] places a thin managed directory under
+//! `@local-data/provider-accounts/antigravity/<instance_id>` and projects every shared entry back
+//! to the native `~/.gemini` through a single-layer direct symlink (ADR-0001), so a managed
+//! account keeps its credentials private while its sessions stay where the user reads them.
 //! [`StorageLayout::IsolatedData`] is not an Antigravity layout and is rejected.
 //!
-//! # Known gap (#416 Track A)
-//!
-//! An `AuthOverlay` Antigravity profile does **not** yet project the native home's shared
-//! entries (sessions, archives, skills, rules, commands, cross-process write locks) back through
-//! single-level symlinks the way the Codex and CodeBuddy overlays do. Until that lands, a
-//! managed Antigravity account sees an empty session history in its own profile. The overlay
-//! directory policy below is therefore "credentials private, data not yet shared".
+//! The projection itself lives in [`super::overlay`]; this module only decides *where* things go.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +16,10 @@ use agent_contracts::{ProviderError, ProviderInstanceId, StorageLayout};
 use sha2::{Digest, Sha256};
 
 /// Hex-encoded SHA-256 key derived from a [`ProviderInstanceId`].
+///
+/// Used only for the short runtime temp prefix, where Windows' 260-character limit makes a long
+/// instance id unsafe. The managed **profile** directory uses the instance id verbatim, as the
+/// ticket requires.
 pub fn instance_storage_key(instance_id: &ProviderInstanceId) -> String {
     let digest = Sha256::digest(instance_id.as_str().as_bytes());
     let mut key = String::with_capacity(digest.len() * 2);
@@ -34,8 +33,13 @@ pub fn instance_storage_key(instance_id: &ProviderInstanceId) -> String {
 /// Filesystem roots allocated to a single Antigravity account instance.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AntigravityInstanceDirectories {
-    /// Isolated `GEMINI_HOME` profile holding credentials, sessions, and caches.
+    /// `GEMINI_HOME` handed to the child: the native home, or the managed overlay.
     pub profile: PathBuf,
+    /// The native `~/.gemini` this overlay projects from.
+    ///
+    /// `None` for [`StorageLayout::NativePrimary`], where the profile *is* the native home and
+    /// nothing may be projected or chmod-ed.
+    pub native_home: Option<PathBuf>,
     /// T3-owned temp directory used as the runtime's unpack location.
     pub runtime_temp: PathBuf,
 }
@@ -60,15 +64,33 @@ impl AntigravityInstanceDirectories {
     pub fn settings_path(&self) -> PathBuf {
         self.acp_directory().join("settings.json")
     }
+
+    /// True when this instance owns a managed overlay rather than the native home.
+    pub fn is_overlay(&self) -> bool {
+        self.native_home.is_some()
+    }
 }
 
-/// Resolves the directories for `instance_id` under `state_dir`.
+/// The host's own `~/.gemini`.
+pub fn native_gemini_home() -> Result<PathBuf, ProviderError> {
+    dirs::home_dir()
+        .map(|home| home.join(".gemini"))
+        .ok_or_else(|| ProviderError::RuntimeUnavailable {
+            message: "cannot resolve the host home directory for Antigravity".to_string(),
+        })
+}
+
+/// Resolves the directories for `instance_id`.
 ///
-/// `AuthOverlay` hashes the instance id below `state_dir` and keeps the runtime temp directory
-/// beside it. `NativePrimary` points the profile at the host's real `~/.gemini` and only keeps
-/// the runtime temp directory inside app state. `IsolatedData` has no Antigravity meaning.
+/// * `state_dir` owns only the runtime temp directory.
+/// * `accounts_root` is `@local-data/provider-accounts/antigravity`; an overlay profile lives at
+///   `accounts_root/<instance_id>` so the path is readable and matches the ticket anchor.
+/// * `native_home` is the host's `~/.gemini`. It is a parameter rather than a lookup so a
+///   sandbox or a test can point an overlay at a fixture instead of the developer's real home.
 pub fn resolve_instance_directories(
     state_dir: &Path,
+    accounts_root: &Path,
+    native_home: &Path,
     instance_id: &ProviderInstanceId,
     layout: StorageLayout,
 ) -> Result<AntigravityInstanceDirectories, ProviderError> {
@@ -83,7 +105,8 @@ pub fn resolve_instance_directories(
         StorageLayout::AuthOverlay => {
             let key = instance_storage_key(instance_id);
             Ok(AntigravityInstanceDirectories {
-                profile: state_dir.join("providers").join("antigravity").join(&key),
+                profile: accounts_root.join(instance_id.as_str()),
+                native_home: Some(native_home.to_path_buf()),
                 // Keep the short prefix near the profile: archive members under the longer
                 // profile path can exceed Windows' 260-character limit.
                 runtime_temp: state_dir
@@ -91,15 +114,11 @@ pub fn resolve_instance_directories(
                     .join(&key[..12.min(key.len())]),
             })
         }
-        StorageLayout::NativePrimary => {
-            let home = dirs::home_dir().ok_or_else(|| ProviderError::RuntimeUnavailable {
-                message: "cannot resolve the host home directory for Antigravity".to_string(),
-            })?;
-            Ok(AntigravityInstanceDirectories {
-                profile: home.join(".gemini"),
-                runtime_temp: state_dir.join("antigravity-tmp").join("native"),
-            })
-        }
+        StorageLayout::NativePrimary => Ok(AntigravityInstanceDirectories {
+            profile: native_home.to_path_buf(),
+            native_home: None,
+            runtime_temp: state_dir.join("antigravity-tmp").join("native"),
+        }),
     }
 }
 

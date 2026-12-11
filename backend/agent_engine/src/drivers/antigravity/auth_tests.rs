@@ -201,6 +201,8 @@ fn native_logout_prompt_is_only_the_exact_bare_command() {
 fn profile(root: &std::path::Path) -> AntigravityProfile {
     let dirs = resolve_instance_directories(
         root,
+        &root.join("accounts"),
+        &root.join("native"),
         &ProviderInstanceId::parse("lifecycle").expect("id"),
         StorageLayout::AuthOverlay,
     )

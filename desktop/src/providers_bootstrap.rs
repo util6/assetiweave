@@ -46,6 +46,11 @@ pub(crate) async fn bootstrap_provider_service(
             paths.home_dir.join("generic-acp"),
             paths.home_dir.join("antigravity"),
             paths.managed_runtimes_dir.join("antigravity-acp"),
+            paths
+                .home_dir
+                .join("local-data")
+                .join("provider-accounts")
+                .join("antigravity"),
         )
     })
     .await

@@ -11,6 +11,7 @@ pub mod config;
 pub mod driver;
 pub mod installation;
 pub mod live;
+pub mod overlay;
 pub mod platform;
 pub mod profile;
 pub mod projection;
@@ -36,6 +37,7 @@ pub use self::{
     driver::{AntigravityDriver, AntigravityTransportFactory},
     installation::{AntigravityExecutable, AntigravityInstallation, AntigravityRuntimeLease},
     live::AgyAcpTransportFactory,
+    overlay::{materialize_antigravity_overlay, AntigravityOverlayError},
     platform::AntigravityPlatform,
     profile::{has_saved_sign_in, prepare_profile, AntigravityProfile},
     projection::AntigravityTurnProjector,
@@ -47,7 +49,10 @@ pub use self::{
         build_launch_plan, AntigravityLaunchPlan, AntigravityResumeMode, ANTIGRAVITY_APP_DATA_DIR,
         ANTIGRAVITY_RESUME_MODE,
     },
-    storage::{instance_storage_key, resolve_instance_directories, AntigravityInstanceDirectories},
+    storage::{
+        instance_storage_key, native_gemini_home, resolve_instance_directories,
+        AntigravityInstanceDirectories,
+    },
     subagent::{
         subagent_batch, subagent_identifier, subagent_launches, AntigravityChildLaunch,
         AntigravitySubagentBatch, MAX_SWARM_ADD_LAUNCHES,

@@ -10,6 +10,8 @@ use super::{
 fn directories(root: &std::path::Path) -> AntigravityInstanceDirectories {
     resolve_instance_directories(
         root,
+        &root.join("accounts"),
+        &root.join("native"),
         &ProviderInstanceId::parse("google-personal").expect("id"),
         StorageLayout::AuthOverlay,
     )
@@ -118,7 +120,11 @@ fn prepare_profile_refuses_a_linked_settings_file() {
         AntigravityPlatform::MacOs,
     )
     .expect_err("linked settings rejected");
-    assert!(format!("{error}").contains("refusing to overwrite"));
+    // The overlay refuses a symlinked private entry before the settings writer is reached.
+    assert!(
+        format!("{error}").contains("must be a real file, not a symlink"),
+        "unexpected error: {error}"
+    );
 }
 
 #[test]

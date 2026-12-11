@@ -26,6 +26,8 @@ fn now() -> DateTime<Utc> {
 fn profile(root: &std::path::Path) -> AntigravityProfile {
     let directories = resolve_instance_directories(
         root,
+        &root.join("accounts"),
+        &root.join("native"),
         &ProviderInstanceId::parse("usage").expect("id"),
         StorageLayout::AuthOverlay,
     )

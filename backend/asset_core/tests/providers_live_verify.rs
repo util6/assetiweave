@@ -276,6 +276,11 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
                 paths.home_dir.join("generic-acp"),
                 paths.home_dir.join("antigravity"),
                 paths.home_dir.join("runtimes"),
+                paths
+                    .home_dir
+                    .join("local-data")
+                    .join("provider-accounts")
+                    .join("antigravity"),
             )
         },
     )

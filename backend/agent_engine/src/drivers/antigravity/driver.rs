@@ -67,6 +67,11 @@ struct PreparedInstance {
 /// Multi-account Antigravity adapter.
 pub struct AntigravityDriver {
     state_dir: PathBuf,
+    /// `@local-data/provider-accounts/antigravity`; an overlay profile lives at
+    /// `accounts_root/<instance_id>`.
+    accounts_root: PathBuf,
+    /// The host's `~/.gemini`. Injectable so a sandbox never projects the developer's real home.
+    native_home: PathBuf,
     installation: AntigravityInstallation,
     transport_factory: Arc<dyn AntigravityTransportFactory>,
     usage_reader: Option<AntigravityUsageReader>,
@@ -127,11 +132,15 @@ impl AntigravityDriver {
     /// Creates an adapter over a control-plane state directory.
     pub fn new(
         state_dir: impl Into<PathBuf>,
+        accounts_root: impl Into<PathBuf>,
         installation: AntigravityInstallation,
         transport_factory: Arc<dyn AntigravityTransportFactory>,
     ) -> Self {
         Self {
             state_dir: state_dir.into(),
+            accounts_root: accounts_root.into(),
+            native_home: super::storage::native_gemini_home()
+                .unwrap_or_else(|_| PathBuf::from(".gemini")),
             installation,
             transport_factory,
             usage_reader: None,
@@ -139,6 +148,12 @@ impl AntigravityDriver {
             environment: std::env::vars().collect(),
             auth_controller: Arc::new(AntigravityAuthController::new()),
         }
+    }
+
+    /// Overrides the native `~/.gemini` an overlay projects from (sandboxes and tests).
+    pub fn with_native_home(mut self, native_home: impl Into<PathBuf>) -> Self {
+        self.native_home = native_home.into();
+        self
     }
 
     /// Attaches a usage reader backed by a network transport implemented outside the engine.
@@ -180,7 +195,13 @@ impl AntigravityDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<AntigravityInstanceDirectories, ProviderError> {
-        resolve_instance_directories(&self.state_dir, &config.instance_id, config.storage_layout)
+        resolve_instance_directories(
+            &self.state_dir,
+            &self.accounts_root,
+            &self.native_home,
+            &config.instance_id,
+            config.storage_layout,
+        )
     }
 
     /// Rejects a non-human `/logout` prompt before it reaches Antigravity.
@@ -229,8 +250,13 @@ impl AntigravityDriver {
         if let Some(issue) = auth.config_issue() {
             return Err(validation(issue));
         }
-        let directories =
-            resolve_instance_directories(&self.state_dir, &config.instance_id, layout)?;
+        let directories = resolve_instance_directories(
+            &self.state_dir,
+            &self.accounts_root,
+            &self.native_home,
+            &config.instance_id,
+            layout,
+        )?;
         // A native-primary profile *is* the developer's real Gemini home. Creating its
         // directories, chmod-ing them or rewriting `settings.json` would mutate the host's own
         // Antigravity install, so only a genuinely isolated profile is prepared.
@@ -429,6 +455,8 @@ impl ProviderAdapter for AntigravityDriver {
         let auth = AntigravityAuthConfig::from_instance_config(config)?;
         let directories = resolve_instance_directories(
             &self.state_dir,
+            &self.accounts_root,
+            &self.native_home,
             &config.instance_id,
             config.storage_layout,
         )?;
@@ -563,6 +591,8 @@ impl ProviderAdapter for AntigravityDriver {
         let auth = AntigravityAuthConfig::from_instance_config(config)?;
         let directories = resolve_instance_directories(
             &self.state_dir,
+            &self.accounts_root,
+            &self.native_home,
             &config.instance_id,
             config.storage_layout,
         )?;
