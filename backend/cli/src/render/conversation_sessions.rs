@@ -14,7 +14,7 @@ use std::io::{self, Write};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 
 use crate::render::core::{OutputContext, Renderable};
-use crate::service::conversation_presync::ConversationSyncStatus;
+use crate::service::conversation_presync::PresyncOutcome;
 use crate::view_models::{format_relative_time, ConversationSessionViewModel};
 
 /// 表尾 `Last sync:` 的三态（Table 的唯一渲染契约，JSON 只做投影）。
@@ -31,6 +31,12 @@ pub enum LastSyncView {
     /// 适配器被 unregister 后历史记录也会从作用域里消失。
     Never,
     /// `--adapter` 指向 web 适配器：session 同步时间对它没有意义，展示 `—`。
+    ///
+    /// **spec 未定义的第三态（有意解释）**：spec 只定义了「有成功记录 → 相对时间」
+    /// 与「无成功记录 → `never`」两态。web 作用域落在两者之外——web 记录走网页采集
+    /// 流水线，本地 session 同步从来不会跑，展示 `never` 会让用户以为「该去跑一次同步」。
+    /// 所以这里单列一态展示 `—`，并且 JSON 侧与 `never` 一样投影为 `null`
+    /// （三键形状锁死，不新增 `scope` 键）。不要把它回退成 `never`。
     WebScope,
 }
 
@@ -39,8 +45,9 @@ pub struct ConversationSessionsViewModel {
     sessions: Vec<ConversationSessionViewModel>,
     window_expr: Option<String>,
     last_sync: LastSyncView,
-    sync_status: ConversationSyncStatus,
-    sync_warning: Option<String>,
+    /// 前置同步的完整结论（状态 + 告警）。整块传递而不是拆成两个平行参数——
+    /// 二者永远成对出现，拆开就会留下「状态换了告警没换」的空档（#422 review B3）。
+    presync: PresyncOutcome,
 }
 
 impl ConversationSessionsViewModel {
@@ -49,8 +56,7 @@ impl ConversationSessionsViewModel {
         window_expr: Option<String>,
         watermarks: &HashMap<String, u32>,
         last_sync: LastSyncView,
-        sync_status: ConversationSyncStatus,
-        sync_warning: Option<String>,
+        presync: PresyncOutcome,
     ) -> Self {
         let now = chrono::Utc::now();
         let sessions = sessions
@@ -68,8 +74,7 @@ impl ConversationSessionsViewModel {
             sessions,
             window_expr,
             last_sync,
-            sync_status,
-            sync_warning,
+            presync,
         }
     }
 
@@ -230,24 +235,17 @@ impl Renderable for ConversationSessionsViewModel {
         Some(serde_json::json!({
             "last_sync_at": last_sync_at,
             "sync": {
-                "status": self.sync_status.as_str(),
-                "warning": self.sync_warning,
+                "status": self.presync.status.as_str(),
+                "warning": self.presync.warning,
             }
         }))
     }
 }
 
+/// 单行化 + 截断的实现在 [`crate::text::single_line_truncated`]（与告警摘要共用一份）。
 fn format_prompt_snippet(p: &str, max_len: usize) -> String {
-    let single_line = p.split_whitespace().collect::<Vec<_>>().join(" ");
-    let chars: Vec<char> = single_line.chars().collect();
-    if chars.len() > max_len {
-        format!(
-            "\"{}...\"",
-            chars[..max_len.saturating_sub(3)]
-                .iter()
-                .collect::<String>()
-        )
-    } else {
-        format!("\"{single_line}\"")
-    }
+    format!(
+        "\"{}\"",
+        crate::text::single_line_truncated(p, max_len, "...")
+    )
 }

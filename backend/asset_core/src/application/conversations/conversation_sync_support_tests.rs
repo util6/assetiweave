@@ -377,12 +377,18 @@ async fn presync_with_budget_reports_a_decidable_timeout_error() {
                 lowered.contains("budget") && lowered.contains("presync"),
                 "timeout message must be self-describing: {message}"
             );
+            assert!(
+                lowered.contains("cancel"),
+                "the CLI relies on the `cancel` wording to explain a degraded run: {message}"
+            );
         }
         other => panic!("expected AppError::Timeout, got {other:?}"),
     }
+    // 预算是硬上限：慢适配器自身要睡 4s，120ms 预算必须在**墙钟**上远早于它返回。
+    // 断言 900ms（而不是原来的 3s）才能真正证明「不再被不可中断的等待拖长」。
     assert!(
-        elapsed < std::time::Duration::from_secs(3),
-        "the budget timer must cancel mid-flight instead of waiting out the 4s slow adapter: {elapsed:?}"
+        elapsed < std::time::Duration::from_millis(900),
+        "the budget must be a hard ceiling, not a cooperative hint: {elapsed:?}"
     );
     let completed_rows: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM conversation_sync_cursors \
