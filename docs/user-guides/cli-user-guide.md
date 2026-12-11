@@ -273,7 +273,7 @@ CLI 的命令参数被明确分成两层，这是一条贯穿全仓的通用机�
 
 | 层级 | 可见性 | 使用门槛 | 典型例子 |
 | :--- | :--- | :--- | :--- |
-| **Human options** | `--help` 与 `--help-all` 都可见 | 直接可用 | `conversation list` 的 `--time` / `--project` / `--query` / `--limit` |
+| **Human options** | `--help` 与 `--help-all` 都可见 | 直接可用 | `conversation list` 的 `--time` / `--project` / `--query` / `--limit` / `--no-sync` |
 | **JSON 扩展参数** | `--help` 中隐藏，只在 `--help-all` 的 `JSON-mode Options` 分栏出现 | 必须显式带 `--format json` | `conversation list` 的 `--offset` / `--unprocessed` / `--parent` / `--adapter` / `--current-project` |
 
 在人类模式下误用 JSON 扩展参数，CLI 会直接拒绝并给出可直接照抄的修复提示，错误码为 `JSON_MODE_REQUIRED`：
@@ -285,6 +285,9 @@ Hint: run 'aiwc conversation list --format json --offset 20'
 ```
 
 这套分级的意图是：给人用的默认路径只留高频参数，避免帮助信息被低频精密参数淹没；AI 与脚本想要游标翻页、按适配器过滤、按父会话枚举子代理会话时，用 `--format json` 显式「开门」，语义与输出形态一起对齐。
+
+> [!NOTE]
+> `conversation list` 的 `--no-sync` **不属于** JSON 扩展层：它是人类可见参数，`--help` 里就能看到，人模式与 JSON 模式都可直接使用（用途见下文「4.4.1 会话列表与相对时间过滤」）。
 
 ### 3.5 时间过滤语法：`--time <N>h` / `<N>d`
 
@@ -433,7 +436,7 @@ aiwc skill remote check
 AssetIWeave 的杀手级能力之一：将 Claude Code、Codex、Cursor、Antigravity、OpenCode 等外部工具的历史对话统一结构化，提供三级逐级下钻机制。
 
 #### 4.4.1 会话列表与相对时间过滤 (`conversation list`)
-`list` 的人类模式只暴露四个参数：`--time`、`--project`、`--query`、`--limit`。其余过滤维度（`--offset`、`--unprocessed`、`--parent`、`--adapter`、`--current-project`）属于 JSON 扩展参数，必须显式带 `--format json`：
+`list` 的人类模式暴露五个参数：`--time`、`--project`、`--query`、`--limit`、`--no-sync`。其余过滤维度（`--offset`、`--unprocessed`、`--parent`、`--adapter`、`--current-project`）属于 JSON 扩展参数，必须显式带 `--format json`：
 
 ```bash
 # 查看最近 24 小时产生的对话（相对时间切片）
@@ -442,6 +445,9 @@ aiwc conversation list --time 24h
 # 收敛到某个项目 / 关键词
 aiwc c list --project assetiweave --limit 10
 aiwc c list --query "memory cli"
+
+# 显式跳过内置的前置同步（翻页、离线排查、验证 sync --dry-run 零副作用）
+aiwc c list --time 24h --no-sync
 
 # JSON 扩展参数：必须带 --format json，否则报 JSON_MODE_REQUIRED
 aiwc c list --format json --current-project
@@ -452,6 +458,59 @@ aiwc c list --format json --parent 8f3a1c2b
 
 > [!NOTE]
 > 时间只认 `--time <N>h` / `--time <N>d`。绝对日期、区间表达式与自然语言时间已移除，详见上文「3.5 时间过滤语法」。
+
+**列表前会自动做一次轻量增量同步。** `list` 不再是一条纯只读的快照命令：在列举之前，它会先执行一次轻量本地增量同步（仅 `session` 记录、跳过按需联网查价、默认 10 秒预算、带 `--adapter` 时收敛到该适配器、指向 web 适配器时判为无可同步对象）。所以：
+
+- **不要**再在 `list` 前手工跑 `aiwc conversation sync`——那会叠加一次含 8 秒查价的重同步，白等一倍时间；
+- `search` / `outline` / `card get` 仍保持纯读、不自带同步，只有在需要刚落盘的最新记录时才按需先同步一次；
+- 需要严格零写入时加 `--no-sync`（同步状态将记为 `skipped`）。
+
+**数据新鲜度：`Last sync` 与 JSON `meta`。** 人类模式的表格底部固定多一行：
+
+```text
+Showing latest 15 sessions (sorted by recent activity)
+Hint: use --time 24h to see delta activity, or aiwc conversation outline <SHORT_ID> to inspect
+Last sync: 2h ago
+```
+
+`Last sync` 三态：有成功 session 同步记录 → 相对时间（`45s ago` / `3m ago` / `2h ago` / `5d ago`，超过 30 天显示 `YYYY-MM-DD`）；当前作用域内无成功同步记录 → 字面量 `never`（**不等于**「从未同步过」——适配器 unregister 后历史时间会从作用域聚合里消失）；`--adapter` 指向 web 适配器 → `—`（session 同步时间对 web 作用域无意义）。
+
+`--format json` 的信封同级新增可选 `meta`，`data` 结构完全不变（旧消费逻辑零破坏）：
+
+```json
+{
+  "ok": true,
+  "data": [
+    {
+      "short_id": "dff13ef0",
+      "session_id": "conversation-session-dff13ef0...",
+      "updated_at": "2026-12-11T00:58:12.331Z",
+      "updated_at_human": "22m ago",
+      "latest_prompt": "把 conversation list 的前置同步补上",
+      "turn_count": 12,
+      "project_name": "assetiweave",
+      "project_path": "~/code-space/assetiweave",
+      "adapter_id": "codex",
+      "project_slug": "code-space-assetiweave",
+      "watermark": 10,
+      "unprocessed_turns": 2
+    }
+  ],
+  "meta": {
+    "last_sync_at": "2026-12-11T01:20:03+00:00",
+    "sync": {
+      "status": "ok",
+      "warning": null
+    }
+  }
+}
+```
+
+- `meta.sync.status` 五态：`ok` / `partial`（部分适配器失败）/ `failed`（整体失败或超时）/ `empty`（无可同步对象，空跑）/ `skipped`（`--no-sync`）。
+- `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
+- `meta.last_sync_at`：「当前作用域内最近一次成功 session 同步的记录时间」，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示当前作用域内没有成功同步记录。
+- **降级不阻塞**：轻同步 `partial` / `failed` / 超时都不会让命令失败——stderr 打一行 `Warning: ...`，`data` 照常返回，**退出码仍为 0**。
+- 只有 `conversation list` 带 `meta`；其余命令的 JSON 输出与改造前**逐字节一致**（不会出现 `"meta": null`）。
 
 
 #### 4.4.2 三级下钻骨架还原 (`conversation outline`)
@@ -500,6 +559,9 @@ aiwc c data repair --dry-run
 # 确认执行安全修复
 aiwc c data repair --yes
 ```
+
+> [!NOTE]
+> `conversation list` 已自带一次轻量增量同步（仅 `session`、跳过联网查价、10 秒预算），日常「刚聊完想看到会话」**不需要**手动跑上面的 `aiwc c sync`。显式 `sync` 用在更重的场景：要采集 web 记录、要按需联网查价、只同步某一个数据源，或强制全量重扫。
 
 审计输出除了实体一致性问题，还会带一个 `search_index_storage` 区块，用双口径暴露索引的磁盘实占：
 

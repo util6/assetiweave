@@ -268,6 +268,8 @@ Hint: run 'aiwc conversation list --format json --offset 20'
 
 错误码固定为 `JSON_MODE_REQUIRED`，Hint 是一条可直接照抄的完整命令。
 
+`conversation list` 的 `--no-sync` **不属于**这一层：它是人类可见参数（`--help` 与 `--help-all` 的 `Human options` 都可见），人模式与 JSON 模式都能直接使用，语义是「跳过一次隐式前置同步」。
+
 ### 时间过滤语法：`--time <N>h` / `<N>d`
 
 全仓统一的时间过滤只有一种写法：正整数 + 单位，单位只认小时 `h` 与天 `d`，大小写不敏感（`24h`、`48H`、`7d`、`30D`）。
@@ -285,6 +287,65 @@ $ aiwc conversation list --time 2026-10-13
 Error: invalid --time value '2026-10-13': expected a positive integer followed by 'h' (hours) or 'd' (days)
 Hint: run with '<N>h' or '<N>d' (e.g. --time 24h, --time 7d)
 ```
+
+### `conversation list` 的隐式前置同步与 `Last sync`
+
+`conversation list` **不再是纯只读快照**：在列举之前，它会先做一次**轻量本地增量同步**，把本地新增会话拉进库，避免「刚聊完的会话在列表里看不见」。
+
+| 维度 | 行为 |
+| --- | --- |
+| 同步范围 | 仅 `session` 记录，不触发 web 记录采集 |
+| 成本 | 跳过按需联网查价；默认 **10 秒预算**（`ASSETIWEAVE_CONVERSATION_LIST_SYNC_TIMEOUT_MS` 毫秒可覆盖） |
+| 作用域 | 带 `--adapter <id>` 时收敛到该适配器；指向 web 适配器时判为「无可同步对象」，不发起同步也不告警 |
+| 失败处理 | 不阻塞列举：折叠成 stderr 单行告警 `Warning: ...`，**退出码仍为 0** |
+| 跳过开关 | `--no-sync` 显式跳过本次隐式同步（翻页、离线排查缓存、验证 `sync --dry-run` 零副作用时用） |
+
+因此，走 `list` 时**不需要**再手动执行 `aiwc conversation sync`；`search` / `outline` / `card get` 仍保持纯读、不自带同步，需要最新记录时才按需前置一次 `sync`。
+
+人类模式在表格底部（或空结果提示之后）固定输出一行，三态取值：
+
+| 场景 | 输出 |
+| --- | --- |
+| 当前作用域内存在成功的 session 同步记录 | `Last sync: 2h ago`（相对时间：`45s ago` / `3m ago` / `2h ago` / `5d ago`，超过 30 天显示 `YYYY-MM-DD`） |
+| 当前作用域内无成功同步记录 | `Last sync: never`（字面量，不本地化、不写成「从未同步」） |
+| `--adapter` 指向 web 适配器 | `Last sync: —`（session 同步时间对 web 作用域无意义） |
+
+JSON 模式不改变 `data`（仍是原来的会话数组，旧消费逻辑零破坏），而在成功信封同级新增可选 `meta`：
+
+```json
+{
+  "ok": true,
+  "data": [
+    {
+      "short_id": "dff13ef0",
+      "session_id": "conversation-session-dff13ef0...",
+      "updated_at": "2026-12-11T00:58:12.331Z",
+      "updated_at_human": "22m ago",
+      "latest_prompt": "把 conversation list 的前置同步补上",
+      "turn_count": 12,
+      "project_name": "assetiweave",
+      "project_path": "~/code-space/assetiweave",
+      "adapter_id": "codex",
+      "project_slug": "code-space-assetiweave",
+      "watermark": 10,
+      "unprocessed_turns": 2
+    }
+  ],
+  "meta": {
+    "last_sync_at": "2026-12-11T01:20:03+00:00",
+    "sync": {
+      "status": "ok",
+      "warning": null
+    }
+  }
+}
+```
+
+- `meta.sync.status` 五态：`ok`（正常完成）/ `partial`（至少一个数据源成功，另有数据源失败或插件被跳过）/ `failed`（整体失败或超时）/ `empty`（无已安装或已启用的 session 适配器，零写入空跑）/ `skipped`（显式 `--no-sync`）。
+- `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning:` 同源，冲突/换行已折叠为一行），无告警为 `null`。
+- `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间（RFC3339）。它与本次是否执行同步**无关**——`--no-sync` 时仍给出历史时间；`null` 表示「当前作用域内没有成功同步记录」，**不等于**「从未同步过」（适配器 unregister 后，其历史成功时间会从作用域聚合里消失，属预期）。
+- 产物形状锁死为三键 `{ last_sync_at, sync: { status, warning } }`；JSON 消费者无法区分「never」与「web 作用域」（两者都投影为 `null`），需要区分时用 `aiwc conversation adapter list --format json` 看 capability。
+- 只有 `conversation list` 带 `meta`；其余命令的 JSON 输出与改造前**逐字节一致**（`meta` 为空时绝不写 `"meta": null`）。
 
 ### `conversation adapter upgrade` 规范
 
