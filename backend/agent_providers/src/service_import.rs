@@ -15,9 +15,10 @@ use agent_contracts::{
 
 use crate::{
     account_import::{
-        materialize_native_credential, native_home_anchor, overlay_anchor, write_private_file,
-        AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportService,
-        AccountImportSourceRoots, ExternalAccountCandidate,
+        claude_api_key_plan, ensure_materializable, materialize_native_credential,
+        native_home_anchor, overlay_anchor, write_private_file, AccountImportItemStatus,
+        AccountImportPreview, AccountImportReport, AccountImportService, AccountImportSourceRoots,
+        ExternalAccountCandidate,
     },
     domain::ProviderInstanceRecord,
     env_secrets,
@@ -27,6 +28,25 @@ use crate::{
 };
 
 use super::{ProviderCredentialWrite, ProviderService};
+
+/// Refuses a candidate this build cannot turn into an instance the engine can authenticate
+/// with, **before** any row is written.
+///
+/// Two shapes are refused: a credential with no usable secret at all, and an API-key Claude
+/// account whose upstream endpoint cannot be handed to a child process. Both are honest
+/// failures — the alternative is an instance that imports cleanly and then fails every turn.
+fn ensure_importable(candidate: &ExternalAccountCandidate) -> Result<(), ProviderServiceError> {
+    let Some(secret) = candidate.secret.as_ref() else {
+        return Err(ProviderServiceError::invalid(
+            "external credential was not decodable read-only",
+        ));
+    };
+    ensure_materializable(&candidate.driver, secret, candidate.region.as_deref())?;
+    if candidate.driver == DriverKind::Claude {
+        claude_api_key_plan(secret, &candidate.instance_id)?;
+    }
+    Ok(())
+}
 
 /// Everything the add-account wizard submits for a Coding Plan / gateway instance.
 #[derive(Clone, Debug)]
@@ -112,6 +132,17 @@ impl ProviderService {
                 .credential
                 .clone()
                 .map(ProviderCredentialWrite::new);
+            // Refuse before any row exists: an account whose upstream holds no usable secret
+            // must surface as a failure, never as a half-imported instance.
+            if let Err(error) = ensure_importable(candidate) {
+                report
+                    .failed
+                    .push(crate::account_import::AccountImportFailure {
+                        instance_id: item.instance_id,
+                        message: error.user_message(),
+                    });
+                continue;
+            }
             let outcome = match item.status {
                 AccountImportItemStatus::New => self
                     .create_instance(candidate.to_config(), credential)
@@ -162,11 +193,13 @@ impl ProviderService {
         Ok(report)
     }
 
-    /// Converts a decoded snapshot into the engine's native credential file inside the
-    /// instance's `AuthOverlay` directory.
+    /// Converts a decoded snapshot into the engine's native credential inside the instance's
+    /// `AuthOverlay` directory.
     ///
     /// Only the **private** entries each driver declares private are written; the projection
-    /// back to the native home stays owned by the engine driver.
+    /// back to the native home stays owned by the engine driver. An API-key Claude account has
+    /// no native file at all — its key lands in the instance's `0600` `<instance>.env.json`
+    /// blob instead, which the driver's `claude_auth_hint` picks up through the environment.
     fn materialize_imported_credential(
         &self,
         record: &ProviderInstanceRecord,
@@ -191,6 +224,14 @@ impl ProviderService {
             secret,
             record.config.region.as_deref(),
         )?;
+        if record.config.driver == DriverKind::Claude {
+            if let Some(synthesis) = claude_api_key_plan(secret, &record.config.instance_id)? {
+                self.credentials.write_env_secrets(
+                    &record.config.instance_id,
+                    &env_secrets::encode(&synthesis.plan.env_secrets),
+                )?;
+            }
+        }
         Ok(())
     }
 

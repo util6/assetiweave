@@ -36,6 +36,7 @@
 //! degrades to a missing badge, never to a wrong import. A credential that cannot be opened
 //! with the local key is reported as unreadable rather than half-imported.
 
+mod claude_api_key;
 mod envelope;
 mod materialize;
 mod roots;
@@ -52,7 +53,10 @@ use crate::{domain::ProviderInstanceRecord, error::ProviderServiceError, paths::
 
 pub use roots::{AccountImportSourceRoots, RootOrigin};
 
-pub(crate) use materialize::{materialize_native_credential, write_private_file};
+pub(crate) use claude_api_key::plan as claude_api_key_plan;
+pub(crate) use materialize::{
+    ensure_materializable, materialize_native_credential, write_private_file,
+};
 
 /// Which external account store a candidate was discovered in.
 ///
@@ -203,7 +207,28 @@ impl ExternalAccountCandidate {
         config.region = self.region.clone();
         config.storage_layout = StorageLayout::AuthOverlay;
         config.import_source = Some(format!("{}:{}", self.source_kind, self.source_fingerprint));
+        self.fold_claude_api_key_overlay(&mut config);
         config
+    }
+
+    /// Folds an API-key Claude account's environment overlay into the persisted configuration.
+    ///
+    /// Only the non-secret half: the key itself stays in the `0600` `<instance>.env.json` blob
+    /// the apply writes, and the sensitive row keeps an empty value plus a `secret_ref`.
+    ///
+    /// A synthesis that refuses is deliberately swallowed here. `to_config` is also used to
+    /// rebuild already-persisted rows for classification, and the honest refusal belongs to the
+    /// apply path, which reports it **before** an instance row is ever created.
+    fn fold_claude_api_key_overlay(&self, config: &mut ProviderInstanceConfig) {
+        if self.driver != DriverKind::Claude {
+            return;
+        }
+        let Some(secret) = self.secret.as_ref() else {
+            return;
+        };
+        if let Ok(Some(synthesis)) = claude_api_key::plan(secret, &self.instance_id) {
+            claude_api_key::apply(config, &synthesis);
+        }
     }
 
     fn account_key(&self) -> Option<String> {

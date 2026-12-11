@@ -30,36 +30,33 @@ const FILE_MODE: u32 = 0o600;
 
 /// Writes the engine-native credential files for one imported account.
 ///
-/// Returns the paths written. An empty vector means "this credential shape has no native file
-/// for this engine", which the caller treats as a failure rather than silently importing an
-/// account the engine cannot authenticate with.
+/// Returns the paths written. An empty vector is legitimate for exactly one shape: an API-key
+/// Claude account, which authenticates through the instance's environment overlay and has no
+/// native credential file (see [`super::claude_api_key`]).
 pub(crate) fn materialize_native_credential(
     driver: &DriverKind,
     overlay_dir: &Path,
     secret: &Value,
     region: Option<&str>,
 ) -> Result<Vec<PathBuf>, ProviderServiceError> {
+    ensure_materializable(driver, secret, region)?;
     let mut written = Vec::new();
     match driver {
         DriverKind::Codex => {
-            let auth = codex_auth_json(secret);
-            if !has_codex_material(&auth) {
-                return Err(unsupported(driver, "no Codex token or API key"));
-            }
             written.push(write_private_file(
                 &overlay_dir.join("auth.json"),
-                &to_bytes(&auth)?,
+                &to_bytes(&codex_auth_json(secret))?,
             )?);
         }
         DriverKind::Claude => {
-            let credential = claude_credentials_json(secret);
-            if credential.get("claudeAiOauth").is_none() {
-                return Err(unsupported(driver, "no Claude OAuth token"));
+            // An API-key account deliberately writes nothing: its credential is the instance's
+            // `0600` env blob, and a `.credentials.json` would claim an OAuth grant it lacks.
+            if let Some(credential) = claude_oauth_credentials_json(secret) {
+                written.push(write_private_file(
+                    &overlay_dir.join(".credentials.json"),
+                    &to_bytes(&credential)?,
+                )?);
             }
-            written.push(write_private_file(
-                &overlay_dir.join(".credentials.json"),
-                &to_bytes(&credential)?,
-            )?);
         }
         DriverKind::Antigravity => {
             let acp_dir = overlay_dir.join("antigravity-acp");
@@ -74,8 +71,6 @@ pub(crate) fn materialize_native_credential(
                     &acp_dir.join("antigravity-oauth-token"),
                     &to_bytes(&token)?,
                 )?);
-            } else {
-                return Err(unsupported(driver, "no Antigravity OAuth material"));
             }
             written.push(write_private_file(
                 &acp_dir.join("settings.json"),
@@ -83,18 +78,61 @@ pub(crate) fn materialize_native_credential(
             )?);
         }
         DriverKind::CodeBuddy => {
-            let auth = codebuddy_auth_json(secret, region);
-            if auth.get("access_token").is_none() && auth.get("api_key").is_none() {
-                return Err(unsupported(driver, "no CodeBuddy token"));
-            }
             written.push(write_private_file(
                 &overlay_dir.join("auth.json"),
-                &to_bytes(&auth)?,
+                &to_bytes(&codebuddy_auth_json(secret, region))?,
             )?);
         }
         other => return Err(unsupported(other, "no native credential format")),
     }
     Ok(written)
+}
+
+/// Refuses a credential this build cannot turn into something `driver` can authenticate with.
+///
+/// Pure: nothing is written. The importer calls it **before** an instance row is created, so an
+/// account whose upstream holds no usable secret is reported as a failure instead of leaving a
+/// half-imported instance behind.
+pub(crate) fn ensure_materializable(
+    driver: &DriverKind,
+    secret: &Value,
+    region: Option<&str>,
+) -> Result<(), ProviderServiceError> {
+    match driver {
+        DriverKind::Codex => {
+            if has_codex_material(&codex_auth_json(secret)) {
+                Ok(())
+            } else {
+                Err(unsupported(driver, "no Codex token or API key"))
+            }
+        }
+        DriverKind::Claude => {
+            if claude_oauth_credentials_json(secret).is_some()
+                || super::claude_api_key::api_key(secret).is_some()
+            {
+                Ok(())
+            } else {
+                Err(unsupported(driver, "no Claude OAuth token or API key"))
+            }
+        }
+        DriverKind::Antigravity => {
+            if antigravity_oauth_client(secret).is_some() || antigravity_cli_token(secret).is_some()
+            {
+                Ok(())
+            } else {
+                Err(unsupported(driver, "no Antigravity OAuth material"))
+            }
+        }
+        DriverKind::CodeBuddy => {
+            let auth = codebuddy_auth_json(secret, region);
+            if auth.get("access_token").is_some() || auth.get("api_key").is_some() {
+                Ok(())
+            } else {
+                Err(unsupported(driver, "no CodeBuddy token"))
+            }
+        }
+        other => Err(unsupported(other, "no native credential format")),
+    }
 }
 
 /// True when the rendered Codex `auth.json` actually carries a credential.
@@ -182,10 +220,10 @@ fn codex_auth_json(secret: &Value) -> Value {
     Value::Object(root)
 }
 
-fn claude_credentials_json(secret: &Value) -> Value {
-    let Some(access) = pick(secret, &["access_token", "accessToken"]) else {
-        return Value::Object(Map::new());
-    };
+/// The `.credentials.json` an Anthropic **OAuth** account needs, or `None` when the secret
+/// carries no access token at all.
+fn claude_oauth_credentials_json(secret: &Value) -> Option<Value> {
+    let access = pick(secret, &["access_token", "accessToken"])?;
     let mut oauth = Map::new();
     oauth.insert("accessToken".to_string(), Value::String(access.to_string()));
     if let Some(refresh) = pick(secret, &["refresh_token", "refreshToken"]) {
@@ -213,7 +251,7 @@ fn claude_credentials_json(secret: &Value) -> Value {
     }
     let mut root = Map::new();
     root.insert("claudeAiOauth".to_string(), Value::Object(oauth));
-    Value::Object(root)
+    Some(Value::Object(root))
 }
 
 /// The ACP OAuth client shape `AntigravityOAuthClient` deserializes.

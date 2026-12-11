@@ -152,3 +152,132 @@ async fn a_claude_gateway_instance_disables_the_official_only_websearch() {
         Some(json!({ "route": "local" }))
     );
 }
+
+fn write_json(path: &std::path::Path, value: serde_json::Value) {
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    std::fs::write(path, serde_json::to_vec_pretty(&value).expect("json")).expect("write");
+}
+
+/// A source root holding one third-party relay Claude account, as the real store writes it.
+fn claude_relay_root(root: &std::path::Path) -> AccountImportSourceRoots {
+    let claude = root.join("claude");
+    write_json(
+        &claude.join("claude_accounts.json"),
+        json!({"version":"1.0","accounts":[{"id":"relay_acc","email":"relay@example.com"}]}),
+    );
+    write_json(
+        &claude.join("accounts/relay_acc.json"),
+        json!({
+            "id":"relay_acc",
+            "email":"relay@example.com",
+            "auth_mode":"api_key",
+            "api_key":"sk-imported-relay-key",
+            "api_base_url":"https://relay.example.com/anthropic",
+            "api_key_field":"ANTHROPIC_AUTH_TOKEN"
+        }),
+    );
+    AccountImportSourceRoots::new(None, Some(claude), None, None)
+}
+
+/// A source root holding one account whose upstream snapshot carries no usable credential.
+fn credential_less_root(root: &std::path::Path) -> AccountImportSourceRoots {
+    let codex = root.join("codex");
+    write_json(
+        &codex.join("codex_accounts.json"),
+        json!({"version":"1.0","accounts":[{"id":"hollow_acc","email":"hollow@example.com"}]}),
+    );
+    write_json(
+        &codex.join("accounts/hollow_acc.json"),
+        json!({
+            "id":"hollow_acc",
+            "email":"hollow@example.com",
+            "auth_mode":"chatgpt",
+            "refresh_token":"only-a-refresh-token"
+        }),
+    );
+    AccountImportSourceRoots::new(Some(codex), None, None, None)
+}
+
+#[tokio::test]
+async fn an_imported_api_key_claude_account_keeps_its_key_out_of_the_control_plane() {
+    let harness = TestService::new().await;
+    let roots = claude_relay_root(harness.dir.path());
+
+    let report = harness
+        .service
+        .apply_account_import_with_progress(&roots, None)
+        .await
+        .expect("apply");
+    assert!(
+        report.failed.is_empty(),
+        "an API-key Claude account must import: {:?}",
+        report.failed
+    );
+    assert_eq!(report.imported.len(), 1);
+
+    let record = harness
+        .service
+        .get_instance(&report.imported[0])
+        .await
+        .expect("instance");
+    assert_eq!(record.config.auth_method.as_deref(), Some("api_key"));
+    assert_eq!(
+        record.config.gateway_template_id.as_deref(),
+        Some("anthropic-compatible")
+    );
+    let token = record
+        .config
+        .env_overrides
+        .iter()
+        .find(|row| row.name == "ANTHROPIC_AUTH_TOKEN")
+        .expect("token row");
+    assert!(token.sensitive && token.value.is_empty());
+
+    let blob = harness
+        .service
+        .credential_store()
+        .read_env_secrets(&record.config.instance_id)
+        .expect("read")
+        .expect("blob");
+    let secrets = crate::env_secrets::decode(Some(&blob));
+    assert_eq!(
+        secrets.get("ANTHROPIC_AUTH_TOKEN").map(String::as_str),
+        Some("sk-imported-relay-key")
+    );
+
+    // The plaintext must not survive anywhere in the control-plane database.
+    let database = std::fs::read(&harness.paths.database_path).expect("database");
+    let needle = b"sk-imported-relay-key";
+    assert!(
+        !database
+            .windows(needle.len())
+            .any(|window| window == needle),
+        "the API key must never reach control_plane.sqlite"
+    );
+}
+
+#[tokio::test]
+async fn an_account_without_a_usable_secret_is_reported_and_never_created() {
+    let harness = TestService::new().await;
+    let roots = credential_less_root(harness.dir.path());
+
+    let report = harness
+        .service
+        .apply_account_import_with_progress(&roots, None)
+        .await
+        .expect("apply");
+    assert_eq!(
+        report.failed.len(),
+        1,
+        "an empty upstream must fail honestly"
+    );
+    assert!(report.imported.is_empty());
+
+    let instances = harness.service.list_instances().await.expect("instances");
+    assert!(
+        instances
+            .iter()
+            .all(|record| record.config.instance_id.as_str() != "hollow-acc"),
+        "a refused account must not leave a half-imported instance behind"
+    );
+}

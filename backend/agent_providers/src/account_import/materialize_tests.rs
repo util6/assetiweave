@@ -51,6 +51,45 @@ fn claude_gets_a_native_credentials_file_with_millisecond_expiry() {
 }
 
 #[test]
+fn an_api_key_claude_account_materializes_without_a_native_credential_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let overlay = dir.path().join("claude");
+    let files = written(
+        &overlay,
+        DriverKind::Claude,
+        &json!({
+            "auth_mode":"api_key",
+            "api_key":"sk-relay-key",
+            "api_base_url":"https://relay.example.com/anthropic",
+            "api_key_field":"ANTHROPIC_AUTH_TOKEN"
+        }),
+    );
+    assert!(
+        files.is_empty(),
+        "an API-key Claude account authenticates through its instance env overlay, not a file"
+    );
+    assert!(
+        !overlay.join(".credentials.json").exists(),
+        "writing an OAuth credential file for an API-key account would claim a grant it lacks"
+    );
+}
+
+#[test]
+fn a_claude_account_with_neither_oauth_nor_api_key_is_refused() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let overlay = dir.path().join("claude");
+    let error = materialize_native_credential(
+        &DriverKind::Claude,
+        &overlay,
+        &json!({"email":"nobody@example.com","plan_type":"pro"}),
+        None,
+    )
+    .expect_err("must refuse");
+    assert!(error.to_string().contains("claude"));
+    assert!(!overlay.join(".credentials.json").exists());
+}
+
+#[test]
 fn antigravity_prefers_the_acp_oauth_client_and_writes_its_auth_mode() {
     let dir = tempfile::tempdir().expect("temp dir");
     let overlay = dir.path().join("antigravity");
