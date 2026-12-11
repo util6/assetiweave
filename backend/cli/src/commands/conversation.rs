@@ -6,7 +6,7 @@ use crate::error::CliError;
 use crate::render::{
     self, CommandOutput, ConversationSessionsViewModel, LastSyncView, OutputRenderer,
 };
-use crate::service::conversation_presync::{is_web_scope_adapter, ConversationSyncStatus};
+use crate::service::conversation_presync::is_web_scope_adapter;
 use crate::service::CliService;
 use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
@@ -65,8 +65,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
 
             let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
-            let last_sync =
-                resolve_last_sync_view(&service, l.adapter.as_deref(), presync.status).await?;
+            let last_sync = resolve_last_sync_view(&service, l.adapter.as_deref()).await?;
             let vm = ConversationSessionsViewModel::new(
                 &sessions,
                 window_desc,
@@ -283,23 +282,22 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
 
 /// 折叠表尾 `Last sync:` 的三态（Table 展示与 JSON `meta` 同源取值）。
 ///
+/// `last_sync_at` 的语义是「当前作用域内最近一次**成功** session 同步的记录时间」，
+/// 与本次是否执行同步**无关**——所以 `--no-sync` 也要照常读它，否则用户昨天同步过、
+/// 今天为了翻页加 `--no-sync` 就会看到假的 `never`。
+///
 /// 判定顺序：
 /// 1. `--adapter` 指向 web 适配器 → `WebScope`（展示 `—`，绝不展示 `never`）；
-/// 2. 本次 `--no-sync` → `Never`（本次运行没有同步事实，作用域时间留空）；
-/// 3. 否则查当前作用域最近一次成功同步时间：有 → `At`，无 → `Never`。
+/// 2. 否则查当前作用域最近一次成功同步时间：有 → `At`，无 → `Never`。
 async fn resolve_last_sync_view(
     service: &CliService,
     adapter: Option<&str>,
-    status: ConversationSyncStatus,
 ) -> Result<LastSyncView> {
     if let Some(adapter_id) = adapter {
         let adapters = service.list_conversation_adapters().await?;
         if is_web_scope_adapter(&adapters, adapter_id) {
             return Ok(LastSyncView::WebScope);
         }
-    }
-    if status == ConversationSyncStatus::Skipped {
-        return Ok(LastSyncView::Never);
     }
     match service.conversation_last_sync_at(adapter).await? {
         Some(at) => Ok(LastSyncView::At(at)),

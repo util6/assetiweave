@@ -306,6 +306,7 @@ fn table_list_appends_last_sync_and_stays_clean_in_non_tty() {
 fn no_sync_skips_presync_and_writes_nothing() {
     let sandbox = Sandbox::new();
     sandbox.install("codex", Script::Session);
+    // 干净沙箱里没有任何成功同步记录，所以 `--no-sync` 的 `last_sync_at` 只能是 null。
 
     let sessions_before = sandbox.count("SELECT COUNT(*) FROM conversation_sessions");
     let cursors_before = sandbox.count("SELECT COUNT(*) FROM conversation_sync_cursors");
@@ -328,6 +329,58 @@ fn no_sync_skips_presync_and_writes_nothing() {
         sandbox.count("SELECT COUNT(*) FROM conversation_sync_cursors"),
         cursors_before,
         "--no-sync must not advance sync cursors"
+    );
+}
+
+#[test]
+fn no_sync_keeps_reporting_the_last_successful_sync_time() {
+    let sandbox = Sandbox::new();
+    sandbox.install("codex", Script::Session);
+
+    // 第一次：默认 list 完成一次真实同步，落下一条成功游标。
+    let (first, first_output) = sandbox.list_json(&[]);
+    assert!(first_output.status.success());
+    assert_eq!(first["meta"]["sync"]["status"], "ok");
+    let first_last_sync = first["meta"]["last_sync_at"]
+        .as_str()
+        .expect("the first run must report a sync timestamp")
+        .to_string();
+    let sessions_after_first = sandbox.count("SELECT COUNT(*) FROM conversation_sessions");
+    let cursors_after_first = sandbox.count("SELECT COUNT(*) FROM conversation_sync_cursors");
+
+    // 第二次：`--no-sync` 不再同步，但历史同步时间必须照旧报告。
+    let (second, second_output) = sandbox.list_json(&["--no-sync"]);
+    assert!(second_output.status.success());
+    assert_eq!(second["meta"]["sync"]["status"], "skipped");
+    assert!(second["meta"]["sync"]["warning"].is_null());
+    assert_eq!(
+        second["meta"]["last_sync_at"].as_str(),
+        Some(first_last_sync.as_str()),
+        "--no-sync must keep reporting the last successful sync time"
+    );
+    assert_eq!(
+        sandbox.count("SELECT COUNT(*) FROM conversation_sessions"),
+        sessions_after_first,
+        "--no-sync must not import sessions"
+    );
+    assert_eq!(
+        sandbox.count("SELECT COUNT(*) FROM conversation_sync_cursors"),
+        cursors_after_first,
+        "--no-sync must not advance sync cursors"
+    );
+
+    // 表格模式同样不能把历史时间说成 never。
+    let table = sandbox.list_output(&["--no-sync"]);
+    assert!(table.status.success());
+    let stdout = String::from_utf8_lossy(&table.stdout).to_string();
+    assert!(stdout.contains("Last sync: "), "{stdout}");
+    assert!(
+        !stdout.contains("Last sync: never"),
+        "--no-sync must not claim the scope was never synced: {stdout}"
+    );
+    assert!(
+        !stderr_text(&table).contains("Warning:"),
+        "--no-sync must stay silent"
     );
 }
 

@@ -32,6 +32,8 @@ pub enum ConversationSyncStatus {
     /// 没有可同步的对象（无安装/无启用/启用但不可用），同步未真正执行。
     Empty,
     /// 用户显式 `--no-sync`，本次运行完全没有触发同步。
+    ///
+    /// 注意：这不影响 `last_sync_at`——历史成功同步记录照常展示，只是本次没有新的同步。
     Skipped,
 }
 

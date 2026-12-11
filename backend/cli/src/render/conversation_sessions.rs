@@ -18,11 +18,14 @@ use crate::service::conversation_presync::ConversationSyncStatus;
 use crate::view_models::{format_relative_time, ConversationSessionViewModel};
 
 /// 表尾 `Last sync:` 的三态（Table 的唯一渲染契约，JSON 只做投影）。
+///
+/// `last_sync_at` 描述的是「当前作用域内最近一次**成功** session 同步的记录时间」，
+/// 与本次运行是否执行同步无关：`--no-sync` 也照常展示历史记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LastSyncView {
     /// 当前作用域内存在成功的 session 同步记录（RFC3339 文本）。
     At(String),
-    /// 当前作用域内无成功 session 同步记录。
+    /// 当前作用域内无成功 session 同步记录（与本次是否执行同步无关）。
     ///
     /// 注意：这只表示「当前作用域内没有成功同步记录」，**不等于**「从未同步过」——
     /// 适配器被 unregister 后历史记录也会从作用域里消失。
@@ -216,7 +219,9 @@ impl Renderable for ConversationSessionsViewModel {
     }
 
     fn to_json_meta(&self) -> Option<serde_json::Value> {
-        // JSON 消费者无法区分 `never` 与 web 作用域：两者都投影为 `null`。
+        // `last_sync_at` = 当前作用域内最近一次**成功** session 同步的记录时间，
+        // 与本次是否执行同步无关（`--no-sync` 时同样给出历史值，只是 `sync.status` 为
+        // `skipped`）。JSON 消费者无法区分 `never` 与 web 作用域：两者都投影为 `null`；
         // 这是 spec 锁死的三键形状，不要为了消除这点差异新增 `scope` 键。
         let last_sync_at = match &self.last_sync {
             LastSyncView::At(at) => serde_json::Value::String(at.clone()),
