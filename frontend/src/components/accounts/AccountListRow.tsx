@@ -4,26 +4,30 @@ import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { isHexColor } from "../../theme/colorValidation";
+import type { AccountUsageSource } from "../../types/agentProviders";
 import {
   authMethodLabel,
   storageLayoutLabel,
   type AccountRow,
 } from "./accountsModel";
+import { AccountQuotaCompact } from "./quota/AccountQuotaCompact";
 
 /**
  * 左栏单条账号。密度对齐「对话记录」列表：主标题 + 副信息两行式。
  *
- * 配额插槽是**预留位**：工单 419 落地前这里只占位、绝不渲染任何数字，
- * 免得用户把占位当成真实额度。
+ * 配额插槽由工单 419 接入：渲染窗口余量进度条或余额胶囊；没有配额数据时
+ * 如实显示「按量计费（无固定窗口配额）」，绝不渲染占位假数字。
  */
 export function AccountListRow({
   active,
   onSelect,
   row,
+  usage,
 }: {
   active: boolean;
   onSelect: () => void;
   row: AccountRow;
+  usage: AccountUsageSource | null;
 }) {
   const accent = row.accentColor && isHexColor(row.accentColor)
     ? row.accentColor
@@ -69,12 +73,7 @@ export function AccountListRow({
             {row.accountIdentifier ?? "未登记账号标识"}
           </TruncatedText>
           <Badge tone="neutral">{authMethodLabel(row.authMethod)}</Badge>
-          {/* 预留的紧凑配额插槽：工单 419 接入前保持空位，不渲染任何数值。 */}
-          <span
-            aria-hidden="true"
-            className="h-1.5 w-10 shrink-0 rounded-full bg-theme-control-border/60"
-            data-account-quota-slot=""
-          />
+          <AccountQuotaCompact source={usage} />
         </span>
       </span>
 

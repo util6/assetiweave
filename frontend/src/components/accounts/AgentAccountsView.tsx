@@ -4,6 +4,7 @@ import { KeyRound, RefreshCw, ServerCog } from "lucide-react";
 
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import {
+  accountUsageSourcesQueryOptions,
   providerInstancesQueryOptions,
   providerKeys,
   providerRuntimesQueryOptions,
@@ -13,6 +14,8 @@ import { notify } from "../../store/notifications/notificationStore";
 import {
   checkProviderRuntime,
   deleteProviderInstance,
+  refreshAccountUsageSource,
+  refreshAccountUsageSources,
   setProviderInstanceEnabled,
   updateProviderInstance,
   updateProviderInstanceEnvVars,
@@ -21,6 +24,7 @@ import {
   updateProviderInstanceRuntimeParams,
 } from "../../services/agentProviders";
 import type {
+  AccountUsageSource,
   ProviderCustomModelInput,
   ProviderEnvVarInput,
   ProviderModelPreference,
@@ -40,6 +44,7 @@ import {
   AccountDetailPanel,
 } from "./AccountDetailPanel";
 import { AccountListRow } from "./AccountListRow";
+import { AccountEngineQuotaSummary } from "./quota/AccountEngineQuotaSummary";
 import {
   accountBrandFilters,
   buildAccountRows,
@@ -82,6 +87,7 @@ export function AgentAccountsView({
   const statuses = useQuery(providerStatusesQueryOptions());
   const instances = useQuery(providerInstancesQueryOptions());
   const runtimes = useQuery(providerRuntimesQueryOptions());
+  const usageSources = useQuery(accountUsageSourcesQueryOptions());
   const { activeTaskForTarget } = useProviderTaskProgress();
 
   const [filter, setFilter] = useState<AccountBrandFilter>("all");
@@ -98,6 +104,14 @@ export function AgentAccountsView({
   useEffect(() => {
     if (focusInstanceId) setSelectedId(focusInstanceId);
   }, [focusInstanceId]);
+
+  const usageByInstance = useMemo(() => {
+    const map = new Map<string, AccountUsageSource>();
+    for (const source of usageSources.data ?? []) {
+      map.set(source.instance_id, source);
+    }
+    return map;
+  }, [usageSources.data]);
 
   const rows = useMemo(
     () =>
@@ -125,7 +139,9 @@ export function AgentAccountsView({
   useEffect(() => {
     const clearProbeBusy = () =>
       setBusyAction((current) =>
-        current?.startsWith("probe:") ? null : current,
+        current?.startsWith("probe:") || current?.startsWith("quota:")
+          ? null
+          : current,
       );
     const unregisterOps = taskInvalidationRegistry.register(
       "providerops",
@@ -162,6 +178,28 @@ export function AgentAccountsView({
     },
     [invalidate],
   );
+
+  // 进入工作区只触发一次带冷却的自动批量刷新；`manual_only` 账号由后端硬跳过。
+  useEffect(() => {
+    if (!usageSources.isSuccess) return;
+    void refreshAccountUsageSources().catch(() => {
+      // 自动刷新是尽力而为：失败由任务中心与通知广播站呈现，这里不打断浏览。
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usageSources.isSuccess]);
+
+  const handleRefreshQuota = useCallback(async () => {
+    if (!activeRow) return;
+    setBusyAction(`quota:${activeRow.instanceId}`);
+    try {
+      await refreshAccountUsageSource(activeRow.instanceId);
+    } catch (cause) {
+      setBusyAction(null);
+      notify.error(toMessage(cause), {
+        dedupeKey: `accounts:quota:${activeRow.instanceId}:error`,
+      });
+    }
+  }, [activeRow]);
 
   const handleProbe = useCallback(async () => {
     if (!activeRow) return;
@@ -292,8 +330,14 @@ export function AgentAccountsView({
                     <h3 className="text-label-caps uppercase text-on-surface-variant">
                       {group.label}
                     </h3>
-                    <span className="text-label-caps text-on-surface-variant">
-                      启用 {group.enabledCount} / {group.rows.length}
+                    <span className="flex items-center gap-3">
+                      <AccountEngineQuotaSummary
+                        brand={group.brand}
+                        sources={usageSources.data ?? []}
+                      />
+                      <span className="text-label-caps text-on-surface-variant">
+                        启用 {group.enabledCount} / {group.rows.length}
+                      </span>
                     </span>
                   </header>
                   {group.rows.map((row) => (
@@ -302,6 +346,7 @@ export function AgentAccountsView({
                       key={row.instanceId}
                       onSelect={() => setSelectedId(row.instanceId)}
                       row={row}
+                      usage={usageByInstance.get(row.instanceId) ?? null}
                     />
                   ))}
                 </section>
@@ -325,6 +370,7 @@ export function AgentAccountsView({
                 }
                 onDelete={() => setDeleteTarget(activeRow.instanceId)}
                 onProbe={() => void handleProbe()}
+                onRefreshQuota={() => void handleRefreshQuota()}
                 onSaveAndProbe={(input) => void handleSaveAndProbe(input)}
                 onSaveCustomModels={(models: ProviderCustomModelInput[]) =>
                   void run(
@@ -387,7 +433,9 @@ export function AgentAccountsView({
                   )
                 }
                 probing={busyAction === probeKey(activeRow.instanceId)}
+                quotaRefreshing={busyAction === `quota:${activeRow.instanceId}`}
                 row={activeRow}
+                usage={usageByInstance.get(activeRow.instanceId) ?? null}
               />
             ) : (
               <AccountDetailEmpty />

@@ -18,6 +18,7 @@ pub mod ids;
 pub mod managed_stream_port;
 pub mod permission_lock;
 pub mod provider;
+pub mod quota;
 pub mod workload;
 
 pub mod ai_binding;
@@ -74,6 +75,10 @@ pub use provider::{
     ProviderOptionSelection, ProviderStatusSnapshot, UsageLimitWindow, UsageLimitsSnapshot,
     UsageUnavailableReason, UsageWindowKind, CLAUDE_AUTO_COMPACT_MAX_TOKENS,
     CLAUDE_AUTO_COMPACT_MIN_TOKENS, DEFAULT_MODEL_SENTINEL, DISTRIBUTION_PREFERENCE_VALUES,
+};
+pub use quota::{
+    classify_quota_mode, refresh_policy_for, QuotaMode, RefreshPolicy, UsageBalance,
+    UsageRefreshTrigger,
 };
 pub use workload::{
     admission_for_purpose, evaluate_requirements, missing_capabilities, AiWorkloadClass,

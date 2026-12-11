@@ -648,3 +648,7 @@ impl ProviderAdapter for AntigravityDriver {
 #[cfg(test)]
 #[path = "driver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "usage_guard_tests.rs"]
+mod usage_guard_tests;

@@ -16,6 +16,7 @@ import type {
 } from "../types/accountImport";
 import type { TaskView } from "../types/taskCenter";
 import type {
+  AccountUsageSource,
   AcpMarketCatalogView,
   AcpRegistrySourceView,
   CreateProviderInstanceInput,
@@ -33,6 +34,7 @@ import type {
 import { isTauriRuntime } from "./runtime";
 
 const EMPTY_STATUSES: ProviderStatusSnapshot[] = [];
+const EMPTY_USAGE_SOURCES: AccountUsageSource[] = [];
 const EMPTY_INSTANCES: ProviderInstanceView[] = [];
 const EMPTY_RUNTIMES: ProviderRuntimeView[] = [];
 const EMPTY_REGISTRY_SOURCE: AcpRegistrySourceView = {
@@ -342,5 +344,31 @@ export async function createGatewayInstance(
       apiKey: input.apiKey,
       defaultModel: input.defaultModel ?? null,
     },
+  });
+}
+
+/** 读取全部账号的缓存配额快照（纯缓存，零上游请求、零子进程）。 */
+export async function listAccountUsageSources(): Promise<AccountUsageSource[]> {
+  if (!isTauriRuntime()) return EMPTY_USAGE_SOURCES;
+  return invoke<AccountUsageSource[]>("list_account_usage_sources");
+}
+
+/**
+ * 进入一级「账号」工作区触发的自动批量刷新（ADR-0017 两阶段流水线）。
+ *
+ * 后端按冷却窗口裁决：`manual_only` 账号恒定跳过，上游调用次数严格为 0。
+ */
+export async function refreshAccountUsageSources(): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("refresh_account_usage_sources");
+}
+
+/** 单账号显式「刷新配额」：唯一允许触达 `manual_only` 账号上游的路径。 */
+export async function refreshAccountUsageSource(
+  instanceId: string,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("refresh_account_usage_source", {
+    params: { instanceId },
   });
 }
