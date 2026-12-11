@@ -506,7 +506,7 @@ Last sync: 2h ago
 }
 ```
 
-- `meta.sync.status` 五态：`ok` / `partial`（部分适配器失败）/ `failed`（整体失败或超时）/ `empty`（无可同步对象，空跑）/ `skipped`（`--no-sync`）。
+- `meta.sync.status` 五态：`ok` / `partial`（部分适配器失败）/ `failed`（整体失败，含预算超时与 SQLite 锁竞争）/ `empty`（无可同步对象，空跑）/ `skipped`（`--no-sync`，只读缓存快照）。
 - `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning: ...` 同源），无告警为 `null`。
 - `meta.last_sync_at`：「当前作用域内最近一次成功 session 同步的记录时间」，与本次是否执行同步无关（`--no-sync` 时仍是历史时间）；`null` 表示当前作用域内没有成功同步记录。
 - **降级不阻塞**：轻同步 `partial` / `failed` / 超时都不会让命令失败——stderr 打一行 `Warning: ...`，`data` 照常返回，**退出码仍为 0**。

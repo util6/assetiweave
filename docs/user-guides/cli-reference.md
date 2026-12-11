@@ -249,6 +249,8 @@ Options:
 
 每个命令小节按需渲染这些分区：`Aliases`、`Derived: mutates_state=… · supports_dry_run=… · requires_confirmation=…`、`Positionals`、`Human options`、`JSON-mode Options (requires --format json)`、`Hidden options`、`Defaults`、`Conflicts`、`Affordance`（Use this when / Avoid when / Examples / Risk / Output）、`Subcommands`、`Scope`。
 
+> `conversation list` 因为默认带一次轻量前置同步，`--help-all` 已把它标为写操作：Markdown 渲染 `Derived: mutates_state=yes`，`--format json` 里是 `command.derived.mutates_state = true`。需要保证零写入时用 `--no-sync`。
+
 ### 参数分级机制（隐藏参数 + `JSON_MODE_REQUIRED`）
 
 参数分两层，是顶层通用机制而非单命令特例：声明式注册表定义哪些参数属于 JSON 扩展层，运行期在解析出 `ArgMatches` 后、构造成强类型参数之前，按 `value_source` 硬校验。
@@ -341,7 +343,7 @@ JSON 模式不改变 `data`（仍是原来的会话数组，旧消费逻辑零�
 }
 ```
 
-- `meta.sync.status` 五态：`ok`（正常完成）/ `partial`（至少一个数据源成功，另有数据源失败或插件被跳过）/ `failed`（整体失败或超时）/ `empty`（无已安装或已启用的 session 适配器，零写入空跑）/ `skipped`（显式 `--no-sync`）。
+- `meta.sync.status` 五态：`ok`（正常完成）/ `partial`（至少一个数据源成功，另有数据源失败或插件被跳过）/ `failed`（整体失败，含 10 秒预算超时与 SQLite 锁竞争）/ `empty`（无已安装、已启用或可用的本地 session 适配器，零写入空跑）/ `skipped`（显式 `--no-sync`，此时只读缓存快照、不写任何状态）。
 - `meta.sync.warning`：失败时的单行摘要（与 stderr 的 `Warning:` 同源，冲突/换行已折叠为一行），无告警为 `null`。
 - `meta.last_sync_at`：当前作用域内最近一次**成功** session 同步的记录时间（RFC3339）。它与本次是否执行同步**无关**——`--no-sync` 时仍给出历史时间；`null` 表示「当前作用域内没有成功同步记录」，**不等于**「从未同步过」（适配器 unregister 后，其历史成功时间会从作用域聚合里消失，属预期）。
 - 产物形状锁死为三键 `{ last_sync_at, sync: { status, warning } }`；JSON 消费者无法区分「never」与「web 作用域」（两者都投影为 `null`），需要区分时用 `aiwc conversation adapter list --format json` 看 capability。
