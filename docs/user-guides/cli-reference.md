@@ -310,11 +310,13 @@ Hint: run with '<N>h' or '<N>d' (e.g. --time 24h, --time 7d)
 | --- | --- |
 | 当前作用域内存在成功的 session 同步记录 | `Last sync: 2h ago`（相对时间：`45s ago` / `3m ago` / `2h ago` / `5d ago`，超过 30 天显示 `YYYY-MM-DD`） |
 | 当前作用域内无成功同步记录 | `Last sync: never`（字面量，不本地化、不写成「从未同步」） |
-| `--adapter` 指向 web 适配器 | `Last sync: —`（session 同步时间对 web 作用域无意义） |
+| `--adapter` 指向 web 适配器 | `Last sync: —`（session 同步时间对 web 作用域无意义）——**人类表格当前取不到这一态**，见下方可达性说明 |
 | 同步时间读取失败 | 展示 `Last sync: never`，stderr 一行 `Warning: could not read the last sync time (...)`（**不带 `Hint:`**），命令照常输出、退出码 0 |
 | 适配器表读取失败（仅 `--adapter` 时） | 按「非 web 作用域」继续读历史时间（该行仍可能是相对时间或 `never`），stderr 一行 `Warning: could not read conversation adapters (...); assuming a non-web scope for the Last sync line` |
 
 > 最后两行是**降级**而非诊断：同步时间读不出来时，`never` 与「确实没有同步记录」在展示上不可区分，只在 stderr 留痕。因此「没有 stderr 告警」不能反推「一定同步过」，判断数据新鲜度请以 `meta.last_sync_at` 结合 stderr 为准。
+
+> **可达性**：`—` 需要作用域指向 web 适配器，而指定适配器的 `--adapter` 属 JSON 扩展层参数（无 `--format json` 会被 `JSON_MODE_REQUIRED` 拒绝），因此**人类表格永远不会显示 `Last sync: —`**，实际只会出现「相对时间」与 `never` 两种（外加读取失败降级成的 `never`）。web 作用域在 JSON 侧表现为 `last_sync_at: null` 且 `sync.status: "empty"`。
 
 JSON 模式不改变 `data`（仍是原来的会话数组，旧消费逻辑零破坏），而在成功信封同级新增可选 `meta`：
 
