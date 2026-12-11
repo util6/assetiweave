@@ -107,9 +107,12 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
             .map_err(|error| format!("数据库和运行时初始化失败: {error}"))?;
         // #378: the startup self-check must exercise the same provider control
         // plane wiring as the resident host so a broken control plane fails fast.
-        let providers = providers_bootstrap::bootstrap_provider_service()
-            .await
-            .map_err(|error| format!("Provider 控制面初始化失败: {error}"))?;
+        let providers = providers_bootstrap::bootstrap_provider_service(
+            runtime.pool().clone(),
+            backend::backend::store::DEFAULT_TENANT_ID,
+        )
+        .await
+        .map_err(|error| format!("Provider 控制面初始化失败: {error}"))?;
         runtime.replace_execution_port(providers.execution_bridge.clone());
         let report = runtime
             .shutdown_with_grace(std::time::Duration::from_secs(5))
@@ -222,7 +225,10 @@ pub fn run() {
     // AppService, so translation / prompt-optimization / Memory stop reading the
     // legacy agent market tables.
     let providers =
-        match tauri::async_runtime::block_on(providers_bootstrap::bootstrap_provider_service()) {
+        match tauri::async_runtime::block_on(providers_bootstrap::bootstrap_provider_service(
+            runtime.pool().clone(),
+            backend::backend::store::DEFAULT_TENANT_ID,
+        )) {
             Ok(providers) => providers,
             Err(error) => {
                 tracing::error!(
@@ -692,7 +698,11 @@ pub fn run_engine_stdio() {
             let runtime = AppService::bootstrap_runtime(path, RuntimeRole::Cli)
                 .await
                 .map_err(|error| error.to_string())?;
-            let providers = providers_bootstrap::bootstrap_provider_service().await?;
+            let providers = providers_bootstrap::bootstrap_provider_service(
+                runtime.pool().clone(),
+                backend::backend::store::DEFAULT_TENANT_ID,
+            )
+            .await?;
             runtime.replace_execution_port(providers.execution_bridge.clone());
             Ok::<_, String>(runtime)
         }) {
