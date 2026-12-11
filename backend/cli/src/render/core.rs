@@ -55,6 +55,14 @@ pub trait Renderable {
 
     /// JSON 模式的 `data` 载荷（不包含 `ok` 信封）。
     fn to_json_data(&self) -> Value;
+
+    /// JSON 信封的可选同级 `meta` 对象（与 `data` 平级，永远排在 `data` 之后）。
+    ///
+    /// 默认 `None`：不提供元数据的命令输出保持原两键信封 `{"ok": true, "data": ...}`，
+    /// 逐字节不变；返回 `Some` 的命令会在信封末尾追加第三个键 `meta`。
+    fn to_json_meta(&self) -> Option<Value> {
+        None
+    }
 }
 
 /// 命令处理层的统一返回载体。
@@ -125,7 +133,7 @@ impl OutputRenderer {
             (CommandOutput::Empty, _) => Ok(()),
             (CommandOutput::Raw(text), _) => w.write_all(text.as_bytes()),
             (CommandOutput::Structured(item), OutputFormat::Json) => {
-                write_ok_envelope(w, &item.to_json_data())
+                write_ok_envelope(w, &item.to_json_data(), item.to_json_meta().as_ref())
             }
             (CommandOutput::Structured(item), OutputFormat::Table) => {
                 item.render_human(w, &self.ctx)
@@ -176,11 +184,15 @@ fn to_pretty_json(value: &Value) -> io::Result<String> {
     serde_json::to_string_pretty(value).map_err(io::Error::other)
 }
 
-fn write_ok_envelope(w: &mut dyn Write, data: &Value) -> io::Result<()> {
-    let envelope = serde_json::json!({
+fn write_ok_envelope(w: &mut dyn Write, data: &Value, meta: Option<&Value>) -> io::Result<()> {
+    let mut envelope = serde_json::json!({
         "ok": true,
         "data": data
     });
+    // `None` 时绝不写入 `"meta": null`：信封字节必须与改造前完全一致。
+    if let Some(meta) = meta {
+        envelope["meta"] = meta.clone();
+    }
     writeln!(w, "{}", to_pretty_json(&envelope)?)
 }
 
