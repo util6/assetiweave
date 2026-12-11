@@ -215,6 +215,7 @@ export function ConversationsPage({
   navigationTarget,
   onManualOpen,
   onNavigationTargetConsumed,
+  onOpenAccountsWebTab,
   onOpenSettings,
   onReady,
   onReturnToMemory,
@@ -225,6 +226,8 @@ export function ConversationsPage({
   navigationTarget?: ConversationNavigationTarget | null;
   onManualOpen: () => void;
   onNavigationTargetConsumed?: (nonce: string) => void;
+  /** 深链：网页记录工具栏 → 一级「账号 → 网页同步账号」（工单 417）。 */
+  onOpenAccountsWebTab?: () => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
   onReady?: () => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
@@ -1434,6 +1437,7 @@ export function ConversationsPage({
                 accounts={webAccountWorkspace.accounts}
                 loading={webAccountWorkspace.accountsLoading}
                 onManageAccounts={webAccountWorkspace.openManage}
+                onOpenAccountsWorkspace={onOpenAccountsWebTab}
                 onSelectAccount={webAccountWorkspace.selectAccount}
                 onSyncAccount={(account) =>
                   void webAccountWorkspace.syncAccount(account)

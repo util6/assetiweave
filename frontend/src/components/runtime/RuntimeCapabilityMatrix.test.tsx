@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type {
   CapabilityProbeState,
   ProviderCapabilities,
-} from "../../../../types/agentProviders";
+} from "../../types/agentProviders";
 import { RuntimeCapabilityMatrix } from "./RuntimeCapabilityMatrix";
 
 function render(props: {

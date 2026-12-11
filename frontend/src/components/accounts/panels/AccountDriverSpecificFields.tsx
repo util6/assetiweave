@@ -1,8 +1,8 @@
-import { Input } from "../../../ui/input";
-import { SimpleSelect } from "../../../ui/select";
-import type { ProviderRuntimeRow } from "../../../../types/agentProviders";
-import { isFirstPartyDriver } from "../../runtimeModel";
-import { RuntimeParamsField } from "./RuntimeParamsField";
+import { Input } from "../../ui/input";
+import { SimpleSelect } from "../../ui/select";
+import type { ProviderRuntimeRow } from "../../../types/agentProviders";
+import { isFirstPartyDriver } from "../../runtime/runtimeModel";
+import { AccountParamsField } from "./AccountParamsField";
 
 export type CompactIdle = "off" | "auto" | "aggressive";
 export type Distribution = "auto" | "binary" | "npx" | "uvx";
@@ -119,7 +119,7 @@ export function driverConfigPayload(
 }
 
 /** 驱动专属运行项区块：按 driver 分派，互不重叠。 */
-export function RuntimeDriverSpecificFields({
+export function AccountDriverSpecificFields({
   disabled,
   draft,
   patch,
@@ -135,7 +135,7 @@ export function RuntimeDriverSpecificFields({
   if (isClaudeRow(row)) {
     return (
       <>
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={draft.autoCompactAfter !== persisted.autoCompactAfter}
           disabled={disabled}
           hint="100,000 – 1,000,000 tokens；留空使用 Claude 默认（auto）"
@@ -156,8 +156,8 @@ export function RuntimeDriverSpecificFields({
             type="number"
             value={draft.autoCompactAfter}
           />
-        </RuntimeParamsField>
-        <RuntimeParamsField
+        </AccountParamsField>
+        <AccountParamsField
           dirty={draft.compactIdleThreads !== persisted.compactIdleThreads}
           disabled={disabled}
           hint="空闲会话压缩策略（off = 保持现状）"
@@ -177,7 +177,7 @@ export function RuntimeDriverSpecificFields({
             ]}
             value={draft.compactIdleThreads}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
       </>
     );
   }
@@ -185,7 +185,7 @@ export function RuntimeDriverSpecificFields({
   if (isAntigravityRow(row)) {
     return (
       <>
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={draft.gcpProject !== persisted.gcpProject}
           disabled={disabled}
           id="runtime-gcp-project"
@@ -200,8 +200,8 @@ export function RuntimeDriverSpecificFields({
             spellCheck={false}
             value={draft.gcpProject}
           />
-        </RuntimeParamsField>
-        <RuntimeParamsField
+        </AccountParamsField>
+        <AccountParamsField
           dirty={draft.gcpLocation !== persisted.gcpLocation}
           disabled={disabled}
           id="runtime-gcp-location"
@@ -216,7 +216,7 @@ export function RuntimeDriverSpecificFields({
             spellCheck={false}
             value={draft.gcpLocation}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
       </>
     );
   }
@@ -224,7 +224,7 @@ export function RuntimeDriverSpecificFields({
   if (isAcpRow(row)) {
     return (
       <>
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={draft.acpSource !== persisted.acpSource}
           disabled={disabled}
           hint="注册表 = 由 ACP 注册表解析；本地命令 = 直接指定可执行文件"
@@ -241,9 +241,9 @@ export function RuntimeDriverSpecificFields({
             ]}
             value={draft.acpSource}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
         {draft.acpSource === "registry" ? (
-          <RuntimeParamsField
+          <AccountParamsField
             dirty={draft.registryAgentId !== persisted.registryAgentId}
             disabled={disabled}
             id="runtime-registry-agent"
@@ -262,9 +262,9 @@ export function RuntimeDriverSpecificFields({
               spellCheck={false}
               value={draft.registryAgentId}
             />
-          </RuntimeParamsField>
+          </AccountParamsField>
         ) : (
-          <RuntimeParamsField
+          <AccountParamsField
             dirty={draft.localCommand !== persisted.localCommand}
             disabled={disabled}
             id="runtime-local-command"
@@ -279,9 +279,9 @@ export function RuntimeDriverSpecificFields({
               spellCheck={false}
               value={draft.localCommand}
             />
-          </RuntimeParamsField>
+          </AccountParamsField>
         )}
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={
             draft.distributionPreference !== persisted.distributionPreference
           }
@@ -305,8 +305,8 @@ export function RuntimeDriverSpecificFields({
             ]}
             value={draft.distributionPreference}
           />
-        </RuntimeParamsField>
-        <RuntimeParamsField
+        </AccountParamsField>
+        <AccountParamsField
           dirty={draft.authMethod !== persisted.authMethod}
           disabled={disabled}
           hint="作为 ASSETIWEAVE_ACP_AUTH_METHOD 传给子进程"
@@ -322,7 +322,7 @@ export function RuntimeDriverSpecificFields({
             spellCheck={false}
             value={draft.authMethod}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
       </>
     );
   }

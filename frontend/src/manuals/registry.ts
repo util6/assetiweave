@@ -1579,6 +1579,137 @@ export const manualDocuments = [
       ],
     },
   ),
+  manual(
+    "accounts.agent",
+    {
+      title: "Agent 账号与凭证使用手册",
+      subtitle: "集中治理 AI 身份、OAuth 凭证与兼容网关密钥",
+      overview:
+        "Agent 账号与凭证把名下所有 AI 身份、OAuth 令牌与兼容网关密钥当作一等资产集中审阅：左侧按引擎分组列出本机默认槽位与受管账号，右侧详情面板编辑身份、职责与成本备注、模型偏好与敏感环境变量。",
+      sections: [
+        {
+          heading: "常用流程",
+          body: "适合第一次进入账号中心时使用，按从引擎分组到单个账号的顺序建立判断。",
+          outcomes: [
+            "快速确认每个主力引擎下有哪些账号，以及哪个是本机默认槽位。",
+            "在列表与详情之间往返，完成改名、备注、启停与删除等日常治理。",
+            "把账号的职责定位与成本约束写清楚，供后续业务绑定按号分流。",
+          ],
+          items: [
+            "用顶部分组筛选在「全部」与单个引擎品牌之间切换。",
+            "选中账号后在右侧详情面板编辑显示名、强调色与职责备注。",
+            "需要验证连通性时触发单账号探活，而不是批量刷新全部账号。",
+            "确认不再使用后删除受管账号；本机默认槽位只允许停用、不允许删除。",
+          ],
+          cautions: [
+            "本机默认槽位直连原厂主目录，任何账号写操作都不会改动其中的原厂文件。",
+            "删除受管账号会清理其隔离凭证目录，操作前先确认该账号没有正在进行的任务。",
+          ],
+          keywords: ["账号", "凭证", "OAuth", "本机默认", "职责备注"],
+        },
+        {
+          heading: "状态判断",
+          body: "用于区分账号自身的启用状态、认证方式与隔离布局，避免把缓存状态当成真实文件状态。",
+          outcomes: [
+            "分清账号是官方订阅、兼容网关还是原生 API Key。",
+            "理解凭证薄叠加层与独立数据目录两种隔离布局的差别。",
+            "在绑定失效或探活失败时知道先检查账号侧还是运行时侧。",
+          ],
+          items: [
+            "认证方式徽章区分 OAuth 账号、兼容网关与原生密钥。",
+            "隔离布局标明会话存储是共享原厂目录还是按账号独立。",
+            "探活失败先看该账号的凭证是否仍然有效，再排查引擎本身。",
+          ],
+          cautions: [
+            "启用状态只决定该账号是否参与业务绑定，不等于凭证仍然有效。",
+            "同一引擎下共享原厂会话目录的账号可以原地换号续接，但不能因此认为凭证可互换。",
+          ],
+          keywords: ["状态", "认证方式", "隔离布局", "探活", "业务绑定"],
+        },
+        {
+          heading: "敏感信息",
+          body: "说明密钥与环境变量的落盘边界，避免把敏感值写进不该写的地方。",
+          outcomes: [
+            "确认 API Key 与令牌只落在受保护的凭证存储中。",
+            "理解敏感环境变量按实例隔离，不会污染原厂全局配置。",
+          ],
+          items: [
+            "敏感环境变量按账号实例单独保存，不写入控制面数据库明文字段。",
+            "更换密钥后重新探活，确认新凭证确实生效。",
+          ],
+          cautions: [
+            "不要把密钥粘贴到职责备注等普通文本字段，那些字段会被当作普通内容展示。",
+            "受管凭证目录为私有权限，复制或移动该目录可能导致凭证失效。",
+          ],
+          keywords: ["密钥", "环境变量", "权限", "凭证存储"],
+        },
+      ],
+    },
+    {
+      title: "Agent Accounts & Credentials Manual",
+      subtitle: "Govern AI identities, OAuth credentials and gateway keys in one place",
+      overview:
+        "Agent Accounts & Credentials treats every AI identity, OAuth token and compatible-gateway key as a first-class asset: the left pane groups the native default slot and managed accounts per engine, while the right detail panel edits identity, role and cost notes, model preferences and sensitive environment variables.",
+      sections: [
+        {
+          heading: "Common flows",
+          body: "Use this when you first enter the account centre, moving from engine groups down to a single account.",
+          outcomes: [
+            "See which accounts exist under each flagship engine and which one is the native default slot.",
+            "Move between list and detail to rename, annotate, enable, disable and delete accounts.",
+            "Record each account's role and cost constraints so later business bindings can route by account.",
+          ],
+          items: [
+            "Use the group filter to switch between All and a single engine brand.",
+            "Select an account and edit its display name, accent colour and role notes in the detail panel.",
+            "Trigger a single-account probe when you need to verify connectivity, rather than refreshing every account.",
+            "Delete a managed account once it is no longer needed; the native default slot can only be disabled, never deleted.",
+          ],
+          cautions: [
+            "The native default slot points straight at the vendor home directory; no account write ever modifies vendor files there.",
+            "Deleting a managed account removes its isolated credential directory, so confirm no task is still using it.",
+          ],
+          keywords: ["account", "credential", "OAuth", "native default", "role notes"],
+        },
+        {
+          heading: "Reading status",
+          body: "Distinguishes an account's enabled state, auth method and storage layout so cached status is not mistaken for real file state.",
+          outcomes: [
+            "Tell official subscriptions, compatible gateways and raw API keys apart.",
+            "Understand the difference between a thin credential overlay and an isolated data directory.",
+            "Know whether to inspect the account side or the runtime side when a binding fails or a probe errors.",
+          ],
+          items: [
+            "The auth-method badge distinguishes OAuth accounts, compatible gateways and raw keys.",
+            "The storage layout shows whether session storage is shared with the vendor directory or isolated per account.",
+            "When a probe fails, check whether that account's credential is still valid before investigating the engine itself.",
+          ],
+          cautions: [
+            "Enabled state only decides whether the account participates in business bindings; it does not mean the credential is still valid.",
+            "Accounts of one engine that share a vendor session directory can resume in place after switching, but their credentials are not interchangeable.",
+          ],
+          keywords: ["status", "auth method", "storage layout", "probe", "binding"],
+        },
+        {
+          heading: "Sensitive data",
+          body: "Explains where keys and environment variables land so secrets are never written where they should not be.",
+          outcomes: [
+            "Confirm API keys and tokens only ever reach the protected credential store.",
+            "Understand that sensitive environment variables are isolated per instance and never pollute vendor global config.",
+          ],
+          items: [
+            "Sensitive environment variables are stored per account instance, never as plaintext columns in the control-plane database.",
+            "After replacing a key, re-probe to confirm the new credential actually works.",
+          ],
+          cautions: [
+            "Never paste a key into ordinary text fields such as role notes; those are rendered as plain content.",
+            "Managed credential directories are private; copying or moving them can invalidate the credential.",
+          ],
+          keywords: ["key", "environment variable", "permission", "credential store"],
+        },
+      ],
+    },
+  ),
 ];
 
 const manualByRouteKey = new Map(

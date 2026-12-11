@@ -36,6 +36,8 @@ export interface AiBindingSlotCardProps {
   onSelectInstance: (slotId: AiBusinessSlotId, instanceId: string) => void;
   onSelectModel: (slotId: AiBusinessSlotId, modelId: string | null) => void;
   onReprobe: (instanceId: string) => void;
+  /** 双向深链：跳到一级「账号」工作区并定位到目标账号实例。 */
+  onOpenAccount?: (instanceId: string) => void;
 }
 
 function slotMeta(slotId: string) {
@@ -93,6 +95,7 @@ export function AiBindingSlotCard({
   onSelectInstance,
   onSelectModel,
   onReprobe,
+  onOpenAccount,
 }: AiBindingSlotCardProps) {
   const meta = slotMeta(slot.slot);
   const needsRepair = slotNeedsRepair(slot);
@@ -244,6 +247,15 @@ export function AiBindingSlotCard({
             <RefreshCw className="size-3.5" />
             重新探活
           </Button>
+          {onOpenAccount && slot.providerInstanceId ? (
+            <Button
+              onClick={() => onOpenAccount(slot.providerInstanceId!)}
+              size="sm"
+              variant="ghost"
+            >
+              在「账号」中查看
+            </Button>
+          ) : null}
         </div>
       </div>
     </Panel>

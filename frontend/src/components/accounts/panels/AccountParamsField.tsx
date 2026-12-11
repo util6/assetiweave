@@ -1,7 +1,7 @@
 import { RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "../../../ui/button";
+import { Button } from "../../ui/button";
 
 /**
  * 单个运行参数行：标签 + 控件 + 独立重置按钮。
@@ -9,7 +9,7 @@ import { Button } from "../../../ui/button";
  * 重置按钮只回退这一项到已保存值（T3 Code 的 per-field reset 语义），
  * 不影响同面板里其它未保存的改动。
  */
-export function RuntimeParamsField({
+export function AccountParamsField({
   children,
   dirty,
   disabled,

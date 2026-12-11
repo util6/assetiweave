@@ -26,6 +26,54 @@ import { CatalogPage } from "./catalog/CatalogPage";
 import { SkillGroupsPage } from "./groups/SkillGroupsPage";
 import { SkillMountsPage } from "./mounts/SkillMountsPage";
 import { SourcesPage } from "./sources/SourcesPage";
+import { AccountsPage } from "./accounts/AccountsPage";
+
+vi.mock("../services/agentProviders", () => ({
+  listProviderStatuses: async () => [
+    {
+      instance_id: "claude",
+      driver: "claude",
+      display_name: "Claude Code",
+      enabled: true,
+      installed: true,
+      available: true,
+      state: "ready",
+      auth_status: "authenticated",
+      version: "1.2.3",
+      capabilities: {},
+      models: [],
+      checked_at: "2026-12-11T00:00:00Z",
+    },
+  ],
+  listProviderInstances: async () => [
+    {
+      instanceId: "claude",
+      driver: "claude",
+      runtimeDriver: "claude",
+      displayName: "Claude Code",
+      enabled: true,
+      storageLayout: "native_primary",
+      envVars: [],
+      modelPreferences: [],
+    },
+  ],
+  listProviderRuntimes: async () => [],
+  checkProviderRuntime: vi.fn(),
+  setProviderInstanceEnabled: vi.fn(),
+  updateProviderInstance: vi.fn(),
+  deleteProviderInstance: vi.fn(),
+  updateProviderInstanceModels: vi.fn(),
+  updateProviderInstanceRuntimeParams: vi.fn(),
+  updateProviderInstanceEnvVars: vi.fn(),
+  updateProviderInstanceModelPreferences: vi.fn(),
+  registerCustomProviderRuntime: vi.fn(),
+  getAcpMarketCatalog: vi.fn(),
+  refreshAcpMarketCatalog: vi.fn(),
+  checkAcpMarketUpdates: vi.fn(),
+  installAcpMarketRuntime: vi.fn(),
+  upgradeAcpMarketRuntime: vi.fn(),
+  uninstallProviderRuntime: vi.fn(),
+}));
 
 const mockSource: Source = {
   default_kind: "skill",
@@ -141,8 +189,7 @@ function renderWithShellProviders(ui: ReactElement) {
   );
 }
 
-describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
-  afterEach(() => {
+describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -432,6 +479,37 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
     act(() => {
       mountsPrimary!.scrollTop = 300;
       fireEvent.scroll(mountsPrimary!, { target: { scrollTop: 300 } });
+    });
+    expect(header?.getAttribute("data-collapsed")).toBe("true");
+  });
+
+  it("AccountsPage 使用有界壳层，左栏账号列表为 local、右栏账号详情为唯一 primary", async () => {
+    const { container } = renderWithShellProviders(<AccountsPage />);
+
+    await screen.findByLabelText("账号列表");
+    expect(container.querySelector(".app-bounded-route")).toBeTruthy();
+    expect(container.querySelector("[data-workspace-toolbar]")).toBeTruthy();
+
+    const header = container.querySelector<HTMLElement>("[data-collapsed]");
+    const primaries = container.querySelectorAll<HTMLElement>(
+      '[data-scroll-role="primary"]',
+    );
+    const locals = container.querySelectorAll<HTMLElement>(
+      '[data-scroll-role="local"]',
+    );
+    expect(primaries).toHaveLength(1);
+    expect(locals).toHaveLength(1);
+    expect(header?.getAttribute("data-collapsed")).toBe("false");
+
+    act(() => {
+      locals[0]!.scrollTop = 300;
+      fireEvent.scroll(locals[0]!, { target: { scrollTop: 300 } });
+    });
+    expect(header?.getAttribute("data-collapsed")).toBe("false");
+
+    act(() => {
+      primaries[0]!.scrollTop = 400;
+      fireEvent.scroll(primaries[0]!, { target: { scrollTop: 400 } });
     });
     expect(header?.getAttribute("data-collapsed")).toBe("true");
   });

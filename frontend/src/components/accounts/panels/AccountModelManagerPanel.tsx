@@ -11,19 +11,19 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { Badge } from "../../../foundation/Badge";
-import { Panel } from "../../../foundation/Panel";
-import { TruncatedText } from "../../../foundation/TruncatedText";
-import { Input } from "../../../ui/input";
-import { Button } from "../../../ui/button";
+import { Badge } from "../../foundation/Badge";
+import { Panel } from "../../foundation/Panel";
+import { TruncatedText } from "../../foundation/TruncatedText";
+import { Input } from "../../ui/input";
+import { Button } from "../../ui/button";
 import type {
   ProviderCustomModelInput,
   ProviderModelPreference,
   ProviderModelDescriptor,
   ProviderOptionDescriptor,
   ProviderRuntimeRow,
-} from "../../../../types/agentProviders";
-import { groupModelsByPreference } from "../../runtimeModel";
+} from "../../../types/agentProviders";
+import { groupModelsByPreference } from "../../runtime/runtimeModel";
 import { useRowKeys } from "./useRowKeys";
 
 interface PreferenceDraft {
@@ -150,7 +150,7 @@ function CapabilityBadges({ model }: { model: ProviderModelDescriptor }) {
   );
 }
 
-export function RuntimeModelManagerPanel({
+export function AccountModelManagerPanel({
   busy,
   onSaveCustomModels,
   onSavePreferences,

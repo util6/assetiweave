@@ -1,15 +1,15 @@
 import { Eraser, Eye, EyeOff, Lock, Plus, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { Panel } from "../../../foundation/Panel";
-import { Badge } from "../../../foundation/Badge";
-import { Input } from "../../../ui/input";
-import { Button } from "../../../ui/button";
-import { Switch } from "../../../ui/switch";
+import { Panel } from "../../foundation/Panel";
+import { Badge } from "../../foundation/Badge";
+import { Input } from "../../ui/input";
+import { Button } from "../../ui/button";
+import { Switch } from "../../ui/switch";
 import type {
   ProviderEnvVarInput,
   ProviderRuntimeRow,
-} from "../../../../types/agentProviders";
+} from "../../../types/agentProviders";
 import { useRowKeys } from "./useRowKeys";
 
 /** 编辑态行：敏感且已存值的行保留空 `value`，保存时服务端会保留原密文。 */
@@ -51,7 +51,7 @@ const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * （见 `backend/agent_contracts/src/provider.rs`，服务层 `validate_env_identifier`
  * 直接复用它）。前端只做即时反馈，保存时以后端判定为准，改动这里必须同步那边。
  */
-export function RuntimeEnvVarsPanel({
+export function AccountEnvVarsPanel({
   busy,
   onSave,
   row,

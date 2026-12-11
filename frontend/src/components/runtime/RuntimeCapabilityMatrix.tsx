@@ -1,10 +1,10 @@
-import { Badge } from "../../../foundation/Badge";
-import { Panel } from "../../../foundation/Panel";
-import { TruncatedText } from "../../../foundation/TruncatedText";
+import { Badge } from "../foundation/Badge";
+import { Panel } from "../foundation/Panel";
+import { TruncatedText } from "../foundation/TruncatedText";
 import type {
   CapabilityProbeState,
   ProviderCapabilities,
-} from "../../../../types/agentProviders";
+} from "../../types/agentProviders";
 import {
   buildCapabilityMatrix,
   probeStateLabel,
@@ -12,7 +12,7 @@ import {
   verdictLabel,
   verdictTone,
   type CapabilityItem,
-} from "../../capabilityMatrix";
+} from "./capabilityMatrix";
 
 /**
  * 协议能力全景面板：三组能力项 + 顶部整体确认态。

@@ -1,23 +1,23 @@
 import { Check, Loader2, Play, Save, X } from "lucide-react";
 import { useState } from "react";
 
-import { Panel } from "../../../foundation/Panel";
-import { TruncatedText } from "../../../foundation/TruncatedText";
-import { Input } from "../../../ui/input";
-import { Button } from "../../../ui/button";
-import { Textarea } from "../../../ui/textarea";
+import { Panel } from "../../foundation/Panel";
+import { TruncatedText } from "../../foundation/TruncatedText";
+import { Input } from "../../ui/input";
+import { Button } from "../../ui/button";
+import { Textarea } from "../../ui/textarea";
 import type {
   ProviderRuntimeParamsInput,
   ProviderRuntimeRow,
-} from "../../../../types/agentProviders";
+} from "../../../types/agentProviders";
 import {
   driverConfigPayload,
   launchDraftFromRow,
   parseLaunchArgs,
-  RuntimeDriverSpecificFields,
+  AccountDriverSpecificFields,
   type LaunchDraft,
-} from "./RuntimeDriverSpecificFields";
-import { RuntimeParamsField } from "./RuntimeParamsField";
+} from "./AccountDriverSpecificFields";
+import { AccountParamsField } from "./AccountParamsField";
 
 export function buildRuntimeParamsInput(
   row: ProviderRuntimeRow,
@@ -47,7 +47,7 @@ function draftKey(row: ProviderRuntimeRow, draft: LaunchDraft): string {
   return JSON.stringify(buildRuntimeParamsInput(row, draft));
 }
 
-export function RuntimeLaunchParamsPanel({
+export function AccountLaunchParamsPanel({
   busy,
   onSave,
   onSaveAndProbe,
@@ -87,7 +87,7 @@ export function RuntimeLaunchParamsPanel({
       </div>
 
       <div className="mt-3 flex flex-col gap-3">
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={draft.binaryOverridePath !== persisted.binaryOverridePath}
           disabled={disabled}
           hint={`留空即回退自动探测${row.binaryPath ? `（当前：${row.binaryPath}）` : ""}`}
@@ -107,9 +107,9 @@ export function RuntimeLaunchParamsPanel({
             spellCheck={false}
             value={draft.binaryOverridePath}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
 
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={draft.launchArgsText !== persisted.launchArgsText}
           disabled={disabled}
           hint="每行一个参数，按顺序追加到驱动自身参数之后"
@@ -125,9 +125,9 @@ export function RuntimeLaunchParamsPanel({
             spellCheck={false}
             value={draft.launchArgsText}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
 
-        <RuntimeParamsField
+        <AccountParamsField
           dirty={draft.defaultModel !== persisted.defaultModel}
           disabled={disabled}
           hint="留空表示跟随运行时默认模型"
@@ -143,9 +143,9 @@ export function RuntimeLaunchParamsPanel({
             spellCheck={false}
             value={draft.defaultModel}
           />
-        </RuntimeParamsField>
+        </AccountParamsField>
 
-        <RuntimeDriverSpecificFields
+        <AccountDriverSpecificFields
           disabled={disabled}
           draft={draft}
           patch={patch}
