@@ -1,10 +1,11 @@
-//! Deterministic per-instance directory isolation for Antigravity accounts.
+//! Deterministic per-instance directory planning for Antigravity accounts.
 //!
-//! T3 Code hashes the instance ID with SHA-256 and places every profile below a shared state
-//! directory, so accounts whose IDs differ only by case stay separate on case-insensitive
-//! filesystems. This module reproduces that layout. [`StorageLayout::NativePrimary`] instead
-//! reuses the developer's real `~/.gemini`, because a single local machine already has exactly
-//! one Antigravity login there and an empty isolated profile can never be signed in.
+//! [`StorageLayout::NativePrimary`] reuses the developer's real `~/.gemini`: a single local
+//! machine already has exactly one Antigravity login there, and an empty profile can never be
+//! signed in. [`StorageLayout::AuthOverlay`] places a thin managed directory below the control
+//! plane's state root and links every shared entry back to `~/.gemini` (see `overlay.rs`), so a
+//! managed account keeps its credentials private while its sessions stay where the user reads
+//! them. [`StorageLayout::IsolatedData`] is not an Antigravity layout and is rejected.
 
 use std::path::{Path, PathBuf};
 
@@ -55,15 +56,23 @@ impl AntigravityInstanceDirectories {
 
 /// Resolves the directories for `instance_id` under `state_dir`.
 ///
-/// `T3Isolated` hashes the instance id below `state_dir`. `NativePrimary` points the profile at
-/// the host's real `~/.gemini` and only keeps the runtime temp directory inside app state.
+/// `AuthOverlay` hashes the instance id below `state_dir` and keeps the runtime temp directory
+/// beside it. `NativePrimary` points the profile at the host's real `~/.gemini` and only keeps
+/// the runtime temp directory inside app state. `IsolatedData` has no Antigravity meaning.
 pub fn resolve_instance_directories(
     state_dir: &Path,
     instance_id: &ProviderInstanceId,
     layout: StorageLayout,
 ) -> Result<AntigravityInstanceDirectories, ProviderError> {
     match layout {
-        StorageLayout::T3Isolated => {
+        StorageLayout::IsolatedData => Err(ProviderError::Validation {
+            message: format!(
+                "Antigravity instance '{}' cannot use the isolated-data layout: Antigravity \
+                 keeps its state in GEMINI_HOME, which this driver owns directly.",
+                instance_id
+            ),
+        }),
+        StorageLayout::AuthOverlay => {
             let key = instance_storage_key(instance_id);
             Ok(AntigravityInstanceDirectories {
                 profile: state_dir.join("providers").join("antigravity").join(&key),

@@ -23,11 +23,11 @@ fn t3_isolated_layout_places_every_instance_under_its_own_hash() {
     let first = resolve_instance_directories(
         root,
         &instance("google-personal"),
-        StorageLayout::T3Isolated,
+        StorageLayout::AuthOverlay,
     )
     .expect("layout resolves");
     let second =
-        resolve_instance_directories(root, &instance("google-work"), StorageLayout::T3Isolated)
+        resolve_instance_directories(root, &instance("google-work"), StorageLayout::AuthOverlay)
             .expect("layout resolves");
 
     assert_ne!(first.profile, second.profile);
@@ -55,7 +55,7 @@ fn acp_paths_stay_inside_the_instance_profile() {
     let dirs = resolve_instance_directories(
         Path::new("/state"),
         &instance("work"),
-        StorageLayout::T3Isolated,
+        StorageLayout::AuthOverlay,
     )
     .expect("layout resolves");
     assert_eq!(dirs.acp_directory(), dirs.profile.join("antigravity-acp"));

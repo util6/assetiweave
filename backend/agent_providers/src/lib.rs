@@ -2,7 +2,7 @@
 //!
 //! `agent_providers` owns the independent `control_plane.sqlite` database (M001),
 //! multi-account provider instance lifecycle, runtime discovery/maintenance,
-//! offline model manifests, usage aggregation, Cockpit Tools import, and the
+//! offline model manifests, usage aggregation, external account import, and the
 //! [`AssetCoreExecutionBridge`] that implements `agent_contracts::AgentExecutionPort`.
 //!
 //! Dependency boundary: `agent_contracts` is the only seam this crate exposes to
@@ -14,9 +14,9 @@
 //! hand-rolled here (ADR-0017/0020/0024). `agent_providers` never depends on
 //! `agent_engine` or `asset_core`.
 
+pub mod account_import;
 pub mod acp_market;
 pub mod bootstrap;
-pub mod cockpit;
 pub mod coordinator;
 pub mod credentials;
 pub mod db;
@@ -49,9 +49,10 @@ pub use acp_market::{
 pub use bootstrap::{
     bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,
 };
-pub use cockpit::{
-    CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,
-    CockpitImportPreviewItem, CockpitImportReport, CockpitImporter,
+pub use account_import::{
+    AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
+    AccountImportReport, AccountImportService, AccountImportSourceKind, AccountImportSourceRoots,
+    ExternalAccountCandidate,
 };
 pub use coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator};
 pub use credentials::ProviderCredentialStore;

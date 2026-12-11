@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 #[test]
 fn storage_layout_defaults_to_t3_isolated() {
-    assert_eq!(StorageLayout::default(), StorageLayout::T3Isolated);
+    assert_eq!(StorageLayout::default(), StorageLayout::AuthOverlay);
     let json = serde_json::to_string(&StorageLayout::NativePrimary).expect("serialize layout");
     assert_eq!(json, "\"native_primary\"");
     let decoded: StorageLayout = serde_json::from_str(&json).expect("deserialize layout");
@@ -16,7 +16,7 @@ fn storage_layout_defaults_to_t3_isolated() {
 
 #[test]
 fn t3_compat_packer_preserves_clean_raw_input_and_tracks_inline_prefix() {
-    let packer = T3CompatPacker;
+    let packer = StandardPromptPacker;
 
     let plain = packer.pack(&PromptPackInput {
         raw_user_input: "Fix failing test".to_string(),

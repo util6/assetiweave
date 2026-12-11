@@ -167,7 +167,7 @@ fn every_layout_keeps_the_host_home_and_only_injects_codex_home() {
     let driver = CodexDriver::with_host_home(temp.path());
 
     for storage_layout in [
-        agent_contracts::StorageLayout::T3Isolated,
+        agent_contracts::StorageLayout::AuthOverlay,
         agent_contracts::StorageLayout::NativePrimary,
     ] {
         let mut instance = config(&temp.path().join("shared"), &temp.path().join("work"));
@@ -205,7 +205,7 @@ fn declared_env_overrides_win_over_the_sandbox_plan() {
     let temp = tempfile::tempdir().expect("temp");
     let driver = CodexDriver::with_host_home(temp.path());
     let mut isolated = config(&temp.path().join("shared"), &temp.path().join("work"));
-    isolated.storage_layout = agent_contracts::StorageLayout::T3Isolated;
+    isolated.storage_layout = agent_contracts::StorageLayout::AuthOverlay;
     isolated.env_overrides = vec![
         agent_contracts::ProviderEnvVar {
             name: "HOME".to_string(),

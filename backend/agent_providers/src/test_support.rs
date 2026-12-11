@@ -658,6 +658,30 @@ impl TestService {
         }
     }
 
+    /// Builds a sandboxed service with an injected managed-stream port.
+    pub async fn with_managed_stream_port(
+        port: Arc<dyn agent_contracts::ManagedConversationStreamPort>,
+    ) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = ControlPlanePaths::rooted_at(dir.path().join("home"));
+        let anchors = sandbox_anchors(dir.path());
+        let service = ProviderService::open(ProviderServiceOptions {
+            paths: Some(paths.clone()),
+            anchors: Some(anchors.clone()),
+            manifest_cache_path: Some(dir.path().join("no-manifest-cache.json")),
+            managed_stream_port: Some(port),
+            ..ProviderServiceOptions::default()
+        })
+        .await
+        .expect("service opens");
+        Self {
+            dir,
+            service,
+            anchors,
+            paths,
+        }
+    }
+
     pub async fn register_adapter(&self, adapter: Arc<FakeAdapter>) {
         self.service.register_adapter(adapter);
     }

@@ -422,7 +422,7 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
                 provider_session_id: ProviderSessionId::parse(format!("session-{thread}"))
                     .expect("session"),
                 instance_config: config,
-                storage_layout: StorageLayout::T3Isolated,
+                storage_layout: StorageLayout::AuthOverlay,
                 cwd: "/tmp/work".to_string(),
                 extra_roots: vec!["/tmp/extra".to_string()],
                 permission_mode: PermissionMode::Supervised,
@@ -475,7 +475,7 @@ async fn open_session_reuses_the_native_gemini_home() {
             thread_id: ThreadId::parse("thread-1").expect("thread"),
             provider_session_id: ProviderSessionId::parse("session-1").expect("session"),
             instance_config: config,
-            storage_layout: StorageLayout::T3Isolated,
+            storage_layout: StorageLayout::AuthOverlay,
             cwd: "/tmp/work".to_string(),
             extra_roots: Vec::new(),
             permission_mode: PermissionMode::Supervised,

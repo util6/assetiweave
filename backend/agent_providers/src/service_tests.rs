@@ -36,11 +36,6 @@ fn config(id: &str, driver: DriverKind) -> ProviderInstanceConfig {
     config
 }
 
-fn write_json(path: &Path, value: serde_json::Value) {
-    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-    std::fs::write(path, serde_json::to_vec_pretty(&value).expect("json")).expect("write");
-}
-
 #[tokio::test]
 async fn create_update_delete_roundtrip_with_credentials() {
     let ts = TestService::new().await;
@@ -328,73 +323,6 @@ async fn runtime_discovery_install_and_uninstall_guard() {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-#[tokio::test]
-async fn cockpit_preview_apply_is_idempotent_and_materializes_credentials() {
-    let ts = TestService::new().await;
-    let state_dir = ts.dir.path().join("t3-userdata");
-    write_json(
-        &state_dir.join("settings.json"),
-        json!({
-            "providerInstances": {
-                "codex": {
-                    "driver": "codex",
-                    "displayName": "Codex imported",
-                    "config": { "authMethod": "oauth", "homePath": ts.anchors.home.join(".codex").to_string_lossy() }
-                }
-            }
-        }),
-    );
-    let cockpit = ts.dir.path().join("cockpit");
-    write_json(
-        &cockpit.join("claude_accounts.json"),
-        json!({"accounts":[{"id":"claude_acc","email":"claude@example.com"}]}),
-    );
-    write_json(
-        &cockpit.join("claude_accounts/claude_acc.json"),
-        json!({"id":"claude_acc","email":"claude@example.com","token":"secret"}),
-    );
-    let sources = CockpitImportPaths::new(Some(cockpit), Some(state_dir));
-
-    let preview = ts
-        .service
-        .preview_cockpit_import(sources.clone())
-        .await
-        .expect("preview");
-    assert_eq!(preview.new_count, 2);
-    assert_eq!(preview.conflict_count, 0);
-
-    let report = ts
-        .service
-        .apply_cockpit_import(sources.clone())
-        .await
-        .expect("apply");
-    assert_eq!(report.imported.len(), 2);
-    assert!(report.failed.is_empty());
-
-    let codex = ts
-        .service
-        .get_instance(&ProviderInstanceId::parse("codex").expect("id"))
-        .await
-        .expect("codex");
-    assert_eq!(
-        codex
-            .config
-            .shared_home_dir
-            .as_ref()
-            .map(|path| path.as_str()),
-        Some("~/.codex")
-    );
-    assert!(ts.paths.credentials_dir.join("claude_acc.json").is_file());
-
-    let second = ts
-        .service
-        .apply_cockpit_import(sources)
-        .await
-        .expect("apply again");
-    assert!(second.imported.is_empty());
-    assert_eq!(second.skipped, 2);
 }
 
 #[tokio::test]

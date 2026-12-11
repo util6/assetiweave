@@ -110,13 +110,17 @@ fn executable_override(config: &ProviderInstanceConfig) -> Option<PathBuf> {
         .filter(|path| !path.as_os_str().is_empty())
 }
 
+/// Resolves the layout one session runs under.
+///
+/// The request's `storage_layout` is authoritative. An earlier revision treated the *default*
+/// variant as an "unspecified" sentinel and fell back to `instance_config.storage_layout`; that
+/// worked only while the default was a value no caller ever asked for explicitly. Now that the
+/// default is a real layout a caller may genuinely request, a sentinel would silently downgrade
+/// an explicit request to whatever the persisted row happens to say. The single production
+/// caller (`agent_providers::execution_bridge`) always fills the field from the resolved
+/// effective instance config, so nothing is lost.
 fn effective_storage_layout(input: &OpenSessionRequest) -> agent_contracts::StorageLayout {
-    use agent_contracts::StorageLayout;
-    if input.storage_layout == StorageLayout::T3Isolated {
-        input.instance_config.storage_layout
-    } else {
-        input.storage_layout
-    }
+    input.storage_layout
 }
 
 impl AntigravityDriver {
@@ -230,7 +234,7 @@ impl AntigravityDriver {
         // A native-primary profile *is* the developer's real Gemini home. Creating its
         // directories, chmod-ing them or rewriting `settings.json` would mutate the host's own
         // Antigravity install, so only a genuinely isolated profile is prepared.
-        let isolated = layout == agent_contracts::StorageLayout::T3Isolated;
+        let isolated = layout == agent_contracts::StorageLayout::AuthOverlay;
         let profile = if write_profile && isolated {
             prepare_profile(&directories, &auth, self.platform)?
         } else {

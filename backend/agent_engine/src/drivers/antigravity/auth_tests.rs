@@ -202,7 +202,7 @@ fn profile(root: &std::path::Path) -> AntigravityProfile {
     let dirs = resolve_instance_directories(
         root,
         &ProviderInstanceId::parse("lifecycle").expect("id"),
-        StorageLayout::T3Isolated,
+        StorageLayout::AuthOverlay,
     )
     .expect("dirs");
     prepare_profile(

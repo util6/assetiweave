@@ -11,7 +11,7 @@ fn directories(root: &std::path::Path) -> AntigravityInstanceDirectories {
     resolve_instance_directories(
         root,
         &ProviderInstanceId::parse("google-personal").expect("id"),
-        StorageLayout::T3Isolated,
+        StorageLayout::AuthOverlay,
     )
     .expect("directories")
 }

@@ -153,7 +153,7 @@ fn legacy_storage_layout_maps_onto_three_states() {
         SandboxLayout::NativePrimary
     );
     assert_eq!(
-        sandbox_layout_for(StorageLayout::T3Isolated),
+        sandbox_layout_for(StorageLayout::AuthOverlay),
         SandboxLayout::AuthOverlay
     );
 }

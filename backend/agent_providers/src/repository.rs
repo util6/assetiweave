@@ -101,8 +101,10 @@ impl ProviderRepository {
              (instance_id, driver_kind, display_name, enabled, storage_layout, auth_method, \
               account_identifier, isolated_dir, shared_home_dir, binary_override_path, \
               launch_args_json, env_overrides_json, default_model, credential_ref, accent_color, \
-              driver_config_json, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+              driver_config_json, role_notes, gateway_template_id, import_source, region, \
+              created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                     ?17, ?18, ?19, ?20, ?21, ?22)",
         )
         .bind(config.instance_id.as_str())
         .bind(config.driver.as_str())
@@ -126,6 +128,10 @@ impl ProviderRepository {
                 .map(serde_json::to_string)
                 .transpose()?,
         )
+        .bind(&config.role_notes)
+        .bind(&config.gateway_template_id)
+        .bind(&config.import_source)
+        .bind(&config.region)
         .bind(format_timestamp(record.created_at))
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
@@ -152,7 +158,9 @@ impl ProviderRepository {
                auth_method = ?6, account_identifier = ?7, isolated_dir = ?8, \
                shared_home_dir = ?9, binary_override_path = ?10, launch_args_json = ?11, \
                env_overrides_json = ?12, default_model = ?13, credential_ref = ?14, \
-               accent_color = ?15, driver_config_json = ?16, updated_at = ?17 \
+               accent_color = ?15, driver_config_json = ?16, role_notes = ?17, \
+               gateway_template_id = ?18, import_source = ?19, region = ?20, \
+               updated_at = ?21 \
              WHERE instance_id = ?1",
         )
         .bind(config.instance_id.as_str())
@@ -177,6 +185,10 @@ impl ProviderRepository {
                 .map(serde_json::to_string)
                 .transpose()?,
         )
+        .bind(&config.role_notes)
+        .bind(&config.gateway_template_id)
+        .bind(&config.import_source)
+        .bind(&config.region)
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
         .await?;
@@ -513,15 +525,10 @@ fn instance_from_row(
 ) -> Result<ProviderInstanceRecord, ProviderServiceError> {
     let instance_id = ProviderInstanceId::parse(row.try_get::<String, _>("instance_id")?)?;
     let driver = DriverKind::parse(row.try_get::<String, _>("driver_kind")?)?;
-    let storage_layout = match row.try_get::<String, _>("storage_layout")?.as_str() {
-        "t3_isolated" => StorageLayout::T3Isolated,
-        "native_primary" => StorageLayout::NativePrimary,
-        other => {
-            return Err(ProviderServiceError::invalid(format!(
-                "unknown storage_layout '{other}'"
-            )))
-        }
-    };
+    let raw_layout = row.try_get::<String, _>("storage_layout")?;
+    let storage_layout = StorageLayout::parse(&raw_layout).ok_or_else(|| {
+        ProviderServiceError::invalid(format!("unknown storage_layout '{raw_layout}'"))
+    })?;
     let launch_args: Vec<String> =
         serde_json::from_str(&row.try_get::<String, _>("launch_args_json")?)?;
     let env_overrides: Vec<ProviderEnvVar> =
@@ -548,6 +555,10 @@ fn instance_from_row(
         credential_ref: row.try_get("credential_ref")?,
         accent_color: row.try_get("accent_color")?,
         driver_config,
+        role_notes: row.try_get("role_notes")?,
+        gateway_template_id: row.try_get("gateway_template_id")?,
+        import_source: row.try_get("import_source")?,
+        region: row.try_get("region")?,
     };
     Ok(ProviderInstanceRecord {
         config,
@@ -584,10 +595,7 @@ fn parse_portable(raw: Option<String>) -> Result<Option<PortablePath>, ProviderS
 }
 
 fn storage_layout_str(layout: StorageLayout) -> &'static str {
-    match layout {
-        StorageLayout::T3Isolated => "t3_isolated",
-        StorageLayout::NativePrimary => "native_primary",
-    }
+    layout.as_str()
 }
 
 fn format_timestamp(value: DateTime<Utc>) -> String {

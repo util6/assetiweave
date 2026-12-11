@@ -106,7 +106,7 @@ impl GenericAcpDriver {
         Self {
             app_data_root: app_data_root.into(),
             registry: Arc::new(AcpRegistry::builtin()),
-            packer: Arc::new(agent_contracts::T3CompatPacker),
+            packer: Arc::new(agent_contracts::StandardPromptPacker),
             flavor_hook: None,
             connector: Arc::new(SpawnProcessConnector),
             sandbox_layout: None,

@@ -162,8 +162,9 @@ async fn m003_self_heals_only_the_untouched_default_primary_instance() {
 
     assert_eq!(
         layout_of(&pool, "codex-work").await,
-        "t3_isolated",
-        "a user-configured instance must not be rewritten"
+        "auth_overlay",
+        "M003 leaves a user-configured instance alone; M006 then maps the retired wire value \
+         onto the managed default"
     );
     assert!(
         error_snapshot_exists(&pool, "codex-work").await,
@@ -172,8 +173,8 @@ async fn m003_self_heals_only_the_untouched_default_primary_instance() {
 
     assert_eq!(
         layout_of(&pool, "claude").await,
-        "t3_isolated",
-        "launch args count as user customisation"
+        "auth_overlay",
+        "launch args count as user customisation, so M003 skips the row and M006 maps it"
     );
     assert!(
         error_snapshot_exists(&pool, "claude").await,
@@ -251,4 +252,252 @@ async fn open_control_plane_pool_still_rejects_unknown_modified_checksums() {
         matches!(err, ProviderServiceError::Migration(_)),
         "expected Migration error, got {err:?}"
     );
+}
+
+
+// --- M006: account-asset layout upgrade ---------------------------------------------
+
+/// Version of the account-asset migration under test.
+const M006: i64 = 20261211000001;
+
+/// Applies every migration that shipped before `M006`.
+async fn migrate_to_m005(pool: &SqlitePool) {
+    let previous: Vec<_> = MIGRATOR
+        .migrations
+        .iter()
+        .filter(|migration| migration.version < M006)
+        .cloned()
+        .collect();
+    assert!(!previous.is_empty(), "the pre-M006 schema must exist");
+    let legacy = Migrator {
+        migrations: std::borrow::Cow::Owned(previous),
+        ..Migrator::default()
+    };
+    legacy.run(pool).await.expect("legacy migrations");
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_full_instance(
+    pool: &SqlitePool,
+    id: &str,
+    driver: &str,
+    layout: &str,
+    display_name: &str,
+    account: &str,
+    isolated_dir: &str,
+    shared_home: &str,
+    launch_args: &str,
+) {
+    sqlx::query(
+        "INSERT INTO provider_instances (
+             instance_id, driver_kind, display_name, enabled, storage_layout, auth_method,
+             account_identifier, isolated_dir, shared_home_dir, binary_override_path,
+             launch_args_json, env_overrides_json, default_model, credential_ref, accent_color,
+             driver_config_json, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, 1, ?4, 'oauth', ?5, ?6, ?7, NULL, ?8, '[]', 'gpt-x',
+                   'cred-ref', '#fff', '{\"agent\":\"x\"}', '2026-01-01T00:00:00.000Z',
+                   '2026-01-02T00:00:00.000Z')",
+    )
+    .bind(id)
+    .bind(driver)
+    .bind(display_name)
+    .bind(layout)
+    .bind(account)
+    .bind(isolated_dir)
+    .bind(shared_home)
+    .bind(launch_args)
+    .execute(pool)
+    .await
+    .expect("full instance");
+}
+
+async fn child_counts(pool: &SqlitePool) -> (i64, i64, i64) {
+    let status: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM provider_status_cache")
+        .fetch_one(pool)
+        .await
+        .expect("status count");
+    let quota: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM provider_quota_sources")
+        .fetch_one(pool)
+        .await
+        .expect("quota count");
+    let prefs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM provider_model_preferences")
+        .fetch_one(pool)
+        .await
+        .expect("preferences count");
+    (status, quota, prefs)
+}
+
+#[tokio::test]
+async fn m006_preserves_every_row_and_every_child_row_across_the_rebuild() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let pool = raw_pool(&path).await;
+    migrate_to_m005(&pool).await;
+
+    insert_full_instance(
+        &pool,
+        "codex",
+        "codex",
+        "native_primary",
+        "Codex native",
+        "native@example.com",
+        "~/.assetiweave/local-data/a",
+        "~/.codex",
+        "[]",
+    )
+    .await;
+    insert_full_instance(
+        &pool,
+        "codex-work",
+        "codex",
+        "t3_isolated",
+        "Codex Work",
+        "work@example.com",
+        "~/.assetiweave/local-data/b",
+        "~/.codex",
+        "[\"--verbose\"]",
+    )
+    .await;
+    insert_full_instance(
+        &pool,
+        "opencode-work",
+        "opencode",
+        "t3_isolated",
+        "OpenCode Work",
+        "oc@example.com",
+        "~/.assetiweave/local-data/c",
+        "~/.config",
+        "[]",
+    )
+    .await;
+
+    for id in ["codex", "codex-work", "opencode-work"] {
+        sqlx::query(
+            "INSERT INTO provider_status_cache (
+                 instance_id, snapshot_json, state, auth_status, checked_at
+             ) VALUES (?1, '{\"k\":1}', 'ready', 'authenticated', 'now')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .expect("status row");
+        sqlx::query(
+            "INSERT INTO provider_quota_sources (instance_id, endpoint, label, updated_at)
+             VALUES (?1, 'https://example.com/quota', 'q', 'now')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .expect("quota row");
+        sqlx::query(
+            "INSERT INTO provider_model_preferences (instance_id, preferences_json, updated_at)
+             VALUES (?1, '{\"models\":[]}', 'now')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .expect("preferences row");
+    }
+
+    let before = child_counts(&pool).await;
+    assert_eq!(before, (3, 3, 3));
+
+    MIGRATOR.run(&pool).await.expect("run m006");
+
+    // Parent rows survive with every pre-existing column value intact.
+    let rows = sqlx::query("SELECT * FROM provider_instances ORDER BY instance_id ASC")
+        .fetch_all(&pool)
+        .await
+        .expect("instances");
+    assert_eq!(rows.len(), 3, "the rebuild must not drop or duplicate rows");
+
+    let by_id = |id: &str| {
+        rows.iter()
+            .find(|row| row.get::<String, _>("instance_id") == id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+    };
+
+    let codex = by_id("codex");
+    assert_eq!(codex.get::<String, _>("display_name"), "Codex native");
+    assert_eq!(codex.get::<String, _>("account_identifier"), "native@example.com");
+    assert_eq!(codex.get::<String, _>("isolated_dir"), "~/.assetiweave/local-data/a");
+    assert_eq!(codex.get::<String, _>("shared_home_dir"), "~/.codex");
+    assert_eq!(codex.get::<String, _>("auth_method"), "oauth");
+    assert_eq!(codex.get::<String, _>("default_model"), "gpt-x");
+    assert_eq!(codex.get::<String, _>("credential_ref"), "cred-ref");
+    assert_eq!(codex.get::<String, _>("accent_color"), "#fff");
+    assert_eq!(
+        codex.get::<String, _>("created_at"),
+        "2026-01-01T00:00:00.000Z"
+    );
+    assert_eq!(
+        codex.get::<String, _>("updated_at"),
+        "2026-01-02T00:00:00.000Z"
+    );
+    assert_eq!(codex.get::<i64, _>("enabled"), 1);
+
+    // The retired wire value maps onto its replacement, per engine.
+    assert_eq!(codex.get::<String, _>("storage_layout"), "native_primary");
+    assert_eq!(
+        by_id("codex-work").get::<String, _>("storage_layout"),
+        "auth_overlay",
+        "a managed non-OpenCode account becomes an auth overlay"
+    );
+    assert_eq!(
+        by_id("opencode-work").get::<String, _>("storage_layout"),
+        "isolated_data",
+        "a managed OpenCode account is isolated-data by construction"
+    );
+    assert_eq!(
+        by_id("codex-work").get::<String, _>("launch_args_json"),
+        "[\"--verbose\"]"
+    );
+
+    // The four new columns exist and default to NULL.
+    for column in [
+        "role_notes",
+        "gateway_template_id",
+        "import_source",
+        "region",
+    ] {
+        assert!(
+            by_id("codex").get::<Option<String>, _>(column).is_none(),
+            "{column} must start NULL"
+        );
+    }
+
+    // The cascade children are restored in full.
+    assert_eq!(child_counts(&pool).await, before);
+
+    // And the schema is referentially clean.
+    let violations: Vec<(String, i64, i64, String)> =
+        sqlx::query_as("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .expect("fk check");
+    assert!(violations.is_empty(), "dangling references: {violations:?}");
+
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn m006_rejects_the_retired_layout_value_on_new_writes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let pool = open_control_plane_pool(&path).await.expect("open");
+
+    let result = sqlx::query(
+        "INSERT INTO provider_instances (
+             instance_id, driver_kind, enabled, storage_layout, launch_args_json,
+             env_overrides_json, created_at, updated_at
+         ) VALUES ('x', 'codex', 1, 't3_isolated', '[]', '[]', 'now', 'now')",
+    )
+    .execute(&pool)
+    .await;
+    assert!(
+        result.is_err(),
+        "the new CHECK must refuse the retired wire value"
+    );
+
+    pool.close().await;
 }

@@ -241,14 +241,14 @@ pub fn plan_layout(
 
 /// Maps a persisted control-plane layout onto the engine's three-state contract.
 ///
-/// The legacy `t3_isolated` wire value no longer means "pin HOME and every XDG root": that
-/// behaviour is what made sessions land outside the vendor's own directories. It now resolves to
-/// [`SandboxLayout::AuthOverlay`], the maintainer-decided default managed layout, in which the
-/// host roots stay native and only the driver's own override variable separates accounts.
+/// The two enums are deliberately separate types with identical shapes: the control plane
+/// persists a *policy* (and has to keep reading older wire values), while the engine plans a
+/// *directory layout*. Keeping the mapping in one function is what stops the two from drifting.
 pub const fn sandbox_layout_for(storage_layout: StorageLayout) -> SandboxLayout {
     match storage_layout {
         StorageLayout::NativePrimary => SandboxLayout::NativePrimary,
-        StorageLayout::T3Isolated => SandboxLayout::AuthOverlay,
+        StorageLayout::AuthOverlay => SandboxLayout::AuthOverlay,
+        StorageLayout::IsolatedData => SandboxLayout::IsolatedData,
     }
 }
 

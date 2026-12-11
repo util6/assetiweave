@@ -12,7 +12,7 @@ use agent_contracts::{
     provider::InteractionMode, AgentExecutionObserver, AgentExecutionPhase,
     AgentExecutionPortError, AgentExecutionRequest, ApprovalDecision, MessageId, ModelSelection,
     PromptPackInput, PromptPacker, ProviderEvent, ProviderSession, ProviderThreadBinding,
-    ProviderTurnId, RuntimeRequestResponse, StartTurnRequest, T3CompatPacker, ThreadId, TurnId,
+    ProviderTurnId, RuntimeRequestResponse, StartTurnRequest, StandardPromptPacker, ThreadId, TurnId,
     TurnMessageInput, TurnTerminalStatus, TurnUsage,
 };
 use futures_util::StreamExt;
@@ -49,7 +49,7 @@ impl AssetCoreExecutionBridge {
             TurnId::parse(format!("turn-{}", uuid::Uuid::new_v4())).map_err(port_contract_error)?;
         let message_id = MessageId::parse(format!("msg-{}", uuid::Uuid::new_v4()))
             .map_err(port_contract_error)?;
-        let packed = T3CompatPacker.pack(&PromptPackInput {
+        let packed = StandardPromptPacker.pack(&PromptPackInput {
             raw_user_input: request.prompt.clone(),
             interaction_mode: InteractionMode::Default,
             handoff_context: None,
