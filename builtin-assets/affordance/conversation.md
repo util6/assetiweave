@@ -24,7 +24,7 @@ Manage normalized AI conversation records, dialogue turn trees, and memory cards
 - `aiwc skill builtin read assetiweave-memory`
 
 ### Risk
-Mostly read-only: `search`, `outline` and `card` query local indexes without writing state. `list` is the exception — it runs one lightweight local incremental sync (local sessions only) before listing and therefore writes local SQLite state; pass `--no-sync` to keep it a pure read. Other stateful modifications are restricted to `sync` and `data repair`.
+Mostly read-only: `search`, `outline` and `card get` query local indexes without writing state. `list` is the exception — it runs one lightweight local incremental sync (local sessions only) before listing and therefore writes local SQLite state; pass `--no-sync` to keep it a pure read. Other stateful modifications are restricted to `sync` and `data repair`.
 
 ## search
 
