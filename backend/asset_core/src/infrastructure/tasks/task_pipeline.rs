@@ -77,6 +77,14 @@ pub mod stages {
     // 统一图标中心同步与离线缓存 (#392, #393)
     pub const ICON_REGISTRY_FETCH: &str = "icon_registry_fetch";
     pub const ICON_REGISTRY_PERSIST: &str = "icon_registry_persist";
+
+    // 账号配额与余额感知 (#419)
+    //
+    // 两阶段编译期常量：先由控制面裁决哪些账号允许自动刷新（`ManualOnly` 账号恒定
+    // 跳过，上游调用次数严格为 0），再对放行账号执行单次拉取并落库。显式手动刷新
+    // 复用同一对阶段，只是裁决结果不同。
+    pub const ACCOUNT_QUOTA_PLAN: &str = "account_quota_plan";
+    pub const ACCOUNT_QUOTA_FETCH: &str = "account_quota_fetch";
 }
 
 /// 开放任务分类。

@@ -9,11 +9,13 @@
 import { queryOptions } from "@tanstack/react-query";
 import {
   getAcpMarketCatalog,
+  listAccountUsageSources,
   listProviderInstances,
   listProviderRuntimes,
   listProviderStatuses,
 } from "../../services/agentProviders";
 import type {
+  AccountUsageSource,
   AcpMarketCatalogView,
   ProviderInstanceView,
   ProviderRuntimeView,
@@ -27,6 +29,7 @@ export const providerKeys = {
   instances: () => [...providerKeys.root(), "instances"] as const,
   runtimes: () => [...providerKeys.root(), "runtimes"] as const,
   acpMarket: () => [...providerKeys.root(), "acpMarket"] as const,
+  usageSources: () => [...providerKeys.root(), "usageSources"] as const,
   models: (instanceId: string) =>
     [...providerKeys.root(), "models", instanceId] as const,
 };
@@ -68,6 +71,17 @@ export function acpMarketCatalogQueryOptions() {
   return queryOptions({
     queryKey: providerKeys.acpMarket(),
     queryFn: (): Promise<AcpMarketCatalogView> => getAcpMarketCatalog(),
+    networkMode: "always",
+    retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
+  });
+}
+
+export function accountUsageSourcesQueryOptions() {
+  return queryOptions({
+    queryKey: providerKeys.usageSources(),
+    queryFn: (): Promise<AccountUsageSource[]> => listAccountUsageSources(),
     networkMode: "always",
     retry: false,
     gcTime: LOCAL_GC_TIME_MS,

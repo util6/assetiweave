@@ -19,6 +19,7 @@ use crate::{
         ProbeMode, ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot,
         UsageLimitsSnapshot,
     },
+    quota::UsageRefreshTrigger,
 };
 
 /// Async stream of [`ProviderEvent`] frames emitted by a live [`ProviderSession`].
@@ -389,6 +390,24 @@ pub trait ProviderAdapter: Send + Sync {
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let _ = config;
         Ok(None)
+    }
+
+    /// Reads usage limits on behalf of `trigger`, refusing automatic reads for
+    /// [`RefreshPolicy::ManualOnly`](crate::quota::RefreshPolicy::ManualOnly) drivers.
+    ///
+    /// Every host path that wants quota **must** go through this method rather than
+    /// [`Self::read_usage_limits`]: the guard is enforced here, at the seam, so an
+    /// automatic flow that forgets to check the policy still performs zero upstream
+    /// calls for a locked driver.
+    async fn read_usage_limits_for(
+        &self,
+        config: &ProviderInstanceConfig,
+        trigger: UsageRefreshTrigger,
+    ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        if !trigger.allows(&self.driver_kind()) {
+            return Ok(None);
+        }
+        self.read_usage_limits(config).await
     }
 
     /// Determines whether switching instances/models can proceed in-place or requires Portable Handoff.

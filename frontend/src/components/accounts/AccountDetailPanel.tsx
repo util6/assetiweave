@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Loader2, Power, RefreshCw, Trash2 } from "lucide-react";
 
 import { Badge } from "../foundation/Badge";
@@ -13,6 +14,7 @@ import type {
   ProviderRuntimeParamsInput,
   UpdateProviderInstanceInput,
 } from "../../types/agentProviders";
+import type { AccountUsageSource } from "../../types/agentProviders";
 import type { TaskView } from "../../types/taskCenter";
 import { formatTaskStageSummary } from "../runtime/useProviderTaskProgress";
 import {
@@ -24,6 +26,7 @@ import { AccountIdentityPanel } from "./AccountIdentityPanel";
 import { AccountEnvVarsPanel } from "./panels/AccountEnvVarsPanel";
 import { AccountLaunchParamsPanel } from "./panels/AccountLaunchParamsPanel";
 import { AccountModelManagerPanel } from "./panels/AccountModelManagerPanel";
+import { AccountQuotaPanel } from "./quota/AccountQuotaPanel";
 
 export interface AccountDetailPanelProps {
   activeTask?: TaskView | null;
@@ -37,8 +40,11 @@ export interface AccountDetailPanelProps {
   onSaveRuntimeParams: (input: ProviderRuntimeParamsInput) => void;
   onSaveAndProbe: (input: ProviderRuntimeParamsInput) => void;
   onToggleEnabled: () => void;
+  onRefreshQuota: () => void;
   probing: boolean;
+  quotaRefreshing: boolean;
   row: AccountRow;
+  usage: AccountUsageSource | null;
 }
 
 /**
@@ -60,10 +66,15 @@ export function AccountDetailPanel({
   onSaveRuntimeParams,
   onSaveAndProbe,
   onToggleEnabled,
+  onRefreshQuota,
   probing,
+  quotaRefreshing,
   row,
+  usage,
 }: AccountDetailPanelProps) {
   const locked = busy || probing || Boolean(activeTask);
+  // 倒计时按分钟粒度展示即可：整页不需要为秒级跳动付出重渲染成本。
+  const now = useMemo(() => new Date(), [activeTask, usage]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -160,6 +171,14 @@ export function AccountDetailPanel({
           </p>
         ) : null}
       </Panel>
+
+      <AccountQuotaPanel
+        busy={locked}
+        now={now}
+        onRefresh={onRefreshQuota}
+        refreshing={quotaRefreshing}
+        source={usage}
+      />
 
       <AccountIdentityPanel busy={locked} onSave={onSaveIdentity} row={row} />
 

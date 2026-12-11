@@ -38,6 +38,7 @@ mod service_market;
 pub mod service_parameters;
 pub mod session_leases;
 pub mod status;
+pub mod usage_source;
 
 pub use account_import::{
     AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
@@ -81,14 +82,18 @@ pub use service_parameters::{
 };
 pub use session_leases::{SessionLease, SessionLeaseRegistry};
 pub use status::ProviderStatusCache;
+pub use usage_source::{
+    engine_usage_pools, UsageRefreshOutcome, UsageRefreshReport, UsageSource, UsageWindow,
+    DEFAULT_USAGE_REFRESH_COOLDOWN_MINS,
+};
 
 // Contract types re-exported through the crate's single documented seam so the
 // desktop command surface can project status/model/instance data without taking
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
     DriverKind, InstanceModelPreferences, ModelDescriptor, ModelPreference, PortablePath,
-    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
-    StorageLayout,
+    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot, QuotaMode,
+    RefreshPolicy, StorageLayout, UsageBalance, UsageRefreshTrigger,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 

@@ -477,6 +477,57 @@ impl ProviderRepository {
         Ok(result.rows_affected() > 0)
     }
 
+    // ---- standardized usage sources (M007) ------------------------------
+
+    pub async fn upsert_usage_source(
+        &self,
+        source: &crate::usage_source::UsageSource,
+    ) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO provider_usage_sources \
+             (instance_id, quota_mode, refresh_policy, snapshot_json, checked_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(instance_id) DO UPDATE SET \
+               quota_mode = excluded.quota_mode, \
+               refresh_policy = excluded.refresh_policy, \
+               snapshot_json = excluded.snapshot_json, \
+               checked_at = excluded.checked_at, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(source.instance_id.as_str())
+        .bind(enum_wire(&source.quota_mode)?)
+        .bind(enum_wire(&source.refresh_policy)?)
+        .bind(serde_json::to_string(source)?)
+        .bind(source.checked_at.map(format_timestamp))
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_usage_source(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<Option<crate::usage_source::UsageSource>, ProviderServiceError> {
+        let row =
+            sqlx::query("SELECT snapshot_json FROM provider_usage_sources WHERE instance_id = ?1")
+                .bind(instance_id.as_str())
+                .fetch_optional(&self.pool)
+                .await?;
+        row.as_ref().map(usage_source_from_row).transpose()
+    }
+
+    pub async fn list_usage_sources(
+        &self,
+    ) -> Result<Vec<crate::usage_source::UsageSource>, ProviderServiceError> {
+        let rows = sqlx::query(
+            "SELECT snapshot_json FROM provider_usage_sources ORDER BY instance_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(usage_source_from_row).collect()
+    }
+
     // ---- control-plane settings (M004) ----------------------------------
 
     /// Reads one persisted setting, or `None` when it was never written.
@@ -605,6 +656,14 @@ fn quota_source_from_row(
         label: row.try_get("label")?,
         updated_at: parse_timestamp(&row.try_get::<String, _>("updated_at")?)?,
     })
+}
+
+fn usage_source_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+) -> Result<crate::usage_source::UsageSource, ProviderServiceError> {
+    Ok(serde_json::from_str(
+        &row.try_get::<String, _>("snapshot_json")?,
+    )?)
 }
 
 fn portable_opt(value: &Option<PortablePath>) -> Option<String> {

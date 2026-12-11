@@ -404,3 +404,50 @@ export function capabilityLabel(id: string): string {
 export function capabilityLabels(ids: readonly string[]): string[] {
   return ids.map(capabilityLabel);
 }
+
+/**
+ * 账号配额模式（对齐 `agent_contracts::QuotaMode`）。
+ *
+ * `pay_as_you_go_no_quota` 是纯 API Key 的**正常**形态，绝不是错误态。
+ */
+export type AccountQuotaMode =
+  | "subscription_windows"
+  | "prepaid_balance"
+  | "pay_as_you_go_no_quota"
+  | "unsupported";
+
+/** 刷新策略（对齐 `agent_contracts::RefreshPolicy`）。 */
+export type AccountRefreshPolicy = "auto_with_cooldown" | "manual_only";
+
+/** 一个订阅配额时间窗口（5 小时 / 7 天等）。 */
+export interface AccountUsageWindow {
+  id: string;
+  kind: "session" | "weekly" | "monthly" | "other";
+  label: string;
+  used_percent: number;
+  remaining_percent: number;
+  resets_at?: string | null;
+  window_duration_mins?: number | null;
+}
+
+/** 预付 / 兼容网关余额。 */
+export interface AccountUsageBalance {
+  currency: string;
+  remaining: number;
+  total?: number | null;
+  expires_at?: string | null;
+}
+
+/** 标准化账号配额快照（对齐 `agent_providers::UsageSource`）。 */
+export interface AccountUsageSource {
+  instance_id: string;
+  driver: string;
+  display_name?: string | null;
+  plan_label?: string | null;
+  quota_mode: AccountQuotaMode;
+  refresh_policy: AccountRefreshPolicy;
+  windows: AccountUsageWindow[];
+  balances: AccountUsageBalance[];
+  checked_at?: string | null;
+  unavailable_message?: string | null;
+}

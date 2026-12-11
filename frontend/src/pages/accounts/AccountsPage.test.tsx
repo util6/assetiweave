@@ -20,6 +20,7 @@ import { useAppUiStore } from "../../store/ui/appUiStore";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
+  AccountUsageSource,
   ProviderInstanceView,
   ProviderRuntimeView,
   ProviderStatusSnapshot,
@@ -37,6 +38,9 @@ const updateProviderInstanceModels = vi.fn();
 const updateProviderInstanceRuntimeParams = vi.fn();
 const updateProviderInstanceEnvVars = vi.fn();
 const updateProviderInstanceModelPreferences = vi.fn();
+const listAccountUsageSources = vi.fn();
+const refreshAccountUsageSources = vi.fn();
+const refreshAccountUsageSource = vi.fn();
 
 vi.mock("../../services/agentProviders", () => ({
   listProviderStatuses: () => listProviderStatuses(),
@@ -55,6 +59,9 @@ vi.mock("../../services/agentProviders", () => ({
     updateProviderInstanceEnvVars(id, vars),
   updateProviderInstanceModelPreferences: (id: string, prefs: unknown) =>
     updateProviderInstanceModelPreferences(id, prefs),
+  listAccountUsageSources: () => listAccountUsageSources(),
+  refreshAccountUsageSources: () => refreshAccountUsageSources(),
+  refreshAccountUsageSource: (id: string) => refreshAccountUsageSource(id),
   registerCustomProviderRuntime: vi.fn(),
   getAcpMarketCatalog: vi.fn(),
   refreshAcpMarketCatalog: vi.fn(),
@@ -107,6 +114,27 @@ const CLAUDE_WORK: ProviderInstanceView = {
   roleNotes: "只跑重构",
   envVars: [{ name: "ANTHROPIC_API_KEY", value: "", sensitive: true, hasSecret: true }],
   modelPreferences: [],
+};
+
+const CLAUDE_WORK_USAGE: AccountUsageSource = {
+  instance_id: "claude-work",
+  driver: "claude",
+  display_name: "Claude 工作号",
+  quota_mode: "subscription_windows",
+  refresh_policy: "auto_with_cooldown",
+  windows: [
+    {
+      id: "five_hour",
+      kind: "session",
+      label: "5-hour",
+      used_percent: 80,
+      remaining_percent: 20,
+      resets_at: "2026-12-12T12:00:00Z",
+      window_duration_mins: 300,
+    },
+  ],
+  balances: [],
+  checked_at: "2026-12-12T09:00:00Z",
 };
 
 const CLAUDE_RUNTIME: ProviderRuntimeView = {
@@ -171,6 +199,9 @@ beforeEach(() => {
   });
   updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_WORK);
   updateProviderInstanceModelPreferences.mockResolvedValue([]);
+  listAccountUsageSources.mockResolvedValue([CLAUDE_WORK_USAGE]);
+  refreshAccountUsageSources.mockResolvedValue({ id: "task-quota-auto" });
+  refreshAccountUsageSource.mockResolvedValue({ id: "task-quota-manual" });
 });
 
 afterEach(() => {
@@ -181,7 +212,7 @@ afterEach(() => {
 });
 
 describe("accounts workspace", () => {
-  it("groups accounts by engine, pins the native slot first and reserves an empty quota slot", async () => {
+  it("groups accounts by engine, pins the native slot first and renders the compact quota indicator", async () => {
     renderPage();
     await screen.findByText("Claude 工作号");
 
@@ -191,12 +222,15 @@ describe("accounts workspace", () => {
     expect(rows[0]?.textContent).toContain("本机默认");
     expect(rows[1]?.textContent).toContain("Claude 工作号");
 
-    // 账号邮箱/端点标识 + 认证类型徽章 + 强调色点 + 预留配额插槽。
+    // 账号邮箱/端点标识 + 认证类型徽章 + 强调色点 + 紧凑配额指示（工单 419 接入）。
     expect(within(list).getByText("work@example.com")).toBeTruthy();
     expect(within(list).getAllByText("oauth").length).toBeGreaterThanOrEqual(1);
-    const quotaSlots = list.querySelectorAll("[data-account-quota-slot]");
-    expect(quotaSlots.length).toBe(2);
-    expect(quotaSlots[0]?.textContent).toBe("");
+    await waitFor(() => {
+      expect(list.querySelectorAll("[data-account-quota=\"window\"]").length).toBe(1);
+    });
+    // 没有配额快照的账号如实显示「按量计费」，绝不渲染占位假数字。
+    expect(list.querySelectorAll("[data-account-quota=\"none\"]").length).toBe(1);
+    expect(within(list).getByText("20%")).toBeTruthy();
   });
 
   it("filters accounts down to a single flagship brand", async () => {

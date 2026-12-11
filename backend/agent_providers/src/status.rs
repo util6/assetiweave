@@ -246,7 +246,13 @@ impl ProviderStatusCache {
                 message: None,
             });
         }
-        if let Ok(Some(limits)) = adapter.read_usage_limits(config).await {
+        // A status refresh is an *automatic* quota context: it must never reach a driver
+        // bound to `RefreshPolicy::ManualOnly`. Only the dedicated quota refresh path with
+        // `UsageRefreshTrigger::Manual` may read such an account's quota.
+        if let Ok(Some(limits)) = adapter
+            .read_usage_limits_for(config, agent_contracts::UsageRefreshTrigger::Auto)
+            .await
+        {
             snapshot.usage_limits = Some(limits);
         }
 
