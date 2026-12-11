@@ -39,14 +39,27 @@ pub struct GenericAcpConfig {
     pub auth_method: Option<String>,
 }
 
-/// Parses and validates the instance `driver_config` payload.
+/// Parses and validates the instance `driver_config` payload for a neutral generic instance.
 pub fn parse_instance_config(
     config: &ProviderInstanceConfig,
 ) -> Result<GenericAcpConfig, ProviderError> {
-    if !matches!(
+    parse_instance_config_for(config, &[])
+}
+
+/// Parses and validates the instance `driver_config` payload.
+///
+/// `extra_drivers` are the driver kinds a first-class wrapper owns and delegates here. The list
+/// is supplied by the caller so this module never names a vendor: the protocol is shared, the
+/// vendor policy is not.
+pub fn parse_instance_config_for(
+    config: &ProviderInstanceConfig,
+    extra_drivers: &[DriverKind],
+) -> Result<GenericAcpConfig, ProviderError> {
+    let neutral = matches!(
         config.driver,
         DriverKind::GenericAcp | DriverKind::Custom(_)
-    ) {
+    );
+    if !neutral && !extra_drivers.contains(&config.driver) {
         return Err(invalid(format!(
             "driver '{}' is not served by the generic ACP driver",
             config.driver

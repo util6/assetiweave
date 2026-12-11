@@ -9,7 +9,7 @@ fn builds_one_adapter_per_first_class_driver() {
         root.join("antigravity"),
         root.join("runtimes"),
     );
-    assert_eq!(adapters.len(), 4, "four first-class adapters");
+    assert_eq!(adapters.len(), 6, "six first-class adapters");
 
     let kinds: Vec<DriverKind> = adapters
         .iter()
@@ -20,6 +20,8 @@ fn builds_one_adapter_per_first_class_driver() {
         DriverKind::Codex,
         DriverKind::Antigravity,
         DriverKind::GenericAcp,
+        DriverKind::CodeBuddy,
+        DriverKind::OpenCode,
     ] {
         assert!(kinds.contains(&driver), "missing adapter for {driver}");
     }

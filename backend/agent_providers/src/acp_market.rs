@@ -24,7 +24,7 @@ use crate::{
     domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
     error::ProviderServiceError,
     repository::ProviderRepository,
-    runtime::{BinaryArchiveInstall, PackageRuntimeInstall, OPENCODE_AGENT_ID},
+    runtime::{BinaryArchiveInstall, PackageRuntimeInstall},
 };
 
 /// Dedicated cache namespace so ACP snapshots never collide with the
@@ -495,13 +495,14 @@ pub fn first_class_driver_for_registry_id(id: &str) -> Option<DriverKind> {
 /// per-entry installed version is unambiguous (a single shared `GenericAcp`
 /// row could not carry one version per agent).
 ///
-/// `opencode-v2` is a compatibility alias published by the registry for hosts
-/// that already installed OpenCode under the older id; it ships the exact same
-/// binary, so it is folded onto the single [`OPENCODE_AGENT_ID`] ledger row
-/// instead of showing up as a second, perpetually "not installed" entry.
+/// OpenCode is a first-class driver, so both registry ids fold onto the single
+/// [`DriverKind::OpenCode`] ledger row: `opencode-v2` is a compatibility alias published for
+/// hosts that already installed it under the older id and ships the exact same binary. Without
+/// the fold it would show up as a second, perpetually "not installed" entry, and the seeded
+/// local instance would look up a runtime row that no marketplace entry ever writes.
 pub fn runtime_driver_for_agent(id: &str) -> DriverKind {
     match id {
-        "opencode-v2" => DriverKind::Custom(OPENCODE_AGENT_ID.to_string()),
+        "opencode" | "opencode-v2" => DriverKind::OpenCode,
         _ => DriverKind::Custom(id.to_string()),
     }
 }

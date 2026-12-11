@@ -202,9 +202,7 @@ fn parses_brand_metadata_and_only_trusts_official_cdn_icons() {
 
 #[test]
 fn opencode_v2_shares_the_opencode_runtime_ledger_entry() {
-    use crate::runtime::OPENCODE_AGENT_ID;
-
-    let opencode = DriverKind::Custom(OPENCODE_AGENT_ID.to_string());
+    let opencode = DriverKind::OpenCode;
     // The registry ships `opencode` and `opencode-v2` as two entries that both
     // run the same pre-installed binary, so both must resolve to one ledger key.
     assert_eq!(runtime_driver_for_agent("opencode"), opencode);
@@ -332,7 +330,7 @@ fn installed_entries_report_four_state_updates() {
     let installed = installed_map(&[
         (DriverKind::Custom("gemini".to_string()), "0.71.0"),
         (DriverKind::Custom("kiro".to_string()), "3.6.2"),
-        (DriverKind::Custom("opencode".to_string()), "9.0.0"),
+        (DriverKind::OpenCode, "9.0.0"),
     ]);
 
     let live = synthesize(

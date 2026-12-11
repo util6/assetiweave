@@ -377,8 +377,10 @@ fn driver_rank(driver: &DriverKind) -> u8 {
         DriverKind::Codex => 0,
         DriverKind::Claude => 1,
         DriverKind::Antigravity => 2,
-        DriverKind::GenericAcp => 3,
-        DriverKind::Custom(_) => 4,
+        DriverKind::OpenCode => 3,
+        DriverKind::CodeBuddy => 4,
+        DriverKind::GenericAcp => 5,
+        DriverKind::Custom(_) => 6,
     }
 }
 

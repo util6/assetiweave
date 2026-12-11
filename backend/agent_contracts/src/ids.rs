@@ -303,6 +303,15 @@ pub enum DriverKind {
     Codex,
     /// First-party Claude Code native driver.
     Claude,
+    /// First-party CodeBuddy ACP driver.
+    ///
+    /// Owns the per-instance in-memory `CODEBUDDY_AUTH_TOKEN` injection, the region-aware
+    /// `CODEBUDDY_INTERNET_ENVIRONMENT` switch and the thin `CODEBUDDY_CONFIG_DIR` overlay.
+    CodeBuddy,
+    /// First-party OpenCode ACP driver.
+    ///
+    /// Owns the `XDG_CONFIG_HOME` (native, shared) / `XDG_DATA_HOME` (managed, isolated) split.
+    OpenCode,
     /// Strict generic ACP driver (registry and custom local ACP commands).
     GenericAcp,
     /// Forward-compatible open driver identifier for future extensions.
@@ -317,6 +326,8 @@ impl DriverKind {
             "antigravity" => Self::Antigravity,
             "codex" => Self::Codex,
             "claude" | "claudeAgent" | "claude_agent" | "claude-code" => Self::Claude,
+            "codebuddy" | "codebuddy-code" | "codebuddy_code" => Self::CodeBuddy,
+            "opencode" | "opencode-v2" => Self::OpenCode,
             "generic_acp" | "genericAcp" | "generic-acp" | "acpRegistry" => Self::GenericAcp,
             _ => Self::Custom(slug),
         })
@@ -328,6 +339,8 @@ impl DriverKind {
             Self::Antigravity => "antigravity",
             Self::Codex => "codex",
             Self::Claude => "claude",
+            Self::CodeBuddy => "codebuddy",
+            Self::OpenCode => "opencode",
             Self::GenericAcp => "generic_acp",
             Self::Custom(slug) => slug.as_str(),
         }
@@ -339,6 +352,8 @@ impl DriverKind {
             Self::Antigravity => "Antigravity",
             Self::Codex => "Codex",
             Self::Claude => "Claude",
+            Self::CodeBuddy => "CodeBuddy",
+            Self::OpenCode => "OpenCode",
             Self::GenericAcp => "Generic ACP",
             Self::Custom(slug) => slug.as_str(),
         }

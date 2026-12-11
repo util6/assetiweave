@@ -13,8 +13,10 @@ use agent_contracts::ProviderAdapter;
 
 use super::antigravity::{AgyAcpTransportFactory, AntigravityDriver, AntigravityInstallation};
 use super::claude::ClaudeDriver;
+use super::codebuddy::CodeBuddyDriver;
 use super::codex::CodexDriver;
 use super::generic_acp::GenericAcpDriver;
+use super::opencode::OpenCodeDriver;
 
 /// Builds one adapter per first-class built-in driver.
 ///
@@ -26,15 +28,22 @@ pub fn builtin_provider_adapters(
     antigravity_state_dir: impl Into<PathBuf>,
     antigravity_managed_root: impl Into<PathBuf>,
 ) -> Vec<Arc<dyn ProviderAdapter>> {
+    let host_home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    let app_data_root: PathBuf = generic_acp_app_data_root.into();
     vec![
         Arc::new(ClaudeDriver::new()),
         Arc::new(CodexDriver::new()),
-        Arc::new(GenericAcpDriver::new(generic_acp_app_data_root)),
+        Arc::new(GenericAcpDriver::new(app_data_root.clone())),
         Arc::new(AntigravityDriver::new(
             antigravity_state_dir,
             AntigravityInstallation::new(antigravity_managed_root.into()),
             Arc::new(AgyAcpTransportFactory),
         )),
+        Arc::new(CodeBuddyDriver::new(
+            app_data_root.clone(),
+            host_home.clone(),
+        )),
+        Arc::new(OpenCodeDriver::new(app_data_root, host_home)),
     ]
 }
 

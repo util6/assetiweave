@@ -48,7 +48,7 @@ pub const BUILTIN_PROVIDER_DRIVERS: [DriverKind; 3] = [
 /// built-in driver cannot silently leave it out of PATH discovery.
 pub fn local_runtime_drivers() -> Vec<DriverKind> {
     let mut drivers = BUILTIN_PROVIDER_DRIVERS.to_vec();
-    drivers.push(DriverKind::Custom(OPENCODE_AGENT_ID.to_string()));
+    drivers.push(DriverKind::OpenCode);
     drivers
 }
 
@@ -136,7 +136,7 @@ impl ProviderService {
         &self,
     ) -> Result<Vec<ProviderInstanceId>, ProviderServiceError> {
         let mut created = Vec::new();
-        let opencode = DriverKind::Custom(OPENCODE_AGENT_ID.to_string());
+        let opencode = DriverKind::OpenCode;
         if self.repository().get_runtime(&opencode).await?.is_none() {
             return Ok(created);
         }
@@ -153,7 +153,7 @@ impl ProviderService {
         {
             return Ok(created);
         }
-        let mut config = ProviderInstanceConfig::new(instance_id.clone(), DriverKind::GenericAcp);
+        let mut config = ProviderInstanceConfig::new(instance_id.clone(), DriverKind::OpenCode);
         config.display_name = Some("OpenCode".to_string());
         config.storage_layout = StorageLayout::NativePrimary;
         config.driver_config = Some(serde_json::json!({ "agent": OPENCODE_AGENT_ID }));

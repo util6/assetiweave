@@ -684,13 +684,13 @@ impl TestService {
 }
 
 pub fn sandbox_anchors(root: &std::path::Path) -> PathAnchors {
-    PathAnchors {
-        home: root.join("user"),
-        config: root.join("config"),
-        local_data: root.join("local-data"),
-        data: root.join("data"),
-        cache: root.join("cache"),
-    }
+    PathAnchors::rooted(
+        root.join("user"),
+        root.join("config"),
+        root.join("local-data"),
+        root.join("data"),
+        root.join("cache"),
+    )
 }
 
 pub fn model(slug: &str) -> ModelDescriptor {
