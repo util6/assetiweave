@@ -88,7 +88,7 @@ pub enum ConversationCommands {
 
     #[command(
         alias = "ls",
-        about = "List normalized conversation sessions",
+        about = "List normalized conversation sessions (syncs local sessions incrementally first; --no-sync to skip)",
         after_long_help = crate::affordance::conversation::help("list")
     )]
     List(ConversationListArgs),
@@ -174,6 +174,9 @@ pub struct ConversationListArgs {
 
     #[arg(long, default_value_t = 15, help = "Maximum sessions count")]
     pub limit: usize,
+
+    #[arg(long, help = "Skip the implicit incremental sync before listing")]
+    pub no_sync: bool,
 
     #[arg(
         long,
