@@ -8,6 +8,7 @@ pub mod conversation_adapter_installer_fetch;
 pub mod conversation_adapters;
 pub mod conversation_cleanup;
 pub mod conversation_cleanup_candidates;
+pub(crate) mod conversation_legacy_reprojection;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
 pub(crate) mod conversation_plugin_enablement;

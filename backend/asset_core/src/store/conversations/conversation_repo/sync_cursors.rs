@@ -13,6 +13,7 @@
 //! 让旧表在下个工单被 DROP 之前仍然对外表现一致（UI / CLI / legacy 迁移路径不变）。
 
 use super::*;
+use sqlx::QueryBuilder;
 
 /// 一个同步流（= 一个数据源）的游标。
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -210,6 +211,44 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
     .map_err(StoreError::external)?;
 
     Ok(())
+}
+
+/// 作用域内最近一次**成功**同步完成时间（`RFC3339` 文本，无记录为 `None`）。
+///
+/// - `adapter_ids` 由调用方按「已声明启用（`plugin_enablements`）&& 非 web」收敛，
+///   本函数只负责 `adapter_id IN (...)` 的行过滤——**不得**把 web 账号游标算进来，
+///   网页记录导入同样写 `last_sync_status = 'completed'`（`web_record_repo/import.rs`）。
+/// - 状态用白名单 `completed` / `partial_success`：`failed` / `cancelled` / `running`
+///   都不能代表"最近一次成功同步"，否则超时中断会污染新鲜度展示。
+/// - `last_synced_at` 是 TEXT，历史回填可能混入 `Z` 后缀，因此用
+///   `ORDER BY julianday(...)` 而不是字符串 `MAX()` 比较，避免同一时刻错序。
+pub async fn latest_successful_conversation_sync_at_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    adapter_ids: &[String],
+) -> StoreResult<Option<String>> {
+    if adapter_ids.is_empty() {
+        return Ok(None);
+    }
+    let mut builder = QueryBuilder::<Sqlite>::new(
+        "SELECT last_synced_at FROM conversation_sync_cursors WHERE tenant_id = ",
+    );
+    builder.push_bind(tenant_id.to_string());
+    builder.push(
+        " AND last_sync_status IN ('completed', 'partial_success') \
+         AND last_synced_at IS NOT NULL AND adapter_id IN (",
+    );
+    let mut separated = builder.separated(", ");
+    for adapter_id in adapter_ids {
+        separated.push_bind(adapter_id.clone());
+    }
+    separated.push_unseparated(")");
+    builder.push(" ORDER BY julianday(last_synced_at) DESC LIMIT 1");
+    builder
+        .build_query_scalar::<String>()
+        .fetch_optional(pool)
+        .await
+        .map_err(StoreError::external)
 }
 
 #[cfg(test)]
