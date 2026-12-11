@@ -47,7 +47,7 @@ impl AppService {
     ///   不算成功），取 `julianday` 最大者。
     ///
     /// 纯读，零数据库迁移，绝不触发同步。
-    pub async fn latest_conversation_sync_at(
+    pub async fn conversation_last_sync_at(
         &self,
         adapter_id: Option<&str>,
     ) -> AppResult<Option<String>> {
@@ -91,6 +91,42 @@ impl AppService {
             },
         )
         .await
+    }
+
+    /// 带预算的前置轻量同步：CLI 不持有 `tokio-util` 依赖也能拿到超时保护。
+    ///
+    /// 内部建 `CancellationToken` 并用一个定时任务在 `budget` 到点后 `cancel()`，
+    /// 同步在最近的安全检查点退出；`await` 结束立即 `abort()` 定时器，绝不留悬挂任务。
+    ///
+    /// 超时语义是**可判定的错误**：预算耗尽后若同步以错误结束，统一归一为
+    /// `AppError::Timeout("conversation presync exceeded <budget> budget: <cause>")`，
+    /// 绝不返回半完成的 `Ok`，让 CLI 能区分「超时降级」与「正常完成」。
+    pub async fn sync_conversations_for_presync_with_budget(
+        &self,
+        params: ConversationSyncParams,
+        budget: std::time::Duration,
+    ) -> AppResult<Value> {
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let budget_reached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let timer_token = cancellation.clone();
+        let timer_flag = std::sync::Arc::clone(&budget_reached);
+        let timer = tokio::spawn(async move {
+            tokio::time::sleep(budget).await;
+            timer_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            timer_token.cancel();
+        });
+        let result = self
+            .sync_conversations_for_presync(params, Some(&cancellation))
+            .await;
+        timer.abort();
+        match result {
+            Err(error) if budget_reached.load(std::sync::atomic::Ordering::SeqCst) => {
+                Err(AppError::Timeout(format!(
+                    "conversation presync exceeded {budget:?} budget: {error}"
+                )))
+            }
+            other => other,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

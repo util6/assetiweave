@@ -3,7 +3,7 @@
 //!
 //! These cases run at the `AppService` seam against a temporary SQLite database
 //! and a temporary `ASSETIWEAVE_HOME`, mirroring `conversation_sync_outcome.rs`.
-//! They prove that `latest_conversation_sync_at` only aggregates *declared
+//! They prove that `conversation_last_sync_at` only aggregates *declared
 //! enabled* local `session` adapters with a success status, and that the
 //! conversation list read path never triggers a sync (the desktop ResidentHost
 //! boundary).
@@ -314,7 +314,7 @@ async fn last_sync_at_counts_only_successful_statuses_of_enabled_session_adapter
     .await;
 
     let latest = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(
@@ -349,7 +349,7 @@ async fn last_sync_at_treats_partial_success_as_success() {
     .await;
 
     let latest = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(
@@ -388,7 +388,7 @@ async fn last_sync_at_ignores_web_adapter_completed_rows() {
     .await;
 
     let latest = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(
@@ -429,7 +429,7 @@ async fn last_sync_at_ignores_adapters_without_enablement_declaration() {
     .await;
 
     let latest = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(
@@ -466,13 +466,13 @@ async fn last_sync_at_narrows_to_the_requested_adapter() {
     .await;
 
     let all = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(all.as_deref(), Some("2026-12-05T15:00:00+00:00"));
 
     let narrowed = service
-        .latest_conversation_sync_at(Some(first.adapter_id.as_str()))
+        .conversation_last_sync_at(Some(first.adapter_id.as_str()))
         .await
         .expect("latest sync time narrowed");
     assert_eq!(
@@ -490,13 +490,13 @@ async fn last_sync_at_is_empty_without_any_cursor_row() {
     install(&service, &session).await;
 
     let latest = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(latest, None, "never synced must be an empty value");
 
     let never_installed = service
-        .latest_conversation_sync_at(Some("not-installed-adapter"))
+        .conversation_last_sync_at(Some("not-installed-adapter"))
         .await
         .expect("latest sync time for unknown adapter");
     assert_eq!(never_installed, None);
@@ -519,7 +519,7 @@ async fn last_sync_at_is_empty_when_only_web_adapters_are_in_scope() {
     .await;
 
     let latest = service
-        .latest_conversation_sync_at(None)
+        .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(latest, None);

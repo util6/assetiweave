@@ -46,10 +46,16 @@ struct Fixture {
 /// （收尾查价台账 `local_model_bindings` 是否写入，是查价块跑没跑的观测点）。
 #[cfg(unix)]
 async fn install_fixture(service: &AppService, label: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!("assetiweave-{label}-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&root).unwrap();
+    install_fixture_with_script(service, label, FAST_SCRIPT).await
+}
 
-    let script_content = r#"#!/bin/sh
+/// 每轮读取睡 1s 的慢适配器：用于验证预算到点后的取消/超时语义。
+#[cfg(unix)]
+async fn install_slow_fixture(service: &AppService, label: &str) -> Fixture {
+    install_fixture_with_script(service, label, SLOW_SCRIPT).await
+}
+
+const FAST_SCRIPT: &str = r#"#!/bin/sh
 request=$(cat)
 case "$request" in
   *list_sessions*)
@@ -62,6 +68,31 @@ case "$request" in
     ;;
 esac
 "#;
+
+const SLOW_SCRIPT: &str = r#"#!/bin/sh
+request=$(cat)
+case "$request" in
+  *list_sessions*)
+    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"presync-slow-1","version_token":"v1"}}'
+    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
+    ;;
+  *)
+    sleep 4
+    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"presync-slow-1","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"hello","parts":[]}]}}}'
+    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
+    ;;
+esac
+"#;
+
+#[cfg(unix)]
+async fn install_fixture_with_script(
+    service: &AppService,
+    label: &str,
+    script_content: &str,
+) -> Fixture {
+    let root = std::env::temp_dir().join(format!("assetiweave-{label}-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+
     let script = write_test_script(&root, "adapter.sh", script_content);
     let script_entry = script
         .strip_prefix(&root)
@@ -267,7 +298,7 @@ async fn presync_entry_skips_price_lookup_while_explicit_sync_still_prices() {
     );
     assert!(
         service
-            .latest_conversation_sync_at(Some(fixture.adapter_id.as_str()))
+            .conversation_last_sync_at(Some(fixture.adapter_id.as_str()))
             .await
             .expect("latest sync at after presync")
             .is_some(),
@@ -284,6 +315,85 @@ async fn presync_entry_skips_price_lookup_while_explicit_sync_still_prices() {
         1,
         "explicit sync must still populate the pricing ledger"
     );
+
+    drop(service);
+    fs::remove_dir_all(fixture.root).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn presync_with_budget_reports_a_decidable_timeout_error() {
+    let service = AppService::open_with_db_path(temp_db_path("presync-budget-timeout"))
+        .await
+        .unwrap();
+    let fixture = install_slow_fixture(&service, "presync-budget-timeout").await;
+
+    let started = std::time::Instant::now();
+    let error = service
+        .sync_conversations_for_presync_with_budget(
+            sync_params(&fixture.source_id),
+            std::time::Duration::from_millis(120),
+        )
+        .await
+        .expect_err("an exhausted budget must not return a half-finished Ok");
+    let elapsed = started.elapsed();
+
+    match &error {
+        AppError::Timeout(message) => {
+            let lowered = message.to_ascii_lowercase();
+            assert!(
+                lowered.contains("budget") && lowered.contains("presync"),
+                "timeout message must be self-describing: {message}"
+            );
+        }
+        other => panic!("expected AppError::Timeout, got {other:?}"),
+    }
+    assert!(
+        elapsed < std::time::Duration::from_secs(3),
+        "the budget timer must cancel mid-flight instead of waiting out the 4s slow adapter: {elapsed:?}"
+    );
+    let completed_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_sync_cursors \
+         WHERE last_sync_status IN ('completed', 'partial_success')",
+    )
+    .fetch_one(service.pool())
+    .await
+    .expect("count successful cursors");
+    assert_eq!(
+        completed_rows, 0,
+        "a timed-out presync must never leave a successful cursor behind"
+    );
+
+    drop(service);
+    fs::remove_dir_all(fixture.root).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn presync_with_budget_completes_normally_inside_the_budget() {
+    let service = AppService::open_with_db_path(temp_db_path("presync-budget-ok"))
+        .await
+        .unwrap();
+    let fixture = install_fixture(&service, "presync-budget-ok").await;
+
+    let outcome = service
+        .sync_conversations_for_presync_with_budget(
+            sync_params(&fixture.source_id),
+            std::time::Duration::from_secs(10),
+        )
+        .await
+        .expect("a generous budget must let the presync complete");
+    assert_eq!(
+        outcome.get("newly_priced_models").and_then(Value::as_u64),
+        Some(0),
+        "the budget variant is still a price-lookup-free presync"
+    );
+    assert_eq!(
+        binding_rows(&service).await,
+        0,
+        "the budget variant must not enter the price lookup block either"
+    );
+    assert_eq!(cursor_rows(&service).await, 1);
 
     drop(service);
     fs::remove_dir_all(fixture.root).ok();
