@@ -71,16 +71,6 @@ impl AppService {
         .map_err(AppError::Store)
     }
 
-    /// [`AppService::conversation_last_sync_at`] 的等价别名。
-    ///
-    /// 跨工单接线期双名并存：任一对接方都不会因命名分歧编译失败。
-    pub async fn latest_conversation_sync_at(
-        &self,
-        adapter_id: Option<&str>,
-    ) -> AppResult<Option<String>> {
-        self.conversation_last_sync_at(adapter_id).await
-    }
-
     /// CLI `aiwc conversation list` 的前置轻量增量同步入口（#422）。
     ///
     /// 与显式 `aiwc conversation sync` **同源**（同一套编排流水线），唯一差异是跳过
