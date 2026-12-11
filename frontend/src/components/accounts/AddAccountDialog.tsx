@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 
+import { PillTabs, type PillTabItem } from "../common/PillTabs";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -9,6 +10,7 @@ import { notify } from "../../store/notifications/notificationStore";
 import {
   createGatewayInstance,
   listGatewayTemplates,
+  startOfficialOAuthLogin,
 } from "../../services/agentProviders";
 import type { GatewayTemplateView } from "../../types/accountImport";
 
@@ -24,13 +26,31 @@ const HOST_LABEL: Record<string, string> = {
   codebuddy: "CodeBuddy",
 };
 
+type AddAccountMode = "gateway" | "oauth";
+
+const MODES: PillTabItem<AddAccountMode>[] = [
+  { id: "gateway", label: "Coding Plan / 网关" },
+  { id: "oauth", label: "官方 OAuth 隔离登录" },
+];
+
+/**
+ * 后端只对「仓库内有据可查的原生授权入口」放行：Codex `login`、Claude Code `login`、
+ * Antigravity `acp --login`。其余引擎会被后端明确拒绝，因此这里不渲染无法成功的选项。
+ */
+const OAUTH_DRIVERS: { label: string; value: string }[] = [
+  { label: "Claude Code", value: "claude" },
+  { label: "Codex", value: "codex" },
+  { label: "Antigravity", value: "antigravity" },
+];
+
 /**
  * 「+ 添加账号」向导（工单 418）。
  *
- * 只提供本工单真正打通的通路：Coding Plan / 兼容网关模板与官方原生 API Key。
- * 官方 OAuth 隔离登录引导尚未落地，因此这里**不渲染任何占位入口**。
+ * 两条真实通路：Coding Plan / 兼容网关模板，以及官方 OAuth 隔离登录。后者提交后立即返回
+ * ADR-0017 任务句柄，隔离凭证落盘后由后台任务回填身份与协议能力，绝不顶掉本机默认主号。
  */
 export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) {
+  const [mode, setMode] = useState<AddAccountMode>("gateway");
   const [templates, setTemplates] = useState<GatewayTemplateView[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [host, setHost] = useState("");
@@ -39,6 +59,7 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [defaultModel, setDefaultModel] = useState("");
+  const [oauthDriver, setOauthDriver] = useState(OAUTH_DRIVERS[0]!.value);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -83,7 +104,7 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
     [templates],
   );
 
-  const submit = useCallback(async () => {
+  const submitGateway = useCallback(async () => {
     setSubmitting(true);
     try {
       await createGatewayInstance({
@@ -115,18 +136,42 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
     templateId,
   ]);
 
+  const submitOAuth = useCallback(async () => {
+    setSubmitting(true);
+    try {
+      await startOfficialOAuthLogin({
+        instanceId: instanceId.trim(),
+        driver: oauthDriver,
+        displayName: displayName.trim() || null,
+      });
+      notify.success("官方 OAuth 隔离登录已在后台启动，请在任务中心查看授权进度");
+      onCreated();
+      onClose();
+    } catch (error) {
+      notify.error(
+        error instanceof Error ? error.message : "启动官方 OAuth 登录失败",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }, [displayName, instanceId, oauthDriver, onClose, onCreated]);
+
   const canSubmit =
     !submitting &&
-    Boolean(template) &&
     instanceId.trim().length > 0 &&
-    apiKey.trim().length > 0 &&
-    Boolean(host);
+    (mode === "gateway"
+      ? Boolean(template) && apiKey.trim().length > 0 && Boolean(host)
+      : Boolean(oauthDriver));
 
   return (
     <DialogFrame
       busy={submitting}
       closeLabel="关闭添加账号"
-      description="API Key 只写入 0600 敏感环境文件，绝不明文进入控制面数据库。"
+      description={
+        mode === "gateway"
+          ? "API Key 只写入 0600 敏感环境文件，绝不明文进入控制面数据库。"
+          : "先物化隔离目录并剥离父进程认证变量，再引导原厂授权；绝不顶掉本机默认主号。"
+      }
       footer={
         <>
           <Button
@@ -139,11 +184,17 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
           </Button>
           <Button
             disabled={!canSubmit}
-            onClick={() => void submit()}
+            onClick={() =>
+              void (mode === "gateway" ? submitGateway() : submitOAuth())
+            }
             size="default"
             variant="default"
           >
-            {submitting ? "创建中…" : "创建账号"}
+            {submitting
+              ? "提交中…"
+              : mode === "gateway"
+                ? "创建账号"
+                : "开始官方登录"}
           </Button>
         </>
       }
@@ -153,37 +204,59 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
       title="添加账号"
     >
       <div className="flex flex-col gap-4">
-        <Field label="模板">
-          <SimpleSelect
-            ariaLabel="网关模板"
-            onChange={selectTemplate}
-            options={templates.map((entry) => ({
-              label: entry.label,
-              value: entry.id,
-            }))}
-            placeholder="选择 Coding Plan / 网关模板"
-            value={templateId}
-          />
-        </Field>
+        <PillTabs<AddAccountMode>
+          activeId={mode}
+          ariaLabel="添加账号方式"
+          items={MODES}
+          onSelect={(id) => setMode(id)}
+          size="sm"
+        />
 
-        {template ? (
-          <p className="text-body-sm text-on-surface-variant">
-            {template.description}
-          </p>
-        ) : null}
+        {mode === "gateway" ? (
+          <>
+            <Field label="模板">
+              <SimpleSelect
+                ariaLabel="网关模板"
+                onChange={selectTemplate}
+                options={templates.map((entry) => ({
+                  label: entry.label,
+                  value: entry.id,
+                }))}
+                placeholder="选择 Coding Plan / 网关模板"
+                value={templateId}
+              />
+            </Field>
 
-        <Field label="宿主引擎">
-          <SimpleSelect
-            ariaLabel="宿主引擎"
-            onChange={setHost}
-            options={(template?.hosts ?? []).map((entry) => ({
-              label: HOST_LABEL[entry] ?? entry,
-              value: entry,
-            }))}
-            placeholder="选择宿主引擎"
-            value={host}
-          />
-        </Field>
+            {template ? (
+              <p className="text-body-sm text-on-surface-variant">
+                {template.description}
+              </p>
+            ) : null}
+
+            <Field label="宿主引擎">
+              <SimpleSelect
+                ariaLabel="宿主引擎"
+                onChange={setHost}
+                options={(template?.hosts ?? []).map((entry) => ({
+                  label: HOST_LABEL[entry] ?? entry,
+                  value: entry,
+                }))}
+                placeholder="选择宿主引擎"
+                value={host}
+              />
+            </Field>
+          </>
+        ) : (
+          <Field label="引擎">
+            <SimpleSelect
+              ariaLabel="官方 OAuth 引擎"
+              onChange={setOauthDriver}
+              options={OAUTH_DRIVERS}
+              placeholder="选择引擎"
+              value={oauthDriver}
+            />
+          </Field>
+        )}
 
         <Field label="实例 ID">
           <Input
@@ -201,29 +274,33 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
           />
         </Field>
 
-        <Field label="Base URL">
-          <Input
-            onChange={(event) => setBaseUrl(event.target.value)}
-            placeholder="https://…"
-            value={baseUrl}
-          />
-        </Field>
+        {mode === "gateway" ? (
+          <>
+            <Field label="Base URL">
+              <Input
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder="https://…"
+                value={baseUrl}
+              />
+            </Field>
 
-        <Field label="默认模型（可选）">
-          <Input
-            onChange={(event) => setDefaultModel(event.target.value)}
-            value={defaultModel}
-          />
-        </Field>
+            <Field label="默认模型（可选）">
+              <Input
+                onChange={(event) => setDefaultModel(event.target.value)}
+                value={defaultModel}
+              />
+            </Field>
 
-        <Field label="API Key">
-          <Input
-            autoComplete="off"
-            onChange={(event) => setApiKey(event.target.value)}
-            type="password"
-            value={apiKey}
-          />
-        </Field>
+            <Field label="API Key">
+              <Input
+                autoComplete="off"
+                onChange={(event) => setApiKey(event.target.value)}
+                type="password"
+                value={apiKey}
+              />
+            </Field>
+          </>
+        ) : null}
       </div>
     </DialogFrame>
   );

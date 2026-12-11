@@ -8,8 +8,10 @@
 //! * `list_gateway_templates` / `create_gateway_instance` expose the declarative registry. An
 //!   API key submitted here lands in the instance's `0600` env blob and never in SQLite.
 //!
-//! No command spawns a vendor subprocess: an import dispatches the two-stage lightweight
-//! handshake probe detached, so the UI is never blocked on a vendor process.
+//! No command spawns a vendor subprocess inline: the two-stage lightweight handshake probe for
+//! freshly imported instances is dispatched as an ADR-0017 pipeline task with compile-time
+//! `stages::*` constants and RAII stage guards, so the UI is never blocked on a vendor process
+//! and the task centre shows real progress.
 
 use agent_providers::account_import::{
     AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportSourceRoots,
@@ -23,6 +25,10 @@ use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
+use crate::backend::infrastructure::tasks::{
+    stages, task_context::TaskContext, InfraError, PipelineDescriptor, TaskKind, TaskOutput,
+    TaskSpec,
+};
 
 /// One classified candidate in the import preview.
 #[derive(Clone, Debug, serde::Serialize, schemars::JsonSchema)]
@@ -159,6 +165,78 @@ pub(crate) async fn preview_account_import(
     Ok(preview_view(preview, &roots))
 }
 
+/// Dispatches the two-stage lightweight handshake probe for freshly imported instances.
+///
+/// Stage one is the passive probe (no session may start); stage two is the zero-session
+/// `initialize` handshake that fills identity, plan and capability truth into the control-plane
+/// cache. Both stages are compile-time `stages::*` constants entered through RAII guards, so the
+/// task centre shows real progress instead of an opaque background job.
+fn dispatch_import_probe_task(state: &AppState, instances: Vec<ProviderInstanceId>) {
+    if instances.is_empty() {
+        return;
+    }
+    let provider = state.provider_service.clone();
+    let service = AppService::from_runtime(&state.runtime);
+    let pipeline = PipelineDescriptor::builder()
+        .stage(stages::ACCOUNT_IMPORT_PROBE_PASSIVE, "被动探活（零会话）")
+        .stage(
+            stages::ACCOUNT_IMPORT_PROBE_HANDSHAKE,
+            "零会话握手回填身份与协议能力",
+        )
+        .build();
+    let spec = TaskSpec::new(
+        TaskKind::ProviderOps,
+        Some("account_import_probe".to_string()),
+    )
+    .with_title("导入账号轻量探活")
+    .with_pipeline(pipeline);
+
+    let spawned = service.spawn_pipeline_task(spec, move |cx: TaskContext| async move {
+        let total = instances.len() as u64;
+        {
+            let mut stage = cx.enter_stage(stages::ACCOUNT_IMPORT_PROBE_PASSIVE);
+            for (index, instance_id) in instances.iter().enumerate() {
+                if cx.is_cancelled() {
+                    return Err(InfraError::Cancelled("导入探活已取消".to_string()));
+                }
+                stage.progress(index as u64, Some(total), Some(instance_id.to_string()));
+                if let Err(error) = provider.probe_passive(instance_id).await {
+                    stage.record_failure(
+                        "account_import_probe_passive",
+                        error.user_message(),
+                        true,
+                    );
+                }
+            }
+            stage.progress(total, Some(total), Some("被动探活完成".to_string()));
+        }
+        {
+            let mut stage = cx.enter_stage(stages::ACCOUNT_IMPORT_PROBE_HANDSHAKE);
+            for (index, instance_id) in instances.iter().enumerate() {
+                if cx.is_cancelled() {
+                    return Err(InfraError::Cancelled("导入探活已取消".to_string()));
+                }
+                stage.progress(index as u64, Some(total), Some(instance_id.to_string()));
+                if let Err(error) = provider.handshake_capabilities(instance_id).await {
+                    stage.record_failure(
+                        "account_import_probe_handshake",
+                        error.user_message(),
+                        true,
+                    );
+                }
+            }
+            stage.progress(total, Some(total), Some("握手完成".to_string()));
+        }
+        Ok(TaskOutput::with_summary(
+            serde_json::json!({ "probed": instances.len() }),
+            "导入账号轻量探活完成",
+        ))
+    });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "failed to dispatch the imported-account probe pipeline task");
+    }
+}
+
 /// Applies the import and returns what it did.
 #[tauri::command]
 pub(crate) async fn apply_account_import(
@@ -171,6 +249,7 @@ pub(crate) async fn apply_account_import(
         .apply_account_import_with_progress(&roots, None)
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
+    dispatch_import_probe_task(&state, report.probed.clone());
     Ok(AccountImportReportView {
         imported: report.imported.iter().map(ToString::to_string).collect(),
         refreshed: report.refreshed.iter().map(ToString::to_string).collect(),

@@ -1419,6 +1419,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "apply_account_import",
         "list_gateway_templates",
         "create_gateway_instance",
+        "start_official_oauth_login",
         "get_acp_market_catalog",
         "refresh_acp_market_catalog",
         "check_acp_market_updates",

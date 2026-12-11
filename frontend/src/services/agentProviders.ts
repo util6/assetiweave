@@ -13,6 +13,7 @@ import type {
   AccountImportReportView,
   CreateGatewayInstanceInput,
   GatewayTemplateView,
+  OfficialOAuthLoginInput,
 } from "../types/accountImport";
 import type { TaskView } from "../types/taskCenter";
 import type {
@@ -347,8 +348,25 @@ export async function createGatewayInstance(
   });
 }
 
-/** 读取全部账号的缓存配额快照（纯缓存，零上游请求、零子进程）。 */
-export async function listAccountUsageSources(): Promise<AccountUsageSource[]> {
+/**
+ * 官方 OAuth 隔离登录（ADR-0017 三阶段后台流水线：物化隔离目录 → 原厂授权 → 零污染探活）。
+ *
+ * 立即返回任务句柄；隔离凭证落盘后后端自动回填身份与协议能力缓存，且绝不触碰本机默认主号。
+ */
+export async function startOfficialOAuthLogin(
+  input: OfficialOAuthLoginInput,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("start_official_oauth_login", {
+    params: {
+      instanceId: input.instanceId,
+      driver: input.driver,
+      displayName: input.displayName ?? null,
+    },
+  });
+}
+
+/** 读取全部账号的缓存配额快照（纯缓存，零上游请求、零子进程）。 */export async function listAccountUsageSources(): Promise<AccountUsageSource[]> {
   if (!isTauriRuntime()) return EMPTY_USAGE_SOURCES;
   return invoke<AccountUsageSource[]>("list_account_usage_sources");
 }

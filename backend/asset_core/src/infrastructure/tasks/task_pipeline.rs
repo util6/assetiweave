@@ -85,6 +85,22 @@ pub mod stages {
     // 复用同一对阶段，只是裁决结果不同。
     pub const ACCOUNT_QUOTA_PLAN: &str = "account_quota_plan";
     pub const ACCOUNT_QUOTA_FETCH: &str = "account_quota_fetch";
+
+    // 官方 OAuth 隔离登录引导 (#418)
+    //
+    // 三阶段编译期常量：先物化目标实例的 AuthOverlay / IsolatedData 隔离目录并剥离父进程
+    // 认证变量（绝不在此阶段启动任何子进程），再引导原厂官方授权并等待隔离凭证落盘，
+    // 最后跑零污染两阶段探活把身份与协议能力真相写回控制面缓存。
+    pub const ACCOUNT_OAUTH_ISOLATE: &str = "account_oauth_isolate";
+    pub const ACCOUNT_OAUTH_AUTHORIZE: &str = "account_oauth_authorize";
+    pub const ACCOUNT_OAUTH_PROBE: &str = "account_oauth_probe";
+
+    // 外部账号导入后的后台轻量握手探活 (#418)
+    //
+    // 两阶段编译期常量：先被动探活（绝不允许开启任何会话），再跑零会话 `initialize`
+    // 握手把身份与协议能力真相写回控制面缓存。
+    pub const ACCOUNT_IMPORT_PROBE_PASSIVE: &str = "account_import_probe_passive";
+    pub const ACCOUNT_IMPORT_PROBE_HANDSHAKE: &str = "account_import_probe_handshake";
 }
 
 /// 开放任务分类。

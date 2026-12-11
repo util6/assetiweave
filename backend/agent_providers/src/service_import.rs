@@ -4,6 +4,10 @@
 //! the neutral [`crate::account_import`] module; this file is only the control-plane seam that
 //! binds it to the instance repository, the `0600` credential store and the engine-native
 //! `AuthOverlay` materialization.
+//!
+//! This crate never links `asset_core`, so it deliberately spawns **no** background work of
+//! its own: the two-stage lightweight handshake probe for freshly imported instances is
+//! dispatched by the host as an ADR-0017 pipeline task (see `report.probed`).
 
 use agent_contracts::{
     DriverKind, PortablePath, ProviderInstanceConfig, ProviderInstanceId, StorageLayout,
@@ -155,7 +159,6 @@ impl ProviderService {
             }
         }
 
-        self.dispatch_import_probes(report.probed.clone());
         Ok(report)
     }
 
@@ -189,25 +192,6 @@ impl ProviderService {
             record.config.region.as_deref(),
         )?;
         Ok(())
-    }
-
-    /// Dispatches the background two-stage lightweight handshake probe for freshly imported
-    /// instances.
-    ///
-    /// Stage one is the passive probe (no session may start); stage two is the zero-session
-    /// `initialize` handshake that fills identity, plan and capability truth into the cache.
-    /// Both run detached: an import must never block on a vendor process.
-    fn dispatch_import_probes(&self, instances: Vec<ProviderInstanceId>) {
-        if instances.is_empty() {
-            return;
-        }
-        let service = self.clone();
-        tokio::spawn(async move {
-            for instance_id in instances {
-                let _ = service.probe_passive(&instance_id).await;
-                let _ = service.handshake_capabilities(&instance_id).await;
-            }
-        });
     }
 
     // ---- Coding Plan / compatible-gateway templates -----------------------

@@ -71,3 +71,15 @@ export interface CreateGatewayInstanceInput {
   apiKey: string;
   defaultModel?: string | null;
 }
+
+/**
+ * 官方 OAuth 隔离登录的提交形态（#418）。
+ *
+ * 后端先物化目标实例的隔离目录并剥离父进程认证变量，再引导原厂官方授权；
+ * 调用立即返回 ADR-0017 任务句柄，UI 绝不阻塞在厂商进程上。
+ */
+export interface OfficialOAuthLoginInput {
+  instanceId: string;
+  driver: string;
+  displayName?: string | null;
+}

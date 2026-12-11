@@ -42,6 +42,7 @@ const previewAccountImport = vi.fn();
 const applyAccountImport = vi.fn();
 const listGatewayTemplates = vi.fn();
 const createGatewayInstance = vi.fn();
+const startOfficialOAuthLogin = vi.fn();
 const listAccountUsageSources = vi.fn();
 const refreshAccountUsageSources = vi.fn();
 const refreshAccountUsageSource = vi.fn();
@@ -67,6 +68,7 @@ vi.mock("../../services/agentProviders", () => ({
   applyAccountImport: (path?: string | null) => applyAccountImport(path),
   listGatewayTemplates: () => listGatewayTemplates(),
   createGatewayInstance: (input: unknown) => createGatewayInstance(input),
+  startOfficialOAuthLogin: (input: unknown) => startOfficialOAuthLogin(input),
   listAccountUsageSources: () => listAccountUsageSources(),
   refreshAccountUsageSources: () => refreshAccountUsageSources(),
   refreshAccountUsageSource: (id: string) => refreshAccountUsageSource(id),
@@ -251,6 +253,7 @@ beforeEach(() => {
     },
   ]);
   createGatewayInstance.mockResolvedValue(CLAUDE_WORK);
+  startOfficialOAuthLogin.mockResolvedValue({ id: "task-oauth" });
   listAccountUsageSources.mockResolvedValue([CLAUDE_WORK_USAGE]);
   refreshAccountUsageSources.mockResolvedValue({ id: "task-quota-auto" });
   refreshAccountUsageSource.mockResolvedValue({ id: "task-quota-manual" });
@@ -467,6 +470,35 @@ describe("accounts workspace", () => {
         }),
       );
     });
+  });
+
+  it("starts an official OAuth isolated login as a background task", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+    fireEvent.click(screen.getByRole("button", { name: /添加账号/ }));
+
+    expect(
+      await screen.findByRole("heading", { name: "添加账号" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "官方 OAuth 隔离登录" }));
+    fireEvent.change(screen.getByPlaceholderText("glm-work"), {
+      target: { value: "claude-oauth" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /开始官方登录/ }));
+
+    await waitFor(() => {
+      expect(startOfficialOAuthLogin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instanceId: "claude-oauth",
+          driver: "claude",
+        }),
+      );
+    });
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.some((item) => item.tone === "success"),
+    ).toBe(true);
   });
 
   it("isolates the local list scroll from the primary detail scroll that drives header collapse", async () => {

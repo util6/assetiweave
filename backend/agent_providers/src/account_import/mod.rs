@@ -19,6 +19,19 @@
 //! summary index and legacy JSON), the local-key `AES-256-GCM` envelope, `.bak` fallbacks,
 //! pending-OAuth filtering and dual-region CodeBuddy stores — plus the conversion of a decoded
 //! snapshot into the target engine's native `AuthOverlay` credential files.
+//!
+//! # Honest limit: the external schema is inferred, not observed
+//!
+//! **No real `~/.cockpit_tools` data was available while this module was written.** Every
+//! index file name (`accounts.json`, `antigravity_accounts.sqlite`, `codex_accounts.*`,
+//! `claude_accounts.*`, `codebuddy_accounts.*`, `codebuddy_cn_accounts.*`), every envelope
+//! field (`SecureAccountEnvelope` and the historical `token_encrypted`) and every account
+//! field name below is **inferred from the ticket's filenames plus tolerant multi-alias
+//! parsing** — `sources.rs` deliberately accepts several spellings per field for exactly this
+//! reason. Nothing here has been validated against a real third-party store, so a machine
+//! whose store uses a spelling this build does not list will read as "no accounts found" or
+//! "credential not decodable read-only" rather than importing anything wrong. Treat the alias
+//! lists as a hypothesis to be confirmed against real data, not as a verified contract.
 
 mod envelope;
 mod materialize;
@@ -289,8 +302,12 @@ pub struct AccountImportReport {
     pub refreshed: Vec<ProviderInstanceId>,
     pub skipped: usize,
     pub failed: Vec<AccountImportFailure>,
-    /// Instances whose native `AuthOverlay` credential was written and whose background
-    /// two-stage handshake probe was dispatched.
+    /// Instances whose native `AuthOverlay` credential was written and which the host must
+    /// probe next.
+    ///
+    /// The two-stage lightweight handshake probe is **not** dispatched from this crate:
+    /// `agent_providers` never links `asset_core`, so the host runs it as an ADR-0017 pipeline
+    /// task with compile-time `stages::*` constants and RAII stage guards.
     pub probed: Vec<ProviderInstanceId>,
 }
 

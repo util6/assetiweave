@@ -29,6 +29,7 @@ mod execution_workspace;
 pub mod gateway_templates;
 pub mod manifest;
 pub mod model_preferences;
+pub mod oauth_login;
 pub mod paths;
 pub mod quota;
 pub mod registry;
@@ -70,6 +71,10 @@ pub use gateway_templates::{
 };
 pub use manifest::ModelManifestStore;
 pub use model_preferences::apply_model_preferences;
+pub use oauth_login::{
+    OAuthLoginHost, OAuthLoginOutcome, OAuthLoginPlan, OAuthLoginRequest,
+    DEFAULT_CREDENTIAL_TIMEOUT,
+};
 pub use paths::{ControlPlanePaths, PathAnchors};
 pub use quota::{
     HttpQuotaClient, ProviderUsageAggregate, ProviderUsagePool, ProviderUsagePoolMember,

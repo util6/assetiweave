@@ -27,6 +27,8 @@ pub(crate) mod market;
 #[macro_use]
 pub(crate) mod models;
 #[macro_use]
+pub(crate) mod oauth;
+#[macro_use]
 pub(crate) mod params;
 #[macro_use]
 pub(crate) mod quota;
@@ -52,6 +54,7 @@ pub(crate) use market::{
     refresh_acp_market_catalog, reset_acp_market_registry_source, set_acp_market_registry_source,
 };
 pub(crate) use models::{list_provider_models, update_provider_instance_models};
+pub(crate) use oauth::start_official_oauth_login;
 pub(crate) use params::{
     update_provider_instance_env_vars, update_provider_instance_model_preferences,
     update_provider_instance_runtime_params,

@@ -364,6 +364,7 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "asset_core",
+ "async-trait",
  "base64 0.22.1",
  "bzip2",
  "camino",
