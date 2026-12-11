@@ -1,4 +1,15 @@
 //! Per-instance `CLAUDE_CONFIG_DIR` resolution and process environment isolation.
+//!
+//! # Known gap (#416 Track A)
+//!
+//! Claude Code has **no** `AuthOverlay` here yet. `resolve_claude_home` picks a single
+//! directory (`isolated_dir`, else `shared_home_dir`, else `~/.claude`) and points
+//! `CLAUDE_CONFIG_DIR` straight at it, so a managed account gets a fully separate config root
+//! rather than the thin "credentials private, sessions shared" overlay the Codex and CodeBuddy
+//! drivers implement. Shared session / archive / skill / command directories are not projected
+//! back to the native home through single-level symlinks, and a non-symlink copy at the target
+//! is not detected as a conflict. Closing this needs the real `~/.claude` entry set, which is
+//! deliberately not guessed at here.
 
 use std::{
     collections::HashMap,

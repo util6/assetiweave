@@ -103,3 +103,34 @@ fn sandbox_layout_is_isolated_data_and_keeps_native_home() {
         &native.to_string_lossy()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_managed_data_root_is_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = tempfile::tempdir().expect("root");
+    let layout = resolve_opencode_data_layout(&config("alpha"), root.path());
+    prepare_opencode_data(&layout).expect("prepare");
+
+    let mode = std::fs::metadata(&layout.managed_data_dir)
+        .expect("meta")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700, "the managed data root holds the OAuth database");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_managed_data_root_replaced_by_a_link_is_refused() {
+    let root = tempfile::tempdir().expect("root");
+    let layout = resolve_opencode_data_layout(&config("alpha"), root.path());
+    let elsewhere = root.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+    std::fs::create_dir_all(layout.managed_data_dir.parent().expect("parent")).expect("parent");
+    std::os::unix::fs::symlink(&elsewhere, &layout.managed_data_dir).expect("plant link");
+
+    let error = prepare_opencode_data(&layout).expect_err("a linked managed root must be refused");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+}

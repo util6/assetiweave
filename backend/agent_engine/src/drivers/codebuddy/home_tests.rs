@@ -143,3 +143,55 @@ fn overlay_must_differ_from_native() {
     let error = materialize_codebuddy_overlay(&layout).expect_err("must refuse");
     assert!(matches!(error, CodeBuddyHomeError::PathConflict { .. }));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_overlay_is_private_and_the_native_config_dir_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let native = temp.path().join("native");
+    let overlay = temp.path().join("overlay");
+    std::fs::create_dir_all(&native).expect("native");
+    std::fs::set_permissions(&native, std::fs::Permissions::from_mode(0o755)).expect("native mode");
+
+    let layout = CodeBuddyHomeLayout {
+        native_config_dir: native.clone(),
+        overlay_dir: overlay.clone(),
+        continuation_key: "codebuddy:home:test".to_string(),
+    };
+    materialize_codebuddy_overlay(&layout).expect("materialize");
+
+    let overlay_mode = std::fs::metadata(&overlay).expect("overlay meta").permissions().mode() & 0o777;
+    assert_eq!(overlay_mode, 0o700, "the managed overlay must be private");
+
+    let native_mode = std::fs::metadata(&native).expect("native meta").permissions().mode() & 0o777;
+    assert_eq!(
+        native_mode, 0o755,
+        "the vendor's own config dir must not be chmod-ed by us"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_overlay_replaced_by_a_link_is_refused() {
+    let temp = tempfile::tempdir().expect("temp");
+    let native = temp.path().join("native");
+    let elsewhere = temp.path().join("elsewhere");
+    let overlay = temp.path().join("overlay");
+    std::fs::create_dir_all(&native).expect("native");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+    std::os::unix::fs::symlink(&elsewhere, &overlay).expect("plant link");
+
+    let layout = CodeBuddyHomeLayout {
+        native_config_dir: native,
+        overlay_dir: overlay,
+        continuation_key: "codebuddy:home:test".to_string(),
+    };
+    let error = materialize_codebuddy_overlay(&layout)
+        .expect_err("a linked managed overlay must be refused");
+    assert!(
+        matches!(error, CodeBuddyHomeError::ManagedDirectoryNotPrivate { .. }),
+        "unexpected error: {error:?}"
+    );
+}

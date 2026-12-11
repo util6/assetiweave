@@ -112,9 +112,30 @@ pub fn apply_opencode_environment(env: &mut BTreeMap<String, String>, layout: &O
     );
 }
 
-/// Creates the managed data root for one instance.
+/// Creates the managed data root for one instance at `0700`.
+///
+/// This root holds OpenCode's OAuth database, so it is app-owned and private. A directory a
+/// previous process replaced with a link is refused rather than followed: following it would
+/// hand one instance's sign-in to another.
 pub fn prepare_opencode_data(layout: &OpenCodeDataLayout) -> io::Result<()> {
-    std::fs::create_dir_all(&layout.managed_data_dir)
+    let path = &layout.managed_data_dir;
+    std::fs::create_dir_all(path)?;
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "managed OpenCode data root {} is not a real directory",
+                path.display()
+            ),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// True when a plan produced for OpenCode leaves `HOME` native.

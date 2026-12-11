@@ -3,9 +3,17 @@
 //! [`StorageLayout::NativePrimary`] reuses the developer's real `~/.gemini`: a single local
 //! machine already has exactly one Antigravity login there, and an empty profile can never be
 //! signed in. [`StorageLayout::AuthOverlay`] places a thin managed directory below the control
-//! plane's state root and links every shared entry back to `~/.gemini` (see `overlay.rs`), so a
-//! managed account keeps its credentials private while its sessions stay where the user reads
-//! them. [`StorageLayout::IsolatedData`] is not an Antigravity layout and is rejected.
+//! plane's state root and keeps its own files private to the instance (`0700` directories,
+//! `0600` atomic writes, a linked directory or file is refused rather than followed).
+//! [`StorageLayout::IsolatedData`] is not an Antigravity layout and is rejected.
+//!
+//! # Known gap (#416 Track A)
+//!
+//! An `AuthOverlay` Antigravity profile does **not** yet project the native home's shared
+//! entries (sessions, archives, skills, rules, commands, cross-process write locks) back through
+//! single-level symlinks the way the Codex and CodeBuddy overlays do. Until that lands, a
+//! managed Antigravity account sees an empty session history in its own profile. The overlay
+//! directory policy below is therefore "credentials private, data not yet shared".
 
 use std::path::{Path, PathBuf};
 

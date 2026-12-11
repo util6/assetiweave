@@ -155,3 +155,48 @@ fn portable_anchors_expand_under_host_home() {
         std::path::PathBuf::from("/Users/example/.assetiweave/local-data/codex/work")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_shadow_home_is_private_and_the_shared_home_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempdir().expect("temp");
+    let shared = temp.path().join("shared");
+    let shadow = temp.path().join("shadow");
+    // A pre-existing vendor home with the user's own mode must never be chmod-ed.
+    fs::create_dir_all(&shared).expect("shared");
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).expect("shared mode");
+
+    let layout = resolve_codex_home_layout(&config(&shared, Some(&shadow)), temp.path());
+    materialize_codex_shadow_home(&layout).expect("materialize");
+
+    let shadow_mode = fs::metadata(&shadow).expect("shadow meta").permissions().mode() & 0o777;
+    assert_eq!(shadow_mode, 0o700, "the managed shadow home must be private");
+
+    let shared_mode = fs::metadata(&shared).expect("shared meta").permissions().mode() & 0o777;
+    assert_eq!(
+        shared_mode, 0o755,
+        "the vendor's own home must not be chmod-ed by us"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shadow_home_replaced_by_a_link_is_refused() {
+    let temp = tempdir().expect("temp");
+    let shared = temp.path().join("shared");
+    let elsewhere = temp.path().join("elsewhere");
+    let shadow = temp.path().join("shadow");
+    fs::create_dir_all(&shared).expect("shared");
+    fs::create_dir_all(&elsewhere).expect("elsewhere");
+    std::os::unix::fs::symlink(&elsewhere, &shadow).expect("plant link");
+
+    let layout = resolve_codex_home_layout(&config(&shared, Some(&shadow)), temp.path());
+    let error = materialize_codex_shadow_home(&layout)
+        .expect_err("a linked managed directory must be refused");
+    assert!(
+        matches!(error, CodexHomeError::ManagedDirectoryNotPrivate { .. }),
+        "unexpected error: {error:?}"
+    );
+}

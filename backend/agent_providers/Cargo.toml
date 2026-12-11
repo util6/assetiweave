@@ -3,7 +3,7 @@ name = "agent_providers"
 version = "0.7.0"
 edition = "2021"
 rust-version = "1.96.0"
-description = "Stateful provider control-plane service, multi-account storage, and Cockpit import"
+description = "Stateful provider control-plane service, multi-account storage, and external account import"
 license = "MIT"
 publish = false
 

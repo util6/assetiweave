@@ -1,7 +1,7 @@
 //! Claude-specific launch options that live in `driver_config`.
 //!
 //! `driver_config` for Claude is tolerant (no `deny_unknown_fields`), but the keys here are
-//! the canonical spelling the detail panel writes — `camelCase`, matching T3 Code's panel:
+//! the canonical spelling the detail panel writes — `camelCase`, matching the desktop panel:
 //!
 //! * `autoCompactAfter` — integer token threshold, clamped to `[100_000, 1_000_000]`.
 //! * `compactIdleThreads` — `off` / `auto` / `aggressive`.

@@ -71,6 +71,12 @@ pub enum CodeBuddyHomeError {
         #[source]
         source: io::Error,
     },
+    #[error(
+        "CodeBuddy managed overlay directory '{path}' is not a real directory. It was replaced \
+         by a link or a file; delete it and retry so credentials stay inside this instance's own \
+         tree."
+    )]
+    ManagedDirectoryNotPrivate { path: PathBuf },
 }
 
 fn io_error(path: &Path, source: io::Error) -> CodeBuddyHomeError {
@@ -145,6 +151,29 @@ pub fn resolve_codebuddy_home_layout(
 
 fn create_dir(path: &Path) -> Result<(), CodeBuddyHomeError> {
     fs::create_dir_all(path).map_err(|error| io_error(path, error))
+}
+
+/// Creates the app-owned overlay directory at `0700`.
+///
+/// Never applied to the native config directory: chmod-ing the vendor's own directory would
+/// mutate the user's install. An overlay a previous process replaced with a link is refused
+/// rather than followed, because following it would make every later `0600` credential write
+/// land inside someone else's tree.
+fn create_private_dir(path: &Path) -> Result<(), CodeBuddyHomeError> {
+    create_dir(path)?;
+    let metadata = fs::symlink_metadata(path).map_err(|error| io_error(path, error))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(CodeBuddyHomeError::ManagedDirectoryNotPrivate {
+            path: path.to_path_buf(),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|error| io_error(path, error))?;
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -231,7 +260,7 @@ pub fn materialize_codebuddy_overlay(
     }
 
     create_dir(&layout.native_config_dir)?;
-    create_dir(&layout.overlay_dir)?;
+    create_private_dir(&layout.overlay_dir)?;
 
     let mut entries: BTreeSet<String> = PROJECTED_NATIVE_ENTRIES
         .iter()

@@ -104,6 +104,11 @@ pub enum CodexHomeError {
         #[source]
         source: io::Error,
     },
+    #[error(
+        "Codex managed directory '{path}' is not a real directory. It was replaced by a link or \
+         a file; delete it and retry so credentials stay inside this instance's own tree."
+    )]
+    ManagedDirectoryNotPrivate { path: PathBuf },
 }
 
 fn io_error(path: &Path, source: io::Error) -> CodexHomeError {
@@ -181,6 +186,29 @@ pub fn resolve_codex_home_layout(
 
 fn create_dir(path: &Path) -> Result<(), CodexHomeError> {
     fs::create_dir_all(path).map_err(|error| io_error(path, error))
+}
+
+/// Creates an app-owned managed directory at `0700`.
+///
+/// Only ever applied to the Shadow Home, never to the shared `CODEX_HOME`: chmod-ing the
+/// vendor's own directory would mutate the user's install. A managed directory that a previous
+/// process replaced with a link is refused rather than followed, because following it would
+/// make every later `0600` credential write land inside someone else's tree.
+fn create_private_dir(path: &Path) -> Result<(), CodexHomeError> {
+    create_dir(path)?;
+    let metadata = fs::symlink_metadata(path).map_err(|error| io_error(path, error))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(CodexHomeError::ManagedDirectoryNotPrivate {
+            path: path.to_path_buf(),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|error| io_error(path, error))?;
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -269,7 +297,7 @@ pub fn materialize_codex_shadow_home(layout: &CodexHomeLayout) -> Result<(), Cod
     }
 
     create_dir(&layout.shared_home)?;
-    create_dir(shadow)?;
+    create_private_dir(shadow)?;
     for directory in KNOWN_SHARED_DIRECTORIES {
         create_dir(&layout.shared_home.join(directory))?;
     }
