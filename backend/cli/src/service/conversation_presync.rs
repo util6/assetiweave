@@ -61,6 +61,14 @@ impl PresyncOutcome {
             warning: None,
         }
     }
+
+    /// 作用域内没有可同步的对象（例如 `--adapter` 指向 web 适配器）：不触发同步，也不告警。
+    pub fn empty() -> Self {
+        Self {
+            status: ConversationSyncStatus::Empty,
+            warning: None,
+        }
+    }
 }
 
 /// 读取前置同步预算：环境变量毫秒数，缺省或无法解析回落 10 秒。

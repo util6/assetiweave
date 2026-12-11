@@ -492,6 +492,14 @@ impl CliService {
         if skip {
             return conversation_presync::PresyncOutcome::skipped();
         }
+        // web 适配器的记录不走 session 同步流水线：按作用域直接判为「无可同步对象」，
+        // 不要让它落到 `no matching conversation sources` 的 failed 告警里。
+        if let Some(adapter_id) = adapter {
+            let adapters = self.list_conversation_adapters().await.unwrap_or_default();
+            if conversation_presync::is_web_scope_adapter(&adapters, adapter_id) {
+                return conversation_presync::PresyncOutcome::empty();
+            }
+        }
         let params = ConversationSyncParams {
             source_id: None,
             adapter_id: adapter.map(str::to_string),

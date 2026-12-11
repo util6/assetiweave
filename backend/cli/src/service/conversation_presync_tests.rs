@@ -159,6 +159,46 @@ fn budget_falls_back_to_ten_seconds_when_unset_or_unparsable() {
 }
 
 #[test]
+fn web_scope_adapter_is_detected_by_capability_or_suffix() {
+    let adapters = vec![web_capability_adapter("chatgpt")];
+    assert!(is_web_scope_adapter(&adapters, "chatgpt"));
+    assert!(is_web_scope_adapter(&[], "chatgpt-web"));
+    assert!(!is_web_scope_adapter(&[], "codex"));
+    assert!(!is_web_scope_adapter(&[session_adapter("codex")], "codex"));
+}
+
+fn web_capability_adapter(id: &str) -> asset_core::domain::conversations::ConversationAdapter {
+    let mut adapter = session_adapter(id);
+    adapter.capabilities = vec!["probe".to_string(), "web_records".to_string()];
+    adapter
+}
+
+fn session_adapter(id: &str) -> asset_core::domain::conversations::ConversationAdapter {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "name": "fixture",
+        "kind": "external",
+        "version": "1.0.0",
+        "enabled": true,
+        "manifest_path": "/tmp/manifest.json",
+        "executable_path": "/tmp/adapter.sh",
+        "content_hash": null,
+        "trusted_hash": null,
+        "trust_state": "trusted",
+        "protocol_version": 1,
+        "capabilities": ["probe", "list_sessions", "read_session"],
+        "input_kinds": ["live"],
+        "card_contract_version": null,
+        "card_kinds": [],
+        "projection_version": null,
+        "app_kind": null,
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00"
+    }))
+    .expect("conversation adapter fixture deserializes")
+}
+
+#[test]
 fn status_strings_are_the_json_contract() {
     assert_eq!(ConversationSyncStatus::Ok.as_str(), "ok");
     assert_eq!(ConversationSyncStatus::Partial.as_str(), "partial");
