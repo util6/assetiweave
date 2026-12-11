@@ -322,6 +322,38 @@ async fn presync_entry_skips_price_lookup_while_explicit_sync_still_prices() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn presync_with_zero_budget_is_a_deterministic_cancel_error() {
+    let service = AppService::open_with_db_path(temp_db_path("presync-budget-zero"))
+        .await
+        .unwrap();
+    let fixture = install_fixture(&service, "presync-budget-zero").await;
+
+    // A zero budget pre-cancels before entering the pipeline, so this is a
+    // deterministic error — never a flaky `Ok` when the machine is fast.
+    let error = service
+        .sync_conversations_for_presync_with_budget(
+            sync_params(&fixture.source_id),
+            std::time::Duration::ZERO,
+        )
+        .await
+        .expect_err("a zero budget must never return Ok");
+    let rendered = format!("{error:#}").to_lowercase();
+    assert!(
+        rendered.contains("cancel"),
+        "the CLI matches on `cancel` to classify a timeout as degraded failure: {rendered}"
+    );
+    assert_eq!(
+        cursor_rows(&service).await,
+        0,
+        "a zero-budget presync must not write any cursor"
+    );
+
+    drop(service);
+    fs::remove_dir_all(fixture.root).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn presync_with_budget_reports_a_decidable_timeout_error() {
     let service = AppService::open_with_db_path(temp_db_path("presync-budget-timeout"))
         .await
