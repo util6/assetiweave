@@ -242,6 +242,8 @@ pub mod account;
 pub use account::*;
 pub mod conversation;
 pub use conversation::*;
+pub mod conversation_sessions;
+pub use conversation_sessions::*;
 pub mod memory;
 pub use memory::*;
 

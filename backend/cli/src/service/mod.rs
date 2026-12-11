@@ -2,8 +2,9 @@ use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
 use asset_core::application::{
-    mounting::SourceInput, AppService, AssetRefParams, ImportSkillParams, ListAssetsParams,
-    SourceAddParams, SourceRemoveParams, SourceScanParams,
+    mounting::SourceInput, AppService, AssetRefParams, ConversationSyncMode,
+    ConversationSyncParams, ImportSkillParams, ListAssetsParams, SourceAddParams,
+    SourceRemoveParams, SourceScanParams,
 };
 use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
@@ -12,6 +13,7 @@ use std::sync::Arc;
 
 pub mod account;
 pub mod conversation;
+pub mod conversation_presync;
 pub mod harvester;
 pub mod memory;
 pub mod provider;
@@ -472,6 +474,64 @@ impl CliService {
             .list_conversation_adapters()
             .await
             .context("failed to list conversation adapters")
+    }
+
+    /// `aiwc conversation list` 的前置轻量增量同步编排（#422）。
+    ///
+    /// 在列举之前把本地新增会话拉进库；与显式 `conversation sync` 同源，
+    /// 但跳过 8 秒按需查价并带预算超时保护。
+    ///
+    /// **任何失败都不会向上传播**：结果折叠成 5 态 + 单行告警，命令层照常列举、
+    /// 退出码保持 0。预算来自窄作用域环境变量
+    /// `ASSETIWEAVE_CONVERSATION_LIST_SYNC_TIMEOUT_MS`（默认 10s）。
+    pub async fn presync_conversations_for_list(
+        &self,
+        skip: bool,
+        adapter: Option<&str>,
+    ) -> conversation_presync::PresyncOutcome {
+        if skip {
+            return conversation_presync::PresyncOutcome::skipped();
+        }
+        // web 适配器的记录不走 session 同步流水线：按作用域直接判为「无可同步对象」，
+        // 不要让它落到 `no matching conversation sources` 的 failed 告警里。
+        if let Some(adapter_id) = adapter {
+            let adapters = self.list_conversation_adapters().await.unwrap_or_default();
+            if conversation_presync::is_web_scope_adapter(&adapters, adapter_id) {
+                return conversation_presync::PresyncOutcome::empty();
+            }
+        }
+        let params = ConversationSyncParams {
+            source_id: None,
+            adapter_id: adapter.map(str::to_string),
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: false,
+        };
+        let budget = conversation_presync::sync_budget();
+        match self
+            .app_service
+            .sync_conversations_for_presync_with_budget(params, budget)
+            .await
+        {
+            Ok(value) => {
+                conversation_presync::classify_sync_result(&value, budget.as_millis() as u64)
+            }
+            Err(err) => conversation_presync::classify_sync_error(
+                &format!("{err:#}"),
+                budget.as_millis() as u64,
+            ),
+        }
+    }
+
+    /// 当前作用域内最近一次**成功**的会话同步时间（`RFC3339` 文本，无记录为 `None`）。
+    ///
+    /// 作用域口径完全由 `AppService` 收口（已启用 + 非 web 的本地 session 适配器），
+    /// CLI 只做转发，绝不直接读 SQLite。
+    pub async fn conversation_last_sync_at(&self, adapter: Option<&str>) -> Result<Option<String>> {
+        self.app_service
+            .conversation_last_sync_at(adapter)
+            .await
+            .context("failed to read the last conversation sync time")
     }
 
     // --- Sub-operations Accessors ---
