@@ -88,7 +88,7 @@ pub enum ConversationCommands {
 
     #[command(
         alias = "ls",
-        about = "List normalized conversation sessions",
+        about = "List normalized conversation sessions (syncs local sessions incrementally first; --no-sync to skip)",
         after_long_help = crate::affordance::conversation::help("list")
     )]
     List(ConversationListArgs),
