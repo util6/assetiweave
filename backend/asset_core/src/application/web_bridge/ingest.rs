@@ -11,7 +11,6 @@
 
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{IngestRequest, IngestResponse};
-use crate::backend::application::accounts::web_sync_orchestrator::load_source_sync_cursor;
 use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{
     AccountStatus, ConversationStream, NormalizedConversationSession, StateDomain,
@@ -199,7 +198,12 @@ impl AppService {
 
 /// 读取某个数据流当前的网页增量游标（`conversation_streams.config_json.web_sync_cursor`）。
 pub(crate) fn companion_cursor(source: &ConversationStream) -> Option<Value> {
-    load_source_sync_cursor(source)
+    source
+        .config_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|value| value.get("web_sync_cursor").cloned())
+        .filter(|value| !value.is_null())
 }
 
 /// 按 `external_id` 幂等合并进工作区标准化快照（原子替换）。

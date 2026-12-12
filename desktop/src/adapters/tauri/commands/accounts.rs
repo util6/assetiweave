@@ -2,10 +2,7 @@ use tauri::State;
 
 use crate::adapters::app_state::AppState;
 use crate::backend::application::accounts::{
-    AccountDeleteResult, AccountVerifyResult, AccountView, SystemBrowserProfileView,
-    WebAccountBrowserImportParams, WebAccountBrowserImportResult, WebAccountKeepaliveParams,
-    WebAccountLoginParams, WebAccountManualImportParams, WebAccountManualImportResult,
-    WebAccountsSyncParams,
+    AccountDeleteResult, AccountVerifyResult, AccountView,
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::system::TaskView;
@@ -93,83 +90,6 @@ pub(crate) async fn delete_account(
     AppService::from_runtime(&state.runtime)
         .delete_account(params)
         .await
-}
-
-#[tauri::command]
-pub(crate) async fn list_system_browser_profiles(
-    state: State<'_, AppState>,
-) -> RuntimeAppResult<Vec<SystemBrowserProfileView>> {
-    AppService::from_runtime(&state.runtime).list_system_browser_profiles()
-}
-
-#[tauri::command]
-pub(crate) async fn import_web_account_from_browser_profile(
-    state: State<'_, AppState>,
-    params: WebAccountBrowserImportParams,
-) -> RuntimeAppResult<WebAccountBrowserImportResult> {
-    AppService::from_runtime(&state.runtime)
-        .import_web_account_from_browser_profile(params)
-        .await
-}
-
-#[tauri::command]
-pub(crate) fn start_web_account_browser_import_task(
-    state: State<'_, AppState>,
-    params: WebAccountBrowserImportParams,
-) -> RuntimeAppResult<TaskView> {
-    let service = AppService::from_runtime(&state.runtime);
-    let handle = service.start_web_account_browser_import_task(params)?;
-    task_view_from_handle(&state, handle)
-}
-
-#[tauri::command]
-pub(crate) async fn import_web_account_from_manual_input(
-    state: State<'_, AppState>,
-    params: WebAccountManualImportParams,
-) -> RuntimeAppResult<WebAccountManualImportResult> {
-    AppService::from_runtime(&state.runtime)
-        .import_web_account_from_manual_input(params)
-        .await
-}
-
-#[tauri::command]
-pub(crate) fn start_web_accounts_sync_task(
-    state: State<'_, AppState>,
-    params: Option<WebAccountsSyncParams>,
-) -> RuntimeAppResult<TaskView> {
-    let service = AppService::from_runtime(&state.runtime);
-    let handle = service.start_web_accounts_sync_task(params.unwrap_or_default())?;
-    task_view_from_handle(&state, handle)
-}
-
-#[tauri::command]
-pub(crate) fn start_web_account_login(
-    state: State<'_, AppState>,
-    params: WebAccountLoginParams,
-) -> RuntimeAppResult<TaskView> {
-    let service = AppService::from_runtime(&state.runtime);
-    let handle = service.start_web_account_login(params)?;
-    task_view_from_handle(&state, handle)
-}
-
-#[tauri::command]
-pub(crate) async fn set_web_account_keepalive(
-    state: State<'_, AppState>,
-    params: WebAccountKeepaliveParams,
-) -> RuntimeAppResult<AccountView> {
-    AppService::from_runtime(&state.runtime)
-        .set_web_account_keepalive(params)
-        .await
-}
-
-#[tauri::command]
-pub(crate) fn start_web_account_verify_task(
-    state: State<'_, AppState>,
-    params: AccountVerifyParams,
-) -> RuntimeAppResult<TaskView> {
-    let service = AppService::from_runtime(&state.runtime);
-    let handle = service.start_web_account_verify_task(params)?;
-    task_view_from_handle(&state, handle)
 }
 
 /// #410：本地网页桥接状态查询（监听端口、端口冲突诊断、已配对/在线实例数）。

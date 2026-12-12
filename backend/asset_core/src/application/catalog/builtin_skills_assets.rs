@@ -10,12 +10,6 @@ pub(super) const RECALL_SKILL: &[u8] =
 pub(super) const RECALL_MANIFEST: &[u8] = include_bytes!(
     "../../../../../builtin-assets/skills/assetiweave-conversation-recall/assetiweave.skill.json"
 );
-pub(super) const WEB_REPAIR_SKILL: &[u8] = include_bytes!(
-    "../../../../../builtin-assets/skills/assetiweave-web-conversation-repair/SKILL.md"
-);
-pub(super) const WEB_REPAIR_MANIFEST: &[u8] = include_bytes!(
-    "../../../../../builtin-assets/skills/assetiweave-web-conversation-repair/assetiweave.skill.json"
-);
 pub(super) const MEMORY_SKILL: &[u8] =
     include_bytes!("../../../../../builtin-assets/skills/assetiweave-memory/SKILL.md");
 pub(super) const MEMORY_MANIFEST: &[u8] = include_bytes!(
@@ -59,16 +53,6 @@ pub(super) const EMBEDDED_FILES: &[EmbeddedFile] = &[
     EmbeddedFile {
         relative_path: "assetiweave-conversation-recall/assetiweave.skill.json",
         contents: RECALL_MANIFEST,
-        executable: false,
-    },
-    EmbeddedFile {
-        relative_path: "assetiweave-web-conversation-repair/SKILL.md",
-        contents: WEB_REPAIR_SKILL,
-        executable: false,
-    },
-    EmbeddedFile {
-        relative_path: "assetiweave-web-conversation-repair/assetiweave.skill.json",
-        contents: WEB_REPAIR_MANIFEST,
         executable: false,
     },
     EmbeddedFile {

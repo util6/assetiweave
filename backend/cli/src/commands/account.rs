@@ -5,7 +5,7 @@ use crate::render::core::CommandOutput;
 use crate::render::{self, OutputRenderer};
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::AccountStatus;
+use asset_core::domain::{AccountAuthType, AccountStatus};
 
 pub async fn handle_account(args: AccountArgs, renderer: &OutputRenderer) -> Result<()> {
     let format = renderer.format();
@@ -64,6 +64,14 @@ pub async fn handle_account(args: AccountArgs, renderer: &OutputRenderer) -> Res
                     "ACCOUNT_DISABLED",
                     "enable the account before verifying or run 'aiwc account list'",
                 ),
+                AccountStatus::NeedsReauth
+                    if summary.auth_type == AccountAuthType::CompanionBridge =>
+                {
+                    (
+                        "ACCOUNT_NEEDS_REAUTH",
+                        "pair or re-sync the browser companion extension in AssetIWeave and run 'aiwc account verify <ACCOUNT_ID>' again",
+                    )
+                }
                 AccountStatus::NeedsReauth => (
                     "ACCOUNT_NEEDS_REAUTH",
                     "re-authenticate this account in AssetIWeave and run 'aiwc account verify <ACCOUNT_ID>' again",

@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.4",
+      "channel": "stable",
+      "released_at": "2026-12-12T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.chatgpt-web-0.6.4-universal.zip",
+      "artifact_size": 36082,
+      "artifact_sha256": "34b5bc0e50b9b05b62b36bb70273f3bdbf8c5d49826f47ed1a9fa7121c2d50d8",
+      "changelog_markdown": "## 0.6.4\n\n- Remove legacy web_plugin_protocol v2 capture scripts and SDK bundling while preserving offline snapshot reading and declarative card projection.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/chatgpt-web"
+      }
+    },
+    {
       "version": "0.6.3",
       "channel": "stable",
       "released_at": "2026-12-06T00:00:00Z",

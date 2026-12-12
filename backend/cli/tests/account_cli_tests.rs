@@ -414,3 +414,51 @@ fn account_verify_returns_zero_for_valid_and_nonzero_for_missing_or_reauth() {
     assert_eq!(missing_json["error"]["code"], "ACCOUNT_NOT_FOUND");
     assert_eq!(missing_json["error"]["hint"], "run 'aiwc account list'");
 }
+
+#[test]
+fn companion_bridge_account_verifies_without_cookie_file() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let account_id = rt.block_on(async {
+        let runtime = AppService::bootstrap_runtime(temp.path().join("app.db"), RuntimeRole::Cli)
+            .await
+            .expect("bootstrap isolated runtime");
+        let service = AppService::from_runtime(&runtime);
+        seed_web_adapter(&service, "gemini-web").await;
+
+        let created = service
+            .create_account(AccountCreateParams {
+                domain: AccountDomain::Web,
+                provider: "google".to_string(),
+                auth_type: AccountAuthType::CompanionBridge,
+                display_name: "Personal Gemini".to_string(),
+                account_identifier: Some("alice@gmail.com".to_string()),
+                avatar_url: None,
+                metadata_json: None,
+                web: Some(WebAccountCreateParams {
+                    site_id: "gemini-web".to_string(),
+                    source_id: None,
+                    source_name: None,
+                    source_location: None,
+                    browser_engine: None,
+                    browser_binary_path: None,
+                    keep_alive_enabled: false,
+                    keep_alive_interval_hours: None,
+                }),
+                credentials: None,
+            })
+            .await
+            .expect("create companion_bridge account");
+        created.account.id
+    });
+
+    let verify_table = isolated_aiwc(temp.path())
+        .args(["account", "verify", &account_id])
+        .assert()
+        .success();
+    let stdout = String::from_utf8(verify_table.get_output().stdout.clone()).unwrap();
+    assert!(
+        stdout.contains("Browser companion bridge configuration passed verification."),
+        "{stdout}"
+    );
+}

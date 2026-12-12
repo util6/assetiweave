@@ -366,51 +366,6 @@ impl From<crate::backend::infrastructure::extensions::ExtensionError> for AppErr
     }
 }
 
-impl From<crate::backend::infrastructure::browser_host::BrowserHostError> for AppError {
-    fn from(error: crate::backend::infrastructure::browser_host::BrowserHostError) -> Self {
-        use crate::backend::infrastructure::browser_host::BrowserHostError;
-        match &error {
-            BrowserHostError::Cancelled { reason } => Self::Cancelled(reason.clone()),
-            _ => Self::Domain {
-                code: error.code().to_string(),
-                message: error.to_string(),
-                retryable: error.retryable(),
-                details: None,
-            },
-        }
-    }
-}
-
-impl From<crate::backend::infrastructure::system_browser::BrowserReadError> for AppError {
-    fn from(error: crate::backend::infrastructure::system_browser::BrowserReadError) -> Self {
-        let details = error
-            .recovery_hint()
-            .map(|hint| Box::new(serde_json::json!({ "recovery_hint": hint })));
-        Self::Domain {
-            code: error.code().to_string(),
-            message: error.to_string(),
-            retryable: error.retryable(),
-            details,
-        }
-    }
-}
-
-impl From<crate::backend::infrastructure::manual_credential::ManualCredentialError> for AppError {
-    fn from(
-        error: crate::backend::infrastructure::manual_credential::ManualCredentialError,
-    ) -> Self {
-        let details = error
-            .recovery_hint()
-            .map(|hint| Box::new(serde_json::json!({ "recovery_hint": hint })));
-        Self::Domain {
-            code: error.code().to_string(),
-            message: error.to_string(),
-            retryable: false,
-            details,
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "error_tests.rs"]
 mod tests;

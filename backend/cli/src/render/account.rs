@@ -3,7 +3,7 @@ use crate::args::OutputFormat;
 use crate::view_models::{
     format_account_timestamp, AccountListItemViewModel, AccountVerifyViewModel,
 };
-use asset_core::domain::AccountStatus;
+use asset_core::domain::{AccountAuthType, AccountStatus};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 
 fn status_cell(status: AccountStatus) -> Cell {
@@ -111,7 +111,11 @@ pub fn render_account_verify(summary: &AccountVerifyViewModel, format: OutputFor
                 .message
                 .as_deref()
                 .unwrap_or(if summary.is_healthy() {
-                    "Account credentials and configuration passed verification."
+                    if summary.auth_type == AccountAuthType::CompanionBridge {
+                        "Browser companion bridge configuration passed verification."
+                    } else {
+                        "Account credentials and configuration passed verification."
+                    }
                 } else if summary.status == AccountStatus::Disabled {
                     "Account is currently disabled."
                 } else {

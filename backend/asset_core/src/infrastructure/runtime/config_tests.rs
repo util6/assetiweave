@@ -207,10 +207,6 @@ fn isolated_db_path_overrides_explicit_memory_root_for_safety() {
         value.credentials_root,
         PathBuf::from("/fixture/tmp/db/credentials")
     );
-    assert_eq!(
-        value.web_profiles_root,
-        PathBuf::from("/fixture/tmp/db/web-profiles")
-    );
 
     // 绑定回环境解析出的数据库：保持显式覆盖不变。
     let mut production = RuntimeConfig::from_env_map(&env, &defaults).unwrap();
@@ -233,10 +229,6 @@ fn isolated_runtime_config_derives_memory_root_beside_database() {
     assert_eq!(
         config.credentials_root,
         PathBuf::from("/fixture/tmp/db/credentials")
-    );
-    assert_eq!(
-        config.web_profiles_root,
-        PathBuf::from("/fixture/tmp/db/web-profiles")
     );
 }
 

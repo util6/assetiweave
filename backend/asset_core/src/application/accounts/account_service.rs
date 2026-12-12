@@ -234,31 +234,23 @@ impl AppService {
         self.get_account(&account.id).await
     }
 
-    /// 单账号验证：Web v2 插件账号走运行态 `whoami`，其余账号校验凭据完整性与目录可达性。
+    /// 单账号验证：`companion_bridge` 仅检查桥接绑定完整性，其余账号校验凭据与目录可达性。
     pub async fn verify_account(
         &self,
         params: AccountVerifyParams,
     ) -> AppResult<AccountVerifyResult> {
-        self.verify_account_with_context(params, None).await
+        self.verify_account_with_context(params).await
     }
 
     pub(crate) async fn verify_account_with_context(
         &self,
         params: AccountVerifyParams,
-        task_ctx: Option<&crate::backend::infrastructure::tasks::TaskContext>,
     ) -> AppResult<AccountVerifyResult> {
-        let mut account = self.require_account(&params.account_id).await?;
-        // #410：`companion_bridge` 账号既不拉起受控浏览器，也不读任何凭据文件——
+        let account = self.require_account(&params.account_id).await?;
+        // #410 / #413：`companion_bridge` 账号零受控浏览器拉起、零凭据文件访问——
         // 健康态只由桥接配置完整性（邮箱标识 + 网页绑定配置）决定。
         if account.auth_type.is_credential_free() {
             return self.verify_companion_bridge_account(account).await;
-        }
-        if account.is_web() {
-            if let Some(runtime_result) =
-                self.verify_web_account_runtime(&account, task_ctx).await?
-            {
-                return Ok(runtime_result);
-            }
         }
         let credentials = self
             .account_credential_store()
@@ -266,7 +258,18 @@ impl AppService {
             .map_err(AppError::Infra)?;
         let (assessed_status, error_code, message) =
             assess_account_credentials(&account, credentials.as_ref());
-        // 验证只反映凭据事实，绝不越权重启用用户手动停用的账号。
+        self.persist_account_verify_outcome(account, assessed_status, error_code, message)
+            .await
+    }
+
+    async fn persist_account_verify_outcome(
+        &self,
+        mut account: Account,
+        assessed_status: AccountStatus,
+        error_code: Option<String>,
+        message: Option<String>,
+    ) -> AppResult<AccountVerifyResult> {
+        // 验证只反映凭据或桥接事实，绝不越权重启用用户手动停用的账号。
         let status = if account.status == AccountStatus::Disabled {
             AccountStatus::Disabled
         } else {
@@ -321,7 +324,7 @@ impl AppService {
                 Some("companion bridge account has no web sync binding".to_string()),
             ),
         };
-        self.persist_account_verify_outcome(&account, assessed, error_code, message, None)
+        self.persist_account_verify_outcome(account, assessed, error_code, message)
             .await
     }
 

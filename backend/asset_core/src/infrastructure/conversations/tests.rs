@@ -264,52 +264,6 @@ esac
     );
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn conversation_sync_cancels_web_harvesting_before_its_ten_minute_timeout() {
-    let fixture = TempFixture::new("assetiweave-harvester-cancellation");
-    write_executable_script(
-        fixture.path(),
-        "harvest.sh",
-        "#!/bin/sh\ntouch started\nsleep 4\n",
-    );
-    fs::write(
-        fixture.path().join("harvester.json"),
-        json!({"id": "fixture", "entrypoint": ["harvest.sh"]}).to_string(),
-    )
-    .unwrap();
-    let source = source_fixture(
-        "fixture",
-        ConversationSourceKind::Directory,
-        &fixture.path().to_string_lossy(),
-    );
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    let token = cancellation.clone();
-    let marker = fixture.path().join("started");
-    let worker = std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while !marker.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        token.cancel();
-    });
-    let started = std::time::Instant::now();
-    let result = super::harvester::run_conversation_harvester_with_control(
-        None,
-        &source,
-        true,
-        &json!({}),
-        Some(&cancellation),
-    )
-    .await;
-    worker.join().unwrap();
-    assert!(
-        matches!(result, Err(InfraError::Cancelled(_))),
-        "{result:?}"
-    );
-    assert!(started.elapsed() < Duration::from_secs(3));
-}
-
 #[test]
 fn adapter_output_accepts_large_atomic_session_item() {
     let output = format!(
@@ -774,14 +728,8 @@ fn legacy_javascript_command_is_promoted_to_node_runtime() {
         projection_version: Some(1),
         app_kind: None,
         card_kinds: Vec::new(),
-        web_plugin_protocol: None,
         target_domains: Vec::new(),
         site_url: None,
-        web_capabilities: Vec::new(),
-        web_modes: Vec::new(),
-        web_entry: None,
-        web_runtime: None,
-        web_plugin: None,
     };
 
     let runtime = adapter_execution_runtime(&manifest).expect("legacy js runtime");
@@ -1667,14 +1615,8 @@ printf '%s\n' '{"type":"complete","item":{}}'
         projection_version: Some(1),
         app_kind: None,
         card_kinds: Vec::new(),
-        web_plugin_protocol: None,
         target_domains: Vec::new(),
         site_url: None,
-        web_capabilities: Vec::new(),
-        web_modes: Vec::new(),
-        web_entry: None,
-        web_runtime: None,
-        web_plugin: None,
     };
     fs::write(
         &manifest,
@@ -3950,14 +3892,8 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
         projection_version: Some(1),
         app_kind: None,
         card_kinds: Vec::new(),
-        web_plugin_protocol: None,
         target_domains: Vec::new(),
         site_url: None,
-        web_capabilities: Vec::new(),
-        web_modes: Vec::new(),
-        web_entry: None,
-        web_runtime: None,
-        web_plugin: None,
     };
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
@@ -4016,14 +3952,8 @@ fn write_manifest_with_app_kind(
         card_kinds: Vec::new(),
         projection_version: Some(1),
         app_kind: app_kind.map(str::to_string),
-        web_plugin_protocol: None,
         target_domains: Vec::new(),
         site_url: None,
-        web_capabilities: Vec::new(),
-        web_modes: Vec::new(),
-        web_entry: None,
-        web_runtime: None,
-        web_plugin: None,
     };
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();

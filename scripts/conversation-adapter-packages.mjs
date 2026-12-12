@@ -11,13 +11,7 @@ const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
 const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
-const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {
-  // The bundled Web Plugin v2 SDK deliberately exceeds the warning threshold; it
-  // is a vendored, self-contained runtime module, not adapter-owned logic.
-  "chatgpt-web": new Set(["web-plugin-sdk.cjs"]),
-  "gemini-web": new Set(["web-plugin-sdk.cjs"]),
-  "qwen-web": new Set(["web-plugin-sdk.cjs"]),
-};
+const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
 const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const PAYLOAD_POLICY_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
@@ -25,7 +19,6 @@ const PAYLOAD_POLICY_ADAPTERS = [
 const T3CODE_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode",
 ];
-const WEB_ADAPTERS = ["chatgpt-web", "gemini-web", "qwen-web"];
 const generatedCopies = [
   ...[
     "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
@@ -33,10 +26,6 @@ const generatedCopies = [
   ].map((adapterId) => [
     "builtin-assets/adapters/common/shell-projector.cjs",
     `builtin-assets/adapters/${adapterId}/shell-projector.cjs`,
-  ]),
-  ...WEB_ADAPTERS.map((adapterId) => [
-    "builtin-assets/adapters/common/web-plugin-sdk.cjs",
-    `builtin-assets/adapters/${adapterId}/web-plugin-sdk.cjs`,
   ]),
   ...PAYLOAD_POLICY_ADAPTERS.flatMap((adapterId) => [
     [

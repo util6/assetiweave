@@ -165,28 +165,6 @@ fn a_missing_entry_script_is_rejected() {
 }
 
 #[test]
-fn a_missing_web_plugin_entry_is_rejected() {
-    let fixture = ready_fixture();
-    fixture.write(
-        "conversation-adapter.json",
-        &adapter_manifest(
-            r#",
-  "web_plugin_protocol": 2,
-  "web_entry": "web/plugin.mjs""#,
-        ),
-    );
-
-    let error = validate_adapter_workspace(&fixture.workspace(), &request(&fixture))
-        .expect_err("a declared web entry that does not exist must not pass");
-
-    assert_eq!(error.code(), PACKAGE_INVALID_CODE);
-    assert!(
-        error.to_string().contains("web plugin entry"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
 fn declaring_a_different_adapter_id_is_rejected() {
     let fixture = ready_fixture();
     fixture.write(

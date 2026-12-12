@@ -244,7 +244,6 @@ async fn setup_isolated_host(
         policy_path: None,
         memory_root: dir.join("memories"),
         credentials_root: dir.join("credentials"),
-        web_profiles_root: dir.join("web-profiles"),
     });
     let app_runtime = AppRuntime::bootstrap_with_config(
         db_path,

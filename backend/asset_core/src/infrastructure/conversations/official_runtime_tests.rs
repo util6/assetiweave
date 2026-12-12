@@ -46,10 +46,9 @@ fn common_runtime_materialization_fills_missing_files_without_overwriting_existi
         root.join(REPROJECT_RUNNER_FILE_NAME).is_file(),
         "the reproject runner is released into common/"
     );
-    assert_eq!(
-        fs::read_to_string(root.join(WEB_PLUGIN_SDK_FILE_NAME)).expect("read released web sdk"),
-        WEB_PLUGIN_SDK_SCRIPT,
-        "web-plugin-sdk.cjs is released into common/"
+    assert!(
+        !root.join("web-plugin-sdk.cjs").exists(),
+        "legacy web-plugin-sdk.cjs must never be released into common/"
     );
     let _ = fs::remove_dir_all(root);
 }
@@ -115,11 +114,11 @@ fn write_if_missing_never_touches_an_existing_file() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// #337：SDK 属于插件侧，不属于宿主 `common/` 共享运行时。
+/// #413：宿主不再拥有也不再分发任何 `web-plugin-sdk.cjs`。
 #[test]
 fn web_plugin_sdk_is_not_host_owned_glue() {
     assert!(
-        !COMMON_RUNTIME_FILES.contains(&WEB_PLUGIN_SDK_FILE_NAME),
+        !COMMON_RUNTIME_FILES.contains(&"web-plugin-sdk.cjs"),
         "the plugin-side SDK must not be released as host glue"
     );
 }

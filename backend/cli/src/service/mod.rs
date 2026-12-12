@@ -15,7 +15,6 @@ pub mod account;
 pub mod account_agent;
 pub mod conversation;
 pub mod conversation_presync;
-pub mod harvester;
 pub mod memory;
 pub mod provider;
 pub mod provider_plan;
@@ -403,11 +402,6 @@ impl CliService {
 
     pub fn conversation(&self) -> conversation::ConversationOperations<'_> {
         conversation::ConversationOperations::new(&self.app_service)
-    }
-
-    #[allow(dead_code)]
-    pub fn harvester(&self) -> harvester::HarvesterOperations {
-        harvester::HarvesterOperations
     }
 
     // --- Skills Acquisition & Remote ---

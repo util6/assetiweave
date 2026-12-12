@@ -20,7 +20,6 @@ fn installs_embedded_system_skills_with_a_fingerprint_marker() {
         .is_file());
     for skill in [
         "assetiweave-conversation-recall",
-        "assetiweave-web-conversation-repair",
         "assetiweave-memory",
         "assetiweave-memory-generation",
         "assetiweave-account-assets",
@@ -190,7 +189,7 @@ fn retries_transient_file_operations() {
 #[test]
 fn test_list_builtin_skills_metadata() {
     let skills = list_builtin_skills();
-    assert_eq!(skills.len(), 6);
+    assert_eq!(skills.len(), 5);
 
     let memory = skills
         .iter()

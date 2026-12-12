@@ -7,8 +7,6 @@
 use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::ConversationAdapterRuntimeGateStatus;
-use crate::backend::infrastructure::conversations::external_manifest::validate_adapter_entry_path;
-use crate::backend::infrastructure::conversations::io_utils::resolve_command_path;
 use crate::backend::infrastructure::conversations::{
     validate_conversation_adapter_package_dir, ConversationAdapterPackageValidationResult,
     PackageFileManifest, PACKAGE_MANIFEST_FILE_NAME,
@@ -184,23 +182,13 @@ fn parse_semver(field: &str, raw: &str) -> AppResult<Version> {
 /// 门禁 1：入口脚本与清单声明的所有 Web 插件入口文件必须真实存在。
 fn check_entry_files(
     validation: &ConversationAdapterPackageValidationResult,
-    source_dir: &Path,
+    _source_dir: &Path,
 ) -> AppResult<()> {
     if validation.adapter_validation.executable_hash.is_none() {
         return Err(package_invalid(format!(
             "conversation adapter entry script does not exist: {}",
             validation.adapter_validation.executable_path
         )));
-    }
-    for (label, entry) in web_plugin_entries(&validation.adapter_validation.manifest) {
-        validate_adapter_entry_path(label, &entry)
-            .map_err(|error| package_invalid(format!("{error} ({})", source_dir.display())))?;
-        if !resolve_command_path(source_dir, &entry).is_file() {
-            return Err(package_invalid(format!(
-                "conversation adapter {label} does not exist: {}",
-                source_dir.join(&entry).display()
-            )));
-        }
     }
     Ok(())
 }
@@ -243,28 +231,6 @@ pub fn ensure_package_id_stable(
         "conversation adapter package_id must not drift while upgrading: active package is `{}`, candidate declares `{candidate_package_id}`",
         active_package.package_id
     )))
-}
-
-/// 清单中所有 Web 插件入口（含运行时入口）。
-pub fn web_plugin_entries(
-    manifest: &crate::backend::infrastructure::conversations::types::ConversationAdapterManifest,
-) -> Vec<(&'static str, String)> {
-    let mut entries = Vec::new();
-    if let Some(entry) = manifest.web_entry.as_deref() {
-        entries.push(("web plugin entry", entry.to_string()));
-    }
-    if let Some(runtime) = manifest.web_runtime.as_ref() {
-        entries.push(("web plugin runtime entry", runtime.entry.clone()));
-    }
-    if let Some(section) = manifest.web_plugin.as_ref() {
-        if let Some(entry) = section.entry.as_deref() {
-            entries.push(("web plugin entry", entry.to_string()));
-        }
-        if let Some(runtime) = section.runtime.as_ref() {
-            entries.push(("web plugin runtime entry", runtime.entry.clone()));
-        }
-    }
-    entries
 }
 
 /// 已激活快照的确定性清单；旧快照缺失时按空清单处理。

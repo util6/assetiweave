@@ -42,13 +42,6 @@ const EMBEDDED_SKILLS: &[EmbeddedSkill] = &[
         manifest: RECALL_MANIFEST,
     },
     EmbeddedSkill {
-        directory: "assetiweave-web-conversation-repair",
-        name: "assetiweave-web-conversation-repair",
-        id: "assetiweave.web-conversation-repair",
-        skill: WEB_REPAIR_SKILL,
-        manifest: WEB_REPAIR_MANIFEST,
-    },
-    EmbeddedSkill {
         directory: "assetiweave-memory",
         name: "assetiweave-memory",
         id: "assetiweave.memory",

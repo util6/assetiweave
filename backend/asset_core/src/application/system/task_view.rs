@@ -217,21 +217,6 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::SearchIndexReclaim => {
                     "回收搜索索引空间".to_string()
                 }
-                crate::backend::infrastructure::tasks::TaskKind::WebAccountLogin => {
-                    "网页账号登录".to_string()
-                }
-                crate::backend::infrastructure::tasks::TaskKind::WebAccountImport => {
-                    "网页账号导入".to_string()
-                }
-                crate::backend::infrastructure::tasks::TaskKind::WebAccountVerify => {
-                    "网页账号验证".to_string()
-                }
-                crate::backend::infrastructure::tasks::TaskKind::WebAccountSync => {
-                    "网页账号同步".to_string()
-                }
-                crate::backend::infrastructure::tasks::TaskKind::WebAccountKeepalive => {
-                    "网页账号保活".to_string()
-                }
                 crate::backend::infrastructure::tasks::TaskKind::WebCompanionSync => {
                     "网页伴侣同步".to_string()
                 }

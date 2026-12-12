@@ -140,7 +140,7 @@ fn test_unknown_path_reports_clear_error() {
 fn test_root_report_is_l0_navigation() {
     let report = report_for(&["--help-all"]);
     assert!(report.target.is_none());
-    assert_eq!(report.root.subcommands.len(), 19);
+    assert_eq!(report.root.subcommands.len(), 18);
     let names = report
         .root
         .subcommands
@@ -170,7 +170,7 @@ fn test_root_report_is_l0_navigation() {
             .as_array()
             .expect("domains array")
             .len(),
-        19
+        18
     );
 }
 

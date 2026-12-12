@@ -372,22 +372,6 @@ async fn incomplete_packages_are_rejected_before_any_write_even_in_dry_run() {
             }),
             "versions must match",
         ),
-        (
-            "missing web plugin entry",
-            Box::new(|dir: &Path| {
-                fs::write(
-                    dir.join("conversation-adapter.json"),
-                    adapter_manifest(adapter_id, "1.0.0").replace(
-                        r#""input_kinds": ["directory"]"#,
-                        r#""input_kinds": ["directory"],
-  "web_plugin_protocol": 2,
-  "web_entry": "web/plugin.mjs""#,
-                    ),
-                )
-                .expect("add web entry declaration");
-            }),
-            "web plugin entry",
-        ),
     ];
 
     for (label, mutate, expected) in cases {

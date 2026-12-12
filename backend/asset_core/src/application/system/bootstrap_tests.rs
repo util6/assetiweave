@@ -376,6 +376,96 @@ async fn open_migrated_pool_drops_legacy_task_journal_table() {
     let _ = fs::remove_dir_all(fixture_root);
 }
 
+#[tokio::test]
+async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving_acp_and_snapshots()
+{
+    let fixture_root = isolated_root("legacy-web-cleanup");
+    let db_path = fixture_root.join("app.db");
+    let pool = store::open_migrated_pool(&db_path)
+        .await
+        .expect("open migrated database");
+    let runtime_config =
+        crate::backend::infrastructure::runtime::RuntimeConfig::for_isolated_db(db_path.clone());
+    let now = chrono::Utc::now().to_rfc3339();
+
+    sqlx::query(
+        "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, account_identifier, status, created_at, updated_at) \
+         VALUES \
+         ('default', 'web-acc-1', 'web', 'google', 'companion_bridge', 'Gemini', 'alice@gmail.com', 'active', ?1, ?1), \
+         ('default', 'acp-acc-1', 'acp', 'claude', 'api_key', 'Claude', 'team@example.com', 'active', ?1, ?1)",
+    )
+    .bind(&now)
+    .execute(&pool)
+    .await
+    .expect("seed accounts");
+
+    fs::create_dir_all(&runtime_config.credentials_root).expect("create credentials root");
+    let web_cred = runtime_config.credentials_root.join("web-acc-1.json");
+    let orphan_web_cred = runtime_config
+        .credentials_root
+        .join("deleted-empty-shell.json");
+    let acp_cred = runtime_config.credentials_root.join("acp-acc-1.json");
+    fs::write(&web_cred, r#"{"version":1,"auth_type":"cookie_jar"}"#).expect("write web cred");
+    fs::write(
+        &orphan_web_cred,
+        r#"{"version":1,"auth_type":"cookie_jar","cookie_jar":{"cookies":[]}}"#,
+    )
+    .expect("write orphan web cred");
+    fs::write(
+        &acp_cred,
+        r#"{"version":1,"auth_type":"api_key","api_key":"sk-keep-me"}"#,
+    )
+    .expect("write acp cred");
+
+    let legacy_profiles = runtime_config
+        .isolated_state_root()
+        .join("web-profiles")
+        .join("web-acc-1");
+    fs::create_dir_all(&legacy_profiles).expect("create legacy web profiles dir");
+    fs::write(legacy_profiles.join("Cookies"), "secret").expect("write legacy cookie db");
+
+    let web_sources_snapshot = runtime_config
+        .web_sources_root()
+        .join("gemini-web")
+        .join("web-acc-1")
+        .join("sessions.json");
+    fs::create_dir_all(web_sources_snapshot.parent().unwrap()).expect("create web_sources dir");
+    fs::write(
+        &web_sources_snapshot,
+        r#"{"sessions":[{"external_id":"c_1"}]}"#,
+    )
+    .expect("write normalized snapshot");
+
+    let (removed_creds, removed_dirs) =
+        super::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
+            .await
+            .expect("run one-time cleanup");
+    assert_eq!(removed_creds, 2);
+    assert_eq!(removed_dirs, 1);
+    assert!(!web_cred.exists());
+    assert!(!orphan_web_cred.exists());
+    assert!(!runtime_config
+        .isolated_state_root()
+        .join("web-profiles")
+        .exists());
+    assert!(acp_cred.is_file(), "acp credentials must survive");
+    assert!(
+        web_sources_snapshot.is_file(),
+        "normalized web_sources snapshots must survive"
+    );
+
+    // Marker prevents re-running on subsequent startups.
+    fs::write(&web_cred, "recreated-sentinel").expect("write sentinel");
+    let second = super::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
+        .await
+        .expect("second cleanup call");
+    assert_eq!(second, (0, 0));
+    assert!(web_cred.is_file(), "cleanup runs only once");
+
+    pool.close().await;
+    let _ = fs::remove_dir_all(fixture_root);
+}
+
 fn directory_entries(path: &Path) -> Vec<String> {
     let mut entries = fs::read_dir(path)
         .expect("read fixture directory")

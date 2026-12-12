@@ -63,7 +63,7 @@ aiwc conversation sync
 
 用 `conversation list --format json` 时，先看信封同级 `meta.sync.status`（`ok` / `partial` / `failed` / `empty` / `skipped`）与 `meta.last_sync_at`，`status != "ok"` 再决定是否补一次显式 `sync`。注意 `failed` 优先于 `partial`：超时取消一律判 `failed`（即使另有数据源成功）；JSON 模式下告警通过 `meta.sync.warning` 暴露且不污染 stderr，`meta.last_sync_at` 为 `null` 不代表「从未同步过」。
 
-网页采集脚本失效、认证过期或环境缺失时，不在本 Skill 内猜测修复；改用 `assetiweave-web-conversation-repair`。
+网页对话由浏览器的 AssetIWeave Web Companion 伴侣扩展主动增量同步到本地；`aiwc conversation sync` 仅基于本地已缓存快照做离线卡片重投影。若伴侣同步异常，请通过 `aiwc account list --domain web` / `aiwc account verify <ID>` 或桌面端「网页账号管理」检查伴侣配对与桥接状态。
 
 ## 证据与回答
 

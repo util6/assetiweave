@@ -47,16 +47,6 @@ pub mod stages {
     // 会话同步收尾的按需查价 (ConversationSync)
     pub const PRICE_USAGE_MODELS: &str = "price_usage_models";
 
-    // 网页账号登录 / 同步 / 接管 / 保活 (#265)
-    pub const LAUNCH_BROWSER: &str = "launch_browser";
-    pub const AUTH_VERIFY: &str = "auth_verify";
-    pub const HARVEST: &str = "harvest";
-    pub const NORMALIZE: &str = "normalize";
-    pub const IMPORT: &str = "import";
-    pub const WAITING_INTERACTIVE: &str = "waiting_interactive";
-    pub const PERSIST_CREDENTIALS: &str = "persist_credentials";
-    pub const KEEPALIVE: &str = "keepalive";
-
     // 本地网页桥接伴侣同步 (#410)
     //
     // 两阶段编译期常量：先把任务下发给在线伴侣扩展（无在线伴侣时该阶段直接

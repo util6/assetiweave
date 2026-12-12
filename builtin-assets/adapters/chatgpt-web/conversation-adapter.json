@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "chatgpt-web",
   "name": "ChatGPT Web",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "protocol_version": 1,
   "command": [
     "adapter.js"
@@ -14,7 +14,6 @@
     "web_records",
     "project_command_parts"
   ],
-  "web_plugin_protocol": 2,
   "site_url": "https://chatgpt.com/",
   "target_domains": [
     "chatgpt.com",
@@ -22,21 +21,6 @@
     "auth.openai.com",
     "openai.com"
   ],
-  "web_capabilities": [
-    "login",
-    "whoami",
-    "sync"
-  ],
-  "web_modes": [
-    "http",
-    "headless",
-    "interactive"
-  ],
-  "web_runtime": {
-    "type": "node",
-    "entry": "web-plugin.cjs",
-    "version": ">=20"
-  },
   "input_kinds": [
     "directory"
   ],

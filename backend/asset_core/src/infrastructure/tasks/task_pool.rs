@@ -60,11 +60,6 @@ impl TaskKind {
             | Self::GitSourcePull
             | Self::ModelPricingSync
             | Self::ExtensionLifecycle
-            | Self::WebAccountLogin
-            | Self::WebAccountImport
-            | Self::WebAccountVerify
-            | Self::WebAccountSync
-            | Self::WebAccountKeepalive
             | Self::WebCompanionSync
             | Self::BrandIconSync
             | Self::ProviderOps => ResourcePool::Network,

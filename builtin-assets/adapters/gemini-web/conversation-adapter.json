@@ -9,7 +9,6 @@
     "entry": "adapter.js",
     "version": ">=20"
   },
-  "web_plugin_protocol": 2,
   "site_url": "https://gemini.google.com/app",
   "target_domains": [
     "gemini.google.com",
@@ -18,21 +17,6 @@
     "www.google.com",
     "ogs.google.com"
   ],
-  "web_capabilities": [
-    "login",
-    "whoami",
-    "sync"
-  ],
-  "web_modes": [
-    "http",
-    "headless",
-    "interactive"
-  ],
-  "web_runtime": {
-    "type": "node",
-    "entry": "web-plugin.cjs",
-    "version": ">=20"
-  },
   "capabilities": [
     "probe",
     "list_sessions",

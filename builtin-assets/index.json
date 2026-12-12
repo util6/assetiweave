@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-10T00:00:00Z",
+  "updated_at": "2026-12-12T00:00:00Z",
   "packages": [
     {
       "package_id": "com.assetiweave.codex-session",
@@ -28,13 +28,13 @@
     },
     {
       "package_id": "com.assetiweave.chatgpt-web",
-      "stable_version": "0.6.3",
+      "stable_version": "0.6.4",
       "beta_version": null,
       "history_url": "history/com.assetiweave.chatgpt-web.json"
     },
     {
       "package_id": "com.assetiweave.qwen-web",
-      "stable_version": "0.6.3",
+      "stable_version": "0.6.4",
       "beta_version": null,
       "history_url": "history/com.assetiweave.qwen-web.json"
     },

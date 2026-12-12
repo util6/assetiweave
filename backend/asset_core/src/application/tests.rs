@@ -1421,53 +1421,6 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
     fs::remove_dir_all(root).ok();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn runtime_status_includes_harvester_runtime_requirements() {
-    let root =
-        std::env::temp_dir().join(format!("assetiweave-harvester-runtime-{}", Uuid::new_v4()));
-    let source_dir = root.join("source");
-    fs::create_dir_all(source_dir.join("scripts")).expect("create source dir");
-    fs::write(source_dir.join("scripts").join("harvest.py"), "\n").expect("write harvester");
-    fs::write(
-        source_dir.join("harvester.json"),
-        r#"{"schema_version":1,"id":"fixture-harvester","runtime":{"type":"python","entry":"scripts/harvest.py","version":">=3.12"}}"#,
-    )
-    .expect("write harvester manifest");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open application service");
-    let source = ConversationStream {
-        id: "fixture-harvester-source".to_string(),
-        adapter_id: "codex".to_string(),
-        name: "Fixture Harvester".to_string(),
-        kind: ConversationSourceKind::Directory,
-        location: source_dir.to_string_lossy().to_string(),
-        config_json: None,
-        created_at: "2026-01-01T00:00:00Z".to_string(),
-        updated_at: "2026-01-01T00:00:00Z".to_string(),
-    };
-    let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &tenant_id, &source)
-        .await
-        .expect("save source");
-
-    let statuses = service
-        .list_conversation_adapter_runtime_statuses()
-        .await
-        .expect("list runtime statuses");
-    let python_requirement = statuses
-        .iter()
-        .find(|status| {
-            status.kind == crate::backend::infrastructure::conversations::ConversationAdapterRuntimeKind::Python
-        })
-        .and_then(|status| status.required_version.as_deref());
-
-    assert_eq!(python_requirement, Some(">=3.12"));
-
-    fs::remove_dir_all(root).ok();
-}
-
 async fn set_test_asset_mount(
     service: &AppService,
     asset_id: &str,

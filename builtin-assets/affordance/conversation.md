@@ -199,7 +199,6 @@ Incrementally synchronize conversations from local adapters.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
-- `aiwc skill builtin read assetiweave-web-conversation-repair`
 
 ### Risk
 Low to Medium: Updates local SQLite cache and conversation index; does not delete external IDE original history.
@@ -319,7 +318,7 @@ Audit and repair normalized conversation data.
 - `aiwc conversation data cleanup --session <SHORT_ID>`
 
 ### Related skills
-- `aiwc skill builtin read assetiweave-web-conversation-repair`
+- `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
 High: `repair`, `rollback` and `cleanup --yes` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.

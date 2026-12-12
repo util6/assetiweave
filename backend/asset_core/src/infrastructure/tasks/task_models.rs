@@ -30,16 +30,6 @@ pub enum TaskKind {
     DatabaseSpaceReclaim,
     /// 会话搜索索引的孤儿代际与漂移目录回收（启动期影子任务）。
     SearchIndexReclaim,
-    /// 网页账号受管浏览器登录。
-    WebAccountLogin,
-    /// 网页账号从浏览器 Profile / 手动凭据导入。
-    WebAccountImport,
-    /// 网页账号在线校验（whoami）。
-    WebAccountVerify,
-    /// 网页账号在线同步（含 L1→L2→L3 串行接管排队）。
-    WebAccountSync,
-    /// 网页账号 24h 后台静默保活（Shadow 准入，绝不弹窗）。
-    WebAccountKeepalive,
     /// 本地网页桥接伴侣同步（#410）：下发任务给伴侣扩展并等待回执，零浏览器拉起。
     WebCompanionSync,
     /// ACP Provider 运行时主动探活与动态模型刷新（握手/模型两阶段）。
@@ -84,11 +74,6 @@ impl TaskKind {
             Self::ModelPricingSync => "conversation/pricing_sync",
             Self::DatabaseSpaceReclaim => "system/database_space",
             Self::SearchIndexReclaim => "search/index_reclaim",
-            Self::WebAccountLogin => "account/web_login",
-            Self::WebAccountImport => "account/web_import",
-            Self::WebAccountVerify => "account/web_verify",
-            Self::WebAccountSync => "account/web_sync",
-            Self::WebAccountKeepalive => "account/web_keepalive",
             Self::WebCompanionSync => "account/web_companion_sync",
             Self::ProviderOps => "provider/ops",
             Self::BrandIconSync => "system/brand_icons",
@@ -110,10 +95,6 @@ impl TaskKind {
             | Self::AiExecution
             | Self::RemoteSkillAcquire
             | Self::ExtensionLifecycle
-            | Self::WebAccountLogin
-            | Self::WebAccountImport
-            | Self::WebAccountVerify
-            | Self::WebAccountSync
             // 伴侣同步会挂起等待远端浏览器扩展回执，属于长耗时外部 IO，必须托管。
             | Self::WebCompanionSync
             // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
@@ -130,7 +111,6 @@ impl TaskKind {
             // 观察期或后台维护操作
             Self::ConversationDataMaintenance
             | Self::Memory
-            | Self::WebAccountKeepalive
             // 索引空间回收是启动期的静默收尾，不该在任务中心制造噪音。
             | Self::SearchIndexReclaim => TaskAdmission::Shadow,
 

@@ -20,7 +20,6 @@ pub mod external_process;
 pub mod external_reader;
 pub mod external_sanitize;
 pub mod external_scaffold;
-pub mod harvester;
 pub mod io_utils;
 pub mod official;
 pub mod official_runtime;
@@ -37,7 +36,6 @@ pub mod test_fixtures;
 #[cfg(test)]
 mod tests;
 pub mod types;
-pub mod web_plugin_v2;
 
 pub use content_digest::adapter_runtime_content_hash;
 pub use external::{
@@ -50,7 +48,6 @@ pub use external::{
 };
 #[cfg(test)]
 pub use external::{register_external_adapter, try_run_external_adapter};
-pub use harvester::run_conversation_harvester_with_control;
 pub use official::{
     discover_managed_conversation_adapters, discover_managed_conversation_adapters_at,
 };
@@ -58,7 +55,7 @@ pub use official_runtime::{
     common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
     ensure_reproject_runner_scripts, ensure_shell_command_projector,
     ensure_shell_command_projector_at, materialize_common_runtime_scripts_at, run_reproject_runner,
-    COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES, WEB_PLUGIN_SDK_FILE_NAME,
+    COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
 };
 pub use package::{
     hash_conversation_adapter_package_dir, validate_conversation_adapter_package_dir,

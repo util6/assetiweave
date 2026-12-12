@@ -56,7 +56,12 @@ impl AppService {
 
         let now = chrono::Utc::now().to_rfc3339();
         let profile_stored_path = normalize_std_path_for_storage(
-            &self.runtime.config().web_profiles_root.join(&account.id),
+            &self
+                .runtime
+                .config()
+                .isolated_state_root()
+                .join("web-profiles")
+                .join(&account.id),
         )?;
         let browser_binary_stored_path = match params.browser_binary_path.as_deref() {
             Some(raw) if !raw.trim().is_empty() => Some(normalize_path_for_storage(raw.trim())?),
@@ -146,9 +151,13 @@ impl AppService {
     /// 只允许删除落在 `web_profiles_root` 之下的目录：`profile_stored_path` 允许被
     /// 手工改成任意锚点，清理逻辑必须自我保护，绝不能把用户目录当 Profile 删掉。
     pub(crate) fn remove_web_profile_directory(&self, account_id: &str, stored_path: &str) -> bool {
-        let Ok(stored_root) =
-            normalize_std_path_for_storage(&self.runtime.config().web_profiles_root)
-        else {
+        let Ok(stored_root) = normalize_std_path_for_storage(
+            &self
+                .runtime
+                .config()
+                .isolated_state_root()
+                .join("web-profiles"),
+        ) else {
             return false;
         };
         let Ok(root) = expand_path(&stored_root) else {

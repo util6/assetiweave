@@ -10,9 +10,6 @@ use anyhow::Context;
 use crate::backend::infrastructure::account_credentials::ACCOUNT_CREDENTIALS_DIR_NAME as CREDENTIALS_DIR_NAME;
 use crate::backend::infrastructure::{InfraError, InfraResult};
 
-/// 网页账号隔离 Profile 在应用数据目录下的默认子目录名。
-const WEB_PROFILES_DIR_NAME: &str = "web-profiles";
-
 static INITIAL_HOST_HOME_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 pub(crate) fn record_initial_host_home_dir() {
@@ -176,8 +173,6 @@ pub struct RuntimeConfig {
     /// 与 `memory_root` 同样的隔离策略：绑定到非当前进程数据库时强制重锚定，
     /// 避免测试或临时实例写脏用户真实凭据。
     pub credentials_root: PathBuf,
-    /// 网页账号隔离 Profile 根目录（ADR-0020 便携锚点形态由上层负责折叠）。
-    pub web_profiles_root: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -301,7 +296,6 @@ impl RuntimeConfig {
 
         Ok(Self {
             credentials_root: home_dir.join(CREDENTIALS_DIR_NAME),
-            web_profiles_root: home_dir.join(WEB_PROFILES_DIR_NAME),
             home_dir,
             db_path,
             log_dir,
@@ -393,7 +387,6 @@ impl RuntimeConfig {
         };
         self.memory_root = parent.join("memories");
         self.credentials_root = parent.join(CREDENTIALS_DIR_NAME);
-        self.web_profiles_root = parent.join(WEB_PROFILES_DIR_NAME);
     }
 
     /// 测试专用：完全不读取进程环境变量，数据库与全部应用状态根目录都锚定在隔离目录下。
@@ -406,7 +399,6 @@ impl RuntimeConfig {
             home_dir: parent.join("home"),
             memory_root: parent.join("memories"),
             credentials_root: parent.join(CREDENTIALS_DIR_NAME),
-            web_profiles_root: parent.join(WEB_PROFILES_DIR_NAME),
             log_dir: parent.join("logs"),
             db_path,
             policy_path: None,
@@ -417,7 +409,7 @@ impl RuntimeConfig {
 impl RuntimeConfig {
     /// 隔离态敏感状态根（生产环境等于 `home_dir`，隔离库/测试实例等于 `<db_parent>`）。
     pub fn isolated_state_root(&self) -> &Path {
-        self.web_profiles_root.parent().unwrap_or(&self.home_dir)
+        self.credentials_root.parent().unwrap_or(&self.home_dir)
     }
 
     pub fn web_sources_root(&self) -> PathBuf {

@@ -33,9 +33,9 @@ for (const { adapterId, minCheckedFiles, maxWarnings = 0 } of [
   { adapterId: "codebuddy", minCheckedFiles: 15 },
   { adapterId: "opencode", minCheckedFiles: 15 },
   { adapterId: "zcode", minCheckedFiles: 13 },
-  { adapterId: "chatgpt-web", minCheckedFiles: 5, maxWarnings: 2 },
-  { adapterId: "gemini-web", minCheckedFiles: 5, maxWarnings: 2 },
-  { adapterId: "qwen-web", minCheckedFiles: 5 },
+  { adapterId: "chatgpt-web", minCheckedFiles: 2 },
+  { adapterId: "gemini-web", minCheckedFiles: 2 },
+  { adapterId: "qwen-web", minCheckedFiles: 2 },
 ]) {
   test(`Package guard: real ${adapterId} adapter is guarded by default and passes hard limits and self-containment`, () => {
     const warnings = [];

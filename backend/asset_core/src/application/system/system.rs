@@ -22,8 +22,6 @@ impl AppService {
             db_path: self.db_path.clone(),
             context,
             agent_execution_port: self.agent_execution_port.clone(),
-            browser_runtime: self.browser_runtime.clone(),
-            system_browser_reader: self.system_browser_reader.clone(),
         })
     }
 
@@ -52,8 +50,6 @@ impl AppService {
             db_path: runtime.db_path().to_path_buf(),
             context: snapshot.request_context.clone(),
             agent_execution_port: snapshot.agent_execution_port.clone(),
-            browser_runtime: runtime.browser_runtime(),
-            system_browser_reader: runtime.system_browser_reader(),
         }
     }
 
@@ -108,8 +104,6 @@ impl AppService {
             db_path: service.db_path,
             context: service.context,
             agent_execution_port,
-            browser_runtime: runtime.browser_runtime(),
-            system_browser_reader: runtime.system_browser_reader(),
         })
     }
 

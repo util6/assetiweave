@@ -8,63 +8,9 @@ pub struct AppService {
     pub(super) db_path: PathBuf,
     pub(super) context: RequestContext,
     pub(super) agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
-    pub(super) browser_runtime:
-        std::sync::Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,
-    pub(super) system_browser_reader:
-        std::sync::Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>,
 }
 
 impl AppService {
-    pub fn browser_runtime(
-        &self,
-    ) -> &std::sync::Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime> {
-        &self.browser_runtime
-    }
-
-    pub fn system_browser_reader(
-        &self,
-    ) -> &std::sync::Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>
-    {
-        &self.system_browser_reader
-    }
-
-    #[cfg(test)]
-    pub fn with_system_browser_reader_for_test(
-        mut self,
-        reader: std::sync::Arc<
-            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
-        >,
-    ) -> Self {
-        self.system_browser_reader = reader;
-        self
-    }
-
-    #[cfg(test)]
-    pub fn with_browser_runtime_for_test(
-        mut self,
-        browser_runtime: std::sync::Arc<
-            crate::backend::infrastructure::browser_host::BrowserSessionRuntime,
-        >,
-    ) -> Self {
-        self.browser_runtime = browser_runtime;
-        self
-    }
-
-    #[cfg(test)]
-    pub fn with_browser_host_for_test(
-        self,
-        host: std::sync::Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost>,
-        interactive_timeout: Option<std::time::Duration>,
-    ) -> Self {
-        let mut runtime = crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
-            host,
-            self.runtime.config().web_profiles_root.clone(),
-        );
-        if let Some(timeout) = interactive_timeout {
-            runtime = runtime.with_interactive_timeout(timeout);
-        }
-        self.with_browser_runtime_for_test(std::sync::Arc::new(runtime))
-    }
     /// 记忆存储的唯一构造入口。
     ///
     /// 根目录由绑定当前实例的运行时配置决定：生产环境是用户主目录下的

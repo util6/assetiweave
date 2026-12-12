@@ -92,13 +92,7 @@ pub struct AppRuntime {
     pub(super) coordinator_timed_out: AtomicBool,
     pub(super) dispatcher: Mutex<Option<EventDispatcherHandle>>,
     pub(super) session_memory_coordinator: Mutex<Option<SessionMemoryCoordinatorHandle>>,
-    pub(super) web_keepalive_coordinator: Mutex<Option<SessionMemoryCoordinatorHandle>>,
     pub(super) session_streams: session_streams::SessionStreamRegistry,
-    pub(super) browser_runtime:
-        Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,
-    pub(super) system_browser_reader:
-        Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>,
-    pub(super) web_takeover_gate: Arc<tokio::sync::Mutex<()>>,
     /// 本地网页桥接（#410）的进程内运行态：配对码、待下发任务与监听器状态。
     pub(super) web_bridge_state: Arc<crate::backend::infrastructure::web_bridge::WebBridgeState>,
     pub(super) target_catalog_dir: PathBuf,
@@ -153,19 +147,6 @@ impl AppRuntime {
             request_context: context,
             agent_execution_port: unconfigured_execution_port(),
         };
-        let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
-            Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
-        let browser_runtime = Arc::new(
-            crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
-                browser_host,
-                config.web_profiles_root.clone(),
-            ),
-        );
-        let system_browser_reader: Arc<
-            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
-        > = Arc::new(
-            crate::backend::infrastructure::system_browser::ChromeEdgeSystemBrowserReader::host(),
-        );
 
         let app_runtime = Arc::new(Self {
             db_path,
@@ -179,11 +160,7 @@ impl AppRuntime {
             coordinator_timed_out: AtomicBool::new(false),
             dispatcher: Mutex::new(None),
             session_memory_coordinator: Mutex::new(None),
-            web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
-            browser_runtime,
-            system_browser_reader,
-            web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             web_bridge_state: Arc::new(
                 crate::backend::infrastructure::web_bridge::WebBridgeState::new(),
             ),
@@ -253,19 +230,6 @@ impl AppRuntime {
         let config = Arc::new(super::config::RuntimeConfig::for_isolated_db(
             db_path.clone(),
         ));
-        let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
-            Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
-        let browser_runtime = Arc::new(
-            crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
-                browser_host,
-                config.web_profiles_root.clone(),
-            ),
-        );
-        let system_browser_reader: Arc<
-            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
-        > = Arc::new(
-            crate::backend::infrastructure::system_browser::ChromeEdgeSystemBrowserReader::host(),
-        );
         Arc::new(Self {
             db_path,
             db,
@@ -282,11 +246,7 @@ impl AppRuntime {
             coordinator_timed_out: AtomicBool::new(false),
             dispatcher: Mutex::new(None),
             session_memory_coordinator: Mutex::new(None),
-            web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
-            browser_runtime,
-            system_browser_reader,
-            web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             web_bridge_state: Arc::new(
                 crate::backend::infrastructure::web_bridge::WebBridgeState::new(),
             ),
@@ -439,22 +399,6 @@ impl AppRuntime {
 
     pub fn session_streams(&self) -> &session_streams::SessionStreamRegistry {
         &self.session_streams
-    }
-
-    pub fn browser_runtime(
-        &self,
-    ) -> Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime> {
-        Arc::clone(&self.browser_runtime)
-    }
-
-    pub fn system_browser_reader(
-        &self,
-    ) -> Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader> {
-        Arc::clone(&self.system_browser_reader)
-    }
-
-    pub fn web_takeover_gate(&self) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(&self.web_takeover_gate)
     }
 
     /// 本地网页桥接的进程内运行态（#410）。

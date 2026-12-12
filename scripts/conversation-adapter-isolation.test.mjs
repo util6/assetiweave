@@ -8,9 +8,7 @@ import { buildZip, collectPackageAdapters } from "./conversation-adapter-package
 
 // Isolation acceptance: every released .zip must run from a temp directory that
 // contains no sibling `common/` tree. Anything resolved outside the package would
-// surface here as MODULE_NOT_FOUND (or a missing SDK path).
-
-const WEB_ADAPTER_IDS = new Set(["chatgpt-web", "gemini-web", "qwen-web"]);
+// surface here as MODULE_NOT_FOUND.
 
 function readStoredZip(buffer) {
   // Our builder emits STORE-only archives (method 0) with a fixed DOS date, so a
@@ -82,11 +80,6 @@ for (const pkg of collectPackageAdapters()) {
       assert.ok(![...entries.keys()].some((name) => name.split("/").includes("common")),
         "package must not bundle or reference a common/ directory");
 
-      if (WEB_ADAPTER_IDS.has(pkg.adapterId)) {
-        assert.ok(entries.has("web-plugin-sdk.cjs"),
-          `${pkg.adapterId} package must bundle web-plugin-sdk.cjs`);
-      }
-
       const manifest = JSON.parse(fs.readFileSync(path.join(extractDir, "conversation-adapter.json"), "utf8"));
       const stdioEntry = manifest.runtime?.entry ?? manifest.command?.[0];
       assert.ok(stdioEntry, `adapter manifest has no stdio entry: ${pkg.adapterId}`);
@@ -98,27 +91,10 @@ for (const pkg of collectPackageAdapters()) {
       const probeEvents = parseEvents(probe.stdout);
       assert.ok(probeEvents.some((event) => event.type === "complete"),
         `${pkg.adapterId} probe did not self-check: ${probe.stdout}`);
-
-      const webEntry = manifest.web_runtime?.entry;
-      if (WEB_ADAPTER_IDS.has(pkg.adapterId)) {
-        assert.ok(webEntry, `${pkg.adapterId} is missing web_runtime.entry`);
-        const workDir = path.join(fixtureRoot, "web-work");
-        fs.mkdirSync(workDir, { recursive: true });
-        const plugin = runNode(path.join(extractDir, webEntry), {
-          protocol_version: 2,
-          action: "whoami",
-          mode: "http",
-          target_url: "https://example.invalid/",
-          work_dir: workDir,
-          credentials: { cookies: [] },
-        }, { cwd: extractDir });
-        assert.equal(plugin.status, 0, `${pkg.adapterId} web plugin crashed: ${plugin.stderr}`);
-        assert.doesNotMatch(plugin.stderr, /Cannot find module|is required for/,
-          `${pkg.adapterId} could not resolve its bundled SDK: ${plugin.stderr}`);
-        const pluginEvents = parseEvents(plugin.stdout);
-        assert.ok(pluginEvents.some((event) => event.type === "result"),
-          `${pkg.adapterId} web plugin did not emit a result: ${plugin.stdout}`);
-      }
+      assert.equal(manifest.web_plugin_protocol, undefined,
+        `${pkg.adapterId} must not declare retired web_plugin_protocol`);
+      assert.equal(manifest.web_runtime, undefined,
+        `${pkg.adapterId} must not declare retired web_runtime`);
     } finally {
       fs.rmSync(fixtureRoot, { force: true, recursive: true });
     }

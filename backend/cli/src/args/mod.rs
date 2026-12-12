@@ -5,7 +5,6 @@ pub mod completion;
 pub mod config;
 pub mod conversation;
 pub mod doctor;
-pub mod harvester;
 pub mod json_only;
 pub mod memory;
 pub mod profile;
@@ -120,9 +119,6 @@ pub enum Commands {
         about = "Manage ACP provider runtimes, the ACP marketplace and instance health"
     )]
     Provider(provider::ProviderArgs),
-
-    #[command(alias = "hv", about = "Manage local web conversation harvesters")]
-    Harvester(harvester::HarvesterArgs),
 
     #[command(alias = "st", about = "Inspect application settings")]
     Settings(settings::SettingsArgs),

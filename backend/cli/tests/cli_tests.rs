@@ -107,19 +107,6 @@ fn test_settings_show() {
 }
 
 #[test]
-fn test_harvester_template_list() {
-    let mut cmd = aiwc_command();
-    let assert = cmd
-        .args(["harvester", "template", "list", "--format", "json"])
-        .assert()
-        .success();
-    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-    let json: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(json["ok"], true);
-    assert!(json["data"]["templates"].is_array());
-}
-
-#[test]
 fn test_schema_get() {
     let mut cmd = aiwc_command();
     let assert = cmd

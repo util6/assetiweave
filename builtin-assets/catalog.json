@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-10T00:00:00Z",
+  "updated_at": "2026-12-12T00:00:00Z",
   "items": [
     {
       "id": "com.assetiweave.codex-session",
@@ -91,7 +91,7 @@
     {
       "id": "com.assetiweave.chatgpt-web",
       "name": "ChatGPT Web Harvester",
-      "version": "0.6.3",
+      "version": "0.6.4",
       "record_kind": "web",
       "provider": "chatgpt",
       "adapter_id": "chatgpt-web",
@@ -103,8 +103,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "8471f10d81aa0ebeda7e57f0901195eaaa12ae280744c8d705102b3104948760",
-      "expected_content_hash": "ede923e754fec8937f5a76fa0e85c0637fe932fc4be132ee49546fa0f886cf21",
+      "expected_package_hash": "0ce4068b92abb54b021c015e1680440e372274ff233d6441f02d8f7b23ae5921",
+      "expected_content_hash": "c8133b4022c0836955c51c83a659a2401649c616aabb5bea1b564f02c755b92d",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/chatgpt-web"
@@ -113,7 +113,7 @@
     {
       "id": "com.assetiweave.qwen-web",
       "name": "Qwen Web Harvester",
-      "version": "0.6.3",
+      "version": "0.6.4",
       "record_kind": "web",
       "provider": "qwen",
       "adapter_id": "qwen-web",
@@ -125,8 +125,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "9c0a82fabf825bb89e542d887a04cbbf3076a6462333e2bfdfc5a04f30a99e8d",
-      "expected_content_hash": "c8412a10bd2b1bc2c70c03e3fcb9706647c2698ad314987340c825c116bac79e",
+      "expected_package_hash": "591aef14e87defece9e458b46b2a201e34cf48c9ec7d730f19c0e9b458ec04a7",
+      "expected_content_hash": "e127fcd72fa54a18aa80a26930f09c8d3e18aab22374cc87fe9f57577904a65f",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
@@ -147,8 +147,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "aaef7bb5a1d0342cb380ade154e7df6d2431345abeb6d0fde1ef0bd014a8a78d",
-      "expected_content_hash": "638a3ed1a0c1b67faaa4096806b2992116a507a01dad472d98be01fa34e6b1f7",
+      "expected_package_hash": "af17fa14ac2322e11371bfa1d37a21381de11981be105e34640d5dc905a662c3",
+      "expected_content_hash": "3ca22ed460037486b2d9c465142876dcc2822feb7c712cd644ce00b04f208d86",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/gemini-web"

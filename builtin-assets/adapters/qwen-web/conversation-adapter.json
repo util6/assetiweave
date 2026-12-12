@@ -2,14 +2,13 @@
   "schema_version": 1,
   "id": "qwen-web",
   "name": "Qwen Web",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
     "entry": "adapter.js",
     "version": ">=20"
   },
-  "web_plugin_protocol": 2,
   "site_url": "https://www.qianwen.com/",
   "target_domains": [
     "qianwen.com",
@@ -19,21 +18,6 @@
     "chat2-api.qianwen.com",
     "chat-side.qianwen.com"
   ],
-  "web_capabilities": [
-    "login",
-    "whoami",
-    "sync"
-  ],
-  "web_modes": [
-    "http",
-    "headless",
-    "interactive"
-  ],
-  "web_runtime": {
-    "type": "node",
-    "entry": "plugin.js",
-    "version": ">=20"
-  },
   "capabilities": [
     "probe",
     "list_sessions",

@@ -20,7 +20,8 @@
       "version": "0.6.4",
       "date": "2026-12-10",
       "notes": [
-        "Declare the gemini-web.reasoning card kind so the local web bridge can project companion reasoning parts through the declarative card contract."
+        "Declare the gemini-web.reasoning card kind so the local web bridge can project companion reasoning parts through the declarative card contract.",
+        "Remove legacy web_plugin_protocol v2 capture scripts and SDK bundling while preserving offline snapshot reading and card projection."
       ]
     },
     {
