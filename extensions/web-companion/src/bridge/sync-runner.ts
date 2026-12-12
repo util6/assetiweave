@@ -13,11 +13,20 @@ import type {
 import type { AccountCursor, DiscoveredAccount, SiteDriver } from "@/drivers/types";
 
 export const DEFAULT_INGEST_BATCH_SIZE = 20;
+/**
+ * 单次 `/v1/ext/ingest` 的请求体字节预算。
+ *
+ * 只按条数分批是不够的：一条带思考过程与 Deep Research 报告的会话就可能上百 KB，
+ * 20 条足以撞上桥接侧的请求体上限（axum 默认 2MiB）并吃一个 413。因此这里同时按
+ * 条数与序列化字节数切批；单条超预算时仍单独成批，由桥接侧给出明确错误码。
+ */
+export const DEFAULT_INGEST_BATCH_BYTES = 1_000_000;
 
 export interface SyncRunnerOptions {
   client: BridgeClient;
   drivers: SiteDriver[];
   batchSize?: number;
+  batchBytes?: number;
   signal?: AbortSignal;
 }
 
@@ -38,12 +47,24 @@ function normalize(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function chunk<T>(items: T[], size: number): T[][] {
-  if (size <= 0) return [items];
+/** 同时按条数与序列化字节数切批；单条超预算时单独成批，不做无意义的空批。 */
+function chunkByCountAndBytes<T>(items: T[], maxCount: number, maxBytes: number): T[][] {
+  if (items.length === 0) return [];
   const batches: T[][] = [];
-  for (let index = 0; index < items.length; index += size) {
-    batches.push(items.slice(index, index + size));
+  let current: T[] = [];
+  let currentBytes = 0;
+  for (const item of items) {
+    const size = JSON.stringify(item).length;
+    const wouldOverflow = current.length >= maxCount || currentBytes + size > maxBytes;
+    if (wouldOverflow && current.length > 0) {
+      batches.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(item);
+    currentBytes += size;
   }
+  if (current.length > 0) batches.push(current);
   return batches;
 }
 
@@ -80,6 +101,7 @@ function statusOf(outcomes: SiteOutcome[]): "succeeded" | "partial" | "failed" {
 
 export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   const batchSize = options.batchSize ?? DEFAULT_INGEST_BATCH_SIZE;
+  const batchBytes = options.batchBytes ?? DEFAULT_INGEST_BATCH_BYTES;
   const driverBySite = new Map(options.drivers.map((driver) => [driver.siteId, driver]));
 
   async function ingestSessions(
@@ -88,7 +110,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     cursor: AccountCursor | null,
     task: BridgeTask | null,
   ): Promise<number> {
-    const batches = chunk(sessions, batchSize);
+    const batches = chunkByCountAndBytes(sessions, batchSize, batchBytes);
     let imported = 0;
     for (let index = 0; index < batches.length; index += 1) {
       const request: IngestRequest = {

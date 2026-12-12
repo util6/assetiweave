@@ -994,6 +994,24 @@ async fn multi_batch_ingest_counts_only_current_batch_and_enforces_plugin_enable
     assert_eq!(sync_config["enabled_sites"], json!([]));
     assert_eq!(sync_config["cursors"], json!([]));
 
+    // 空 supported_sites: [] 也必须严格返回空列表，不能回落成“全站点不过滤”。
+    let empty_sites_poll = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "poll_mode": "immediate",
+            "supported_sites": [],
+            "inflight_task_ids": []
+        }),
+    )
+    .await;
+    assert_eq!(empty_sites_poll.status, 200);
+    let empty_config = empty_sites_poll.body.unwrap()["data"]["sync_config"].clone();
+    assert_eq!(empty_config["enabled_sites"], json!([]));
+    assert_eq!(empty_config["cursors"], json!([]));
+
     // 任务结算端点校验 status 枚举。
     let bad_settlement = post(
         bridge.port,
@@ -1004,6 +1022,68 @@ async fn multi_batch_ingest_counts_only_current_batch_and_enforces_plugin_enable
     )
     .await;
     assert_eq!(bad_settlement.status, 400);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn long_poll_returns_a_concurrently_dispatched_task_in_seconds() {
+    // 契约守卫（不是竞态守卫）：桌面端「立即同步」派发的任务必须秒级唤醒正在挂起的
+    // `wait` 长轮询，而不是等满 25 秒超时。
+    //
+    // 说明：`Notify` 的丢唤醒窗口只有纳秒级（`notified()` 创建到首次 poll 之间），从
+    // 外部 HTTP 客户端压不到——回退 `enable()` 本用例依然全绿。它守的是端到端契约：
+    // 「任务派发 → 长轮询被唤醒 → 返回 200 且带上 task_id」这条链路不能断。
+    let temp = TempHome::new("long-poll-wakeup");
+    let bridge = boot(&temp).await;
+    let code = bridge.service.generate_local_web_bridge_pairing_code().code;
+    let (status, body) = pair(&bridge, CHROME_ORIGIN, &code).await;
+    assert_eq!(status, 200);
+    let token = token_of(&body);
+    let port = bridge.port;
+    let state = bridge.runtime.web_bridge_state();
+
+    let mut jitter = 0x9E37_79B9_u32;
+    for round in 0..12 {
+        let token = token.clone();
+        let poll = tokio::spawn(async move {
+            post(
+                port,
+                "/v1/ext/poll",
+                Some(CHROME_ORIGIN),
+                Some(&token),
+                json!({
+                    "poll_mode": "wait",
+                    "supported_sites": ["gemini-web"],
+                    "inflight_task_ids": []
+                }),
+            )
+            .await
+        });
+
+        // 抖动 0~3ms：让入队时刻随机落在长轮询启动前后两侧。
+        jitter = jitter.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let micros = u64::from(jitter % 3000);
+        tokio::time::sleep(std::time::Duration::from_micros(micros)).await;
+
+        state.enqueue_task(asset_core::infrastructure::web_bridge::CompanionSyncTask {
+            task_id: format!("companion-wakeup-{round}"),
+            site_ids: vec!["gemini-web".to_string()],
+            account_identifiers: None,
+            mode: "incremental".to_string(),
+        });
+
+        let response = tokio::time::timeout(std::time::Duration::from_secs(8), poll)
+            .await
+            .unwrap_or_else(|_| {
+                panic!("round {round}: dispatched task must reach the poll in seconds, not 25s")
+            })
+            .expect("poll join");
+        assert_eq!(response.status, 200, "round {round}");
+        assert_eq!(
+            response.body.expect("poll body")["data"]["task"]["task_id"],
+            json!(format!("companion-wakeup-{round}")),
+            "round {round}"
+        );
+    }
 }
 
 const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");

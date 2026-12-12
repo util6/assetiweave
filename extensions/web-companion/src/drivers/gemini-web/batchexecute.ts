@@ -10,6 +10,10 @@ import type { SiteRequest } from "@/drivers/types";
 
 export type JsonValue = unknown;
 
+function trimText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 function nested(value: unknown, path: number[], fallback: unknown = undefined): unknown {
   let current: unknown = value;
   for (const key of path) {
@@ -128,4 +132,4 @@ export function parseDetailSnapshot(frames: unknown[]): unknown {
   return null;
 }
 
-export { nested };
+export { nested, trimText };

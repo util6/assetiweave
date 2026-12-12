@@ -22,7 +22,7 @@ impl AppService {
         self.web_companion_sync_config_for_sites(None).await
     }
 
-    /// 构造下发给伴侣的同步配置；若传入非空 `supported_sites`，`enabled_sites`
+    /// 构造下发给伴侣的同步配置；若传入 `supported_sites`，`enabled_sites`
     /// 与 `cursors` 均严格收窄为「插件已启用 ∩ 伴侣声明支持」的站点集合。
     pub async fn web_companion_sync_config_for_sites(
         &self,
@@ -38,17 +38,12 @@ impl AppService {
             .await
             .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
 
-        let supported_filter: Option<BTreeSet<String>> = supported_sites.and_then(|sites| {
-            let set: BTreeSet<String> = sites
+        let supported_filter: Option<BTreeSet<String>> = supported_sites.map(|sites| {
+            sites
                 .iter()
                 .map(|site| site.trim().to_string())
                 .filter(|site| !site.is_empty())
-                .collect();
-            if set.is_empty() {
-                None
-            } else {
-                Some(set)
-            }
+                .collect()
         });
 
         let enabled_sites: Vec<String> = adapters
@@ -161,16 +156,32 @@ impl AppService {
             return Ok(None);
         };
         // 唤醒后再实时构造 `sync_config`，避免长轮询等待期间启停/账号状态变更导致陈旧配置。
-        let sync_config = self
+        let sync_config = match self
             .web_companion_sync_config_for_sites(Some(&request.supported_sites))
-            .await?;
+            .await
+        {
+            Ok(config) => config,
+            Err(error) => {
+                // 任务已出队但配置构造失败：立即作废结算通道，让桌面端流水线秒级失败，
+                // 而不是让它一直挂到 `SETTLEMENT_TIMEOUT`。
+                self.runtime.web_bridge_state().cancel_task(&task.task_id);
+                return Err(error);
+            }
+        };
         Ok(Some(PollResponse {
             sync_config,
             task: Some(task),
         }))
     }
 
-    /// 长轮询：先注册通知再检查队列，避免丢唤醒。
+    /// 长轮询：先**登记**通知再检查队列，避免丢唤醒。
+    ///
+    /// `Notify::notified()` 在首次被 poll 之前不会登记到等待者列表，而 `enqueue_task`
+    /// 用的是 `notify_waiters()`（只唤醒已登记的等待者）。多线程 runtime 下，若任务恰好
+    /// 在「创建 future」与「首次 poll」之间入队，这次唤醒会被丢弃，本轮长轮询将一直挂到
+    /// 25 秒超时。窗口只有纳秒级、且超时会自愈（届时 `next_task` 仍能取到任务），所以这是
+    /// 「让实现真正兑现注释里承诺的保证」而不是高危缺陷；`Notified::enable()` 正是为这种
+    /// 「先登记、再查条件」的模式准备的。
     async fn await_companion_task(
         &self,
         inflight: &[String],
@@ -180,11 +191,13 @@ impl AppService {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let notified = state.task_notifier().notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if let Some(task) = state.next_task(inflight) {
                 return Some(task);
             }
             tokio::select! {
-                _ = notified => continue,
+                _ = &mut notified => continue,
                 _ = tokio::time::sleep_until(deadline) => {
                     return state.next_task(inflight);
                 }

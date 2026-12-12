@@ -7,6 +7,7 @@ import {
   parseFrames,
   parseListSnapshot,
   nested,
+  trimText as trim,
 } from "@/drivers/gemini-web/batchexecute";
 import type { SlotContext } from "@/drivers/gemini-web/site";
 import type { RequestExecutor } from "@/drivers/types";
@@ -41,10 +42,6 @@ export function timestampFromProto(parts: unknown): string | null {
   const nanos = typeof parts[1] === "number" ? parts[1] : 0;
   const date = new Date(parts[0] * 1000 + Math.floor(nanos / 1e6));
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function trim(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function pageReachedWatermark(items: ListedConversation[], maxUpdatedAt: string | null): boolean {

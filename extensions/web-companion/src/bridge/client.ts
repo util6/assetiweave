@@ -41,6 +41,16 @@ export interface BridgeClientOptions {
   getToken: () => string | null;
 }
 
+/**
+ * 请求超时预算（毫秒）。
+ *
+ * `wait` 长轮询在服务端最长挂起 25 秒，所以它必须留出比 25 秒更宽的预算；
+ * 其余端点都是短请求。没有超时的话，桥接侧一旦卡住，扩展的后台循环会被永久占住，
+ * `chrome.alarms` 与长轮询都再也跑不起来。
+ */
+export const POLL_TIMEOUT_MS = 40_000;
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
 export interface BridgeClient {
   baseUrl(): string;
   hello(): Promise<HelloResponse>;
@@ -59,6 +69,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
     body: unknown,
     authenticated: boolean,
     allowEmpty = false,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   ): Promise<T | null> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (authenticated) {
@@ -75,8 +86,15 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
         method: "POST",
         headers,
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
+      if (error instanceof DOMException && error.name === "TimeoutError") {
+        throw new BridgeError(
+          "bridge_timeout",
+          `Local bridge did not respond within ${timeoutMs}ms at ${baseUrl}${path}`,
+        );
+      }
       throw new BridgeError(
         "bridge_offline",
         `Local bridge is unreachable at ${baseUrl}: ${(error as Error).message}`,
@@ -89,8 +107,10 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
     try {
       envelope = (await response.json()) as BridgeEnvelope<T>;
     } catch {
+      // 413 等非 JSON 错误体（axum 默认 2MiB 请求体上限）必须给出可判定的错误码，
+      // 否则调用方只会看到含糊的 invalid_envelope。
       throw new BridgeError(
-        "invalid_envelope",
+        response.status === 413 ? "payload_too_large" : "invalid_envelope",
         `Bridge returned a non-JSON body with status ${response.status}`,
         response.status,
       );
@@ -134,7 +154,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
     },
 
     poll(request: PollRequest) {
-      return post<PollResponse>("/v1/ext/poll", request, true, true);
+      return post<PollResponse>("/v1/ext/poll", request, true, true, POLL_TIMEOUT_MS);
     },
 
     ingest(request: IngestRequest) {

@@ -235,4 +235,35 @@ describe("gemini-web driver", () => {
     expect(result.listed_sessions).toBe(1);
     expect(listHits.filter((flag) => flag === 0)).toHaveLength(1);
   });
+
+  it("skips fetching details for sessions at or below the server watermark", async () => {
+    const { executor, detailHits } = stubExecutor({
+      slots: { 0: htmlForSlot(0, "alice@gmail.com") },
+      list: (flag) =>
+        flag === 1
+          ? listFrame([], null)
+          : listFrame(
+              [
+                ["c_new", "New", 1700000900],
+                ["c_eq", "Equal", 1700000000],
+                ["c_old", "Old", 1699000000],
+              ],
+              null,
+            ),
+    });
+    const driver = createGeminiWebDriver({ executor });
+    const [account] = await driver.discoverAccounts();
+
+    const result = await driver.syncAccountIncremental(account, {
+      max_updated_at: new Date(1700000000 * 1000).toISOString(),
+    });
+
+    expect(detailHits).toEqual(["c_new"]);
+    expect(result.sessions).toHaveLength(1);
+    expect(result.sessions[0]).toMatchObject({ external_id: "c_new" });
+    expect(result.skipped_sessions).toBe(2);
+    expect(result.cursor).toEqual({
+      max_updated_at: new Date(1700000900 * 1000).toISOString(),
+    });
+  });
 });

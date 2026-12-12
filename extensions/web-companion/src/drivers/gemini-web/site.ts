@@ -6,6 +6,7 @@
  * 绝不跨槽位复用令牌，也绝不回退到默认账号路由。
  */
 
+import { trimText as text } from "@/drivers/gemini-web/batchexecute";
 import type { RequestExecutor, SiteResponse } from "@/drivers/types";
 
 export const GEMINI_ORIGIN = "https://gemini.google.com";
@@ -24,10 +25,6 @@ export interface SlotContext {
   email: string;
   displayName: string | null;
   avatarUrl: string | null;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function match(source: string, pattern: RegExp): string | null {

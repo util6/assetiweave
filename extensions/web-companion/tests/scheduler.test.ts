@@ -136,14 +136,46 @@ describe("scheduler long polling", () => {
   });
 
   it("sends inflight task ids while a task is running", async () => {
-    const { scheduler, client } = harness({
-      poll: async () => null,
-      maxIterations: 1,
+    const controller = new AbortController();
+    let releaseTask!: () => void;
+    const taskGate = new Promise<void>((resolve) => {
+      releaseTask = resolve;
+    });
+    let waitCalls = 0;
+    const client = fakeClient(async (request) => {
+      if (request.poll_mode === "wait") {
+        waitCalls += 1;
+        if (waitCalls === 1) {
+          return {
+            sync_config: EMPTY_CONFIG,
+            task: { task_id: "t-inflight", site_ids: ["gemini-web"], mode: "incremental" },
+          };
+        }
+      }
+      return null;
+    });
+    const runner = fakeRunner();
+    runner.runAndReport = vi.fn(async () => {
+      await taskGate;
+      return [];
+    });
+    const scheduler = createScheduler({
+      client,
+      runner,
+      alarms: fakeAlarms(),
+      intervalMinutes: 30,
+      sleep: async () => controller.abort(),
+      signal: controller.signal,
     });
 
-    await scheduler.runPollLoop();
+    const loop = scheduler.runPollLoop();
+    await vi.waitFor(() => expect(runner.runAndReport).toHaveBeenCalledTimes(1));
+    await scheduler.handleAlarm();
+    releaseTask();
+    await loop;
 
-    expect(client.poll.mock.calls[0][0].inflight_task_ids).toEqual([]);
+    const alarmCall = client.poll.mock.calls.find(([req]) => req.poll_mode === "immediate");
+    expect(alarmCall?.[0].inflight_task_ids).toEqual(["t-inflight"]);
   });
 
   it("reports cached discovered accounts with every poll", async () => {

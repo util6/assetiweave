@@ -197,6 +197,48 @@ describe("sync runner ingest batching", () => {
     expect(reports[0].imported_sessions).toBe(3);
   });
 
+  it("splits a batch on the byte budget before the count budget", async () => {
+    // 单条会话就可能上百 KB（思考过程 + Deep Research 报告），只按条数分批会撞上
+    // 桥接侧 2MiB 请求体上限并吃 413。
+    const sessions = Array.from({ length: 4 }, (_, index) => ({
+      external_id: `c_${index}`,
+      turns: [{ prompt: "x".repeat(400) }],
+    }));
+    const driver = fakeDriver({
+      accounts: [account("alice@x.com")],
+      sync: (acc) => ({
+        account: acc,
+        sessions,
+        cursor: { max_updated_at: "2023-11-14T22:13:20.000Z" },
+        listed_sessions: 4,
+        changed_sessions: 4,
+        skipped_sessions: 0,
+        error_code: null,
+        error_message: null,
+      }),
+    });
+    const client = fakeClient();
+    const runner = createSyncRunner({
+      client,
+      drivers: [driver],
+      batchSize: 20,
+      batchBytes: 700,
+    });
+
+    await runner.run(config(), null);
+
+    const sizes = client.ingest.mock.calls.map(([request]) => request.sessions.length);
+    expect(sizes).toEqual([1, 1, 1, 1]);
+    for (const [request] of client.ingest.mock.calls) {
+      expect(JSON.stringify(request).length).toBeLessThan(2000);
+    }
+    // 游标仍然只随最后一批下发。
+    expect(client.ingest.mock.calls[0][0].cursor).toBeUndefined();
+    expect(client.ingest.mock.calls[3][0].cursor).toEqual({
+      max_updated_at: "2023-11-14T22:13:20.000Z",
+    });
+  });
+
   it("carries the task id into every ingest call", async () => {
     const driver = fakeDriver({ accounts: [account("alice@x.com")] });
     const client = fakeClient();

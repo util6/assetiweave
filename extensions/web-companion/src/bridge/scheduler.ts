@@ -23,6 +23,8 @@ export interface SchedulerOptions {
   signal?: AbortSignal;
   /** 缓存的已发现账号，随每次 poll 上报给桌面端自动建号。 */
   getDiscoveredAccounts?: () => DiscoveredAccountReport[];
+  /** 外部（如 Popup「立即同步」）正在执行的任务 ID 列表。 */
+  getInflightTaskIds?: () => string[];
 }
 
 export interface Scheduler {
@@ -43,13 +45,17 @@ function defaultSleep(ms: number): Promise<void> {
 export function createScheduler(options: SchedulerOptions): Scheduler {
   const sleep = options.sleep ?? defaultSleep;
   const intervalMinutes = options.intervalMinutes ?? DEFAULT_INTERVAL_MINUTES;
+  const activeTaskIds = new Set<string>();
 
   function pollRequest(mode: "wait" | "immediate"): PollRequest {
     const discovered = options.getDiscoveredAccounts?.() ?? [];
+    const inflight = Array.from(
+      new Set([...activeTaskIds, ...(options.getInflightTaskIds?.() ?? [])]),
+    );
     return {
       poll_mode: mode,
       supported_sites: options.runner.supportedSites(),
-      inflight_task_ids: [],
+      inflight_task_ids: inflight,
       ...(discovered.length > 0 ? { discovered_accounts: discovered } : {}),
     };
   }
@@ -72,7 +78,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const response = await options.client.poll(pollRequest("wait"));
         attempt = 0;
         if (response) {
-          await options.runner.runAndReport(response.sync_config, response.task);
+          const taskId = response.task?.task_id ?? null;
+          if (taskId) activeTaskIds.add(taskId);
+          try {
+            await options.runner.runAndReport(response.sync_config, response.task);
+          } finally {
+            if (taskId) activeTaskIds.delete(taskId);
+          }
         }
       } catch (error) {
         if (error instanceof BridgeError && error.code === "not_paired") return;

@@ -134,6 +134,10 @@ export function createGeminiWebDriver(options: GeminiWebDriverOptions): SiteDriv
       const syncedUpdatedAt: Array<string | null> = [];
 
       for (const item of listed.items) {
+        if (watermark && item.updatedAt !== null && item.updatedAt <= watermark) {
+          skipped += 1;
+          continue;
+        }
         if (skipCache.has(item.cid, item.updatedAt)) {
           skipped += 1;
           continue;

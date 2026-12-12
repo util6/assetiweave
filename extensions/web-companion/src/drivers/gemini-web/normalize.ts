@@ -8,6 +8,8 @@
  * 相对既有 `scripts/gemini-normalize.cjs` 新增：模型思考过程 `reasoning` 块与 Deep Research 报告正文。
  */
 
+import { nested, trimText as text } from "@/drivers/gemini-web/batchexecute";
+
 export interface NormalizedPart {
   role: string;
   kind: string;
@@ -34,19 +36,6 @@ export interface NormalizedTurn {
 const CARD_CONTENT_PLACEHOLDER = /^https?:\/\/googleusercontent\.com\/card_content\/\d+/;
 const ARTIFACT_URL = /https?:\/\/googleusercontent\.com\/(?:\w+\/)+\d+\n*/g;
 const CONTINUATION_PROMPT = "[Gemini continuation without visible user prompt]";
-
-export function nested(value: unknown, path: number[], fallback: unknown = undefined): unknown {
-  let current: unknown = value;
-  for (const key of path) {
-    if (!Array.isArray(current) || key < 0 || key >= current.length) return fallback;
-    current = current[key];
-  }
-  return current === null || current === undefined ? fallback : current;
-}
-
-export function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 function metadata(contentCard: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ ...extra, content_card: contentCard });

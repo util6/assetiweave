@@ -68,6 +68,7 @@ describe("background controller", () => {
     expect(reply.ok).toBe(true);
     expect(reply.snapshot.paired).toBe(true);
     expect(reply.snapshot.connection).toBe("online");
+    controller.dispose();
   });
 
   it("reports the bridge error when pairing fails", async () => {
@@ -86,7 +87,7 @@ describe("background controller", () => {
     expect(reply.snapshot.paired).toBe(false);
   });
 
-  it("unbinds and clears the discovered accounts", async () => {
+  it("unbinds, clears periodic alarm, and clears the discovered accounts", async () => {
     const browser = fakeBrowser();
     const fetchImpl = jsonFetch(() => ({ ok: true, data: {} }));
     const controller = createController({ browser, fetchImpl });
@@ -94,6 +95,7 @@ describe("background controller", () => {
 
     const reply = await controller.handleMessage({ type: "unpair" });
 
+    expect(browser.alarms.clear).toHaveBeenCalledWith("assetiweave-web-companion-periodic");
     expect(reply.snapshot.paired).toBe(false);
     expect(reply.snapshot.connection).toBe("unpaired");
     expect(reply.snapshot.discoveredAccounts).toEqual([]);
@@ -132,6 +134,42 @@ describe("background controller", () => {
 
     expect(reply.ok).toBe(false);
     expect(reply.snapshot.lastError).toContain("bridge_offline");
+    controller.dispose();
+  });
+
+  it("rebuilds the scheduler so a saved port takes effect without a worker restart", async () => {
+    const browser = fakeBrowser();
+    const seenPorts: string[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      seenPorts.push(new URL(String(url)).port);
+      const body = JSON.parse(String(init.body ?? "{}")) as { code?: string };
+      if (String(url).endsWith("/v1/pair")) {
+        return new Response(
+          JSON.stringify({ ok: true, data: { instance_id: "i1", token: "t1", server_id: "s1" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (String(url).endsWith("/v1/ext/poll") && body) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({ ok: true, data: {} }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const controller = createController({ browser, fetchImpl });
+
+    await controller.handleMessage({ type: "pair", code: "1234-5678" });
+    await controller.handleMessage({
+      type: "save-settings",
+      settings: { port: 50000, intervalMinutes: 0 },
+    });
+    const reply = await controller.handleMessage({ type: "sync-now" });
+
+    expect(reply.snapshot.settings).toEqual({ port: 50000, intervalMinutes: 0 });
+    // 「立即同步」必须打到新端口，而不是 bootstrap/配对时锁定的旧端口。
+    expect(seenPorts[seenPorts.length - 1]).toBe("50000");
+    controller.dispose();
   });
 
   it("registers the periodic alarm on bootstrap without opening tabs", async () => {
@@ -144,5 +182,56 @@ describe("background controller", () => {
       periodInMinutes: 30,
     });
     expect(browser.tabs.query).not.toHaveBeenCalled();
+  });
+
+  it("refreshes discovered accounts and includes them in manual sync-now polls", async () => {
+    const browser = fakeBrowser();
+    const pollBodies: Array<Record<string, unknown>> = [];
+    const htmlWithAccount =
+      '<html><body><div aria-label="Google Account: Alice (alice@gmail.com)"></div>' +
+      '<script>window.WIZ_global_data={"SNlM0e":"tok","oPEP7c":"alice@gmail.com"};</script></body></html>';
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const target = String(url);
+      if (target.startsWith("https://gemini.google.com/u/0/app")) {
+        return new Response(htmlWithAccount, { status: 200 });
+      }
+      if (target.startsWith("https://gemini.google.com/u/")) {
+        return new Response(NOT_LOGGED_IN_HTML, { status: 200 });
+      }
+      if (target.endsWith("/v1/pair")) {
+        return new Response(
+          JSON.stringify({ ok: true, data: { instance_id: "i1", token: "t1", server_id: "s1" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (target.endsWith("/v1/ext/poll")) {
+        const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+        if (body.poll_mode === "immediate") {
+          pollBodies.push(body);
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({ ok: true, data: {} }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const controller = createController({ browser, fetchImpl });
+
+    await controller.handleMessage({ type: "pair", code: "1234-5678" });
+    const reply = await controller.handleMessage({ type: "sync-now" });
+
+    expect(reply.ok).toBe(true);
+    expect(reply.snapshot.discoveredAccounts).toEqual([
+      {
+        site_id: "gemini-web",
+        account_identifier: "alice@gmail.com",
+        display_name: "Alice",
+        avatar_url: null,
+      },
+    ]);
+    expect(pollBodies[0]?.discovered_accounts).toEqual(reply.snapshot.discoveredAccounts);
+    controller.dispose();
   });
 });
