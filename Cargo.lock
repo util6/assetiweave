@@ -148,15 +148,18 @@ dependencies = [
 name = "agent_providers"
 version = "0.7.0"
 dependencies = [
+ "aes-gcm",
  "agent_contracts",
  "agent_engine",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "directories",
  "dirs 6.0.0",
  "futures-util",
  "plugin_manager",
  "reqwest",
+ "rusqlite",
  "semver",
  "serde",
  "serde_json",
@@ -361,6 +364,7 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "asset_core",
+ "async-trait",
  "base64 0.22.1",
  "bzip2",
  "camino",

@@ -25,7 +25,7 @@ fn open_input() -> OpenSessionRequest {
         thread_id: ThreadId::parse("thread-1").expect("thread"),
         provider_session_id: ProviderSessionId::parse("session-1").expect("session"),
         instance_config: instance(),
-        storage_layout: agent_contracts::StorageLayout::T3Isolated,
+        storage_layout: agent_contracts::StorageLayout::AuthOverlay,
         cwd: "/tmp".to_string(),
         extra_roots: Vec::new(),
         permission_mode: PermissionMode::Supervised,

@@ -28,6 +28,7 @@ pub mod conversation_sync_pipeline;
 pub mod conversation_sync_support;
 pub mod conversation_usage;
 pub mod event_handlers;
+pub mod managed_stream_port;
 pub mod params;
 pub mod usage_dto;
 

@@ -14,7 +14,22 @@ use agent_contracts::PortablePath;
 use crate::error::ProviderServiceError;
 
 const HOME_ANCHOR: &str = "~";
+/// Pre-#421 OS roots, consulted **only** as a read-time fallback.
+///
+/// Rows folded before the `@` anchors moved under `~/.assetiweave` still mean the OS directory,
+/// so an existing row must not silently start pointing at a path that does not exist.
+#[derive(Clone, Debug, Default)]
+struct LegacyRoots {
+    config: Option<PathBuf>,
+    local_data: Option<PathBuf>,
+    data: Option<PathBuf>,
+    cache: Option<PathBuf>,
+}
+
 /// Host directory roots used to fold and expand portable anchors.
+///
+/// Only [`PathAnchors::home`] is the real OS home. The four `@` anchors are app-owned roots
+/// under `~/.assetiweave`, unified with the driver-side expansion.
 #[derive(Clone, Debug)]
 pub struct PathAnchors {
     pub home: PathBuf,
@@ -22,6 +37,8 @@ pub struct PathAnchors {
     pub local_data: PathBuf,
     pub data: PathBuf,
     pub cache: PathBuf,
+    /// Pre-#421 OS roots; all-`None` disables the fallback entirely (sandboxes and tests).
+    legacy: LegacyRoots,
 }
 
 impl PathAnchors {
@@ -36,12 +53,24 @@ impl PathAnchors {
             .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("/"));
 
-        let config = base_dirs
-            .as_ref()
-            .map(|b| b.config_dir().to_path_buf())
-            .or_else(dirs::config_dir)
-            .unwrap_or_else(|| home.join(".config"));
-        let local_data = base_dirs
+        // `@config` / `@local-data` / `@data` / `@cache` resolve **under `~/.assetiweave`**, the
+        // same semantics every engine driver implements (`codex/home.rs`, `claude/home.rs`,
+        // `codebuddy/home.rs`, `opencode/home.rs`). Resolving them against the OS's real
+        // directories here made the control plane and the drivers expand one anchor string into
+        // two different physical paths, so a managed directory could never be materialized.
+        //
+        // `home` is deliberately untouched: `control_plane.sqlite`, `credentials/` and
+        // `runtimes/` all hang off `~/.assetiweave` through the `~` anchor, so this change moves
+        // no existing control-plane database or managed runtime directory.
+        let app_root = home.join(".assetiweave");
+        let config = app_root.join("config");
+        let local_data = app_root.join("local-data");
+        let data = app_root.join("data");
+        let cache = app_root.join("cache");
+
+        // The pre-#421 OS roots are still resolved, but only so [`Self::expand`] can rescue a row
+        // that was folded against them before the anchors moved.
+        let legacy_local_data = base_dirs
             .as_ref()
             .map(|b| b.data_local_dir().to_path_buf())
             .or_else(dirs::data_local_dir)
@@ -52,16 +81,24 @@ impl PathAnchors {
                     home.join(".local").join("share")
                 }
             });
-        let data = base_dirs
-            .as_ref()
-            .map(|b| b.data_dir().to_path_buf())
-            .or_else(dirs::data_dir)
-            .unwrap_or_else(|| local_data.clone());
-        let cache = base_dirs
-            .as_ref()
-            .map(|b| b.cache_dir().to_path_buf())
-            .or_else(dirs::cache_dir)
-            .unwrap_or_else(|| home.join(".cache"));
+        let legacy = LegacyRoots {
+            config: base_dirs
+                .as_ref()
+                .map(|b| b.config_dir().to_path_buf())
+                .or_else(dirs::config_dir)
+                .or_else(|| Some(home.join(".config"))),
+            local_data: Some(legacy_local_data.clone()),
+            data: base_dirs
+                .as_ref()
+                .map(|b| b.data_dir().to_path_buf())
+                .or_else(dirs::data_dir)
+                .or(Some(legacy_local_data)),
+            cache: base_dirs
+                .as_ref()
+                .map(|b| b.cache_dir().to_path_buf())
+                .or_else(dirs::cache_dir)
+                .or_else(|| Some(home.join(".cache"))),
+        };
 
         Self {
             home,
@@ -69,6 +106,27 @@ impl PathAnchors {
             local_data,
             data,
             cache,
+            legacy,
+        }
+    }
+
+    /// Builds anchors from explicit roots with **no** legacy fallback.
+    ///
+    /// Used by sandboxes and tests, where a host-dependent fallback would be non-deterministic.
+    pub fn rooted(
+        home: PathBuf,
+        config: PathBuf,
+        local_data: PathBuf,
+        data: PathBuf,
+        cache: PathBuf,
+    ) -> Self {
+        Self {
+            home,
+            config,
+            local_data,
+            data,
+            cache,
+            legacy: LegacyRoots::default(),
         }
     }
 
@@ -109,28 +167,39 @@ impl PathAnchors {
     }
 
     /// Expands an anchored path against this host. Legacy absolute paths pass through.
+    ///
+    /// The four `@` anchors prefer the app-owned root under `~/.assetiweave`. A row folded before
+    /// that move is rescued by falling back to the pre-#421 OS root, but **only** when the new
+    /// path does not exist and the legacy one does — a read-time, one-directional guard that never
+    /// overrides a path the app itself has already materialized.
     pub fn expand(&self, portable: &str) -> PathBuf {
         let trimmed = portable.trim();
         if trimmed.is_empty() {
             return PathBuf::new();
         }
-        for (prefix, base) in [
-            ("%LOCALAPPDATA%", &self.local_data),
-            ("%APPDATA%", &self.config),
-            ("%USERPROFILE%", &self.home),
-            ("@local-data", &self.local_data),
-            ("@config", &self.config),
-            ("@data", &self.data),
-            ("@cache", &self.cache),
-            (HOME_ANCHOR, &self.home),
+        for (prefix, base, legacy) in [
+            ("%LOCALAPPDATA%", &self.local_data, None),
+            ("%APPDATA%", &self.config, None),
+            ("%USERPROFILE%", &self.home, None),
+            (
+                "@local-data",
+                &self.local_data,
+                self.legacy.local_data.as_ref(),
+            ),
+            ("@config", &self.config, self.legacy.config.as_ref()),
+            ("@data", &self.data, self.legacy.data.as_ref()),
+            ("@cache", &self.cache, self.legacy.cache.as_ref()),
+            (HOME_ANCHOR, &self.home, None),
         ] {
             if let Some(rest) = strip_component_prefix(trimmed, prefix) {
-                let mut expanded = base.clone();
-                for segment in rest
-                    .split('/')
-                    .filter(|part| !part.is_empty() && *part != ".")
-                {
-                    expanded.push(segment);
+                let expanded = join_segments(base, rest);
+                if let Some(legacy_base) = legacy {
+                    if !expanded.exists() {
+                        let legacy_path = join_segments(legacy_base, rest);
+                        if legacy_path.exists() {
+                            return legacy_path;
+                        }
+                    }
                 }
                 return expanded;
             }
@@ -152,6 +221,17 @@ fn strip_component_prefix<'a>(raw: &'a str, prefix: &str) -> Option<&'a str> {
     }
     raw.strip_prefix(prefix)
         .filter(|rest| rest.starts_with('/') || rest.starts_with('\\'))
+}
+
+fn join_segments(base: &Path, rest: &str) -> PathBuf {
+    let mut expanded = base.to_path_buf();
+    for segment in rest
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+    {
+        expanded.push(segment);
+    }
+    expanded
 }
 
 fn normalize_existing_anchor(raw: &str) -> Option<String> {

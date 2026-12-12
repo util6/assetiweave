@@ -103,3 +103,18 @@ reset_acp_market_registry_source
 update_provider_instance_runtime_params
 update_provider_instance_env_vars
 update_provider_instance_model_preferences
+# Account-asset control-plane commands (#417 / #418 / #419): same reason as the
+# provider block above — they read/write `control_plane.sqlite` through
+# `AppState.provider_service`, so they are permanently Tauri-only and the
+# authoritative CLI surface is `aiwc account --scope agent` in-process.
+create_provider_instance
+update_provider_instance
+delete_provider_instance
+preview_account_import
+apply_account_import
+list_account_usage_sources
+refresh_account_usage_source
+refresh_account_usage_sources
+list_gateway_templates
+create_gateway_instance
+start_official_oauth_login

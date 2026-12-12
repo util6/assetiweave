@@ -1,5 +1,5 @@
 use super::*;
-use crate::extensions::{PromptPackInput, PromptPacker, T3CompatPacker};
+use crate::extensions::{PromptPackInput, PromptPacker, StandardPromptPacker};
 use crate::provider::ProviderHealthState;
 use chrono::Utc;
 use futures_executor::block_on;
@@ -236,7 +236,7 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
                 thread_id: ThreadId::parse("t-1").expect("valid thread id"),
                 provider_session_id: ProviderSessionId::parse("ps-1").expect("valid session id"),
                 instance_config: cfg_a,
-                storage_layout: StorageLayout::T3Isolated,
+                storage_layout: StorageLayout::AuthOverlay,
                 cwd: "/tmp/ws".to_string(),
                 extra_roots: Vec::new(),
                 permission_mode: PermissionMode::Supervised,
@@ -265,7 +265,7 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
             .await
             .expect("ensure thread");
 
-        let packed = T3CompatPacker.pack(&PromptPackInput {
+        let packed = StandardPromptPacker.pack(&PromptPackInput {
             raw_user_input: "Hello".to_string(),
             interaction_mode: InteractionMode::Default,
             handoff_context: None,

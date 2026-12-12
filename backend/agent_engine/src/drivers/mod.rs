@@ -6,5 +6,7 @@
 pub mod antigravity;
 pub mod builtin;
 pub mod claude;
+pub mod codebuddy;
 pub mod codex;
 pub mod generic_acp;
+pub mod opencode;

@@ -162,49 +162,50 @@ fn auth_class_probe_failures_land_in_error_with_a_message() {
 }
 
 #[test]
-fn isolated_instances_pin_home_while_native_primary_passes_the_host_home() {
+fn every_layout_keeps_the_host_home_and_only_injects_codex_home() {
     let temp = tempfile::tempdir().expect("temp");
     let driver = CodexDriver::with_host_home(temp.path());
-    let host_home = dirs::home_dir().expect("host home");
 
-    let mut isolated = config(&temp.path().join("shared"), &temp.path().join("work"));
-    isolated.storage_layout = agent_contracts::StorageLayout::T3Isolated;
-    let layout = driver.layout(&isolated);
-    let env = driver.environment(&isolated, &layout);
-    assert_ne!(
-        env["HOME"],
-        host_home.display().to_string(),
-        "an isolated instance must not inherit the host HOME"
-    );
-    assert!(
-        env["HOME"].contains("instances/codex-work"),
-        "isolated HOME must live under the instance sandbox: {}",
-        env["HOME"]
-    );
-    assert!(env.contains_key("XDG_CONFIG_HOME"));
-    assert_eq!(
-        env["CODEX_HOME"],
-        layout.process_home().display().to_string(),
-        "CODEX_HOME still points at this instance's Codex home"
-    );
+    for storage_layout in [
+        agent_contracts::StorageLayout::AuthOverlay,
+        agent_contracts::StorageLayout::NativePrimary,
+    ] {
+        let mut instance = config(&temp.path().join("shared"), &temp.path().join("work"));
+        instance.storage_layout = storage_layout;
+        let layout = driver.layout(&instance);
+        let env = driver.environment(&instance, &layout);
 
-    let mut native = config(&temp.path().join("shared"), &temp.path().join("work"));
-    native.storage_layout = agent_contracts::StorageLayout::NativePrimary;
-    let native_env = driver.environment(&native, &driver.layout(&native));
-    assert_eq!(
-        native_env["HOME"],
-        temp.path().display().to_string(),
-        "a native-primary instance keeps host transparency"
-    );
-    assert!(!native_env.contains_key("XDG_CONFIG_HOME"));
+        // The iron law: sessions must land back in the vendor's own directories, so neither
+        // HOME nor any XDG root may be rewritten under any layout. Whatever the child sees must
+        // be exactly what the host exported, including a variable the host does not export.
+        let host: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        for name in [
+            "HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+            "TMPDIR",
+        ] {
+            assert_eq!(
+                env.get(name),
+                host.get(name),
+                "{storage_layout:?} must not rewrite {name}"
+            );
+        }
+        // Account separation is the driver's own host-specific variable, and nothing else.
+        assert_eq!(
+            env["CODEX_HOME"],
+            layout.process_home().display().to_string(),
+            "CODEX_HOME still points at this instance's Codex home"
+        );
+    }
 }
-
 #[test]
 fn declared_env_overrides_win_over_the_sandbox_plan() {
     let temp = tempfile::tempdir().expect("temp");
     let driver = CodexDriver::with_host_home(temp.path());
     let mut isolated = config(&temp.path().join("shared"), &temp.path().join("work"));
-    isolated.storage_layout = agent_contracts::StorageLayout::T3Isolated;
+    isolated.storage_layout = agent_contracts::StorageLayout::AuthOverlay;
     isolated.env_overrides = vec![
         agent_contracts::ProviderEnvVar {
             name: "HOME".to_string(),

@@ -162,18 +162,76 @@ export interface ProviderModelPreference {
   hidden: boolean;
 }
 
+/**
+ * 目录隔离布局，对应 `agent_contracts::StorageLayout`。
+ *
+ * - `native_primary`：直通机器自身的厂商目录；每个引擎有且仅有一个，可停用但不可删除。
+ * - `auth_overlay`：只隔离账号凭据，会话/归档/Skill 仍走单层软链接回到原生目录。
+ * - `isolated_data`：配置共享、数据根按实例受管（OpenCode）。
+ */
+export type ProviderStorageLayout =
+  "native_primary" | "auth_overlay" | "isolated_data";
+
 export interface ProviderInstanceView {
   instanceId: string;
   driver: string;
   runtimeDriver?: string;
   displayName?: string | null;
   enabled: boolean;
+  storageLayout: ProviderStorageLayout;
+  authMethod?: string | null;
+  accountIdentifier?: string | null;
+  accentColor?: string | null;
+  /** 受管数据/凭据根，ADR-0020 便携锚点。 */
+  isolatedDir?: string | null;
+  /** 共享的厂商原生目录，ADR-0020 便携锚点。 */
+  sharedHomeDir?: string | null;
+  roleNotes?: string | null;
+  gatewayTemplateId?: string | null;
+  importSource?: string | null;
+  region?: string | null;
   binaryOverridePath?: string | null;
   launchArgs?: string[];
   defaultModel?: string | null;
   driverConfig?: Record<string, unknown> | null;
   envVars?: ProviderEnvVarView[];
   modelPreferences?: ProviderModelPreference[];
+}
+
+/** 新建受管实例入参：`storageLayout` 必填，不允许静默走默认值。 */
+export interface CreateProviderInstanceInput {
+  instanceId: string;
+  driver: string;
+  storageLayout: ProviderStorageLayout;
+  displayName?: string | null;
+  authMethod?: string | null;
+  accountIdentifier?: string | null;
+  accentColor?: string | null;
+  isolatedDir?: string | null;
+  sharedHomeDir?: string | null;
+  roleNotes?: string | null;
+  gatewayTemplateId?: string | null;
+  region?: string | null;
+}
+
+/**
+ * 账号资产 patch 入参：缺省字段保持库中原值不变。
+ *
+ * 刻意不是整份 `ProviderInstanceConfig` —— 整份回写会抹掉 `credentialRef`
+ * 与驱动自持的启动字段。
+ */
+export interface UpdateProviderInstanceInput {
+  instanceId: string;
+  displayName?: string | null;
+  storageLayout?: ProviderStorageLayout | null;
+  authMethod?: string | null;
+  accountIdentifier?: string | null;
+  accentColor?: string | null;
+  isolatedDir?: string | null;
+  sharedHomeDir?: string | null;
+  roleNotes?: string | null;
+  gatewayTemplateId?: string | null;
+  region?: string | null;
 }
 
 /** 运行参数「patch」入参：`null` 表示清空该字段（回退自动探测 / 默认模型）。 */
@@ -345,4 +403,51 @@ export function capabilityLabel(id: string): string {
 
 export function capabilityLabels(ids: readonly string[]): string[] {
   return ids.map(capabilityLabel);
+}
+
+/**
+ * 账号配额模式（对齐 `agent_contracts::QuotaMode`）。
+ *
+ * `pay_as_you_go_no_quota` 是纯 API Key 的**正常**形态，绝不是错误态。
+ */
+export type AccountQuotaMode =
+  | "subscription_windows"
+  | "prepaid_balance"
+  | "pay_as_you_go_no_quota"
+  | "unsupported";
+
+/** 刷新策略（对齐 `agent_contracts::RefreshPolicy`）。 */
+export type AccountRefreshPolicy = "auto_with_cooldown" | "manual_only";
+
+/** 一个订阅配额时间窗口（5 小时 / 7 天等）。 */
+export interface AccountUsageWindow {
+  id: string;
+  kind: "session" | "weekly" | "monthly" | "other";
+  label: string;
+  used_percent: number;
+  remaining_percent: number;
+  resets_at?: string | null;
+  window_duration_mins?: number | null;
+}
+
+/** 预付 / 兼容网关余额。 */
+export interface AccountUsageBalance {
+  currency: string;
+  remaining: number;
+  total?: number | null;
+  expires_at?: string | null;
+}
+
+/** 标准化账号配额快照（对齐 `agent_providers::UsageSource`）。 */
+export interface AccountUsageSource {
+  instance_id: string;
+  driver: string;
+  display_name?: string | null;
+  plan_label?: string | null;
+  quota_mode: AccountQuotaMode;
+  refresh_policy: AccountRefreshPolicy;
+  windows: AccountUsageWindow[];
+  balances: AccountUsageBalance[];
+  checked_at?: string | null;
+  unavailable_message?: string | null;
 }

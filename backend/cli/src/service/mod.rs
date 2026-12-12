@@ -2,8 +2,9 @@ use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
 use asset_core::application::{
-    mounting::SourceInput, AppService, AssetRefParams, ImportSkillParams, ListAssetsParams,
-    SourceAddParams, SourceRemoveParams, SourceScanParams,
+    conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, AppService,
+    AssetRefParams, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams,
+    SourceScanParams,
 };
 use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
@@ -11,6 +12,7 @@ use asset_core::domain::{
 use std::sync::Arc;
 
 pub mod account;
+pub mod account_agent;
 pub mod conversation;
 pub mod conversation_presync;
 pub mod harvester;
@@ -36,7 +38,10 @@ impl CliService {
                 // #378: boot the provider control plane and make its execution
                 // bridge this process's single AgentExecutionPort so AI work no
                 // longer reads the legacy agent-market tables.
-                let providers = crate::provider_control_plane::bootstrap().await?;
+                let providers = crate::provider_control_plane::bootstrap(
+                    MainDbManagedStreamPort::from_app_service(&app_service),
+                )
+                .await?;
                 if let Some(runtime) =
                     asset_core::infrastructure::runtime::current_process_runtime()
                 {
@@ -98,6 +103,11 @@ impl CliService {
     /// `aiwc provider` 操作门面（#381）。
     pub fn provider(&self) -> provider::ProviderOperations<'_> {
         provider::ProviderOperations::new(&self.provider_service)
+    }
+
+    /// `aiwc account` 控制面 Agent 账号资产门面（#420）。
+    pub fn agent_account(&self) -> account_agent::AgentAccountOperations<'_> {
+        account_agent::AgentAccountOperations::new(&self.provider_service)
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {

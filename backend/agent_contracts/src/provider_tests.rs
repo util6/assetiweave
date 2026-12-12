@@ -32,7 +32,7 @@ fn default_model_sentinel_detection_is_case_insensitive() {
 fn provider_instance_config_defaults_to_t3_isolated_and_redacts_secrets_in_debug() {
     let instance_id = ProviderInstanceId::parse("claude-work").expect("valid id");
     let mut config = ProviderInstanceConfig::new(instance_id, DriverKind::Claude);
-    assert_eq!(config.storage_layout, StorageLayout::T3Isolated);
+    assert_eq!(config.storage_layout, StorageLayout::AuthOverlay);
     assert!(config.enabled);
 
     config.env_overrides.push(ProviderEnvVar {

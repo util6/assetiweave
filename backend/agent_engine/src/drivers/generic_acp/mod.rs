@@ -8,8 +8,10 @@ pub mod driver;
 pub mod registry;
 pub mod session;
 
-pub use config::{parse_instance_config, resolve_launch, GenericAcpConfig};
-pub use driver::{generic_capabilities, GenericAcpDriver};
+pub use config::{
+    parse_instance_config, parse_instance_config_for, resolve_launch, GenericAcpConfig,
+};
+pub use driver::{generic_capabilities, DriverEnvironmentPolicy, GenericAcpDriver};
 pub use registry::{
     platform_key, AcpBinary, AcpDistribution, AcpPackage, AcpRegistry, AcpRegistryAgent, LaunchSpec,
 };

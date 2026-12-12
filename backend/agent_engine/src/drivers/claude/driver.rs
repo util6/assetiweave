@@ -10,7 +10,7 @@ use agent_contracts::{
     DriverKind, ModelDescriptor, ProbeMode, ProviderAdapter, ProviderAuthStatus,
     ProviderCapabilities, ProviderError, ProviderHealthState, ProviderInstanceConfig,
     ProviderSession, ProviderStatusSnapshot, SelectionTransitionPlan, SelectionTransitionRequest,
-    SelectionTransitionStrategy, UsageLimitsSnapshot,
+    SelectionTransitionStrategy, UsageLimitsSnapshot, UsageReadPermit,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -21,7 +21,8 @@ use crate::sandbox::{app_cache_root, ProbeScratchDir};
 use super::{
     home::{
         claude_auth_hint, claude_environment, claude_launch_args, expand_portable_path,
-        resolve_claude_home, ClaudeAuthHint, ClaudeHomeLayout,
+        materialize_claude_overlay, resolve_claude_home, ClaudeAuthHint, ClaudeHomeError,
+        ClaudeHomeLayout,
     },
     models::{models_for_instance, with_default},
     options::{compact_args, compact_settings},
@@ -120,8 +121,8 @@ impl ClaudeDriver {
         }
     }
 
-    fn layout(&self, config: &ProviderInstanceConfig) -> ClaudeHomeLayout {
-        resolve_claude_home(config, &self.host_home)
+    fn layout(&self, config: &ProviderInstanceConfig) -> Result<ClaudeHomeLayout, ProviderError> {
+        resolve_claude_home(config, &self.host_home).map_err(home_error)
     }
 
     fn resolve_binary(&self, config: &ProviderInstanceConfig) -> Result<PathBuf, ProviderError> {
@@ -266,7 +267,8 @@ async fn run_probe(
             message: "Claude instance is disabled.".to_string(),
         });
     }
-    let layout = driver.layout(config);
+    let layout = driver.layout(config)?;
+    materialize_claude_overlay(&layout).map_err(home_error)?;
     let binary = driver.resolve_binary(config)?;
     let env = driver.environment(config, &layout);
     // The handshake runs in a throw-away empty directory so the agent never reads the
@@ -462,7 +464,7 @@ impl ProviderAdapter for ClaudeDriver {
                 "Claude instance is disabled.".to_string(),
             ));
         }
-        let layout = self.layout(config);
+        let layout = self.layout(config)?;
         let env = self.environment(config, &layout);
         let binary = match self.resolve_binary(config) {
             Ok(binary) => binary,
@@ -562,6 +564,7 @@ impl ProviderAdapter for ClaudeDriver {
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)
@@ -571,8 +574,8 @@ impl ProviderAdapter for ClaudeDriver {
         &self,
         input: SelectionTransitionRequest,
     ) -> Result<SelectionTransitionPlan, ProviderError> {
-        let from = self.layout(&input.from_instance);
-        let to = self.layout(&input.to_instance);
+        let from = self.layout(&input.from_instance)?;
+        let to = self.layout(&input.to_instance)?;
         if from.is_in_place_compatible_with(&to) {
             return Ok(SelectionTransitionPlan {
                 strategy: SelectionTransitionStrategy::InPlace,
@@ -606,7 +609,8 @@ impl ProviderAdapter for ClaudeDriver {
                 message: "Claude instance is disabled.".to_string(),
             });
         }
-        let layout = self.layout(&input.instance_config);
+        let layout = self.layout(&input.instance_config)?;
+        materialize_claude_overlay(&layout).map_err(home_error)?;
         let binary = self.resolve_binary(&input.instance_config)?;
         let env = self.environment(&input.instance_config, &layout);
         let model = input
@@ -630,6 +634,17 @@ impl ProviderAdapter for ClaudeDriver {
         )
         .await?;
         Ok(Box::new(session))
+    }
+}
+
+fn home_error(error: ClaudeHomeError) -> ProviderError {
+    match error {
+        ClaudeHomeError::Io { .. } => ProviderError::RuntimeUnavailable {
+            message: error.to_string(),
+        },
+        _ => ProviderError::Validation {
+            message: error.to_string(),
+        },
     }
 }
 

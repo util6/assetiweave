@@ -3,7 +3,7 @@ use std::path::Path;
 use agent_contracts::{
     DriverKind, ModelSelection, PortablePath, ProbeMode, ProviderAdapter, ProviderError,
     ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId, SelectionTransitionRequest,
-    SelectionTransitionStrategy,
+    SelectionTransitionStrategy, UsageRefreshTrigger,
 };
 use tempfile::tempdir;
 
@@ -14,7 +14,15 @@ fn config(dir: &Path, instance: &str) -> ProviderInstanceConfig {
         ProviderInstanceId::parse(instance).expect("instance"),
         DriverKind::Claude,
     );
+    config.storage_layout = agent_contracts::StorageLayout::AuthOverlay;
     config.isolated_dir = Some(PortablePath::parse(dir.to_string_lossy()).expect("path"));
+    config
+}
+
+/// A managed instance over an explicit native home.
+fn overlay_config(native: &Path, overlay: &Path, instance: &str) -> ProviderInstanceConfig {
+    let mut config = config(overlay, instance);
+    config.shared_home_dir = Some(PortablePath::parse(native.to_string_lossy()).expect("native"));
     config
 }
 
@@ -53,14 +61,17 @@ async fn capabilities_are_honest_about_unsupported_native_features() {
 }
 
 #[tokio::test]
-async fn shared_config_dir_switches_in_place_and_split_dirs_handoff() {
+async fn a_shared_native_home_switches_in_place_and_split_native_homes_handoff() {
     let temp = tempdir().expect("temp");
-    let shared = temp.path().join("shared");
+    let native = temp.path().join("native");
     let driver = ClaudeDriver::with_host_home(temp.path());
+
+    // Two overlays over ONE native home share a continuation key: they read the same
+    // session store, so the running process can switch accounts in place.
     let plan = driver
         .plan_selection_transition(SelectionTransitionRequest {
-            from_instance: config(&shared, "claude-work"),
-            to_instance: config(&shared, "claude-personal"),
+            from_instance: overlay_config(&native, &temp.path().join("work"), "claude-work"),
+            to_instance: overlay_config(&native, &temp.path().join("personal"), "claude-personal"),
             from_selection: selection("claude-work", "claude-opus-5-5"),
             to_selection: selection("claude-personal", "claude-opus-5-5"),
         })
@@ -68,10 +79,19 @@ async fn shared_config_dir_switches_in_place_and_split_dirs_handoff() {
         .expect("plan");
     assert_eq!(plan.strategy, SelectionTransitionStrategy::InPlace);
 
+    // Different native homes are different session stores, so context must be handed off.
     let plan = driver
         .plan_selection_transition(SelectionTransitionRequest {
-            from_instance: config(&temp.path().join("one"), "claude-work"),
-            to_instance: config(&temp.path().join("two"), "claude-personal"),
+            from_instance: overlay_config(
+                &temp.path().join("native-one"),
+                &temp.path().join("one"),
+                "claude-work",
+            ),
+            to_instance: overlay_config(
+                &temp.path().join("native-two"),
+                &temp.path().join("two"),
+                "claude-personal",
+            ),
             from_selection: selection("claude-work", "claude-opus-5-5"),
             to_selection: selection("claude-personal", "claude-opus-5-5"),
         })
@@ -102,7 +122,7 @@ async fn missing_binary_override_is_a_runtime_error() {
     config.binary_override_path = Some(PortablePath::parse("/nonexistent/claude").expect("binary"));
     let driver = ClaudeDriver::with_host_home(temp.path());
     let error = driver
-        .read_usage_limits(&config)
+        .read_usage_limits_for(&config, UsageRefreshTrigger::Manual)
         .await
         .expect_err("missing binary");
     assert!(matches!(error, ProviderError::RuntimeUnavailable { .. }));

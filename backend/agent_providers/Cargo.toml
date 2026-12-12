@@ -3,19 +3,24 @@ name = "agent_providers"
 version = "0.7.0"
 edition = "2021"
 rust-version = "1.96.0"
-description = "Stateful provider control-plane service, multi-account storage, and Cockpit import"
+description = "Stateful provider control-plane service, multi-account storage, and external account import"
 license = "MIT"
 publish = false
 
 [dependencies]
+aes-gcm = "0.10"
 agent_contracts = { path = "../agent_contracts" }
 plugin_manager = { path = "../plugin_manager" }
 async-trait = "0.1"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 directories = "=6.0.0"
 dirs = "6"
 futures-util = "0.3"
 reqwest = { version = "=0.13.4", default-features = false, features = ["json", "rustls"] }
+# Read-only external account indexes: the importer must open third-party SQLite files with
+# `SQLITE_OPEN_READ_ONLY`, which `sqlx` cannot express on a blocking path.
+rusqlite = { version = "0.37", features = ["bundled"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

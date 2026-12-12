@@ -19,11 +19,20 @@ use crate::{
         ProbeMode, ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot,
         UsageLimitsSnapshot,
     },
+    quota::UsageRefreshTrigger,
 };
 
 /// Async stream of [`ProviderEvent`] frames emitted by a live [`ProviderSession`].
 pub type ProviderEventStream =
     Pin<Box<dyn Stream<Item = Result<ProviderEvent, ProviderError>> + Send>>;
+
+/// Proof that [`ProviderAdapter::read_usage_limits_for`] has already checked
+/// [`UsageRefreshTrigger::allows`] for this driver.
+///
+/// Constructible only inside `agent_contracts`, so callers outside the contract crate cannot
+/// invoke [`ProviderAdapter::read_usage_limits`] directly and bypass the `ManualOnly` guard.
+#[derive(Clone, Copy, Debug)]
+pub struct UsageReadPermit(());
 
 /// Attachment kind associated with a user turn message.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
@@ -383,12 +392,34 @@ pub trait ProviderAdapter: Send + Sync {
     ) -> Result<Vec<ModelDescriptor>, ProviderError>;
 
     /// Reads account usage limit windows when supported by this driver.
+    ///
+    /// Host callers must use [`Self::read_usage_limits_for`], which supplies [`UsageReadPermit`]
+    /// only after validating [`UsageRefreshTrigger::allows`].
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let _ = config;
         Ok(None)
+    }
+
+    /// Reads usage limits on behalf of `trigger`, refusing automatic reads for
+    /// [`RefreshPolicy::ManualOnly`](crate::quota::RefreshPolicy::ManualOnly) drivers.
+    ///
+    /// Every host path that wants quota **must** go through this method rather than
+    /// [`Self::read_usage_limits`]: the guard is enforced here, at the seam, so an
+    /// automatic flow that forgets to check the policy still performs zero upstream
+    /// calls for a locked driver.
+    async fn read_usage_limits_for(
+        &self,
+        config: &ProviderInstanceConfig,
+        trigger: UsageRefreshTrigger,
+    ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        if !trigger.allows(&self.driver_kind()) {
+            return Ok(None);
+        }
+        self.read_usage_limits(config, UsageReadPermit(())).await
     }
 
     /// Determines whether switching instances/models can proceed in-place or requires Portable Handoff.

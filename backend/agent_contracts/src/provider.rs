@@ -254,7 +254,7 @@ pub struct ProviderInstanceConfig {
     /// Whether this instance is enabled for selection and health probes.
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Directory isolation layout strategy (defaults to [`StorageLayout::T3Isolated`]).
+    /// Directory isolation layout strategy (defaults to [`StorageLayout::AuthOverlay`]).
     #[serde(default)]
     pub storage_layout: StorageLayout,
     /// Authentication method identifier (e.g., `oauth`, `api_key`, `cli`).
@@ -290,6 +290,21 @@ pub struct ProviderInstanceConfig {
     /// Forward-compatible driver-specific configuration payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driver_config: Option<serde_json::Value>,
+    /// Free-form note describing what this account is for (role, cost centre, owner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_notes: Option<String>,
+    /// Identifier of the compatible-gateway template this instance is bound to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_template_id: Option<String>,
+    /// Neutral provenance digest written by the external account importer.
+    ///
+    /// Never a credential: it is a `kind:fingerprint` pair that lets a later import tell an
+    /// unchanged account from one whose upstream snapshot moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source: Option<String>,
+    /// Endpoint region this account routes to (for example `china` / `international`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 const fn default_true() -> bool {
@@ -297,14 +312,14 @@ const fn default_true() -> bool {
 }
 
 impl ProviderInstanceConfig {
-    /// Creates a minimal enabled [`ProviderInstanceConfig`] with [`StorageLayout::T3Isolated`].
+    /// Creates a minimal enabled [`ProviderInstanceConfig`] with [`StorageLayout::AuthOverlay`].
     pub fn new(instance_id: ProviderInstanceId, driver: DriverKind) -> Self {
         Self {
             instance_id,
             driver,
             display_name: None,
             enabled: true,
-            storage_layout: StorageLayout::T3Isolated,
+            storage_layout: StorageLayout::AuthOverlay,
             auth_method: None,
             account_identifier: None,
             isolated_dir: None,
@@ -316,6 +331,10 @@ impl ProviderInstanceConfig {
             credential_ref: None,
             accent_color: None,
             driver_config: None,
+            role_notes: None,
+            gateway_template_id: None,
+            import_source: None,
+            region: None,
         }
     }
 

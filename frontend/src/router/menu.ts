@@ -39,6 +39,12 @@ export const navigationModel: NavigationModel = {
     { id: "conversations", label: "Conversations", enabled: true },
     { id: "memory", label: "Memory", enabled: true },
     {
+      id: "accounts",
+      label: "Accounts",
+      labels: { zh: "账号", en: "Accounts" },
+      enabled: true,
+    },
+    {
       id: "agent",
       label: "Agent",
       labels: { zh: "智能体工作台", en: "Agent Workspace" },
@@ -190,6 +196,15 @@ export const navigationModel: NavigationModel = {
         id: "recall",
         label: "Recall",
         routeKey: "memory.recall",
+        enabled: true,
+      },
+    ],
+    accounts: [
+      {
+        id: "agent",
+        label: "Agent Accounts & Credentials",
+        labels: { zh: "Agent 账号与凭证", en: "Agent Accounts & Credentials" },
+        routeKey: "accounts.agent",
         enabled: true,
       },
     ],

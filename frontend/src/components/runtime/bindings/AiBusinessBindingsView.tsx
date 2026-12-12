@@ -28,6 +28,8 @@ import { useAiBusinessBindings } from "./useAiBusinessBindings";
 export interface AiBusinessBindingsViewProps {
   /** 深链跳转时需要高亮的槽位。 */
   focusSlot?: AiBusinessSlotId | null;
+  /** 双向深链：槽位 → 一级「账号」工作区并定位到目标账号实例。 */
+  onOpenAccount?: (instanceId: string) => void;
 }
 
 const GROUPS = ["stateless", "stateful"] as const;
@@ -50,6 +52,7 @@ function externalNoticeForSlot(
 
 export function AiBusinessBindingsView({
   focusSlot = null,
+  onOpenAccount,
 }: AiBusinessBindingsViewProps) {
   const { settings, updateSetting } = useAppSettings();
   const bindingsQuery = useAiBusinessBindings();
@@ -151,6 +154,7 @@ export function AiBusinessBindingsView({
                   externalNotice={externalNoticeForSlot(slot.slot, settings)}
                   highlighted={focusSlot === slot.slot}
                   key={slot.slot}
+                  onOpenAccount={onOpenAccount}
                   onReprobe={(instanceId) => void reprobe(instanceId)}
                   onSelectInstance={(slotId, instanceId) =>
                     commit(slotId, {

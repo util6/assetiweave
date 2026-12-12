@@ -66,6 +66,20 @@ pub(crate) struct ProviderInstanceView {
     pub(crate) runtime_driver: String,
     pub(crate) display_name: Option<String>,
     pub(crate) enabled: bool,
+    /// Which directory policy this instance runs under (`native_primary` / `auth_overlay` /
+    /// `isolated_data`). The workspace cannot render a multi-account list without it.
+    pub(crate) storage_layout: String,
+    pub(crate) auth_method: Option<String>,
+    pub(crate) account_identifier: Option<String>,
+    pub(crate) accent_color: Option<String>,
+    /// Managed data / credential root as an ADR-0020 portable anchor.
+    pub(crate) isolated_dir: Option<String>,
+    /// Vendor home this instance reads shared state from, as a portable anchor.
+    pub(crate) shared_home_dir: Option<String>,
+    pub(crate) role_notes: Option<String>,
+    pub(crate) gateway_template_id: Option<String>,
+    pub(crate) import_source: Option<String>,
+    pub(crate) region: Option<String>,
     pub(crate) binary_override_path: Option<String>,
     pub(crate) launch_args: Vec<String>,
     pub(crate) default_model: Option<String>,
@@ -99,6 +113,24 @@ impl ProviderInstanceView {
             runtime_driver,
             display_name: record.config.display_name.clone(),
             enabled: record.config.enabled,
+            storage_layout: record.config.storage_layout.as_str().to_string(),
+            auth_method: record.config.auth_method.clone(),
+            account_identifier: record.config.account_identifier.clone(),
+            accent_color: record.config.accent_color.clone(),
+            isolated_dir: record
+                .config
+                .isolated_dir
+                .as_ref()
+                .map(|path| path.as_str().to_string()),
+            shared_home_dir: record
+                .config
+                .shared_home_dir
+                .as_ref()
+                .map(|path| path.as_str().to_string()),
+            role_notes: record.config.role_notes.clone(),
+            gateway_template_id: record.config.gateway_template_id.clone(),
+            import_source: record.config.import_source.clone(),
+            region: record.config.region.clone(),
             binary_override_path: record
                 .config
                 .binary_override_path

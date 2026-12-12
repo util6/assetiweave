@@ -136,7 +136,7 @@ async fn local_opencode_instance_is_seeded_only_after_the_runtime_is_discovered(
         .expect("no runtime yet");
     assert!(before.is_empty(), "nothing to seed without a ledger row");
 
-    let driver = DriverKind::Custom(crate::runtime::OPENCODE_AGENT_ID.to_string());
+    let driver = DriverKind::OpenCode;
     harness
         .service
         .repository()
@@ -173,7 +173,7 @@ async fn local_opencode_instance_is_seeded_only_after_the_runtime_is_discovered(
         .get_instance(&created[0])
         .await
         .expect("instance exists");
-    assert_eq!(instance.config.driver, DriverKind::GenericAcp);
+    assert_eq!(instance.config.driver, DriverKind::OpenCode);
     assert_eq!(
         instance.config.storage_layout,
         agent_contracts::StorageLayout::NativePrimary
@@ -198,9 +198,7 @@ fn local_runtime_drivers_derives_from_the_builtin_list() {
             "PATH discovery must cover the built-in driver {driver:?}"
         );
     }
-    assert!(drivers.contains(&DriverKind::Custom(
-        crate::runtime::OPENCODE_AGENT_ID.to_string()
-    )));
+    assert!(drivers.contains(&DriverKind::OpenCode));
     assert_eq!(
         drivers.len(),
         super::BUILTIN_PROVIDER_DRIVERS.len() + 1,

@@ -49,6 +49,11 @@ const CONFIRMATION_FLAGS: &[&str] = &["--yes", "--confirm", "--force"];
 const MUTATING_PATHS: &[&str] = &[
     // #422：list 默认先做轻量增量同步，会写本地状态。
     "conversation list",
+    // #420：单账号零会话握手会把能力快照写回 `provider_status_cache`。
+    "account probe",
+    // #420：只有 `quota --refresh` 会读上游并落库，但该叶子整体按写命令分级，
+    // 因为自省层无法区分「带不带 --refresh」。
+    "account quota",
 ];
 
 /// 单个参数（选项或位置参数）的语法事实。

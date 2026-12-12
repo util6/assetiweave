@@ -101,8 +101,10 @@ impl ProviderRepository {
              (instance_id, driver_kind, display_name, enabled, storage_layout, auth_method, \
               account_identifier, isolated_dir, shared_home_dir, binary_override_path, \
               launch_args_json, env_overrides_json, default_model, credential_ref, accent_color, \
-              driver_config_json, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+              driver_config_json, role_notes, gateway_template_id, import_source, region, \
+              created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                     ?17, ?18, ?19, ?20, ?21, ?22)",
         )
         .bind(config.instance_id.as_str())
         .bind(config.driver.as_str())
@@ -126,6 +128,10 @@ impl ProviderRepository {
                 .map(serde_json::to_string)
                 .transpose()?,
         )
+        .bind(&config.role_notes)
+        .bind(&config.gateway_template_id)
+        .bind(&config.import_source)
+        .bind(&config.region)
         .bind(format_timestamp(record.created_at))
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
@@ -152,7 +158,9 @@ impl ProviderRepository {
                auth_method = ?6, account_identifier = ?7, isolated_dir = ?8, \
                shared_home_dir = ?9, binary_override_path = ?10, launch_args_json = ?11, \
                env_overrides_json = ?12, default_model = ?13, credential_ref = ?14, \
-               accent_color = ?15, driver_config_json = ?16, updated_at = ?17 \
+               accent_color = ?15, driver_config_json = ?16, role_notes = ?17, \
+               gateway_template_id = ?18, import_source = ?19, region = ?20, \
+               updated_at = ?21 \
              WHERE instance_id = ?1",
         )
         .bind(config.instance_id.as_str())
@@ -177,6 +185,10 @@ impl ProviderRepository {
                 .map(serde_json::to_string)
                 .transpose()?,
         )
+        .bind(&config.role_notes)
+        .bind(&config.gateway_template_id)
+        .bind(&config.import_source)
+        .bind(&config.region)
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
         .await?;
@@ -226,6 +238,27 @@ impl ProviderRepository {
                 .fetch_one(&self.pool)
                 .await?;
         Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    /// Id of the instance currently holding this driver's native-primary slot, if any.
+    ///
+    /// A driver may own many managed instances but only one `native_primary`: every managed
+    /// layout points *at* the vendor's native home, so a second native-primary would claim the
+    /// same directory twice.
+    pub async fn find_native_primary_instance_id(
+        &self,
+        driver: &DriverKind,
+    ) -> Result<Option<ProviderInstanceId>, ProviderServiceError> {
+        let raw: Option<String> = sqlx::query_scalar(
+            "SELECT instance_id FROM provider_instances \
+             WHERE driver_kind = ?1 AND storage_layout = 'native_primary' \
+             ORDER BY created_at ASC, instance_id ASC LIMIT 1",
+        )
+        .bind(driver.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        raw.map(|value| ProviderInstanceId::parse(value).map_err(Into::into))
+            .transpose()
     }
 
     /// Enabled instance references to a driver. Only these block an uninstall;
@@ -444,6 +477,57 @@ impl ProviderRepository {
         Ok(result.rows_affected() > 0)
     }
 
+    // ---- standardized usage sources (M007) ------------------------------
+
+    pub async fn upsert_usage_source(
+        &self,
+        source: &crate::usage_source::UsageSource,
+    ) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO provider_usage_sources \
+             (instance_id, quota_mode, refresh_policy, snapshot_json, checked_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(instance_id) DO UPDATE SET \
+               quota_mode = excluded.quota_mode, \
+               refresh_policy = excluded.refresh_policy, \
+               snapshot_json = excluded.snapshot_json, \
+               checked_at = excluded.checked_at, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(source.instance_id.as_str())
+        .bind(enum_wire(&source.quota_mode)?)
+        .bind(enum_wire(&source.refresh_policy)?)
+        .bind(serde_json::to_string(source)?)
+        .bind(source.checked_at.map(format_timestamp))
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_usage_source(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<Option<crate::usage_source::UsageSource>, ProviderServiceError> {
+        let row =
+            sqlx::query("SELECT snapshot_json FROM provider_usage_sources WHERE instance_id = ?1")
+                .bind(instance_id.as_str())
+                .fetch_optional(&self.pool)
+                .await?;
+        row.as_ref().map(usage_source_from_row).transpose()
+    }
+
+    pub async fn list_usage_sources(
+        &self,
+    ) -> Result<Vec<crate::usage_source::UsageSource>, ProviderServiceError> {
+        let rows = sqlx::query(
+            "SELECT snapshot_json FROM provider_usage_sources ORDER BY instance_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(usage_source_from_row).collect()
+    }
+
     // ---- control-plane settings (M004) ----------------------------------
 
     /// Reads one persisted setting, or `None` when it was never written.
@@ -513,15 +597,10 @@ fn instance_from_row(
 ) -> Result<ProviderInstanceRecord, ProviderServiceError> {
     let instance_id = ProviderInstanceId::parse(row.try_get::<String, _>("instance_id")?)?;
     let driver = DriverKind::parse(row.try_get::<String, _>("driver_kind")?)?;
-    let storage_layout = match row.try_get::<String, _>("storage_layout")?.as_str() {
-        "t3_isolated" => StorageLayout::T3Isolated,
-        "native_primary" => StorageLayout::NativePrimary,
-        other => {
-            return Err(ProviderServiceError::invalid(format!(
-                "unknown storage_layout '{other}'"
-            )))
-        }
-    };
+    let raw_layout = row.try_get::<String, _>("storage_layout")?;
+    let storage_layout = StorageLayout::parse(&raw_layout).ok_or_else(|| {
+        ProviderServiceError::invalid(format!("unknown storage_layout '{raw_layout}'"))
+    })?;
     let launch_args: Vec<String> =
         serde_json::from_str(&row.try_get::<String, _>("launch_args_json")?)?;
     let env_overrides: Vec<ProviderEnvVar> =
@@ -548,6 +627,10 @@ fn instance_from_row(
         credential_ref: row.try_get("credential_ref")?,
         accent_color: row.try_get("accent_color")?,
         driver_config,
+        role_notes: row.try_get("role_notes")?,
+        gateway_template_id: row.try_get("gateway_template_id")?,
+        import_source: row.try_get("import_source")?,
+        region: row.try_get("region")?,
     };
     Ok(ProviderInstanceRecord {
         config,
@@ -575,6 +658,14 @@ fn quota_source_from_row(
     })
 }
 
+fn usage_source_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+) -> Result<crate::usage_source::UsageSource, ProviderServiceError> {
+    Ok(serde_json::from_str(
+        &row.try_get::<String, _>("snapshot_json")?,
+    )?)
+}
+
 fn portable_opt(value: &Option<PortablePath>) -> Option<String> {
     value.as_ref().map(|path| path.as_str().to_string())
 }
@@ -584,10 +675,7 @@ fn parse_portable(raw: Option<String>) -> Result<Option<PortablePath>, ProviderS
 }
 
 fn storage_layout_str(layout: StorageLayout) -> &'static str {
-    match layout {
-        StorageLayout::T3Isolated => "t3_isolated",
-        StorageLayout::NativePrimary => "native_primary",
-    }
+    layout.as_str()
 }
 
 fn format_timestamp(value: DateTime<Utc>) -> String {

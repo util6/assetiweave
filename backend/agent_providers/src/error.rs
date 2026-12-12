@@ -45,6 +45,16 @@ pub enum ProviderServiceError {
     MaintenanceBusy { target: String },
     #[error("no adapter is registered for driver '{driver}'")]
     AdapterUnavailable { driver: String },
+    #[error(
+        "instance '{instance_id}' is this machine's native default slot and cannot be deleted or \
+         demoted from native_primary; disable it instead"
+    )]
+    NativePrimaryProtected { instance_id: String },
+    #[error(
+        "driver '{driver}' already has a native-primary instance ('{existing}'); only one \
+         instance per engine may use the machine's own vendor directories"
+    )]
+    NativePrimaryAlreadyExists { driver: String, existing: String },
     #[error("invalid provider request: {message}")]
     Invalid { message: String },
     #[error("credential storage failed: {message}")]
@@ -74,6 +84,8 @@ impl ProviderServiceError {
             Self::RuntimeHostMissing { .. } => "runtime_host_missing",
             Self::MaintenanceBusy { .. } => "maintenance_busy",
             Self::AdapterUnavailable { .. } => "adapter_unavailable",
+            Self::NativePrimaryProtected { .. } => "native_primary_protected",
+            Self::NativePrimaryAlreadyExists { .. } => "native_primary_already_exists",
             Self::Invalid { .. } => "invalid_request",
             Self::Credential { .. } => "credential_error",
             Self::QuotaHttpStatus { .. } => "quota_http_status",

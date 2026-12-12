@@ -11,7 +11,7 @@ use agent_client_protocol::schema::v1::{ContentBlock, SessionConfigOption, StopR
 use agent_contracts::{
     provider::InteractionMode, ModelSelection, OpenSessionRequest, PermissionMode, PortablePath,
     ProviderAdapter, ProviderAuthStatus, ProviderHealthState, ProviderInstanceId,
-    ProviderSessionId, StorageLayout, ThreadId,
+    ProviderSessionId, StorageLayout, ThreadId, UsageRefreshTrigger,
 };
 use async_trait::async_trait;
 use serde_json::json;
@@ -257,9 +257,11 @@ fn config(root: &Path, instance: &str) -> ProviderInstanceConfig {
 fn driver(root: &Path, factory: std::sync::Arc<FakeFactory>) -> AntigravityDriver {
     AntigravityDriver::new(
         root.join("state"),
+        root.join("accounts"),
         AntigravityInstallation::new(root.join("managed")),
         factory,
     )
+    .with_native_home(root.join("native"))
     .with_platform(AntigravityPlatform::MacOs)
     .with_environment(BTreeMap::new())
 }
@@ -304,9 +306,11 @@ async fn passive_probe_reports_a_missing_runtime_without_failing() {
     let factory = std::sync::Arc::new(FakeFactory::default());
     let driver = AntigravityDriver::new(
         temp.path().join("state"),
+        temp.path().join("accounts"),
         AntigravityInstallation::new(temp.path().join("managed")),
         std::sync::Arc::clone(&factory) as std::sync::Arc<dyn AntigravityTransportFactory>,
     )
+    .with_native_home(temp.path().join("native"))
     .with_platform(AntigravityPlatform::MacOs)
     .with_environment(BTreeMap::new());
     let mut config = ProviderInstanceConfig::new(
@@ -394,7 +398,11 @@ async fn discover_models_opens_and_closes_a_temporary_native_session() {
     assert_eq!(factory.spawns(), 1);
     let plan = &factory.plans()[0];
     assert_eq!(plan.resume_mode, AntigravityResumeMode::Resume);
-    assert!(plan.env["GEMINI_HOME"].contains("/providers/antigravity/"));
+    assert!(
+        plan.env["GEMINI_HOME"].contains("/accounts/"),
+        "a managed profile lives under @local-data/provider-accounts/antigravity/<instance_id>: {}",
+        plan.env["GEMINI_HOME"]
+    );
 }
 
 #[tokio::test]
@@ -408,9 +416,11 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
     environment.insert("PATH".to_string(), "/usr/bin".to_string());
     let driver = AntigravityDriver::new(
         temp.path().join("state"),
+        temp.path().join("accounts"),
         AntigravityInstallation::new(temp.path().join("managed")),
         std::sync::Arc::clone(&factory) as std::sync::Arc<dyn AntigravityTransportFactory>,
     )
+    .with_native_home(temp.path().join("native"))
     .with_platform(AntigravityPlatform::MacOs)
     .with_environment(environment);
     let config_a = config(temp.path(), "antigravity-a");
@@ -422,7 +432,7 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
                 provider_session_id: ProviderSessionId::parse(format!("session-{thread}"))
                     .expect("session"),
                 instance_config: config,
-                storage_layout: StorageLayout::T3Isolated,
+                storage_layout: StorageLayout::AuthOverlay,
                 cwd: "/tmp/work".to_string(),
                 extra_roots: vec!["/tmp/extra".to_string()],
                 permission_mode: PermissionMode::Supervised,
@@ -437,7 +447,11 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
     let plans = factory.plans();
     assert_eq!(plans.len(), 2);
     assert_ne!(plans[0].env["GEMINI_HOME"], plans[1].env["GEMINI_HOME"]);
-    assert!(plans[0].env["GEMINI_HOME"].contains("/providers/antigravity/"));
+    assert!(
+        plans[0].env["GEMINI_HOME"].contains("/accounts/"),
+        "a managed profile lives under @local-data/provider-accounts/antigravity/<instance_id>: {}",
+        plans[0].env["GEMINI_HOME"]
+    );
     assert_eq!(plans[0].resume_mode, AntigravityResumeMode::Resume);
     assert_eq!(plans[0].args[0], "acp");
     assert_eq!(plans[0].args[1], "--gemini-dir");
@@ -466,8 +480,12 @@ async fn open_session_reuses_the_native_gemini_home() {
         .expect("native directories resolve");
     assert_eq!(
         directories.profile,
-        dirs::home_dir().expect("host home").join(".gemini"),
-        "native primary points the profile at the developer's real Antigravity home"
+        temp.path().join("native"),
+        "native primary points the profile at the injected native home"
+    );
+    assert!(
+        directories.native_home.is_none(),
+        "a native-primary profile is the native home, so nothing may be projected"
     );
 
     let session = driver
@@ -475,7 +493,7 @@ async fn open_session_reuses_the_native_gemini_home() {
             thread_id: ThreadId::parse("thread-1").expect("thread"),
             provider_session_id: ProviderSessionId::parse("session-1").expect("session"),
             instance_config: config,
-            storage_layout: StorageLayout::T3Isolated,
+            storage_layout: StorageLayout::AuthOverlay,
             cwd: "/tmp/work".to_string(),
             extra_roots: Vec::new(),
             permission_mode: PermissionMode::Supervised,
@@ -576,7 +594,7 @@ async fn usage_limits_are_read_from_the_saved_profile_without_a_process() {
     )
     .expect("write token");
     let limits = driver
-        .read_usage_limits(&config)
+        .read_usage_limits_for(&config, UsageRefreshTrigger::Manual)
         .await
         .expect("limits")
         .expect("configured reader");
@@ -643,7 +661,7 @@ async fn usage_limits_without_a_reader_are_reported_as_unsupported() {
     let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
     let config = config(temp.path(), "antigravity-work");
     assert!(driver
-        .read_usage_limits(&config)
+        .read_usage_limits_for(&config, UsageRefreshTrigger::Manual)
         .await
         .expect("limits")
         .is_none());

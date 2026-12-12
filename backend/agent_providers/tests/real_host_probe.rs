@@ -56,6 +56,11 @@ async fn every_locally_installed_engine_reaches_ready_with_models() {
                 paths.home_dir.join("generic-acp"),
                 paths.home_dir.join("antigravity"),
                 paths.home_dir.join("runtimes"),
+                paths
+                    .home_dir
+                    .join("local-data")
+                    .join("provider-accounts")
+                    .join("antigravity"),
             )
         },
     )

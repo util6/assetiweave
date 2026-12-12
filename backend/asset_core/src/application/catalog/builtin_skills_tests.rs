@@ -23,6 +23,7 @@ fn installs_embedded_system_skills_with_a_fingerprint_marker() {
         "assetiweave-web-conversation-repair",
         "assetiweave-memory",
         "assetiweave-memory-generation",
+        "assetiweave-account-assets",
     ] {
         assert!(root.join(skill).join("SKILL.md").is_file());
         assert!(root.join(skill).join("assetiweave.skill.json").is_file());
@@ -189,7 +190,7 @@ fn retries_transient_file_operations() {
 #[test]
 fn test_list_builtin_skills_metadata() {
     let skills = list_builtin_skills();
-    assert_eq!(skills.len(), 5);
+    assert_eq!(skills.len(), 6);
 
     let memory = skills
         .iter()
@@ -204,6 +205,13 @@ fn test_list_builtin_skills_metadata() {
         .expect("organizer should be listed");
     assert_eq!(organizer.id, "assetiweave.conversation-organizer");
     assert!(!organizer.description.is_empty());
+
+    let accounts = skills
+        .iter()
+        .find(|s| s.name == "assetiweave-account-assets")
+        .expect("account assets skill should be listed");
+    assert_eq!(accounts.id, "assetiweave.account-assets");
+    assert!(!accounts.description.is_empty());
 }
 
 #[test]

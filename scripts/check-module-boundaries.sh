@@ -352,6 +352,15 @@ check_absent 'map_err\(AppError::external\)' "$BACKEND_ROOT/error/app_error.rs"
 # 4. Known typed errors must not be mapped to string losing source
 check_absent '(sqlx::Error|io::Error|HostProcessError).*to_string\(\)' "$BACKEND_ROOT/infrastructure/runtime"
 
+# 5. ProviderAdapter::read_usage_limits_for guard must not be overridden outside agent_contracts/src/adapter.rs
+USAGE_GUARD_OVERRIDES=$(grep -R -n -E --include='*.rs' 'fn[[:space:]]+read_usage_limits_for\b' "$ROOT/backend" "$ROOT/desktop" 2>/dev/null \
+  | grep -v -E 'backend/agent_contracts/src/adapter\.rs:' || true)
+if [ -n "$USAGE_GUARD_OVERRIDES" ]; then
+  printf '%s\n' "MANUAL_ONLY USAGE GUARD VIOLATION: read_usage_limits_for must only be defined in agent_contracts/src/adapter.rs:"
+  printf '%s\n' "$USAGE_GUARD_OVERRIDES"
+  fail=1
+fi
+
 # Frontend architecture boundaries: enforce services-only Tauri IPC via ESLint
 if [ -f "$ROOT/package.json" ]; then
   if ! (cd "$ROOT" && node scripts/lint-architecture.mjs); then

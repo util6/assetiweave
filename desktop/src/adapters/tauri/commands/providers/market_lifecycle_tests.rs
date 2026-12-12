@@ -258,13 +258,13 @@ async fn setup_isolated_host(
     .expect("bootstrap app runtime");
 
     let paths = ControlPlanePaths::rooted_at(dir);
-    let anchors = PathAnchors {
-        home: dir.to_path_buf(),
-        config: dir.join("config"),
-        local_data: dir.join("local-data"),
-        data: dir.join("data"),
-        cache: dir.join("cache"),
-    };
+    let anchors = PathAnchors::rooted(
+        dir.to_path_buf(),
+        dir.join("config"),
+        dir.join("local-data"),
+        dir.join("data"),
+        dir.join("cache"),
+    );
     let runner_host = match runner_bin_dir {
         Some(bin) => RunnerHost::new(vec![bin.to_path_buf()], HostPlatform::current()),
         None => RunnerHost::new(vec![dir.join("empty-bin")], HostPlatform::current()),
@@ -280,6 +280,11 @@ async fn setup_isolated_host(
             cp_paths.home_dir.join("generic-acp"),
             cp_paths.home_dir.join("antigravity"),
             cp_paths.managed_runtimes_dir.join("antigravity-acp"),
+            cp_paths
+                .home_dir
+                .join("local-data")
+                .join("provider-accounts")
+                .join("antigravity"),
         )
     })
     .await
