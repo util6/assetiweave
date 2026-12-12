@@ -276,6 +276,7 @@ pub(crate) fn command_handler(
         set_web_account_keepalive,
         start_web_account_verify_task,
         get_local_web_bridge_status,
+        set_local_web_bridge_port,
         generate_local_web_bridge_pairing_code,
         list_web_companion_instances,
         revoke_web_companion_instance,

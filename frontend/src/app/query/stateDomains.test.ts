@@ -103,6 +103,8 @@ describe("stateDomains", () => {
       ["brand-icon-registry"],
       ["icon-registry-settings"],
       ["ai-business-bindings"],
+      ["settings", "web-bridge", "status"],
+      ["settings", "web-bridge", "instances"],
     ]);
     expect(STATE_DOMAIN_PREFIXES.tenants(scope).prefixes).toEqual([
       ["tenants"],

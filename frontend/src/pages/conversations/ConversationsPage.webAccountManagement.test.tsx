@@ -27,14 +27,15 @@ import type {
 import { ConversationsPage } from "./ConversationsPage";
 
 const listAccountsMock = vi.hoisted(() => vi.fn());
-const startWebAccountsSyncTaskMock = vi.hoisted(() => vi.fn());
+const getLocalWebBridgeStatusMock = vi.hoisted(() => vi.fn());
+const listWebCompanionInstancesMock = vi.hoisted(() => vi.fn());
+const startWebCompanionSyncTaskMock = vi.hoisted(() => vi.fn());
 const listConversationAdaptersMock = vi.hoisted(() => vi.fn());
 const listConversationSessionsMock = vi.hoisted(() => vi.fn());
 const listWebRecordSessionsMock = vi.hoisted(() => vi.fn());
 const getWebRecordSessionMock = vi.hoisted(() => vi.fn());
 const startSyncMock = vi.hoisted(() => vi.fn());
 const listPublicTasksMock = vi.hoisted(() => vi.fn());
-const cancelPublicTaskMock = vi.hoisted(() => vi.fn());
 const taskUpdatedListenerRef = vi.hoisted(() => ({
   callback: null as null | ((task: TaskView) => void),
 }));
@@ -45,8 +46,10 @@ vi.mock("../../services/accounts", async () => {
   >("../../services/accounts");
   return {
     ...actual,
+    getLocalWebBridgeStatus: getLocalWebBridgeStatusMock,
     listAccounts: listAccountsMock,
-    startWebAccountsSyncTask: startWebAccountsSyncTaskMock,
+    listWebCompanionInstances: listWebCompanionInstancesMock,
+    startWebCompanionSyncTask: startWebCompanionSyncTaskMock,
   };
 });
 
@@ -69,7 +72,6 @@ vi.mock("../../services/taskCenterService", async () => {
   >("../../services/taskCenterService");
   return {
     ...actual,
-    cancelPublicTask: cancelPublicTaskMock,
     listPublicTasks: listPublicTasksMock,
     subscribeTaskUpdated: (callback: (task: TaskView) => void) => {
       taskUpdatedListenerRef.callback = callback;
@@ -152,14 +154,13 @@ function buildWebAccount(overrides: {
   sourceId: string;
   displayName: string;
   identifier: string;
-  engine?: "chrome" | "edge";
 }): AccountView {
   return {
     account: {
       id: overrides.id,
       domain: "web",
-      provider: "example",
-      auth_type: "browser_profile",
+      provider: "google",
+      auth_type: "companion_bridge",
       display_name: overrides.displayName,
       account_identifier: overrides.identifier,
       avatar_url: null,
@@ -175,18 +176,13 @@ function buildWebAccount(overrides: {
     web_sync: {
       account_id: overrides.id,
       site_id: overrides.siteId,
-      browser_engine: overrides.engine ?? "chrome",
-      browser_binary_stored_path: null,
-      profile_stored_path: `~/.assetiweave/web-profiles/${overrides.id}`,
       source_id: overrides.sourceId,
-      keep_alive_enabled: false,
-      keep_alive_interval_hours: 24,
       last_synced_at: "2026-11-25T10:00:00Z",
     },
   };
 }
 
-const geminiAccount = (status: AccountStatus) =>
+const geminiAccount = (status: AccountStatus = "active") =>
   buildWebAccount({
     id: "acc-gemini",
     status,
@@ -194,7 +190,6 @@ const geminiAccount = (status: AccountStatus) =>
     sourceId: "src-gemini-1",
     displayName: "Gemini Personal",
     identifier: "personal@gmail.com",
-    engine: "edge",
   });
 
 const chatgptAccount = (status: AccountStatus = "active") =>
@@ -265,30 +260,19 @@ function renderPage() {
   );
 }
 
-function openAccountMenu() {
-  const trigger = screen.getByRole("button", { name: "网页账号切换栏" });
-  // jsdom 中所有元素 rect 均为 (0,0,0,0)；传入非零坐标避免与 ResizableColumns 分隔条在 (0,0) 的捕获期碰撞。
-  fireEvent.pointerDown(trigger, {
-    button: 0,
-    ctrlKey: false,
-    clientX: 200,
-    clientY: 200,
-  });
-}
-
 function makeTask(overrides: Partial<TaskView>): TaskView {
   return {
     id: "task-x",
-    kind: "WebAccountSync",
-    category: "account/web_sync",
-    title: "Sync web accounts",
+    kind: "WebCompanionSync",
+    category: "account/web_companion_sync",
+    title: "同步网页伴侣账号",
     tenant_id: "default",
     state: "running",
     outcome: null,
     stages: [],
     metrics: [],
     failures: [],
-    capabilities: { cancellable: true, retryable: false, clearable: false },
+    capabilities: { cancellable: false, retryable: false, clearable: true },
     revision: 2,
     change_class: "structural",
     ...overrides,
@@ -332,12 +316,23 @@ describe("ConversationsPage web account management wiring", () => {
         unobserve() {}
       },
     );
-    accountsFixture = [chatgptAccount(), geminiAccount("active")];
+    accountsFixture = [chatgptAccount(), geminiAccount()];
     listPublicTasksMock.mockReset().mockResolvedValue([]);
     listAccountsMock
       .mockReset()
       .mockImplementation(async () => accountsFixture);
-    startWebAccountsSyncTaskMock
+    getLocalWebBridgeStatusMock.mockReset().mockResolvedValue({
+      server_id: "srv-1",
+      running: true,
+      port: 47329,
+      diagnostic: null,
+      extension_dir: "/repo/extensions/web-companion/dist",
+      paired_instance_count: 0,
+      online_instance_count: 0,
+      pairing_code_pending: false,
+    });
+    listWebCompanionInstancesMock.mockReset().mockResolvedValue([]);
+    startWebCompanionSyncTaskMock
       .mockReset()
       .mockResolvedValue(makeTask({ id: "sync-task-1" }));
     listConversationAdaptersMock.mockReset().mockResolvedValue(webAdapters);
@@ -351,11 +346,6 @@ describe("ConversationsPage web account management wiring", () => {
       status: "running",
       record_kind: "web",
     });
-    cancelPublicTaskMock
-      .mockReset()
-      .mockImplementation(async (taskId: string) =>
-        makeTask({ id: taskId, state: "canceled" }),
-      );
   });
 
   afterEach(() => {
@@ -365,13 +355,16 @@ describe("ConversationsPage web account management wiring", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens the account manager dialog grouped by site and closes it", async () => {
+  it("opens the companion & account manager dialog grouped by site and closes it", async () => {
     renderPage();
 
     await screen.findByTestId("web-account-toolbar-control");
     fireEvent.click(screen.getByRole("button", { name: "管理账号" }));
 
     expect(await screen.findByText("网页账号管理")).toBeDefined();
+    expect(
+      await screen.findByTestId("web-companion-bridge-section"),
+    ).toBeDefined();
     expect(screen.getByText("ChatGPT")).toBeDefined();
     expect(screen.getByText("Gemini")).toBeDefined();
 
@@ -388,123 +381,34 @@ describe("ConversationsPage web account management wiring", () => {
     await waitFor(() => expect(screen.queryByText("网页账号管理")).toBeNull());
   });
 
-  it("emits a deduplicated top-right warning with Verify now action for a single reauth account", async () => {
-    accountsFixture = [chatgptAccount(), geminiAccount("needs_reauth")];
+  it("broadcasts a gentle info notice via NotificationBanner when no companion is online", async () => {
+    startWebCompanionSyncTaskMock.mockResolvedValueOnce(
+      makeTask({
+        id: "sync-offline-1",
+        state: "succeeded",
+        outcome: "success",
+        result: {
+          outcome: "companion_offline",
+          task_id: null,
+          settlement_status: null,
+          site_reports: [],
+          site_ids: [],
+        },
+      }),
+    );
+
     renderPage();
 
     await screen.findByTestId("web-account-toolbar-control");
+    fireEvent.click(screen.getByRole("button", { name: "全部同步" }));
+
+    const statusNotice = await screen.findByRole("status");
+    expect(statusNotice.getAttribute("data-tone")).toBe("info");
+    expect(statusNotice.textContent).toContain("当前无在线浏览器伴侣");
     expect(screen.queryByTestId("web-account-reauth-banner")).toBeNull();
-    expect(screen.queryByTestId("web-account-switcher-bar")).toBeNull();
-
-    const alert = await screen.findByRole("alert");
-    expect(alert.getAttribute("data-tone")).toBe("warning");
-    expect(alert.textContent).toContain("personal@gmail.com");
-
-    // Refetching identical accounts should not duplicate the warning
-    await act(async () => {
-      await queryClient.invalidateQueries();
-    });
-    await waitFor(() => expect(listAccountsMock).toHaveBeenCalledTimes(2));
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-
-    fireEvent.click(within(alert).getByRole("button", { name: "立即验证" }));
-
-    await waitFor(() =>
-      expect(startWebAccountsSyncTaskMock).toHaveBeenCalledWith({
-        account_ids: ["acc-gemini"],
-        allow_interactive: true,
-      }),
-    );
   });
 
-  it("resumes verification from the toolbar dropdown Verify now button", async () => {
-    accountsFixture = [chatgptAccount(), geminiAccount("needs_reauth")];
-    renderPage();
-
-    await screen.findByTestId("web-account-toolbar-control");
-    await screen.findByTestId("web-account-reauth-count");
-    openAccountMenu();
-
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "立即验证账号 personal@gmail.com",
-      }),
-    );
-
-    await waitFor(() =>
-      expect(startWebAccountsSyncTaskMock).toHaveBeenCalledWith({
-        account_ids: ["acc-gemini"],
-        allow_interactive: true,
-      }),
-    );
-  });
-
-  it("emits a Manage Accounts action when multiple accounts need reauth", async () => {
-    accountsFixture = [
-      chatgptAccount("needs_reauth"),
-      geminiAccount("needs_reauth"),
-    ];
-    renderPage();
-
-    const alert = await screen.findByRole("alert");
-    expect(alert.getAttribute("data-tone")).toBe("warning");
-    expect(alert.textContent).toContain("work@openai.com");
-    expect(alert.textContent).toContain("personal@gmail.com");
-
-    fireEvent.click(within(alert).getByRole("button", { name: "管理账号" }));
-    expect(await screen.findByText("网页账号管理")).toBeDefined();
-  });
-
-  it("does not emit a reauth warning or render banner when no account needs reauth", async () => {
-    renderPage();
-
-    await screen.findByTestId("web-account-toolbar-control");
-    expect(screen.queryByTestId("web-account-reauth-banner")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("shows a takeover notice while a web account task waits for interaction and cancels it", async () => {
-    renderPage();
-
-    await screen.findByTestId("web-account-toolbar-control");
-    await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
-
-    await act(async () => {
-      taskUpdatedListenerRef.callback?.(
-        makeTask({
-          id: "task-x",
-          category: "account/web_sync",
-          stages: [
-            {
-              id: "waiting_interactive",
-              name: "Waiting for interaction",
-              status: "running",
-              metrics: [],
-              failures: [],
-              metadata: {
-                account_id: "acc-gemini",
-                site_id: "gemini-web",
-              },
-            },
-          ],
-        }),
-      );
-    });
-
-    expect(await screen.findByText("等待你在浏览器窗口中确认")).toBeDefined();
-    expect(
-      screen.getByText("personal@gmail.com", { selector: "p" }),
-    ).toBeDefined();
-    expect(screen.getByText(/已在 Edge 中打开登录窗口/)).toBeDefined();
-
-    fireEvent.click(screen.getByRole("button", { name: "取消" }));
-
-    await waitFor(() =>
-      expect(cancelPublicTaskMock).toHaveBeenCalledWith("task-x"),
-    );
-  });
-
-  it("refreshes accounts after a web account task reaches a terminal state", async () => {
+  it("refreshes accounts after a web companion task reaches a terminal state", async () => {
     renderPage();
 
     await screen.findByTestId("web-account-toolbar-control");
@@ -517,11 +421,6 @@ describe("ConversationsPage web account management wiring", () => {
           state: "succeeded",
           outcome: "success",
           revision: 3,
-          capabilities: {
-            cancellable: false,
-            retryable: false,
-            clearable: true,
-          },
         }),
       );
     });

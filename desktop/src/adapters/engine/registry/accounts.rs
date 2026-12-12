@@ -9,6 +9,12 @@ struct WebCompanionInstanceRevokeParams {
     instance_id: String,
 }
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+struct LocalWebBridgePortParams {
+    port: u16,
+}
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "list_accounts",
@@ -138,6 +144,19 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.local_web_bridge_status().await,
         &[],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "set_local_web_bridge_port",
+        "web_bridge.port.set",
+        "Persist and rebind the local web bridge loopback port",
+        Write,
+        App,
+        false,
+        LocalWebBridgePortParams,
+        ServiceAsync => |service, params| service.set_local_web_bridge_port(params.port).await,
+        &[param!("port", "Loopback port between 1024 and 65535")],
         None,
         since: "0.7.0", deprecated: false
     ),

@@ -1443,7 +1443,6 @@ export function ConversationsPage({
                   void webAccountWorkspace.syncAccount(account)
                 }
                 onSyncAll={() => void webAccountWorkspace.syncAll()}
-                onVerifyAccount={webAccountWorkspace.verifyAccount}
                 selectedSourceId={webAccountWorkspace.selectedSourceId}
                 syncRunning={webAccountWorkspace.syncRunning}
                 t={t}

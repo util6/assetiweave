@@ -3,10 +3,10 @@ import type {
   AccountAuthType,
   AccountStatus,
   AccountView,
-  WebBrowserEngine,
+  WebCompanionInstanceView,
 } from "../../../types/accounts";
 
-/** 账号管理弹窗与添加向导可选的网页站点。 */
+/** 账号管理弹窗支持展示与分组的网页站点。 */
 export const WEB_ACCOUNT_SITES = [
   "chatgpt-web",
   "gemini-web",
@@ -42,12 +42,12 @@ export interface WebAccountSiteGroup {
 }
 
 function compareAccounts(a: AccountView, b: AccountView): number {
-  const aReauth = a.account.status === "needs_reauth" ? 0 : 1;
-  const bReauth = b.account.status === "needs_reauth" ? 0 : 1;
-  if (aReauth !== bReauth) {
-    return aReauth - bReauth;
+  const aDisabled = a.account.status === "disabled" ? 1 : 0;
+  const bDisabled = b.account.status === "disabled" ? 1 : 0;
+  if (aDisabled !== bDisabled) {
+    return aDisabled - bDisabled;
   }
-  const byName = a.account.display_name.localeCompare(b.account.display_name);
+  const byName = accountPrimaryLabel(a).localeCompare(accountPrimaryLabel(b));
   if (byName !== 0) {
     return byName;
   }
@@ -94,22 +94,8 @@ export function authTypeLabelKey(authType: AccountAuthType): TranslationKey {
   return `conversation.webAccounts.authType.${authType}` as TranslationKey;
 }
 
-export function browserEngineLabelKey(
-  engine: WebBrowserEngine,
-): TranslationKey {
-  return `conversation.webAccounts.browserEngine.${engine}` as TranslationKey;
-}
-
 export function statusLabelKey(status: AccountStatus): TranslationKey {
   return `conversation.webAccounts.status.${status}` as TranslationKey;
-}
-
-/** 账号锁定的浏览器内核；未记录时返回 null（等待登录流程再决定）。 */
-export function resolveAccountBrowserEngine(
-  account: AccountView,
-): WebBrowserEngine | null {
-  const engine = account.web_sync?.browser_engine;
-  return engine === "chrome" || engine === "edge" ? engine : null;
 }
 
 export function formatAccountTimestamp(
@@ -127,6 +113,21 @@ export function formatAccountTimestamp(
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+export function formatCountdownSeconds(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(clamped / 60);
+  const seconds = clamped % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+export function companionInstanceLabel(
+  instance: WebCompanionInstanceView,
+): string {
+  const browser = instance.browser.trim();
+  const profile = instance.profile_label?.trim();
+  return profile ? `${browser} · ${profile}` : browser;
 }
 
 /**
@@ -165,10 +166,6 @@ export function parseSyncedSessionCount(account: AccountView): number | null {
     }
   }
   return null;
-}
-
-export function isAccountKeepaliveEnabled(account: AccountView): boolean {
-  return Boolean(account.web_sync?.keep_alive_enabled);
 }
 
 export function isAccountEnabled(account: AccountView): boolean {

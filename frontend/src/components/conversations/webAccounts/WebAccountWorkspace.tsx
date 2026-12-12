@@ -1,7 +1,6 @@
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { WebAccountWorkspaceState } from "../../../hooks/conversations/useWebAccountWorkspace";
 import { WebAccountManagerDialog } from "./WebAccountManagerDialog";
-import { WebAccountTakeoverNotice } from "./WebAccountTakeoverNotice";
 
 export interface WebAccountWorkspaceProps {
   /** 账号工作区接线，来自 `useWebAccountWorkspace`。 */
@@ -10,8 +9,7 @@ export interface WebAccountWorkspaceProps {
 }
 
 /**
- * 网页账号工作区弹窗承载层：账号管理弹窗与浏览器接管提示。
- * 工具栏切换控件已收口至 `WebAccountToolbarControl`，不再在工具栏下方渲染独立横条或横幅。
+ * 网页账号工作区弹窗承载层：伴侣配对与已发现站点账号管理弹窗。
  */
 export function WebAccountWorkspace({
   workspace,
@@ -23,36 +21,25 @@ export function WebAccountWorkspace({
     accountsError,
     enabled,
     manageOpen,
-    takeoverTask,
-    takeoverAccount,
-    takeoverAccountLabel,
     closeManage,
     accountsChanged,
-    cancelTakeover,
+    syncAccount,
   } = workspace;
 
-  return (
-    <>
-      {enabled ? (
-        <WebAccountManagerDialog
-          accounts={accounts}
-          error={accountsError}
-          loading={accountsLoading}
-          onAccountsChanged={accountsChanged}
-          onClose={closeManage}
-          open={manageOpen}
-          t={t}
-        />
-      ) : null}
+  if (!enabled) {
+    return null;
+  }
 
-      {takeoverTask && takeoverAccountLabel ? (
-        <WebAccountTakeoverNotice
-          accountLabel={takeoverAccountLabel}
-          browserEngine={takeoverAccount?.web_sync?.browser_engine ?? null}
-          onCancel={cancelTakeover}
-          t={t}
-        />
-      ) : null}
-    </>
+  return (
+    <WebAccountManagerDialog
+      accounts={accounts}
+      error={accountsError}
+      loading={accountsLoading}
+      onAccountsChanged={accountsChanged}
+      onClose={closeManage}
+      onSyncAccount={syncAccount}
+      open={manageOpen}
+      t={t}
+    />
   );
 }

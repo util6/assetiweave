@@ -182,6 +182,17 @@ pub(crate) async fn get_local_web_bridge_status(
         .await
 }
 
+/// #412：修改本地网页桥接端口并立即热重绑常驻监听。
+#[tauri::command]
+pub(crate) async fn set_local_web_bridge_port(
+    state: State<'_, AppState>,
+    port: u16,
+) -> RuntimeAppResult<WebBridgeStatusView> {
+    AppService::from_runtime(&state.runtime)
+        .set_local_web_bridge_port(port)
+        .await
+}
+
 /// #410：生成内存存活、5 分钟有效、单次消费的 8 位数字配对码。
 #[tauri::command]
 pub(crate) fn generate_local_web_bridge_pairing_code(

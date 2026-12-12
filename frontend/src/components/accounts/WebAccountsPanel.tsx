@@ -60,7 +60,6 @@ export function WebAccountsPanel() {
               onSelectAccount={workspace.selectAccount}
               onSyncAccount={(account) => void workspace.syncAccount(account)}
               onSyncAll={() => void workspace.syncAll()}
-              onVerifyAccount={workspace.verifyAccount}
               selectedSourceId={workspace.selectedSourceId}
               syncRunning={workspace.syncRunning}
               t={t}

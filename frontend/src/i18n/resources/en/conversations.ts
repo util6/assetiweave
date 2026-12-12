@@ -32,14 +32,16 @@ export const conversationsEn = {
     "{{provider}} · {{name}} ({{status}})",
   "conversation.webAccounts.manage.title": "Manage Web Accounts",
   "conversation.webAccounts.manage.description":
-    "Review bound web accounts per site and manage their login state, keepalive, and sync.",
+    "Pair a browser web companion extension to auto-discover and incrementally sync your web accounts.",
   "conversation.webAccounts.manage.close": "Close account manager",
   "conversation.webAccounts.manage.loading": "Loading web accounts…",
   "conversation.webAccounts.manage.loadFailed":
     "Failed to load web accounts: {{message}}",
-  "conversation.webAccounts.manage.empty": "No web accounts bound yet.",
+  "conversation.webAccounts.manage.empty":
+    "Pair a browser web companion above; signed-in site accounts will appear here automatically.",
   "conversation.webAccounts.manage.groupEmpty":
     "No accounts bound to this site yet.",
+  "conversation.webAccounts.authType.companion_bridge": "Web Companion",
   "conversation.webAccounts.authType.browser_profile": "Browser Profile",
   "conversation.webAccounts.authType.cookie_jar": "Cookie",
   "conversation.webAccounts.authType.oauth_token": "OAuth Token",
@@ -67,14 +69,63 @@ export const conversationsEn = {
     "Silently refreshes the login state once a day to prevent sync from being blocked.",
   "conversation.webAccounts.unbind.title": "Unbind Web Account",
   "conversation.webAccounts.unbind.description":
-    "Once unbound, the account stops syncing and its stored credentials are removed.",
+    "Once unbound, this account will no longer participate in sync.",
   "conversation.webAccounts.unbind.keepHistoryDefault":
     "Local web history is kept by default.",
   "conversation.webAccounts.unbind.purgeOption":
-    "Also purge this account's local web history and isolated directory",
+    "Also purge this account's local web history and normalized snapshots",
   "conversation.webAccounts.unbind.confirm": "Unbind account",
   "conversation.webAccounts.unbind.cancel": "Cancel",
   "conversation.webAccounts.unbind.success": "Unbound account {{name}}.",
+  "conversation.webAccounts.companion.sectionTitle": "Browser Companion Bridge",
+  "conversation.webAccounts.companion.listening": "Listening",
+  "conversation.webAccounts.companion.stopped": "Offline",
+  "conversation.webAccounts.companion.portConflict": "Port conflict",
+  "conversation.webAccounts.companion.portLabel": "Loopback port",
+  "conversation.webAccounts.companion.editPort": "Change port",
+  "conversation.webAccounts.companion.savePort": "Apply",
+  "conversation.webAccounts.companion.cancelPort": "Cancel",
+  "conversation.webAccounts.companion.portInvalid":
+    "Port must be an integer between 1024 and 65535.",
+  "conversation.webAccounts.companion.portUpdated":
+    "Local bridge port updated to {{port}}.",
+  "conversation.webAccounts.companion.pairedCount": "{{count}} paired",
+  "conversation.webAccounts.companion.onlineCount": "{{count}} online",
+  "conversation.webAccounts.companion.addTitle": "Pair a Browser",
+  "conversation.webAccounts.companion.addHint":
+    "Enable Developer Mode on your browser's extensions page, load the unpacked directory, then enter the 8-digit pairing code in the companion popup.",
+  "conversation.webAccounts.companion.generateCode": "Generate pairing code",
+  "conversation.webAccounts.companion.regenerateCode": "Regenerate",
+  "conversation.webAccounts.companion.codeCountdown":
+    "Expires in {{time}} (single-use)",
+  "conversation.webAccounts.companion.codeExpired":
+    "Pairing code expired; generate a new one.",
+  "conversation.webAccounts.companion.copyCode": "Copy code",
+  "conversation.webAccounts.companion.codeCopied": "Pairing code copied.",
+  "conversation.webAccounts.companion.extensionDirLabel":
+    "Companion extension directory",
+  "conversation.webAccounts.companion.copyExtensionDir": "Copy directory",
+  "conversation.webAccounts.companion.extensionDirCopied":
+    "Extension directory path copied.",
+  "conversation.webAccounts.companion.extensionDirMissing":
+    "Extension build directory not found; run pnpm web-companion:build first.",
+  "conversation.webAccounts.companion.instancesTitle":
+    "Paired Browser Instances",
+  "conversation.webAccounts.companion.instancesEmpty":
+    "No browser companion instances paired yet.",
+  "conversation.webAccounts.companion.instanceOnline": "Online",
+  "conversation.webAccounts.companion.instanceOffline": "Offline",
+  "conversation.webAccounts.companion.instanceLastSeen": "Last seen: {{time}}",
+  "conversation.webAccounts.companion.instanceVersion": "v{{version}}",
+  "conversation.webAccounts.companion.revokeInstance": "Revoke",
+  "conversation.webAccounts.companion.revokeSuccess":
+    "Revoked browser instance {{name}}.",
+  "conversation.webAccounts.companion.offlineNotice":
+    "No browser companion is online right now; incremental sync will resume automatically once your browser connects.",
+  "conversation.webAccounts.companion.noEnabledSitesNotice":
+    "No web conversation adapters are enabled; enable one in the adapter market first.",
+  "conversation.webAccounts.companion.accountsSectionTitle":
+    "Discovered Site Accounts",
   "conversation.webAccounts.wizard.title": "Add Web Account",
   "conversation.webAccounts.wizard.close": "Close add-account wizard",
   "conversation.webAccounts.wizard.tab.login": "Browser login (recommended)",

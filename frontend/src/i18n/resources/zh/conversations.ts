@@ -31,12 +31,14 @@ export const conversationsZh = {
     "{{provider}} · {{name}}（{{status}}）",
   "conversation.webAccounts.manage.title": "网页账号管理",
   "conversation.webAccounts.manage.description":
-    "按站点查看已绑定的网页账号，管理登录状态、保活与同步。",
+    "配对真实浏览器伴侣扩展，自动发现并无感增量同步各站点网页账号。",
   "conversation.webAccounts.manage.close": "关闭账号管理",
   "conversation.webAccounts.manage.loading": "正在加载网页账号…",
   "conversation.webAccounts.manage.loadFailed": "网页账号加载失败：{{message}}",
-  "conversation.webAccounts.manage.empty": "暂未绑定任何网页账号。",
+  "conversation.webAccounts.manage.empty":
+    "完成上方浏览器伴侣配对后，扩展将自动发现并同步已登录的站点账号。",
   "conversation.webAccounts.manage.groupEmpty": "该站点暂未绑定账号。",
+  "conversation.webAccounts.authType.companion_bridge": "浏览器伴侣",
   "conversation.webAccounts.authType.browser_profile": "浏览器 Profile",
   "conversation.webAccounts.authType.cookie_jar": "Cookie",
   "conversation.webAccounts.authType.oauth_token": "OAuth Token",
@@ -63,14 +65,60 @@ export const conversationsZh = {
     "开启后每天静默刷新一次登录状态，避免同步被拦截。",
   "conversation.webAccounts.unbind.title": "解绑网页账号",
   "conversation.webAccounts.unbind.description":
-    "解绑后该账号不再参与同步，登录凭据将被移除。",
+    "解绑后该账号不再参与同步。",
   "conversation.webAccounts.unbind.keepHistoryDefault":
     "默认保留本地历史网页记录。",
   "conversation.webAccounts.unbind.purgeOption":
-    "同时清除该账号的本地历史网页记录与隔离目录",
+    "同时清除该账号的本地历史网页记录与标准化快照",
   "conversation.webAccounts.unbind.confirm": "确认解绑",
   "conversation.webAccounts.unbind.cancel": "取消",
   "conversation.webAccounts.unbind.success": "已解绑账号 {{name}}。",
+  "conversation.webAccounts.companion.sectionTitle": "浏览器伴侣连接",
+  "conversation.webAccounts.companion.listening": "监听中",
+  "conversation.webAccounts.companion.stopped": "未监听",
+  "conversation.webAccounts.companion.portConflict": "端口被占用",
+  "conversation.webAccounts.companion.portLabel": "回环端口",
+  "conversation.webAccounts.companion.editPort": "修改端口",
+  "conversation.webAccounts.companion.savePort": "应用端口",
+  "conversation.webAccounts.companion.cancelPort": "取消",
+  "conversation.webAccounts.companion.portInvalid":
+    "端口需为 1024–65535 之间的整数。",
+  "conversation.webAccounts.companion.portUpdated":
+    "本地桥接端口已更新为 {{port}}。",
+  "conversation.webAccounts.companion.pairedCount": "已配对 {{count}}",
+  "conversation.webAccounts.companion.onlineCount": "在线 {{count}}",
+  "conversation.webAccounts.companion.addTitle": "添加浏览器配对",
+  "conversation.webAccounts.companion.addHint":
+    "在浏览器扩展管理页开启「开发者模式」并加载已解压目录，随后在伴侣扩展弹窗中输入下方 8 位配对码。",
+  "conversation.webAccounts.companion.generateCode": "生成配对码",
+  "conversation.webAccounts.companion.regenerateCode": "重新生成",
+  "conversation.webAccounts.companion.codeCountdown":
+    "有效期 {{time}}（单次有效）",
+  "conversation.webAccounts.companion.codeExpired":
+    "配对码已过期，请重新生成。",
+  "conversation.webAccounts.companion.copyCode": "复制配对码",
+  "conversation.webAccounts.companion.codeCopied": "已复制配对码。",
+  "conversation.webAccounts.companion.extensionDirLabel": "伴侣扩展目录",
+  "conversation.webAccounts.companion.copyExtensionDir": "复制扩展目录",
+  "conversation.webAccounts.companion.extensionDirCopied":
+    "已复制伴侣扩展目录路径。",
+  "conversation.webAccounts.companion.extensionDirMissing":
+    "仓库扩展产物目录未就绪，请先运行 pnpm web-companion:build。",
+  "conversation.webAccounts.companion.instancesTitle": "已配对浏览器实例",
+  "conversation.webAccounts.companion.instancesEmpty":
+    "尚未配对任何浏览器伴侣实例。",
+  "conversation.webAccounts.companion.instanceOnline": "在线",
+  "conversation.webAccounts.companion.instanceOffline": "离线",
+  "conversation.webAccounts.companion.instanceLastSeen": "最近通信：{{time}}",
+  "conversation.webAccounts.companion.instanceVersion": "v{{version}}",
+  "conversation.webAccounts.companion.revokeInstance": "解绑",
+  "conversation.webAccounts.companion.revokeSuccess":
+    "已解绑浏览器实例 {{name}}。",
+  "conversation.webAccounts.companion.offlineNotice":
+    "当前无在线浏览器伴侣，浏览器打开连接后将自动增量同步。",
+  "conversation.webAccounts.companion.noEnabledSitesNotice":
+    "当前没有已启用的网页对话适配器，请在脚本市场启用后再同步。",
+  "conversation.webAccounts.companion.accountsSectionTitle": "已发现站点账号",
   "conversation.webAccounts.wizard.title": "添加网页账号",
   "conversation.webAccounts.wizard.close": "关闭添加账号向导",
   "conversation.webAccounts.wizard.tab.login": "浏览器登录（推荐）",

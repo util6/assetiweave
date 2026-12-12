@@ -1,20 +1,9 @@
 import { useId, useState } from "react";
-import {
-  Clock,
-  Loader2,
-  RefreshCw,
-  ShieldCheck,
-  Unlink,
-  Zap,
-} from "lucide-react";
+import { Loader2, RefreshCw, Unlink } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { cn } from "../../../lib/utils";
 import { panelRecipe } from "../../../theme/recipes";
-import type {
-  AccountStatus,
-  AccountView,
-  WebBrowserEngine,
-} from "../../../types/accounts";
+import type { AccountStatus, AccountView } from "../../../types/accounts";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { DialogFrame } from "../../foundation/DialogFrame";
@@ -24,25 +13,16 @@ import { Switch } from "../../ui/switch";
 import {
   accountPrimaryLabel,
   authTypeLabelKey,
-  browserEngineLabelKey,
   formatAccountTimestamp,
   isAccountEnabled,
-  isAccountKeepaliveEnabled,
   parseSyncedSessionCount,
-  resolveAccountBrowserEngine,
   resolveAccountSiteId,
   statusLabelKey,
 } from "./webAccountPresentation";
 
 export interface WebAccountCardProps {
   account: AccountView;
-  onTest: (account: AccountView) => Promise<void> | void;
   onSync: (account: AccountView) => Promise<void> | void;
-  onVerify: (account: AccountView) => Promise<void> | void;
-  onToggleKeepalive: (
-    account: AccountView,
-    enabled: boolean,
-  ) => Promise<void> | void;
   onToggleEnabled: (
     account: AccountView,
     enabled: boolean,
@@ -54,14 +34,7 @@ export interface WebAccountCardProps {
   t: Translator;
 }
 
-type PendingAction =
-  | "test"
-  | "sync"
-  | "verify"
-  | "keepalive"
-  | "enabled"
-  | "unbind"
-  | null;
+type PendingAction = "sync" | "enabled" | "unbind" | null;
 
 const STATUS_BADGE_TONE: Record<
   AccountStatus,
@@ -104,26 +77,9 @@ function AccountAvatar({
   );
 }
 
-function BrowserEngineBadge({
-  engine,
-  t,
-}: {
-  engine: WebBrowserEngine;
-  t: Translator;
-}) {
-  return (
-    <Badge className="px-2 py-0.5 normal-case" tone="neutral">
-      {t(browserEngineLabelKey(engine))}
-    </Badge>
-  );
-}
-
 export function WebAccountCard({
   account,
-  onTest,
   onSync,
-  onVerify,
-  onToggleKeepalive,
   onToggleEnabled,
   onUnbind,
   t,
@@ -135,16 +91,12 @@ export function WebAccountCard({
 
   const siteId = resolveAccountSiteId(account);
   const status = account.account.status;
-  const engine = resolveAccountBrowserEngine(account);
   const label = accountPrimaryLabel(account);
   const syncedSessions = parseSyncedSessionCount(account);
-  const keepaliveEnabled = isAccountKeepaliveEnabled(account);
   const enabled = isAccountEnabled(account);
-  const needsReauth = status === "needs_reauth";
   const busy = pendingAction !== null;
 
   const lastSynced = formatAccountTimestamp(account.web_sync?.last_synced_at);
-  const lastVerified = formatAccountTimestamp(account.account.last_verified_at);
 
   async function runAction(
     action: Exclude<PendingAction, null>,
@@ -213,12 +165,11 @@ export function WebAccountCard({
             </TruncatedText>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <Badge className="px-2 py-0.5 normal-case" tone="neutral">
+            <Badge className="px-2.5 py-0.5 normal-case" tone="neutral">
               {t(authTypeLabelKey(account.account.auth_type))}
             </Badge>
-            {engine ? <BrowserEngineBadge engine={engine} t={t} /> : null}
             <Badge
-              className="px-2 py-0.5 normal-case"
+              className="px-2.5 py-0.5 normal-case"
               tone={STATUS_BADGE_TONE[status]}
             >
               {t(statusLabelKey(status))}
@@ -229,9 +180,11 @@ export function WebAccountCard({
 
       <div className="grid gap-1 text-body-sm text-on-surface-variant">
         {syncedSessions !== null ? (
-          <span>{t("conversation.webAccounts.card.syncedSessions", {
-            count: syncedSessions,
-          })}</span>
+          <span>
+            {t("conversation.webAccounts.card.syncedSessions", {
+              count: syncedSessions,
+            })}
+          </span>
         ) : null}
         <span>
           {lastSynced
@@ -239,13 +192,6 @@ export function WebAccountCard({
                 time: lastSynced,
               })
             : t("conversation.webAccounts.card.neverSynced")}
-        </span>
-        <span>
-          {lastVerified
-            ? t("conversation.webAccounts.card.lastVerified", {
-                time: lastVerified,
-              })
-            : t("conversation.webAccounts.card.neverVerified")}
         </span>
       </div>
 
@@ -264,29 +210,10 @@ export function WebAccountCard({
 
       <div className="grid grid-cols-2 gap-2">
         <Button
-          aria-label={t("conversation.webAccounts.action.test")}
-          disabled={busy}
-          onClick={() => void runAction("test", () => onTest(account))}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          {pendingAction === "test" ? (
-            <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-          ) : (
-            <Zap aria-hidden="true" className="size-4" />
-          )}
-          <span>
-            {pendingAction === "test"
-              ? t("conversation.webAccounts.action.testing")
-              : t("conversation.webAccounts.action.test")}
-          </span>
-        </Button>
-        <Button
           aria-label={t("conversation.webAccounts.action.syncNow")}
-          disabled={busy}
+          className="h-9"
+          disabled={busy || !enabled}
           onClick={() => void runAction("sync", () => onSync(account))}
-          size="sm"
           type="button"
           variant="outline"
         >
@@ -300,21 +227,10 @@ export function WebAccountCard({
           <span>{t("conversation.webAccounts.action.syncNow")}</span>
         </Button>
         <Button
-          aria-label={t("conversation.webAccounts.action.verify")}
-          disabled={busy}
-          onClick={() => void runAction("verify", () => onVerify(account))}
-          size="sm"
-          type="button"
-          variant={needsReauth ? "default" : "outline"}
-        >
-          <ShieldCheck aria-hidden="true" className="size-4" />
-          <span>{t("conversation.webAccounts.action.verify")}</span>
-        </Button>
-        <Button
           aria-label={t("conversation.webAccounts.action.unbind")}
+          className="h-9"
           disabled={busy}
           onClick={openUnbindDialog}
-          size="sm"
           type="button"
           variant="outline"
         >
@@ -323,43 +239,21 @@ export function WebAccountCard({
         </Button>
       </div>
 
-      <div className="grid gap-2">
-        <label className="flex items-center justify-between gap-3 rounded-xl border border-theme-control-border/60 bg-theme-control/45 px-3 py-2">
-          <span className="flex min-w-0 items-center gap-2 text-body-sm text-on-surface-variant">
-            <Clock aria-hidden="true" className="size-4 shrink-0" />
-            <span className="min-w-0">
-              <TruncatedText as="span" focusable={false}>
-                {t("conversation.webAccounts.action.keepalive")}
-              </TruncatedText>
-            </span>
-          </span>
-          <Switch
-            aria-label={t("conversation.webAccounts.action.keepalive")}
-            checked={keepaliveEnabled}
-            disabled={busy}
-            onCheckedChange={(next) => {
-              void runAction("keepalive", () =>
-                onToggleKeepalive(account, next),
-              );
-            }}
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 rounded-xl border border-theme-control-border/60 bg-theme-control/45 px-3 py-2">
-          <span className="min-w-0 text-body-sm text-on-surface-variant">
-            {enabled
-              ? t("conversation.webAccounts.action.disable")
-              : t("conversation.webAccounts.action.enable")}
-          </span>
-          <Switch
-            aria-label={t("conversation.webAccounts.action.enable")}
-            checked={enabled}
-            disabled={busy}
-            onCheckedChange={(next) => {
-              void runAction("enabled", () => onToggleEnabled(account, next));
-            }}
-          />
-        </label>
-      </div>
+      <label className="flex items-center justify-between gap-3 rounded-xl border border-theme-control-border/60 bg-theme-control/45 px-3 py-2">
+        <span className="min-w-0 text-body-sm text-on-surface-variant">
+          {enabled
+            ? t("conversation.webAccounts.action.disable")
+            : t("conversation.webAccounts.action.enable")}
+        </span>
+        <Switch
+          aria-label={t("conversation.webAccounts.action.enable")}
+          checked={enabled}
+          disabled={busy}
+          onCheckedChange={(next) => {
+            void runAction("enabled", () => onToggleEnabled(account, next));
+          }}
+        />
+      </label>
 
       {unbindOpen ? (
         <DialogFrame

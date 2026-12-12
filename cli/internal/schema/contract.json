@@ -154,6 +154,7 @@
     "verify_account",
     "delete_account",
     "get_local_web_bridge_status",
+    "set_local_web_bridge_port",
     "generate_local_web_bridge_pairing_code",
     "list_web_companion_instances",
     "revoke_web_companion_instance",
@@ -7450,6 +7451,35 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "set_local_web_bridge_port",
+      "canonical_method": "web_bridge.port.set",
+      "description": "Persist and rebind the local web bridge loopback port",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "port"
+        ],
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "Loopback port between 1024 and 65535"
+          }
+        },
+        "additionalProperties": false
       },
       "cli": null,
       "since": "0.7.0",

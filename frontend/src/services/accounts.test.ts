@@ -1,20 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createAccount,
-  decodeWebAccountLoginResult,
+  decodeWebCompanionSyncResult,
   deleteAccount,
+  generateLocalWebBridgePairingCode,
   getAccount,
-  importWebAccountFromBrowserProfile,
-  importWebAccountFromManualInput,
+  getLocalWebBridgeStatus,
   listAccounts,
-  listSystemBrowserProfiles,
   listWebAccounts,
+  listWebCompanionInstances,
+  revokeWebCompanionInstance,
   setAccountEnabled,
-  setWebAccountKeepalive,
-  startWebAccountBrowserImportTask,
-  startWebAccountLogin,
-  startWebAccountVerifyTask,
-  startWebAccountsSyncTask,
+  setLocalWebBridgePort,
+  startWebCompanionSyncTask,
   updateAccount,
   verifyAccount,
 } from "./accounts";
@@ -22,7 +20,9 @@ import type {
   AccountDeleteResult,
   AccountVerifyResult,
   AccountView,
-  SystemBrowserProfileView,
+  WebBridgePairingCodeView,
+  WebBridgeStatusView,
+  WebCompanionInstanceView,
 } from "../types/accounts";
 
 const invokeMock = vi.hoisted(() => vi.fn());
@@ -36,31 +36,26 @@ function makeAccountView(overrides: Partial<AccountView> = {}): AccountView {
     account: {
       id: "acc-1",
       domain: "web",
-      provider: "openai",
-      auth_type: "browser_profile",
-      display_name: "ChatGPT Work",
-      account_identifier: "work@example.com",
+      provider: "google",
+      auth_type: "companion_bridge",
+      display_name: "Alice",
+      account_identifier: "alice@gmail.com",
       avatar_url: null,
       status: "active",
-      last_verified_at: "2026-11-25T10:00:00Z",
+      last_verified_at: "2026-12-10T10:00:00Z",
       expires_at: null,
       last_error_code: null,
       last_error_message: null,
       metadata_json: null,
-      created_at: "2026-11-25T09:00:00Z",
-      updated_at: "2026-11-25T10:00:00Z",
+      created_at: "2026-12-10T09:00:00Z",
+      updated_at: "2026-12-10T10:00:00Z",
       ...overrides.account,
     },
     web_sync: {
       account_id: "acc-1",
-      site_id: "chatgpt-web",
-      browser_engine: "chrome",
-      browser_binary_stored_path: null,
-      profile_stored_path: "~/.assetiweave/web-profiles/acc-1",
-      source_id: "src-chatgpt-1",
-      keep_alive_enabled: false,
-      keep_alive_interval_hours: 24,
-      last_synced_at: "2026-11-25T10:00:00Z",
+      site_id: "gemini-web",
+      source_id: "src-gemini-1",
+      last_synced_at: "2026-12-10T10:00:00Z",
       ...overrides.web_sync,
     },
   };
@@ -71,11 +66,11 @@ function rawTaskView(
 ): Record<string, unknown> {
   return {
     id: "task-1",
-    kind: "webaccountlogin",
-    title: "Web account login",
+    kind: "WebCompanionSync",
+    title: "同步网页伴侣账号",
     state: "running",
-    started_at: "2026-12-02T08:00:00Z",
-    revision: 3,
+    started_at: "2026-12-10T08:00:00Z",
+    revision: 2,
     stages: [],
     metrics: [],
     failures: [],
@@ -83,63 +78,21 @@ function rawTaskView(
   };
 }
 
-function makeBrowserProfile(
-  overrides: Partial<SystemBrowserProfileView> = {},
-): SystemBrowserProfileView {
-  return {
-    browser_engine: "chrome",
-    profile_id: "Profile 1",
-    profile_name: "Work",
-    account_email: "work@example.com",
-    avatar_hint: null,
-    is_default_browser: true,
-    is_last_used: false,
-    ...overrides,
-  };
-}
-
-describe("decodeWebAccountLoginResult", () => {
-  it("narrows a well-formed login task result", () => {
-    const view = makeAccountView();
-    const raw = { account: view, created: true };
-    expect(decodeWebAccountLoginResult(raw)).toEqual({
-      account: view,
-      created: true,
-    });
-    // web_sync 可缺省（非 web 账号）。
-    expect(
-      decodeWebAccountLoginResult({
-        account: { account: view.account, web_sync: null },
-        created: false,
-      }),
-    ).toEqual({
-      account: { account: view.account, web_sync: null },
-      created: false,
-    });
+describe("decodeWebCompanionSyncResult", () => {
+  it("narrows a well-formed companion sync task result", () => {
+    const raw = {
+      outcome: "companion_offline",
+      task_id: null,
+      settlement_status: null,
+      site_reports: [],
+      site_ids: [],
+    };
+    expect(decodeWebCompanionSyncResult(raw)).toEqual(raw);
   });
 
-  it("returns null for unrecognizable shapes instead of throwing", () => {
-    const view = makeAccountView();
-    const invalid: unknown[] = [
-      null,
-      undefined,
-      "result",
-      [],
-      {},
-      { created: true }, // 缺 account
-      { account: view, created: "yes" }, // created 非布尔
-      { account: { account: null }, created: true }, // account.account 为空
-      {
-        account: { account: { ...view.account, display_name: undefined } },
-        created: true,
-      }, // 关键字符串缺失
-      {
-        account: { account: view.account, web_sync: { site_id: 42 } },
-        created: true,
-      }, // web_sync.site_id 非字符串
-    ];
-    for (const raw of invalid) {
-      expect(decodeWebAccountLoginResult(raw)).toBeNull();
+  it("returns null for non-companion or malformed payloads", () => {
+    for (const raw of [null, undefined, "bad", [], {}, { outcome: 42 }]) {
+      expect(decodeWebCompanionSyncResult(raw)).toBeNull();
     }
   });
 });
@@ -211,7 +164,7 @@ describe("account services", () => {
     const deleteResult: AccountDeleteResult = {
       account_id: "acc-1",
       purged_history: false,
-      removed_credentials: true,
+      removed_credentials: false,
       removed_profile_directory: false,
     };
 
@@ -224,22 +177,22 @@ describe("account services", () => {
     invokeMock.mockResolvedValueOnce(view);
     await createAccount({
       domain: "web",
-      provider: " openai ",
-      auth_type: "browser_profile",
-      display_name: " ChatGPT Work ",
-      account_identifier: " work@example.com ",
-      web: { site_id: "chatgpt-web" },
+      provider: " google ",
+      auth_type: "companion_bridge",
+      display_name: " Alice ",
+      account_identifier: " alice@gmail.com ",
+      web: { site_id: "gemini-web" },
     });
     expect(invokeMock).toHaveBeenLastCalledWith("create_account", {
       params: {
         domain: "web",
-        provider: "openai",
-        auth_type: "browser_profile",
-        display_name: "ChatGPT Work",
-        account_identifier: "work@example.com",
+        provider: "google",
+        auth_type: "companion_bridge",
+        display_name: "Alice",
+        account_identifier: "alice@gmail.com",
         avatar_url: null,
         metadata_json: null,
-        web: { site_id: "chatgpt-web" },
+        web: { site_id: "gemini-web" },
       },
     });
 
@@ -282,11 +235,15 @@ describe("account services", () => {
   it("validates required inputs before calling invoke", async () => {
     await expect(getAccount(" ")).rejects.toThrow("Account id is required");
     await expect(verifyAccount(" ")).rejects.toThrow("Account id is required");
+    await expect(revokeWebCompanionInstance(" ")).rejects.toThrow(
+      "Companion instance id is required",
+    );
+    await expect(setLocalWebBridgePort(80)).rejects.toThrow("1024 and 65535");
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });
 
-describe("web account command wrappers", () => {
+describe("web companion bridge service wrappers", () => {
   beforeEach(() => {
     invokeMock.mockReset();
     if (typeof window !== "undefined") {
@@ -295,230 +252,96 @@ describe("web account command wrappers", () => {
     }
   });
 
-  it("lists system browser profiles with a zero-argument invoke", async () => {
-    const profiles = [
-      makeBrowserProfile(),
-      makeBrowserProfile({
-        browser_engine: "edge",
-        profile_id: "Default",
-        is_last_used: true,
-      }),
-    ];
-    invokeMock.mockResolvedValue(profiles);
-
-    await expect(listSystemBrowserProfiles()).resolves.toEqual(profiles);
-    expect(invokeMock).toHaveBeenCalledWith("list_system_browser_profiles");
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it("starts web account login with trimmed fields and normalizes the task view", async () => {
-    invokeMock.mockResolvedValue(rawTaskView());
+  it("queries and updates local web bridge status, pairing code, and instances", async () => {
+    const status: WebBridgeStatusView = {
+      server_id: "srv-1",
+      running: true,
+      port: 47329,
+      diagnostic: null,
+      extension_dir: "/repo/extensions/web-companion/dist",
+      paired_instance_count: 1,
+      online_instance_count: 1,
+      pairing_code_pending: false,
+    };
+    const code: WebBridgePairingCodeView = {
+      code: "1234-5678",
+      expires_in_seconds: 300,
+    };
+    const instances: WebCompanionInstanceView[] = [
+      {
+        instance_id: "inst-1",
+        browser: "Chrome",
+        profile_label: "Work",
+        extension_version: "0.1.0",
+        paired_at: "2026-12-10T09:00:00Z",
+        last_seen_at: "2026-12-10T10:00:00Z",
+        online: true,
+      },
+    ];
 
-    const task = await startWebAccountLogin({
-      site_id: " chatgpt-web ",
-      account_id: "  ",
-      display_name: " Work ",
-      keep_alive_enabled: true,
+    invokeMock.mockResolvedValueOnce(status);
+    await expect(getLocalWebBridgeStatus()).resolves.toEqual(status);
+    expect(invokeMock).toHaveBeenLastCalledWith("get_local_web_bridge_status");
+
+    invokeMock.mockResolvedValueOnce({ ...status, port: 48000 });
+    await expect(setLocalWebBridgePort(48000)).resolves.toMatchObject({
+      port: 48000,
+    });
+    expect(invokeMock).toHaveBeenLastCalledWith("set_local_web_bridge_port", {
+      port: 48000,
     });
 
-    expect(invokeMock).toHaveBeenCalledWith("start_web_account_login", {
+    invokeMock.mockResolvedValueOnce(code);
+    await expect(generateLocalWebBridgePairingCode()).resolves.toEqual(code);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      "generate_local_web_bridge_pairing_code",
+    );
+
+    invokeMock.mockResolvedValueOnce(instances);
+    await expect(listWebCompanionInstances()).resolves.toEqual(instances);
+    expect(invokeMock).toHaveBeenLastCalledWith("list_web_companion_instances");
+
+    invokeMock.mockResolvedValueOnce(true);
+    await expect(revokeWebCompanionInstance(" inst-1 ")).resolves.toBe(true);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      "revoke_web_companion_instance",
+      { instanceId: "inst-1" },
+    );
+  });
+
+  it("starts companion sync tasks with cleaned filters and normalizes the task view", async () => {
+    invokeMock.mockResolvedValue(rawTaskView());
+
+    const task = await startWebCompanionSyncTask({
+      site_ids: [" gemini-web ", "gemini-web", " "],
+      account_identifiers: [" alice@gmail.com ", ""],
+      mode: "incremental",
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("start_web_companion_sync_task", {
       params: {
-        site_id: "chatgpt-web",
-        account_id: null,
-        target_url: null,
-        display_name: "Work",
-        keep_alive_enabled: true,
+        site_ids: ["gemini-web"],
+        account_identifiers: ["alice@gmail.com"],
+        mode: "incremental",
       },
     });
     expect(task.id).toBe("task-1");
     expect(task.state).toBe("running");
-    expect(task.started_at).toBe("2026-12-02T08:00:00Z");
-    expect(task.revision).toBe(3);
-    expect(task.stages).toEqual([]);
-  });
 
-  it("starts batch sync with defaults and honors explicit filters", async () => {
-    invokeMock.mockResolvedValue(rawTaskView({ kind: "webaccountsync" }));
-
-    await startWebAccountsSyncTask();
+    await startWebCompanionSyncTask();
     expect(invokeMock).toHaveBeenLastCalledWith(
-      "start_web_accounts_sync_task",
+      "start_web_companion_sync_task",
       {
         params: {
-          account_ids: [],
-          site_id: null,
+          site_ids: [],
+          account_identifiers: null,
           mode: "incremental",
-          allow_interactive: null,
         },
       },
     );
-
-    await startWebAccountsSyncTask({
-      account_ids: [" acc-1 ", "acc-1", "acc-2"],
-      site_id: " chatgpt-web ",
-      mode: "full",
-      allow_interactive: true,
-    });
-    expect(invokeMock).toHaveBeenLastCalledWith(
-      "start_web_accounts_sync_task",
-      {
-        params: {
-          account_ids: ["acc-1", "acc-2"],
-          site_id: "chatgpt-web",
-          mode: "full",
-          allow_interactive: true,
-        },
-      },
-    );
-  });
-
-  it("merges single site_id into site_ids when importing from a browser profile", async () => {
-    const importResult = {
-      browser_engine: "chrome",
-      profile_id: "Profile 1",
-      items: [],
-      created_count: 1,
-      merged_count: 0,
-      failed_count: 0,
-      task_id: "task-9",
-    };
-    invokeMock.mockResolvedValue(importResult);
-
-    await expect(
-      importWebAccountFromBrowserProfile({
-        browser_engine: "chrome",
-        profile_id: " Profile 1 ",
-        site_ids: ["chatgpt-web", " chatgpt-web "],
-        site_id: "gemini-web",
-      }),
-    ).resolves.toEqual(importResult);
-
-    expect(invokeMock).toHaveBeenLastCalledWith(
-      "import_web_account_from_browser_profile",
-      {
-        params: {
-          browser_engine: "chrome",
-          profile_id: "Profile 1",
-          site_ids: ["chatgpt-web", "gemini-web"],
-          site_id: "gemini-web",
-          keep_alive_enabled: false,
-        },
-      },
-    );
-  });
-
-  it("starts a browser import task and returns the unified task view", async () => {
-    invokeMock.mockResolvedValue(rawTaskView({ kind: "webaccountimport" }));
-
-    const task = await startWebAccountBrowserImportTask({
-      browser_engine: "edge",
-      profile_id: "Default",
-      site_ids: [],
-      site_id: "qwen-web",
-      keep_alive_enabled: true,
-    });
-
-    expect(invokeMock).toHaveBeenCalledWith(
-      "start_web_account_browser_import_task",
-      {
-        params: {
-          browser_engine: "edge",
-          profile_id: "Default",
-          site_ids: ["qwen-web"],
-          site_id: "qwen-web",
-          keep_alive_enabled: true,
-        },
-      },
-    );
-    expect(task.kind).toBe("webaccountimport");
-  });
-
-  it("imports a manual credential trimming input and defaulting format to null", async () => {
-    const view = makeAccountView();
-    invokeMock.mockResolvedValue({
-      account: view,
-      created: true,
-      format: "curl",
-    });
-
-    await importWebAccountFromManualInput({
-      site_id: " chatgpt-web ",
-      input: "  curl 'https://chatgpt.com' -H 'cookie: a=b'  ",
-      display_name: " ",
-    });
-
-    expect(invokeMock).toHaveBeenCalledWith(
-      "import_web_account_from_manual_input",
-      {
-        params: {
-          site_id: "chatgpt-web",
-          input: "curl 'https://chatgpt.com' -H 'cookie: a=b'",
-          format: null,
-          display_name: null,
-          keep_alive_enabled: false,
-        },
-      },
-    );
-  });
-
-  it("sets keepalive with an optional interval defaulting to null", async () => {
-    const view = makeAccountView();
-    invokeMock.mockResolvedValue(view);
-
-    await setWebAccountKeepalive({ account_id: " acc-1 ", enabled: true });
-    expect(invokeMock).toHaveBeenLastCalledWith("set_web_account_keepalive", {
-      params: { account_id: "acc-1", enabled: true, interval_hours: null },
-    });
-
-    await setWebAccountKeepalive({
-      account_id: "acc-1",
-      enabled: false,
-      interval_hours: 12,
-    });
-    expect(invokeMock).toHaveBeenLastCalledWith("set_web_account_keepalive", {
-      params: { account_id: "acc-1", enabled: false, interval_hours: 12 },
-    });
-  });
-
-  it("starts a verify task with the cleaned account id", async () => {
-    invokeMock.mockResolvedValue(rawTaskView({ kind: "accountverify" }));
-
-    const task = await startWebAccountVerifyTask({ account_id: " acc-1 " });
-
-    expect(invokeMock).toHaveBeenCalledWith("start_web_account_verify_task", {
-      params: { account_id: "acc-1" },
-    });
-    expect(task.kind).toBe("accountverify");
-  });
-
-  it("rejects missing required inputs without invoking commands", async () => {
-    await expect(startWebAccountLogin({ site_id: " " })).rejects.toThrow(
-      "Web account site id is required",
-    );
-    await expect(
-      importWebAccountFromBrowserProfile({
-        browser_engine: "chrome",
-        profile_id: " ",
-      }),
-    ).rejects.toThrow("Browser profile id is required");
-    await expect(
-      startWebAccountBrowserImportTask({
-        browser_engine: "chrome",
-        profile_id: " ",
-      }),
-    ).rejects.toThrow("Browser profile id is required");
-    await expect(
-      importWebAccountFromManualInput({ site_id: " ", input: "x" }),
-    ).rejects.toThrow("Web account site id is required");
-    await expect(
-      importWebAccountFromManualInput({ site_id: "chatgpt-web", input: "  " }),
-    ).rejects.toThrow("Manual credential input is required");
-    await expect(
-      setWebAccountKeepalive({ account_id: " ", enabled: true }),
-    ).rejects.toThrow("Account id is required");
-    await expect(
-      startWebAccountVerifyTask({ account_id: " " }),
-    ).rejects.toThrow("Account id is required");
-
-    expect(invokeMock).not.toHaveBeenCalled();
   });
 });

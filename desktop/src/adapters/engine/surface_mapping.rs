@@ -881,6 +881,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "web_bridge.port.set",
+        tauri_command: Some("set_local_web_bridge_port"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "web_bridge.status.get",
         tauri_command: Some("get_local_web_bridge_status"),
         note: None,

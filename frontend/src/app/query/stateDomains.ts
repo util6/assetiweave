@@ -1,6 +1,10 @@
 import { aiBusinessBindingsKey } from "../../store/settings/aiBindings";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
-import { accountKeys } from "./accountQueries";
+import {
+  accountKeys,
+  webBridgeStatusKey,
+  webCompanionInstancesKey,
+} from "./accountQueries";
 import {
   brandIconRegistryKey,
   iconRegistrySettingsKey,
@@ -81,6 +85,8 @@ export const STATE_DOMAIN_PREFIXES: Record<
       // 写绑定与 `save_app_settings` 同事务推进 `settings` 修订，因此写完即失效重读，
       // 不需要任何定时器去猜落盘时刻（ADR-0025）。
       aiBusinessBindingsKey,
+      webBridgeStatusKey,
+      webCompanionInstancesKey,
     ],
   }),
   tenants: () => ({ prefixes: [tenantKeys.all] }),

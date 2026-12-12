@@ -25,7 +25,7 @@ import type {
 import { ConversationsPage } from "./ConversationsPage";
 
 const listAccountsMock = vi.hoisted(() => vi.fn());
-const startWebAccountsSyncTaskMock = vi.hoisted(() => vi.fn());
+const startWebCompanionSyncTaskMock = vi.hoisted(() => vi.fn());
 const listConversationAdaptersMock = vi.hoisted(() => vi.fn());
 const listConversationSessionsMock = vi.hoisted(() => vi.fn());
 const listWebRecordSessionsMock = vi.hoisted(() => vi.fn());
@@ -46,7 +46,7 @@ vi.mock("../../services/accounts", async () => {
   return {
     ...actual,
     listAccounts: listAccountsMock,
-    startWebAccountsSyncTask: startWebAccountsSyncTaskMock,
+    startWebCompanionSyncTask: startWebCompanionSyncTaskMock,
   };
 });
 
@@ -153,7 +153,7 @@ const webAccountsFixture: AccountView[] = [
       id: "acc-chatgpt",
       domain: "web",
       provider: "openai",
-      auth_type: "browser_profile",
+      auth_type: "companion_bridge",
       display_name: "ChatGPT Work",
       account_identifier: "work@openai.com",
       avatar_url: null,
@@ -169,12 +169,7 @@ const webAccountsFixture: AccountView[] = [
     web_sync: {
       account_id: "acc-chatgpt",
       site_id: "chatgpt-web",
-      browser_engine: "chrome",
-      browser_binary_stored_path: null,
-      profile_stored_path: "~/.assetiweave/web-profiles/acc-chatgpt",
       source_id: "src-chatgpt-1",
-      keep_alive_enabled: false,
-      keep_alive_interval_hours: 24,
       last_synced_at: "2026-11-25T10:00:00Z",
     },
   },
@@ -183,15 +178,15 @@ const webAccountsFixture: AccountView[] = [
       id: "acc-gemini",
       domain: "web",
       provider: "google",
-      auth_type: "browser_profile",
+      auth_type: "companion_bridge",
       display_name: "Gemini Personal",
       account_identifier: "personal@gmail.com",
       avatar_url: null,
-      status: "needs_reauth",
+      status: "active",
       last_verified_at: "2026-11-25T08:00:00Z",
       expires_at: null,
-      last_error_code: "challenge_required",
-      last_error_message: "Needs verification",
+      last_error_code: null,
+      last_error_message: null,
       metadata_json: null,
       created_at: "2026-11-25T07:00:00Z",
       updated_at: "2026-11-25T08:00:00Z",
@@ -199,12 +194,7 @@ const webAccountsFixture: AccountView[] = [
     web_sync: {
       account_id: "acc-gemini",
       site_id: "gemini-web",
-      browser_engine: "edge",
-      browser_binary_stored_path: null,
-      profile_stored_path: "~/.assetiweave/web-profiles/acc-gemini",
       source_id: "src-gemini-1",
-      keep_alive_enabled: true,
-      keep_alive_interval_hours: 24,
       last_synced_at: "2026-11-25T08:00:00Z",
     },
   },
@@ -314,7 +304,7 @@ describe("ConversationsPage web account toolbar integration", () => {
     );
     listPublicTasksMock.mockReset().mockResolvedValue([]);
     listAccountsMock.mockReset().mockResolvedValue(webAccountsFixture);
-    startWebAccountsSyncTaskMock
+    startWebCompanionSyncTaskMock
       .mockReset()
       .mockResolvedValue({ id: "sync-web-task-1", state: "running" });
     listConversationAdaptersMock.mockReset().mockResolvedValue(webAdapters);
@@ -404,9 +394,10 @@ describe("ConversationsPage web account toolbar integration", () => {
       screen.getByRole("button", { name: /Sync account personal@gmail\.com/i }),
     );
     await waitFor(() =>
-      expect(startWebAccountsSyncTaskMock).toHaveBeenCalledWith({
-        account_ids: ["acc-gemini"],
-        allow_interactive: true,
+      expect(startWebCompanionSyncTaskMock).toHaveBeenCalledWith({
+        site_ids: ["gemini-web"],
+        account_identifiers: ["personal@gmail.com"],
+        mode: "incremental",
       }),
     );
 
@@ -473,9 +464,9 @@ describe("ConversationsPage web account toolbar integration", () => {
     await act(async () => {
       taskUpdatedListenerRef.callback?.({
         id: "web-sync-task-99",
-        kind: "WebAccountSync",
-        category: "accounts/sync",
-        title: "Sync web accounts",
+        kind: "WebCompanionSync",
+        category: "account/web_companion_sync",
+        title: "Sync web companion accounts",
         tenant_id: "default",
         state: "succeeded",
         outcome: "success",

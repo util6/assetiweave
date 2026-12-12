@@ -6,7 +6,6 @@ import {
   Layers,
   RefreshCw,
   Settings2,
-  ShieldAlert,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { resolveAppIdentity } from "../../../config/appIdentity";
@@ -31,7 +30,6 @@ export interface WebAccountToolbarControlProps {
   onSelectAccount: (account: AccountView | null) => void;
   onSyncAccount: (account: AccountView) => void;
   onSyncAll: () => void;
-  onVerifyAccount: (account: AccountView) => void | Promise<void>;
   selectedSourceId: string | null;
   syncRunning: boolean;
   t: Translator;
@@ -105,7 +103,6 @@ export function WebAccountToolbarControl({
   onSelectAccount,
   onSyncAccount,
   onSyncAll,
-  onVerifyAccount,
   selectedSourceId,
   syncRunning,
   t,
@@ -119,11 +116,6 @@ export function WebAccountToolbarControl({
       accounts.find((item) => item.web_sync?.source_id === selectedSourceId) ??
       null,
     [accounts, selectedSourceId],
-  );
-  const reauthCount = useMemo(
-    () =>
-      accounts.filter((item) => item.account.status === "needs_reauth").length,
-    [accounts],
   );
 
   const selectedLabel = selectedAccount
@@ -163,7 +155,6 @@ export function WebAccountToolbarControl({
               "h-full gap-1.5 rounded-l-2xl rounded-r-none px-2.5 text-body-sm font-medium",
               open && "bg-theme-control-hover text-primary",
             )}
-            size="sm"
             type="button"
             variant="ghost"
           >
@@ -196,22 +187,6 @@ export function WebAccountToolbarControl({
                 </Badge>
               </>
             )}
-            {reauthCount > 0 ? (
-              <LazyTooltip
-                content={t("conversation.webAccounts.banner.needsReauthTitle", {
-                  count: reauthCount,
-                })}
-              >
-                <Badge
-                  className="gap-1 px-1.5 py-0 text-label-caps normal-case"
-                  data-testid="web-account-reauth-count"
-                  tone="conflict"
-                >
-                  <ShieldAlert aria-hidden="true" className="size-3" />
-                  <span>{reauthCount}</span>
-                </Badge>
-              </LazyTooltip>
-            ) : null}
             <ChevronDown
               aria-hidden="true"
               className={cn(
@@ -330,27 +305,6 @@ export function WebAccountToolbarControl({
                           />
                         ) : null}
                       </DropdownMenuPrimitive.Item>
-
-                      {status === "needs_reauth" ? (
-                        <Button
-                          aria-label={t(
-                            "conversation.webAccounts.banner.verifyNowNamed",
-                            { name: label },
-                          )}
-                          className="h-7 shrink-0 rounded-full px-2.5 text-caption"
-                          disabled={syncRunning}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setOpen(false);
-                            void onVerifyAccount(item);
-                          }}
-                          size="sm"
-                          type="button"
-                          variant="outline"
-                        >
-                          {t("conversation.webAccounts.banner.verifyNow")}
-                        </Button>
-                      ) : null}
                     </div>
                   );
                 })

@@ -1,21 +1,58 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import { webAccountsQueryOptions } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
-import { startWebAccountsSyncTask } from "../../services/accounts";
+import {
+  decodeWebCompanionSyncResult,
+  startWebCompanionSyncTask,
+} from "../../services/accounts";
 import { notify } from "../../store/notifications/notificationStore";
 import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import type { AccountView } from "../../types/accounts";
+import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
+
+const COMPANION_OFFLINE_DEDUPE_KEY = "web-companion:offline";
+const COMPANION_NO_SITES_DEDUPE_KEY = "web-companion:no-enabled-sites";
+const EMPTY_TASKS: TaskView[] = [];
 
 export interface UseWebAccountsOptions {
   activeScope: QueryScope;
   enabled: boolean;
 }
 
+function handleCompanionTerminalOutcome(task: TaskView): boolean {
+  const result = decodeWebCompanionSyncResult(task.result);
+  if (!result) {
+    return false;
+  }
+  if (result.outcome === "companion_offline") {
+    notify.info(
+      { messageKey: "conversation.webAccounts.companion.offlineNotice" },
+      { dedupeKey: COMPANION_OFFLINE_DEDUPE_KEY },
+    );
+    return true;
+  }
+  if (result.outcome === "no_enabled_sites") {
+    notify.info(
+      {
+        messageKey: "conversation.webAccounts.companion.noEnabledSitesNotice",
+      },
+      { dedupeKey: COMPANION_NO_SITES_DEDUPE_KEY },
+    );
+    return true;
+  }
+  return false;
+}
+
 export function useWebAccounts({
   activeScope,
   enabled,
 }: UseWebAccountsOptions) {
+  const taskCenter = useOptionalTaskCenter();
+  const taskCenterTasks = taskCenter?.tasks ?? EMPTY_TASKS;
+  const pendingTaskIdsRef = useRef<Set<string>>(new Set());
+
   // 选中账号放在 web 槽位的 UI Store 里：切回网页记录时仍保持上次的账号筛选。
   const selectedSourceId = useConversationUiStore(
     (state) => state.slices.web.selectedWebSourceId,
@@ -59,6 +96,24 @@ export function useWebAccounts({
     }
   }, [accountsQuery.data, enabled, selectedSourceId, setSelectedSourceId]);
 
+  useEffect(() => {
+    if (pendingTaskIdsRef.current.size === 0) {
+      return;
+    }
+    for (const task of taskCenterTasks) {
+      if (!pendingTaskIdsRef.current.has(task.id)) {
+        continue;
+      }
+      if (isActiveTaskState(task.state)) {
+        continue;
+      }
+      pendingTaskIdsRef.current.delete(task.id);
+      if (handleCompanionTerminalOutcome(task)) {
+        taskCenter?.suppressTaskNotification(task.id);
+      }
+    }
+  }, [taskCenter, taskCenterTasks]);
+
   const selectedAccount = useMemo<AccountView | null>(() => {
     if (!selectedSourceId) return null;
     return (
@@ -67,28 +122,40 @@ export function useWebAccounts({
     );
   }, [accounts, selectedSourceId]);
 
-  /**
-   * 单账号同步统一走账号流水线：勾选账号 id，允许在浏览器窗口中接管；
-   * 轮询与刷新由任务中心的事件驱动，页面不再自建同步任务。
-   */
-  const syncAccount = useCallback(async (account: AccountView) => {
-    try {
-      await startWebAccountsSyncTask({
-        account_ids: [account.account.id],
-        allow_interactive: true,
+  const dispatchCompanionSync = useCallback(
+    async (params: Parameters<typeof startWebCompanionSyncTask>[0]) => {
+      try {
+        const task = await startWebCompanionSyncTask(params);
+        if (!isActiveTaskState(task.state)) {
+          if (handleCompanionTerminalOutcome(task)) {
+            taskCenter?.suppressTaskNotification(task.id);
+          }
+          return;
+        }
+        pendingTaskIdsRef.current.add(task.id);
+      } catch (error) {
+        notify.error(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [taskCenter],
+  );
+
+  const syncAccount = useCallback(
+    async (account: AccountView) => {
+      const siteId = account.web_sync?.site_id?.trim();
+      const identifier = account.account.account_identifier?.trim();
+      await dispatchCompanionSync({
+        site_ids: siteId ? [siteId] : [],
+        account_identifiers: identifier ? [identifier] : null,
+        mode: "incremental",
       });
-    } catch (error) {
-      notify.error(error instanceof Error ? error.message : String(error));
-    }
-  }, []);
+    },
+    [dispatchCompanionSync],
+  );
 
   const syncAll = useCallback(async () => {
-    try {
-      await startWebAccountsSyncTask({ allow_interactive: true });
-    } catch (error) {
-      notify.error(error instanceof Error ? error.message : String(error));
-    }
-  }, []);
+    await dispatchCompanionSync({ mode: "incremental" });
+  }, [dispatchCompanionSync]);
 
   return {
     accounts,

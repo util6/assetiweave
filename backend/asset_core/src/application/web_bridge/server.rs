@@ -50,6 +50,7 @@ pub fn configured_bridge_port(runtime: &Arc<AppRuntime>) -> u16 {
 
 /// 按应用设置启动桥接服务。
 pub async fn start_local_web_bridge(runtime: &Arc<AppRuntime>) {
+    runtime.web_bridge_state().set_resident_active(true);
     let port = configured_bridge_port(runtime);
     start_local_web_bridge_on_port(runtime, port).await;
 }
@@ -57,16 +58,29 @@ pub async fn start_local_web_bridge(runtime: &Arc<AppRuntime>) {
 /// 在显式端口上启动桥接服务；端口冲突只记录诊断，不崩溃。
 pub async fn start_local_web_bridge_on_port(runtime: &Arc<AppRuntime>, port: u16) {
     let state = runtime.web_bridge_state();
+    if let Some(previous) = state.replace_listener_shutdown(None) {
+        let _ = previous.send(());
+        tokio::task::yield_now().await;
+    }
     match tokio::net::TcpListener::bind((LOOPBACK, port)).await {
         Ok(listener) => {
+            let bound_port = listener
+                .local_addr()
+                .map(|addr| addr.port())
+                .unwrap_or(port);
+            let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+            state.replace_listener_shutdown(Some(shutdown_tx));
             state.set_listener_status(BridgeListenerStatus {
                 running: true,
-                port,
+                port: bound_port,
                 diagnostic: None,
             });
             let router = build_router(Arc::clone(runtime));
             tokio::spawn(async move {
-                if let Err(error) = axum::serve(listener, router).await {
+                let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+                    let _ = shutdown_rx.await;
+                });
+                if let Err(error) = server.await {
                     tracing::warn!(
                         action = "web_bridge.listener.stopped",
                         error = %error,
@@ -90,6 +104,44 @@ pub async fn start_local_web_bridge_on_port(runtime: &Arc<AppRuntime>, port: u16
                 "local web bridge port is unavailable; the desktop host keeps running"
             );
         }
+    }
+}
+
+impl AppService {
+    /// 修改本地网页桥接端口：持久化设置并立即在常驻宿主热重绑监听端口（#412）。
+    pub async fn set_local_web_bridge_port(
+        &self,
+        port: u16,
+    ) -> crate::backend::application::AppResult<super::pairing::WebBridgeStatusView> {
+        if port < 1024 {
+            return Err(crate::backend::application::AppError::Validation(
+                "local web bridge port must be between 1024 and 65535".to_string(),
+            ));
+        }
+        let mut file = self.get_app_settings().await?;
+        let root = file.settings.as_object_mut().ok_or_else(|| {
+            crate::backend::application::AppError::Validation(
+                "settings document must be a JSON object".to_string(),
+            )
+        })?;
+        root.remove("web_bridge");
+        let entry = root
+            .entry("webBridge".to_string())
+            .or_insert_with(|| serde_json::json!({}));
+        if !entry.is_object() {
+            *entry = serde_json::json!({});
+        }
+        if let Some(obj) = entry.as_object_mut() {
+            obj.insert("port".to_string(), serde_json::json!(port));
+        }
+        self.save_app_settings(file.settings).await?;
+
+        if self.runtime.web_bridge_state().is_resident_active()
+            || self.runtime.web_bridge_state().listener_status().port != 0
+        {
+            start_local_web_bridge_on_port(&self.runtime, port).await;
+        }
+        self.local_web_bridge_status().await
     }
 }
 

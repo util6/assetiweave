@@ -61,6 +61,8 @@ struct BridgeInner {
     pending_tasks: VecDeque<CompanionSyncTask>,
     settlements: HashMap<String, oneshot::Sender<CompanionTaskSettlement>>,
     listener: BridgeListenerStatus,
+    resident_active: bool,
+    listener_shutdown: Option<oneshot::Sender<()>>,
 }
 
 /// 进程内共享的桥接状态。
@@ -185,5 +187,20 @@ impl WebBridgeState {
 
     pub fn listener_status(&self) -> BridgeListenerStatus {
         self.lock().listener.clone()
+    }
+
+    pub fn set_resident_active(&self, active: bool) {
+        self.lock().resident_active = active;
+    }
+
+    pub fn is_resident_active(&self) -> bool {
+        self.lock().resident_active
+    }
+
+    pub fn replace_listener_shutdown(
+        &self,
+        next: Option<oneshot::Sender<()>>,
+    ) -> Option<oneshot::Sender<()>> {
+        std::mem::replace(&mut self.lock().listener_shutdown, next)
     }
 }

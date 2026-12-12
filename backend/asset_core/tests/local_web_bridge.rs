@@ -1086,4 +1086,40 @@ async fn long_poll_returns_a_concurrently_dispatched_task_in_seconds() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn set_local_web_bridge_port_persists_setting_and_rebinds_listener() {
+    let temp = TempHome::new("port-rebind");
+    let bridge = boot(&temp).await;
+
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve next port");
+    let next_port = probe.local_addr().expect("addr").port();
+    drop(probe);
+
+    let updated = bridge
+        .service
+        .set_local_web_bridge_port(next_port)
+        .await
+        .expect("rebind port");
+    assert!(updated.running);
+    assert_eq!(updated.port, next_port);
+    assert!(updated.diagnostic.is_none());
+
+    let hello = post(
+        next_port,
+        "/v1/hello",
+        None,
+        None,
+        json!({"client": "web-companion", "extension_version": "0.1.0", "protocol_version": 1}),
+    )
+    .await;
+    assert_eq!(hello.status, 200);
+
+    let err = bridge
+        .service
+        .set_local_web_bridge_port(80)
+        .await
+        .expect_err("privileged port must be rejected");
+    assert!(err.to_string().contains("1024"));
+}
+
 const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");

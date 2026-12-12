@@ -5,16 +5,17 @@ import type { TaskView } from "../../types/taskCenter";
  * 任务中心、查询失效注册表与页面接管判定共用这一份常量，避免同一批字符串在多处维护。
  */
 export const WEB_ACCOUNT_TASK_KINDS = [
+  "WebCompanionSync",
   "WebAccountSync",
-  "WebAccountLogin",
   "WebAccountVerify",
 ] as const;
 
 /**
  * 网页账号任务的后端分类键（`TaskKind::default_category_string()` 的真实取值）。
- * 除上面三种 kind 外还覆盖导入与保活，保证这些任务同样触发账号缓存失效。
+ * 除上面几种 kind 外还覆盖历史导入与保活，保证这些任务同样触发账号缓存失效。
  */
 export const WEB_ACCOUNT_TASK_CATEGORIES = [
+  "account/web_companion_sync",
   "account/web_sync",
   "account/web_login",
   "account/web_verify",

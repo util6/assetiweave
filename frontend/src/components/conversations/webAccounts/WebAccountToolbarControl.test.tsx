@@ -23,7 +23,7 @@ function makeWebAccount(
       id,
       domain: "web",
       provider: overrides.provider ?? "openai",
-      auth_type: "browser_profile",
+      auth_type: "companion_bridge",
       display_name: overrides.displayName ?? `Account ${id}`,
       account_identifier: overrides.identifier ?? `${id}@example.com`,
       avatar_url: overrides.avatarUrl ?? null,
@@ -39,12 +39,7 @@ function makeWebAccount(
     web_sync: {
       account_id: id,
       site_id: siteId,
-      browser_engine: "chrome",
-      browser_binary_stored_path: null,
-      profile_stored_path: `~/.assetiweave/web-profiles/${id}`,
       source_id: `src-${id}`,
-      keep_alive_enabled: false,
-      keep_alive_interval_hours: 24,
       last_synced_at: "2026-11-25T10:00:00Z",
     },
   };
@@ -58,8 +53,8 @@ function Harness({
   onSelectAccount = vi.fn(),
   onSyncAccount = vi.fn(),
   onSyncAll = vi.fn(),
-  onVerifyAccount = vi.fn(),
   onManageAccounts = vi.fn(),
+  onOpenAccountsWorkspace,
 }: {
   accounts: AccountView[];
   loading?: boolean;
@@ -68,8 +63,8 @@ function Harness({
   onSelectAccount?: (account: AccountView | null) => void;
   onSyncAccount?: (account: AccountView) => void;
   onSyncAll?: () => void;
-  onVerifyAccount?: (account: AccountView) => void;
   onManageAccounts?: () => void;
+  onOpenAccountsWorkspace?: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -77,10 +72,10 @@ function Harness({
       accounts={accounts}
       loading={loading}
       onManageAccounts={onManageAccounts}
+      onOpenAccountsWorkspace={onOpenAccountsWorkspace}
       onSelectAccount={onSelectAccount}
       onSyncAccount={onSyncAccount}
       onSyncAll={onSyncAll}
-      onVerifyAccount={onVerifyAccount}
       selectedSourceId={selectedSourceId}
       syncRunning={syncRunning}
       t={t}
@@ -98,10 +93,10 @@ describe("WebAccountToolbarControl", () => {
     cleanup();
   });
 
-  it("defaults to All Accounts with total count and reauth count badge", () => {
+  it("defaults to All Accounts with total count", () => {
     const accounts = [
       makeWebAccount("acc-1", "active", { identifier: "alice@openai.com" }),
-      makeWebAccount("acc-2", "needs_reauth", {
+      makeWebAccount("acc-2", "disabled", {
         siteId: "gemini-web",
         identifier: "bob@gmail.com",
       }),
@@ -117,27 +112,14 @@ describe("WebAccountToolbarControl", () => {
     expect(control).toBeDefined();
     expect(control.textContent).toContain("All Accounts");
     expect(control.textContent).toContain("2");
-    expect(screen.getByTestId("web-account-reauth-count").textContent).toBe(
-      "1",
-    );
   });
 
-  it("renders all five health states, brand icons, remote avatar precedence and fallback in dropdown", async () => {
+  it("renders account statuses, brand icons, remote avatar precedence and fallback in dropdown", async () => {
     const accounts: AccountView[] = [
       makeWebAccount("acc-active", "active", {
         siteId: "chatgpt-web",
         provider: "openai",
         identifier: "active@openai.com",
-      }),
-      makeWebAccount("acc-expiring", "expiring", {
-        siteId: "gemini-web",
-        provider: "google",
-        identifier: "expiring@gmail.com",
-      }),
-      makeWebAccount("acc-reauth", "needs_reauth", {
-        siteId: "qwen-web",
-        provider: "qwen",
-        identifier: "reauth@aliyun.com",
       }),
       makeWebAccount("acc-disabled", "disabled", {
         siteId: "chatgpt-web",
@@ -156,6 +138,11 @@ describe("WebAccountToolbarControl", () => {
         identifier: "broken@gmail.com",
         avatarUrl: "https://cdn.example.com/broken.png",
       }),
+      makeWebAccount("acc-gemini-plain", "active", {
+        siteId: "gemini-web",
+        provider: "google",
+        identifier: "plain@gmail.com",
+      }),
     ];
 
     render(
@@ -169,13 +156,7 @@ describe("WebAccountToolbarControl", () => {
     await screen.findByText("active@openai.com");
     const doc = document;
 
-    for (const status of [
-      "active",
-      "expiring",
-      "needs_reauth",
-      "disabled",
-      "error",
-    ] as const) {
+    for (const status of ["active", "disabled", "error"] as const) {
       expect(
         doc.querySelector(`[data-account-status="${status}"]`),
       ).not.toBeNull();
@@ -184,16 +165,12 @@ describe("WebAccountToolbarControl", () => {
       ).not.toBeNull();
     }
 
-    expect(screen.getByText("expiring@gmail.com")).toBeDefined();
-    expect(screen.getByText("reauth@aliyun.com")).toBeDefined();
     expect(screen.getByText("disabled@openai.com")).toBeDefined();
     expect(screen.getByText("error@mystery.com")).toBeDefined();
-    expect(screen.getByText("Needs verification")).toBeDefined();
 
-    // Brand SVGs for chatgpt-web, gemini-web, qwen-web
+    // Brand SVGs for chatgpt-web & gemini-web
     expect(doc.body.innerHTML).toContain("M22.2819 9.8211");
     expect(doc.body.innerHTML).toContain("M20.616 10.835");
-    expect(doc.body.innerHTML).toContain("M19.713 2.825");
 
     // Unknown platform falls back to generic Globe
     const unknownRow = doc.querySelector('[data-account-id="acc-error"]');
@@ -218,50 +195,13 @@ describe("WebAccountToolbarControl", () => {
     expect(brokenRow?.innerHTML).toContain("M20.616 10.835");
   });
 
-  it("triggers Verify now on needs_reauth accounts without selecting the account and closes the menu", async () => {
-    const accounts = [
-      makeWebAccount("acc-1", "active", { identifier: "alice@openai.com" }),
-      makeWebAccount("acc-2", "needs_reauth", {
-        siteId: "gemini-web",
-        identifier: "bob@gmail.com",
-      }),
-    ];
-    const onSelectAccount = vi.fn();
-    const onVerifyAccount = vi.fn();
-
-    render(
-      <I18nProvider>
-        <Harness
-          accounts={accounts}
-          onSelectAccount={onSelectAccount}
-          onVerifyAccount={onVerifyAccount}
-        />
-      </I18nProvider>,
-    );
-
-    openAccountMenu();
-
-    const verifyButton = await screen.findByRole("button", {
-      name: "Verify account bob@gmail.com",
-    });
-    expect(verifyButton.textContent).toContain("Verify now");
-    fireEvent.click(verifyButton);
-
-    expect(onVerifyAccount).toHaveBeenCalledTimes(1);
-    expect(onVerifyAccount).toHaveBeenCalledWith(accounts[1]);
-    expect(onSelectAccount).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole("button", { name: "Verify account bob@gmail.com" }),
-    ).toBeNull();
-  });
-
-  it("supports account selection, quick sync, dropdown footer actions, and manage accounts", async () => {
+  it("supports account selection, quick sync, dropdown footer actions, and deep-link to Accounts workspace", async () => {
     const accounts = [
       makeWebAccount("1", "active", {
         siteId: "chatgpt-web",
         identifier: "alice@openai.com",
       }),
-      makeWebAccount("2", "needs_reauth", {
+      makeWebAccount("2", "active", {
         siteId: "gemini-web",
         identifier: "bob@gmail.com",
       }),
@@ -270,12 +210,14 @@ describe("WebAccountToolbarControl", () => {
     const onSyncAccount = vi.fn();
     const onSyncAll = vi.fn();
     const onManageAccounts = vi.fn();
+    const onOpenAccountsWorkspace = vi.fn();
 
     const { rerender } = render(
       <I18nProvider>
         <Harness
           accounts={accounts}
           onManageAccounts={onManageAccounts}
+          onOpenAccountsWorkspace={onOpenAccountsWorkspace}
           onSelectAccount={onSelectAccount}
           onSyncAccount={onSyncAccount}
           onSyncAll={onSyncAll}
@@ -304,6 +246,7 @@ describe("WebAccountToolbarControl", () => {
         <Harness
           accounts={accounts}
           onManageAccounts={onManageAccounts}
+          onOpenAccountsWorkspace={onOpenAccountsWorkspace}
           onSelectAccount={onSelectAccount}
           onSyncAccount={onSyncAccount}
           onSyncAll={onSyncAll}
@@ -345,6 +288,12 @@ describe("WebAccountToolbarControl", () => {
     );
     expect(onManageAccounts).toHaveBeenCalledTimes(2);
 
+    openAccountMenu();
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "在「账号」工作区中管理" }),
+    );
+    expect(onOpenAccountsWorkspace).toHaveBeenCalledTimes(1);
+
     // Switch back to All Accounts
     openAccountMenu();
     fireEvent.click(
@@ -353,60 +302,27 @@ describe("WebAccountToolbarControl", () => {
     expect(onSelectAccount).toHaveBeenLastCalledWith(null);
   });
 
-  it("disables sync and verify controls when syncRunning is true while keeping switcher and manage enabled", async () => {
-    const accounts = [
-      makeWebAccount("1", "active", { identifier: "alice@openai.com" }),
-      makeWebAccount("2", "needs_reauth", {
-        siteId: "gemini-web",
-        identifier: "bob@gmail.com",
-      }),
-    ];
-
-    render(
+  it("shows empty loading or empty hint inside dropdown and disables sync triggers while syncing", async () => {
+    const { rerender } = render(
       <I18nProvider>
-        <Harness
-          accounts={accounts}
-          selectedSourceId="src-1"
-          syncRunning={true}
-        />
+        <Harness accounts={[]} loading syncRunning />
       </I18nProvider>,
     );
 
-    const quickSyncBtn = screen.getByRole("button", {
-      name: "Sync account alice@openai.com",
+    const syncButton = screen.getByRole("button", {
+      name: "Sync All",
     }) as HTMLButtonElement;
-    const manageBtn = screen.getByRole("button", {
-      name: "Manage Accounts",
-    }) as HTMLButtonElement;
-    const switcherBtn = screen.getByRole("button", {
-      name: "Web account switcher",
-    }) as HTMLButtonElement;
-
-    expect(quickSyncBtn.disabled).toBe(true);
-    expect(manageBtn.disabled).toBe(false);
-    expect(switcherBtn.disabled).toBe(false);
+    expect(syncButton.disabled).toBe(true);
 
     openAccountMenu();
-    const verifyBtn = (await screen.findByRole("button", {
-      name: "Verify account bob@gmail.com",
-    })) as HTMLButtonElement;
-    expect(verifyBtn.disabled).toBe(true);
+    expect(await screen.findByText("Loading web accounts…")).toBeDefined();
 
-    const syncItems = screen.getAllByRole("menuitem", { name: "Syncing..." });
-    expect(syncItems.length).toBeGreaterThanOrEqual(1);
-    for (const item of syncItems) {
-      expect(item.getAttribute("aria-disabled")).toBe("true");
-    }
-  });
-
-  it("shows empty hint inside dropdown when no web accounts are bound", async () => {
-    render(
+    rerender(
       <I18nProvider>
-        <Harness accounts={[]} loading={false} />
+        <Harness accounts={[]} loading={false} syncRunning={false} />
       </I18nProvider>,
     );
 
-    openAccountMenu();
     expect(await screen.findByText("No web accounts bound yet")).toBeDefined();
   });
 });

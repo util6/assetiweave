@@ -178,5 +178,6 @@
 | `web_bridge.instance.list` | `list_web_companion_instances` | — | `list_web_companion_instances` | `read` | `false` |
 | `web_bridge.instance.revoke` | `revoke_web_companion_instance` | — | `revoke_web_companion_instance` | `write` | `false` |
 | `web_bridge.pairing_code.generate` | `generate_local_web_bridge_pairing_code` | — | `generate_local_web_bridge_pairing_code` | `write` | `false` |
+| `web_bridge.port.set` | `set_local_web_bridge_port` | — | `set_local_web_bridge_port` | `write` | `false` |
 | `web_bridge.status.get` | `get_local_web_bridge_status` | — | `get_local_web_bridge_status` | `read` | `false` |
 | `web_bridge.sync.start` | `start_web_companion_sync_task` | — | `start_web_companion_sync_task` | `write` | `false` |

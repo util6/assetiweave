@@ -225,6 +225,12 @@ export interface ConversationRuntimeOverrideSettings {
   python: string;
 }
 
+export const DEFAULT_WEB_BRIDGE_PORT = 47329;
+
+export interface WebBridgeSettings {
+  port: number;
+}
+
 /** 过程卡片自定义颜色映射默认留空，未配置的卡片由注册表按主题色调槽确定性派生。 */
 export const DEFAULT_CONVERSATION_CONTENT_CARD_COLORS: ConversationContentCardColorSettings =
   {};
@@ -247,6 +253,7 @@ export interface AppSettings {
   theme: ThemeId;
   typography: TypographySettings;
   conversations: ConversationPageSettings;
+  webBridge: WebBridgeSettings;
 }
 
 export interface AppSettingsStorageInfo {
@@ -312,6 +319,9 @@ export const defaultSettings: AppSettings = {
     provider: "cli",
     targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   },
+  webBridge: {
+    port: DEFAULT_WEB_BRIDGE_PORT,
+  },
 };
 
 export const defaultStorageInfo: AppSettingsStorageInfo = {
@@ -365,7 +375,24 @@ export function normalizeStoredSettings(value: unknown): AppSettings {
     theme: normalizeThemeId(stored.theme),
     typography,
     conversations,
+    webBridge: normalizeWebBridgeSettings(stored.webBridge),
   };
+}
+
+function normalizeWebBridgeSettings(value: unknown): WebBridgeSettings {
+  if (!isRecord(value)) {
+    return { port: DEFAULT_WEB_BRIDGE_PORT };
+  }
+  const rawPort = value.port;
+  if (
+    typeof rawPort === "number" &&
+    Number.isInteger(rawPort) &&
+    rawPort >= 1024 &&
+    rawPort <= 65535
+  ) {
+    return { port: rawPort };
+  }
+  return { port: DEFAULT_WEB_BRIDGE_PORT };
 }
 
 export function normalizeAppLocale(value: unknown): AppLocale | null {

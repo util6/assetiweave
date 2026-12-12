@@ -29,6 +29,7 @@ import {
   conversationSyncNotice,
   readConversationSyncDiagnostics,
 } from "./conversationSyncDiagnostics";
+import { decodeWebCompanionSyncResult } from "../../services/accounts";
 
 /**
  * Actionable next step attached to a notification. Rendered by
@@ -347,7 +348,17 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
           isSearchTask &&
           (snapshot.state === "canceled" ||
             useAppUiStore.getState().conversationSearchDialogOpen);
-        if (!isSuppressed && !shouldSkipSearchNotification) {
+        const companionOutcome =
+          snapshot.kind.toLowerCase() === "webcompanionsync"
+            ? decodeWebCompanionSyncResult(snapshot.result)?.outcome
+            : null;
+        const shouldSkipCompanionOfflineBubble =
+          companionOutcome === "companion_offline";
+        if (
+          !isSuppressed &&
+          !shouldSkipSearchNotification &&
+          !shouldSkipCompanionOfflineBubble
+        ) {
           enqueueNotification(snapshot);
         }
       }

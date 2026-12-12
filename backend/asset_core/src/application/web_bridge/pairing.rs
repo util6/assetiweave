@@ -25,6 +25,8 @@ pub struct WebBridgeStatusView {
     pub port: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_dir: Option<String>,
     pub paired_instance_count: usize,
     pub online_instance_count: usize,
     pub pairing_code_pending: bool,
@@ -98,11 +100,17 @@ impl AppService {
             .iter()
             .filter(|pairing| is_online(&pairing.last_seen_at))
             .count();
+        let port = if listener.port != 0 {
+            listener.port
+        } else {
+            super::server::configured_bridge_port(&self.runtime)
+        };
         Ok(WebBridgeStatusView {
             server_id: state.server_id().to_string(),
             running: listener.running,
-            port: listener.port,
+            port,
             diagnostic: listener.diagnostic,
+            extension_dir: resolve_web_companion_extension_dir(),
             paired_instance_count: pairings.len(),
             online_instance_count: online,
             pairing_code_pending: state.has_pending_pairing_code(),
@@ -265,4 +273,35 @@ fn is_online(last_seen_at: &str) -> bool {
     };
     let elapsed = Utc::now().signed_duration_since(parsed.with_timezone(&Utc));
     elapsed >= Duration::zero() && elapsed <= Duration::seconds(COMPANION_ONLINE_WINDOW_SECONDS)
+}
+
+fn resolve_web_companion_extension_dir() -> Option<String> {
+    let mut roots = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        roots.push(exe);
+    }
+    if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
+        roots.push(std::path::PathBuf::from(manifest_dir));
+    }
+
+    for root in &roots {
+        for ancestor in root.ancestors() {
+            let dist = ancestor.join("extensions/web-companion/dist");
+            if dist.join("manifest.json").is_file() {
+                return Some(dist.to_string_lossy().into_owned());
+            }
+        }
+    }
+    for root in &roots {
+        for ancestor in root.ancestors() {
+            let source = ancestor.join("extensions/web-companion");
+            if source.join("manifest.json").is_file() {
+                return Some(source.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }
