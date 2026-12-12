@@ -185,7 +185,6 @@ export function AgentAccountsView({
     void refreshAccountUsageSources().catch(() => {
       // 自动刷新是尽力而为：失败由任务中心与通知广播站呈现，这里不打断浏览。
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usageSources.isSuccess]);
 
   const handleRefreshQuota = useCallback(async () => {

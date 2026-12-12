@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 
 import { DialogFrame } from "../foundation/DialogFrame";
+import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { notify } from "../../store/notifications/notificationStore";
@@ -200,9 +201,9 @@ function ImportRow({ item }: { item: AccountImportItemView }) {
       >
         {STATUS_LABEL[item.status]}
       </span>
-      <span className="min-w-0 flex-1 truncate text-body-sm text-on-surface">
+      <TruncatedText className="min-w-0 flex-1 text-body-sm text-on-surface">
         {item.displayName ?? item.accountIdentifier ?? item.instanceId}
-      </span>
+      </TruncatedText>
       {item.region ? (
         <span className="shrink-0 rounded-full border border-theme-card-border px-2.5 py-0.5 text-body-xs text-on-surface-variant">
           {item.region === "china" ? "国内" : "国际"}

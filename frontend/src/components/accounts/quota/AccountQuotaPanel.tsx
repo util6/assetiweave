@@ -4,6 +4,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
+import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
 import type { AccountUsageSource } from "../../../types/agentProviders";
 import {
@@ -93,12 +94,12 @@ export function AccountQuotaPanel({
             return (
               <div className="flex flex-col gap-1" key={window.id}>
                 <div className="flex min-w-0 items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-body-sm text-on-surface">
+                  <TruncatedText className="min-w-0 text-body-sm text-on-surface">
                     {windowDurationLabel(window.window_duration_mins)}
                     <span className="ml-1.5 text-label-caps text-on-surface-variant">
                       {window.label}
                     </span>
-                  </span>
+                  </TruncatedText>
                   <span
                     className={clsx(
                       "shrink-0 text-label-caps tabular-nums",

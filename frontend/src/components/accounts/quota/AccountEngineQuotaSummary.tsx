@@ -27,7 +27,7 @@ export function AccountEngineQuotaSummary({
         QUOTA_TONE_TEXT_CLASSES[summary.tone],
       )}
       data-engine-pool={brand}
-      title={`同引擎 ${summary.accountCount} 个账号的池化余量`}
+      aria-label={`同引擎 ${summary.accountCount} 个账号的池化余量`}
     >
       池化余量 {summary.remainingPercent}%
     </span>

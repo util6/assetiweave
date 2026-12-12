@@ -46,7 +46,7 @@ export function AccountQuotaCompact({
     <span
       className="flex shrink-0 items-center gap-1.5"
       data-account-quota={indicator.kind}
-      title={indicator.label}
+      aria-label={indicator.label}
     >
       <span
         aria-hidden="true"
