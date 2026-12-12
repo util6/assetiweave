@@ -14,6 +14,8 @@ import {
 export const RULE_NO_BLOCKING_HTTP = "no-blocking-http-in-plugin-paths";
 export const RULE_NO_EMBEDDED_PLUGIN_ASSETS = "no-embedded-plugin-assets";
 export const RULE_NO_OUT_OF_PACKAGE_SDK = "no-out-of-package-sdk-require";
+export const RULE_NO_LEGACY_WEB_CAPTURE = "no-legacy-web-capture-regression";
+export const RULE_NO_COMPANION_CONTENT_SCRIPTS = "no-companion-ai-content-scripts";
 
 /**
  * Legacy `agent_market` paths (`infrastructure/agent_market/**`,
@@ -127,14 +129,70 @@ function stripCommentsAndCfgTestKeepStrings(source) {
     index += 1;
   }
 
-  // Step 2: use `stripTestOnlyItems` to locate `#[cfg(test)]` ranges by
-  // comparing masked vs stripped, then blank the same ranges in `chars`.
-  const masked = maskRustNonCode(source);
-  const stripped = stripTestOnlyItems(source);
-  for (let i = 0; i < length; i += 1) {
-    if (masked[i] !== stripped[i] && chars[i] !== "\n" && chars[i] !== "\r") {
-      chars[i] = " ";
+  // Step 2: blank `#[cfg(test)]` items (including string literals inside them)
+  // while keeping line breaks intact so line numbers match the original file.
+  let cursor = 0;
+  while (cursor < length) {
+    const ch = chars[cursor];
+    if (ch === '"') {
+      cursor += 1;
+      let escaped = false;
+      while (cursor < length) {
+        const inner = chars[cursor];
+        cursor += 1;
+        if (escaped) escaped = false;
+        else if (inner === "\\") escaped = true;
+        else if (inner === '"') break;
+      }
+      continue;
     }
+    if (ch === "#") {
+      const slice = chars.slice(cursor, Math.min(length, cursor + 32)).join("");
+      const cfgMatch = /^#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.exec(slice);
+      if (cfgMatch) {
+        const start = cursor;
+        cursor += cfgMatch[0].length;
+        let depth = 0;
+        let inBody = false;
+        while (cursor < length) {
+          const itemCh = chars[cursor];
+          if (itemCh === '"') {
+            cursor += 1;
+            let escaped = false;
+            while (cursor < length) {
+              const inner = chars[cursor];
+              cursor += 1;
+              if (escaped) escaped = false;
+              else if (inner === "\\") escaped = true;
+              else if (inner === '"') break;
+            }
+            continue;
+          }
+          if (itemCh === "{") {
+            depth += 1;
+            inBody = true;
+            cursor += 1;
+            continue;
+          }
+          if (itemCh === "}" && inBody) {
+            depth -= 1;
+            cursor += 1;
+            if (depth === 0) break;
+            continue;
+          }
+          if (itemCh === ";" && !inBody) {
+            cursor += 1;
+            break;
+          }
+          cursor += 1;
+        }
+        for (let i = start; i < cursor; i += 1) {
+          if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
+        }
+        continue;
+      }
+    }
+    cursor += 1;
   }
   return chars.join("");
 }
@@ -409,6 +467,150 @@ function checkStaticSpecifier(specifier, file, adapterDir, rel, line, violations
   }
 }
 
+function walkFilesMatching(dir, predicate, results = []) {
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "target" || entry.name === "node_modules" || entry.name === ".git") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFilesMatching(full, predicate, results);
+    } else if (entry.isFile() && predicate(full, entry.name)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+const LEGACY_WEB_CAPTURE_PATTERN =
+  /--remote-debugging-port\b|\bremote-debugging-port\b|\bweb_plugin_protocol\b|harvester\.json/;
+
+function maskJsCommentsKeepStrings(source) {
+  return source
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
+        return "";
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+function checkLegacyWebCaptureRegression(rootDir, violations) {
+  let scanned = 0;
+
+  for (const file of collectScopedRustFiles(rootDir, ["backend", "desktop/src"])) {
+    if (isNonProductionRustPath(rootDir, file)) continue;
+    scanned += 1;
+    const raw = fs.readFileSync(file, "utf8");
+    const code = stripCommentsAndCfgTestKeepStrings(raw);
+    const lines = code.split("\n");
+    const rel = toPosix(path.relative(rootDir, file));
+    for (let i = 0; i < lines.length; i += 1) {
+      const match = LEGACY_WEB_CAPTURE_PATTERN.exec(lines[i]);
+      if (match) {
+        violations.push({
+          rule: RULE_NO_LEGACY_WEB_CAPTURE,
+          file: rel,
+          line: i + 1,
+          message: `forbidden legacy web capture token '${match[0]}' in production Rust code`,
+        });
+      }
+    }
+  }
+
+  for (const scope of ["frontend/src", "builtin-assets/adapters"]) {
+    const absScope = path.join(rootDir, scope);
+    const files = walkFilesMatching(absScope, (_full, name) =>
+      scope === "frontend/src"
+        ? /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(name)
+        : /\.(json|js|mjs|cjs|ts)$/.test(name),
+    );
+    for (const file of files.sort()) {
+      const rel = toPosix(path.relative(rootDir, file));
+      const base = path.basename(file);
+      if (
+        scope === "frontend/src" &&
+        (/\.(test|spec)\.(ts|tsx|js|jsx)$/.test(base) ||
+          rel.includes("/__tests__/") ||
+          rel.includes("/tests/"))
+      ) {
+        continue;
+      }
+      if (scope === "builtin-assets/adapters" && base === "conversation-adapter-package.json") {
+        continue;
+      }
+      scanned += 1;
+      const raw = fs.readFileSync(file, "utf8");
+      const code = base.endsWith(".json") ? raw : maskJsCommentsKeepStrings(raw);
+      const lines = code.split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        const match = LEGACY_WEB_CAPTURE_PATTERN.exec(lines[i]);
+        if (match) {
+          violations.push({
+            rule: RULE_NO_LEGACY_WEB_CAPTURE,
+            file: rel,
+            line: i + 1,
+            message: `forbidden legacy web capture token '${match[0]}' in ${scope}`,
+          });
+        }
+      }
+    }
+  }
+
+  return scanned;
+}
+
+function checkCompanionManifestNoContentScripts(rootDir, violations) {
+  let scanned = 0;
+  for (const rel of [
+    "extensions/web-companion/manifest.json",
+    "extensions/web-companion/dist/manifest.json",
+  ]) {
+    const abs = path.join(rootDir, rel);
+    if (!fs.existsSync(abs)) continue;
+    scanned += 1;
+    let parsed;
+    try {
+      parsed = JSON.parse(fs.readFileSync(abs, "utf8"));
+    } catch (error) {
+      violations.push({
+        rule: RULE_NO_COMPANION_CONTENT_SCRIPTS,
+        file: rel,
+        line: 1,
+        message: `companion manifest is invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      continue;
+    }
+    if ("content_scripts" in parsed) {
+      violations.push({
+        rule: RULE_NO_COMPANION_CONTENT_SCRIPTS,
+        file: rel,
+        line: 1,
+        message: "companion manifest must never declare content_scripts (zero AI-site DOM injection)",
+      });
+    }
+    if ("web_accessible_resources" in parsed) {
+      violations.push({
+        rule: RULE_NO_COMPANION_CONTENT_SCRIPTS,
+        file: rel,
+        line: 1,
+        message: "companion manifest must never declare web_accessible_resources",
+      });
+    }
+    if (Array.isArray(parsed.permissions) && parsed.permissions.includes("scripting")) {
+      violations.push({
+        rule: RULE_NO_COMPANION_CONTENT_SCRIPTS,
+        file: rel,
+        line: 1,
+        message: "companion manifest must never request chrome.scripting permission",
+      });
+    }
+  }
+  return scanned;
+}
+
 export function checkPluginArchitectureGuards(rootDir = process.cwd()) {
   const resolvedRoot = path.resolve(rootDir);
   const violations = [];
@@ -416,6 +618,8 @@ export function checkPluginArchitectureGuards(rootDir = process.cwd()) {
   const blockingScanned = checkBlockingHttp(resolvedRoot, violations);
   const embeddedScanned = checkEmbeddedPluginAssets(resolvedRoot, violations);
   const adapterFilesScanned = checkAdapterSdkIsolation(resolvedRoot, violations);
+  const legacyCaptureScanned = checkLegacyWebCaptureRegression(resolvedRoot, violations);
+  const companionManifestsScanned = checkCompanionManifestNoContentScripts(resolvedRoot, violations);
 
   return {
     violations,
@@ -423,6 +627,8 @@ export function checkPluginArchitectureGuards(rootDir = process.cwd()) {
       blockingScanned,
       embeddedScanned,
       adapterFilesScanned,
+      legacyCaptureScanned,
+      companionManifestsScanned,
     },
   };
 }
@@ -446,6 +652,6 @@ if (isDirectExecution) {
     process.exit(1);
   }
   console.log(
-    `Plugin architecture guards passed (blocking-scope Rust: ${stats.blockingScanned}, embedding-scan Rust: ${stats.embeddedScanned}, adapter JS: ${stats.adapterFilesScanned})`,
+    `Plugin architecture guards passed (blocking-scope Rust: ${stats.blockingScanned}, embedding-scan Rust: ${stats.embeddedScanned}, adapter JS: ${stats.adapterFilesScanned}, legacy-capture scan: ${stats.legacyCaptureScanned}, companion manifests: ${stats.companionManifestsScanned})`,
   );
 }

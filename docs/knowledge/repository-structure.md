@@ -64,7 +64,7 @@ Go CLI
 - `builtin-assets/skills/`：随产品发布的只读系统 Skill 源码；Rust 启动时将其安装到 `~/.assetiweave/skills/.system`。
 - `builtin-assets/index.json`、`history/`、`catalog.json`：Adapter Catalog v2 与 legacy 兼容元数据。
 - `builtin-assets/agent-market/`：固定版本 Agent Catalog、distribution 元数据和 release evidence；发布检查通过后才可更新 bundled catalog。
-- `cli/internal/harvesters/templates/`：为 Go `embed` 保留的网页 Harvester 生成副本，只能通过 `pnpm conversation-adapters:build --update` 更新。
+- `builtin-assets/adapters/`：官方 Conversation Adapter 与发布包的唯一源码（本地对话适配器由 Rust 编排并经 Node 子进程执行；网页站点仅保留 `conversation-adapter.json` 与 `adapter.js` 离线投影器，在线拉取已由浏览器伴侣扩展承担）。
 - `~/.assetiweave/conversation-adapters/`：用户运行时工作区和不可变版本目录，不属于仓库源码。
 
 `assets/` 的目录边界如下：
@@ -162,7 +162,8 @@ Go CLI
 | `backend/host_paths.rs` / `app_paths.rs` | 可移植路径锚点、宿主解析、展示路径和 App 默认目录 |
 | `backend/host_filesystem.rs` | 平台路径比较、目录边界、软链接和遍历行为适配 |
 | `backend/store/` | SQLx database 初始化、migration、SQL 常量、codec 和各领域 repository |
-| `backend/conversations/` | Conversation adapter、官方/外部来源读取、harvester 和标准化 |
+| `backend/asset_core/src/infrastructure/conversations/` | Conversation adapter、官方/外部来源读取、离线快照投影与标准化 |
+| `backend/asset_core/src/application/web_bridge/` | 127.0.0.1 本地网页伴侣桥接（配对鉴权、长轮询调度、多账号增量入库） |
 | `backend/defaults.rs` | 内置 Source、Profile、导航等默认值 |
 | `backend/path_utils.rs` | 通过 host path 层提供路径展开/展示，并承载 Git 路径和 hash 等共享工具 |
 | `backend/app_settings.rs`、`data_backup.rs`、`logs.rs`、`operation_log.rs` | 设置、备份、日志和操作记录 |
@@ -199,15 +200,8 @@ Go CLI
 | `cli/internal/cmd*`、`hook/`、`protocol/` | 命令元数据、策略、hook 和协议辅助 |
 | `cli/internal/platform/` | CLI 插件运行时和本地平台能力 |
 | `cli/internal/update/`、`selfupdate/` | 更新检查与二进制替换 |
-| `cli/internal/harvesters/`、`webharvester/` | CLI 管理的外部采集工作流 |
-| `cli/tests/cli_e2e/` | CLI 到 Engine 的端到端验证 |
-
-允许 Go CLI 自己实现的内容：
-
-- Cobra 命令体验；
-- CLI 插件、策略、输出格式和错误恢复；
-- CLI 二进制更新；
-- 外部采集器的安装与进程编排。
+| `extensions/web-companion/` | 浏览器伴侣 MV3 扩展（零 AI DOM 注入，多账号无感增量同步至 `LocalWebBridge`） |
+| `cli/` | 历史 Go Cobra 客户端代码（只读归档，不参与日常编译与发布） |
 
 必须交给 Rust Engine 的内容：
 

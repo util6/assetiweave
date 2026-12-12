@@ -164,10 +164,10 @@ test("detectChangedAdapters 识别单适配器、多适配器、重命名及 com
 
   assert.deepEqual(
     detectChangedAdapters(
-      " M builtin-assets/adapters/common/web-plugin-sdk.cjs\n",
+      " M builtin-assets/adapters/common/shell-projector.cjs\n",
       AVAILABLE_ADAPTERS,
     ),
-    [...WEB_ADAPTERS].sort(),
+    [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS].sort(),
   );
 });
 
@@ -736,6 +736,59 @@ test("verifyAdapterToggleContract 在 list 仍显示启用时失败，但仍会�
     calls.map((args) => args[2]),
     ["disable", "list", "enable"],
   );
+});
+
+test("verifyAdaptersLive 支持无本地快照的 web 适配器（离线重投 + 无感伴侣账号核验）", () => {
+  const calls = [];
+  const summaries = verifyAdaptersLive({
+    adapters: ["gemini-web"],
+    dryRun: false,
+    noT3Check: true,
+    logger: { log() {}, warn() {} },
+    runAiwc: (args) => {
+      calls.push(args);
+      if (args[2] === "upgrade") {
+        return makeUpgradeResponse("gemini-web");
+      }
+      if (args[2] === "inspect") {
+        return makeInspectResponse({
+          adapter: { id: "gemini-web", trust_state: "trusted" },
+        });
+      }
+      if (args[0] === "conversation" && args[1] === "sync") {
+        return { ok: true, data: { errors: [], results: [] } };
+      }
+      if (args[0] === "conversation" && args[1] === "list") {
+        return { ok: true, data: { sessions: [] } };
+      }
+      if (args[0] === "account" && args[1] === "list") {
+        return {
+          ok: true,
+          data: [
+            {
+              id: "acc-gem-1",
+              domain: "web",
+              auth_type: "companion_bridge",
+              status: "active",
+            },
+          ],
+        };
+      }
+      if (args[0] === "account" && args[1] === "verify") {
+        return { ok: true, data: { account_id: "acc-gem-1", status: "active" } };
+      }
+      throw new Error(`unexpected command: ${args.join(" ")}`);
+    },
+  });
+
+  assert.equal(summaries[0].adapterId, "gemini-web");
+  assert.deepEqual(summaries[0].webVerification, {
+    mode: "companion_offline_reprojection",
+    cachedSources: 0,
+    companionAccountCount: 1,
+    verifiedAccountCount: 1,
+  });
+  assert.ok(calls.some((args) => args[0] === "account" && args[1] === "verify"));
 });
 
 test("verifyAdapterToggleContract disable 失败时直接暴露错误且不写回", () => {

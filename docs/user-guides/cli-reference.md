@@ -10,7 +10,7 @@ AssetIWeave CLI 遵循清晰的分层与设计收口：
 
 ```text
 AI / 用户 / 脚本
-  ├── 1. 手写快捷别名与领域命令    source / skill / conversation / memory / agent / harvester ...
+  ├── 1. 手写快捷别名与领域命令    source / skill / conversation / memory / agent / account ...
   ├── 2. 底层 RPC 接口与 Schema   schema [method] / api call <method> --json '<params>'
   └── 3. 输出呈现模式             --format table (默认, 优雅表格) / --format json (结构化)
                 │
@@ -106,7 +106,7 @@ aiwc m recent get --time 24h
 | `skill` | `sk` |
 | `conversation` | `c`, `conv` |
 | `memory` | `m`, `mem` |
-| `harvester` | `hv` |
+| `account` | `acc` |
 | `profile` | `p`, `prof` |
 | `tenant` | `t`, `tn` |
 | `version` | `v`, `ver` |

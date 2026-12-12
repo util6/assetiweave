@@ -7,7 +7,9 @@ import path from "node:path";
 import test from "node:test";
 import {
   RULE_NO_BLOCKING_HTTP,
+  RULE_NO_COMPANION_CONTENT_SCRIPTS,
   RULE_NO_EMBEDDED_PLUGIN_ASSETS,
+  RULE_NO_LEGACY_WEB_CAPTURE,
   RULE_NO_OUT_OF_PACKAGE_SDK,
   checkPluginArchitectureGuards,
   formatViolation,
@@ -138,5 +140,51 @@ test("detects out-of-package SDK require, env var fallback, and createRequire in
     assert.ok(violations.some((v) => v.line === 2 && v.message.includes("escaping package boundary")));
     assert.ok(violations.some((v) => v.line === 3 && v.message.includes("ASSETIWEAVE_WEB_PLUGIN_SDK")));
     assert.ok(violations.some((v) => v.line === 4 && v.message.includes("createRequire")));
+  });
+});
+
+test("detects legacy web capture regression tokens while skipping cfg(test) and comments", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/asset_core/src/application/web_bridge/bad.rs",
+      [
+        "// remote-debugging-port in a comment is allowed",
+        'const FLAG: &str = "--remote-debugging-port=9222";',
+        'const PROTO: &str = "web_plugin_protocol";',
+        '#[cfg(test)] mod tests { const OK: &str = "harvester.json"; }',
+      ].join("\n"),
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/gemini-web/conversation-adapter.json",
+      JSON.stringify({ id: "gemini-web", legacy: "harvester.json" }),
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/gemini-web/conversation-adapter-package.json",
+      JSON.stringify({ changelog: "retired web_plugin_protocol and harvester.json" }),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 3, violations.map(formatViolation).join(" | "));
+    assert.ok(violations.every((v) => v.rule === RULE_NO_LEGACY_WEB_CAPTURE));
+  });
+});
+
+test("detects forbidden content_scripts, web_accessible_resources, or scripting in companion manifest", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "extensions/web-companion/manifest.json",
+      JSON.stringify({
+        manifest_version: 3,
+        permissions: ["alarms", "scripting"],
+        content_scripts: [{ matches: ["https://gemini.google.com/*"], js: ["inject.js"] }],
+        web_accessible_resources: [{ resources: ["x.js"], matches: ["<all_urls>"] }],
+      }),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 3, violations.map(formatViolation).join(" | "));
+    assert.ok(violations.every((v) => v.rule === RULE_NO_COMPANION_CONTENT_SCRIPTS));
   });
 });

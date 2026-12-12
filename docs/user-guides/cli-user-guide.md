@@ -18,7 +18,7 @@
    - [4.4 归一化对话记录与转译器系统 (`conversation`)](#44-归一化对话记录与转译器系统)
    - [4.5 渐进式 Memory 系统 (`memory`)](#45-渐进式-memory-系统)
    - [4.6 强 AI 纯引擎与 Agent 市场 (`agent`)](#46-强-ai-纯引擎与-agent-市场)
-   - [4.7 本地网页对话采集器生态 (`harvester`)](#47-本地网页对话采集器生态)
+   - [4.7 网页账号与浏览器伴侣状态 (`account`)](#47-网页账号与浏览器伴侣状态)
    - [4.8 引擎 Schema 探测与底层 RPC 调试 (`schema`, `api`)](#48-引擎-schema-探测与底层-rpc-调试)
 5. [AI Agent 自动化集成与 Token 优化策略](#5-ai-agent-自动化集成与-token-优化策略)
 6. [常见排查与诊断手册](#6-常见排查与诊断手册)
@@ -150,15 +150,6 @@ aiwc [全局参数: --format table|json, --help-all]
 │   ├── enable                    # 启用已禁用的 Agent (<AGENT_ID>)
 │   ├── disable                   # 禁用 Agent (<AGENT_ID>)
 │   └── check                     # 探针检测 Agent 运行时健康度与沙箱连通性 ([AGENT_ID])
-├── harvester (hv)                # 本地 Web 对话采集器生态
-│   ├── template                  # 采集器官方打包模板
-│   │   └── list                  # 列出官方附带的采集器模板 (--root)
-│   ├── install                   # 安装采集器模板到 ~/.assetiweave (<ID>, --from, --force)
-│   ├── update                    # 更新本地采集器模板 ([ID], --all)
-│   ├── list                      # 列出已安装的 Web 采集器 (--root)
-│   ├── doctor                    # 诊断采集器运行时与依赖环境 (<ID>)
-│   ├── repair                    # 修复损坏的采集器脚本但保留凭据 (<ID>, --yes)
-│   └── run                       # 执行指定采集脚本 (<ID>, --timeout, --yes, -- [ARGS...])
 ├── settings (st)                 # 应用全局配置与存储路径
 │   ├── show                      # 显示当前生效配置项与持久化路径
 │   └── save                      # 更新全局配置 (--json <JSON>)
@@ -198,7 +189,7 @@ aiwc [全局参数: --format table|json, --help-all]
 | `conversation` | `c`, `conv` | 归一化对话记录与转译器系统 |
 | `memory` | `m`, `mem` | 渐进式 Memory 与语义召回 |
 | `agent` | `ag` | Agent 市场与运行时生命周期 |
-| `harvester` | `hv` | 本地网页对话采集器管理 |
+| `account` | `acc` | 统一绑定账号与本地 Agent 账号资产 |
 | `profile` | `p`, `prof`, `target-profile` | 目标 Profile 查看 |
 | `tenant` | `t`, `tn` | 隔离租户管理 |
 | `settings` | `st` | 应用设置查看与保存 |
@@ -773,22 +764,19 @@ aiwc ag enable "agent-memory-synthesizer"
 
 ---
 
-### 4.7 本地网页对话采集器生态
+### 4.7 网页账号与浏览器伴侣状态
 
-支持从 ChatGPT、Claude.ai 等网页平台爬取对话并无缝收录到本地存储中。
+网页对话记录（如 `gemini-web`）通过**浏览器伴侣扩展 + 本地桥接 (`LocalWebBridge`)** 完成无感增量同步：扩展在用户日常浏览器内直接同步会话并在桌面端配对后落库；`aiwc` 用于只读检查账号绑定与离线的本地快照重投影，不再拉起受控浏览器或解密系统钥匙串 Cookie。
 
 ```bash
-# 列出打包的官方采集器模板
-aiwc harvester template list
+# 查看所有已绑定的网页与 ACP 账号
+aiwc account list --domain web
 
-# 安装 ChatGPT 采集器到本地 ~/.assetiweave/harvesters
-aiwc hv install chatgpt-web
+# 核验某个伴侣桥接账号状态
+aiwc account verify <ACCOUNT_ID>
 
-# 诊断采集器本地环境 (浏览器驱动、登录态等)
-aiwc hv doctor chatgpt-web
-
-# 运行采集任务
-aiwc hv run chatgpt-web --timeout 300 --yes -- --export-path ~/Downloads/conversations
+# 对已入库缓存的本地网页快照离线重新投影（不发起外部网络采集）
+aiwc conversation sync --adapter gemini-web --incremental
 ```
 
 ---

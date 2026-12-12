@@ -183,8 +183,8 @@ export function detectChangedAdapters(porcelainOutput, availableAdapters) {
 
     if (topDir === "common") {
       const targets =
-        subPath === "web-plugin-sdk.cjs" || subPath.startsWith("web-plugin-sdk")
-          ? WEB_ADAPTERS
+        subPath === "shell-projector.cjs"
+          ? [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS]
           : LOCAL_SESSION_ADAPTERS;
       for (const adapterId of targets) {
         if (availableSet.has(adapterId)) {
@@ -601,7 +601,9 @@ export function verifyAdaptersLive({
       };
     }
 
-    // 第 2 步：使用新脚本执行一次增量同步
+    const isWebAdapter = WEB_ADAPTERS.includes(adapterId);
+
+    // 第 2 步：使用新脚本执行一次增量同步（web 适配器仅离线重投本地快照）
     const syncArgs = [
       "conversation",
       "sync",
@@ -623,8 +625,59 @@ export function verifyAdaptersLive({
       );
     }
     const syncResults = syncRes.data?.results;
-    if (!Array.isArray(syncResults) || syncResults.length === 0) {
+    if (!Array.isArray(syncResults) || (!isWebAdapter && syncResults.length === 0)) {
       throw new Error(`[${adapterId}] conversation sync 未返回任何数据源结果`);
+    }
+
+    let webVerification = null;
+    if (isWebAdapter) {
+      const listRes = runAiwc(
+        ["conversation", "list", "--no-sync", "--adapter", adapterId, "--format", "json"],
+        { allowFailure: true },
+      );
+      if (listRes && listRes.ok !== true) {
+        throw new Error(
+          `[${adapterId}] 网页会话只读查询返回失败: ${JSON.stringify(listRes.error ?? listRes)}`,
+        );
+      }
+      let companionAccountCount = 0;
+      let verifiedAccountCount = 0;
+      if (!dryRun) {
+        const accountsRes = runAiwc(
+          ["account", "list", "--domain", "web", "--format", "json"],
+          { allowFailure: true },
+        );
+        if (accountsRes && accountsRes.ok !== true) {
+          throw new Error(
+            `[${adapterId}] 网页账号查询返回失败: ${JSON.stringify(accountsRes.error ?? accountsRes)}`,
+          );
+        }
+        const accounts = Array.isArray(accountsRes?.data) ? accountsRes.data : [];
+        const companionAccounts = accounts.filter(
+          (item) => item?.auth_type === "companion_bridge",
+        );
+        companionAccountCount = companionAccounts.length;
+        for (const account of companionAccounts) {
+          if (account?.id && account?.status === "active") {
+            const verifyRes = runAiwc(
+              ["account", "verify", account.id, "--format", "json"],
+              { allowFailure: true },
+            );
+            if (verifyRes && verifyRes.ok !== true) {
+              throw new Error(
+                `[${adapterId}] companion_bridge 账号 ${account.id} 校验失败: ${JSON.stringify(verifyRes.error ?? verifyRes)}`,
+              );
+            }
+            verifiedAccountCount += 1;
+          }
+        }
+      }
+      webVerification = {
+        mode: "companion_offline_reprojection",
+        cachedSources: syncResults.length,
+        companionAccountCount,
+        verifiedAccountCount,
+      };
     }
 
     const sourceIds = [];
@@ -781,6 +834,7 @@ export function verifyAdaptersLive({
         skippedSessionCount: totalSkipped,
         succeededExternalIdsCount: succeededExternalIds.length,
       },
+      webVerification,
       t3Check,
     };
     summaries.push(summary);

@@ -1122,4 +1122,339 @@ async fn set_local_web_bridge_port_persists_setting_and_rebinds_listener() {
     assert!(err.to_string().contains("1024"));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn cross_end_built_companion_extension_syncs_multi_account_gemini_to_fts() {
+    let background_js =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/web-companion/dist/background.js");
+    assert!(
+        background_js.exists(),
+        "built companion extension missing at {} — run `pnpm web-companion:build` first",
+        background_js.display()
+    );
+
+    let temp = TempHome::new("cross-end-companion");
+    let bridge = boot(&temp).await;
+    let pairing = bridge.service.generate_local_web_bridge_pairing_code();
+
+    let harness_path = temp.root.join("companion-cross-end.mjs");
+    let harness_source = r##"
+import { pathToFileURL } from "node:url";
+import readline from "node:readline";
+
+const port = Number(process.env.BRIDGE_PORT);
+const code = process.env.PAIR_CODE;
+const backgroundPath = process.env.BACKGROUND_JS;
+const extOrigin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+
+const listeners = [];
+const alarmListeners = [];
+const storage = new Map();
+
+globalThis.chrome = {
+  alarms: {
+    create() {},
+    async clear() { return true; },
+    onAlarm: { addListener(fn) { alarmListeners.push(fn); } },
+  },
+  storage: {
+    local: {
+      async get(keys) {
+        if (keys === null || keys === undefined) return Object.fromEntries(storage.entries());
+        const list = Array.isArray(keys) ? keys : [keys];
+        const out = {};
+        for (const k of list) if (storage.has(k)) out[k] = storage.get(k);
+        return out;
+      },
+      async set(items) {
+        for (const [k, v] of Object.entries(items)) storage.set(k, v);
+      },
+      async remove(keys) {
+        const list = Array.isArray(keys) ? keys : [keys];
+        for (const k of list) storage.delete(k);
+      },
+    },
+  },
+  runtime: {
+    getManifest() { return { version: "0.1.0" }; },
+    async sendMessage() { return undefined; },
+    onMessage: { addListener(fn) { listeners.push(fn); } },
+  },
+  tabs: {
+    async query() { return []; },
+  },
+};
+
+function htmlForSlot(slot, email) {
+  const wiz = {
+    SNlM0e: `tok-${slot}`,
+    FdrFJe: `sid-${slot}`,
+    cfb2h: `bl-${slot}`,
+    eptZe: "/_/BardChatUi",
+    TuX5cc: "zh-CN",
+    oPEP7c: email,
+  };
+  return `<html><head><script>window.WIZ_global_data = ${JSON.stringify(wiz)};</script></head>`
+    + `<body><div aria-label="Google Account: User ${slot} (${email})"></div></body></html>`;
+}
+
+function frame(rpcid, inner) {
+  const body = JSON.stringify([["wrb.fr", rpcid, JSON.stringify(inner), null, null, null, "generic"]]);
+  return `)]}'\n${body.length}\n${body}\n`;
+}
+
+function listFrame(items) {
+  return frame("MaZiqc", [
+    null,
+    null,
+    items.map(([cid, title, sec]) => [cid, title, null, null, null, [sec, 0]]),
+  ]);
+}
+
+function detailFrame(cid, rid, user, answer, thoughts) {
+  const candidate = new Array(38).fill(null);
+  candidate[0] = [null, null, null];
+  candidate[1] = [answer];
+  candidate[37] = [[thoughts]];
+  const turn = [[cid, rid], null, [[user]], [[candidate]]];
+  return frame("hNvQHb", [[turn]]);
+}
+
+const SLOTS = {
+  0: {
+    email: "alice@gmail.com",
+    cid: "c_alice_cross",
+    sec: 1700000100,
+    user: "Alice prompt crossend",
+    thoughts: "Alice reasoning crossendreasoningkw",
+    answer: "Alice answer crossendalicekw",
+  },
+  1: {
+    email: "bob@company.com",
+    cid: "c_bob_cross",
+    sec: 1700000200,
+    user: "Bob prompt crossend",
+    thoughts: "Bob reasoning crossendbobthoughts",
+    answer: "Bob answer crossendbobkw",
+  },
+};
+
+let pollAnnounced = false;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const parsed = new URL(String(url));
+  if (parsed.origin === `http://127.0.0.1:${port}`) {
+    if (parsed.pathname === "/v1/ext/poll" && !pollAnnounced) {
+      let bodyPollMode = "";
+      try {
+        bodyPollMode = JSON.parse(String(init.body ?? "{}")).poll_mode ?? "";
+      } catch {}
+      if (bodyPollMode === "wait") {
+        pollAnnounced = true;
+        setTimeout(() => process.stdout.write("POLL_READY\n"), 20);
+      }
+    }
+    const headers = new Headers(init.headers ?? {});
+    headers.set("Origin", extOrigin);
+    return realFetch(url, { ...init, headers });
+  }
+  if (parsed.hostname === "gemini.google.com") {
+    const match = parsed.pathname.match(/^\/u\/(\d+)\/app$/);
+    if (match) {
+      const slot = Number(match[1]);
+      const data = SLOTS[slot];
+      if (!data) return new Response("", { status: 404 });
+      return new Response(htmlForSlot(slot, data.email), { status: 200 });
+    }
+    const batchMatch = parsed.pathname.match(/^\/u\/(\d+)\/_\/BardChatUi\/data\/batchexecute$/);
+    if (batchMatch) {
+      const slot = Number(batchMatch[1]);
+      const data = SLOTS[slot];
+      if (!data) return new Response("", { status: 404 });
+      const rpcid = parsed.searchParams.get("rpcids");
+      const freq = new URLSearchParams(String(init.body ?? "")).get("f.req") ?? "[]";
+      const innerPayload = JSON.parse(JSON.parse(freq)[0][0][1]);
+      if (rpcid === "MaZiqc") {
+        const flag = innerPayload[2][0];
+        const items = flag === 0 ? [[data.cid, `Title ${data.email}`, data.sec]] : [];
+        return new Response(listFrame(items), { status: 200 });
+      }
+      if (rpcid === "hNvQHb") {
+        return new Response(
+          detailFrame(data.cid, `r_${data.cid}`, data.user, data.answer, data.thoughts),
+          { status: 200 },
+        );
+      }
+    }
+  }
+  return new Response("", { status: 404 });
+};
+
+function sendMessage(msg) {
+  return new Promise((resolve, reject) => {
+    if (listeners.length === 0) return reject(new Error("no onMessage listener"));
+    listeners[0](msg, {}, resolve);
+  });
+}
+
+await import(pathToFileURL(backgroundPath).href);
+await new Promise((r) => setTimeout(r, 40));
+
+const saved = await sendMessage({ type: "save-settings", settings: { port, intervalMinutes: 5 } });
+if (!saved?.ok) {
+  console.error("save-settings failed", saved);
+  process.exit(1);
+}
+const paired = await sendMessage({ type: "pair", code });
+if (!paired?.ok || !paired?.snapshot?.paired) {
+  console.error("pair failed", paired);
+  process.exit(1);
+}
+process.stdout.write("PAIRED\n");
+
+const rl = readline.createInterface({ input: process.stdin });
+for await (const line of rl) {
+  if (line.trim() === "STOP") break;
+}
+process.exit(0);
+"##;
+    fs::write(&harness_path, harness_source).expect("write node harness");
+
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("node")
+        .arg(&harness_path)
+        .env("BRIDGE_PORT", bridge.port.to_string())
+        .env("PAIR_CODE", &pairing.code)
+        .env("BACKGROUND_JS", &background_js)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn node companion harness");
+
+    let mut stdin = child.stdin.take().expect("child stdin");
+    let stdout = child.stdout.take().expect("child stdout");
+    let stderr = child.stderr.take().expect("child stderr");
+
+    let ready_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut reader = BufReader::new(stdout);
+        let mut saw_paired = false;
+        let mut saw_poll = false;
+        let mut line = String::new();
+        while reader.read_line(&mut line).map_err(|e| e.to_string())? > 0 {
+            let trimmed = line.trim();
+            if trimmed == "PAIRED" {
+                saw_paired = true;
+            } else if trimmed == "POLL_READY" {
+                saw_poll = true;
+            }
+            if saw_paired && saw_poll {
+                return Ok(());
+            }
+            line.clear();
+        }
+        let mut err = String::new();
+        let _ = std::io::Read::read_to_string(&mut BufReader::new(stderr), &mut err);
+        Err(format!("companion exited before POLL_READY (paired={saw_paired}): {err}"))
+    });
+
+    tokio::time::timeout(std::time::Duration::from_secs(10), ready_res)
+        .await
+        .expect("companion startup timeout")
+        .expect("join ready")
+        .expect("companion paired & entered long-poll");
+
+    let handle = bridge
+        .service
+        .start_web_companion_sync_task(Default::default())
+        .expect("start companion sync task");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        let snap = bridge
+            .runtime
+            .task_runtime()
+            .get(handle.task_id())
+            .expect("task snapshot");
+        if !snap.state.is_active() {
+            assert!(
+                format!("{:?}", snap.state).to_lowercase().contains("succeeded"),
+                "cross-end task must succeed cleanly, got: {:?}",
+                snap
+            );
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "cross-end companion sync timed out"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    let _ = writeln!(stdin, "STOP");
+    let _ = stdin.flush();
+    let status = child.wait().expect("wait node harness");
+    assert!(status.success(), "node companion exited with {status}");
+
+    // 两个 `/u/0` 与 `/u/1` 账号均被发现、绑定到各自流、落库卡片与全文索引。
+    let account_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM accounts WHERE domain = 'web' AND auth_type = 'companion_bridge'",
+    )
+    .fetch_one(bridge.service.pool())
+    .await
+    .expect("count accounts");
+    assert_eq!(account_count, 2, "must create both alice & bob companion accounts");
+
+    let process_parts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM web_record_parts WHERE kind = 'process'")
+            .fetch_one(bridge.service.pool())
+            .await
+            .expect("count process parts");
+    assert!(
+        process_parts >= 2,
+        "built gemini-web driver reasoning must project as process parts, got {process_parts}"
+    );
+
+    for query in [
+        "crossendalicekw",
+        "crossendbobkw",
+        "crossendreasoningkw",
+        "crossendbobthoughts",
+    ] {
+        let hits = bridge
+            .service
+            .search_conversation_records(ConversationSearchParams {
+                record_kind: Some("web".to_string()),
+                adapter_id: None,
+                source_id: None,
+                project_path: None,
+                query: query.to_string(),
+                content_types: Vec::new(),
+                card_kinds: Vec::new(),
+                semantic_roles: Vec::new(),
+                include_prompts: None,
+                include_cards: None,
+                include_answers: None,
+                since: None,
+                until: None,
+                timeline: false,
+                limit: None,
+                offset: None,
+                search_options: None,
+            })
+            .await
+            .expect("fts search");
+        assert!(hits.total_count > 0, "expected FTS hit for `{query}`");
+    }
+
+    let cursors: Vec<String> = sqlx::query_scalar(
+        "SELECT config_json FROM conversation_streams WHERE config_json LIKE '%web_sync_cursor%'",
+    )
+    .fetch_all(bridge.service.pool())
+    .await
+    .expect("fetch cursor rows");
+    assert_eq!(cursors.len(), 2, "both slots must persist watermark cursors");
+}
+
 const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");
