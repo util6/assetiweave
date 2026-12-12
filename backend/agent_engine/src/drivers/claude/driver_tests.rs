@@ -3,7 +3,7 @@ use std::path::Path;
 use agent_contracts::{
     DriverKind, ModelSelection, PortablePath, ProbeMode, ProviderAdapter, ProviderError,
     ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId, SelectionTransitionRequest,
-    SelectionTransitionStrategy,
+    SelectionTransitionStrategy, UsageRefreshTrigger,
 };
 use tempfile::tempdir;
 
@@ -122,7 +122,7 @@ async fn missing_binary_override_is_a_runtime_error() {
     config.binary_override_path = Some(PortablePath::parse("/nonexistent/claude").expect("binary"));
     let driver = ClaudeDriver::with_host_home(temp.path());
     let error = driver
-        .read_usage_limits(&config)
+        .read_usage_limits_for(&config, UsageRefreshTrigger::Manual)
         .await
         .expect_err("missing binary");
     assert!(matches!(error, ProviderError::RuntimeUnavailable { .. }));

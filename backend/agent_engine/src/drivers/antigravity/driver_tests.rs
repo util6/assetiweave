@@ -11,7 +11,7 @@ use agent_client_protocol::schema::v1::{ContentBlock, SessionConfigOption, StopR
 use agent_contracts::{
     provider::InteractionMode, ModelSelection, OpenSessionRequest, PermissionMode, PortablePath,
     ProviderAdapter, ProviderAuthStatus, ProviderHealthState, ProviderInstanceId,
-    ProviderSessionId, StorageLayout, ThreadId,
+    ProviderSessionId, StorageLayout, ThreadId, UsageRefreshTrigger,
 };
 use async_trait::async_trait;
 use serde_json::json;
@@ -594,7 +594,7 @@ async fn usage_limits_are_read_from_the_saved_profile_without_a_process() {
     )
     .expect("write token");
     let limits = driver
-        .read_usage_limits(&config)
+        .read_usage_limits_for(&config, UsageRefreshTrigger::Manual)
         .await
         .expect("limits")
         .expect("configured reader");
@@ -661,7 +661,7 @@ async fn usage_limits_without_a_reader_are_reported_as_unsupported() {
     let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
     let config = config(temp.path(), "antigravity-work");
     assert!(driver
-        .read_usage_limits(&config)
+        .read_usage_limits_for(&config, UsageRefreshTrigger::Manual)
         .await
         .expect("limits")
         .is_none());

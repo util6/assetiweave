@@ -281,3 +281,49 @@ async fn the_four_account_asset_columns_round_trip() {
     assert_eq!(loaded.config.import_source.as_deref(), Some("codex:abc123"));
     assert_eq!(loaded.config.region.as_deref(), Some("international"));
 }
+
+#[tokio::test]
+async fn updating_native_primary_to_another_storage_layout_is_refused() {
+    let ts = TestService::new().await;
+    let record = ts
+        .service
+        .create_instance(
+            config("codex", DriverKind::Codex, StorageLayout::NativePrimary),
+            None,
+        )
+        .await
+        .expect("create");
+
+    for demoted_layout in [StorageLayout::AuthOverlay, StorageLayout::IsolatedData] {
+        let mut demoted = record.config.clone();
+        demoted.storage_layout = demoted_layout;
+        let error = ts
+            .service
+            .update_instance(demoted, None)
+            .await
+            .expect_err("demoting native_primary must be refused");
+        assert!(
+            matches!(error, ProviderServiceError::NativePrimaryProtected { .. }),
+            "unexpected error for {demoted_layout:?}: {error:?}"
+        );
+    }
+
+    let mut updated = record.config.clone();
+    updated.display_name = Some("Native Kept".to_string());
+    let kept = ts
+        .service
+        .update_instance(updated, None)
+        .await
+        .expect("updating non-layout fields on native_primary must still succeed");
+    assert_eq!(kept.config.storage_layout, StorageLayout::NativePrimary);
+
+    let delete_error = ts
+        .service
+        .delete_instance(&record.config.instance_id)
+        .await
+        .expect_err("native_primary must still refuse deletion");
+    assert!(matches!(
+        delete_error,
+        ProviderServiceError::NativePrimaryProtected { .. }
+    ));
+}

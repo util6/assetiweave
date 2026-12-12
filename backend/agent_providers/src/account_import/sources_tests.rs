@@ -556,3 +556,66 @@ fn an_account_without_an_index_is_found_by_the_legacy_directory_scan() {
         .iter()
         .any(|candidate| candidate.instance_id.as_str() == "scan_only"));
 }
+
+#[test]
+fn reading_a_wal_mode_sqlite_index_leaves_the_source_directory_byte_identical() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    // Include spaces and `#` in the path to exercise URI percent-encoding.
+    let root = dir.path().join("data root #1");
+    write_raw(&root.join("secure-account-storage.key"), &KEY);
+    {
+        let connection = Connection::open(root.join("codex_accounts.sqlite")).expect("open");
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 CREATE TABLE summaries (source INTEGER, position INTEGER, account_id TEXT, email TEXT);
+                 INSERT INTO summaries VALUES (0, 0, 'cx_wal', 'wal@example.com');
+                 PRAGMA wal_checkpoint(TRUNCATE);",
+            )
+            .expect("seed wal");
+    }
+    write(
+        &root.join("codex_accounts/cx_wal.json"),
+        &top_level_envelope_file(
+            "codex",
+            &json!({
+                "id":"cx_wal",
+                "email":"wal@example.com",
+                "tokens":{"access_token":"cx-wal-access"}
+            }),
+        ),
+    );
+    assert!(
+        !root.join("codex_accounts.sqlite-wal").exists()
+            && !root.join("codex_accounts.sqlite-shm").exists(),
+        "WAL sidecars must be absent before discovery"
+    );
+
+    let before = snapshot(&root);
+    let discovery = discover(&root);
+    assert!(
+        discovery.unreadable.is_empty(),
+        "unexpected unreadable: {:?}",
+        discovery.unreadable
+    );
+    assert!(
+        discovery
+            .candidates
+            .iter()
+            .any(|candidate| candidate.instance_id.as_str() == "cx_wal"),
+        "the WAL-mode SQLite index must still be discovered"
+    );
+
+    let after = snapshot(&root);
+    assert_eq!(
+        before.keys().collect::<Vec<_>>(),
+        after.keys().collect::<Vec<_>>(),
+        "WAL discovery must not create -wal/-shm or any file in the source directory"
+    );
+    for (path, (len, digest, mtime)) in &before {
+        let (after_len, after_digest, after_mtime) = &after[path];
+        assert_eq!(len, after_len, "length changed for {path}");
+        assert_eq!(digest, after_digest, "content changed for {path}");
+        assert_eq!(mtime, after_mtime, "mtime changed for {path}");
+    }
+}

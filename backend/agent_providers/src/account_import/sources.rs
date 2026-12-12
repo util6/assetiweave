@@ -8,7 +8,8 @@
 //!
 //! 1. **Read-only.** Nothing below opens a file for writing, renames, or deletes. A discovery
 //!    pass over a source directory must leave it byte-identical — SQLite indexes are opened
-//!    with `SQLITE_OPEN_READ_ONLY` and no keychain API is ever called.
+//!    with `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_URI` and `immutable=1`, and no keychain API is
+//!    ever called.
 //! 2. **No credential leaks into diagnostics.** The raw snapshot is carried in memory on the
 //!    candidate and is redacted by its `Debug` impl; only the neutral fingerprint is ever
 //!    persisted in SQLite.
@@ -559,12 +560,40 @@ fn read_json_index(path: &Path) -> Option<Vec<Value>> {
     Some(rows)
 }
 
-/// Opens a SQLite summary index **read-only** and returns every row as a JSON object.
+/// Builds an `immutable=1` SQLite `file:` URI for `path` so WAL-mode databases never create
+/// `-wal` or `-shm` sidecars in the external source directory.
+fn sqlite_immutable_uri(path: &Path) -> Option<String> {
+    let canonical = fs::canonicalize(path).ok()?;
+    let raw = canonical.to_str()?;
+    let normalized = raw.strip_prefix(r"\\?\").unwrap_or(raw).replace('\\', "/");
+    let mut encoded = String::with_capacity(normalized.len());
+    for byte in normalized.as_bytes() {
+        let keep = matches!(
+            byte,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':'
+        );
+        if keep {
+            encoded.push(*byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    if encoded.starts_with('/') {
+        Some(format!("file://{encoded}?mode=ro&immutable=1"))
+    } else {
+        Some(format!("file:///{encoded}?mode=ro&immutable=1"))
+    }
+}
+
+/// Opens a SQLite summary index **read-only** (`mode=ro&immutable=1`) and returns every row as a
+/// JSON object.
 ///
-/// `SQLITE_OPEN_READ_ONLY` is the whole contract: SQLite cannot create a journal, a WAL frame
-/// or a `-shm` file on this connection, so the source directory stays byte-identical. A file
-/// that cannot be opened (for example a WAL database whose shared-memory file is absent) is
-/// reported as `None` so the caller falls back to the JSON generation.
+/// `SQLITE_OPEN_READ_ONLY` alone is not enough when the external database is in WAL mode: SQLite
+/// still attempts to create `-wal` and `-shm` sidecar files in the source directory on read-only
+/// open. Opening an `immutable=1` URI disables locking, journaling and WAL/SHM creation
+/// altogether, so the source directory stays byte-identical. Unreadable files fall back to `None`
+/// so the caller tries the JSON generation.
 ///
 /// A table is only accepted when it actually yields rows carrying an account id. The real
 /// store keeps its accounts in `summaries` and parks a one-row `account_index_state` bookkeeping
@@ -574,9 +603,12 @@ fn read_sqlite_index(path: &Path) -> Option<Vec<Value>> {
     if !path.is_file() {
         return None;
     }
+    let uri = sqlite_immutable_uri(path)?;
     use rusqlite::{Connection, OpenFlags};
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let connection = Connection::open_with_flags(path, flags).ok()?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(&uri, flags).ok()?;
     account_table_candidates(&connection)
         .into_iter()
         .find_map(|table| read_table_rows(&connection, &table))

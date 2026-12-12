@@ -11,7 +11,7 @@ use agent_contracts::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
     ProviderInstanceConfig, ProviderOptionChoice, ProviderOptionDescriptor, ProviderSession,
     ProviderStatusSnapshot, SelectionTransitionPlan, SelectionTransitionRequest,
-    SelectionTransitionStrategy, UsageLimitsSnapshot,
+    SelectionTransitionStrategy, UsageLimitsSnapshot, UsageReadPermit,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -706,6 +706,7 @@ impl ProviderAdapter for CodexDriver {
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)

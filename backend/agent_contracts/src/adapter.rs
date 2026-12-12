@@ -26,6 +26,14 @@ use crate::{
 pub type ProviderEventStream =
     Pin<Box<dyn Stream<Item = Result<ProviderEvent, ProviderError>> + Send>>;
 
+/// Proof that [`ProviderAdapter::read_usage_limits_for`] has already checked
+/// [`UsageRefreshTrigger::allows`] for this driver.
+///
+/// Constructible only inside `agent_contracts`, so callers outside the contract crate cannot
+/// invoke [`ProviderAdapter::read_usage_limits`] directly and bypass the `ManualOnly` guard.
+#[derive(Clone, Copy, Debug)]
+pub struct UsageReadPermit(());
+
 /// Attachment kind associated with a user turn message.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -384,9 +392,13 @@ pub trait ProviderAdapter: Send + Sync {
     ) -> Result<Vec<ModelDescriptor>, ProviderError>;
 
     /// Reads account usage limit windows when supported by this driver.
+    ///
+    /// Host callers must use [`Self::read_usage_limits_for`], which supplies [`UsageReadPermit`]
+    /// only after validating [`UsageRefreshTrigger::allows`].
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let _ = config;
         Ok(None)
@@ -407,7 +419,7 @@ pub trait ProviderAdapter: Send + Sync {
         if !trigger.allows(&self.driver_kind()) {
             return Ok(None);
         }
-        self.read_usage_limits(config).await
+        self.read_usage_limits(config, UsageReadPermit(())).await
     }
 
     /// Determines whether switching instances/models can proceed in-place or requires Portable Handoff.

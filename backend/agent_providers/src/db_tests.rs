@@ -475,10 +475,11 @@ async fn m006_preserves_every_row_and_every_child_row_across_the_rebuild() {
     assert_eq!(child_counts(&pool).await, before);
 
     // And the schema is referentially clean.
-    let violations: Vec<(String, i64, i64, String)> = sqlx::query_as("PRAGMA foreign_key_check")
-        .fetch_all(&pool)
-        .await
-        .expect("fk check");
+    let violations: Vec<(String, Option<i64>, String, i64)> =
+        sqlx::query_as("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .expect("fk check");
     assert!(violations.is_empty(), "dangling references: {violations:?}");
 
     pool.close().await;
@@ -504,4 +505,41 @@ async fn m006_rejects_the_retired_layout_value_on_new_writes() {
     );
 
     pool.close().await;
+}
+
+#[tokio::test]
+async fn verify_foreign_key_integrity_reports_child_and_parent_table_names() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let pool = open_control_plane_pool(&path).await.expect("open");
+    pool.close().await;
+
+    let raw = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(false),
+        )
+        .await
+        .expect("raw pool");
+    sqlx::query(
+        "INSERT INTO provider_status_cache (
+             instance_id, snapshot_json, state, auth_status, checked_at
+         ) VALUES ('orphan-id', '{}', 'ready', 'authenticated', 'now')",
+    )
+    .execute(&raw)
+    .await
+    .expect("orphan insert");
+
+    let error = verify_foreign_key_integrity(&raw)
+        .await
+        .expect_err("dangling foreign key must fail");
+    let message = error.to_string();
+    assert!(
+        message.contains("provider_status_cache")
+            && message.contains("missing row in provider_instances"),
+        "expected child and parent table names, got: {message}"
+    );
+    raw.close().await;
 }

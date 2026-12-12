@@ -142,6 +142,13 @@ impl ProviderService {
                 entity: "provider instance",
                 id: config.instance_id.to_string(),
             })?;
+        if existing.config.storage_layout == StorageLayout::NativePrimary
+            && config.storage_layout != StorageLayout::NativePrimary
+        {
+            return Err(ProviderServiceError::NativePrimaryProtected {
+                instance_id: existing.config.instance_id.to_string(),
+            });
+        }
         self.ensure_single_native_primary(&config, Some(&config.instance_id))
             .await?;
 

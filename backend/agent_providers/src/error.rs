@@ -46,8 +46,8 @@ pub enum ProviderServiceError {
     #[error("no adapter is registered for driver '{driver}'")]
     AdapterUnavailable { driver: String },
     #[error(
-        "instance '{instance_id}' is this machine's native default slot and cannot be deleted; \
-         disable it instead"
+        "instance '{instance_id}' is this machine's native default slot and cannot be deleted or \
+         demoted from native_primary; disable it instead"
     )]
     NativePrimaryProtected { instance_id: String },
     #[error(

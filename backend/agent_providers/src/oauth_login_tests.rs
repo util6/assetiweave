@@ -420,3 +420,66 @@ async fn a_relogin_preserves_the_account_fields_the_user_configured() {
     assert_eq!(reread.config.role_notes.as_deref(), Some("只跑重构"));
     assert_eq!(reread.config.default_model.as_deref(), Some("opus"));
 }
+
+#[tokio::test]
+async fn probe_official_oauth_login_skips_usage_refresh_for_manual_only_driver() {
+    struct AntigravityOverlayHost(PathBuf);
+
+    #[async_trait]
+    impl OAuthLoginHost for AntigravityOverlayHost {
+        fn materialize_overlay(&self, config: &ProviderInstanceConfig) -> Result<PathBuf, String> {
+            let dir = self.0.join(config.instance_id.as_str());
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            Ok(dir)
+        }
+
+        async fn authorize(&self, plan: &OAuthLoginPlan) -> Result<Option<String>, String> {
+            let token_path = plan.overlay_dir.join("antigravity-acp/acp_token.json");
+            fs::create_dir_all(token_path.parent().expect("parent")).map_err(|e| e.to_string())?;
+            fs::write(&token_path, br#"{"refresh_token":"ag-isolated"}"#)
+                .map_err(|e| e.to_string())?;
+            Ok(Some("https://vendor.example/antigravity".to_string()))
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let anchors = host_anchors(dir.path());
+    let service = service_with(anchors.clone(), dir.path()).await;
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Antigravity));
+    adapter.set_usage(agent_contracts::UsageLimitsSnapshot {
+        checked_at: chrono::Utc::now(),
+        windows: Vec::new(),
+        zero_spend_cap: None,
+        unavailable_reason: None,
+        unavailable_message: None,
+    });
+    service.register_adapter(adapter.clone());
+
+    let host = AntigravityOverlayHost(dir.path().join("overlays"));
+    let plan = service
+        .prepare_official_oauth_login(
+            OAuthLoginRequest {
+                instance_id: ProviderInstanceId::parse("ag-work").expect("id"),
+                driver: DriverKind::Antigravity,
+                display_name: Some("AG 工作号".to_string()),
+            },
+            &host,
+        )
+        .await
+        .expect("plan");
+    let (url, credential) = service
+        .authorize_official_oauth_login(&plan, &host, Duration::from_secs(5))
+        .await
+        .expect("authorized");
+    let outcome = service
+        .probe_official_oauth_login(&plan, url, credential)
+        .await
+        .expect("probed");
+
+    assert!(outcome.plan_label.is_none());
+    assert_eq!(
+        adapter.usage_reads(),
+        0,
+        "ManualOnly drivers must not be hit with an automatic usage read during OAuth login"
+    );
+}

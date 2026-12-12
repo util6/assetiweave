@@ -10,7 +10,7 @@ use agent_contracts::{
     DriverKind, ModelDescriptor, ProbeMode, ProviderAdapter, ProviderAuthStatus,
     ProviderCapabilities, ProviderError, ProviderHealthState, ProviderInstanceConfig,
     ProviderSession, ProviderStatusSnapshot, SelectionTransitionPlan, SelectionTransitionRequest,
-    SelectionTransitionStrategy, UsageLimitsSnapshot,
+    SelectionTransitionStrategy, UsageLimitsSnapshot, UsageReadPermit,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -564,6 +564,7 @@ impl ProviderAdapter for ClaudeDriver {
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)

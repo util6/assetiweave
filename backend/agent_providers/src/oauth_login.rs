@@ -374,9 +374,10 @@ impl crate::service::ProviderService {
     ///
     /// The probe never creates a session in the agent's own history: stage one is the passive
     /// probe and stage two is the zero-session `initialize` handshake. Identity and
-    /// protocol-capability truth land in the control-plane cache; the plan label is read
-    /// through the guarded usage seam, which is the only path allowed to reach a
-    /// `ManualOnly` driver.
+    /// protocol-capability truth land in the control-plane cache; the optional plan label read
+    /// uses [`UsageRefreshTrigger::Auto`](agent_contracts::UsageRefreshTrigger::Auto) so a
+    /// `ManualOnly` driver (such as Antigravity) performs zero upstream quota calls during login
+    /// and waits for an explicit per-account user refresh.
     pub async fn probe_official_oauth_login(
         &self,
         plan: &OAuthLoginPlan,
@@ -391,7 +392,7 @@ impl crate::service::ProviderService {
         let account_identifier = snapshot.account_identifier.clone();
 
         let plan_label = match self
-            .refresh_usage_source(&instance_id, agent_contracts::UsageRefreshTrigger::Manual)
+            .refresh_usage_source(&instance_id, agent_contracts::UsageRefreshTrigger::Auto)
             .await
         {
             Ok(crate::usage_source::UsageRefreshOutcome::Refreshed(source)) => source.plan_label,

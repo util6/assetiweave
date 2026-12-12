@@ -32,7 +32,7 @@ pub use adapter::{
     ProviderSession, ProviderThreadBinding, ProviderThreadSnapshot, RollbackTarget,
     RollbackThreadRequest, RuntimeRequestResponse, SelectionTransitionPlan,
     SelectionTransitionRequest, SelectionTransitionStrategy, StartTurnRequest, SteerTurnRequest,
-    TurnMessageInput,
+    TurnMessageInput, UsageReadPermit,
 };
 pub use ai_binding::{AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot};
 pub use envelope::{

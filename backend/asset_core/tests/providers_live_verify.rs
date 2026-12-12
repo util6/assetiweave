@@ -2432,6 +2432,7 @@ impl agent_contracts::ProviderAdapter for CountingQuotaAdapter {
     async fn read_usage_limits(
         &self,
         _config: &agent_contracts::ProviderInstanceConfig,
+        _permit: agent_contracts::UsageReadPermit,
     ) -> Result<Option<agent_contracts::UsageLimitsSnapshot>, agent_contracts::error::ProviderError>
     {
         self.calls.fetch_add(1, Ordering::SeqCst);

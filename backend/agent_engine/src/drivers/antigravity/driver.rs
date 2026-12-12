@@ -13,6 +13,7 @@ use agent_contracts::{
     DriverKind, ModelDescriptor, OpenSessionRequest, ProbeMode, ProviderAdapter,
     ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
     ProviderInstanceConfig, ProviderSession, ProviderStatusSnapshot, UsageLimitsSnapshot,
+    UsageReadPermit,
 };
 use async_trait::async_trait;
 use chrono::Utc;
@@ -584,6 +585,7 @@ impl ProviderAdapter for AntigravityDriver {
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let Some(reader) = self.usage_reader.as_ref() else {
             return Ok(None);

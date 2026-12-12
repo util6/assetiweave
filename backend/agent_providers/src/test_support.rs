@@ -15,7 +15,7 @@ use agent_contracts::{
     ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
     ProviderThreadBinding, ProviderThreadId, ProviderThreadSnapshot, ProviderTurnId,
     RollbackThreadRequest, RuntimeRequestResponse, StartTurnRequest, SteerTurnRequest,
-    TurnTerminalStatus, TurnUsage, UsageLimitsSnapshot,
+    TurnTerminalStatus, TurnUsage, UsageLimitsSnapshot, UsageReadPermit,
 };
 use async_trait::async_trait;
 use chrono::Utc;
@@ -363,6 +363,7 @@ impl ProviderAdapter for FakeAdapter {
     async fn read_usage_limits(
         &self,
         _config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         self.usage_reads.fetch_add(1, Ordering::SeqCst);
         Ok(self.usage.lock().expect("lock").clone())
