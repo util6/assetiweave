@@ -425,7 +425,7 @@ async fn open_session_rejects_missing_executable() {
         provider_session_id: agent_contracts::ProviderSessionId::parse("session-1")
             .expect("session"),
         instance_config: config(serde_json::json!({"command": "definitely-not-an-agent-binary"})),
-        storage_layout: agent_contracts::StorageLayout::T3Isolated,
+        storage_layout: agent_contracts::StorageLayout::AuthOverlay,
         cwd: workspace.path().to_string_lossy().into_owned(),
         extra_roots: Vec::new(),
         permission_mode: agent_contracts::PermissionMode::Supervised,
@@ -660,7 +660,7 @@ fn ephemeral_open_input(cwd: &std::path::Path) -> agent_contracts::OpenSessionRe
         provider_session_id: agent_contracts::ProviderSessionId::parse("session-1")
             .expect("session"),
         instance_config: config(serde_json::json!({"command": "true"})),
-        storage_layout: agent_contracts::StorageLayout::T3Isolated,
+        storage_layout: agent_contracts::StorageLayout::AuthOverlay,
         cwd: cwd.to_string_lossy().into_owned(),
         extra_roots: Vec::new(),
         permission_mode: agent_contracts::PermissionMode::Supervised,

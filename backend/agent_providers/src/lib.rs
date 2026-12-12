@@ -2,7 +2,7 @@
 //!
 //! `agent_providers` owns the independent `control_plane.sqlite` database (M001),
 //! multi-account provider instance lifecycle, runtime discovery/maintenance,
-//! offline model manifests, usage aggregation, Cockpit Tools import, and the
+//! offline model manifests, usage aggregation, external account import, and the
 //! [`AssetCoreExecutionBridge`] that implements `agent_contracts::AgentExecutionPort`.
 //!
 //! Dependency boundary: `agent_contracts` is the only seam this crate exposes to
@@ -14,9 +14,9 @@
 //! hand-rolled here (ADR-0017/0020/0024). `agent_providers` never depends on
 //! `agent_engine` or `asset_core`.
 
+pub mod account_import;
 pub mod acp_market;
 pub mod bootstrap;
-pub mod cockpit;
 pub mod coordinator;
 pub mod credentials;
 pub mod db;
@@ -26,8 +26,10 @@ pub mod error;
 pub mod execution_bridge;
 mod execution_bridge_support;
 mod execution_workspace;
+pub mod gateway_templates;
 pub mod manifest;
 pub mod model_preferences;
+pub mod oauth_login;
 pub mod paths;
 pub mod quota;
 pub mod registry;
@@ -38,7 +40,13 @@ mod service_market;
 pub mod service_parameters;
 pub mod session_leases;
 pub mod status;
+pub mod usage_source;
 
+pub use account_import::{
+    AccountImportDiscovery, AccountImportFailure, AccountImportItemStatus, AccountImportPreview,
+    AccountImportPreviewItem, AccountImportReport, AccountImportService, AccountImportSourceKind,
+    AccountImportSourceRoots, AccountImportUnreadable, ExternalAccountCandidate, RootOrigin,
+};
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
     validate_registry_source, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
@@ -49,10 +57,6 @@ pub use acp_market::{
 pub use bootstrap::{
     bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,
 };
-pub use cockpit::{
-    CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,
-    CockpitImportPreviewItem, CockpitImportReport, CockpitImporter,
-};
 pub use coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator};
 pub use credentials::ProviderCredentialStore;
 pub use db::open_control_plane_pool;
@@ -61,8 +65,16 @@ pub use domain::{
 };
 pub use error::ProviderServiceError;
 pub use execution_bridge::AssetCoreExecutionBridge;
+pub use gateway_templates::{
+    plan_instance, template, GatewayInstancePlan, GatewayTemplate, GatewayWireApi, QuotaProtocol,
+    BUILTIN_TEMPLATES,
+};
 pub use manifest::ModelManifestStore;
 pub use model_preferences::apply_model_preferences;
+pub use oauth_login::{
+    OAuthLoginHost, OAuthLoginOutcome, OAuthLoginPlan, OAuthLoginRequest,
+    DEFAULT_CREDENTIAL_TIMEOUT,
+};
 pub use paths::{ControlPlanePaths, PathAnchors};
 pub use quota::{
     HttpQuotaClient, ProviderUsageAggregate, ProviderUsagePool, ProviderUsagePoolMember,
@@ -74,19 +86,26 @@ pub use runtime::{
     BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime, ManagedRuntimeRequest,
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
-pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
+pub use service::{
+    GatewayInstanceRequest, ProviderCredentialWrite, ProviderService, ProviderServiceOptions,
+};
 pub use service_parameters::{
     validate_driver_config, EnvVarInput, RuntimeParamsOutcome, RuntimeParamsPatch,
 };
 pub use session_leases::{SessionLease, SessionLeaseRegistry};
 pub use status::ProviderStatusCache;
+pub use usage_source::{
+    engine_usage_pools, UsageRefreshOutcome, UsageRefreshReport, UsageSource, UsageWindow,
+    DEFAULT_USAGE_REFRESH_COOLDOWN_MINS,
+};
 
 // Contract types re-exported through the crate's single documented seam so the
 // desktop command surface can project status/model/instance data without taking
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
     DriverKind, InstanceModelPreferences, ModelDescriptor, ModelPreference, PortablePath,
-    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
+    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot, QuotaMode,
+    RefreshPolicy, StorageLayout, UsageBalance, UsageRefreshTrigger,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 

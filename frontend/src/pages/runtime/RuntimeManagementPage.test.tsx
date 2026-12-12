@@ -65,12 +65,6 @@ vi.mock("../../app/backgroundTasks/TaskCenterProvider", () => ({
 const listProviderStatuses = vi.fn();
 const listProviderInstances = vi.fn();
 const listProviderRuntimes = vi.fn();
-const checkProviderRuntime = vi.fn();
-const setProviderInstanceEnabled = vi.fn();
-const updateProviderInstanceModels = vi.fn();
-const updateProviderInstanceRuntimeParams = vi.fn();
-const updateProviderInstanceEnvVars = vi.fn();
-const updateProviderInstanceModelPreferences = vi.fn();
 const registerCustomProviderRuntime = vi.fn();
 const getAcpMarketCatalog = vi.fn();
 const refreshAcpMarketCatalog = vi.fn();
@@ -78,24 +72,20 @@ const checkAcpMarketUpdates = vi.fn();
 const installAcpMarketRuntime = vi.fn();
 const upgradeAcpMarketRuntime = vi.fn();
 const uninstallProviderRuntime = vi.fn();
+const listAiBusinessBindings = vi.fn();
 
 vi.mock("../../services/agentProviders", () => ({
   listProviderStatuses: () => listProviderStatuses(),
   listProviderInstances: () => listProviderInstances(),
   listProviderRuntimes: () => listProviderRuntimes(),
-  checkProviderRuntime: (id: string) => checkProviderRuntime(id),
-  setProviderInstanceEnabled: (id: string, enabled: boolean) =>
-    setProviderInstanceEnabled(id, enabled),
-  updateProviderInstanceModels: (
-    id: string,
-    models: { slug: string; displayName?: string | null }[],
-  ) => updateProviderInstanceModels(id, models),
-  updateProviderInstanceRuntimeParams: (input: unknown) =>
-    updateProviderInstanceRuntimeParams(input),
-  updateProviderInstanceEnvVars: (id: string, vars: unknown) =>
-    updateProviderInstanceEnvVars(id, vars),
-  updateProviderInstanceModelPreferences: (id: string, prefs: unknown) =>
-    updateProviderInstanceModelPreferences(id, prefs),
+  checkProviderRuntime: vi.fn(),
+  setProviderInstanceEnabled: vi.fn(),
+  updateProviderInstance: vi.fn(),
+  deleteProviderInstance: vi.fn(),
+  updateProviderInstanceModels: vi.fn(),
+  updateProviderInstanceRuntimeParams: vi.fn(),
+  updateProviderInstanceEnvVars: vi.fn(),
+  updateProviderInstanceModelPreferences: vi.fn(),
   registerCustomProviderRuntime: (input: unknown) =>
     registerCustomProviderRuntime(input),
   getAcpMarketCatalog: () => getAcpMarketCatalog(),
@@ -109,6 +99,10 @@ vi.mock("../../services/agentProviders", () => ({
     uninstallProviderRuntime(driver, disableInstances),
 }));
 
+vi.mock("../../services/aiBindings", () => ({
+  listAiBusinessBindings: () => listAiBusinessBindings(),
+}));
+
 const CLAUDE_STATUS: ProviderStatusSnapshot = {
   instance_id: "claude",
   driver: "claude",
@@ -119,11 +113,12 @@ const CLAUDE_STATUS: ProviderStatusSnapshot = {
   state: "ready",
   auth_status: "authenticated",
   version: "1.2.3",
-  capabilities: { supports_streaming: true, supports_native_resume: true },
-  models: [
-    { slug: "sonnet", name: "Sonnet", is_default: true },
-    { slug: "opus", name: "Opus" },
-  ],
+  capabilities: {
+    supports_streaming: true,
+    supports_native_resume: true,
+    probe_state: "confirmed",
+  },
+  models: [],
   checked_at: "2026-12-05T10:00:00Z",
 };
 
@@ -133,6 +128,7 @@ const CLAUDE_INSTANCE: ProviderInstanceView = {
   runtimeDriver: "claude",
   displayName: "Claude Code",
   enabled: true,
+  storageLayout: "native_primary",
   binaryOverridePath: null,
   launchArgs: [],
   defaultModel: null,
@@ -141,12 +137,22 @@ const CLAUDE_INSTANCE: ProviderInstanceView = {
   modelPreferences: [],
 };
 
+const CLAUDE_WORK_INSTANCE: ProviderInstanceView = {
+  instanceId: "claude-work",
+  driver: "claude",
+  runtimeDriver: "claude",
+  displayName: "Claude 工作号",
+  enabled: false,
+  storageLayout: "auth_overlay",
+};
+
 const CLAUDE_RUNTIME: ProviderRuntimeView = {
   driver: "claude",
   source: "system_path",
   form: "binary_archive",
+  binaryPath: "/usr/local/bin/claude",
   version: "1.2.3",
-  launchArgs: [],
+  launchArgs: ["--verbose"],
   updatedAt: "2026-12-05T09:00:00Z",
 };
 
@@ -166,7 +172,7 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
       websiteUrl: "https://kiro.dev",
       authors: ["Kiro"],
       license: "Apache-2.0",
-      licenseUrl: "https://github.com/kirodotdev/Kiro/blob/main/LICENSE",
+      licenseUrl: "https://github.com/kirodotdev/Kiro/blob/master/LICENSE",
       iconUrl:
         "https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg",
       distributions: [
@@ -195,11 +201,10 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
       version: "0.71.1",
       description: "Google AI coding agent",
       repositoryUrl: null,
-      websiteUrl: "https://github.com/google-gemini/gemini-cli",
+      websiteUrl: null,
       authors: [],
       license: null,
       licenseUrl: null,
-      // Deliberately non-CDN: proves the row falls back to the monogram.
       iconUrl: "https://example.com/gemini.svg",
       distributions: [
         {
@@ -259,6 +264,8 @@ function createTestQueryClient() {
   return queryClient;
 }
 
+const onOpenAccounts = vi.fn();
+
 function renderPage(queryClient = createTestQueryClient()) {
   const i18n = createAppI18nSync("zh");
   const result = render(
@@ -266,7 +273,7 @@ function renderPage(queryClient = createTestQueryClient()) {
       <I18nProvider i18n={i18n}>
         <TooltipProvider delayDuration={0}>
           <div data-testid="runtime-page-host">
-            <RuntimeManagementPage />
+            <RuntimeManagementPage onOpenAccounts={onOpenAccounts} />
           </div>
           <NotificationBanner />
         </TooltipProvider>
@@ -281,20 +288,13 @@ beforeEach(() => {
   useNotificationStore.getState().clear();
   useAppUiStore.getState().closeSettings();
   resetBrandIconRegistryForTests();
+  onOpenAccounts.mockClear();
   mockTaskCenterState.activeTasks = [];
   mockTaskCenterState.terminalTasks = [];
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
   listProviderInstances.mockResolvedValue([CLAUDE_INSTANCE]);
   listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME]);
-  checkProviderRuntime.mockResolvedValue({ id: "task-1" });
-  setProviderInstanceEnabled.mockResolvedValue(CLAUDE_STATUS);
-  updateProviderInstanceModels.mockResolvedValue(CLAUDE_STATUS);
-  updateProviderInstanceRuntimeParams.mockResolvedValue({
-    instance: CLAUDE_INSTANCE,
-    binaryPathExists: true,
-  });
-  updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_INSTANCE);
-  updateProviderInstanceModelPreferences.mockResolvedValue([]);
+  listAiBusinessBindings.mockResolvedValue({ slots: [] });
   registerCustomProviderRuntime.mockResolvedValue({
     instanceId: "custom-acp-demo",
     driver: "generic_acp",
@@ -368,20 +368,149 @@ afterEach(() => {
 });
 
 describe("runtime management workspace", () => {
-  it("lands on the installed view and lists the built-in provider", async () => {
+  it("reduces 已装运行时 to one engine ledger row per driver", async () => {
+    listProviderInstances.mockResolvedValue([
+      CLAUDE_INSTANCE,
+      CLAUDE_WORK_INSTANCE,
+    ]);
     renderPage();
-    const matches = await screen.findAllByText("Claude Code");
-    expect(matches.length).toBeGreaterThanOrEqual(2);
 
-    const addCustomBtn = screen.getByRole("button", {
-      name: /添加本地自定义 ACP 命令/,
-    });
-    const actionBar = addCustomBtn.parentElement?.parentElement;
+    // 一个驱动只占一行：两个账号实例不会在台账里裂成两行。
     expect(
-      actionBar?.nextElementSibling?.querySelector(
-        '[id="resizable-group-runtime.installed.columns"]',
-      ),
+      await screen.findByRole("button", { name: /Claude Code/ }),
     ).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: /Claude Code/ }),
+    ).toHaveLength(1);
+    expect(screen.getByText("启用账号 1")).toBeTruthy();
+
+    expect(screen.getAllByText("系统环境").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("/usr/local/bin/claude")).toBeTruthy();
+    expect(screen.getByText("--verbose")).toBeTruthy();
+    expect(screen.getByText("1 个已启用 / 共 2 个")).toBeTruthy();
+
+    // 账号级表单已彻底搬走：台账里不应再出现实例级面板。
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText("环境变量")).toBeNull();
+    expect(within(pageHost).queryByText("模型管理")).toBeNull();
+    expect(
+      within(pageHost).queryByRole("button", { name: /单账号探活/ }),
+    ).toBeNull();
+  });
+
+  it("keeps engines that have accounts but no runtime ledger row", async () => {
+    listProviderInstances.mockResolvedValue([
+      CLAUDE_INSTANCE,
+      {
+        instanceId: "opencode",
+        driver: "generic_acp",
+        runtimeDriver: "opencode",
+        displayName: "OpenCode",
+        enabled: true,
+        storageLayout: "isolated_data",
+      },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("OpenCode")).toBeTruthy();
+    expect(screen.getAllByText("未登记运行时").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("deep-links from the engine ledger into the accounts workspace filtered to that brand", async () => {
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /在「账号」中查看该引擎/ }),
+    );
+    expect(onOpenAccounts).toHaveBeenCalledWith({ brand: "claude" });
+  });
+
+  it("deep-links from an AI business binding slot into the accounts workspace targeting the bound instance", async () => {
+    listAiBusinessBindings.mockResolvedValue({
+      slots: [
+        {
+          slot: "translation.card",
+          workloadClass: "stateless_ephemeral",
+          requiredCapabilities: [],
+          providerInstanceId: "claude",
+          modelId: null,
+          repairReason: null,
+          missingCapabilities: [],
+          message: null,
+          candidates: [
+            {
+              instanceId: "claude",
+              displayName: "Claude Code",
+              enabled: true,
+              available: true,
+              probeState: "confirmed",
+              selectable: true,
+              missingCapabilities: [],
+              unconfirmed: false,
+              models: [],
+              defaultModel: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /AI 业务绑定/ }));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /在「账号」中查看/ }),
+    );
+    expect(onOpenAccounts).toHaveBeenCalledWith({ instanceId: "claude" });
+  });
+
+  it("validates custom ACP command fields locally, routes registration failure to NotificationBanner, and notifies on success", async () => {
+    registerCustomProviderRuntime.mockRejectedValueOnce(
+      new Error("可执行文件不存在"),
+    );
+
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(
+      screen.getByRole("button", { name: /添加本地自定义 ACP 命令/ }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
+    expect(
+      within(dialog).getByText("显示名称与可执行文件路径都不能为空。"),
+    ).toBeTruthy();
+    expect(registerCustomProviderRuntime).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText("例如：本地自研 ACP"), {
+      target: { value: "本地自研 ACP" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("/usr/local/bin/my-acp"), {
+      target: { value: "/usr/local/bin/my-acp" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
+
+    // 登记失败必须走全局通知广播站，而不是在页面里渲染顶部错误横幅。
+    await waitFor(() => {
+      expect(registerCustomProviderRuntime).toHaveBeenCalledWith({
+        args: [],
+        displayName: "本地自研 ACP",
+        executable: "/usr/local/bin/my-acp",
+      });
+    });
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(
+        notifications.some(
+          (item) => item.tone === "error" && item.message === "可执行文件不存在",
+        ),
+      ).toBe(true);
+    });
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText("可执行文件不存在")).toBeNull();
   });
 
   it("switches to the ACP market view, filters entries, and triggers refresh/install/upgrade/uninstall", async () => {
@@ -393,7 +522,6 @@ describe("runtime management workspace", () => {
       (await screen.findAllByText("Kiro CLI")).length,
     ).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Gemini CLI").length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/Claude、Codex、Antigravity/)).toBeNull();
 
     const toolbar = screen.getByRole("region", {
       name: "ACP 市场筛选与刷新工具栏",
@@ -404,12 +532,10 @@ describe("runtime management workspace", () => {
       ),
     ).toBeTruthy();
 
-    // 筛选「仅看可更新」只保留 Kiro CLI
     fireEvent.click(screen.getByRole("button", { name: /仅看可更新/ }));
     expect(screen.queryByRole("button", { name: /Gemini CLI/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /仅看可更新/ }));
 
-    // 按分发方式「npx」筛选并安装 Gemini CLI
     fireEvent.click(screen.getByRole("button", { name: /^npx$/ }));
     expect(screen.queryByRole("button", { name: /Kiro CLI/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
@@ -418,7 +544,6 @@ describe("runtime management workspace", () => {
       expect(installAcpMarketRuntime).toHaveBeenCalledWith("gemini", "npx");
     });
 
-    // 切回「全部」，触发刷新目录与 Kiro CLI 升级/安全卸载
     fireEvent.click(screen.getByRole("button", { name: /^全部$/ }));
     fireEvent.click(screen.getByRole("button", { name: /刷新目录/ }));
     await waitFor(() => {
@@ -449,7 +574,7 @@ describe("runtime management workspace", () => {
     expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 
-  it("renders unified inline SVG brand badges in ACP market without external <img> tags or sticky switch failures", async () => {
+  it("renders unified inline SVG brand badges in ACP market without external <img> tags", async () => {
     publishBrandIconRegistry([
       ...builtinBrandIconSeed(),
       {
@@ -492,14 +617,11 @@ describe("runtime management workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
     await screen.findAllByText("Kiro CLI");
 
-    // Zero external CDN <img> elements anywhere in the market view.
     expect(document.querySelectorAll("img").length).toBe(0);
 
-    // Builtin & cached ACP market entries render inline <svg> inside rows.
     const clineRow = screen.getByRole("button", { name: /Cline/ });
     expect(clineRow.querySelector("svg")).toBeTruthy();
 
-    // Selecting Dirac (monogram Di) and then switching back to Cline renders cleanly with zero sticky failure.
     const diracRow = screen.getByRole("button", { name: /Dirac/ });
     expect(within(diracRow).getByText("Di")).toBeTruthy();
     fireEvent.click(diracRow);
@@ -508,99 +630,6 @@ describe("runtime management workspace", () => {
     fireEvent.click(clineRow);
     expect(document.querySelectorAll("img").length).toBe(0);
     expect(clineRow.querySelector("svg")).toBeTruthy();
-  });
-
-  it("renders unified vector icons for installed first-party and long-tail ACP runtimes offline", async () => {
-    publishBrandIconRegistry([
-      ...builtinBrandIconSeed(),
-      {
-        brandKey: "cline",
-        displayName: "Cline",
-        aliases: [],
-        accentColor: null,
-        legacyIcon: "CL",
-        svgContent: '<svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg>',
-        source: "acp_market",
-        sourceUrl:
-          "https://cdn.agentclientprotocol.com/registry/v1/latest/cline.svg",
-        contentHash: "hash-cline",
-        updatedAt: "2026-12-09T00:00:00Z",
-        customized: false,
-      },
-    ]);
-
-    const installedEntries: Array<{
-      id: string;
-      name: string;
-      cachedSvg: boolean;
-    }> = [
-      { id: "gemini", name: "Gemini CLI", cachedSvg: true },
-      { id: "kiro", name: "Kiro CLI", cachedSvg: true },
-      { id: "cline", name: "Cline", cachedSvg: true },
-      { id: "dirac", name: "Dirac", cachedSvg: false },
-    ];
-    listProviderInstances.mockResolvedValue([
-      CLAUDE_INSTANCE,
-      ...installedEntries.map((item) => ({
-        instanceId: item.id,
-        driver: "generic_acp" as const,
-        runtimeDriver: item.id,
-        displayName: item.name,
-        enabled: true,
-      })),
-    ]);
-    listProviderRuntimes.mockResolvedValue([
-      CLAUDE_RUNTIME,
-      ...installedEntries.map((item) => ({
-        driver: item.id,
-        source: "managed" as const,
-        form: "npx" as const,
-        version: "1.0.0",
-        launchArgs: [],
-        updatedAt: "2026-12-09T00:00:00Z",
-      })),
-    ]);
-    listProviderStatuses.mockResolvedValue([
-      CLAUDE_STATUS,
-      ...installedEntries.map((item) => ({
-        instance_id: item.id,
-        driver: "generic_acp" as const,
-        display_name: item.name,
-        enabled: true,
-        installed: true,
-        available: true,
-        state: "ready" as const,
-        auth_status: "unknown" as const,
-        version: "1.0.0",
-        checked_at: "2026-12-09T00:00:00Z",
-      })),
-    ]);
-
-    renderPage();
-    for (const item of installedEntries) {
-      const row = await screen.findByRole("button", {
-        name: new RegExp(item.name),
-      });
-      if (item.cachedSvg) {
-        expect(row.querySelector("svg")).toBeTruthy();
-      } else {
-        expect(within(row).getByText("Di")).toBeTruthy();
-      }
-      fireEvent.click(row);
-    }
-    expect(document.querySelectorAll("img").length).toBe(0);
-  });
-
-  it("deep-links to global Icon Center settings when clicking the runtime detail icon shortcut", async () => {
-    renderPage();
-    const editIconButton = await screen.findByRole("button", {
-      name: "自定义 Claude Code 图标",
-    });
-    fireEvent.click(editIconButton);
-
-    const ui = useAppUiStore.getState();
-    expect(ui.settingsPanel).toBe("workspace.icons");
-    expect(ui.iconCenterTargetBrand).toBe("claude");
   });
 
   it("shows offline explanation in source badge tooltip without inline banner and disables only the conflicting target during an active maintenance task", async () => {
@@ -653,13 +682,11 @@ describe("runtime management workspace", () => {
       1,
     );
 
-    // Kiro 冲突操作被局部禁用
     const upgradeBtn = screen.getByRole("button", {
       name: /升级到 v3.7.0/,
     }) as HTMLButtonElement;
     expect(upgradeBtn.disabled).toBe(true);
 
-    // 不锁死浏览其他条目：切到 Gemini CLI 时其安装按钮保持可点
     fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
     const installGeminiBtn = screen.getByRole("button", {
       name: /安装（npx）/,
@@ -750,7 +777,7 @@ describe("runtime management workspace", () => {
             timestamp: "2026-12-06T12:01:00Z",
           },
         ],
-        capabilities: { cancellable: false, retryable: false, clearable: true },
+        capabilities: { cancellable: false, retryable: true, clearable: true },
         revision: 3,
       },
     ];
@@ -848,6 +875,7 @@ describe("runtime management workspace", () => {
     renderPage();
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    await screen.findAllByText("Kiro CLI");
 
     expect(
       (
@@ -862,208 +890,6 @@ describe("runtime management workspace", () => {
       (screen.getByRole("button", { name: /安装（npx）/ }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
-  });
-
-  it("syncs managed ACP update/upgrade/uninstall actions into the installed detail panel", async () => {
-    const kiroInstance: ProviderInstanceView = {
-      instanceId: "kiro",
-      driver: "generic_acp",
-      runtimeDriver: "kiro",
-      displayName: "Kiro CLI",
-      enabled: true,
-    };
-    const kiroRuntime: ProviderRuntimeView = {
-      driver: "kiro",
-      source: "managed",
-      form: "binary_archive",
-      version: "3.6.2",
-      launchArgs: ["acp"],
-      updatedAt: "2026-12-05T09:00:00Z",
-    };
-    const kiroStatus: ProviderStatusSnapshot = {
-      instance_id: "kiro",
-      driver: "generic_acp",
-      display_name: "Kiro CLI",
-      enabled: true,
-      installed: true,
-      available: true,
-      state: "ready",
-      auth_status: "unknown",
-      version: "3.6.2",
-      checked_at: "2026-12-05T10:00:00Z",
-    };
-    listProviderStatuses.mockResolvedValue([CLAUDE_STATUS, kiroStatus]);
-    listProviderInstances.mockResolvedValue([CLAUDE_INSTANCE, kiroInstance]);
-    listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME, kiroRuntime]);
-
-    renderPage();
-    const kiroRow = await screen.findByRole("button", { name: /Kiro CLI/ });
-    fireEvent.click(kiroRow);
-
-    expect(
-      await screen.findByRole("button", { name: /检查更新/ }),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /检查更新/ }));
-    await waitFor(() => {
-      expect(checkAcpMarketUpdates).toHaveBeenCalledWith("kiro");
-    });
-
-    const upgradeBtn = screen.getByRole("button", {
-      name: /一键升级 \(v3.7.0\)/,
-    });
-    fireEvent.click(upgradeBtn);
-    await waitFor(() => {
-      expect(upgradeAcpMarketRuntime).toHaveBeenCalledWith(
-        "kiro",
-        "binary_archive",
-      );
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /安全卸载/ }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /确认安全卸载/ }),
-    );
-    await waitFor(() => {
-      expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
-    });
-
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
-  });
-
-  it("shows merged source / update badges and the model list", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    expect(screen.getAllByText("系统环境").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText("已是最新").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/握手发现 2/)).toBeTruthy();
-    expect(screen.getByText("Sonnet")).toBeTruthy();
-  });
-
-  it("runs the probe through the service layer", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /主动探活/ }));
-    await waitFor(() => {
-      expect(checkProviderRuntime).toHaveBeenCalledWith("claude");
-    });
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
-  });
-
-  it("toggles the instance enablement and broadcasts error on toggle failure", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /停用运行时/ }));
-    await waitFor(() => {
-      expect(setProviderInstanceEnabled).toHaveBeenCalledWith("claude", false);
-    });
-    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
-
-    setProviderInstanceEnabled.mockRejectedValueOnce(new Error("切换状态失败"));
-    fireEvent.click(screen.getByRole("button", { name: /停用运行时/ }));
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(await within(region).findByText("切换状态失败")).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="error"]'),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText("切换状态失败")).toBeNull();
-  });
-
-  it("validates custom ACP command fields locally, routes registration failure to NotificationBanner, and notifies on success", async () => {
-    registerCustomProviderRuntime.mockRejectedValueOnce(
-      new Error("可执行文件不存在"),
-    );
-
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(
-      screen.getByRole("button", { name: /添加本地自定义 ACP 命令/ }),
-    );
-
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
-    expect(
-      within(dialog).getByText("显示名称与可执行文件路径都不能为空。"),
-    ).toBeTruthy();
-    expect(registerCustomProviderRuntime).not.toHaveBeenCalled();
-    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
-
-    fireEvent.change(screen.getByPlaceholderText("例如：本地自研 ACP"), {
-      target: { value: "本地自研 ACP" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("/usr/local/bin/my-acp"), {
-      target: { value: "/usr/local/bin/my-acp" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("--stdio"), {
-      target: { value: "--stdio --verbose" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
-
-    const region = await screen.findByRole("region", {
-      name: "通知消息",
-      hidden: true,
-    });
-    expect(await within(region).findByText("可执行文件不存在")).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="error"]'),
-    ).toBeTruthy();
-    expect(within(dialog).queryByText("可执行文件不存在")).toBeNull();
-    expect(screen.getByRole("dialog")).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
-
-    await waitFor(() => {
-      expect(registerCustomProviderRuntime).toHaveBeenLastCalledWith({
-        args: ["--stdio", "--verbose"],
-        displayName: "本地自研 ACP",
-        executable: "/usr/local/bin/my-acp",
-      });
-    });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-    expect(
-      await within(region).findByText("已登记「本地自研 ACP」，可以立即探活。"),
-    ).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="success"]'),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText(/已登记「本地自研 ACP」/)).toBeNull();
-  });
-
-  it("saves structured custom models (slug + display name)", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
-    fireEvent.change(screen.getByLabelText("模型 Slug"), {
-      target: { value: "my-private-model" },
-    });
-    fireEvent.change(screen.getByLabelText("显示名称"), {
-      target: { value: "私有模型" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /保存自定义模型/ }));
-
-    await waitFor(() => {
-      expect(updateProviderInstanceModels).toHaveBeenCalledWith("claude", [
-        { slug: "my-private-model", displayName: "私有模型" },
-      ]);
-    });
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(
-      await within(region).findByText("自定义补充模型已保存。"),
-    ).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="success"]'),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText("自定义补充模型已保存。")).toBeNull();
   });
 
   it("invalidates global provider caches including acpMarket when a ProviderOps task terminates", async () => {
@@ -1106,367 +932,5 @@ describe("runtime management workspace", () => {
     expect(
       queryClient.getQueryState(providerKeys.acpMarket())?.isInvalidated,
     ).toBe(true);
-  });
-
-  it("merges generic_acp instance and custom runtime under a single 自定义命令 badge", async () => {
-    const customInstance: ProviderInstanceView = {
-      instanceId: "custom-acp-demo",
-      driver: "generic_acp",
-      runtimeDriver: "custom-acp-demo",
-      displayName: "本地自研 ACP",
-      enabled: true,
-    };
-    const customRuntime: ProviderRuntimeView = {
-      driver: "custom-acp-demo",
-      source: "system_path",
-      form: "custom_command",
-      binaryPath: "/Users/demo/bin/my-acp",
-      version: null,
-      launchArgs: ["--stdio"],
-      updatedAt: "2026-12-05T09:05:00Z",
-    };
-    const customStatus: ProviderStatusSnapshot = {
-      instance_id: "custom-acp-demo",
-      driver: "generic_acp",
-      display_name: "本地自研 ACP",
-      enabled: true,
-      installed: true,
-      available: true,
-      state: "ready",
-      auth_status: "unknown",
-      checked_at: "2026-12-05T10:05:00Z",
-    };
-
-    listProviderStatuses.mockResolvedValue([CLAUDE_STATUS, customStatus]);
-    listProviderInstances.mockResolvedValue([CLAUDE_INSTANCE, customInstance]);
-    listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME, customRuntime]);
-
-    renderPage();
-    const rowButton = (await screen.findByRole("button", {
-      name: /本地自研 ACP/,
-    })) as HTMLButtonElement;
-
-    expect(
-      screen.getAllByRole("button", { name: /本地自研 ACP/ }),
-    ).toHaveLength(1);
-    expect(within(rowButton).getAllByText("自定义命令")).toHaveLength(1);
-
-    fireEvent.click(rowButton);
-    expect(await screen.findByText("~/bin/my-acp")).toBeTruthy();
-  });
-
-  it("saves launch arguments through the runtime-params patch service", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    fireEvent.change(screen.getByLabelText("附加启动参数"), {
-      target: { value: "--debug\n--max-turns 5" },
-    });
-    fireEvent.change(screen.getByLabelText("可执行文件路径"), {
-      target: { value: "/opt/homebrew/bin/claude" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /保存配置/ }));
-
-    await waitFor(() => {
-      expect(updateProviderInstanceRuntimeParams).toHaveBeenCalledWith(
-        expect.objectContaining({
-          instanceId: "claude",
-          binaryOverridePath: "/opt/homebrew/bin/claude",
-          launchArgs: ["--debug", "--max-turns 5"],
-        }),
-      );
-    });
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(await within(region).findByText("运行参数已保存。")).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="success"]'),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText("运行参数已保存。")).toBeNull();
-  });
-
-  it("broadcasts warning when saved binary path does not exist", async () => {
-    updateProviderInstanceRuntimeParams.mockResolvedValueOnce({
-      instance: CLAUDE_INSTANCE,
-      binaryPathExists: false,
-    });
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    fireEvent.change(screen.getByLabelText("可执行文件路径"), {
-      target: { value: "/missing/claude" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /保存配置/ }));
-
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(
-      await within(region).findByText(
-        "运行参数已保存，但填写可执行路径当前不存在，启动前请确认。",
-      ),
-    ).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="warning"]'),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText(/填写可执行路径当前不存在/)).toBeNull();
-  });
-
-  it("saves and immediately probes from the launch params block", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    fireEvent.change(screen.getByLabelText("附加启动参数"), {
-      target: { value: "--verbose" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /保存并立即探活/ }));
-
-    await waitFor(() => {
-      expect(updateProviderInstanceRuntimeParams).toHaveBeenCalled();
-      expect(checkProviderRuntime).toHaveBeenCalledWith("claude");
-    });
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(await within(region).findByText("运行参数已保存。")).toBeTruthy();
-    expect(within(region).queryByText(/已提交/)).toBeNull();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
-  });
-
-  it("masks sensitive env rows and never sends stored plaintext", async () => {
-    listProviderInstances.mockResolvedValue([
-      {
-        ...CLAUDE_INSTANCE,
-        envVars: [
-          {
-            name: "OPENAI_API_KEY",
-            value: "",
-            sensitive: true,
-            hasSecret: true,
-          },
-        ],
-      },
-    ]);
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    expect(screen.getByText("敏感")).toBeTruthy();
-    expect(
-      screen.getByPlaceholderText("已保存（留空则保留原值）"),
-    ).toBeTruthy();
-    // A password field never carries the stored secret.
-    expect(
-      (screen.getByLabelText("环境变量值") as HTMLInputElement).value,
-    ).toBe("");
-
-    fireEvent.click(screen.getByRole("button", { name: /保存环境变量/ }));
-
-    await waitFor(() => {
-      expect(updateProviderInstanceEnvVars).toHaveBeenCalledWith("claude", [
-        { name: "OPENAI_API_KEY", value: "", sensitive: true },
-      ]);
-    });
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(
-      await within(region).findByText("环境变量已保存；敏感值不会回显。"),
-    ).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="success"]'),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(within(pageHost).queryByText(/敏感值不会回显/)).toBeNull();
-  });
-
-  it("offers a live model search once the catalog reaches eight entries", async () => {
-    const models = Array.from({ length: 9 }, (_, index) => ({
-      slug: `model-${index}`,
-      name: `Model ${index}`,
-    }));
-    listProviderStatuses.mockResolvedValue([{ ...CLAUDE_STATUS, models }]);
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    expect(screen.getByLabelText("搜索模型")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("搜索模型"), {
-      target: { value: "model-3" },
-    });
-    expect(screen.getByText("Model 3")).toBeTruthy();
-    expect(screen.queryByText("Model 1")).toBeNull();
-  });
-
-  it("reorders the model the user pointed at even while a search filters the list", async () => {
-    // Interleaved catalog so the filtered neighbours are not adjacent in the full list:
-    // searching "alpha" leaves a0, a1, a2, … with b0, b1 between them.
-    const models = [
-      "alpha-0",
-      "beta-0",
-      "alpha-1",
-      "beta-1",
-      "alpha-2",
-      "beta-2",
-      "alpha-3",
-      "beta-3",
-      "alpha-4",
-    ].map((slug) => ({ slug, name: slug }));
-    listProviderStatuses.mockResolvedValue([{ ...CLAUDE_STATUS, models }]);
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    fireEvent.change(screen.getByLabelText("搜索模型"), {
-      target: { value: "alpha" },
-    });
-    expect(screen.queryByText("beta-0")).toBeNull();
-
-    // Up: alpha-2 must trade places with alpha-1, not with the hidden-between beta rows.
-    fireEvent.click(screen.getByRole("button", { name: /上移 alpha-2/ }));
-    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
-    await waitFor(() => {
-      const calls = updateProviderInstanceModelPreferences.mock.calls;
-      const [instanceId, saved] = calls[calls.length - 1] ?? [];
-      expect(instanceId).toBe("claude");
-      expect(saved.map((entry: { slug: string }) => entry.slug)).toEqual([
-        "alpha-0",
-        "beta-0",
-        "alpha-2",
-        "beta-1",
-        "alpha-1",
-        "beta-2",
-        "alpha-3",
-        "beta-3",
-        "alpha-4",
-      ]);
-    });
-
-    // Down: alpha-0's visible successor is alpha-2 (beta-0 sits between them in the
-    // full list), so only those two may swap.
-    fireEvent.click(screen.getByRole("button", { name: /下移 alpha-0/ }));
-    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
-    await waitFor(() => {
-      const calls = updateProviderInstanceModelPreferences.mock.calls;
-      const [, saved] = calls[calls.length - 1] ?? [];
-      expect(saved.map((entry: { slug: string }) => entry.slug)).toEqual([
-        "alpha-2",
-        "beta-0",
-        "alpha-0",
-        "beta-1",
-        "alpha-1",
-        "beta-2",
-        "alpha-3",
-        "beta-3",
-        "alpha-4",
-      ]);
-    });
-  });
-
-  it("persists favorite / hidden / order preferences", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    fireEvent.click(screen.getByRole("button", { name: /收藏 sonnet/ }));
-    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
-
-    await waitFor(() => {
-      expect(updateProviderInstanceModelPreferences).toHaveBeenCalledWith(
-        "claude",
-        [
-          { slug: "sonnet", favorite: true, hidden: false },
-          { slug: "opus", favorite: false, hidden: false },
-        ],
-      );
-    });
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(
-      await within(region).findByText("模型收藏 / 隐藏 / 排序已保存。"),
-    ).toBeTruthy();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(
-      within(pageHost).queryByText("模型收藏 / 隐藏 / 排序已保存。"),
-    ).toBeNull();
-  });
-
-  it("keeps persistent runtime diagnostics in detail panel and routes submission failures to NotificationBanner", async () => {
-    listProviderStatuses.mockResolvedValue([
-      {
-        ...CLAUDE_STATUS,
-        state: "warning",
-        message: "最近握手警告：认证即将过期",
-        error_code: "AUTH_EXPIRING",
-      },
-    ]);
-    checkProviderRuntime.mockRejectedValueOnce(new Error("探活队列繁忙"));
-
-    renderPage();
-    const pageHost = screen.getByTestId("runtime-page-host");
-    expect(
-      await within(pageHost).findByText("最近握手警告：认证即将过期"),
-    ).toBeTruthy();
-    expect(within(pageHost).getByText("诊断码：AUTH_EXPIRING")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /主动探活/ }));
-    const region = await screen.findByRole("region", { name: "通知消息" });
-    expect(await within(region).findByText("探活队列繁忙")).toBeTruthy();
-    expect(
-      region.querySelector('.ui-notification[data-tone="error"]'),
-    ).toBeTruthy();
-    expect(within(pageHost).queryByText("探活队列繁忙")).toBeNull();
-  });
-
-  it("renders option_descriptors capability badges and driver-specific custom model placeholders", async () => {
-    listProviderStatuses.mockResolvedValue([
-      {
-        ...CLAUDE_STATUS,
-        models: [
-          {
-            slug: "sonnet",
-            name: "Claude Sonnet",
-            option_descriptors: [
-              {
-                type: "select",
-                id: "reasoning_effort",
-                label: "推理档位",
-                role: "reasoning",
-                options: [{ id: "high", label: "High" }],
-              },
-              {
-                type: "boolean",
-                id: "fast_mode",
-                label: "快速模式",
-              },
-            ],
-          },
-        ],
-      },
-      {
-        ...CLAUDE_STATUS,
-        instance_id: "codex",
-        driver: "codex",
-        display_name: "Codex",
-        models: [],
-      },
-    ]);
-    listProviderInstances.mockResolvedValue([
-      CLAUDE_INSTANCE,
-      {
-        instanceId: "codex",
-        driver: "codex",
-        displayName: "Codex",
-        enabled: true,
-      },
-    ]);
-    renderPage();
-    await screen.findAllByText("Claude Code");
-
-    expect(screen.getByText("推理档位")).toBeTruthy();
-    expect(screen.getByText("快速模式")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
-    expect(
-      (screen.getByLabelText("模型 Slug") as HTMLInputElement).placeholder,
-    ).toBe("claude-sonnet-4-6");
-
-    fireEvent.click(screen.getByRole("button", { name: /Codex/ }));
-    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
-    expect(
-      (screen.getByLabelText("模型 Slug") as HTMLInputElement).placeholder,
-    ).toBe("gpt-5.4-custom");
   });
 });

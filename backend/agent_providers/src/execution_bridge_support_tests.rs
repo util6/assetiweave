@@ -27,7 +27,7 @@ async fn session_and_binding(
                 instance_id.clone(),
                 DriverKind::GenericAcp,
             ),
-            storage_layout: StorageLayout::T3Isolated,
+            storage_layout: StorageLayout::AuthOverlay,
             cwd: "/tmp".to_string(),
             extra_roots: Vec::new(),
             permission_mode: PermissionMode::Supervised,

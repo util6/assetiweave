@@ -2,8 +2,11 @@ use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
     ConversationDataCommands,
 };
+use crate::args::OutputFormat;
 use crate::error::CliError;
-use crate::render::{self, CommandOutput, OutputRenderer};
+use crate::render::{
+    self, CommandOutput, ConversationSessionsViewModel, LastSyncView, OutputRenderer,
+};
 use crate::service::CliService;
 use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
@@ -50,14 +53,31 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                 .as_ref()
                 .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
             let window_desc = window.as_ref().map(|window| window.describe());
+
+            // 前置轻量增量同步：先把本地新增会话拉进库，再列举。任何失败都降级为
+            // 单行告警并继续列举，退出码保持 0（#422）。
+            // 仅 Table 模式向 stderr 打印 `Warning:`；JSON 模式通过 `meta.sync.warning`
+            // 暴露，保持 stderr 干净。
+            let presync = service
+                .presync_conversations_for_list(l.no_sync, l.adapter.as_deref())
+                .await;
+            if format == OutputFormat::Table {
+                if let Some(warning) = presync.warning.as_deref() {
+                    eprintln!("Warning: {warning}");
+                }
+            }
+
             let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
-            render::render_conversation_sessions(
+            let last_sync = resolve_last_sync_view(&service, l.adapter.as_deref(), format).await;
+            let vm = ConversationSessionsViewModel::new(
                 &sessions,
-                format,
-                window_desc.as_deref(),
+                window_desc,
                 &watermarks,
+                last_sync,
+                presync,
             );
+            renderer.emit(CommandOutput::structured(vm))?;
         }
         ConversationCommands::Outline(o) => {
             if let Some(ref layer_id) = o.layer {
@@ -263,6 +283,54 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
     Ok(())
 }
 
+/// 折叠表尾 `Last sync:` 的两态（Table 展示与 JSON `meta` 同源取值）。
+///
+/// `last_sync_at` 的语义是「当前作用域内最近一次**成功** session 同步的记录时间」，
+/// 与本次是否执行同步**无关**——所以 `--no-sync` 也要照常读它，否则用户昨天同步过、
+/// 今天为了翻页加 `--no-sync` 就会看到假的 `never`。
+///
+/// **永不失败**：游标表读失败（`SQLITE_BUSY` / 锁竞争）时降级为 [`LastSyncView::Never`]，
+/// Table 模式向 stderr 打一行提示，JSON 模式记入进程日志并保持 stderr 干净，绝不把
+/// 整条 `list` 拖成 exit 1——spec #422 要求「无论何种同步状态，均继续执行会话列表查询并以退出码 0 正常返回」。
+async fn resolve_last_sync_view(
+    service: &CliService,
+    adapter: Option<&str>,
+    format: OutputFormat,
+) -> LastSyncView {
+    let last_sync = service
+        .conversation_last_sync_at(adapter)
+        .await
+        .map_err(|error| format!("{error:#}"));
+
+    let (view, notice) = fold_last_sync_view(last_sync);
+    if let Some(notice) = notice {
+        if format == OutputFormat::Table {
+            eprintln!("Warning: {notice}");
+        } else {
+            tracing::warn!(error = %notice, "conversation list: failed to read last sync time");
+        }
+    }
+    view
+}
+
+/// [`resolve_last_sync_view`] 的纯函数内核（便于单测：不碰 IO，直接喂 `Result`）。
+fn fold_last_sync_view(
+    last_sync: Result<Option<String>, String>,
+) -> (LastSyncView, Option<String>) {
+    match last_sync {
+        Ok(Some(at)) => (LastSyncView::At(at), None),
+        Ok(None) => (LastSyncView::Never, None),
+        Err(error) => {
+            let notice = crate::text::single_line_truncated(
+                &format!("could not read the last sync time ({error})"),
+                200,
+                "…",
+            );
+            (LastSyncView::Never, Some(notice))
+        }
+    }
+}
+
 /// Enable/disable share one path: update SQLite `plugin_enablements`, then
 /// render the exact state the backend persisted (never an optimistic local guess).
 async fn render_adapter_toggle(
@@ -281,3 +349,7 @@ async fn render_adapter_toggle(
     ))?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "conversation_tests.rs"]
+mod tests;

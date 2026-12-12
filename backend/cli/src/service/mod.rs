@@ -2,8 +2,9 @@ use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
 use asset_core::application::{
-    mounting::SourceInput, AppService, AssetRefParams, ImportSkillParams, ListAssetsParams,
-    SourceAddParams, SourceRemoveParams, SourceScanParams,
+    conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, AppService,
+    AssetRefParams, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams,
+    SourceScanParams,
 };
 use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
@@ -11,24 +12,17 @@ use asset_core::domain::{
 use std::sync::Arc;
 
 pub mod account;
+pub mod account_agent;
 pub mod conversation;
+pub mod conversation_presync;
 pub mod harvester;
 pub mod memory;
 pub mod provider;
 pub mod provider_plan;
 pub mod system;
 
-pub struct ConversationSearchCliRequest {
-    pub query: String,
-    pub kinds: Vec<String>,
-    pub semantic_roles: Vec<String>,
-    pub include_answers: Option<bool>,
-    pub limit: usize,
-    pub offset: usize,
-    pub since: Option<String>,
-    pub until: Option<String>,
-    pub timeline: bool,
-}
+/// 会话搜索的 CLI 入参（定义在 [`conversation`] 子模块，这里保留原路径的再导出）。
+pub use conversation::ConversationSearchCliRequest;
 
 pub struct CliService {
     app_service: AppService,
@@ -44,7 +38,10 @@ impl CliService {
                 // #378: boot the provider control plane and make its execution
                 // bridge this process's single AgentExecutionPort so AI work no
                 // longer reads the legacy agent-market tables.
-                let providers = crate::provider_control_plane::bootstrap().await?;
+                let providers = crate::provider_control_plane::bootstrap(
+                    MainDbManagedStreamPort::from_app_service(&app_service),
+                )
+                .await?;
                 if let Some(runtime) =
                     asset_core::infrastructure::runtime::current_process_runtime()
                 {
@@ -106,6 +103,11 @@ impl CliService {
     /// `aiwc provider` 操作门面（#381）。
     pub fn provider(&self) -> provider::ProviderOperations<'_> {
         provider::ProviderOperations::new(&self.provider_service)
+    }
+
+    /// `aiwc account` 控制面 Agent 账号资产门面（#420）。
+    pub fn agent_account(&self) -> account_agent::AgentAccountOperations<'_> {
+        account_agent::AgentAccountOperations::new(&self.provider_service)
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {
@@ -383,95 +385,6 @@ impl CliService {
         self.app_service
             .list_target_profile_descriptors()
             .context("failed to list target profile descriptors")
-    }
-
-    // --- Conversations ---
-
-    pub async fn search_conversations(
-        &self,
-        request: ConversationSearchCliRequest,
-    ) -> Result<asset_core::application::ConversationSearchResult> {
-        let params = asset_core::application::ConversationSearchParams {
-            record_kind: None,
-            adapter_id: None,
-            source_id: None,
-            project_path: None,
-            query: request.query,
-            content_types: vec![],
-            card_kinds: request.kinds,
-            semantic_roles: request.semantic_roles,
-            include_prompts: None,
-            include_cards: None,
-            include_answers: request.include_answers,
-            since: request.since,
-            until: request.until,
-            timeline: request.timeline,
-            limit: Some(request.limit),
-            offset: Some(request.offset),
-            search_options: None,
-        };
-        self.app_service
-            .search_conversation_records(params)
-            .await
-            .context("failed to search conversation records")
-    }
-
-    pub async fn list_conversation_sessions(
-        &self,
-        args: &crate::args::conversation::ConversationListArgs,
-        since: Option<String>,
-    ) -> Result<Vec<asset_core::domain::conversations::ConversationSessionListItem>> {
-        let project_path = if args.current_project {
-            std::env::current_dir()
-                .ok()
-                .map(|p| p.to_string_lossy().to_string())
-        } else {
-            args.project.clone()
-        };
-        let base_params = asset_core::application::ConversationSessionListParams {
-            adapter_id: args.adapter.clone(),
-            source_id: None,
-            query: args.query.clone(),
-            limit: Some(args.limit),
-            offset: Some(args.offset),
-            project_path,
-            since,
-            until: None,
-            window: None,
-            range: None,
-            parent_session_id: args.parent.clone(),
-            order_asc: false,
-            model_tag_ids: None,
-        };
-
-        if !args.unprocessed {
-            return self
-                .app_service
-                .list_conversation_sessions(base_params)
-                .await
-                .context("failed to list conversation sessions");
-        }
-
-        // 未处理过滤与分页顺序由后端统一收口（过滤在分页之前完成）。
-        self.app_service
-            .list_unprocessed_conversation_sessions(
-                asset_core::application::memory::UnprocessedSessionScanParams {
-                    list: base_params,
-                    limit: args.limit,
-                    offset: args.offset,
-                },
-            )
-            .await
-            .context("failed to list unprocessed conversation sessions")
-    }
-
-    pub async fn list_conversation_adapters(
-        &self,
-    ) -> Result<Vec<asset_core::domain::conversations::ConversationAdapter>> {
-        self.app_service
-            .list_conversation_adapters()
-            .await
-            .context("failed to list conversation adapters")
     }
 
     // --- Sub-operations Accessors ---

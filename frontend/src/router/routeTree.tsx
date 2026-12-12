@@ -18,6 +18,7 @@ import { AppSkeleton } from "../components/foundation/skeleton";
 import { buildRecentQueryParams } from "../components/memory/recent/recentModel";
 import { TaskNotificationBubble } from "../components/tasks/TaskNotificationBubble";
 import { useConversationUiStore } from "../store/ui/conversationUiStore";
+import { useAppUiStore } from "../store/ui/appUiStore";
 import { useMemoryUiStore } from "../store/ui/memoryUiStore";
 import { useUsageUiStore } from "../store/ui/usageUiStore";
 import { useWorkspaceContext } from "./WorkspaceContext";
@@ -71,6 +72,10 @@ const AgentWorkspacePage = lazyRouteComponent(
 const RuntimeManagementPage = lazyRouteComponent(
   () => import("../pages/runtime/RuntimeManagementPage"),
   "RuntimeManagementPage",
+);
+const AccountsPage = lazyRouteComponent(
+  () => import("../pages/accounts/AccountsPage"),
+  "AccountsPage",
 );
 
 function ListPending() {
@@ -227,6 +232,13 @@ function ConversationsWebRecordsView() {
           current?.nonce === nonce ? null : current,
         )
       }
+      onOpenAccountsWebTab={() => {
+        useAppUiStore.getState().requestAccountsTab("web");
+        navigateToWorkspaceRoute({
+          headerTabId: "accounts",
+          subNavId: "agent",
+        });
+      }}
       onOpenSettings={onOpenSettings}
       onReturnToMemory={(subNavId) =>
         navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
@@ -275,7 +287,33 @@ function AgentWorkspaceView() {
 }
 
 function RuntimeManagementView() {
-  return <RuntimeManagementPage />;
+  const { navigateToWorkspaceRoute } = useWorkspaceContext();
+  return (
+    <RuntimeManagementPage
+      onOpenAccounts={(target) => {
+        useAppUiStore.getState().requestAccountsTab("agent", target);
+        navigateToWorkspaceRoute({
+          headerTabId: "accounts",
+          subNavId: "agent",
+        });
+      }}
+    />
+  );
+}
+
+function AccountsView() {
+  const { navigateToWorkspaceRoute } = useWorkspaceContext();
+  return (
+    <AccountsPage
+      onOpenEngineLedger={() => {
+        useAppUiStore.getState().requestRuntimeTab("installed");
+        navigateToWorkspaceRoute({
+          headerTabId: "runtime",
+          subNavId: "installed",
+        });
+      }}
+    />
+  );
 }
 
 function UnderConstructionView() {
@@ -442,6 +480,13 @@ export const runtimeRoute = createRoute({
   pendingComponent: ColumnsPending,
 });
 
+export const accountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/agent",
+  component: AccountsView,
+  pendingComponent: ColumnsPending,
+});
+
 export const underConstructionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/under-construction",
@@ -469,6 +514,7 @@ export const routeTree = rootRoute.addChildren([
   memoryRecallRoute,
   agentWorkspaceRoute,
   runtimeRoute,
+  accountsRoute,
   underConstructionRoute,
   wildcardRoute,
 ]);

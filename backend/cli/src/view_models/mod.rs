@@ -1,5 +1,7 @@
 pub mod account;
 pub use account::*;
+pub mod account_agent;
+pub use account_agent::*;
 pub mod adapter_upgrade;
 pub use adapter_upgrade::*;
 pub mod adapter_toggle;

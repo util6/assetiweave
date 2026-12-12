@@ -1,8 +1,11 @@
 //! Zero-I/O, zero-database pure domain contracts for the AssetIWeave control plane.
 //!
-//! This crate is the bottom-most leaf node of the five-crate control-plane topology:
-//! `agent_contracts` <- `agent_engine` <- `agent_providers` <- `agent_orchestrator` <- `remote-control`.
-//! `asset_core` depends solely on `agent_contracts` via [`AgentExecutionPort`].
+//! This crate is the bottom-most leaf of the control-plane topology:
+//! `agent_contracts` <- `agent_engine` <- `agent_providers`, with `asset_core` depending on
+//! `agent_contracts` alone through the narrow ports declared here. `agent_providers` never
+//! depends on `agent_engine` or `asset_core` in production, which is why every port that
+//! crosses back towards the main database is declared in this crate and injected at the
+//! host composition root.
 
 pub mod acp_flavor;
 pub mod adapter;
@@ -12,8 +15,10 @@ pub mod events;
 pub mod execution_port;
 pub mod extensions;
 pub mod ids;
+pub mod managed_stream_port;
 pub mod permission_lock;
 pub mod provider;
+pub mod quota;
 pub mod workload;
 
 pub mod ai_binding;
@@ -27,7 +32,7 @@ pub use adapter::{
     ProviderSession, ProviderThreadBinding, ProviderThreadSnapshot, RollbackTarget,
     RollbackThreadRequest, RuntimeRequestResponse, SelectionTransitionPlan,
     SelectionTransitionRequest, SelectionTransitionStrategy, StartTurnRequest, SteerTurnRequest,
-    TurnMessageInput,
+    TurnMessageInput, UsageReadPermit,
 };
 pub use ai_binding::{AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot};
 pub use envelope::{
@@ -50,13 +55,16 @@ pub use execution_port::{
 };
 pub use extensions::{
     EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,
-    PromptPackInput, PromptPacker, StorageLayout, T3CompatPacker,
+    PromptPackInput, PromptPacker, StandardPromptPacker, StorageLayout,
 };
 pub use ids::{
     CheckpointId, CommandId, ContextHandoffId, DriverKind, EnvironmentId, EventId, FailoverPoolId,
     ItemId, MessageId, PortablePath, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
     ProviderTurnId, RunId, RuntimeRequestId, SubagentId, TeamSlotId, TeamWorkspaceId, ThreadId,
     TurnId,
+};
+pub use managed_stream_port::{
+    ManagedConversationStream, ManagedConversationStreamPort, ManagedConversationStreamPortError,
 };
 pub use permission_lock::{plan_permission_relock, PermissionLockOption, PermissionRelock};
 pub use provider::{
@@ -67,6 +75,10 @@ pub use provider::{
     ProviderOptionSelection, ProviderStatusSnapshot, UsageLimitWindow, UsageLimitsSnapshot,
     UsageUnavailableReason, UsageWindowKind, CLAUDE_AUTO_COMPACT_MAX_TOKENS,
     CLAUDE_AUTO_COMPACT_MIN_TOKENS, DEFAULT_MODEL_SENTINEL, DISTRIBUTION_PREFERENCE_VALUES,
+};
+pub use quota::{
+    classify_quota_mode, refresh_policy_for, QuotaMode, RefreshPolicy, UsageBalance,
+    UsageRefreshTrigger,
 };
 pub use workload::{
     admission_for_purpose, evaluate_requirements, missing_capabilities, AiWorkloadClass,

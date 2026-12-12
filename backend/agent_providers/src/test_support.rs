@@ -15,7 +15,7 @@ use agent_contracts::{
     ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
     ProviderThreadBinding, ProviderThreadId, ProviderThreadSnapshot, ProviderTurnId,
     RollbackThreadRequest, RuntimeRequestResponse, StartTurnRequest, SteerTurnRequest,
-    TurnTerminalStatus, TurnUsage, UsageLimitsSnapshot,
+    TurnTerminalStatus, TurnUsage, UsageLimitsSnapshot, UsageReadPermit,
 };
 use async_trait::async_trait;
 use chrono::Utc;
@@ -71,6 +71,7 @@ pub struct FakeAdapter {
     close_wedges: std::sync::atomic::AtomicBool,
     capability_handshakes: AtomicUsize,
     handshake_version: Mutex<Option<String>>,
+    usage_reads: AtomicUsize,
 }
 
 impl FakeAdapter {
@@ -105,6 +106,7 @@ impl FakeAdapter {
             close_wedges: std::sync::atomic::AtomicBool::new(false),
             capability_handshakes: AtomicUsize::new(0),
             handshake_version: Mutex::new(Some("9.9.9".to_string())),
+            usage_reads: AtomicUsize::new(0),
         }
     }
 
@@ -117,6 +119,12 @@ impl FakeAdapter {
     /// How many times the zero-session capability handshake seam was called.
     pub fn capability_handshakes(&self) -> usize {
         self.capability_handshakes.load(Ordering::SeqCst)
+    }
+
+    /// How many times the quota seam was reached. This is the number the `ManualOnly`
+    /// guard must keep at zero for an automatic flow.
+    pub fn usage_reads(&self) -> usize {
+        self.usage_reads.load(Ordering::SeqCst)
     }
 
     /// Overrides the version the zero-session handshake reports.
@@ -355,7 +363,9 @@ impl ProviderAdapter for FakeAdapter {
     async fn read_usage_limits(
         &self,
         _config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        self.usage_reads.fetch_add(1, Ordering::SeqCst);
         Ok(self.usage.lock().expect("lock").clone())
     }
 
@@ -658,6 +668,30 @@ impl TestService {
         }
     }
 
+    /// Builds a sandboxed service with an injected managed-stream port.
+    pub async fn with_managed_stream_port(
+        port: Arc<dyn agent_contracts::ManagedConversationStreamPort>,
+    ) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = ControlPlanePaths::rooted_at(dir.path().join("home"));
+        let anchors = sandbox_anchors(dir.path());
+        let service = ProviderService::open(ProviderServiceOptions {
+            paths: Some(paths.clone()),
+            anchors: Some(anchors.clone()),
+            manifest_cache_path: Some(dir.path().join("no-manifest-cache.json")),
+            managed_stream_port: Some(port),
+            ..ProviderServiceOptions::default()
+        })
+        .await
+        .expect("service opens");
+        Self {
+            dir,
+            service,
+            anchors,
+            paths,
+        }
+    }
+
     pub async fn register_adapter(&self, adapter: Arc<FakeAdapter>) {
         self.service.register_adapter(adapter);
     }
@@ -684,13 +718,13 @@ impl TestService {
 }
 
 pub fn sandbox_anchors(root: &std::path::Path) -> PathAnchors {
-    PathAnchors {
-        home: root.join("user"),
-        config: root.join("config"),
-        local_data: root.join("local-data"),
-        data: root.join("data"),
-        cache: root.join("cache"),
-    }
+    PathAnchors::rooted(
+        root.join("user"),
+        root.join("config"),
+        root.join("local-data"),
+        root.join("data"),
+        root.join("cache"),
+    )
 }
 
 pub fn model(slug: &str) -> ModelDescriptor {

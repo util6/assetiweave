@@ -23,6 +23,7 @@ agent_providers = { path = "../backend/agent_providers" }
 asset_core = { path = "../backend/asset_core" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"
+async-trait = "0.1"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 config = { version = "=0.15.25", default-features = false }

@@ -19,7 +19,8 @@ fn plan() -> (tempfile::TempDir, SandboxPlan) {
     let plan = plan_layout(
         root.path(),
         &config.instance_id,
-        agent_contracts::StorageLayout::T3Isolated,
+        crate::sandbox::SandboxLayout::AuthOverlay,
+        None,
         None,
     );
     (root, plan)

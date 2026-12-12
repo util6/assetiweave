@@ -2,11 +2,10 @@ use std::collections::BTreeMap;
 
 use agent_contracts::{
     DriverKind, PortablePath, ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId,
-    StorageLayout,
 };
 
 use super::{build_child_environment, is_safe_inherited, is_sensitive_name};
-use crate::sandbox::plan_layout;
+use crate::sandbox::{plan_layout, SandboxLayout};
 
 fn config() -> ProviderInstanceConfig {
     ProviderInstanceConfig::new(
@@ -15,12 +14,23 @@ fn config() -> ProviderInstanceConfig {
     )
 }
 
-fn plan() -> crate::sandbox::SandboxPlan {
+fn overlay_plan() -> crate::sandbox::SandboxPlan {
     plan_layout(
         tempfile::tempdir().expect("root").path(),
         &ProviderInstanceId::parse("alpha").expect("instance"),
-        StorageLayout::T3Isolated,
+        SandboxLayout::AuthOverlay,
+        Some(std::path::Path::new("/Users/host")),
         None,
+    )
+}
+
+fn isolated_plan() -> crate::sandbox::SandboxPlan {
+    plan_layout(
+        tempfile::tempdir().expect("root").path(),
+        &ProviderInstanceId::parse("alpha").expect("instance"),
+        SandboxLayout::IsolatedData,
+        Some(std::path::Path::new("/Users/host")),
+        Some(std::path::Path::new("/Users/host/.config")),
     )
 }
 
@@ -28,8 +38,9 @@ fn native_plan() -> crate::sandbox::SandboxPlan {
     plan_layout(
         tempfile::tempdir().expect("root").path(),
         &ProviderInstanceId::parse("alpha").expect("instance"),
-        StorageLayout::NativePrimary,
+        SandboxLayout::NativePrimary,
         Some(std::path::Path::new("/Users/host")),
+        None,
     )
 }
 
@@ -69,7 +80,7 @@ fn host_env() -> BTreeMap<String, String> {
 
 #[test]
 fn strips_only_cross_provider_credentials_and_parent_session_markers() {
-    let env = build_child_environment(&host_env(), &config(), &plan());
+    let env = build_child_environment(&host_env(), &config(), &overlay_plan());
     for name in [
         "OPENAI_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -86,7 +97,7 @@ fn strips_only_cross_provider_credentials_and_parent_session_markers() {
 
 #[test]
 fn inherits_the_real_host_toolchain_proxy_and_home_layout_pointers() {
-    let env = build_child_environment(&host_env(), &config(), &plan());
+    let env = build_child_environment(&host_env(), &config(), &overlay_plan());
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
     assert_eq!(env.get("LANG").map(String::as_str), Some("en_US.UTF-8"));
     assert_eq!(env.get("LC_ALL").map(String::as_str), Some("en_US.UTF-8"));
@@ -113,24 +124,44 @@ fn inherits_the_real_host_toolchain_proxy_and_home_layout_pointers() {
 }
 
 #[test]
-fn isolated_layout_still_redirects_home_and_xdg_roots() {
-    let plan = plan();
-    let env = build_child_environment(&host_env(), &config(), &plan);
-    assert_eq!(
-        env.get("HOME").expect("HOME"),
-        &plan.home().to_string_lossy().into_owned()
-    );
-    assert_eq!(
-        env.get("XDG_CONFIG_HOME").expect("config"),
-        &plan.config().to_string_lossy().into_owned()
-    );
+fn auth_overlay_keeps_the_real_host_home_and_xdg_roots() {
+    let env = build_child_environment(&host_env(), &config(), &overlay_plan());
+    assert_eq!(env.get("HOME").map(String::as_str), Some("/Users/host"));
+    for name in [
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "TMPDIR",
+    ] {
+        assert!(!env.contains_key(name), "{name} must stay native");
+    }
     assert_eq!(
         env.get("ASSETIWEAVE_INSTANCE_ID").map(String::as_str),
         Some("alpha")
     );
     assert_eq!(
         env.get("ASSETIWEAVE_STORAGE_LAYOUT").map(String::as_str),
-        Some("t3_isolated")
+        Some("auth_overlay")
+    );
+}
+
+#[test]
+fn isolated_data_redirects_only_the_data_root() {
+    let plan = isolated_plan();
+    let env = build_child_environment(&host_env(), &config(), &plan);
+    assert_eq!(env.get("HOME").map(String::as_str), Some("/Users/host"));
+    assert_eq!(
+        env.get("XDG_CONFIG_HOME").expect("config"),
+        "/Users/host/.config"
+    );
+    assert_eq!(
+        env.get("XDG_DATA_HOME").expect("data"),
+        plan.data().to_string_lossy().as_ref()
+    );
+    assert!(!env.contains_key("XDG_CACHE_HOME"));
+    assert_eq!(
+        env.get("ASSETIWEAVE_STORAGE_LAYOUT").map(String::as_str),
+        Some("isolated_data")
     );
 }
 
@@ -157,7 +188,7 @@ fn explicit_instance_override_wins_over_host_credential() {
         sensitive: true,
         secret_ref: None,
     });
-    let env = build_child_environment(&host_env(), &config, &plan());
+    let env = build_child_environment(&host_env(), &config, &overlay_plan());
     assert_eq!(
         env.get("OPENAI_API_KEY").map(String::as_str),
         Some("sk-instance")
@@ -173,13 +204,13 @@ fn unresolved_secret_reference_is_not_exported() {
         sensitive: true,
         secret_ref: Some("provider/openai".to_string()),
     });
-    let env = build_child_environment(&host_env(), &config, &plan());
+    let env = build_child_environment(&host_env(), &config, &overlay_plan());
     assert!(!env.contains_key("OPENAI_API_KEY"));
 }
 
 #[test]
-fn tilde_in_override_expands_to_isolated_home() {
-    let plan = plan();
+fn tilde_in_override_expands_to_the_host_home() {
+    let plan = overlay_plan();
     let mut config = config();
     config.env_overrides.push(ProviderEnvVar {
         name: "MY_CONFIG".to_string(),
@@ -237,6 +268,6 @@ fn portable_path_configuration_is_accepted() {
     let mut config = config();
     config.isolated_dir =
         Some(PortablePath::parse("~/.assetiweave/instances/alpha").expect("path"));
-    let env = build_child_environment(&host_env(), &config, &plan());
+    let env = build_child_environment(&host_env(), &config, &overlay_plan());
     assert!(!env.contains_key("OPENAI_API_KEY"));
 }

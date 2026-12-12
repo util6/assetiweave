@@ -20,6 +20,33 @@ impl Renderable for Dummy {
     }
 }
 
+/// 携带同级 `meta` 的样例：模拟 `conversation list` 的新鲜度元数据。
+struct DummyWithMeta {
+    payload: serde_json::Value,
+    meta: serde_json::Value,
+}
+
+impl Renderable for DummyWithMeta {
+    fn render_human(&self, w: &mut dyn io::Write, ctx: &OutputContext) -> io::Result<()> {
+        writeln!(w, "human color={}", ctx.color)
+    }
+
+    fn to_json_data(&self) -> serde_json::Value {
+        self.payload.clone()
+    }
+
+    fn to_json_meta(&self) -> Option<serde_json::Value> {
+        Some(self.meta.clone())
+    }
+}
+
+fn sync_meta() -> serde_json::Value {
+    json!({
+        "last_sync_at": "2026-12-11T01:20:03Z",
+        "sync": { "status": "ok", "warning": serde_json::Value::Null }
+    })
+}
+
 fn renderer(format: OutputFormat, color: bool) -> OutputRenderer {
     OutputRenderer::new(OutputContext::new(format, color, color))
 }
@@ -46,6 +73,123 @@ fn json_mode_wraps_structured_payload_in_ok_envelope() {
     assert_eq!(parsed["ok"], json!(true));
     assert_eq!(parsed["data"]["answer"], json!(42));
     assert!(text.ends_with('\n'), "json envelope ends with newline");
+}
+
+#[test]
+fn json_envelope_without_meta_keeps_two_keys_and_frozen_bytes() {
+    let renderer = renderer(OutputFormat::Json, false);
+    let text = emit_to_string(
+        CommandOutput::structured(Dummy {
+            payload: json!({"answer": 42}),
+        }),
+        &renderer,
+    );
+
+    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let envelope = parsed.as_object().expect("envelope is a json object");
+    assert_eq!(
+        envelope.len(),
+        2,
+        "items that omit meta keep the original two-key envelope"
+    );
+    assert!(envelope.contains_key("ok"));
+    assert!(envelope.contains_key("data"));
+    assert!(
+        parsed.get("meta").is_none(),
+        "absent meta must not be synthesized as null"
+    );
+    // 冻结改造前的输出字节：不提供 meta 的命令必须零协议漂移。
+    assert_eq!(
+        text, "{\n  \"ok\": true,\n  \"data\": {\n    \"answer\": 42\n  }\n}\n",
+        "json envelope bytes are frozen for meta-less items"
+    );
+}
+
+#[test]
+fn json_envelope_appends_meta_alongside_data() {
+    let renderer = renderer(OutputFormat::Json, false);
+    let text = emit_to_string(
+        CommandOutput::structured(DummyWithMeta {
+            payload: json!([{"session_id": "abc"}]),
+            meta: sync_meta(),
+        }),
+        &renderer,
+    );
+
+    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let envelope = parsed.as_object().expect("envelope is a json object");
+    assert_eq!(envelope.len(), 3, "meta is a sibling third key");
+    assert_eq!(
+        parsed["data"],
+        json!([{"session_id": "abc"}]),
+        "meta never mutates the data payload"
+    );
+    assert_eq!(
+        parsed["meta"]["last_sync_at"],
+        json!("2026-12-11T01:20:03Z")
+    );
+    assert_eq!(parsed["meta"]["sync"]["status"], json!("ok"));
+    assert!(parsed["meta"]["sync"]["warning"].is_null());
+    assert!(
+        parsed["meta"].is_object() && parsed["data"].is_array(),
+        "meta and data stay at the same level"
+    );
+    assert!(text.ends_with('\n'), "json envelope ends with newline");
+    assert_eq!(
+        text,
+        concat!(
+            "{\n",
+            "  \"ok\": true,\n",
+            "  \"data\": [\n",
+            "    {\n",
+            "      \"session_id\": \"abc\"\n",
+            "    }\n",
+            "  ],\n",
+            "  \"meta\": {\n",
+            "    \"last_sync_at\": \"2026-12-11T01:20:03Z\",\n",
+            "    \"sync\": {\n",
+            "      \"status\": \"ok\",\n",
+            "      \"warning\": null\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        ),
+        "meta is appended last, after ok and data"
+    );
+}
+
+#[test]
+fn table_mode_ignores_meta_in_human_view() {
+    let renderer = renderer(OutputFormat::Table, false);
+    let text = emit_to_string(
+        CommandOutput::structured(DummyWithMeta {
+            payload: json!([{"session_id": "abc"}]),
+            meta: sync_meta(),
+        }),
+        &renderer,
+    );
+
+    assert_eq!(
+        text, "human color=false\n",
+        "meta must not leak into tables"
+    );
+}
+
+#[test]
+fn json_error_envelope_never_carries_meta() {
+    let renderer = renderer(OutputFormat::Json, false);
+    let err = CliError::new("SYNC_FAILED", "sync blew up");
+
+    let mut out: Vec<u8> = Vec::new();
+    let mut eout: Vec<u8> = Vec::new();
+    renderer
+        .emit_error_to(&err, &mut out, &mut eout)
+        .expect("emit error");
+
+    let parsed: serde_json::Value = serde_json::from_str(&String::from_utf8(out).unwrap()).unwrap();
+    let envelope = parsed.as_object().expect("error envelope is a json object");
+    assert_eq!(envelope.len(), 2, "error envelope keeps ok/error only");
+    assert!(parsed.get("meta").is_none());
 }
 
 #[test]

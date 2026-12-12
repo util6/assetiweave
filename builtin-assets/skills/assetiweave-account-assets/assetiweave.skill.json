@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "assetiweave.account-assets",
+  "content_version": "1.0.0",
+  "engine_contract": ">=3",
+  "entry": "SKILL.md",
+  "capabilities": [
+    "account.list",
+    "account.get",
+    "account.verify",
+    "provider.instance.list",
+    "provider.instance.get",
+    "provider.instance.handshake",
+    "provider.usage.get",
+    "provider.usage.refresh",
+    "account.import.preview",
+    "account.import.apply"
+  ]
+}

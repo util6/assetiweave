@@ -88,8 +88,9 @@ const PARENT_SESSION_PREFIXES: &[&str] = &[
 /// Builds the complete environment for one provider child process.
 ///
 /// Layers: inherited host environment (minus cross-provider credentials and parent session
-/// markers) → sandbox/plan values (HOME, XDG roots, TEMP under the instance layout) → the
-/// instance's explicit `env_overrides`, which always win.
+/// markers) → the sandbox plan's pins (empty under `NativePrimary` / `AuthOverlay`, so the host's
+/// own `HOME` and `XDG_*` survive untouched) → the instance's explicit `env_overrides`, which
+/// always win.
 pub fn build_child_environment(
     host: &BTreeMap<String, String>,
     config: &ProviderInstanceConfig,
@@ -116,11 +117,7 @@ pub fn build_child_environment(
     );
     env.insert(
         "ASSETIWEAVE_STORAGE_LAYOUT".to_string(),
-        match plan.layout() {
-            agent_contracts::StorageLayout::T3Isolated => "t3_isolated",
-            agent_contracts::StorageLayout::NativePrimary => "native_primary",
-        }
-        .to_string(),
+        plan.layout().as_str().to_string(),
     );
 
     for variable in &config.env_overrides {

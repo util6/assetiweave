@@ -8,10 +8,19 @@
  * 非 Tauri 运行（`pnpm dev` 纯浏览器预览）时读接口降级为空数据，写/探活接口显式拦截。
  */
 import { invoke } from "@tauri-apps/api/core";
+import type {
+  AccountImportPreviewView,
+  AccountImportReportView,
+  CreateGatewayInstanceInput,
+  GatewayTemplateView,
+  OfficialOAuthLoginInput,
+} from "../types/accountImport";
 import type { TaskView } from "../types/taskCenter";
 import type {
+  AccountUsageSource,
   AcpMarketCatalogView,
   AcpRegistrySourceView,
+  CreateProviderInstanceInput,
   ProviderCustomModelInput,
   ProviderEnvVarInput,
   ProviderInstanceView,
@@ -20,11 +29,13 @@ import type {
   ProviderRuntimeView,
   ProviderStatusSnapshot,
   RegisterCustomProviderRuntimeInput,
+  UpdateProviderInstanceInput,
   UpdateRuntimeParamsResult,
 } from "../types/agentProviders";
 import { isTauriRuntime } from "./runtime";
 
 const EMPTY_STATUSES: ProviderStatusSnapshot[] = [];
+const EMPTY_USAGE_SOURCES: AccountUsageSource[] = [];
 const EMPTY_INSTANCES: ProviderInstanceView[] = [];
 const EMPTY_RUNTIMES: ProviderRuntimeView[] = [];
 const EMPTY_REGISTRY_SOURCE: AcpRegistrySourceView = {
@@ -84,6 +95,46 @@ export async function setProviderInstanceEnabled(
   assertTauriRuntime();
   return invoke<ProviderStatusSnapshot>("set_provider_instance_enabled", {
     params: { instanceId, enabled },
+  });
+}
+
+/**
+ * 新建受管账号实例。
+ *
+ * `storageLayout` 必填：静默走默认值正是导入账号拿到「没人选过的目录策略」的原因。
+ * 凭据不从这里提交 —— 它由登录或外部账号导入写入 0600 凭据库。
+ */
+export async function createProviderInstance(
+  input: CreateProviderInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("create_provider_instance", {
+    params: input,
+  });
+}
+
+/** 账号资产 patch：缺省字段保持库中原值，凭据引用不被覆盖。 */
+export async function updateProviderInstance(
+  input: UpdateProviderInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("update_provider_instance", {
+    params: input,
+  });
+}
+
+/**
+ * 物理删除受管实例及其凭据。
+ *
+ * `native_primary` 实例是本机该引擎的唯一原生槽位，控制面会拒绝删除并以校验错误返回，
+ * 调用方应改为提供「停用」。
+ */
+export async function deleteProviderInstance(
+  instanceId: string,
+): Promise<void> {
+  assertTauriRuntime();
+  return invoke<void>("delete_provider_instance", {
+    params: { instanceId },
   });
 }
 
@@ -224,5 +275,118 @@ export async function uninstallProviderRuntime(
   assertTauriRuntime();
   return invoke<TaskView>("uninstall_provider_runtime", {
     params: { driver, disableInstances },
+  });
+}
+
+// ---- 外部账号导入与网关模板（工单 418） --------------------------------------
+
+const EMPTY_IMPORT_PREVIEW: AccountImportPreviewView = {
+  items: [],
+  unreadable: [],
+  newCount: 0,
+  refreshableCount: 0,
+  alreadyUpToDateCount: 0,
+  conflictCount: 0,
+  root: null,
+  rootOrigin: null,
+};
+
+const EMPTY_IMPORT_REPORT: AccountImportReportView = {
+  imported: [],
+  refreshed: [],
+  probed: [],
+  skipped: 0,
+  failed: [],
+};
+
+/**
+ * 只读预览外部账号库：源目录 100% 零写入。
+ *
+ * `path` 为空时后端按「显式目录 → 环境变量 → 数据根指针 → 默认目录 → 历史目录」
+ * 的优先级自行探测。
+ */
+export async function previewAccountImport(
+  path?: string | null,
+): Promise<AccountImportPreviewView> {
+  if (!isTauriRuntime()) return EMPTY_IMPORT_PREVIEW;
+  return invoke<AccountImportPreviewView>("preview_account_import", {
+    params: { path: path ?? null },
+  });
+}
+
+/** 执行导入：写入 `0600` 凭证库并当场物化引擎原生凭证，再派发后台两阶段探活。 */
+export async function applyAccountImport(
+  path?: string | null,
+): Promise<AccountImportReportView> {
+  assertTauriRuntime();
+  return invoke<AccountImportReportView>("apply_account_import", {
+    params: { path: path ?? null },
+  });
+}
+
+/** 内置 Coding Plan / 兼容网关模板注册表。 */
+export async function listGatewayTemplates(): Promise<GatewayTemplateView[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<GatewayTemplateView[]>("list_gateway_templates");
+}
+
+/** 用模板创建实例；API Key 只落 `0600` 敏感环境文件，绝不明文入 SQLite。 */
+export async function createGatewayInstance(
+  input: CreateGatewayInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("create_gateway_instance", {
+    params: {
+      templateId: input.templateId,
+      host: input.host,
+      instanceId: input.instanceId,
+      displayName: input.displayName ?? null,
+      baseUrl: input.baseUrl ?? null,
+      apiKey: input.apiKey,
+      defaultModel: input.defaultModel ?? null,
+    },
+  });
+}
+
+/**
+ * 官方 OAuth 隔离登录（ADR-0017 三阶段后台流水线：物化隔离目录 → 原厂授权 → 零污染探活）。
+ *
+ * 立即返回任务句柄；隔离凭证落盘后后端自动回填身份与协议能力缓存，且绝不触碰本机默认主号。
+ */
+export async function startOfficialOAuthLogin(
+  input: OfficialOAuthLoginInput,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("start_official_oauth_login", {
+    params: {
+      instanceId: input.instanceId,
+      driver: input.driver,
+      displayName: input.displayName ?? null,
+    },
+  });
+}
+
+/** 读取全部账号的缓存配额快照（纯缓存，零上游请求、零子进程）。 */export async function listAccountUsageSources(): Promise<AccountUsageSource[]> {
+  if (!isTauriRuntime()) return EMPTY_USAGE_SOURCES;
+  return invoke<AccountUsageSource[]>("list_account_usage_sources");
+}
+
+/**
+ * 进入一级「账号」工作区触发的自动批量刷新（ADR-0017 两阶段流水线）。
+ *
+ * 后端按冷却窗口裁决：`manual_only` 账号恒定跳过，上游调用次数严格为 0。
+ */
+export async function refreshAccountUsageSources(): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("refresh_account_usage_sources");
+}
+
+/** 单账号显式「刷新配额」：唯一允许触达 `manual_only` 账号上游的路径。 */
+export async function refreshAccountUsageSource(
+  instanceId: string,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("refresh_account_usage_source", {
+    params: { instanceId },
   });
 }

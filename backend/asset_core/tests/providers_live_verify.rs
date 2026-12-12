@@ -49,6 +49,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 use agent_contracts::{
@@ -71,8 +75,13 @@ use serde_json::{json, Value};
 /// The golden triangle the gate always verifies unless `--provider` narrows it.
 const GOLDEN_TRIANGLE: [&str; 3] = ["opencode", "antigravity", "codex"];
 
-/// Optional engine verified only when the host has it installed.
-const OPTIONAL_ENGINES: [&str; 1] = ["claude"];
+/// Optional engines verified only when the host has them installed.
+///
+/// `claude` owns a seeded default instance, so selecting it runs the full phase-B matrix.
+/// `codebuddy` has a first-class driver but this build seeds **no** default slot for it and its
+/// vendor OAuth handshake is unverified (#418 deliberately refuses to guess the login command),
+/// so selecting it yields an explicit `skipped` with a reason instead of a fake pass.
+const OPTIONAL_ENGINES: [&str; 2] = ["claude", "codebuddy"];
 
 /// Engines that must be admitted to the stateless-ephemeral workload class and therefore
 /// carry the real business end-to-end matrix in phase D.
@@ -276,6 +285,11 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
                 paths.home_dir.join("generic-acp"),
                 paths.home_dir.join("antigravity"),
                 paths.home_dir.join("runtimes"),
+                paths
+                    .home_dir
+                    .join("local-data")
+                    .join("provider-accounts")
+                    .join("antigravity"),
             )
         },
     )
@@ -346,6 +360,21 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
 
     let after_business = ExternalSessions::capture(config, &mut recorder);
 
+    // #420 · 账号资产真机验收。三个阶段全部在临时目录与只读源目录内闭环：
+    // E 外部账号库只读导入预览 + 源目录 100% 零改动；
+    // F 受管 AuthOverlay 单层软链物化 + 零残留握手联通；
+    // G Antigravity ManualOnly 配额策略零自动触发。
+    let import_readonly = import_readonly_phase(&bootstrap.service, &mut recorder).await;
+    let auth_overlay = auth_overlay_phase(
+        &bootstrap.service,
+        &home,
+        config,
+        &sandbox_marker,
+        &mut recorder,
+    )
+    .await;
+    let manual_only = manual_only_phase(&bootstrap.service, &mut recorder).await;
+
     let scratch = scratch_report(&home, &mut recorder);
     let external = external_report(
         &baseline,
@@ -369,6 +398,9 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
         "engines": engines,
         "gating": gating,
         "business": business,
+        "importReadOnly": import_readonly,
+        "authOverlay": auth_overlay,
+        "manualOnly": manual_only,
         "scratch": scratch,
         "externalSessions": external,
         "failures": recorder.failures,
@@ -388,6 +420,9 @@ fn empty_report(config: &VerifyConfig, home: Option<&Path>) -> Value {
         "engines": [],
         "gating": { "status": "skipped", "reason": "aborted" },
         "business": { "status": "skipped", "reason": "aborted" },
+        "importReadOnly": { "status": "skipped", "reason": "aborted" },
+        "authOverlay": { "status": "skipped", "reason": "aborted" },
+        "manualOnly": { "status": "skipped", "reason": "aborted" },
         "scratch": { "probeEntries": 0, "executionEntries": 0 },
         "externalSessions": { "status": "skipped", "reason": "aborted" },
         "failures": [],
@@ -503,7 +538,9 @@ async fn engine_phase(
         if !required && !optional {
             recorder.fail(
                 "engine",
-                format!("unknown provider '{provider}'; expected opencode / antigravity / codex / claude"),
+                format!(
+                    "unknown provider '{provider}'; expected opencode / antigravity / codex / claude / codebuddy"
+                ),
             );
             continue;
         }
@@ -512,15 +549,33 @@ async fn engine_phase(
             continue;
         };
         if !seeded.iter().any(|id| id == provider) {
-            recorder.fail(
-                "engine",
-                format!("no default instance was seeded for '{provider}' (seeded: {seeded:?})"),
-            );
-            entries.push(json!({
-                "id": provider,
-                "status": "failed",
-                "error": "instance not seeded",
-            }));
+            if required {
+                recorder.fail(
+                    "engine",
+                    format!("no default instance was seeded for '{provider}' (seeded: {seeded:?})"),
+                );
+                entries.push(json!({
+                    "id": provider,
+                    "status": "failed",
+                    "required": true,
+                    "error": "instance not seeded",
+                }));
+            } else {
+                // An optional engine with no seeded default slot is reported, never faked.
+                recorder.warn(
+                    "engine",
+                    format!(
+                        "'{provider}' has no seeded default instance in this build; phase B is skipped for it"
+                    ),
+                );
+                entries.push(json!({
+                    "id": provider,
+                    "status": "skipped",
+                    "required": false,
+                    "optional": true,
+                    "reason": "no default instance is seeded for this engine in this build",
+                }));
+            }
             continue;
         }
 
@@ -1835,4 +1890,689 @@ fn truncate(text: &str, limit: usize) -> String {
     } else {
         preview
     }
+}
+
+// ---------------------------------------------------------------------------
+// phase E · external account import, read-only, 100% zero change (#420)
+// ---------------------------------------------------------------------------
+
+/// One read-only fingerprint of a source tree: relative path, kind, byte length, mtime and the
+/// SHA-256 of the file contents.
+type SourceFingerprint = BTreeMap<String, String>;
+
+/// Files up to this size are hashed end to end.
+const FULL_HASH_MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// Larger files are hashed over their head and tail only, plus their exact length and mtime.
+const EDGE_HASH_BYTES: u64 = 1024 * 1024;
+
+fn hash_file(path: &Path, len: u64) -> Result<String, String> {
+    use sha2::Digest as _;
+    use std::io::{Seek, SeekFrom};
+
+    let mut file =
+        fs::File::open(path).map_err(|error| format!("open {}: {error}", path.display()))?;
+    let mut hasher = sha2::Sha256::new();
+    if len <= FULL_HASH_MAX_BYTES {
+        let mut bytes = Vec::with_capacity(len as usize);
+        file.read_to_end(&mut bytes)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        hasher.update(&bytes);
+    } else {
+        let mut head = vec![0_u8; EDGE_HASH_BYTES as usize];
+        file.read_exact(&mut head)
+            .map_err(|error| format!("read head {}: {error}", path.display()))?;
+        hasher.update(&head);
+        file.seek(SeekFrom::End(-(EDGE_HASH_BYTES as i64)))
+            .map_err(|error| format!("seek tail {}: {error}", path.display()))?;
+        let mut tail = vec![0_u8; EDGE_HASH_BYTES as usize];
+        file.read_exact(&mut tail)
+            .map_err(|error| format!("read tail {}: {error}", path.display()))?;
+        hasher.update(&tail);
+        hasher.update(len.to_le_bytes());
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn fingerprint_source_root(root: &Path) -> Result<SourceFingerprint, String> {
+    let mut fingerprint = SourceFingerprint::new();
+    for entry in walkdir::WalkDir::new(root).follow_links(false) {
+        let entry = entry.map_err(|error| format!("walk {}: {error}", root.display()))?;
+        let relative = entry
+            .path()
+            .strip_prefix(root)
+            .map_err(|error| error.to_string())?
+            .to_string_lossy()
+            .to_string();
+        let metadata = entry
+            .metadata()
+            .map_err(|error| format!("stat {}: {error}", entry.path().display()))?;
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        let digest = if metadata.is_file() {
+            hash_file(entry.path(), metadata.len())?
+        } else {
+            "-".to_string()
+        };
+        fingerprint.insert(
+            relative,
+            format!(
+                "{}|{}|{}|{}",
+                if metadata.is_dir() { "dir" } else { "file" },
+                metadata.len(),
+                modified,
+                digest
+            ),
+        );
+    }
+    Ok(fingerprint)
+}
+
+/// Real read-only scan + envelope preview of an external account store, asserting the source
+/// directory gained **no change attributable to the import**.
+///
+/// A plain before/after diff is not enough on a live host: an external tool that is *running*
+/// keeps rewriting its own logs, SQLite `-shm` files and account snapshots, so a naive diff
+/// would attribute that ambient churn to us. One control window of the same shape therefore
+/// runs immediately before the import window, and everything that moved in the control window
+/// is ambient churn.
+///
+/// The verdict is deliberately three-valued:
+///
+/// * `passed` — nothing outside the ambient churn set moved during the import window.
+/// * `failed` — something moved during the import window while the control window was quiet,
+///   so the change is attributable to this process.
+/// * `inconclusive` — something moved during the import window, but the control window was
+///   itself churning, so the whole-directory 100% zero-change assertion **cannot be made
+///   honestly** on this host. This is reported loudly and never reported as a pass.
+///
+/// A machine with no external store skips cleanly: the absence of a third-party directory is a
+/// normal state, not a gate failure.
+async fn import_readonly_phase(service: &ProviderService, recorder: &mut Recorder) -> Value {
+    let roots = agent_providers::AccountImportSourceRoots::from_env();
+    let Some(root) = roots.shared.clone() else {
+        return json!({
+            "status": "skipped",
+            "reason": "no external account data directory on this host",
+            "root": Value::Null,
+        });
+    };
+
+    let fingerprint = |recorder: &mut Recorder| match fingerprint_source_root(&root) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            recorder.fail(
+                "import",
+                format!("could not fingerprint {}: {error}", root.display()),
+            );
+            None
+        }
+    };
+
+    let (Some(control_before), Some(control_after), Some(before)) = (
+        fingerprint(recorder),
+        fingerprint(recorder),
+        fingerprint(recorder),
+    ) else {
+        return json!({
+            "status": "failed",
+            "root": root.display().to_string(),
+            "error": "source fingerprint failed",
+        });
+    };
+
+    let preview = match service.preview_account_import(&roots).await {
+        Ok(preview) => preview,
+        Err(error) => {
+            recorder.fail("import", format!("read-only preview failed: {error}"));
+            return json!({
+                "status": "failed",
+                "root": root.display().to_string(),
+                "error": error.to_string(),
+            });
+        }
+    };
+
+    let Some(after) = fingerprint(recorder) else {
+        return json!({
+            "status": "failed",
+            "root": root.display().to_string(),
+            "error": "source re-fingerprint failed",
+        });
+    };
+
+    let ambient = changed_entries(&control_before, &control_after);
+    let ambient_set = ambient
+        .iter()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    let import_diff = changed_entries(&before, &after);
+    let attributable: Vec<String> = import_diff
+        .iter()
+        .filter(|entry| !ambient_set.contains(*entry))
+        .cloned()
+        .collect();
+    let added: Vec<String> = after
+        .keys()
+        .filter(|path| !before.contains_key(*path))
+        .cloned()
+        .collect();
+    let removed: Vec<String> = before
+        .keys()
+        .filter(|path| !after.contains_key(*path))
+        .cloned()
+        .collect();
+
+    let control_clean = ambient.is_empty();
+    let zero_change = attributable.is_empty() && added.is_empty() && removed.is_empty();
+
+    let status = if zero_change {
+        "passed"
+    } else if control_clean {
+        recorder.fail(
+            "import",
+            format!(
+                "the read-only import changed {} source entries while the control window was quiet: {}",
+                attributable.len() + added.len() + removed.len(),
+                attributable.join(", ")
+            ),
+        );
+        "failed"
+    } else {
+        recorder.warn(
+            "import",
+            format!(
+                "the source directory is under concurrent external write ({} entries moved in the control window); {} entr{} moved during the import window outside that set ({}), so a whole-directory 100% zero-change assertion cannot be made honestly on this host",
+                ambient.len(),
+                attributable.len(),
+                if attributable.len() == 1 { "y" } else { "ies" },
+                attributable.join(", ")
+            ),
+        );
+        "inconclusive"
+    };
+
+    // Every discovered account must be accounted for: either classifiable, or explicitly
+    // unreadable with a reason. A silent drop would be indistinguishable from "no accounts".
+    for entry in &preview.unreadable {
+        if entry.reason.trim().is_empty() {
+            recorder.fail(
+                "import",
+                format!(
+                    "unreadable external account '{}' carries no reason",
+                    entry.account_identifier.as_deref().unwrap_or("—")
+                ),
+            );
+        }
+    }
+
+    let index_files = account_index_files(&root);
+    if index_files > 0 && preview.items.is_empty() && preview.unreadable.is_empty() {
+        recorder.warn(
+            "import",
+            format!(
+                "the source root exposes {index_files} account index/directory entries but this build classified 0 candidates and 0 unreadable accounts: the inferred on-disk schema does not match this host's real store"
+            ),
+        );
+    }
+
+    json!({
+        "status": status,
+        "root": root.display().to_string(),
+        "rootOrigin": roots.origin.map(|origin| origin.as_str()),
+        "entriesFingerprinted": before.len(),
+        "changedEntries": attributable,
+        "addedEntries": added,
+        "removedEntries": removed,
+        "ambientChurn": ambient,
+        "ambientChurnEntries": ambient.len(),
+        "controlWindowClean": control_clean,
+        "importWindowChanged": import_diff.len(),
+        "zeroChange": zero_change,
+        "indexFilesPresent": index_files,
+        "newCount": preview.new_count,
+        "refreshableCount": preview.refreshable_count,
+        "alreadyUpToDateCount": preview.already_up_to_date_count,
+        "conflictCount": preview.conflict_count,
+        "unreadableCount": preview.unreadable.len(),
+        "items": preview.items.iter().map(|item| json!({
+            "instanceId": item.instance_id.as_str(),
+            "engine": item.driver.as_str(),
+            "sourceKind": item.source_kind.as_str(),
+            "status": format!("{:?}", item.status),
+        })).collect::<Vec<_>>(),
+        "caveat": "the external on-disk schema is inferred from the ticket's filenames plus tolerant multi-alias parsing; no real store validated it",
+    })
+}
+
+/// Entries whose fingerprint differs between two snapshots, plus entries that appeared or
+/// vanished (marked so the caller can tell a modification from a creation).
+fn changed_entries(before: &SourceFingerprint, after: &SourceFingerprint) -> Vec<String> {
+    let mut changed: Vec<String> = after
+        .iter()
+        .filter(|(path, value)| before.get(*path) != Some(*value))
+        .map(|(path, _)| path.clone())
+        .collect();
+    changed.extend(
+        before
+            .keys()
+            .filter(|path| !after.contains_key(*path))
+            .map(|path| format!("{path} (removed)")),
+    );
+    changed
+}
+
+/// Counts the account index files / directories a source root exposes at its top level.
+///
+/// This is what makes "the build found nothing" distinguishable from "the store has no
+/// accounts": a root full of `*_accounts.*` indexes that yields zero candidates is a schema
+/// mismatch, not an empty machine.
+fn account_index_files(root: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            (name.contains("accounts") || name == "accounts")
+                && (name.ends_with(".json") || name.ends_with(".sqlite") || entry.path().is_dir())
+        })
+        .count()
+}
+
+// ---------------------------------------------------------------------------
+// phase F · managed AuthOverlay single-level symlinks + zero-residue handshake
+// ---------------------------------------------------------------------------
+
+/// Builds a managed `AuthOverlay` account over **temporary** anchor directories, materializes
+/// the Shadow Home and asserts every projected entry is a single-level symlink back at the
+/// shared home, that the shared home gained nothing, and that the real host session stores
+/// gained nothing attributable to this run.
+async fn auth_overlay_phase(
+    service: &ProviderService,
+    home: &Path,
+    config: &VerifyConfig,
+    sandbox_marker: &str,
+    recorder: &mut Recorder,
+) -> Value {
+    let anchors_root = home.join("managed-anchors");
+    let shared = anchors_root.join("codex-shared");
+    let shadow = anchors_root.join("codex-overlay");
+    for directory in [&shared, &shadow] {
+        if let Err(error) = fs::create_dir_all(directory) {
+            recorder.fail(
+                "auth-overlay",
+                format!("could not create {}: {error}", directory.display()),
+            );
+            return json!({ "status": "failed", "error": error.to_string() });
+        }
+    }
+    // A shared entry that must survive untouched, plus a private credential marker.
+    if let Err(error) = fs::create_dir_all(shared.join("sessions")) {
+        recorder.fail("auth-overlay", format!("seed sessions: {error}"));
+    }
+    if let Err(error) = fs::write(shared.join("sessions").join("keep.jsonl"), b"{}\n") {
+        recorder.fail("auth-overlay", format!("seed rollout marker: {error}"));
+    }
+
+    let instance_id = match ProviderInstanceId::parse("codex-overlay-verify") {
+        Ok(id) => id,
+        Err(error) => {
+            recorder.fail("auth-overlay", format!("invalid instance id: {error}"));
+            return json!({ "status": "failed", "error": error.to_string() });
+        }
+    };
+    let mut instance_config = agent_contracts::ProviderInstanceConfig::new(
+        instance_id.clone(),
+        agent_contracts::DriverKind::Codex,
+    );
+    instance_config.display_name = Some("Codex managed overlay (verify)".to_string());
+    instance_config.storage_layout = agent_contracts::StorageLayout::AuthOverlay;
+    instance_config.shared_home_dir =
+        agent_contracts::PortablePath::parse(shared.to_string_lossy().as_ref()).ok();
+    instance_config.isolated_dir =
+        agent_contracts::PortablePath::parse(shadow.to_string_lossy().as_ref()).ok();
+
+    let layout = agent_engine::drivers::codex::resolve_codex_home_layout(&instance_config, home);
+    if layout.mode != agent_engine::drivers::codex::CodexHomeMode::AuthOverlay {
+        recorder.fail(
+            "auth-overlay",
+            format!("layout resolved to {:?}, expected AuthOverlay", layout.mode),
+        );
+        return json!({ "status": "failed", "error": "layout is not AuthOverlay" });
+    }
+    if let Err(error) = agent_engine::drivers::codex::materialize_codex_shadow_home(&layout) {
+        recorder.fail(
+            "auth-overlay",
+            format!("shadow home materialization failed: {error}"),
+        );
+        return json!({ "status": "failed", "error": error.to_string() });
+    }
+
+    // Single-level projection: every shadow entry must be a symlink whose own target is a real
+    // path inside the shared home (never a symlink to another symlink), and no private
+    // credential may be linked.
+    let mut projected: Vec<String> = Vec::new();
+    let mut violations: Vec<String> = Vec::new();
+    let entries = match fs::read_dir(&shadow) {
+        Ok(entries) => entries,
+        Err(error) => {
+            recorder.fail("auth-overlay", format!("read shadow home: {error}"));
+            return json!({ "status": "failed", "error": error.to_string() });
+        }
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        let link = match fs::read_link(&path) {
+            Ok(link) => link,
+            Err(_) => {
+                // Private credentials (`auth.json` and friends) must stay real files; anything
+                // else that is not a symlink is a projection violation.
+                if !["auth.json", "auth.lock", "models_cache.json"].contains(&name.as_str()) {
+                    violations.push(format!("{name} is not a symlink"));
+                }
+                continue;
+            }
+        };
+        if ["auth.json", "auth.lock", "models_cache.json"].contains(&name.as_str()) {
+            violations.push(format!("private entry {name} was projected as a symlink"));
+            continue;
+        }
+        let target = if link.is_absolute() {
+            link.clone()
+        } else {
+            shadow.join(&link)
+        };
+        if fs::symlink_metadata(&target)
+            .map(|metadata| metadata.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            violations.push(format!("{name} is a multi-level symlink"));
+            continue;
+        }
+        if !target.starts_with(&shared) {
+            violations.push(format!("{name} points outside the shared home"));
+            continue;
+        }
+        projected.push(name);
+    }
+    if projected.is_empty() {
+        violations.push("no shared entry was projected into the shadow home".to_string());
+    }
+    for violation in &violations {
+        recorder.fail("auth-overlay", violation.clone());
+    }
+
+    // The shared home must keep exactly what it had: an overlay that wrote back into the
+    // vendor directory would be a data-integrity bug, not a layout choice.
+    let shared_marker = shared.join("sessions").join("keep.jsonl");
+    if fs::read(&shared_marker)
+        .map(|bytes| bytes != b"{}\n")
+        .unwrap_or(true)
+    {
+        recorder.fail(
+            "auth-overlay",
+            "the shared home's seeded rollout was modified or removed",
+        );
+    }
+
+    // Real-machine handshake connectivity, only when Codex is part of this run.
+    let before = ExternalSessions::capture(config, recorder);
+    let handshake = if config.selects("codex") {
+        match service.create_instance(instance_config.clone(), None).await {
+            Ok(_) => match service.handshake_capabilities(&instance_id).await {
+                Ok(snapshot) => json!({
+                    "status": "passed",
+                    "state": format!("{:?}", snapshot.state),
+                    "probedVersion": snapshot.probed_version,
+                    "probeState": probe_state_code(snapshot.capabilities.probe_state),
+                }),
+                Err(error) => {
+                    recorder.fail(
+                        "auth-overlay",
+                        format!("managed overlay handshake failed: {error}"),
+                    );
+                    json!({ "status": "failed", "error": error.to_string() })
+                }
+            },
+            Err(error) => {
+                recorder.fail(
+                    "auth-overlay",
+                    format!("could not create the managed overlay instance: {error}"),
+                );
+                json!({ "status": "failed", "error": error.to_string() })
+            }
+        }
+    } else {
+        json!({
+            "status": "skipped",
+            "reason": "codex is not part of this run; the handshake needs the real host runtime",
+        })
+    };
+    let after = ExternalSessions::capture(config, recorder);
+    let residue = after.residue_since(&before, sandbox_marker);
+    if !residue.ours.is_empty() {
+        recorder.fail(
+            "auth-overlay",
+            format!(
+                "managed overlay handshake left {} host session(s): {}",
+                residue.ours.len(),
+                residue.ours.join(", ")
+            ),
+        );
+    }
+
+    let status = if violations.is_empty()
+        && residue.ours.is_empty()
+        && handshake["status"] != json!("failed")
+    {
+        "passed"
+    } else {
+        "failed"
+    };
+    json!({
+        "status": status,
+        "sharedHome": shared.display().to_string(),
+        "shadowHome": shadow.display().to_string(),
+        "projectedEntries": projected,
+        "violations": violations,
+        "handshake": handshake,
+        "hostResidue": residue.ours,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// phase G · Antigravity ManualOnly quota policy, zero automatic triggers
+// ---------------------------------------------------------------------------
+
+/// Adapter double that counts every quota read reaching the seam.
+///
+/// Registering it for every driver present in the sandbox makes "the automatic flow performed
+/// exactly zero upstream reads for Antigravity" a measured fact rather than an inference.
+struct CountingQuotaAdapter {
+    driver: agent_contracts::DriverKind,
+    calls: Arc<AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl agent_contracts::ProviderAdapter for CountingQuotaAdapter {
+    fn driver_kind(&self) -> agent_contracts::DriverKind {
+        self.driver.clone()
+    }
+
+    async fn capabilities(
+        &self,
+        _config: &agent_contracts::ProviderInstanceConfig,
+    ) -> Result<agent_contracts::ProviderCapabilities, agent_contracts::error::ProviderError> {
+        Ok(agent_contracts::ProviderCapabilities::default())
+    }
+
+    async fn probe_status(
+        &self,
+        _config: &agent_contracts::ProviderInstanceConfig,
+        _mode: agent_contracts::ProbeMode,
+    ) -> Result<ProviderStatusSnapshot, agent_contracts::error::ProviderError> {
+        Err(agent_contracts::error::ProviderError::RuntimeUnavailable {
+            message: "counting quota double never probes".to_string(),
+        })
+    }
+
+    async fn discover_models(
+        &self,
+        _config: &agent_contracts::ProviderInstanceConfig,
+    ) -> Result<Vec<agent_contracts::ModelDescriptor>, agent_contracts::error::ProviderError> {
+        Ok(Vec::new())
+    }
+
+    async fn read_usage_limits(
+        &self,
+        _config: &agent_contracts::ProviderInstanceConfig,
+        _permit: agent_contracts::UsageReadPermit,
+    ) -> Result<Option<agent_contracts::UsageLimitsSnapshot>, agent_contracts::error::ProviderError>
+    {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(None)
+    }
+
+    async fn open_session(
+        &self,
+        _input: agent_contracts::OpenSessionRequest,
+    ) -> Result<Box<dyn agent_contracts::ProviderSession>, agent_contracts::error::ProviderError>
+    {
+        Err(agent_contracts::error::ProviderError::RuntimeUnavailable {
+            message: "counting quota double never opens a session".to_string(),
+        })
+    }
+}
+
+/// Asserts the anti-risk guard: an automatic quota flow must perform **zero** reads for a
+/// `ManualOnly` account, while the explicit manual trigger is the only path that reaches the
+/// seam.
+async fn manual_only_phase(service: &ProviderService, recorder: &mut Recorder) -> Value {
+    use agent_contracts::{refresh_policy_for, RefreshPolicy, UsageRefreshTrigger};
+
+    let records = match service.list_instances().await {
+        Ok(records) => records,
+        Err(error) => {
+            recorder.fail("manual-only", format!("could not list instances: {error}"));
+            return json!({ "status": "failed", "error": error.to_string() });
+        }
+    };
+
+    let mut drivers: Vec<agent_contracts::DriverKind> = Vec::new();
+    for record in &records {
+        if !drivers.contains(&record.config.driver) {
+            drivers.push(record.config.driver.clone());
+        }
+    }
+    let counters: BTreeMap<String, Arc<AtomicUsize>> = drivers
+        .iter()
+        .map(|driver| (driver.as_str().to_string(), Arc::new(AtomicUsize::new(0))))
+        .collect();
+    for driver in &drivers {
+        let calls = counters
+            .get(driver.as_str())
+            .cloned()
+            .unwrap_or_else(|| Arc::new(AtomicUsize::new(0)));
+        service.register_adapter(Arc::new(CountingQuotaAdapter {
+            driver: driver.clone(),
+            calls,
+        }));
+    }
+
+    let antigravity = ProviderInstanceId::parse("antigravity");
+    let mut problems: Vec<String> = Vec::new();
+
+    if refresh_policy_for(&agent_contracts::DriverKind::Antigravity) != RefreshPolicy::ManualOnly {
+        problems.push("Antigravity is no longer bound to RefreshPolicy::ManualOnly".to_string());
+    }
+    if UsageRefreshTrigger::Auto.allows(&agent_contracts::DriverKind::Antigravity) {
+        problems.push("UsageRefreshTrigger::Auto is allowed for Antigravity".to_string());
+    }
+    if !UsageRefreshTrigger::Manual.allows(&agent_contracts::DriverKind::Antigravity) {
+        problems.push("UsageRefreshTrigger::Manual is refused for Antigravity".to_string());
+    }
+
+    let auto = match service.refresh_usage_sources_auto(None).await {
+        Ok(report) => report,
+        Err(error) => {
+            recorder.fail("manual-only", format!("automatic refresh failed: {error}"));
+            return json!({ "status": "failed", "error": error.to_string() });
+        }
+    };
+
+    let antigravity_calls = counters
+        .get("antigravity")
+        .map(|calls| calls.load(Ordering::SeqCst))
+        .unwrap_or(0);
+    if antigravity_calls != 0 {
+        problems.push(format!(
+            "the automatic flow reached the Antigravity quota seam {antigravity_calls} time(s)"
+        ));
+    }
+    if let Ok(id) = &antigravity {
+        if !auto
+            .skipped_manual_only
+            .iter()
+            .any(|item| item == id.as_str())
+        {
+            problems.push(
+                "the automatic refresh did not list antigravity under skipped_manual_only"
+                    .to_string(),
+            );
+        }
+        if auto.refreshed.iter().any(|item| item == id.as_str()) {
+            problems.push("the automatic refresh refreshed antigravity".to_string());
+        }
+    }
+    for problem in &problems {
+        recorder.fail("manual-only", problem.clone());
+    }
+
+    // The explicit per-account trigger is the single path that may read: prove it still does.
+    let manual_calls: i64 = match &antigravity {
+        Ok(id) => match service
+            .refresh_usage_source(id, UsageRefreshTrigger::Manual)
+            .await
+        {
+            Ok(_) => counters
+                .get("antigravity")
+                .map(|calls| calls.load(Ordering::SeqCst) as i64)
+                .unwrap_or(0),
+            Err(error) => {
+                problems.push(format!("the explicit manual refresh failed: {error}"));
+                -1
+            }
+        },
+        Err(error) => {
+            problems.push(format!("invalid antigravity instance id: {error}"));
+            -1
+        }
+    };
+    if manual_calls == 0 {
+        problems.push(
+            "the explicit manual refresh performed zero reads: the guarded path is unreachable"
+                .to_string(),
+        );
+    }
+
+    json!({
+        "status": if problems.is_empty() { "passed" } else { "failed" },
+        "policy": "manual_only",
+        "automaticReads": antigravity_calls,
+        "manualReads": manual_calls,
+        "autoReport": {
+            "refreshed": auto.refreshed,
+            "skippedManualOnly": auto.skipped_manual_only,
+            "skippedCooldown": auto.skipped_cooldown,
+            "failed": auto.failed,
+        },
+        "problems": problems,
+        "caveat": "Antigravity's production usage reader is not wired, so the adapter seam answers None; what is asserted here is the guard, not real quota data",
+    })
 }

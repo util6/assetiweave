@@ -67,6 +67,10 @@ pub fn runtime_binary_candidates(driver: &DriverKind) -> Vec<String> {
         DriverKind::Antigravity => vec!["agy".to_string(), "antigravity".to_string()],
         DriverKind::Codex => vec!["codex".to_string()],
         DriverKind::Claude => vec!["claude".to_string()],
+        // OpenCode and CodeBuddy have first-class drivers; their executables are still
+        // discovered on `PATH` exactly like any other local engine.
+        DriverKind::OpenCode => vec![OPENCODE_AGENT_ID.to_string()],
+        DriverKind::CodeBuddy => vec!["codebuddy".to_string(), "codebuddy-code".to_string()],
         // A generic ACP instance resolves its executable through the registry or the
         // runtime ledger, so probing `PATH` here would guess the wrong agent.
         DriverKind::GenericAcp => Vec::new(),
@@ -80,6 +84,7 @@ pub fn runtime_binary_candidates(driver: &DriverKind) -> Vec<String> {
 /// sub-command instead of teaching every caller about one vendor.
 pub fn default_launch_args(driver: &DriverKind) -> Vec<String> {
     match driver {
+        DriverKind::OpenCode => vec!["acp".to_string()],
         DriverKind::Custom(slug) if slug == OPENCODE_AGENT_ID => vec!["acp".to_string()],
         _ => Vec::new(),
     }

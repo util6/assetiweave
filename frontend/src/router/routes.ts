@@ -10,6 +10,7 @@ export type AppRouteId =
   | "skill-groups"
   | "skill-mounts"
   | "memory"
+  | "accounts"
   | "agent-workspace"
   | "runtime"
   | "under-construction";

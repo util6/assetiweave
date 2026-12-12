@@ -1,7 +1,12 @@
 use super::conversation_adapters::{conversation_external_error, conversation_storage_error};
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use serde_json::{json, Value};
+use serde_json::Value;
+
+/// 记录类别归一 / 适配器筛选 / web 作用域判定等纯函数的原路径保持不变：
+/// 它们已搬进 [`super::conversation_sync_contract`]，这里只做再导出，避免
+/// `pipeline` / `accounts` / 测试的既有导入路径被迫改写（#422 review）。
+pub use super::conversation_sync_contract::*;
 
 pub const CONVERSATION_SYNC_PERSISTING_PHASE: &str = "写入会话";
 
@@ -34,6 +39,80 @@ impl AppService {
     {
         self.sync_conversations_with_control(params, cancellation, None, on_progress)
             .await
+    }
+
+    /// CLI `aiwc conversation list` 的前置轻量增量同步编排（#422）。
+    ///
+    /// 与显式 `aiwc conversation sync` **同源**（同一套编排流水线），唯一差异是跳过
+    /// 收尾的 8 秒按需联网查价，并透传 `CancellationToken` 让调用方可施加超时。
+    /// 不写 Task Center（`task_id = None`），参数结构与显式同步完全一致。
+    ///
+    /// 可见性是 `pub(crate)`：对外的**唯一**前置同步入口是
+    /// [`Self::sync_conversations_for_presync_with_budget`]（#422 review 收敛双入口）。
+    /// 这里保留不带预算的形态只因为 `with_budget` 需要复用同一段编排。
+    pub(crate) async fn sync_conversations_for_presync(
+        &self,
+        params: ConversationSyncParams,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+    ) -> AppResult<Value> {
+        self.sync_conversations_with_control_and_options(
+            params,
+            cancellation,
+            None,
+            &mut |_, _, _, _| {},
+            super::conversation_sync_pipeline::ConversationSyncOptions {
+                skip_price_lookup: true,
+            },
+        )
+        .await
+    }
+
+    /// 带预算的前置轻量同步：CLI 不持有 `tokio-util` 依赖也能拿到超时保护。
+    ///
+    /// 预算是**硬上限**，分两层：
+    /// 1. 给同步透传 `CancellationToken`——协作取消，只在流水线的检查点生效，
+    ///    SQLite 等锁、子进程读写这类阻塞点无法中断；
+    /// 2. 外层再套一层 [`tokio::time::timeout`]——到点直接放弃等待并 drop 掉 future，
+    ///    因此**墙钟耗时不会超过 `budget`**（原先只有定时 `cancel()` 时，锁等待可以
+    ///    让一次 10 秒预算跑到几十秒）。
+    ///
+    /// 超时语义是**可判定的错误**：预算耗尽统一归一为
+    /// `AppError::Timeout("conversation presync exceeded <budget> budget: cancelled ...")`
+    /// （消息里同时保留 `budget` 与 `cancel` 措辞），绝不返回半完成的 `Ok`，
+    /// 让 CLI 既能按错误变体、也能按文本降级成 `failed` 告警。
+    ///
+    /// `budget` 为零时在进入同步前就 `cancel()`，因此零预算必定是确定性取消。
+    pub async fn sync_conversations_for_presync_with_budget(
+        &self,
+        params: ConversationSyncParams,
+        budget: std::time::Duration,
+    ) -> AppResult<Value> {
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        if budget.is_zero() {
+            cancellation.cancel();
+            return self
+                .sync_conversations_for_presync(params, Some(&cancellation))
+                .await
+                .map_err(|error| presync_budget_exhausted(budget, error));
+        }
+        match tokio::time::timeout(
+            budget,
+            self.sync_conversations_for_presync(params, Some(&cancellation)),
+        )
+        .await
+        {
+            Ok(Ok(value)) => Ok(value),
+            // 协作取消先于硬上限命中（例如预算到点后流水线恰好自己检查了 token）：
+            // 同样是「预算耗尽」口径，不能让调用方看到裸的 `Cancelled`。
+            Ok(Err(error)) => Err(presync_budget_exhausted(budget, error)),
+            Err(_elapsed) => {
+                // 硬上限命中：先广播取消，让已经派生的子进程/写事务在逃逸路径上收敛。
+                cancellation.cancel();
+                Err(AppError::Timeout(format!(
+                    "conversation presync exceeded {budget:?} budget: cancelled at the hard deadline"
+                )))
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -352,102 +431,20 @@ async fn stamp_source_contract_after_sync(
         .saturating_sub(read.session_failures.len()))
 }
 
-pub fn conversation_sync_result_value(
-    result: crate::backend::store::ConversationImportResult,
-    read: &crate::backend::infrastructure::conversations::ConversationSourceReadResult,
-    retained_session_count: usize,
-    mode: ConversationSyncMode,
-) -> Value {
-    let mut value = json!(result);
-    let Some(object) = value.as_object_mut() else {
-        return value;
-    };
-    let store_skipped = object
-        .get("skipped_session_count")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as usize;
-    object.insert(
-        "session_count".to_string(),
-        json!(read.discovered_session_count),
-    );
-    object.insert(
-        "active_session_count".to_string(),
-        json!(read.active_session_count),
-    );
-    object.insert(
-        "skipped_session_count".to_string(),
-        json!(read.skipped_session_count + store_skipped),
-    );
-    object.insert("incremental".to_string(), json!(read.incremental));
-    object.insert("mode".to_string(), json!(mode));
-    object.insert(
-        "legacy_cards_upgraded".to_string(),
-        json!(read.legacy_cards_upgraded),
-    );
-    object.insert(
-        "retained_session_count".to_string(),
-        json!(retained_session_count),
-    );
-    value
-}
-
-pub fn normalize_sync_record_kind(
-    record_kind: Option<&str>,
-) -> AppResult<Option<crate::backend::domain::conversations::ConversationRecordKind>> {
-    let Some(record_kind) = record_kind.and_then(clean_non_empty_string) else {
-        return Ok(None);
-    };
-    match record_kind.as_str() {
-        "session" | "sessions" | "conversation" | "conversations" => Ok(Some(
-            crate::backend::domain::conversations::ConversationRecordKind::Session,
+/// 把「协作取消」归一成可判定的 [`AppError::Timeout`]（预算耗尽的统一口径）。
+///
+/// 消息里同时保留 `budget`（墙钟上界）与 `cancel`（根因是取消，不是适配器坏了）：
+/// 人类模式会把它折叠进 `Warning:` 单行告警，程序侧也能按错误变体判定。
+/// 非取消类错误原样透传——它们不是超时，不能贴超时标签。
+fn presync_budget_exhausted(budget: std::time::Duration, cause: AppError) -> AppError {
+    match cause {
+        AppError::Cancelled(message) => AppError::Timeout(format!(
+            "conversation presync exceeded {budget:?} budget: cancelled ({message})"
         )),
-        "web" | "web-record" | "web_record" | "web-records" | "web_records" => Ok(Some(
-            crate::backend::domain::conversations::ConversationRecordKind::Web,
-        )),
-        _ => Err(AppError::Validation(format!(
-            "unsupported conversation record kind: {record_kind}"
-        ))),
+        other => other,
     }
 }
 
-pub fn clean_non_empty_string(value: &str) -> Option<String> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| value.to_ascii_lowercase())
-}
-
-pub fn sync_source_matches_record_kind(
-    adapter: Option<&ConversationAdapter>,
-    adapter_id: &str,
-    record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
-) -> bool {
-    match record_kind {
-        Some(crate::backend::domain::conversations::ConversationRecordKind::Session) => {
-            !is_web_record_adapter(adapter, adapter_id)
-        }
-        Some(crate::backend::domain::conversations::ConversationRecordKind::Web) => {
-            is_web_record_adapter(adapter, adapter_id)
-        }
-        None => true,
-    }
-}
-
-pub fn filter_target_adapters<'a>(
-    adapters: impl IntoIterator<Item = &'a ConversationAdapter>,
-    adapter_id: Option<&'a str>,
-    record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
-) -> Vec<&'a ConversationAdapter> {
-    adapters
-        .into_iter()
-        .filter(|adapter| adapter_id.is_none_or(|id| id == adapter.id))
-        .filter(|adapter| sync_source_matches_record_kind(Some(adapter), &adapter.id, record_kind))
-        .collect()
-}
-
-pub fn is_web_record_adapter(adapter: Option<&ConversationAdapter>, adapter_id: &str) -> bool {
-    adapter.is_some_and(|adapter| {
-        adapter
-            .capabilities
-            .iter()
-            .any(|capability| capability == "web_records")
-    }) || adapter_id.ends_with("-web")
-}
+#[cfg(test)]
+#[path = "conversation_sync_support_tests.rs"]
+mod tests;

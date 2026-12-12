@@ -118,7 +118,34 @@ pub async fn open_control_plane_pool(
 
     repair_superseded_control_plane_migrations(&pool).await?;
     MIGRATOR.run(&pool).await?;
+    verify_foreign_key_integrity(&pool).await?;
     Ok(pool)
+}
+
+/// Refuses to hand out a pool whose schema reports a dangling reference.
+///
+/// M006 rebuilds `provider_instances`, which three child tables reference with
+/// `ON DELETE CASCADE`. The rebuild stashes and restores those rows rather than
+/// disabling foreign keys (the pragma is a no-op inside a transaction), so integrity is
+/// restored by construction — but "by construction" is exactly the kind of claim that
+/// rots. This check makes a violation a startup failure instead of a silent orphan.
+async fn verify_foreign_key_integrity(pool: &SqlitePool) -> Result<(), ProviderServiceError> {
+    let violations: Vec<(String, Option<i64>, String, i64)> =
+        sqlx::query_as("PRAGMA foreign_key_check")
+            .fetch_all(pool)
+            .await?;
+    if let Some((table, rowid, parent, _fkid)) = violations.first() {
+        let rowid_display =
+            rowid.map_or_else(|| "<without-rowid>".to_string(), |id| id.to_string());
+        return Err(ProviderServiceError::Invalid {
+            message: format!(
+                "control-plane foreign key check failed: {table} row {rowid_display} references a \
+                 missing row in {parent} ({} violation(s) total)",
+                violations.len()
+            ),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

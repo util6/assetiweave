@@ -18,7 +18,7 @@ use agent_contracts::{
 };
 use async_trait::async_trait;
 
-use super::config::{parse_instance_config, resolve_launch, GenericAcpConfig};
+use super::config::{parse_instance_config_for, resolve_launch, GenericAcpConfig};
 use super::registry::{AcpRegistry, LaunchSpec};
 use super::session::GenericAcpSession;
 use crate::acp::events::convert_config_option;
@@ -28,7 +28,8 @@ use crate::acp::{
 };
 use crate::core::{canonicalize_workspace, passive_status, AdapterRuntime};
 use crate::sandbox::{
-    app_cache_root, build_child_environment, plan_layout, ProbeScratchDir, SandboxPlan,
+    app_cache_root, build_child_environment, plan_layout, sandbox_layout_for, ProbeScratchDir,
+    SandboxLayout, SandboxPlan,
 };
 
 /// Opens an [`AcpSessionRuntime`] for a freshly resolved launch spec.
@@ -49,6 +50,17 @@ trait GenericAcpRuntimeConnector: Send + Sync {
         spawn: AcpSpawnSpec,
         flavor: Option<SharedAcpFlavorHook>,
     ) -> Result<AcpSessionRuntime, ProviderError>;
+}
+
+/// Last-mile environment policy owned by a first-class wrapper driver.
+///
+/// The generic ACP driver knows nothing about a vendor's credential variables or directory
+/// variables. A first-class wrapper driver supplies this hook so it can inject its own variables
+/// and **explicitly strip** the ones it refuses to inherit, without teaching the generic driver
+/// about any vendor.
+pub trait DriverEnvironmentPolicy: Send + Sync {
+    /// Mutates the fully built child environment in place.
+    fn apply(&self, env: &mut BTreeMap<String, String>, config: &ProviderInstanceConfig);
 }
 
 /// Production connector that spawns the resolved ACP child process.
@@ -74,6 +86,18 @@ pub struct GenericAcpDriver {
     packer: Arc<dyn agent_contracts::PromptPacker>,
     flavor_hook: Option<SharedAcpFlavorHook>,
     connector: Arc<dyn GenericAcpRuntimeConnector>,
+    /// Sandbox state a first-class wrapper driver pins for every instance it owns.
+    ///
+    /// `None` keeps the neutral behaviour: the persisted `StorageLayout` decides.
+    sandbox_layout: Option<SandboxLayout>,
+    /// Native configuration root handed to [`SandboxLayout::IsolatedData`] plans.
+    native_config_dir: Option<PathBuf>,
+    /// Vendor environment policy applied last, after the sandbox plan and launch spec.
+    env_policy: Option<Arc<dyn DriverEnvironmentPolicy>>,
+    /// Driver kinds a first-class wrapper owns and delegates to this protocol implementation.
+    ///
+    /// Kept as caller-supplied data so the generic core stays vendor-neutral.
+    extra_driver_kinds: Vec<DriverKind>,
 }
 
 impl GenericAcpDriver {
@@ -82,10 +106,40 @@ impl GenericAcpDriver {
         Self {
             app_data_root: app_data_root.into(),
             registry: Arc::new(AcpRegistry::builtin()),
-            packer: Arc::new(agent_contracts::T3CompatPacker),
+            packer: Arc::new(agent_contracts::StandardPromptPacker),
             flavor_hook: None,
             connector: Arc::new(SpawnProcessConnector),
+            sandbox_layout: None,
+            native_config_dir: None,
+            env_policy: None,
+            extra_driver_kinds: Vec::new(),
         }
+    }
+
+    /// Pins the sandbox state used for every instance this driver opens.
+    ///
+    /// This is the seam a first-class wrapper driver uses to impose its own directory policy
+    /// without duplicating the ACP protocol implementation.
+    pub fn with_sandbox_layout(
+        mut self,
+        layout: SandboxLayout,
+        native_config_dir: Option<PathBuf>,
+    ) -> Self {
+        self.sandbox_layout = Some(layout);
+        self.native_config_dir = native_config_dir;
+        self
+    }
+
+    /// Registers a driver kind a first-class wrapper owns and delegates to this driver.
+    pub fn with_driver_kind(mut self, kind: DriverKind) -> Self {
+        self.extra_driver_kinds.push(kind);
+        self
+    }
+
+    /// Attaches a vendor environment policy applied to every child environment this driver builds.
+    pub fn with_environment_policy(mut self, policy: Arc<dyn DriverEnvironmentPolicy>) -> Self {
+        self.env_policy = Some(policy);
+        self
     }
 
     /// Injects an optional dialect hook (default: none, vendor-neutral behavior).
@@ -181,7 +235,7 @@ impl ProviderAdapter for GenericAcpDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<ProviderCapabilities, ProviderError> {
-        parse_instance_config(config)?;
+        parse_instance_config_for(config, &self.extra_driver_kinds)?;
         Ok(generic_capabilities())
     }
 
@@ -189,7 +243,7 @@ impl ProviderAdapter for GenericAcpDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<CapabilityProbe, ProviderError> {
-        let parsed = parse_instance_config(config)?;
+        let parsed = parse_instance_config_for(config, &self.extra_driver_kinds)?;
         let plan = self.plan(config);
         plan.prepare()
             .map_err(|error| ProviderError::RuntimeUnavailable {
@@ -213,7 +267,7 @@ impl ProviderAdapter for GenericAcpDriver {
         config: &ProviderInstanceConfig,
         mode: ProbeMode,
     ) -> Result<ProviderStatusSnapshot, ProviderError> {
-        let parsed = parse_instance_config(config)?;
+        let parsed = parse_instance_config_for(config, &self.extra_driver_kinds)?;
         let plan = self.plan(config);
         let launch = resolve_launch(config, &parsed, &self.registry, &plan)?;
         // A passive probe must not hand out the pre-handshake declaration: every optional
@@ -264,7 +318,7 @@ impl ProviderAdapter for GenericAcpDriver {
         input: OpenSessionRequest,
     ) -> Result<Box<dyn ProviderSession>, ProviderError> {
         let config = &input.instance_config;
-        let parsed = parse_instance_config(config)?;
+        let parsed = parse_instance_config_for(config, &self.extra_driver_kinds)?;
         let plan = self.plan_for(config, input.storage_layout);
         plan.prepare()
             .map_err(|error| ProviderError::RuntimeUnavailable {
@@ -280,7 +334,7 @@ impl ProviderAdapter for GenericAcpDriver {
             Arc::clone(&self.packer),
         )?;
         let cwd = canonicalize_workspace(&input.cwd)?;
-        let child_env = build_launch_environment(config, &plan, &launch);
+        let child_env = self.build_launch_environment(config, &plan, &launch);
         let ephemeral = input.is_ephemeral();
 
         let mut options = AcpRuntimeOptions::new(
@@ -369,11 +423,15 @@ impl GenericAcpDriver {
         layout: StorageLayout,
     ) -> crate::sandbox::SandboxPlan {
         let host_home = dirs::home_dir();
+        let sandbox_layout = self
+            .sandbox_layout
+            .unwrap_or_else(|| sandbox_layout_for(layout));
         plan_layout(
             self.app_data_root(),
             &config.instance_id,
-            layout,
+            sandbox_layout,
             host_home.as_deref(),
+            self.native_config_dir.as_deref(),
         )
     }
 
@@ -396,7 +454,7 @@ impl GenericAcpDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<ActiveProbeOutcome, ProviderError> {
-        let parsed = parse_instance_config(config)?;
+        let parsed = parse_instance_config_for(config, &self.extra_driver_kinds)?;
         let plan = self.plan(config);
         self.prepare_sandbox(&plan).await?;
         let discovery_dir = ProbeScratchDir::create(&app_cache_root());
@@ -457,7 +515,7 @@ impl GenericAcpDriver {
         discovery_dir: &Path,
     ) -> Result<(AcpSessionRuntime, PathBuf), ProviderError> {
         let launch = resolve_launch(config, parsed, &self.registry, plan)?;
-        let child_env = build_launch_environment(config, plan, &launch);
+        let child_env = self.build_launch_environment(config, plan, &launch);
         // A probe must never run in a symlinked or relative path: the agent resolves its own
         // state relative to `cwd`, and a canonical path is what makes teardown predictable.
         let cwd = canonicalize_workspace(discovery_dir)?;
@@ -663,25 +721,34 @@ fn is_model_option(option: &SessionConfigOption) -> bool {
         || matches!(&option.category, Some(SessionConfigOptionCategory::Model))
 }
 
-/// Builds the child environment from the sandbox plan plus launch-spec overrides.
-fn build_launch_environment(
-    config: &ProviderInstanceConfig,
-    plan: &SandboxPlan,
-    launch: &LaunchSpec,
-) -> BTreeMap<String, String> {
-    let host_env: BTreeMap<String, String> = std::env::vars().collect();
-    let mut child_env = build_child_environment(&host_env, config, plan);
-    let declared_override_keys: std::collections::HashSet<String> = config
-        .env_overrides
-        .iter()
-        .map(|var| var.name.to_ascii_uppercase())
-        .collect();
-    for (key, value) in &launch.env {
-        if !declared_override_keys.contains(&key.to_ascii_uppercase()) {
-            child_env.insert(key.clone(), value.clone());
+impl GenericAcpDriver {
+    /// Builds the child environment from the sandbox plan plus launch-spec overrides.
+    ///
+    /// The optional vendor policy runs **last**: a wrapper driver must be able to strip a
+    /// variable the host exported, which no earlier layer can express.
+    fn build_launch_environment(
+        &self,
+        config: &ProviderInstanceConfig,
+        plan: &SandboxPlan,
+        launch: &LaunchSpec,
+    ) -> BTreeMap<String, String> {
+        let host_env: BTreeMap<String, String> = std::env::vars().collect();
+        let mut child_env = build_child_environment(&host_env, config, plan);
+        let declared_override_keys: std::collections::HashSet<String> = config
+            .env_overrides
+            .iter()
+            .map(|var| var.name.to_ascii_uppercase())
+            .collect();
+        for (key, value) in &launch.env {
+            if !declared_override_keys.contains(&key.to_ascii_uppercase()) {
+                child_env.insert(key.clone(), value.clone());
+            }
         }
+        if let Some(policy) = self.env_policy.as_deref() {
+            policy.apply(&mut child_env, config);
+        }
+        child_env
     }
-    child_env
 }
 
 fn discovery_thread_id() -> Result<ThreadId, ProviderError> {

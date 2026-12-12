@@ -11,7 +11,7 @@ use agent_contracts::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
     ProviderInstanceConfig, ProviderOptionChoice, ProviderOptionDescriptor, ProviderSession,
     ProviderStatusSnapshot, SelectionTransitionPlan, SelectionTransitionRequest,
-    SelectionTransitionStrategy, UsageLimitsSnapshot,
+    SelectionTransitionStrategy, UsageLimitsSnapshot, UsageReadPermit,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -28,7 +28,8 @@ use super::{
 };
 use crate::drivers::codex::home::CodexHomeError;
 use crate::sandbox::{
-    app_cache_root, build_child_environment, plan_layout, ProbeScratchDir, SandboxPlan,
+    app_cache_root, build_child_environment, plan_layout, sandbox_layout_for, ProbeScratchDir,
+    SandboxPlan,
 };
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -177,10 +178,9 @@ impl CodexDriver {
         config: &ProviderInstanceConfig,
         layout: &CodexHomeLayout,
     ) -> HashMap<String, String> {
-        // The environment is built by the shared sandbox seam, exactly like every other
-        // driver: host transparency for a native-primary instance, and a pinned
-        // `HOME`/XDG/temp tree for an isolated one. Reading `std::env::vars()` here
-        // directly used to leak the host `HOME` into `T3Isolated` instances.
+        // The environment is built by the shared sandbox seam, exactly like every other driver.
+        // The plan pins nothing under any layout, so the host's own `HOME` and `XDG_*` reach
+        // the child untouched; only `CODEX_HOME` below separates one account from another.
         let host: BTreeMap<String, String> = std::env::vars().collect();
         let mut env: HashMap<String, String> =
             build_child_environment(&host, config, &self.plan(config))
@@ -197,25 +197,24 @@ impl CodexDriver {
         env
     }
 
-    /// Directory plan that pins the child's `HOME` for this instance.
+    /// Directory plan for this instance.
     ///
-    /// Codex keeps its own state in `CODEX_HOME`; the sandbox plan is what decides
-    /// whether the child sees the host home (native primary) or an isolated one.
+    /// Codex keeps its own state in `CODEX_HOME`, which this driver injects itself. The sandbox
+    /// plan therefore never pins `HOME` or `XDG_*`: it only tells the driver where the managed
+    /// scratch directories live.
     fn plan(&self, config: &ProviderInstanceConfig) -> SandboxPlan {
         plan_layout(
             &app_cache_root(),
             &config.instance_id,
-            config.storage_layout,
+            sandbox_layout_for(config.storage_layout),
             Some(&self.host_home),
+            None,
         )
     }
 
-    /// Creates the isolated home directories before a child inherits `HOME`.
+    /// Creates the managed directories this instance needs before a child starts.
     fn prepare_sandbox(&self, config: &ProviderInstanceConfig) -> Result<(), ProviderError> {
         let plan = self.plan(config);
-        if plan.layout() == agent_contracts::StorageLayout::NativePrimary {
-            return Ok(());
-        }
         plan.prepare()
             .map_err(|error| ProviderError::RuntimeUnavailable {
                 message: format!(
@@ -707,6 +706,7 @@ impl ProviderAdapter for CodexDriver {
     async fn read_usage_limits(
         &self,
         config: &ProviderInstanceConfig,
+        _permit: UsageReadPermit,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
         let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)

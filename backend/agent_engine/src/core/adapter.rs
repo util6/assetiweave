@@ -10,7 +10,7 @@ use agent_contracts::provider::InteractionMode;
 use agent_contracts::{
     DriverKind, PackedPrompt, PromptContextNote, PromptPackInput, PromptPacker,
     ProviderCapabilities, ProviderError, ProviderInstanceConfig, ProviderInstanceId,
-    ProviderThreadBinding, ProviderThreadId, StorageLayout, T3CompatPacker,
+    ProviderThreadBinding, ProviderThreadId, StandardPromptPacker, StorageLayout,
 };
 
 /// Runtime support shared by all adapters.
@@ -26,7 +26,7 @@ impl AdapterRuntime {
         config: ProviderInstanceConfig,
         capabilities: ProviderCapabilities,
     ) -> Result<Self, ProviderError> {
-        Self::with_packer(config, capabilities, Arc::new(T3CompatPacker))
+        Self::with_packer(config, capabilities, Arc::new(StandardPromptPacker))
     }
 
     /// Builds an adapter runtime with a caller-supplied prompt packer.

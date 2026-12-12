@@ -4,12 +4,58 @@ use super::*;
 
 fn anchors() -> PathAnchors {
     let root = PathBuf::from("/fixture/root");
-    PathAnchors {
-        home: root.join("home"),
-        config: root.join("config"),
-        local_data: root.join("local-data"),
-        data: root.join("data"),
-        cache: root.join("cache"),
+    PathAnchors::rooted(
+        root.join("home"),
+        root.join("config"),
+        root.join("local-data"),
+        root.join("data"),
+        root.join("cache"),
+    )
+}
+
+#[test]
+fn expand_prefers_app_root_then_falls_back_to_legacy_os_root() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let new_root = dir.path().join("new");
+    let legacy_root = dir.path().join("legacy");
+    let anchors = PathAnchors {
+        home: dir.path().join("home"),
+        config: new_root.join("config"),
+        local_data: new_root.join("local-data"),
+        data: new_root.join("data"),
+        cache: new_root.join("cache"),
+        legacy: LegacyRoots {
+            config: Some(legacy_root.join("config")),
+            local_data: Some(legacy_root.join("local-data")),
+            data: Some(legacy_root.join("data")),
+            cache: Some(legacy_root.join("cache")),
+        },
+    };
+
+    for (anchor, new_base, legacy_base) in [
+        ("@config", &anchors.config, legacy_root.join("config")),
+        (
+            "@local-data",
+            &anchors.local_data,
+            legacy_root.join("local-data"),
+        ),
+        ("@data", &anchors.data, legacy_root.join("data")),
+        ("@cache", &anchors.cache, legacy_root.join("cache")),
+    ] {
+        let portable = format!("{anchor}/app");
+        let new_path = new_base.join("app");
+        let legacy_path = legacy_base.join("app");
+
+        // Neither exists: the app-owned root wins, so a fresh row still materializes correctly.
+        assert_eq!(anchors.expand(&portable), new_path);
+
+        // Legacy only: an existing pre-#421 row is rescued instead of pointing at nothing.
+        std::fs::create_dir_all(&legacy_path).expect("legacy dir");
+        assert_eq!(anchors.expand(&portable), legacy_path);
+
+        // New exists too: the app-owned root is authoritative again.
+        std::fs::create_dir_all(&new_path).expect("new dir");
+        assert_eq!(anchors.expand(&portable), new_path);
     }
 }
 

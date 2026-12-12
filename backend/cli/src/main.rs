@@ -6,6 +6,7 @@ mod introspect;
 mod provider_control_plane;
 pub mod render;
 mod service;
+mod text;
 mod trampoline;
 mod view_models;
 
