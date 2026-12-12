@@ -770,6 +770,107 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn poll_discovery_bumps_account_revision_and_recovers_needs_reauth() {
+    let temp = TempHome::new("poll-recovery");
+    let bridge = boot(&temp).await;
+    let pool = bridge.service.pool();
+    let tenant = bridge.service.tenant_id().to_string();
+    let now = "2026-12-01T00:00:00Z".to_string();
+
+    sqlx::query(
+        "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, \
+         account_identifier, avatar_url, status, last_verified_at, expires_at, last_error_code, \
+         last_error_message, metadata_json, created_at, updated_at) \
+         VALUES (?1, 'reauth-acc', 'web', 'google', 'companion_bridge', 'reauth', 'reauth@example.com', \
+         NULL, 'needs_reauth', NULL, NULL, 'stale', 'old error', NULL, ?2, ?2)",
+    )
+    .bind(&tenant)
+    .bind(&now)
+    .execute(pool)
+    .await
+    .expect("insert needs_reauth account");
+    sqlx::query(
+        "INSERT INTO web_sync_account_configs (tenant_id, account_id, site_id, browser_engine, \
+         browser_binary_stored_path, profile_stored_path, source_id, keep_alive_enabled, \
+         keep_alive_interval_hours, last_synced_at) \
+         VALUES (?1, 'reauth-acc', 'gemini-web', NULL, NULL, 'reauth-profile', 'reauth-src', 0, 24, NULL)",
+    )
+    .bind(&tenant)
+    .execute(pool)
+    .await
+    .expect("insert config");
+    sqlx::query(
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+         config_json, created_at, updated_at) \
+         VALUES (?1, 'reauth-src', 'gemini-web', 'reauth', 'directory', 'reauth-dir', NULL, ?2, ?2)",
+    )
+    .bind(&tenant)
+    .bind(&now)
+    .execute(pool)
+    .await
+    .expect("insert stream");
+
+    let rev_before: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(revision), 0) FROM state_revisions WHERE domain = 'accounts'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("rev before");
+
+    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
+    let token = token_of(&body);
+
+    let poll = post(
+        bridge.port,
+        "/v1/ext/poll",
+        Some(CHROME_ORIGIN),
+        Some(&token),
+        json!({
+            "poll_mode": "immediate",
+            "supported_sites": ["gemini-web"],
+            "inflight_task_ids": [],
+            "discovered_accounts": [
+                {
+                    "site_id": "gemini-web",
+                    "account_identifier": "reauth@example.com",
+                    "display_name": "Reauth Recovered"
+                },
+                {
+                    "site_id": "gemini-web",
+                    "account_identifier": "brandnew@example.com",
+                    "display_name": "Brand New"
+                }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(poll.status, 200);
+
+    let rev_after: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(revision), 0) FROM state_revisions WHERE domain = 'accounts'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("rev after");
+    assert!(
+        rev_after >= rev_before + 2,
+        "poll discovery & creation must advance accounts revision: before={rev_before}, after={rev_after}"
+    );
+
+    let (status, error_code, verified_at): (String, Option<String>, Option<String>) =
+        sqlx::query_as(
+            "SELECT status, last_error_code, last_verified_at FROM accounts WHERE id = 'reauth-acc'",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("recovered account");
+    assert_eq!(status, "active");
+    assert_eq!(error_code, None);
+    assert!(verified_at.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn companion_sync_skips_fast_when_no_companion_is_online() {
     let temp = TempHome::new("offline");
     let bridge = boot(&temp).await;
@@ -1124,8 +1225,8 @@ async fn set_local_web_bridge_port_persists_setting_and_rebinds_listener() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cross_end_built_companion_extension_syncs_multi_account_gemini_to_fts() {
-    let background_js =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/web-companion/dist/background.js");
+    let background_js = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../extensions/web-companion/dist/background.js");
     assert!(
         background_js.exists(),
         "built companion extension missing at {} — run `pnpm web-companion:build` first",
@@ -1356,7 +1457,9 @@ process.exit(0);
         }
         let mut err = String::new();
         let _ = std::io::Read::read_to_string(&mut BufReader::new(stderr), &mut err);
-        Err(format!("companion exited before POLL_READY (paired={saw_paired}): {err}"))
+        Err(format!(
+            "companion exited before POLL_READY (paired={saw_paired}): {err}"
+        ))
     });
 
     tokio::time::timeout(std::time::Duration::from_secs(10), ready_res)
@@ -1379,7 +1482,9 @@ process.exit(0);
             .expect("task snapshot");
         if !snap.state.is_active() {
             assert!(
-                format!("{:?}", snap.state).to_lowercase().contains("succeeded"),
+                format!("{:?}", snap.state)
+                    .to_lowercase()
+                    .contains("succeeded"),
                 "cross-end task must succeed cleanly, got: {:?}",
                 snap
             );
@@ -1404,7 +1509,10 @@ process.exit(0);
     .fetch_one(bridge.service.pool())
     .await
     .expect("count accounts");
-    assert_eq!(account_count, 2, "must create both alice & bob companion accounts");
+    assert_eq!(
+        account_count, 2,
+        "must create both alice & bob companion accounts"
+    );
 
     let process_parts: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM web_record_parts WHERE kind = 'process'")
@@ -1454,7 +1562,11 @@ process.exit(0);
     .fetch_all(bridge.service.pool())
     .await
     .expect("fetch cursor rows");
-    assert_eq!(cursors.len(), 2, "both slots must persist watermark cursors");
+    assert_eq!(
+        cursors.len(),
+        2,
+        "both slots must persist watermark cursors"
+    );
 }
 
 const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");

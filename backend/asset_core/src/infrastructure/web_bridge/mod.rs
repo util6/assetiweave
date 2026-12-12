@@ -15,6 +15,6 @@ pub use origin::is_valid_extension_origin;
 pub use pairing_code::{PairingCodeError, PairingCodeSlot, PAIRING_CODE_TTL};
 pub use state::{
     BridgeListenerStatus, CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement,
-    WebBridgeState,
+    CompanionTaskSettlementStatus, WebBridgeState,
 };
 pub use token::{generate_bearer_token, sha256_hex};

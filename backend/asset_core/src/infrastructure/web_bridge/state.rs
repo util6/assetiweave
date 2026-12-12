@@ -38,11 +38,30 @@ pub struct CompanionSiteReport {
     pub error_message: Option<String>,
 }
 
+/// 伴侣任务结算终态（与 HTTP `/v1/ext/tasks/{task_id}/result` 对齐）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionTaskSettlementStatus {
+    Succeeded,
+    Partial,
+    Failed,
+}
+
+impl CompanionTaskSettlementStatus {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "succeeded" => Some(Self::Succeeded),
+            "partial" => Some(Self::Partial),
+            "failed" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
+
 /// 一次同步任务的结算回执。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct CompanionTaskSettlement {
-    /// `"succeeded"` / `"partial"` / `"failed"`。
-    pub status: String,
+    pub status: CompanionTaskSettlementStatus,
     pub site_reports: Vec<CompanionSiteReport>,
 }
 

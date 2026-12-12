@@ -11,7 +11,7 @@ export const conversationsEn = {
     "Start from an app and session, then browse each turn's Prompt and full response details in a dedicated workspace.",
   "conversation.webRecords.title": "Web Record Browser",
   "conversation.webRecords.subtitle":
-    "Browse AI web conversations imported by user-directory harvesters and stored independently.",
+    "Browse AI web conversations synced via the browser companion extension and stored independently.",
   "conversation.webRecords.status.syncedAll": "Synced web conversation sources",
   "conversation.webAccounts.switcherAria": "Web account switcher",
   "conversation.webAccounts.allAccounts": "All Accounts",

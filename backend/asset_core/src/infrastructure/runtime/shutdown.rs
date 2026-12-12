@@ -155,6 +155,10 @@ impl AppRuntime {
 
         self.shutdown.begin();
         self.task_runtime.stop_accepting();
+        self.web_bridge_state.set_resident_active(false);
+        if let Some(shutdown_tx) = self.web_bridge_state.replace_listener_shutdown(None) {
+            let _ = shutdown_tx.send(());
+        }
 
         let mut unfinished_stages = Vec::new();
 

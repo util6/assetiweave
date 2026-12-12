@@ -158,6 +158,22 @@ pub async fn load_account_sqlx(
         .transpose()
 }
 
+pub async fn load_account_sqlx_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    tenant_id: &str,
+    account_id: &str,
+) -> StoreResult<Option<Account>> {
+    sqlx::query(LOAD_ACCOUNT_SQL)
+        .bind(tenant_id)
+        .bind(account_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(StoreError::external)?
+        .as_ref()
+        .map(map_account)
+        .transpose()
+}
+
 pub async fn insert_account_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     tenant_id: &str,

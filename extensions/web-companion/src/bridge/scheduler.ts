@@ -14,6 +14,12 @@ export const DEFAULT_INTERVAL_MINUTES = 30;
 const BASE_BACKOFF_MS = 2000;
 const MAX_BACKOFF_MS = 300000;
 
+export type ConnectionPatch = {
+  connection?: "online" | "offline" | "unpaired";
+  lastSyncAt?: string;
+  lastError?: string | null;
+};
+
 export interface SchedulerOptions {
   client: BridgeClient;
   runner: SyncRunner;
@@ -25,6 +31,8 @@ export interface SchedulerOptions {
   getDiscoveredAccounts?: () => DiscoveredAccountReport[];
   /** 外部（如 Popup「立即同步」）正在执行的任务 ID 列表。 */
   getInflightTaskIds?: () => string[];
+  /** 长轮询 / 后台周期同步期间同步更新扩展状态快照。 */
+  onStatus?: (patch: ConnectionPatch) => void | Promise<void>;
 }
 
 export interface Scheduler {
@@ -42,6 +50,20 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export function buildPollRequest(
+  mode: "wait" | "immediate",
+  supportedSites: string[],
+  discoveredAccounts: DiscoveredAccountReport[] = [],
+  inflightTaskIds: string[] = [],
+): PollRequest {
+  return {
+    poll_mode: mode,
+    supported_sites: supportedSites,
+    inflight_task_ids: inflightTaskIds,
+    ...(discoveredAccounts.length > 0 ? { discovered_accounts: discoveredAccounts } : {}),
+  };
+}
+
 export function createScheduler(options: SchedulerOptions): Scheduler {
   const sleep = options.sleep ?? defaultSleep;
   const intervalMinutes = options.intervalMinutes ?? DEFAULT_INTERVAL_MINUTES;
@@ -52,21 +74,31 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const inflight = Array.from(
       new Set([...activeTaskIds, ...(options.getInflightTaskIds?.() ?? [])]),
     );
-    return {
-      poll_mode: mode,
-      supported_sites: options.runner.supportedSites(),
-      inflight_task_ids: inflight,
-      ...(discovered.length > 0 ? { discovered_accounts: discovered } : {}),
-    };
+    return buildPollRequest(mode, options.runner.supportedSites(), discovered, inflight);
+  }
+
+  async function notifyStatus(patch: ConnectionPatch): Promise<void> {
+    await options.onStatus?.(patch);
   }
 
   async function handleAlarm(): Promise<void> {
     try {
       const response = await options.client.poll(pollRequest("immediate"));
-      if (!response) return;
+      if (!response) {
+        await notifyStatus({ connection: "online", lastError: null });
+        return;
+      }
       await options.runner.run(response.sync_config, null);
-    } catch {
-      // 桌面端离线或未配对：静默跳过，不弹任何错误提示。
+      await notifyStatus({
+        connection: "online",
+        lastSyncAt: new Date().toISOString(),
+        lastError: null,
+      });
+    } catch (error) {
+      await notifyStatus({
+        connection: error instanceof BridgeError && error.code === "not_paired" ? "unpaired" : "offline",
+        lastError: error instanceof BridgeError ? error.message : null,
+      });
     }
   }
 
@@ -81,13 +113,31 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           const taskId = response.task?.task_id ?? null;
           if (taskId) activeTaskIds.add(taskId);
           try {
-            await options.runner.runAndReport(response.sync_config, response.task);
+            const reports = await options.runner.runAndReport(response.sync_config, response.task);
+            const didWork = Boolean(response.task) || reports.some((r) => r.synced_accounts > 0);
+            await notifyStatus({
+              connection: "online",
+              lastError: null,
+              ...(didWork ? { lastSyncAt: new Date().toISOString() } : {}),
+            });
           } finally {
             if (taskId) activeTaskIds.delete(taskId);
           }
+        } else {
+          await notifyStatus({ connection: "online", lastError: null });
         }
       } catch (error) {
-        if (error instanceof BridgeError && error.code === "not_paired") return;
+        if (error instanceof BridgeError && error.code === "not_paired") {
+          await notifyStatus({ connection: "unpaired", lastError: null });
+          return;
+        }
+        const isBridgeDown =
+          error instanceof BridgeError &&
+          (error.code === "bridge_offline" || error.code === "bridge_timeout");
+        await notifyStatus({
+          ...(isBridgeDown ? { connection: "offline" as const } : { connection: "online" as const }),
+          lastError: error instanceof BridgeError ? error.message : String(error),
+        });
         attempt += 1;
         delay = nextBackoffDelayMs(attempt);
       }

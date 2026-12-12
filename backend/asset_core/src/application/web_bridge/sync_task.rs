@@ -14,7 +14,7 @@ use crate::backend::infrastructure::tasks::{
     TaskOutput, TaskSpec,
 };
 use crate::backend::infrastructure::web_bridge::{
-    CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement,
+    CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement, CompanionTaskSettlementStatus,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,15 +39,24 @@ pub struct WebCompanionSyncParams {
     pub mode: Option<String>,
 }
 
+/// 伴侣同步任务结果类型。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WebCompanionSyncOutcome {
+    Dispatched,
+    CompanionOffline,
+    NoEnabledSites,
+    SettlementTimeout,
+}
+
 /// 伴侣同步任务结果。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WebCompanionSyncResult {
-    /// `dispatched` / `companion_offline` / `no_enabled_sites` / `settlement_timeout`。
-    pub outcome: String,
+    pub outcome: WebCompanionSyncOutcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settlement_status: Option<String>,
+    pub settlement_status: Option<CompanionTaskSettlementStatus>,
     #[serde(default)]
     pub site_reports: Vec<CompanionSiteReport>,
     #[serde(default)]
@@ -67,16 +76,16 @@ impl AppService {
                 "task_id must not be empty".to_string(),
             ));
         }
-        let status = request.status.trim();
-        if !matches!(status, "succeeded" | "partial" | "failed") {
-            return Err(AppError::Validation(format!(
-                "invalid task settlement status `{status}`; expected succeeded, partial, or failed"
-            )));
-        }
+        let status = CompanionTaskSettlementStatus::parse(&request.status).ok_or_else(|| {
+            AppError::Validation(format!(
+                "invalid task settlement status `{}`; expected succeeded, partial, or failed",
+                request.status.trim()
+            ))
+        })?;
         let settled = self.runtime.web_bridge_state().settle_task(
             trimmed_id,
             CompanionTaskSettlement {
-                status: status.to_string(),
+                status,
                 site_reports: request.site_reports,
             },
         );
@@ -126,7 +135,7 @@ impl AppService {
                 return Ok(skipped_output(
                     &ctx,
                     dispatch_guard,
-                    "companion_offline",
+                    WebCompanionSyncOutcome::CompanionOffline,
                     "无在线伴侣扩展，已跳过本次同步",
                 ));
             }
@@ -154,7 +163,7 @@ impl AppService {
                 return Ok(skipped_output(
                     &ctx,
                     dispatch_guard,
-                    "no_enabled_sites",
+                    WebCompanionSyncOutcome::NoEnabledSites,
                     "没有已启用的网页对话适配器，已跳过本次同步",
                 ));
             }
@@ -185,17 +194,17 @@ impl AppService {
                 }
                 received = receiver => {
                     let settlement = received.ok();
-                    let status = settlement.as_ref().map(|item| item.status.as_str());
+                    let status = settlement.as_ref().map(|item| item.status);
                     let summary = match status {
-                        Some("failed") => {
+                        Some(CompanionTaskSettlementStatus::Failed) => {
                             collect_guard.finish_with_status(StageStatus::Failed);
                             "网页伴侣同步失败"
                         }
-                        Some("partial") => {
+                        Some(CompanionTaskSettlementStatus::Partial) => {
                             collect_guard.finish_with_status(StageStatus::PartialSuccess);
                             "网页伴侣同步部分完成"
                         }
-                        Some(_) => "网页伴侣同步完成",
+                        Some(CompanionTaskSettlementStatus::Succeeded) => "网页伴侣同步完成",
                         None => {
                             collect_guard.finish_with_status(StageStatus::Failed);
                             "网页伴侣任务通道异常关闭"
@@ -222,7 +231,7 @@ impl AppService {
 fn skipped_output(
     ctx: &TaskContext,
     mut dispatch_guard: crate::backend::infrastructure::tasks::StageGuard,
-    outcome: &str,
+    outcome: WebCompanionSyncOutcome,
     summary: &str,
 ) -> TaskOutput<WebCompanionSyncResult> {
     dispatch_guard.finish_with_status(StageStatus::Skipped);
@@ -230,7 +239,7 @@ fn skipped_output(
     collect_guard.finish_with_status(StageStatus::Skipped);
     TaskOutput::with_summary(
         WebCompanionSyncResult {
-            outcome: outcome.to_string(),
+            outcome,
             task_id: None,
             settlement_status: None,
             site_reports: Vec::new(),
@@ -247,14 +256,14 @@ fn settlement_result(
 ) -> WebCompanionSyncResult {
     match settlement {
         Some(settlement) => WebCompanionSyncResult {
-            outcome: "dispatched".to_string(),
+            outcome: WebCompanionSyncOutcome::Dispatched,
             task_id: Some(task_id.to_string()),
             settlement_status: Some(settlement.status),
             site_reports: settlement.site_reports,
             site_ids,
         },
         None => WebCompanionSyncResult {
-            outcome: "settlement_timeout".to_string(),
+            outcome: WebCompanionSyncOutcome::SettlementTimeout,
             task_id: Some(task_id.to_string()),
             settlement_status: None,
             site_reports: Vec::new(),

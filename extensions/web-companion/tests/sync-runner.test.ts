@@ -394,4 +394,26 @@ describe("sync runner failure reporting", () => {
 
     expect(client.reportTaskResult.mock.calls[0][1].status).toBe("succeeded");
   });
+
+  it("reports task result as failed when execution throws unexpectedly", async () => {
+    const driver = fakeDriver({ accounts: [] });
+    driver.discoverAccounts = async () => {
+      throw new Error("site fetch crashed");
+    };
+    const client = fakeClient();
+    const runner = createSyncRunner({ client, drivers: [driver], batchSize: 10 });
+
+    await expect(
+      runner.runAndReport(config(), {
+        task_id: "t-boom",
+        site_ids: ["gemini-web"],
+        mode: "incremental",
+      }),
+    ).rejects.toThrow("site fetch crashed");
+
+    expect(client.reportTaskResult).toHaveBeenCalledWith("t-boom", {
+      status: "failed",
+      site_reports: [],
+    });
+  });
 });

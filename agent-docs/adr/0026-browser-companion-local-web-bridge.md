@@ -30,7 +30,7 @@
   └── extensions/web-companion/ (无 content_scripts，零 AI 站点 DOM 注入)
         │  1. 带凭据后台请求 (credentials: "include") 拉取站点 API（如 Gemini /u/0..N batchexecute）
         │  2. 归一化 sessions/turns/parts + 增量水位 cursor
-        ▼  仅访问 http://127.0.0.1:<port>（默认 41827）
+        ▼  仅访问 http://127.0.0.1:<port>（默认 47329）
 AssetIWeave 桌面端 LocalWebBridge (axum on 127.0.0.1:<port>)
   ├── POST /v1/hello             (公开探活，返回 server_id / protocol_version / paired)
   ├── POST /v1/pair              (8 位随机一次性配对码交换，锁定扩展 Origin 与生成仅返一次的 Bearer Token)

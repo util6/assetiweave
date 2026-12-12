@@ -88,7 +88,10 @@ impl AppService {
         let _import_guard = self.runtime.conversation_import_gate().lock().await;
 
         let work_dir = self.resolve_snapshot_dir(&source)?;
-        merge_snapshot(&work_dir, &request.sessions)?;
+        let sessions_for_snapshot = request.sessions.clone();
+        tokio::task::spawn_blocking(move || merge_snapshot(&work_dir, &sessions_for_snapshot))
+            .await
+            .map_err(|error| AppError::external(format!("snapshot merge panicked: {error}")))??;
         let incoming_ids: HashSet<&str> = request
             .sessions
             .iter()
@@ -177,15 +180,32 @@ impl AppService {
                 .await
                 .map_err(AppError::Store)?;
         }
+        let now = Utc::now().to_rfc3339();
         if let Some(mut config) =
             crate::backend::store::load_web_sync_config_sqlx_tx(&mut tx, tenant_id, account_id)
                 .await
                 .map_err(AppError::Store)?
         {
-            config.last_synced_at = Some(Utc::now().to_rfc3339());
+            config.last_synced_at = Some(now.clone());
             crate::backend::store::update_web_sync_config_sqlx_tx(&mut tx, tenant_id, &config)
                 .await
                 .map_err(AppError::Store)?;
+        }
+        if let Some(mut account) =
+            crate::backend::store::load_account_sqlx_tx(&mut tx, tenant_id, account_id)
+                .await
+                .map_err(AppError::Store)?
+        {
+            if account.status != AccountStatus::Disabled {
+                account.status = AccountStatus::Active;
+                account.last_error_code = None;
+                account.last_error_message = None;
+                account.last_verified_at = Some(now.clone());
+                account.updated_at = now;
+                crate::backend::store::update_account_sqlx_tx(&mut tx, tenant_id, &account)
+                    .await
+                    .map_err(AppError::Store)?;
+            }
         }
         // 一个逻辑写一次 bump：账号域与会话域在同一个事务里一起推进。
         crate::backend::store::bump_state_revision_sqlx(&mut tx, tenant_id, StateDomain::Accounts)

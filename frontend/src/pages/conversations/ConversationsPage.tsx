@@ -1113,11 +1113,14 @@ export function ConversationsPage({
   async function handleSync() {
     handledSyncTaskIdRef.current = null;
     try {
-      await startSync({
-        dry_run: false,
-        record_kind: currentRecordKind,
-        source_id: webRecordMode ? selectedWebSourceId : null,
-      });
+      if (webRecordMode) {
+        const selected = selectedWebSourceId
+          ? webAccountWorkspace.accounts.find((item) => item.web_sync?.source_id === selectedWebSourceId)
+          : undefined;
+        await (selected ? webAccountWorkspace.syncAccount(selected) : webAccountWorkspace.syncAll());
+        return;
+      }
+      await startSync({ dry_run: false, record_kind: currentRecordKind, source_id: null });
     } catch (error) {
       notify.error(errorMessage(error));
     }

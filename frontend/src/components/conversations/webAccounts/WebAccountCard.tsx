@@ -36,7 +36,7 @@ export interface WebAccountCardProps {
 
 type PendingAction = "sync" | "enabled" | "unbind" | null;
 
-const STATUS_BADGE_TONE: Record<
+export const WEB_ACCOUNT_STATUS_TONE: Record<
   AccountStatus,
   "create" | "conflict" | "update" | "neutral" | "remove"
 > = {
@@ -170,7 +170,7 @@ export function WebAccountCard({
             </Badge>
             <Badge
               className="px-2.5 py-0.5 normal-case"
-              tone={STATUS_BADGE_TONE[status]}
+              tone={WEB_ACCOUNT_STATUS_TONE[status]}
             >
               {t(statusLabelKey(status))}
             </Badge>

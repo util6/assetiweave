@@ -264,4 +264,32 @@ describe("scheduler alarm trigger", () => {
 
     await expect(scheduler.handleAlarm()).resolves.toBeUndefined();
   });
+
+  it("updates connection status and lastSyncAt during poll loop and alarm", async () => {
+    const updates: Array<Record<string, unknown>> = [];
+    const controller = new AbortController();
+    const client = fakeClient(async () => ({
+      sync_config: EMPTY_CONFIG,
+      task: { task_id: "t1", site_ids: ["gemini-web"], mode: "incremental" },
+    }));
+    const scheduler = createScheduler({
+      client,
+      runner: fakeRunner(),
+      alarms: fakeAlarms(),
+      onStatus: (patch) => {
+        updates.push(patch);
+      },
+      sleep: async () => controller.abort(),
+      signal: controller.signal,
+    });
+
+    await scheduler.runPollLoop();
+    await scheduler.handleAlarm();
+
+    expect(updates.length).toBeGreaterThanOrEqual(2);
+    expect(updates[0]).toMatchObject({ connection: "online", lastError: null });
+    expect(typeof updates[0].lastSyncAt).toBe("string");
+    expect(updates[1]).toMatchObject({ connection: "online", lastError: null });
+    expect(typeof updates[1].lastSyncAt).toBe("string");
+  });
 });

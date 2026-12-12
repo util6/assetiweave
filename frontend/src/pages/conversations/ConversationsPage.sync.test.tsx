@@ -23,6 +23,7 @@ import type {
 import { ConversationsPage } from "./ConversationsPage";
 
 const startSyncMock = vi.hoisted(() => vi.fn());
+const startWebCompanionSyncTaskMock = vi.hoisted(() => vi.fn());
 const exportConversationSessionMock = vi.hoisted(() => vi.fn());
 const getConversationSessionMock = vi.hoisted(() => vi.fn());
 const getWebRecordSessionMock = vi.hoisted(() => vi.fn());
@@ -89,6 +90,16 @@ vi.mock("../../services/conversations", async () => {
   };
 });
 
+vi.mock("../../services/accounts", async () => {
+  const actual = await vi.importActual<typeof import("../../services/accounts")>(
+    "../../services/accounts",
+  );
+  return {
+    ...actual,
+    startWebCompanionSyncTask: startWebCompanionSyncTaskMock,
+  };
+});
+
 let testQueryClient: QueryClient;
 
 describe("ConversationsPage sync scope", () => {
@@ -123,6 +134,12 @@ describe("ConversationsPage sync scope", () => {
       source_id: null,
       started_at: "2026-06-15T00:00:00Z",
       status: "running",
+    });
+    startWebCompanionSyncTaskMock.mockReset().mockResolvedValue({
+      id: "companion-sync-1",
+      kind: "web_companion_sync",
+      state: "running",
+      result: null,
     });
     exportConversationSessionMock.mockReset().mockResolvedValue({
       dry_run: false,
@@ -196,18 +213,17 @@ describe("ConversationsPage sync scope", () => {
     );
   });
 
-  it("syncs only web records from the web records page", async () => {
+  it("routes web records toolbar sync through the companion sync task", async () => {
     renderConversationsPage("web");
 
     fireEvent.click(screen.getByRole("button", { name: "Sync" }));
 
     await waitFor(() =>
-      expect(startSyncMock).toHaveBeenCalledWith({
-        dry_run: false,
-        record_kind: "web",
-        source_id: null,
+      expect(startWebCompanionSyncTaskMock).toHaveBeenCalledWith({
+        mode: "incremental",
       }),
     );
+    expect(startSyncMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -236,13 +252,21 @@ describe("ConversationsPage sync scope", () => {
       }) as HTMLButtonElement;
       expect(syncButton.disabled).toBe(false);
       fireEvent.click(syncButton);
-      await waitFor(() =>
-        expect(startSyncMock).toHaveBeenCalledWith({
-          dry_run: false,
-          record_kind: pageRecordKind,
-          source_id: null,
-        }),
-      );
+      if (pageRecordKind === "web") {
+        await waitFor(() =>
+          expect(startWebCompanionSyncTaskMock).toHaveBeenCalledWith({
+            mode: "incremental",
+          }),
+        );
+      } else {
+        await waitFor(() =>
+          expect(startSyncMock).toHaveBeenCalledWith({
+            dry_run: false,
+            record_kind: pageRecordKind,
+            source_id: null,
+          }),
+        );
+      }
     },
   );
 

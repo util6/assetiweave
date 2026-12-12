@@ -12,6 +12,7 @@ import { resolveAppIdentity } from "../../../config/appIdentity";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { cn } from "../../../lib/utils";
 import type { AccountStatus, AccountView } from "../../../types/accounts";
+import { WEB_ACCOUNT_STATUS_TONE } from "./WebAccountCard";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
@@ -47,17 +48,6 @@ const STATUS_DOT_CLASS: Record<AccountStatus, string> = {
   disabled: "bg-outline/65",
   error:
     "bg-status-remove shadow-[0_0_8px_rgb(var(--color-status-remove)/0.55)]",
-};
-
-const STATUS_BADGE_TONE: Record<
-  AccountStatus,
-  "create" | "conflict" | "update" | "neutral" | "remove"
-> = {
-  active: "create",
-  expiring: "conflict",
-  needs_reauth: "update",
-  disabled: "neutral",
-  error: "remove",
 };
 
 function ProviderAvatar({ account }: { account: AccountView }) {
@@ -293,7 +283,7 @@ export function WebAccountToolbarControl({
                         {status !== "active" ? (
                           <Badge
                             className="shrink-0 px-1.5 py-0 text-label-caps normal-case"
-                            tone={STATUS_BADGE_TONE[status]}
+                            tone={WEB_ACCOUNT_STATUS_TONE[status]}
                           >
                             {statusText}
                           </Badge>

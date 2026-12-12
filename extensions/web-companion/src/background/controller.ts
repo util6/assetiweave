@@ -6,7 +6,12 @@
  */
 
 import { createBridgeClient, BridgeError, type BridgeClient } from "@/bridge/client";
-import { createScheduler, PERIODIC_ALARM_NAME, type Scheduler } from "@/bridge/scheduler";
+import {
+  buildPollRequest,
+  createScheduler,
+  PERIODIC_ALARM_NAME,
+  type Scheduler,
+} from "@/bridge/scheduler";
 import {
   createCompanionStore,
   DEFAULT_SETTINGS,
@@ -133,6 +138,7 @@ export function createController(options: ControllerOptions): Controller {
       intervalMinutes: settings.intervalMinutes,
       getDiscoveredAccounts: () => discoveredAccounts,
       getInflightTaskIds: () => [...inflightTaskIds],
+      onStatus: saveStatus,
       signal: abort.signal,
     });
     scheduler = created;
@@ -215,12 +221,14 @@ export function createController(options: ControllerOptions): Controller {
         startScheduler(request.settings, Boolean(token));
       } else if (request.type === "sync-now") {
         await refreshDiscoveredAccounts();
-        const response = await client.poll({
-          poll_mode: "immediate",
-          supported_sites: runner().supportedSites(),
-          inflight_task_ids: [...inflightTaskIds],
-          ...(discoveredAccounts.length > 0 ? { discovered_accounts: discoveredAccounts } : {}),
-        });
+        const response = await client.poll(
+          buildPollRequest(
+            "immediate",
+            runner().supportedSites(),
+            discoveredAccounts,
+            [...inflightTaskIds],
+          ),
+        );
         if (response) {
           await runner().runAndReport(response.sync_config, response.task);
           await saveStatus({

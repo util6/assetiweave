@@ -10,7 +10,7 @@
 use crate::backend::application::accounts::params::WebAccountCreateParams;
 use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{
-    provider_for_site_id, Account, AccountAuthType, AccountDomain, AccountStatus,
+    provider_for_site_id, Account, AccountAuthType, AccountDomain, AccountStatus, StateDomain,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -100,11 +100,15 @@ pub(crate) async fn resolve_or_create_companion_account(
     crate::backend::store::insert_web_sync_config_sqlx_tx(&mut tx, tenant_id, &plan.config)
         .await
         .map_err(AppError::Store)?;
+    crate::backend::store::bump_state_revision_sqlx(&mut tx, tenant_id, StateDomain::Accounts)
+        .await
+        .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
+    service.runtime.notify_domain_events();
     Ok(account)
 }
 
-/// 命中既有账号时只补齐展示身份；状态与错误态一律不动。
+/// 命中既有账号时刷新展示身份，并在账号此前为可恢复异常态时自动恢复为 `Active`（`Disabled` 绝不越权改写）。
 async fn refresh_identity(
     service: &AppService,
     mut account: Account,
@@ -132,16 +136,37 @@ async fn refresh_identity(
             changed = true;
         }
     }
+    if matches!(
+        account.status,
+        AccountStatus::NeedsReauth | AccountStatus::Error | AccountStatus::Expiring
+    ) {
+        account.status = AccountStatus::Active;
+        account.last_error_code = None;
+        account.last_error_message = None;
+        changed = true;
+    }
     if !changed {
         return Ok(account);
     }
-    account.updated_at = Utc::now().to_rfc3339();
+    let now = Utc::now().to_rfc3339();
+    if account.status == AccountStatus::Active {
+        account.last_verified_at = Some(now.clone());
+    }
+    account.updated_at = now;
     let mut tx = crate::backend::store::begin_immediate(service.pool())
         .await
         .map_err(AppError::Store)?;
     crate::backend::store::update_account_sqlx_tx(&mut tx, service.tenant_id(), &account)
         .await
         .map_err(AppError::Store)?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        service.tenant_id(),
+        StateDomain::Accounts,
+    )
+    .await
+    .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
+    service.runtime.notify_domain_events();
     Ok(account)
 }

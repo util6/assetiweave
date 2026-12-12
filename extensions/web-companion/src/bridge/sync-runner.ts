@@ -219,7 +219,17 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     },
 
     async runAndReport(config: SyncConfig, task: BridgeTask | null): Promise<SiteReport[]> {
-      const outcomes = await runAll(config, task);
+      let outcomes: SiteOutcome[];
+      try {
+        outcomes = await runAll(config, task);
+      } catch (error) {
+        if (task) {
+          await options.client
+            .reportTaskResult(task.task_id, { status: "failed", site_reports: [] })
+            .catch(() => undefined);
+        }
+        throw error;
+      }
       const reports = outcomes.map((outcome) => outcome.report);
       if (!task) return reports;
       await options.client.reportTaskResult(task.task_id, {

@@ -701,20 +701,20 @@ export const manualDocuments = [
     },
     {
       title: "Web Record Browser Manual",
-      subtitle: "Harvest, sync, and manage AI web conversations",
+      subtitle: "Sync and manage AI web conversations via browser companion",
       overview:
-        "The web record browser only shows conversations imported by user-directory web harvesters. Scripts live under .assetiweave, while the app executes adapters, normalizes output, and stores it in independent web_record tables.",
+        "The web record browser shows AI web conversations synced by the paired browser companion extension, projected by independent web adapters into web_record tables.",
       sections: [
         {
-          heading: "Harvest pipeline",
+          heading: "Companion sync pipeline",
           items: [
-            "Web adapter plugins live under ~/.assetiweave/conversation-adapters, outside application code.",
-            "The adapter manifest declares web_records so sync selects the independent web record repository.",
-            "The harvester must verify browser login state before producing normalized conversation data.",
+            "Web adapter packages under ~/.assetiweave/conversation-adapters define offline declarative card projection.",
+            "The adapter manifest declares web_records so synced snapshots write into independent web record tables.",
+            "The paired browser companion reuses your daily browser login state and pushes incremental updates over 127.0.0.1.",
           ],
           cautions: [
-            "Web APIs and authentication can change; run auth-check and a test sync after script updates.",
-            "Only execute reviewed user-directory scripts because they may access browser credentials.",
+            "Pair the companion extension once per browser profile and revoke unused pairings anytime in Web Account Management.",
+            "Offline snapshot reprojection never launches controlled browsers or accesses system keychains.",
           ],
         },
         {
