@@ -50,13 +50,19 @@ pub enum CodeBuddyRegion {
 }
 
 impl CodeBuddyRegion {
-    /// Reads `driver_config.region`. Anything that is not `china` is international.
+    /// Reads top-level `config.region` first, falling back to `driver_config.region`. Anything
+    /// that is not `china` is international.
     pub fn from_config(config: &ProviderInstanceConfig) -> Self {
         let declared = config
-            .driver_config
-            .as_ref()
-            .and_then(|value| value.get("region"))
-            .and_then(serde_json::Value::as_str)
+            .region
+            .as_deref()
+            .or_else(|| {
+                config
+                    .driver_config
+                    .as_ref()
+                    .and_then(|value| value.get("region"))
+                    .and_then(serde_json::Value::as_str)
+            })
             .map(str::trim)
             .unwrap_or_default();
         if declared.eq_ignore_ascii_case("china") {

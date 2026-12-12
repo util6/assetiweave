@@ -113,6 +113,20 @@ fn china_region_injects_internal_endpoint() {
 }
 
 #[test]
+fn top_level_china_region_injects_internal_endpoint() {
+    let mut cfg = config("alpha");
+    cfg.region = Some("china".to_string());
+    let home = PathBuf::from("/Users/host");
+    let mut env = host();
+    apply_codebuddy_environment(&mut env, &cfg, &layout(&cfg, &home));
+    assert_eq!(
+        env.get(INTERNET_ENVIRONMENT_VAR).map(String::as_str),
+        Some(INTERNAL_ENDPOINT)
+    );
+    assert_eq!(CodeBuddyRegion::from_config(&cfg), CodeBuddyRegion::China);
+}
+
+#[test]
 fn non_china_region_explicitly_strips_the_endpoint_switch() {
     for region in [
         serde_json::json!({ "region": "global" }),

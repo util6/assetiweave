@@ -5,7 +5,7 @@ import type { AiBusinessSlotId } from "../settings/aiBindings";
 
 export type RuntimeTabId = "installed" | "market" | "bindings";
 
-/** 一级「账号」工作区的两个胶囊分段（#417）。 */
+/** 一级「账号」工作区的两个胶囊分段（工单 417）。 */
 export type AccountsTabId = "agent" | "web";
 
 export interface AppUiState {

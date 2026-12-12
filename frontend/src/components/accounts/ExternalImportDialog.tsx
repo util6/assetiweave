@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 
+import { Badge, type BadgeProps } from "../foundation/Badge";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { abbreviateHomePath } from "../../utils/path";
 import { notify } from "../../store/notifications/notificationStore";
 import {
   applyAccountImport,
@@ -23,11 +25,14 @@ const STATUS_LABEL: Record<AccountImportItemStatus, string> = {
   conflict: "冲突",
 };
 
-const STATUS_TONE: Record<AccountImportItemStatus, string> = {
-  new: "border-primary/45 bg-primary/10 text-primary",
-  refreshable: "border-theme-warning/45 bg-theme-warning/10 text-theme-warning",
-  already_up_to_date: "border-theme-card-border bg-theme-control text-on-surface-variant",
-  conflict: "border-theme-danger/45 bg-theme-danger/10 text-theme-danger",
+const STATUS_BADGE_TONE: Record<
+  AccountImportItemStatus,
+  NonNullable<BadgeProps["tone"]>
+> = {
+  new: "primary",
+  refreshable: "update",
+  already_up_to_date: "neutral",
+  conflict: "conflict",
 };
 
 const ORIGIN_LABEL: Record<string, string> = {
@@ -155,7 +160,8 @@ export function ExternalImportDialog({
 
         {preview?.root ? (
           <p className="text-body-sm text-on-surface-variant">
-            已定位数据根：{preview.root}（{ORIGIN_LABEL[preview.rootOrigin ?? ""] ?? "自动探测"}）
+            已定位数据根：{abbreviateHomePath(preview.root)}（
+            {ORIGIN_LABEL[preview.rootOrigin ?? ""] ?? "自动探测"}）
           </p>
         ) : null}
 
@@ -196,23 +202,24 @@ export function ExternalImportDialog({
 function ImportRow({ item }: { item: AccountImportItemView }) {
   return (
     <li className="flex items-center gap-3 rounded-xl border border-theme-card-border/55 bg-theme-control/55 px-3 py-2">
-      <span
-        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-body-xs ${STATUS_TONE[item.status]}`}
+      <Badge
+        className="shrink-0 normal-case"
+        tone={STATUS_BADGE_TONE[item.status]}
       >
         {STATUS_LABEL[item.status]}
-      </span>
+      </Badge>
       <TruncatedText className="min-w-0 flex-1 text-body-sm text-on-surface">
         {item.displayName ?? item.accountIdentifier ?? item.instanceId}
       </TruncatedText>
       {item.region ? (
-        <span className="shrink-0 rounded-full border border-theme-card-border px-2.5 py-0.5 text-body-xs text-on-surface-variant">
+        <Badge className="shrink-0 normal-case" tone="neutral">
           {item.region === "china" ? "国内" : "国际"}
-        </span>
+        </Badge>
       ) : null}
       {item.planLabel ? (
-        <span className="shrink-0 rounded-full border border-theme-card-border px-2.5 py-0.5 text-body-xs text-on-surface-variant">
+        <Badge className="shrink-0 normal-case" tone="neutral">
           {item.planLabel}
-        </span>
+        </Badge>
       ) : null}
       <span className="shrink-0 text-body-xs text-on-surface-variant">
         {item.driver}

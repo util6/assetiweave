@@ -278,7 +278,7 @@ export async function uninstallProviderRuntime(
   });
 }
 
-// ---- 外部账号导入与网关模板（#418） ----------------------------------------
+// ---- 外部账号导入与网关模板（工单 418） --------------------------------------
 
 const EMPTY_IMPORT_PREVIEW: AccountImportPreviewView = {
   items: [],

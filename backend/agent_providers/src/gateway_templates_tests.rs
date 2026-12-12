@@ -154,7 +154,7 @@ fn a_template_cannot_be_mounted_on_a_host_it_does_not_declare() {
 #[test]
 fn the_native_api_key_mode_injects_a_key_and_rewrites_no_endpoint() {
     let template = template("native-api-key").expect("template");
-    let plan = plan_instance(
+    let antigravity = plan_instance(
         template,
         &DriverKind::Antigravity,
         &id("ag-key"),
@@ -163,13 +163,34 @@ fn the_native_api_key_mode_injects_a_key_and_rewrites_no_endpoint() {
         None,
     )
     .expect("plan");
-    assert!(plan.base_url.is_empty());
-    assert!(plan.overlay_files.is_empty());
-    assert!(plan.launch_args.is_empty());
+    assert!(antigravity.base_url.is_empty());
+    assert!(antigravity.overlay_files.is_empty());
+    assert!(antigravity.launch_args.is_empty());
     assert_eq!(
-        plan.env_secrets.get("GEMINI_API_KEY").map(String::as_str),
+        antigravity
+            .env_secrets
+            .get("GEMINI_API_KEY")
+            .map(String::as_str),
         Some("sk")
     );
+
+    let codex = plan_instance(
+        template,
+        &DriverKind::Codex,
+        &id("cx-key"),
+        None,
+        "sk-openai",
+        None,
+    )
+    .expect("codex plan");
+    assert!(codex.base_url.is_empty());
+    assert!(codex.overlay_files.is_empty());
+    assert!(codex.launch_args.is_empty());
+    assert_eq!(
+        codex.env_secrets.get("OPENAI_API_KEY").map(String::as_str),
+        Some("sk-openai")
+    );
+    assert!(!codex.env_secrets.contains_key("ANTHROPIC_API_KEY"));
 }
 
 #[test]

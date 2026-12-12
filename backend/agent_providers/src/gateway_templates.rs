@@ -346,7 +346,7 @@ fn plan_codex(
 ) -> Result<(), ProviderServiceError> {
     let provider_id = format!("custom:{instance_id}");
     let env_key = if template.wire_api == GatewayWireApi::NativeApiKey {
-        template.auth_env_key
+        "OPENAI_API_KEY"
     } else {
         CODEX_GATEWAY_ENV_KEY
     };

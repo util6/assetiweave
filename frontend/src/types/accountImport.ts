@@ -1,5 +1,5 @@
 /**
- * 外部账号导入与 Coding Plan / 兼容网关模板的前端 DTO（#418）。
+ * 外部账号导入与 Coding Plan / 兼容网关模板的前端 DTO（工单 418）。
  *
  * 形态对齐 Rust 侧桌面命令视图，统一 `camelCase`；`status` / `quotaProtocol` /
  * `wireApi` 是稳定机器标识，UI 只做展示映射，不在组件里另起一套枚举。
@@ -73,7 +73,7 @@ export interface CreateGatewayInstanceInput {
 }
 
 /**
- * 官方 OAuth 隔离登录的提交形态（#418）。
+ * 官方 OAuth 隔离登录的提交形态（工单 418）。
  *
  * 后端先物化目标实例的隔离目录并剥离父进程认证变量，再引导原厂官方授权；
  * 调用立即返回 ADR-0017 任务句柄，UI 绝不阻塞在厂商进程上。
