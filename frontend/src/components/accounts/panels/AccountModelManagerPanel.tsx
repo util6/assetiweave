@@ -136,10 +136,18 @@ function customModelPlaceholders(
   }
 }
 
-function CapabilityBadges({ model }: { model: ProviderModelDescriptor }) {
+function CapabilityBadges({
+  hideDriverDefault,
+  model,
+}: {
+  hideDriverDefault: boolean;
+  model: ProviderModelDescriptor;
+}) {
   return (
     <>
-      {model.is_default ? <Badge tone="primary">默认</Badge> : null}
+      {model.is_default && !hideDriverDefault ? (
+        <Badge tone="primary">驱动推荐</Badge>
+      ) : null}
       {model.is_custom ? <Badge tone="update">自定义</Badge> : null}
       {model.badge ? <Badge tone="neutral">{model.badge}</Badge> : null}
       {model.option_descriptors?.map((option) => (
@@ -422,7 +430,12 @@ export function AccountModelManagerPanel({
                 {isAccountDefault ? (
                   <Badge tone="create">当前默认</Badge>
                 ) : null}
-                {model ? <CapabilityBadges model={model} /> : null}
+                {model ? (
+                  <CapabilityBadges
+                    hideDriverDefault={Boolean(row.defaultModel)}
+                    model={model}
+                  />
+                ) : null}
                 <div className="ml-auto flex items-center gap-1">
                   {onSetDefaultModel && !isAccountDefault ? (
                     <Button
@@ -672,7 +685,7 @@ export function AccountModelManagerPanel({
             </div>
           ) : null}
 
-          {verificationResult ? (
+          {!verifyTask && verificationResult ? (
             <div className="mt-2 rounded-xl border border-theme-card-border/70 bg-theme-control/40 px-3 py-2 text-body-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge

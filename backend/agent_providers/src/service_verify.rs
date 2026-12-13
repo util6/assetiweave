@@ -137,6 +137,19 @@ impl ProviderService {
         self: &Arc<Self>,
         prepared: PreparedModelVerification,
     ) -> ModelVerificationResult {
+        self.execute_model_verification_with_cancellation(
+            prepared,
+            ExecutionCancellation::default(),
+        )
+        .await
+    }
+
+    /// Stage 2 with caller cancellation token so task cancellation aborts an in-flight turn.
+    pub async fn execute_model_verification_with_cancellation(
+        self: &Arc<Self>,
+        prepared: PreparedModelVerification,
+        cancellation: ExecutionCancellation,
+    ) -> ModelVerificationResult {
         let started = Instant::now();
         let observer = Arc::new(CleanupCaptureObserver::default());
         let observer_dyn: Arc<dyn AgentExecutionObserver> = observer.clone();
@@ -154,7 +167,7 @@ impl ProviderService {
                 text_bytes: VERIFY_MAX_TEXT_BYTES,
             },
             recall_tools: None,
-            cancellation: ExecutionCancellation::default(),
+            cancellation,
             observer: Some(observer_dyn),
         };
 

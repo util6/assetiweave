@@ -104,9 +104,10 @@ pub use usage_source::{
 // desktop command surface can project status/model/instance data without taking
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
-    DriverKind, InstanceModelPreferences, ModelDescriptor, ModelPreference, PortablePath,
-    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot, QuotaMode,
-    RefreshPolicy, StorageLayout, UsageBalance, UsageRefreshTrigger,
+    DriverKind, ExecutionCancellation, InstanceModelPreferences, ModelDescriptor, ModelPreference,
+    PortablePath, ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId,
+    ProviderStatusSnapshot, QuotaMode, RefreshPolicy, StorageLayout, UsageBalance,
+    UsageRefreshTrigger,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 

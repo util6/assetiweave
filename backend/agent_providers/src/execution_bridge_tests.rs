@@ -704,3 +704,47 @@ async fn a_persistent_turn_may_still_use_tools() {
     let response = bridge.execute(request).await.expect("tools stay available");
     assert_eq!(response.text, "fake response");
 }
+
+#[tokio::test]
+async fn driver_target_prefers_resolved_driver_default_over_first_instance() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let first = ts
+        .service
+        .create_instance(ts.instance_config("codex-first", DriverKind::Codex), None)
+        .await
+        .expect("create first");
+    let second = ts
+        .service
+        .create_instance(ts.instance_config("codex-second", DriverKind::Codex), None)
+        .await
+        .expect("create second");
+    ts.service
+        .probe_passive(&first.config.instance_id)
+        .await
+        .expect("probe first");
+    ts.service
+        .probe_passive(&second.config.instance_id)
+        .await
+        .expect("probe second");
+    ts.service
+        .set_driver_default_instance(&DriverKind::Codex, &second.config.instance_id)
+        .await
+        .expect("set second as default");
+
+    let service = Arc::new(ts.service.clone());
+    let bridge = service.execution_bridge();
+    bridge.refresh_cache().await.expect("refresh");
+
+    let response = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_legacy_agent("codex"),
+            "ping",
+        ))
+        .await
+        .expect("execute on driver target");
+    assert_eq!(
+        response.resolved_instance_id.as_ref(),
+        Some(&second.config.instance_id)
+    );
+}

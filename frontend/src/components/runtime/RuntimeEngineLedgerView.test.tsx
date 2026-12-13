@@ -134,14 +134,26 @@ describe("RuntimeEngineLedgerView", () => {
     });
   });
 
-  it("allows switching the target account before probing", async () => {
+  it("allows switching the target account before probing and updates capability matrix to selected account", async () => {
+    listStatusesMock.mockResolvedValue([
+      CLAUDE_STATUS,
+      {
+        ...CLAUDE_STATUS,
+        instance_id: "claude",
+        probed_version: "1.9.0",
+        capabilities: { probe_state: "unprobed", supports_text_generation: false },
+      },
+    ]);
     renderView();
+
+    expect(await screen.findByText(/v2\.0\.0/)).toBeTruthy();
 
     const selectTrigger = await screen.findByLabelText("选择探活账号");
     fireEvent.click(selectTrigger);
     const nativeOption = await screen.findByText("Claude Native");
     fireEvent.click(nativeOption);
 
+    expect(screen.getAllByText("待探活确认").length).toBeGreaterThan(0);
     const probeBtn = screen.getByRole("button", { name: "立即探活" });
     fireEvent.click(probeBtn);
     await waitFor(() => {

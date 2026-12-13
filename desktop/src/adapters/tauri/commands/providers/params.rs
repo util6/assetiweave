@@ -81,13 +81,6 @@ pub(crate) struct UpdateModelPreferencesParams {
     pub(crate) models: Vec<ProviderModelPreferenceView>,
 }
 
-async fn view_for(
-    service: &agent_providers::ProviderService,
-    record: agent_providers::ProviderInstanceRecord,
-) -> RuntimeAppResult<ProviderInstanceView> {
-    super::accounts::view_for(service, record).await
-}
-
 #[tauri::command]
 pub(crate) async fn update_provider_instance_runtime_params(
     state: State<'_, AppState>,
@@ -120,7 +113,7 @@ pub(crate) async fn update_provider_instance_runtime_params(
         )
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
-    let view = view_for(&service, outcome.record).await?;
+    let view = super::accounts::view_for(&service, outcome.record).await?;
     Ok(UpdateRuntimeParamsResult {
         instance: view,
         binary_path_exists: outcome.binary_override_path_exists,
@@ -147,7 +140,7 @@ pub(crate) async fn update_provider_instance_env_vars(
         .set_instance_env_vars(&instance_id, inputs)
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
-    view_for(&service, record).await
+    super::accounts::view_for(&service, record).await
 }
 
 #[tauri::command]

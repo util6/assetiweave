@@ -107,6 +107,23 @@ impl ProviderService {
             .await
     }
 
+    /// Persists a `plan_label` carried on a live probe snapshot, if present.
+    async fn sync_probed_plan_label_from_snapshot(
+        &self,
+        instance_id: &ProviderInstanceId,
+        snapshot: &ProviderStatusSnapshot,
+    ) {
+        if let Some(probed_plan) = snapshot
+            .usage_limits
+            .as_ref()
+            .and_then(|limits| limits.plan_label.as_deref())
+        {
+            let _ = self
+                .sync_probed_plan_label(instance_id, Some(probed_plan))
+                .await;
+        }
+    }
+
     /// Runs an active handshake probe (`ProbeMode::ActiveRefresh`) without
     /// replacing custom model supplements, and caches the result.
     pub async fn probe_active(
@@ -122,15 +139,8 @@ impl ProviderService {
                 agent_contracts::ProbeMode::ActiveRefresh,
             )
             .await?;
-        if let Some(probed_plan) = snapshot
-            .usage_limits
-            .as_ref()
-            .and_then(|limits| limits.plan_label.as_deref())
-        {
-            let _ = self
-                .sync_probed_plan_label(instance_id, Some(probed_plan))
-                .await;
-        }
+        self.sync_probed_plan_label_from_snapshot(instance_id, &snapshot)
+            .await;
         Ok(snapshot)
     }
 
@@ -168,15 +178,8 @@ impl ProviderService {
             .await;
         match result {
             Ok(snapshot) => {
-                if let Some(probed_plan) = snapshot
-                    .usage_limits
-                    .as_ref()
-                    .and_then(|limits| limits.plan_label.as_deref())
-                {
-                    let _ = self
-                        .sync_probed_plan_label(instance_id, Some(probed_plan))
-                        .await;
-                }
+                self.sync_probed_plan_label_from_snapshot(instance_id, &snapshot)
+                    .await;
                 Ok(snapshot)
             }
             Err(ProviderServiceError::MaintenanceBusy { .. }) => {

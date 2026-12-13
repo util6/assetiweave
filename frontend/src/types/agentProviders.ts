@@ -323,6 +323,9 @@ export interface ProviderRuntimeRow {
   driverConfig: Record<string, unknown> | null;
   envVars: ProviderEnvVarView[];
   modelPreferences: ProviderModelPreference[];
+  planLabel: string | null;
+  planLabelSource: "probe" | "import" | "manual" | null;
+  isDefaultForDriver: boolean;
 }
 
 export type AcpMarketSourceState =

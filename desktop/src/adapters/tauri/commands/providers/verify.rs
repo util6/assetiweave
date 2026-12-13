@@ -10,7 +10,9 @@ use crate::backend::infrastructure::tasks::{
     stages, task_context::TaskContext, InfraError, InfraResult, PipelineDescriptor, TaskKind,
     TaskOutput, TaskSpec,
 };
-use agent_providers::{ModelVerificationResult, ProviderInstanceId, ProviderService};
+use agent_providers::{
+    ExecutionCancellation, ModelVerificationResult, ProviderInstanceId, ProviderService,
+};
 
 use super::{check::task_view_from_handle, parse_instance_id};
 
@@ -42,6 +44,13 @@ async fn run_model_verification(
             .await
         {
             Ok(prepared) => {
+                guard.set_metadata(Some(serde_json::json!({
+                    "action": "verify_model",
+                    "instanceId": instance_id.as_str(),
+                    "model": model.as_str(),
+                    "supportsEphemeralSession": prepared.supports_ephemeral_session,
+                    "supportsNativeSessionDelete": prepared.supports_native_session_delete,
+                })));
                 guard.progress(1, Some(1), Some("验证上下文已就绪".to_string()));
                 prepared
             }
@@ -68,7 +77,20 @@ async fn run_model_verification(
         Some(1),
         Some(format!("正在实测模型 {}", prepared.requested_model)),
     );
-    let result = provider.execute_model_verification(prepared).await;
+    let exec_cancel = ExecutionCancellation::new();
+    let token = cx.cancellation();
+    let bridge_cancel = exec_cancel.clone();
+    let watcher = tokio::spawn(async move {
+        token.cancelled().await;
+        bridge_cancel.cancel();
+    });
+    let result = provider
+        .execute_model_verification_with_cancellation(prepared, exec_cancel)
+        .await;
+    watcher.abort();
+    if cx.is_cancelled() {
+        return Err(InfraError::Cancelled("模型验证已取消".to_string()));
+    }
     let done_label = if result.verified {
         "模型实测完成"
     } else {

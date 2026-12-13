@@ -90,6 +90,7 @@ struct CachedTarget {
     models: Vec<ModelDescriptor>,
     /// Favorite/hidden/order projection captured at cache-refresh time.
     preferences: InstanceModelPreferences,
+    is_default_for_driver: bool,
 }
 
 impl AssetCoreExecutionBridge {
@@ -115,6 +116,7 @@ impl AssetCoreExecutionBridge {
             .into_iter()
             .map(|record| (record.config.instance_id.clone(), record))
             .collect();
+        let defaults = self.service.list_resolved_driver_defaults().await?;
         let preferences: HashMap<ProviderInstanceId, InstanceModelPreferences> = self
             .service
             .repository()
@@ -146,6 +148,8 @@ impl AssetCoreExecutionBridge {
                         .get(&snapshot.instance_id)
                         .cloned()
                         .unwrap_or_default(),
+                    is_default_for_driver: defaults.get(&record.config.driver)
+                        == Some(&record.config.instance_id),
                 })
             })
             .collect();
@@ -176,6 +180,17 @@ impl AssetCoreExecutionBridge {
                 }
             }
             if let Ok(driver) = DriverKind::parse(legacy) {
+                if let Ok(Some(default_id)) = self
+                    .service
+                    .resolve_driver_default_instance_id(&driver)
+                    .await
+                {
+                    if let Some(record) = self.fetch_instance(&default_id).await? {
+                        if record.config.enabled {
+                            return Ok(record);
+                        }
+                    }
+                }
                 let instances = self.service.list_instances().await.map_err(port_error)?;
                 let mut first_enabled = None;
                 for record in instances
@@ -595,7 +610,17 @@ impl AssetCoreExecutionBridge {
         };
         cache
             .iter()
-            .find(|entry| matches_driver(entry) && entry.available)
+            .find(|entry| matches_driver(entry) && entry.is_default_for_driver && entry.available)
+            .or_else(|| {
+                cache
+                    .iter()
+                    .find(|entry| matches_driver(entry) && entry.is_default_for_driver)
+            })
+            .or_else(|| {
+                cache
+                    .iter()
+                    .find(|entry| matches_driver(entry) && entry.available)
+            })
             .or_else(|| cache.iter().find(matches_driver))
     }
 
@@ -612,6 +637,11 @@ impl AssetCoreExecutionBridge {
         request: AgentExecutionRequest,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
         request.validate()?;
+        if request.cancellation.is_cancelled() || self.cancelled.load(Ordering::Acquire) {
+            return Err(AgentExecutionPortError::Cancelled {
+                message: "verification cancelled before start".to_string(),
+            });
+        }
         if !record.config.enabled {
             return Err(AgentExecutionPortError::AgentNotFound {
                 target: record.config.instance_id.to_string(),

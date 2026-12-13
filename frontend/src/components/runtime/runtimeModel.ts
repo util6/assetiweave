@@ -348,6 +348,9 @@ function toRow(input: {
     driverConfig: instance?.driverConfig ?? null,
     envVars: instance?.envVars ?? [],
     modelPreferences: instance?.modelPreferences ?? [],
+    planLabel: instance?.planLabel ?? null,
+    planLabelSource: instance?.planLabelSource ?? null,
+    isDefaultForDriver: Boolean(instance?.isDefaultForDriver),
   };
 }
 

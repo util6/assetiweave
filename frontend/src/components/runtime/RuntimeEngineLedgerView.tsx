@@ -32,6 +32,11 @@ import { Badge } from "../foundation/Badge";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
 import { SimpleSelect } from "../ui/select";
+import type {
+  CapabilityProbeState,
+  ProviderCapabilities,
+  ProviderStatusSnapshot,
+} from "../../types/agentProviders";
 import type { TaskView } from "../../types/taskCenter";
 import { CustomAcpCommandDialog } from "./CustomAcpCommandDialog";
 import { RuntimeCapabilityMatrix } from "./RuntimeCapabilityMatrix";
@@ -83,7 +88,7 @@ export function RuntimeEngineLedgerView({
   );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { activeTaskForTarget, trackSubmittedTask } = useProviderTaskProgress();
+  const { activeProviderTasks, trackSubmittedTask } = useProviderTaskProgress();
 
   useEffect(() => {
     const clear = () => setProbingInstanceId(null);
@@ -229,8 +234,28 @@ export function RuntimeEngineLedgerView({
             )
               ? preferredId!
               : activeRow.defaultInstanceId;
-            const probeTask =
-              activeTaskForTarget(probeInstanceId, activeRow.driver) ?? null;
+            const selectedStatus = probeInstanceId
+              ? ((statuses.data ?? []).find(
+                  (status) => status.instance_id === probeInstanceId,
+                ) ?? null)
+              : null;
+            const probeTask = probeInstanceId
+              ? (activeProviderTasks.find((task) => {
+                  const raw = (task.metadata ??
+                    task.stages?.find((stage) => stage.metadata)?.metadata ??
+                    {}) as Record<string, unknown>;
+                  const action =
+                    typeof raw.action === "string" ? raw.action : undefined;
+                  const instanceId =
+                    typeof raw.instanceId === "string"
+                      ? raw.instanceId
+                      : undefined;
+                  return (
+                    instanceId === probeInstanceId &&
+                    (action === "probe" || !action)
+                  );
+                }) ?? null)
+              : null;
             return (
               <EngineLedgerDetail
                 onOpenAccounts={onOpenAccounts}
@@ -248,6 +273,7 @@ export function RuntimeEngineLedgerView({
                   (probingInstanceId === probeInstanceId || Boolean(probeTask))
                 }
                 row={activeRow}
+                selectedStatus={selectedStatus}
               />
             );
           })() : (
@@ -328,6 +354,7 @@ function EngineLedgerDetail({
   probeTask,
   probing,
   row,
+  selectedStatus,
 }: {
   onOpenAccounts?: RuntimeEngineLedgerViewProps["onOpenAccounts"];
   onProbe: (instanceId: string) => void;
@@ -336,7 +363,16 @@ function EngineLedgerDetail({
   probeTask: TaskView | null;
   probing: boolean;
   row: EngineLedgerRow;
+  selectedStatus: ProviderStatusSnapshot | null;
 }) {
+  const displayCapabilities: ProviderCapabilities =
+    selectedStatus?.capabilities ?? row.capabilities;
+  const displayProbeState: CapabilityProbeState =
+    selectedStatus?.capabilities?.probe_state ??
+    (selectedStatus ? "unprobed" : row.probeState);
+  const displayProbedVersion: string | null = selectedStatus
+    ? (selectedStatus.probed_version ?? null)
+    : row.probedVersion;
   const accountOptions = row.enabledInstances.map((item) => ({
     value: item.instanceId,
     label: item.isDefault ? `${item.label}（默认）` : item.label,
@@ -460,9 +496,9 @@ function EngineLedgerDetail({
       </Panel>
 
       <RuntimeCapabilityMatrix
-        capabilities={row.capabilities}
-        probeState={row.probeState}
-        probedVersion={row.probedVersion}
+        capabilities={displayCapabilities}
+        probeState={displayProbeState}
+        probedVersion={displayProbedVersion}
       />
     </div>
   );
