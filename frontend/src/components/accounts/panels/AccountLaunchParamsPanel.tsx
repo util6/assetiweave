@@ -61,15 +61,30 @@ export function AccountLaunchParamsPanel({
   const persisted = launchDraftFromRow(row);
   const [state, setState] = useState({
     instanceId: row.instanceId,
+    syncedDefaultModel: persisted.defaultModel,
     draft: persisted,
   });
   if (state.instanceId !== row.instanceId) {
-    setState({ instanceId: row.instanceId, draft: persisted });
+    setState({
+      instanceId: row.instanceId,
+      syncedDefaultModel: persisted.defaultModel,
+      draft: persisted,
+    });
+  } else if (state.syncedDefaultModel !== persisted.defaultModel) {
+    setState((current) => ({
+      instanceId: current.instanceId,
+      syncedDefaultModel: persisted.defaultModel,
+      draft:
+        current.draft.defaultModel === current.syncedDefaultModel
+          ? { ...current.draft, defaultModel: persisted.defaultModel }
+          : current.draft,
+    }));
   }
   const draft = state.draft;
   const patch = (next: Partial<LaunchDraft>) =>
     setState((current) => ({
       instanceId: current.instanceId,
+      syncedDefaultModel: current.syncedDefaultModel,
       draft: { ...current.draft, ...next },
     }));
   const dirty = draftKey(row, draft) !== draftKey(row, persisted);
@@ -167,7 +182,11 @@ export function AccountLaunchParamsPanel({
         <Button
           disabled={busy || !dirty}
           onClick={() =>
-            setState({ instanceId: row.instanceId, draft: persisted })
+            setState({
+              instanceId: row.instanceId,
+              syncedDefaultModel: persisted.defaultModel,
+              draft: persisted,
+            })
           }
           size="sm"
           variant="ghost"

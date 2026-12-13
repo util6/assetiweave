@@ -602,6 +602,24 @@ impl AssetCoreExecutionBridge {
     fn cached_targets_count(&self) -> usize {
         self.cache.read().map(|cache| cache.len()).unwrap_or(0)
     }
+
+    /// Runs a single isolated `OneShot` verification turn without going through cached
+    /// workload-capability admission, preserving lease acquisition, strict no-tool locking,
+    /// teardown, and cleanup telemetry.
+    pub(crate) async fn execute_one_shot_for_verification(
+        &self,
+        record: ProviderInstanceRecord,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        request.validate()?;
+        if !record.config.enabled {
+            return Err(AgentExecutionPortError::AgentNotFound {
+                target: record.config.instance_id.to_string(),
+            });
+        }
+        let observer = request.observer.clone();
+        self.run_one_shot(&request, record, observer).await
+    }
 }
 
 struct TurnOutcome {
@@ -697,11 +715,6 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
                     &entry.preferences,
                 ));
             }
-            if let Some(legacy) = target.legacy_agent_id.as_deref() {
-                if let Ok(driver) = DriverKind::parse(legacy) {
-                    return Ok(self.service.manifest().models(&driver));
-                }
-            }
         }
         Ok(Vec::new())
     }
@@ -763,7 +776,7 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         let merged = self
             .service
             .manifest()
-            .merge_models(record.driver(), models);
+            .enrich_models(record.driver(), models);
         let preferences = self
             .service
             .model_preferences(&record.config.instance_id)

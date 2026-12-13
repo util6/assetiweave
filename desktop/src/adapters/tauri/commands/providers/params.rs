@@ -85,16 +85,7 @@ async fn view_for(
     service: &agent_providers::ProviderService,
     record: agent_providers::ProviderInstanceRecord,
 ) -> RuntimeAppResult<ProviderInstanceView> {
-    let prefs = service
-        .model_preferences(&record.config.instance_id)
-        .await
-        .map_err(|error| AppError::External(error.user_message()))?;
-    let names = service
-        .sensitive_env_names(&record.config.instance_id)
-        .map_err(|error| AppError::External(error.user_message()))?;
-    Ok(ProviderInstanceView::from_record_with(
-        record, &names, prefs,
-    ))
+    super::accounts::view_for(service, record).await
 }
 
 #[tauri::command]

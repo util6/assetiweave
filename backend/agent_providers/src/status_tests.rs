@@ -54,7 +54,20 @@ async fn refresh_merges_discovered_manifest_and_custom_models_by_slug() {
     );
     assert!(
         merged.contains(&"gpt-6-astra"),
-        "bundled manifest models must survive write-back: {merged:?}"
+        "manifest-enriched discovered model must survive write-back: {merged:?}"
+    );
+    assert!(
+        !merged.contains(&"gpt-6-sol"),
+        "unprobed static manifest entries must never be injected: {merged:?}"
+    );
+    let enriched = snapshot
+        .models
+        .iter()
+        .find(|model| model.slug == "gpt-6-astra")
+        .expect("gpt-6-astra present");
+    assert!(
+        enriched.context_window.is_some(),
+        "manifest metadata must enrich matching probed slug"
     );
     assert_eq!(
         merged.iter().filter(|slug| **slug == "gpt-6-astra").count(),

@@ -58,10 +58,16 @@ pub(super) async fn view_for(
     let secret_names = service
         .sensitive_env_names(&record.config.instance_id)
         .map_err(|error| AppError::External(error.user_message()))?;
-    Ok(ProviderInstanceView::from_record_with(
+    let default_id = service
+        .resolve_driver_default_instance_id(&record.config.driver)
+        .await
+        .map_err(|error| AppError::External(error.user_message()))?;
+    let is_default_for_driver = default_id.as_ref() == Some(&record.config.instance_id);
+    Ok(ProviderInstanceView::from_record_with_default(
         record,
         &secret_names,
         preferences,
+        is_default_for_driver,
     ))
 }
 
@@ -91,6 +97,8 @@ pub(crate) struct CreateProviderInstanceParams {
     pub(crate) gateway_template_id: Option<String>,
     #[serde(default)]
     pub(crate) region: Option<String>,
+    #[serde(default)]
+    pub(crate) plan_label: Option<String>,
 }
 
 /// Creates a managed provider instance.
@@ -119,6 +127,9 @@ pub(crate) async fn create_provider_instance(
     config.role_notes = clean_text(params.role_notes);
     config.gateway_template_id = clean_text(params.gateway_template_id);
     config.region = clean_text(params.region);
+    if params.plan_label.is_some() {
+        agent_providers::apply_manual_plan_label(&mut config, params.plan_label.as_deref());
+    }
 
     let record = service
         .create_instance(config, None)
@@ -154,6 +165,8 @@ pub(crate) struct UpdateProviderInstanceParams {
     pub(crate) gateway_template_id: Option<String>,
     #[serde(default)]
     pub(crate) region: Option<String>,
+    #[serde(default)]
+    pub(crate) plan_label: Option<String>,
 }
 
 /// Patches one instance's account-asset fields.
@@ -199,6 +212,9 @@ pub(crate) async fn update_provider_instance(
     }
     if params.region.is_some() {
         config.region = clean_text(params.region);
+    }
+    if params.plan_label.is_some() {
+        agent_providers::apply_manual_plan_label(&mut config, params.plan_label.as_deref());
     }
 
     // `None` for the credential preserves the stored `credential_ref`.

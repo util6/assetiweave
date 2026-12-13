@@ -73,19 +73,21 @@ impl ProviderService {
         self.repository.delete_quota_source(instance_id).await
     }
 
-    /// Reads the persisted plan label an instance declares in its driver config.
+    /// Reads the persisted plan label an instance declares on the instance row or in `driver_config`.
     fn plan_label(record: &crate::domain::ProviderInstanceRecord) -> Option<String> {
-        record
-            .config
-            .driver_config
-            .as_ref()
-            .and_then(|config| {
-                config
-                    .get("plan")
-                    .or_else(|| config.get("planType"))
-                    .and_then(serde_json::Value::as_str)
-            })
-            .map(str::to_string)
+        crate::service::normalize_plan_label(record.config.plan_label.as_deref()).or_else(|| {
+            record
+                .config
+                .driver_config
+                .as_ref()
+                .and_then(|config| {
+                    config
+                        .get("plan")
+                        .or_else(|| config.get("planType"))
+                        .and_then(serde_json::Value::as_str)
+                })
+                .and_then(|value| crate::service::normalize_plan_label(Some(value)))
+        })
     }
 
     /// Every account's cached quota snapshot.
@@ -113,8 +115,11 @@ impl ProviderService {
             .into_iter()
             .map(|record| {
                 let instance_id = record.config.instance_id.clone();
-                if let Some(source) = persisted.get(&instance_id) {
-                    return source.clone();
+                if let Some(mut source) = persisted.get(&instance_id).cloned() {
+                    if let Some(label) = Self::plan_label(&record) {
+                        source.plan_label = Some(label);
+                    }
+                    return source;
                 }
                 let cached = statuses
                     .get(&instance_id)
@@ -162,11 +167,20 @@ impl ProviderService {
             }
         }
 
+        let probed_plan = snapshot
+            .as_ref()
+            .and_then(|limits| limits.plan_label.as_deref())
+            .and_then(|value| crate::service::normalize_plan_label(Some(value)));
+        if let Some(label) = probed_plan.as_deref() {
+            let _ = self.sync_probed_plan_label(instance_id, Some(label)).await;
+        }
+        let effective_plan = probed_plan.or_else(|| Self::plan_label(&record));
+
         let source = UsageSource::from_reported(
             record.config.instance_id.clone(),
             driver,
             record.config.display_name.clone(),
-            Self::plan_label(&record),
+            effective_plan,
             snapshot.as_ref(),
             Vec::new(),
             Some(Utc::now()),

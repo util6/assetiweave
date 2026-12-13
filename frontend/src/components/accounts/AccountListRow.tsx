@@ -61,6 +61,12 @@ export function AccountListRow({
           <TruncatedText className="text-body-sm font-semibold">
             {row.displayName}
           </TruncatedText>
+          {row.isDefaultForDriver ? (
+            <Badge tone="create">默认</Badge>
+          ) : null}
+          {row.planLabel ? (
+            <Badge tone="neutral">{row.planLabel}</Badge>
+          ) : null}
           {row.isNativeSlot ? (
             <Badge tone="primary">本机默认</Badge>
           ) : (

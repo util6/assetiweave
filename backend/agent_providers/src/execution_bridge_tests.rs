@@ -212,11 +212,33 @@ async fn availability_and_model_mirror_refresh_without_spawning_sessions() {
     assert!(availability.connected);
     assert_eq!(availability.version.as_deref(), Some("1.0.0"));
 
+    let passive_models = bridge
+        .discover_models_cached(&AgentExecutionTarget::for_instance(id.clone()))
+        .expect("models");
+    assert!(
+        !passive_models
+            .iter()
+            .any(|model| model.slug == "gpt-6-astra"),
+        "passive probe must not inject static manifest models: {passive_models:?}"
+    );
+    assert!(bridge
+        .discover_models_cached(&AgentExecutionTarget::for_legacy_agent("codex"))
+        .expect("legacy models")
+        .is_empty());
+
+    service
+        .refresh_status(&id, None)
+        .await
+        .expect("active refresh");
+    bridge
+        .refresh_cache()
+        .await
+        .expect("refresh cache after probe");
     let models = bridge
         .discover_models_cached(&AgentExecutionTarget::for_instance(id.clone()))
         .expect("models");
     assert!(models.iter().any(|model| model.slug == "fake-model"));
-    assert!(models.iter().any(|model| model.slug == "gpt-6-astra"));
+    assert!(!models.iter().any(|model| model.slug == "gpt-6-astra"));
     assert_eq!(bridge.list_available_targets().len(), 1);
     assert_eq!(adapter.open_session_count(), 0);
 }

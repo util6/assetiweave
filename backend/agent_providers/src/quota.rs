@@ -131,6 +131,7 @@ impl QuotaResponse {
                 zero_spend_cap,
                 unavailable_reason: None,
                 unavailable_message: None,
+                plan_label: None,
             },
         }
     }

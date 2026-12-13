@@ -133,6 +133,15 @@ pub fn usage_snapshot_from_control(
         .get("rate_limits_available")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let plan_label = response
+        .get("plan")
+        .or_else(|| response.get("subscription_type"))
+        .or_else(|| response.get("subscriptionType"))
+        .or_else(|| response.get("plan_type"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
     Some(UsageLimitsSnapshot {
         checked_at,
         windows,
@@ -140,6 +149,7 @@ pub fn usage_snapshot_from_control(
         unavailable_reason: (!available)
             .then_some(agent_contracts::UsageUnavailableReason::Unsupported),
         unavailable_message: None,
+        plan_label,
     })
 }
 
@@ -202,6 +212,7 @@ pub fn usage_snapshot_from_rate_limit(
         zero_spend_cap: None,
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: None,
     })
 }
 

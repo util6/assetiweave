@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Loader2, Power, RefreshCw, Trash2 } from "lucide-react";
+import { Loader2, Power, RefreshCw, Star, Trash2 } from "lucide-react";
 
 import { Badge } from "../foundation/Badge";
 import { EmptyState } from "../foundation/EmptyState";
@@ -8,13 +8,14 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { abbreviateHomePath } from "../../utils/path";
 import type {
+  AccountUsageSource,
+  ModelVerificationResult,
   ProviderCustomModelInput,
   ProviderEnvVarInput,
   ProviderModelPreference,
   ProviderRuntimeParamsInput,
   UpdateProviderInstanceInput,
 } from "../../types/agentProviders";
-import type { AccountUsageSource } from "../../types/agentProviders";
 import type { TaskView } from "../../types/taskCenter";
 import { formatTaskStageSummary } from "../runtime/useProviderTaskProgress";
 import {
@@ -39,12 +40,18 @@ export interface AccountDetailPanelProps {
   onSavePreferences: (preferences: ProviderModelPreference[]) => void;
   onSaveRuntimeParams: (input: ProviderRuntimeParamsInput) => void;
   onSaveAndProbe: (input: ProviderRuntimeParamsInput) => void;
+  onSetDefault?: () => void;
+  onSetDefaultModel?: (slug: string) => void;
   onToggleEnabled: () => void;
   onRefreshQuota: () => void;
+  onVerifyModel?: (model: string) => void;
   probing: boolean;
   quotaRefreshing: boolean;
   row: AccountRow;
   usage: AccountUsageSource | null;
+  verificationResult?: ModelVerificationResult | null;
+  verifyTask?: TaskView | null;
+  verifying?: boolean;
 }
 
 /**
@@ -65,12 +72,18 @@ export function AccountDetailPanel({
   onSavePreferences,
   onSaveRuntimeParams,
   onSaveAndProbe,
+  onSetDefault,
+  onSetDefaultModel,
   onToggleEnabled,
   onRefreshQuota,
+  onVerifyModel,
   probing,
   quotaRefreshing,
   row,
   usage,
+  verificationResult = null,
+  verifyTask = null,
+  verifying = false,
 }: AccountDetailPanelProps) {
   const locked = busy || probing || Boolean(activeTask);
   // 倒计时按分钟粒度展示即可：整页不需要为秒级跳动付出重渲染成本。
@@ -84,6 +97,10 @@ export function AccountDetailPanel({
             {row.displayName}
           </TruncatedText>
           <Badge tone={healthTone(row.state)}>{healthLabel(row.state)}</Badge>
+          {row.isDefaultForDriver ? (
+            <Badge tone="create">默认账号</Badge>
+          ) : null}
+          {row.planLabel ? <Badge tone="neutral">{row.planLabel}</Badge> : null}
           <Badge tone={row.isNativeSlot ? "primary" : "neutral"}>
             {storageLayoutLabel(row.storageLayout)}
           </Badge>
@@ -124,6 +141,17 @@ export function AccountDetailPanel({
             )}
             单账号探活
           </Button>
+          {!row.isDefaultForDriver && row.enabled && onSetDefault ? (
+            <Button
+              disabled={locked}
+              onClick={onSetDefault}
+              size="sm"
+              variant="outline"
+            >
+              <Star aria-hidden className="mr-1.5 size-4" />
+              设为默认账号
+            </Button>
+          ) : null}
           <Button
             disabled={locked}
             onClick={onToggleEnabled}
@@ -193,9 +221,15 @@ export function AccountDetailPanel({
 
       <AccountModelManagerPanel
         busy={locked}
+        onProbe={onProbe}
         onSaveCustomModels={onSaveCustomModels}
         onSavePreferences={onSavePreferences}
+        onSetDefaultModel={onSetDefaultModel}
+        onVerifyModel={onVerifyModel}
         row={row}
+        verificationResult={verificationResult}
+        verifyTask={verifyTask}
+        verifying={verifying}
       />
     </div>
   );

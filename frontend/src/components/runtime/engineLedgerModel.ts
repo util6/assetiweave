@@ -21,6 +21,12 @@ import type {
 import { accountBrandLabel } from "../accounts/accountsModel";
 import { resolveDisplayDriver } from "./runtimeModel";
 
+export interface EngineAccountChoice {
+  instanceId: string;
+  label: string;
+  isDefault: boolean;
+}
+
 export interface EngineLedgerRow {
   /** 运行时台账驱动键（通用 ACP 自定义命令时即实例 id）。 */
   driver: string;
@@ -41,6 +47,8 @@ export interface EngineLedgerRow {
   accountCount: number;
   enabledAccountCount: number;
   instanceIds: string[];
+  enabledInstances: EngineAccountChoice[];
+  defaultInstanceId: string | null;
 }
 
 function instanceEngineKey(instance: ProviderInstanceView): string {
@@ -61,6 +69,9 @@ function representativeStatus(
     statuses.map((status) => [status.instance_id, status]),
   );
   const ranked = instances.slice().sort((left, right) => {
+    const leftDefault = left.isDefaultForDriver ? 0 : 1;
+    const rightDefault = right.isDefaultForDriver ? 0 : 1;
+    if (leftDefault !== rightDefault) return leftDefault - rightDefault;
     const leftNative = left.storageLayout === "native_primary" ? 0 : 1;
     const rightNative = right.storageLayout === "native_primary" ? 0 : 1;
     if (leftNative !== rightNative) return leftNative - rightNative;
@@ -109,6 +120,26 @@ export function buildEngineLedger(input: {
     const owned = instancesByDriver.get(driver) ?? [];
     const status = representativeStatus(statuses, owned);
     const capabilities = status?.capabilities ?? {};
+    const enabledInstances: EngineAccountChoice[] = owned
+      .filter((instance) => instance.enabled)
+      .map((instance) => ({
+        instanceId: instance.instanceId,
+        label:
+          instance.displayName?.trim() ||
+          instance.accountIdentifier?.trim() ||
+          instance.instanceId,
+        isDefault: Boolean(instance.isDefaultForDriver),
+      }))
+      .sort((left, right) => {
+        if (left.isDefault !== right.isDefault) {
+          return left.isDefault ? -1 : 1;
+        }
+        return left.label.localeCompare(right.label);
+      });
+    const defaultInstanceId =
+      enabledInstances.find((item) => item.isDefault)?.instanceId ??
+      enabledInstances[0]?.instanceId ??
+      null;
     return {
       driver,
       brand: owned[0]
@@ -129,8 +160,10 @@ export function buildEngineLedger(input: {
       probedVersion: status?.probed_version ?? null,
       installed: status?.installed ?? Boolean(runtime),
       accountCount: owned.length,
-      enabledAccountCount: owned.filter((instance) => instance.enabled).length,
+      enabledAccountCount: enabledInstances.length,
       instanceIds: owned.map((instance) => instance.instanceId),
+      enabledInstances,
+      defaultInstanceId,
     };
   });
 

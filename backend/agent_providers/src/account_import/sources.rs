@@ -384,19 +384,46 @@ fn account_display_name(snapshot: &Value) -> Option<String> {
 }
 
 fn account_plan(snapshot: &Value) -> Option<String> {
-    [
+    let direct = [
         "plan",
         "plan_type",
         "planType",
         "subscription",
         "subscription_type",
+        "subscriptionType",
+        "subscription_tier",
         "tier",
     ]
     .iter()
-    .find_map(|field| snapshot.get(*field).and_then(Value::as_str))
-    .map(str::trim)
-    .filter(|value| !value.is_empty())
-    .map(str::to_string)
+    .find_map(|field| snapshot.get(*field).and_then(Value::as_str));
+
+    direct
+        .or_else(|| {
+            [
+                &["quota", "subscription_tier"][..],
+                &["quota", "plan_type"][..],
+                &["quota", "plan"][..],
+                &["account", "plan_type"][..],
+                &["account", "subscription_type"][..],
+                &["account", "subscriptionType"][..],
+                &["account", "plan"][..],
+                &["claudeAiOauth", "subscriptionType"][..],
+                &["claudeAiOauth", "subscription_type"][..],
+            ]
+            .iter()
+            .find_map(|path| nested_str(snapshot, path))
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn nested_str<'a>(root: &'a Value, path: &[&str]) -> Option<&'a str> {
+    let mut current = root;
+    for segment in path {
+        current = current.get(*segment)?;
+    }
+    current.as_str()
 }
 
 /// Resolves the per-account detail file for `account_id`.

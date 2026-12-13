@@ -76,6 +76,7 @@ fn usage_source() -> UsageSource {
             zero_spend_cap: None,
             unavailable_reason: None,
             unavailable_message: None,
+            plan_label: None,
         }),
         vec![UsageBalance {
             currency: "credits".to_string(),

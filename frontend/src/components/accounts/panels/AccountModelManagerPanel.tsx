@@ -1,9 +1,14 @@
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Check,
   Eye,
   EyeOff,
+  Loader2,
+  Play,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Star,
@@ -16,13 +21,17 @@ import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Input } from "../../ui/input";
 import { Button } from "../../ui/button";
+import { SimpleSelect } from "../../ui/select";
 import type {
+  ModelVerificationResult,
   ProviderCustomModelInput,
   ProviderModelPreference,
   ProviderModelDescriptor,
   ProviderOptionDescriptor,
   ProviderRuntimeRow,
 } from "../../../types/agentProviders";
+import type { TaskView } from "../../../types/taskCenter";
+import { formatTaskStageSummary } from "../../runtime/useProviderTaskProgress";
 import { groupModelsByPreference } from "../../runtime/runtimeModel";
 import { useRowKeys } from "./useRowKeys";
 
@@ -152,33 +161,64 @@ function CapabilityBadges({ model }: { model: ProviderModelDescriptor }) {
 
 export function AccountModelManagerPanel({
   busy,
+  onProbe,
   onSaveCustomModels,
   onSavePreferences,
+  onSetDefaultModel,
+  onVerifyModel,
   row,
+  verificationResult = null,
+  verifyTask = null,
+  verifying = false,
 }: {
   busy: boolean;
+  onProbe?: () => void;
   onSaveCustomModels: (models: ProviderCustomModelInput[]) => void;
   onSavePreferences: (preferences: ProviderModelPreference[]) => void;
+  onSetDefaultModel?: (slug: string) => void;
+  onVerifyModel?: (model: string) => void;
   row: ProviderRuntimeRow;
+  verificationResult?: ModelVerificationResult | null;
+  verifyTask?: TaskView | null;
+  verifying?: boolean;
 }) {
   const nextCustomKey = useRowKeys("custom-model");
+  const prefSyncedKey = useMemo(
+    () =>
+      JSON.stringify({
+        instanceId: row.instanceId,
+        models: row.models.map((m) => m.slug),
+        prefs: row.modelPreferences,
+      }),
+    [row.instanceId, row.models, row.modelPreferences],
+  );
+  const customSyncedKey = useMemo(
+    () =>
+      JSON.stringify({
+        instanceId: row.instanceId,
+        custom: row.models
+          .filter((m) => m.is_custom)
+          .map((m) => [m.slug, m.name]),
+      }),
+    [row.instanceId, row.models],
+  );
   const [prefState, setPrefState] = useState(() => ({
-    instanceId: row.instanceId,
+    syncedKey: prefSyncedKey,
     rows: preferenceDraftFromRow(row),
   }));
   const [customState, setCustomState] = useState(() => ({
-    instanceId: row.instanceId,
+    syncedKey: customSyncedKey,
     rows: customDraftFromRow(row, nextCustomKey),
   }));
-  if (prefState.instanceId !== row.instanceId) {
+  if (prefState.syncedKey !== prefSyncedKey) {
     setPrefState({
-      instanceId: row.instanceId,
+      syncedKey: prefSyncedKey,
       rows: preferenceDraftFromRow(row),
     });
   }
-  if (customState.instanceId !== row.instanceId) {
+  if (customState.syncedKey !== customSyncedKey) {
     setCustomState({
-      instanceId: row.instanceId,
+      syncedKey: customSyncedKey,
       rows: customDraftFromRow(row, nextCustomKey),
     });
   }
@@ -187,6 +227,51 @@ export function AccountModelManagerPanel({
   const preferences = prefState.rows;
   const customRows = customState.rows;
   const modelCount = row.models.length;
+  const discoveredCount = row.models.filter((model) => !model.is_custom).length;
+  const isUnprobed =
+    (row.capabilities.probe_state ?? "unprobed") === "unprobed" &&
+    discoveredCount === 0;
+
+  const modelOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: { value: string; label: string }[] = [];
+    if (row.defaultModel?.trim()) {
+      const slug = row.defaultModel.trim();
+      seen.add(slug);
+      options.push({ value: slug, label: `${slug}（当前默认）` });
+    }
+    for (const model of row.models) {
+      if (seen.has(model.slug)) continue;
+      seen.add(model.slug);
+      options.push({
+        value: model.slug,
+        label:
+          model.name && model.name !== model.slug
+            ? `${model.name} (${model.slug})`
+            : model.slug,
+      });
+    }
+    return options;
+  }, [row.defaultModel, row.models]);
+
+  const [verifyState, setVerifyState] = useState(() => ({
+    instanceId: row.instanceId,
+    model: row.defaultModel?.trim() || row.models[0]?.slug || "",
+  }));
+  if (verifyState.instanceId !== row.instanceId) {
+    setVerifyState({
+      instanceId: row.instanceId,
+      model: row.defaultModel?.trim() || row.models[0]?.slug || "",
+    });
+  }
+  const verifyModel = modelOptions.some(
+    (option) => option.value === verifyState.model,
+  )
+    ? verifyState.model
+    : (modelOptions[0]?.value ?? "");
+  const nonEphemeralWarning =
+    !row.capabilities.supports_ephemeral_session &&
+    !row.capabilities.supports_native_session_delete;
 
   const modelBySlug = useMemo(
     () => new Map(row.models.map((model) => [model.slug, model])),
@@ -203,7 +288,7 @@ export function AccountModelManagerPanel({
     : preferences;
 
   const setPreferences = (next: PreferenceDraft[]) =>
-    setPrefState({ instanceId: prefState.instanceId, rows: next });
+    setPrefState({ syncedKey: prefState.syncedKey, rows: next });
   const patchPreference = (slug: string, patch: Partial<PreferenceDraft>) =>
     setPreferences(
       preferences.map((entry) =>
@@ -245,7 +330,7 @@ export function AccountModelManagerPanel({
   const favoriteCount = preferences.filter((entry) => entry.favorite).length;
 
   const setCustomRows = (next: CustomDraft[]) =>
-    setCustomState({ instanceId: customState.instanceId, rows: next });
+    setCustomState({ syncedKey: customState.syncedKey, rows: next });
   const placeholders = customModelPlaceholders(row.driver, row.runtimeDriver);
 
   return (
@@ -275,16 +360,38 @@ export function AccountModelManagerPanel({
         </div>
       ) : null}
 
+      {isUnprobed ? (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-theme-card-border/70 bg-theme-control/40 px-3 py-2">
+          <span className="text-body-sm text-on-surface-variant">
+            尚未探活：未探测账号不预置静态猜测模型，仅展示已探活发现或自定义补充的模型。
+          </span>
+          {onProbe ? (
+            <Button
+              disabled={busy}
+              onClick={onProbe}
+              size="sm"
+              variant="outline"
+            >
+              <RefreshCw aria-hidden className="mr-1.5 size-3.5" />
+              立即探活
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="mt-2 flex max-h-72 flex-col gap-1 overflow-y-auto pr-1">
         {visiblePreferences.length === 0 ? (
           <p className="text-body-sm text-on-surface-variant">
             {modelCount === 0
-              ? "还没有发现模型。点「主动探活」触发握手与动态模型刷新。"
+              ? isUnprobed
+                ? "还没有可用模型，请先点击「立即探活」或添加自定义补充模型。"
+                : "探活未返回可用模型，可尝试重新探活或添加自定义补充模型。"
               : "没有匹配的模型。"}
           </p>
         ) : (
           visiblePreferences.map((entry, index) => {
             const model = modelBySlug.get(entry.slug);
+            const isAccountDefault = row.defaultModel === entry.slug;
             return (
               <div
                 className="flex flex-wrap items-center gap-1.5 rounded-xl border border-transparent px-2 py-1.5 hover:border-theme-control-border hover:bg-theme-nav-hover"
@@ -312,8 +419,22 @@ export function AccountModelManagerPanel({
                 <span className="text-label-caps text-on-surface-variant">
                   {entry.slug}
                 </span>
+                {isAccountDefault ? (
+                  <Badge tone="create">当前默认</Badge>
+                ) : null}
                 {model ? <CapabilityBadges model={model} /> : null}
                 <div className="ml-auto flex items-center gap-1">
+                  {onSetDefaultModel && !isAccountDefault ? (
+                    <Button
+                      disabled={busy}
+                      onClick={() => onSetDefaultModel(entry.slug)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <Check aria-hidden className="mr-1 size-3.5" />
+                      设为默认
+                    </Button>
+                  ) : null}
                   <Button
                     aria-label={`${entry.hidden ? "显示" : "隐藏"} ${entry.slug}`}
                     disabled={busy}
@@ -476,6 +597,118 @@ export function AccountModelManagerPanel({
           </Button>
         </div>
       </div>
+
+      {onVerifyModel ? (
+        <div className="mt-4 border-t border-theme-card-border/60 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-label-caps uppercase text-on-surface-variant">
+                验证此账号与模型
+              </h4>
+              <p className="mt-0.5 text-label-caps text-on-surface-variant">
+                仅在手动点击时发送一条严格禁用工具调用的最小 OneShot 请求（Reply with exactly OK.）并自动清理。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {modelOptions.length > 0 ? (
+                <div className="min-w-48">
+                  <SimpleSelect
+                    ariaLabel="选择验证模型"
+                    disabled={busy || verifying || !row.enabled}
+                    onChange={(value) =>
+                      setVerifyState({
+                        instanceId: row.instanceId,
+                        model: value,
+                      })
+                    }
+                    options={modelOptions}
+                    placeholder="选择待验证模型"
+                    size="sm"
+                    value={verifyModel}
+                  />
+                </div>
+              ) : null}
+              <Button
+                disabled={
+                  busy || verifying || !row.enabled || verifyModel.length === 0
+                }
+                onClick={() => onVerifyModel(verifyModel)}
+                size="sm"
+                variant="outline"
+              >
+                {verifying ? (
+                  <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
+                ) : (
+                  <Play aria-hidden className="mr-1.5 size-4" />
+                )}
+                验证模型
+              </Button>
+            </div>
+          </div>
+
+          {!row.enabled ? (
+            <p className="mt-2 text-label-caps text-on-surface-variant">
+              账号已停用，请先启用后再验证模型可用性。
+            </p>
+          ) : modelOptions.length === 0 ? (
+            <p className="mt-2 text-label-caps text-on-surface-variant">
+              请先通过探活发现模型、配置默认模型或新增自定义补充模型。
+            </p>
+          ) : null}
+
+          {nonEphemeralWarning ? (
+            <div className="mt-2 flex items-start gap-2 rounded-xl border border-status-update/30 bg-status-update/10 px-3 py-2 text-label-caps text-status-update">
+              <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                当前驱动不支持临时会话隔离或自动删除历史；触发手动验证后，原厂对话历史中可能保留 1 条短测试会话。
+              </span>
+            </div>
+          ) : null}
+
+          {verifyTask ? (
+            <div className="mt-2 flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm text-primary">
+              <Loader2 aria-hidden className="size-3.5 animate-spin" />
+              <span>后台实测：{formatTaskStageSummary(verifyTask)}</span>
+            </div>
+          ) : null}
+
+          {verificationResult ? (
+            <div className="mt-2 rounded-xl border border-theme-card-border/70 bg-theme-control/40 px-3 py-2 text-body-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  tone={verificationResult.verified ? "create" : "remove"}
+                >
+                  {verificationResult.verified ? "实测通过" : "实测失败"}
+                </Badge>
+                <span className="font-mono text-label-caps text-on-surface">
+                  {verificationResult.requestedModel}
+                </span>
+                <span className="text-label-caps text-on-surface-variant">
+                  耗时 {verificationResult.elapsedMs} ms
+                </span>
+                {verificationResult.sessionDeleted === true ? (
+                  <Badge tone="neutral">测试会话已自动删除</Badge>
+                ) : verificationResult.sessionDeleted === false ? (
+                  <Badge tone="update">原厂历史可能保留</Badge>
+                ) : null}
+              </div>
+              {verificationResult.responsePreview ? (
+                <p className="mt-1.5 font-mono text-label-caps text-on-surface">
+                  响应预览：{verificationResult.responsePreview}
+                </p>
+              ) : null}
+              {verificationResult.errorCode || verificationResult.diagnostic ? (
+                <p className="mt-1.5 text-label-caps text-status-remove">
+                  {verificationResult.errorCode
+                    ? `[${verificationResult.errorCode}] `
+                    : ""}
+                  {verificationResult.diagnostic ?? ""}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </Panel>
   );
 }

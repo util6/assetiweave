@@ -190,6 +190,9 @@ export interface ProviderInstanceView {
   gatewayTemplateId?: string | null;
   importSource?: string | null;
   region?: string | null;
+  planLabel?: string | null;
+  planLabelSource?: "probe" | "import" | "manual" | null;
+  isDefaultForDriver?: boolean;
   binaryOverridePath?: string | null;
   launchArgs?: string[];
   defaultModel?: string | null;
@@ -212,6 +215,7 @@ export interface CreateProviderInstanceInput {
   roleNotes?: string | null;
   gatewayTemplateId?: string | null;
   region?: string | null;
+  planLabel?: string | null;
 }
 
 /**
@@ -232,6 +236,7 @@ export interface UpdateProviderInstanceInput {
   roleNotes?: string | null;
   gatewayTemplateId?: string | null;
   region?: string | null;
+  planLabel?: string | null;
 }
 
 /** 运行参数「patch」入参：`null` 表示清空该字段（回退自动探测 / 默认模型）。 */
@@ -246,6 +251,17 @@ export interface ProviderRuntimeParamsInput {
 export interface UpdateRuntimeParamsResult {
   instance: ProviderInstanceView;
   binaryPathExists: boolean;
+}
+
+export interface ModelVerificationResult {
+  verified: boolean;
+  instanceId: string;
+  requestedModel: string;
+  elapsedMs: number;
+  responsePreview: string | null;
+  sessionDeleted: boolean | null;
+  errorCode: string | null;
+  diagnostic: string | null;
 }
 
 export interface ProviderEnvVarInput {

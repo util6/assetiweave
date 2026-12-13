@@ -205,6 +205,10 @@ impl ExternalAccountCandidate {
         config.launch_args = self.launch_args.clone();
         config.env_overrides = self.env_overrides.clone();
         config.region = self.region.clone();
+        if let Some(plan_label) = crate::service::normalize_plan_label(self.plan_label.as_deref()) {
+            config.plan_label = Some(plan_label);
+            config.plan_label_source = Some("import".to_string());
+        }
         config.storage_layout = StorageLayout::AuthOverlay;
         config.import_source = Some(format!("{}:{}", self.source_kind, self.source_fingerprint));
         self.fold_claude_api_key_overlay(&mut config);

@@ -181,10 +181,11 @@ async fn hydration_is_offline_and_refresh_is_explicit() {
     assert_eq!(snapshots.len(), 1);
     assert_eq!(adapter.open_session_count(), 0);
     assert!(adapter.probe_modes().is_empty());
-    assert!(snapshots[0]
-        .models
-        .iter()
-        .any(|model| model.slug == "gpt-6-astra"));
+    assert!(
+        snapshots[0].models.is_empty(),
+        "unprobed accounts must not expose static manifest models: {:?}",
+        snapshots[0].models
+    );
 
     let passive = ts
         .service
@@ -194,6 +195,10 @@ async fn hydration_is_offline_and_refresh_is_explicit() {
     assert!(passive.available);
     assert_eq!(adapter.probe_modes(), vec![ProbeMode::Passive]);
     assert_eq!(adapter.open_session_count(), 0);
+    assert!(!passive
+        .models
+        .iter()
+        .any(|model| model.slug == "gpt-6-astra"));
 
     let refreshed = ts
         .service
@@ -207,7 +212,7 @@ async fn hydration_is_offline_and_refresh_is_explicit() {
         .models
         .iter()
         .any(|model| model.slug == "fresh-model"));
-    assert!(refreshed
+    assert!(!refreshed
         .models
         .iter()
         .any(|model| model.slug == "gpt-6-astra"));
@@ -216,23 +221,52 @@ async fn hydration_is_offline_and_refresh_is_explicit() {
 #[tokio::test]
 async fn failed_refresh_is_cached_as_error_snapshot_with_models_retained() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Claude));
-    adapter.set_probe_error(agent_contracts::ProviderError::RuntimeUnavailable {
-        message: "missing binary".to_string(),
-    });
+    adapter.set_models(vec![crate::test_support::model("claude-live")]);
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts
         .service
         .create_instance(config("claude-work", DriverKind::Claude), None)
         .await
         .expect("create");
+
+    // Failed probe on an unprobed account must stay empty without static fallback pollution.
+    adapter.set_probe_error(agent_contracts::ProviderError::RuntimeUnavailable {
+        message: "missing binary".to_string(),
+    });
+    let unprobed_fail = ts
+        .service
+        .refresh_status(&record.config.instance_id, None)
+        .await
+        .expect("unprobed refresh");
+    assert_eq!(unprobed_fail.state, ProviderHealthState::Error);
+    assert_eq!(
+        unprobed_fail.error_code.as_deref(),
+        Some("runtime_unavailable")
+    );
+    assert!(unprobed_fail.models.is_empty());
+    assert!(!unprobed_fail.models_retained);
+
+    // After a successful probe, a later failure retains only previously discovered models.
+    adapter.set_probe_ready();
+    let ok = ts
+        .service
+        .refresh_status(&record.config.instance_id, None)
+        .await
+        .expect("live refresh");
+    assert!(ok.models.iter().any(|model| model.slug == "claude-live"));
+
+    adapter.set_probe_error(agent_contracts::ProviderError::RuntimeUnavailable {
+        message: "missing binary".to_string(),
+    });
     let snapshot = ts
         .service
         .refresh_status(&record.config.instance_id, None)
         .await
-        .expect("refresh");
+        .expect("refresh after probe");
     assert_eq!(snapshot.state, ProviderHealthState::Error);
     assert_eq!(snapshot.error_code.as_deref(), Some("runtime_unavailable"));
-    assert!(!snapshot.models.is_empty());
+    assert_eq!(snapshot.models.len(), 1);
+    assert_eq!(snapshot.models[0].slug, "claude-live");
     assert!(snapshot.models_retained);
 }
 

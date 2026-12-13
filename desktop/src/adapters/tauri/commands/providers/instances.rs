@@ -6,7 +6,7 @@ use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::{
-    acp_market::effective_runtime_driver, InstanceModelPreferences, ModelPreference,
+    acp_market::effective_runtime_driver, DriverKind, InstanceModelPreferences, ModelPreference,
     ProviderEnvVar, ProviderInstanceId, ProviderInstanceRecord, ProviderStatusSnapshot,
 };
 
@@ -80,6 +80,9 @@ pub(crate) struct ProviderInstanceView {
     pub(crate) gateway_template_id: Option<String>,
     pub(crate) import_source: Option<String>,
     pub(crate) region: Option<String>,
+    pub(crate) plan_label: Option<String>,
+    pub(crate) plan_label_source: Option<String>,
+    pub(crate) is_default_for_driver: bool,
     pub(crate) binary_override_path: Option<String>,
     pub(crate) launch_args: Vec<String>,
     pub(crate) default_model: Option<String>,
@@ -103,6 +106,15 @@ impl ProviderInstanceView {
         record: ProviderInstanceRecord,
         secret_names: &BTreeSet<String>,
         preferences: InstanceModelPreferences,
+    ) -> Self {
+        Self::from_record_with_default(record, secret_names, preferences, false)
+    }
+
+    pub(crate) fn from_record_with_default(
+        record: ProviderInstanceRecord,
+        secret_names: &BTreeSet<String>,
+        preferences: InstanceModelPreferences,
+        is_default_for_driver: bool,
     ) -> Self {
         let runtime_driver = effective_runtime_driver(&record.config)
             .as_str()
@@ -131,6 +143,9 @@ impl ProviderInstanceView {
             gateway_template_id: record.config.gateway_template_id.clone(),
             import_source: record.config.import_source.clone(),
             region: record.config.region.clone(),
+            plan_label: record.config.plan_label.clone(),
+            plan_label_source: record.config.plan_label_source.clone(),
+            is_default_for_driver,
             binary_override_path: record
                 .config
                 .binary_override_path
@@ -167,6 +182,10 @@ pub(crate) async fn list_provider_instances(
         .list_instances()
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
+    let defaults = service
+        .list_resolved_driver_defaults()
+        .await
+        .map_err(|error| AppError::External(error.user_message()))?;
     let mut views = Vec::with_capacity(instances.len());
     for record in instances {
         let preferences = service
@@ -176,13 +195,40 @@ pub(crate) async fn list_provider_instances(
         let secret_names = service
             .sensitive_env_names(&record.config.instance_id)
             .map_err(|error| AppError::External(error.user_message()))?;
-        views.push(ProviderInstanceView::from_record_with(
+        let is_default_for_driver =
+            defaults.get(&record.config.driver) == Some(&record.config.instance_id);
+        views.push(ProviderInstanceView::from_record_with_default(
             record,
             &secret_names,
             preferences,
+            is_default_for_driver,
         ));
     }
     Ok(views)
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SetDriverDefaultInstanceParams {
+    pub(crate) driver: String,
+    pub(crate) instance_id: String,
+}
+
+#[tauri::command]
+pub(crate) async fn set_driver_default_instance(
+    state: State<'_, AppState>,
+    params: SetDriverDefaultInstanceParams,
+) -> RuntimeAppResult<ProviderInstanceView> {
+    let service = state.provider_service.clone();
+    let driver = DriverKind::parse(params.driver.trim())
+        .map_err(|error| AppError::Validation(error.to_string()))?;
+    let instance_id = ProviderInstanceId::parse(&params.instance_id)
+        .map_err(|error| AppError::Validation(error.to_string()))?;
+    let record = service
+        .set_driver_default_instance(&driver, &instance_id)
+        .await
+        .map_err(|error| AppError::External(error.user_message()))?;
+    super::accounts::view_for(&service, record).await
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]

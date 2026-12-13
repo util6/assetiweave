@@ -120,6 +120,45 @@ describe("buildEngineLedger", () => {
     expect(rows[0]?.installed).toBe(false);
     expect(rows[0]?.enabledAccountCount).toBe(1);
   });
+
+  it("derives enabledInstances and defaultInstanceId prioritizing isDefaultForDriver over native_primary", () => {
+    const rows = buildEngineLedger({
+      statuses: [
+        CLAUDE_STATUS,
+        {
+          ...CLAUDE_STATUS,
+          instance_id: "claude-team",
+          probed_version: "2.1.0",
+          capabilities: {
+            supports_native_resume: false,
+            supports_ephemeral_session: true,
+            probe_state: "confirmed",
+          },
+        },
+      ],
+      instances: [
+        CLAUDE_NATIVE,
+        {
+          ...CLAUDE_WORK,
+          instanceId: "claude-team",
+          displayName: "Team Account",
+          enabled: true,
+          isDefaultForDriver: true,
+        },
+        CLAUDE_WORK,
+      ],
+      runtimes: [CLAUDE_RUNTIME],
+    });
+
+    const claude = rows[0]!;
+    expect(claude.defaultInstanceId).toBe("claude-team");
+    expect(claude.enabledInstances).toEqual([
+      { instanceId: "claude-team", label: "Team Account", isDefault: true },
+      { instanceId: "claude", label: "Claude Code", isDefault: false },
+    ]);
+    expect(claude.probedVersion).toBe("2.1.0");
+    expect(claude.capabilities.supports_ephemeral_session).toBe(true);
+  });
 });
 
 describe("engineOriginLabel", () => {

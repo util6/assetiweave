@@ -360,14 +360,22 @@ impl ProviderService {
 // `service` so they can reach the private service state.
 #[path = "service_accounts.rs"]
 mod service_accounts;
+#[path = "service_defaults.rs"]
+mod service_defaults;
 #[path = "service_import.rs"]
 mod service_import;
 
+pub use service_defaults::apply_manual_plan_label;
+pub(crate) use service_defaults::{apply_imported_plan_label, normalize_plan_label};
 pub use service_import::GatewayInstanceRequest;
 #[path = "service_status.rs"]
 mod service_status;
 #[path = "service_usage.rs"]
 mod service_usage;
+#[path = "service_verify.rs"]
+mod service_verify;
+
+pub use service_verify::{ModelVerificationResult, PreparedModelVerification};
 
 // Runtime lifecycle (discover/install/upgrade/uninstall) lives in a sibling file
 // but stays a child module of `service` so it can reach the private service state.

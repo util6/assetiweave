@@ -121,6 +121,47 @@ impl ModelManifestStore {
         merge_model_lists(fresh, fallback)
     }
 
+    /// Enriches already-discovered models with static metadata from the manifest
+    /// without injecting any undiscovered slugs.
+    pub fn enrich_models(
+        &self,
+        driver: &DriverKind,
+        models: Vec<ModelDescriptor>,
+    ) -> Vec<ModelDescriptor> {
+        let catalog = self.models(driver);
+        let enriched = models
+            .into_iter()
+            .map(|mut model| {
+                if let Some(meta) = catalog.iter().find(|entry| entry.slug == model.slug) {
+                    if model.name.is_empty() || model.name == model.slug {
+                        model.name = meta.name.clone();
+                    }
+                    if model.short_name.is_none() {
+                        model.short_name = meta.short_name.clone();
+                    }
+                    if model.sub_provider.is_none() {
+                        model.sub_provider = meta.sub_provider.clone();
+                    }
+                    if model.aliases.is_empty() {
+                        model.aliases = meta.aliases.clone();
+                    }
+                    if model.badge.is_none() {
+                        model.badge = meta.badge.clone();
+                    }
+                    model.is_legacy = model.is_legacy || meta.is_legacy;
+                    if model.context_window.is_none() {
+                        model.context_window = meta.context_window;
+                    }
+                    if model.option_descriptors.is_empty() {
+                        model.option_descriptors = meta.option_descriptors.clone();
+                    }
+                }
+                model
+            })
+            .collect();
+        merge_model_lists(enriched, Vec::new())
+    }
+
     /// Path used by future remote refresh writers.
     pub fn cache_path(base: &Path) -> PathBuf {
         base.join("model-manifest.json")

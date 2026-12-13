@@ -452,6 +452,7 @@ async fn probe_official_oauth_login_skips_usage_refresh_for_manual_only_driver()
         zero_spend_cap: None,
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: None,
     });
     service.register_adapter(adapter.clone());
 

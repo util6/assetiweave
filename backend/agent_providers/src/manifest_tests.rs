@@ -36,6 +36,28 @@ fn merge_keeps_fresh_models_first_and_fills_from_manifest() {
 }
 
 #[test]
+fn enrich_models_only_hydrates_existing_slugs_without_injecting_static_entries() {
+    let store = ModelManifestStore::bundled();
+    let mut sparse = crate::test_support::model("gpt-6-astra");
+    sparse.name = "gpt-6-astra".to_string();
+    sparse.badge = None;
+    sparse.context_window = None;
+    let custom = crate::test_support::model("custom-probed");
+
+    let enriched = store.enrich_models(&DriverKind::Codex, vec![sparse, custom]);
+    assert_eq!(enriched.len(), 2);
+    assert_eq!(enriched[0].slug, "gpt-6-astra");
+    assert_ne!(enriched[0].name, "gpt-6-astra");
+    assert!(enriched[0].context_window.is_some());
+    assert_eq!(enriched[1].slug, "custom-probed");
+    assert!(!enriched.iter().any(|model| model.slug == "gpt-6-sol"));
+
+    assert!(store
+        .enrich_models(&DriverKind::Codex, Vec::new())
+        .is_empty());
+}
+
+#[test]
 fn rejects_duplicate_slugs_and_incompatible_app_versions() {
     let duplicate = r#"{
         "version": 1,

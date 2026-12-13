@@ -139,6 +139,12 @@ pub fn codex_usage_limits(
         zero_spend_cap: Some(limits.secondary.is_none()),
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: limits
+            .plan_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
     }
 }
 

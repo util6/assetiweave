@@ -97,6 +97,24 @@ describe("buildAccountRows", () => {
     expect(work.accentColor).toBe("#123456");
     expect(work.roleNotes).toBe("只跑重构，预算走团队池");
     expect(work.isNativeSlot).toBe(false);
+    expect(work.planLabel).toBeNull();
+    expect(work.isDefaultForDriver).toBe(false);
+
+    const withPlan = buildAccountRows({
+      statuses: [CLAUDE_STATUS],
+      instances: [
+        {
+          ...CLAUDE_NATIVE,
+          planLabel: "Team Plus 2026",
+          planLabelSource: "probe",
+          isDefaultForDriver: true,
+        },
+      ],
+      runtimes: [CLAUDE_RUNTIME],
+    });
+    expect(withPlan[0]?.planLabel).toBe("Team Plus 2026");
+    expect(withPlan[0]?.planLabelSource).toBe("probe");
+    expect(withPlan[0]?.isDefaultForDriver).toBe(true);
 
     const native = rows.find((row) => row.instanceId === "claude")!;
     expect(native.isNativeSlot).toBe(true);

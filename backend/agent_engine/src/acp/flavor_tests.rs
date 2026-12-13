@@ -122,6 +122,7 @@ impl AcpFlavorHook for UsageLimitHook {
             zero_spend_cap: None,
             unavailable_reason: None,
             unavailable_message: None,
+            plan_label: None,
         };
         Some(ProviderEvent::UsageLimitsUpdated {
             instance_id: context.instance_id.clone(),

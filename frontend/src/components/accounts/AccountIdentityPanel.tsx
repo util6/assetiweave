@@ -12,6 +12,7 @@ import type { AccountRow } from "./accountsModel";
 interface IdentityDraft {
   displayName: string;
   accentColor: string;
+  planLabel: string;
   roleNotes: string;
 }
 
@@ -19,6 +20,7 @@ function draftFromRow(row: AccountRow): IdentityDraft {
   return {
     displayName: row.displayName,
     accentColor: row.accentColor ?? "",
+    planLabel: row.planLabel ?? "",
     roleNotes: row.roleNotes ?? "",
   };
 }
@@ -111,6 +113,20 @@ export function AccountIdentityPanel({
 
         <label className="flex flex-col gap-1.5">
           <span className="text-label-caps uppercase text-on-surface-variant">
+            订阅标签
+          </span>
+          <Input
+            aria-label="订阅标签"
+            disabled={busy}
+            onChange={(event) => patch({ planLabel: event.target.value })}
+            placeholder="订阅标签，如 Pro / Plus / Team，可留空"
+            spellCheck={false}
+            value={draft.planLabel}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-label-caps uppercase text-on-surface-variant">
             职责与成本备注
           </span>
           <Textarea
@@ -132,14 +148,18 @@ export function AccountIdentityPanel({
         ) : null}
         <Button
           disabled={!canSave}
-          onClick={() =>
-            onSave({
+          onClick={() => {
+            const payload: UpdateProviderInstanceInput = {
               instanceId: row.instanceId,
               displayName: draft.displayName,
               accentColor: accentTrimmed,
               roleNotes: draft.roleNotes,
-            })
-          }
+            };
+            if (draft.planLabel.trim() !== persisted.planLabel.trim()) {
+              payload.planLabel = draft.planLabel.trim();
+            }
+            onSave(payload);
+          }}
           size="sm"
           variant="default"
         >

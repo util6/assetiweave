@@ -179,6 +179,7 @@ impl UsageSource {
             zero_spend_cap: None,
             unavailable_reason: None,
             unavailable_message: None,
+            plan_label: self.plan_label.clone(),
         })
     }
 

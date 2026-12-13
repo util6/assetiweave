@@ -738,6 +738,7 @@ pub fn usage_snapshot(windows: Vec<agent_contracts::UsageLimitWindow>) -> UsageL
         zero_spend_cap: None,
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: None,
     }
 }
 

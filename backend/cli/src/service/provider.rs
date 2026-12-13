@@ -402,7 +402,7 @@ impl<'a> ProviderOperations<'a> {
         })
     }
 
-    /// Merges the cached/probed catalog with the offline manifest (deduped by slug).
+    /// Enriches the cached/probed catalog with static manifest metadata (deduped by slug).
     fn models_for(
         &self,
         driver: &DriverKind,
@@ -411,7 +411,7 @@ impl<'a> ProviderOperations<'a> {
         let probed = snapshot
             .map(|snapshot| snapshot.models.clone())
             .unwrap_or_default();
-        self.service.manifest().merge_models(driver, probed)
+        self.service.manifest().enrich_models(driver, probed)
     }
 
     async fn failure_snapshot(

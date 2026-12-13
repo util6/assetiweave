@@ -61,11 +61,11 @@ impl ProviderStatusCache {
             return fallback;
         }
 
-        let static_models = self.manifest.models(&config.driver);
-        // The cached row carries the last write-back: discovered models plus the
-        // instance's custom supplements, both of which take precedence over static fallbacks.
-        let cached_extras = cached.models.clone();
-        let models = merge_model_lists(cached_extras, static_models);
+        // Only enrich models that were actually discovered or added as custom
+        // supplements; never inject unprobed static manifest slugs.
+        let models = self
+            .manifest
+            .enrich_models(&config.driver, cached.models.clone());
 
         if !config.enabled || cached.enabled != config.enabled {
             return ProviderStatusSnapshot {
@@ -323,7 +323,7 @@ impl ProviderStatusCache {
             version: runtime.and_then(|runtime| runtime.version.clone()),
             probed_version: None,
             capabilities: ProviderCapabilities::default(),
-            models: self.manifest.models(&config.driver),
+            models: Vec::new(),
             models_retained: false,
             usage_limits: None,
             checked_at: Utc::now(),
@@ -343,7 +343,9 @@ impl ProviderStatusCache {
         let retained: Vec<_> = cached
             .map(|cached| cached.models.clone())
             .unwrap_or_default();
-        snapshot.models = merge_model_lists(retained, snapshot.models);
+        snapshot.models = self
+            .manifest
+            .enrich_models(&instance.config.driver, retained);
         snapshot.state = ProviderHealthState::Error;
         snapshot.available = false;
         snapshot.error_code = Some(error.error_code().to_string());
@@ -382,7 +384,7 @@ impl ProviderStatusCache {
         }
         snapshot.models = self
             .manifest
-            .merge_models(&config.driver, snapshot.models.clone());
+            .enrich_models(&config.driver, snapshot.models.clone());
         if snapshot.usage_limits.is_none() {
             snapshot.usage_limits = None;
         }

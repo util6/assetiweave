@@ -386,6 +386,7 @@ impl ProviderService {
         if config.region.is_none() {
             config.region = candidate.region.clone();
         }
+        crate::service::apply_imported_plan_label(&mut config, candidate.plan_label.as_deref());
         let instance_id = config.instance_id.clone();
         self.update_instance(config, credential).await?;
         Ok(instance_id)

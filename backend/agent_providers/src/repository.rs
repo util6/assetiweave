@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use agent_contracts::{
     DriverKind, InstanceModelPreferences, PortablePath, ProviderEnvVar, ProviderInstanceConfig,
     ProviderInstanceId, ProviderStatusSnapshot, StorageLayout,
@@ -102,9 +104,9 @@ impl ProviderRepository {
               account_identifier, isolated_dir, shared_home_dir, binary_override_path, \
               launch_args_json, env_overrides_json, default_model, credential_ref, accent_color, \
               driver_config_json, role_notes, gateway_template_id, import_source, region, \
-              created_at, updated_at) \
+              plan_label, plan_label_source, created_at, updated_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                     ?17, ?18, ?19, ?20, ?21, ?22)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
         )
         .bind(config.instance_id.as_str())
         .bind(config.driver.as_str())
@@ -132,6 +134,8 @@ impl ProviderRepository {
         .bind(&config.gateway_template_id)
         .bind(&config.import_source)
         .bind(&config.region)
+        .bind(&config.plan_label)
+        .bind(&config.plan_label_source)
         .bind(format_timestamp(record.created_at))
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
@@ -160,7 +164,7 @@ impl ProviderRepository {
                env_overrides_json = ?12, default_model = ?13, credential_ref = ?14, \
                accent_color = ?15, driver_config_json = ?16, role_notes = ?17, \
                gateway_template_id = ?18, import_source = ?19, region = ?20, \
-               updated_at = ?21 \
+               plan_label = ?21, plan_label_source = ?22, updated_at = ?23 \
              WHERE instance_id = ?1",
         )
         .bind(config.instance_id.as_str())
@@ -189,6 +193,8 @@ impl ProviderRepository {
         .bind(&config.gateway_template_id)
         .bind(&config.import_source)
         .bind(&config.region)
+        .bind(&config.plan_label)
+        .bind(&config.plan_label_source)
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
         .await?;
@@ -564,6 +570,68 @@ impl ProviderRepository {
             .await?;
         Ok(result.rows_affected() > 0)
     }
+
+    // ---- per-driver default instances (M008) ----------------------------
+
+    pub async fn get_driver_default_instance(
+        &self,
+        driver: &DriverKind,
+    ) -> Result<Option<ProviderInstanceId>, ProviderServiceError> {
+        let raw: Option<String> = sqlx::query_scalar(
+            "SELECT instance_id FROM provider_driver_defaults WHERE driver_kind = ?1",
+        )
+        .bind(driver.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        raw.map(|value| ProviderInstanceId::parse(value).map_err(Into::into))
+            .transpose()
+    }
+
+    pub async fn list_driver_default_instances(
+        &self,
+    ) -> Result<HashMap<DriverKind, ProviderInstanceId>, ProviderServiceError> {
+        let rows = sqlx::query("SELECT driver_kind, instance_id FROM provider_driver_defaults")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut defaults = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let driver = DriverKind::parse(row.try_get::<String, _>("driver_kind")?)?;
+            let instance_id = ProviderInstanceId::parse(row.try_get::<String, _>("instance_id")?)?;
+            defaults.insert(driver, instance_id);
+        }
+        Ok(defaults)
+    }
+
+    pub async fn set_driver_default_instance(
+        &self,
+        driver: &DriverKind,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO provider_driver_defaults (driver_kind, instance_id, updated_at) \
+             VALUES (?1, ?2, ?3) \
+             ON CONFLICT(driver_kind) DO UPDATE SET \
+               instance_id = excluded.instance_id, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(driver.as_str())
+        .bind(instance_id.as_str())
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete_driver_default_instance(
+        &self,
+        driver: &DriverKind,
+    ) -> Result<bool, ProviderServiceError> {
+        let result = sqlx::query("DELETE FROM provider_driver_defaults WHERE driver_kind = ?1")
+            .bind(driver.as_str())
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
 }
 
 fn runtime_from_row(
@@ -631,6 +699,8 @@ fn instance_from_row(
         gateway_template_id: row.try_get("gateway_template_id")?,
         import_source: row.try_get("import_source")?,
         region: row.try_get("region")?,
+        plan_label: row.try_get("plan_label")?,
+        plan_label_source: row.try_get("plan_label_source")?,
     };
     Ok(ProviderInstanceRecord {
         config,

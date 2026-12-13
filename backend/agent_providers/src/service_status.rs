@@ -114,13 +114,24 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
-        self.status_cache
+        let snapshot = self
+            .status_cache
             .probe(
                 &effective,
                 runtime.as_ref(),
                 agent_contracts::ProbeMode::ActiveRefresh,
             )
-            .await
+            .await?;
+        if let Some(probed_plan) = snapshot
+            .usage_limits
+            .as_ref()
+            .and_then(|limits| limits.plan_label.as_deref())
+        {
+            let _ = self
+                .sync_probed_plan_label(instance_id, Some(probed_plan))
+                .await;
+        }
+        Ok(snapshot)
     }
 
     /// Runs the lightweight, **zero-session** `initialize` handshake and caches the confirmed
@@ -156,12 +167,24 @@ impl ProviderService {
             })
             .await;
         match result {
+            Ok(snapshot) => {
+                if let Some(probed_plan) = snapshot
+                    .usage_limits
+                    .as_ref()
+                    .and_then(|limits| limits.plan_label.as_deref())
+                {
+                    let _ = self
+                        .sync_probed_plan_label(instance_id, Some(probed_plan))
+                        .await;
+                }
+                Ok(snapshot)
+            }
             Err(ProviderServiceError::MaintenanceBusy { .. }) => {
                 self.coordinator
                     .run_serialized(&scope, || async { self.status_snapshot(instance_id).await })
                     .await
             }
-            other => other,
+            Err(error) => Err(error),
         }
     }
 

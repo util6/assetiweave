@@ -24,7 +24,7 @@ use super::{
         materialize_claude_overlay, resolve_claude_home, ClaudeAuthHint, ClaudeHomeError,
         ClaudeHomeLayout,
     },
-    models::{models_for_instance, with_default},
+    models::with_default,
     options::{compact_args, compact_settings},
     protocol::{ClaudeIncoming, ClaudeProtocol},
     session::ClaudeSession,
@@ -350,7 +350,17 @@ async fn run_probe(
             "request_id": request_id,
             "request": { "subtype": "get_usage", "skipBehaviors": true },
         }))?;
-        tokio::time::timeout(Duration::from_secs(10), async {
+        let account_plan = account
+            .and_then(|acc| {
+                acc.get("subscriptionType")
+                    .or_else(|| acc.get("subscription_type"))
+                    .or_else(|| acc.get("plan"))
+                    .and_then(Value::as_str)
+            })
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let mut snapshot = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 match protocol.next_frame().await {
                     Some(ClaudeIncoming::Frame(frame)) => {
@@ -372,7 +382,13 @@ async fn run_probe(
         .await
         .ok()
         .flatten()
-        .and_then(|response| usage_snapshot_from_control(&response, chrono::Utc::now()))
+        .and_then(|response| usage_snapshot_from_control(&response, chrono::Utc::now()));
+        if let Some(usage) = snapshot.as_mut() {
+            if usage.plan_label.is_none() {
+                usage.plan_label = account_plan;
+            }
+        }
+        snapshot
     } else {
         None
     };
@@ -384,26 +400,6 @@ async fn run_probe(
         usage,
         authenticated,
     })
-}
-
-fn merge_reported(
-    static_models: Vec<ModelDescriptor>,
-    reported: &[ModelDescriptor],
-) -> Vec<ModelDescriptor> {
-    let mut models = static_models;
-    for model in reported {
-        let known = models.iter().any(|candidate| {
-            candidate.slug.eq_ignore_ascii_case(&model.slug)
-                || candidate
-                    .aliases
-                    .iter()
-                    .any(|alias| alias.eq_ignore_ascii_case(&model.slug))
-        });
-        if !known {
-            models.push(model.clone());
-        }
-    }
-    models
 }
 
 fn unavailable_status(
@@ -427,7 +423,7 @@ fn unavailable_status(
         version,
         probed_version: None,
         capabilities: claude_capabilities(),
-        models: models_for_instance(config),
+        models: Vec::new(),
         models_retained: false,
         usage_limits: None,
         checked_at: chrono::Utc::now(),
@@ -502,7 +498,7 @@ impl ProviderAdapter for ClaudeDriver {
                 version: version.clone(),
                 probed_version: version.clone(),
                 capabilities: declared_capabilities(version.as_deref()),
-                models: models_for_instance(config),
+                models: Vec::new(),
                 models_retained: false,
                 usage_limits: None,
                 checked_at: chrono::Utc::now(),
@@ -531,7 +527,7 @@ impl ProviderAdapter for ClaudeDriver {
                 ),
                 probed_version: probe.version.clone().or_else(|| version.clone()),
                 version: probe.version.clone().or(version),
-                models: merge_reported(models_for_instance(config), &probe.models),
+                models: with_default(probe.models, config.default_model.as_deref()),
                 models_retained: false,
                 usage_limits: probe.usage,
                 checked_at: chrono::Utc::now(),
@@ -553,12 +549,8 @@ impl ProviderAdapter for ClaudeDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        let static_models =
-            with_default(models_for_instance(config), config.default_model.as_deref());
-        match run_probe(self, config, false).await {
-            Ok(probe) => Ok(merge_reported(static_models, &probe.models)),
-            Err(_) => Ok(static_models),
-        }
+        let probe = run_probe(self, config, false).await?;
+        Ok(with_default(probe.models, config.default_model.as_deref()))
     }
 
     async fn read_usage_limits(

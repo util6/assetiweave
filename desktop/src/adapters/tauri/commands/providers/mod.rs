@@ -36,6 +36,8 @@ pub(crate) mod quota;
 pub(crate) mod runtimes;
 #[macro_use]
 pub(crate) mod status;
+#[macro_use]
+pub(crate) mod verify;
 
 pub(crate) use accounts::{
     create_provider_instance, delete_provider_instance, update_provider_instance,
@@ -45,7 +47,9 @@ pub(crate) use custom::register_custom_provider_runtime;
 pub(crate) use import::{
     apply_account_import, create_gateway_instance, list_gateway_templates, preview_account_import,
 };
-pub(crate) use instances::{list_provider_instances, set_provider_instance_enabled};
+pub(crate) use instances::{
+    list_provider_instances, set_driver_default_instance, set_provider_instance_enabled,
+};
 pub(crate) use lifecycle::{
     install_acp_market_runtime, uninstall_provider_runtime, upgrade_acp_market_runtime,
 };
@@ -64,6 +68,7 @@ pub(crate) use quota::{
 };
 pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
+pub(crate) use verify::verify_provider_instance_model;
 
 use crate::backend::application::{AppError, AppResult as RuntimeAppResult};
 

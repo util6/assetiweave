@@ -43,8 +43,20 @@ async fn run_provider_probe(
     instance_id: ProviderInstanceId,
     cx: TaskContext,
 ) -> InfraResult<ProviderStatusSnapshot> {
+    let driver = provider
+        .get_instance(&instance_id)
+        .await
+        .ok()
+        .map(|record| record.config.driver.as_str().to_string());
+    let stage_metadata = serde_json::json!({
+        "action": "probe",
+        "instanceId": instance_id.as_str(),
+        "driver": driver,
+    });
+
     {
         let mut guard = cx.enter_stage(stages::PROVIDER_PROBE_CONNECT);
+        guard.set_metadata(Some(stage_metadata.clone()));
         guard.progress(0, Some(1), Some("握手连接探测".to_string()));
         match provider.probe_active(&instance_id).await {
             Ok(snapshot) => {
@@ -71,6 +83,7 @@ async fn run_provider_probe(
     });
 
     let mut guard = cx.enter_stage(stages::PROVIDER_PROBE_MODELS);
+    guard.set_metadata(Some(stage_metadata));
     match provider.refresh_status(&instance_id, Some(callback)).await {
         Ok(snapshot) => Ok(snapshot),
         Err(error) => {

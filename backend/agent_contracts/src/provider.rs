@@ -305,6 +305,12 @@ pub struct ProviderInstanceConfig {
     /// Endpoint region this account routes to (for example `china` / `international`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// Free-text subscription or plan label (pure display tag; never a closed enum or gate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_label: Option<String>,
+    /// Internal provenance for `plan_label` (`probe` | `import` | `manual`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_label_source: Option<String>,
 }
 
 const fn default_true() -> bool {
@@ -335,6 +341,8 @@ impl ProviderInstanceConfig {
             gateway_template_id: None,
             import_source: None,
             region: None,
+            plan_label: None,
+            plan_label_source: None,
         }
     }
 
@@ -593,6 +601,9 @@ pub struct UsageLimitsSnapshot {
     pub unavailable_reason: Option<UsageUnavailableReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_message: Option<String>,
+    /// Free-text plan or subscription label observed during quota/probe refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_label: Option<String>,
 }
 
 /// High-level readiness state for a provider instance.

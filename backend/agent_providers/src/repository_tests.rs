@@ -232,3 +232,52 @@ async fn settings_round_trip_upsert_and_delete() {
     assert!(repository.delete_setting(KEY).await.expect("delete"));
     assert_eq!(repository.get_setting(KEY).await.expect("get"), None);
 }
+
+#[tokio::test]
+async fn plan_label_and_driver_defaults_round_trip_and_cascade_on_delete() {
+    let (_dir, repository) = repository().await;
+    let mut record = instance("codex-pro", DriverKind::Codex);
+    record.config.plan_label = Some("plus".to_string());
+    record.config.plan_label_source = Some("import".to_string());
+    repository.insert_instance(&record).await.expect("insert");
+
+    let loaded = repository
+        .get_instance(&record.config.instance_id)
+        .await
+        .expect("get")
+        .expect("present");
+    assert_eq!(loaded.config.plan_label.as_deref(), Some("plus"));
+    assert_eq!(loaded.config.plan_label_source.as_deref(), Some("import"));
+
+    repository
+        .set_driver_default_instance(&DriverKind::Codex, &record.config.instance_id)
+        .await
+        .expect("set default");
+    assert_eq!(
+        repository
+            .get_driver_default_instance(&DriverKind::Codex)
+            .await
+            .expect("get default"),
+        Some(record.config.instance_id.clone())
+    );
+    let defaults = repository
+        .list_driver_default_instances()
+        .await
+        .expect("list defaults");
+    assert_eq!(
+        defaults.get(&DriverKind::Codex),
+        Some(&record.config.instance_id)
+    );
+
+    repository
+        .delete_instance(&record.config.instance_id)
+        .await
+        .expect("delete");
+    assert_eq!(
+        repository
+            .get_driver_default_instance(&DriverKind::Codex)
+            .await
+            .expect("cascaded"),
+        None
+    );
+}

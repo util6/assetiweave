@@ -67,6 +67,7 @@ fn unsupported_driver_answer_is_reported_honestly() {
         zero_spend_cap: None,
         unavailable_reason: Some(agent_contracts::UsageUnavailableReason::Unsupported),
         unavailable_message: Some("no quota seam".to_string()),
+        plan_label: None,
     };
     let built = source("generic", DriverKind::GenericAcp, Some(&snapshot));
     assert_eq!(built.quota_mode, QuotaMode::Unsupported);

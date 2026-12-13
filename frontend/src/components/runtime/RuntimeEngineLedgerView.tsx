@@ -1,7 +1,15 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Cpu, Plus, RefreshCw, ServerCog } from "lucide-react";
+import {
+  ChevronRight,
+  Cpu,
+  Loader2,
+  Plus,
+  RefreshCw,
+  ServerCog,
+} from "lucide-react";
 
+import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import {
   providerInstancesQueryOptions,
   providerKeys,
@@ -9,7 +17,10 @@ import {
   providerStatusesQueryOptions,
 } from "../../app/query/providerQueries";
 import { notify } from "../../store/notifications/notificationStore";
-import { registerCustomProviderRuntime } from "../../services/agentProviders";
+import {
+  checkProviderRuntime,
+  registerCustomProviderRuntime,
+} from "../../services/agentProviders";
 import { abbreviateHomePath } from "../../utils/path";
 import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { PageMetrics } from "../common/PageMetrics";
@@ -20,6 +31,8 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { Badge } from "../foundation/Badge";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
+import { SimpleSelect } from "../ui/select";
+import type { TaskView } from "../../types/taskCenter";
 import { CustomAcpCommandDialog } from "./CustomAcpCommandDialog";
 import { RuntimeCapabilityMatrix } from "./RuntimeCapabilityMatrix";
 import {
@@ -27,6 +40,10 @@ import {
   engineOriginLabel,
   type EngineLedgerRow,
 } from "./engineLedgerModel";
+import {
+  formatTaskStageSummary,
+  useProviderTaskProgress,
+} from "./useProviderTaskProgress";
 
 export interface RuntimeEngineLedgerViewProps {
   /** 双向深链：引擎台账 → 一级「账号」并过滤到对应品牌。 */
@@ -58,8 +75,25 @@ export function RuntimeEngineLedgerView({
   const runtimes = useQuery(providerRuntimesQueryOptions());
 
   const [selectedDriver, setSelectedDriver] = useState<string | null>(null);
+  const [selectedAccountByDriver, setSelectedAccountByDriver] = useState<
+    Record<string, string>
+  >({});
+  const [probingInstanceId, setProbingInstanceId] = useState<string | null>(
+    null,
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { activeTaskForTarget, trackSubmittedTask } = useProviderTaskProgress();
+
+  useEffect(() => {
+    const clear = () => setProbingInstanceId(null);
+    const u1 = taskInvalidationRegistry.register("providerops", clear);
+    const u2 = taskInvalidationRegistry.register("provider/ops", clear);
+    return () => {
+      u1();
+      u2();
+    };
+  }, []);
 
   const rows = useMemo(
     () =>
@@ -102,6 +136,22 @@ export function RuntimeEngineLedgerView({
       }
     },
     [invalidate],
+  );
+
+  const handleProbeEngineAccount = useCallback(
+    async (instanceId: string) => {
+      setProbingInstanceId(instanceId);
+      try {
+        const task = await checkProviderRuntime(instanceId);
+        trackSubmittedTask(`probe:${instanceId}`, task);
+      } catch (cause) {
+        setProbingInstanceId(null);
+        notify.error(toMessage(cause), {
+          dedupeKey: `runtime:ledger:probe:${instanceId}:error`,
+        });
+      }
+    },
+    [trackSubmittedTask],
   );
 
   const loading =
@@ -172,12 +222,35 @@ export function RuntimeEngineLedgerView({
               />
             ))}
           </div>
-          {activeRow ? (
-            <EngineLedgerDetail
-              onOpenAccounts={onOpenAccounts}
-              row={activeRow}
-            />
-          ) : (
+          {activeRow ? (() => {
+            const preferredId = selectedAccountByDriver[activeRow.driver];
+            const probeInstanceId = activeRow.enabledInstances.some(
+              (item) => item.instanceId === preferredId,
+            )
+              ? preferredId!
+              : activeRow.defaultInstanceId;
+            const probeTask =
+              activeTaskForTarget(probeInstanceId, activeRow.driver) ?? null;
+            return (
+              <EngineLedgerDetail
+                onOpenAccounts={onOpenAccounts}
+                onProbe={(instanceId) => void handleProbeEngineAccount(instanceId)}
+                onSelectProbeInstance={(driver, instanceId) =>
+                  setSelectedAccountByDriver((prev) => ({
+                    ...prev,
+                    [driver]: instanceId,
+                  }))
+                }
+                probeInstanceId={probeInstanceId}
+                probeTask={probeTask}
+                probing={
+                  Boolean(probeInstanceId) &&
+                  (probingInstanceId === probeInstanceId || Boolean(probeTask))
+                }
+                row={activeRow}
+              />
+            );
+          })() : (
             <EmptyState title="选择一个引擎查看详情" />
           )}
         </ResizableColumns>
@@ -249,11 +322,25 @@ function EngineLedgerListRow({
 
 function EngineLedgerDetail({
   onOpenAccounts,
+  onProbe,
+  onSelectProbeInstance,
+  probeInstanceId,
+  probeTask,
+  probing,
   row,
 }: {
   onOpenAccounts?: RuntimeEngineLedgerViewProps["onOpenAccounts"];
+  onProbe: (instanceId: string) => void;
+  onSelectProbeInstance: (driver: string, instanceId: string) => void;
+  probeInstanceId: string | null;
+  probeTask: TaskView | null;
+  probing: boolean;
   row: EngineLedgerRow;
 }) {
+  const accountOptions = row.enabledInstances.map((item) => ({
+    value: item.instanceId,
+    label: item.isDefault ? `${item.label}（默认）` : item.label,
+  }));
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <Panel className="shrink-0" padding="md">
@@ -312,6 +399,62 @@ function EngineLedgerDetail({
                 定位唯一账号
               </Button>
             ) : null}
+          </div>
+        ) : null}
+      </Panel>
+
+      <Panel className="shrink-0" padding="md">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-label-caps uppercase text-on-surface-variant">
+              就地探活
+            </h3>
+            <p className="mt-0.5 text-label-caps text-on-surface-variant">
+              使用选定已启用账号的凭据就地发起一次握手与能力/模型刷新，默认选中该引擎默认账号。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {accountOptions.length > 0 && probeInstanceId ? (
+              <div className="min-w-48">
+                <SimpleSelect
+                  ariaLabel="选择探活账号"
+                  disabled={probing}
+                  onChange={(value) => onSelectProbeInstance(row.driver, value)}
+                  options={accountOptions}
+                  placeholder="选择探活账号"
+                  size="sm"
+                  value={probeInstanceId}
+                />
+              </div>
+            ) : null}
+            <Button
+              disabled={!probeInstanceId || probing}
+              onClick={() => {
+                if (probeInstanceId) onProbe(probeInstanceId);
+              }}
+              size="sm"
+              variant="default"
+            >
+              {probing ? (
+                <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
+              ) : (
+                <RefreshCw aria-hidden className="mr-1.5 size-4" />
+              )}
+              立即探活
+            </Button>
+          </div>
+        </div>
+
+        {!probeInstanceId ? (
+          <p className="mt-2 text-label-caps text-on-surface-variant">
+            当前引擎没有已启用账号，无法发起探活；请先在「账号」中启用或新增一个账号。
+          </p>
+        ) : null}
+
+        {probeTask ? (
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm text-primary">
+            <Loader2 aria-hidden className="size-3.5 animate-spin" />
+            <span>后台探活：{formatTaskStageSummary(probeTask)}</span>
           </div>
         ) : null}
       </Panel>

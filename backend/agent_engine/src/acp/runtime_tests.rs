@@ -512,6 +512,7 @@ fn rate_limit_limits(label: &str) -> UsageLimitsSnapshot {
         zero_spend_cap: None,
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: None,
     }
 }
 

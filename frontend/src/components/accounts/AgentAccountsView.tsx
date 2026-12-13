@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, RefreshCw, ServerCog } from "lucide-react";
 
+import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import {
   accountUsageSourcesQueryOptions,
@@ -16,21 +17,25 @@ import {
   deleteProviderInstance,
   refreshAccountUsageSource,
   refreshAccountUsageSources,
+  setDriverDefaultInstance,
   setProviderInstanceEnabled,
   updateProviderInstance,
   updateProviderInstanceEnvVars,
   updateProviderInstanceModelPreferences,
   updateProviderInstanceModels,
   updateProviderInstanceRuntimeParams,
+  verifyProviderInstanceModel,
 } from "../../services/agentProviders";
 import type {
   AccountUsageSource,
+  ModelVerificationResult,
   ProviderCustomModelInput,
   ProviderEnvVarInput,
   ProviderModelPreference,
   ProviderRuntimeParamsInput,
   UpdateProviderInstanceInput,
 } from "../../types/agentProviders";
+import type { TaskView } from "../../types/taskCenter";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { PillTabs, type PillTabItem } from "../common/PillTabs";
 import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
@@ -71,6 +76,80 @@ function probeKey(instanceId: string): string {
   return `probe:${instanceId}`;
 }
 
+function verifyKey(instanceId: string): string {
+  return `verify:${instanceId}`;
+}
+
+function readVerifyTaskMeta(task: TaskView): {
+  action?: string;
+  instanceId?: string;
+  model?: string;
+} {
+  const fromRoot = task.metadata as Record<string, unknown> | undefined;
+  const fromStage = task.stages?.find((stage) => stage.metadata)
+    ?.metadata as Record<string, unknown> | undefined;
+  const raw = fromRoot ?? fromStage ?? {};
+  return {
+    action: typeof raw.action === "string" ? raw.action : undefined,
+    instanceId: typeof raw.instanceId === "string" ? raw.instanceId : undefined,
+    model: typeof raw.model === "string" ? raw.model : undefined,
+  };
+}
+
+function parseVerificationResult(
+  task: TaskView,
+  instanceId: string,
+): ModelVerificationResult | null {
+  const result = task.result as Record<string, unknown> | undefined;
+  if (
+    result &&
+    typeof result.verified === "boolean" &&
+    result.instanceId === instanceId &&
+    typeof result.requestedModel === "string"
+  ) {
+    return {
+      verified: result.verified,
+      instanceId: result.instanceId,
+      requestedModel: result.requestedModel,
+      elapsedMs: typeof result.elapsedMs === "number" ? result.elapsedMs : 0,
+      responsePreview:
+        typeof result.responsePreview === "string"
+          ? result.responsePreview
+          : null,
+      sessionDeleted:
+        typeof result.sessionDeleted === "boolean"
+          ? result.sessionDeleted
+          : null,
+      errorCode:
+        typeof result.errorCode === "string" ? result.errorCode : null,
+      diagnostic:
+        typeof result.diagnostic === "string" ? result.diagnostic : null,
+    };
+  }
+  const meta = readVerifyTaskMeta(task);
+  if (
+    meta.action === "verify_model" &&
+    meta.instanceId === instanceId &&
+    task.state === "failed"
+  ) {
+    return {
+      verified: false,
+      instanceId,
+      requestedModel: meta.model ?? "",
+      elapsedMs: 0,
+      responsePreview: null,
+      sessionDeleted: null,
+      errorCode: task.failures?.[0]?.code ?? "verification_failed",
+      diagnostic:
+        task.errorSummary ??
+        task.error_summary ??
+        task.failures?.[0]?.message ??
+        "模型实测失败。",
+    };
+  }
+  return null;
+}
+
 /**
  * 「Agent 账号与凭证」主视图：左栏按引擎分组的账号列表 + 右栏账号详情。
  *
@@ -88,7 +167,9 @@ export function AgentAccountsView({
   const instances = useQuery(providerInstancesQueryOptions());
   const runtimes = useQuery(providerRuntimesQueryOptions());
   const usageSources = useQuery(accountUsageSourcesQueryOptions());
-  const { activeTaskForTarget } = useProviderTaskProgress();
+  const taskCenter = useOptionalTaskCenter();
+  const { activeProviderTasks, activeTaskForTarget, trackSubmittedTask } =
+    useProviderTaskProgress();
 
   const [filter, setFilter] = useState<AccountBrandFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -139,7 +220,9 @@ export function AgentAccountsView({
   useEffect(() => {
     const clearProbeBusy = () =>
       setBusyAction((current) =>
-        current?.startsWith("probe:") || current?.startsWith("quota:")
+        current?.startsWith("probe:") ||
+        current?.startsWith("quota:") ||
+        current?.startsWith("verify:")
           ? null
           : current,
       );
@@ -204,14 +287,57 @@ export function AgentAccountsView({
     if (!activeRow) return;
     setBusyAction(probeKey(activeRow.instanceId));
     try {
-      await checkProviderRuntime(activeRow.instanceId);
+      const task = await checkProviderRuntime(activeRow.instanceId);
+      trackSubmittedTask(probeKey(activeRow.instanceId), task);
     } catch (cause) {
       setBusyAction(null);
       notify.error(toMessage(cause), {
         dedupeKey: `accounts:probe:${activeRow.instanceId}:error`,
       });
     }
-  }, [activeRow]);
+  }, [activeRow, trackSubmittedTask]);
+
+  const handleVerifyModel = useCallback(
+    async (model: string) => {
+      if (!activeRow) return;
+      setBusyAction(verifyKey(activeRow.instanceId));
+      try {
+        const task = await verifyProviderInstanceModel(
+          activeRow.instanceId,
+          model,
+        );
+        trackSubmittedTask(verifyKey(activeRow.instanceId), task);
+      } catch (cause) {
+        setBusyAction(null);
+        notify.error(toMessage(cause), {
+          dedupeKey: `accounts:verify:${activeRow.instanceId}:error`,
+        });
+      }
+    },
+    [activeRow, trackSubmittedTask],
+  );
+
+  const activeVerifyTask = useMemo(() => {
+    if (!activeRow) return null;
+    return (
+      activeProviderTasks.find((task) => {
+        const meta = readVerifyTaskMeta(task);
+        return (
+          meta.action === "verify_model" &&
+          meta.instanceId === activeRow.instanceId
+        );
+      }) ?? null
+    );
+  }, [activeProviderTasks, activeRow]);
+
+  const latestVerificationResult = useMemo(() => {
+    if (!activeRow || !taskCenter?.terminalTasks) return null;
+    for (const task of taskCenter.terminalTasks) {
+      const parsed = parseVerificationResult(task, activeRow.instanceId);
+      if (parsed) return parsed;
+    }
+    return null;
+  }, [activeRow, taskCenter?.terminalTasks]);
 
   const handleSaveRuntimeParams = useCallback(
     async (input: ProviderRuntimeParamsInput) => {
@@ -359,18 +485,54 @@ export function AgentAccountsView({
             scrollRole="primary"
             tabIndex={0}
           >
-            {activeRow ? (
-              <AccountDetailPanel
-                activeTask={activeTaskForTarget(activeRow.instanceId)}
-                busy={
-                  busyAction !== null &&
-                  !busyAction.startsWith("probe:") &&
-                  busyAction !== `params:${activeRow.instanceId}`
-                }
-                onDelete={() => setDeleteTarget(activeRow.instanceId)}
-                onProbe={() => void handleProbe()}
-                onRefreshQuota={() => void handleRefreshQuota()}
-                onSaveAndProbe={(input) => void handleSaveAndProbe(input)}
+            {activeRow ? (() => {
+              const matchedActive = activeTaskForTarget(activeRow.instanceId);
+              const matchedMeta = matchedActive
+                ? readVerifyTaskMeta(matchedActive)
+                : null;
+              const nonVerifyTask =
+                matchedMeta?.action === "verify_model" ? null : matchedActive;
+              return (
+                <AccountDetailPanel
+                  activeTask={nonVerifyTask}
+                  busy={
+                    busyAction !== null &&
+                    !busyAction.startsWith("probe:") &&
+                    !busyAction.startsWith("verify:") &&
+                    busyAction !== `params:${activeRow.instanceId}`
+                  }
+                  onDelete={() => setDeleteTarget(activeRow.instanceId)}
+                  onProbe={() => void handleProbe()}
+                  onRefreshQuota={() => void handleRefreshQuota()}
+                  onSaveAndProbe={(input) => void handleSaveAndProbe(input)}
+                  onSetDefault={() =>
+                    void run(
+                      `default:${activeRow.instanceId}`,
+                      async () => {
+                        await setDriverDefaultInstance(
+                          activeRow.driver,
+                          activeRow.instanceId,
+                        );
+                      },
+                      "已设为该引擎的默认账号。",
+                    )
+                  }
+                  onSetDefaultModel={(slug) =>
+                    void handleSaveRuntimeParams({
+                      instanceId: activeRow.instanceId,
+                      binaryOverridePath: activeRow.binaryOverridePath,
+                      launchArgs: activeRow.launchArgs,
+                      defaultModel: slug,
+                      driverConfig: activeRow.driverConfig,
+                    })
+                  }
+                  onVerifyModel={(model) => void handleVerifyModel(model)}
+                  verificationResult={latestVerificationResult}
+                  verifyTask={activeVerifyTask}
+                  verifying={
+                    busyAction === verifyKey(activeRow.instanceId) ||
+                    Boolean(activeVerifyTask)
+                  }
                 onSaveCustomModels={(models: ProviderCustomModelInput[]) =>
                   void run(
                     `models:${activeRow.instanceId}`,
@@ -436,7 +598,8 @@ export function AgentAccountsView({
                 row={activeRow}
                 usage={usageByInstance.get(activeRow.instanceId) ?? null}
               />
-            ) : (
+              );
+            })() : (
               <AccountDetailEmpty />
             )}
           </RenderSafeScrollSurface>

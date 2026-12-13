@@ -218,6 +218,7 @@ fn snapshot_without_http_payload_keeps_unavailable_reason() {
         zero_spend_cap: None,
         unavailable_reason: Some(agent_contracts::UsageUnavailableReason::Unsupported),
         unavailable_message: Some("none".to_string()),
+        plan_label: None,
     };
     assert!(limits.windows.is_empty());
 }

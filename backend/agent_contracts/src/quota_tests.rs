@@ -64,6 +64,7 @@ fn windows_classify_as_subscription_quota() {
         zero_spend_cap: None,
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: None,
     };
     assert_eq!(
         classify_quota_mode(Some(&snapshot), &[]),
@@ -93,6 +94,7 @@ fn unsupported_snapshot_never_pretends_to_be_pay_as_you_go() {
         zero_spend_cap: None,
         unavailable_reason: Some(UsageUnavailableReason::Unsupported),
         unavailable_message: None,
+        plan_label: None,
     };
     assert_eq!(
         classify_quota_mode(Some(&snapshot), &[]),
@@ -108,6 +110,7 @@ fn empty_snapshot_is_pay_as_you_go_not_an_error() {
         zero_spend_cap: None,
         unavailable_reason: None,
         unavailable_message: None,
+        plan_label: None,
     };
     assert_eq!(
         classify_quota_mode(Some(&snapshot), &[]),

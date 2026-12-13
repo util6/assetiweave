@@ -63,6 +63,13 @@ pub mod stages {
     pub const PROVIDER_PROBE_CONNECT: &str = "provider_probe_connect";
     pub const PROVIDER_PROBE_MODELS: &str = "provider_probe_models";
 
+    // 指定账号与模型手动实测验证 (#427)
+    //
+    // 两阶段编译期常量：先准备隔离会话上下文与能力约束（非临时会话提醒校验），
+    // 再发起最小 OneShot 回合验证（严格禁止工具调用与审批放行并自动清理会话）。
+    pub const PROVIDER_MODEL_VERIFY_PREPARE: &str = "provider.model.verify.prepare";
+    pub const PROVIDER_MODEL_VERIFY_EXECUTE: &str = "provider.model.verify.execute";
+
     // ACP 市场刷新与受管运行时生命周期 (#380)
     pub const PROVIDER_MARKET_FETCH: &str = "provider_market_fetch";
     pub const PROVIDER_MARKET_SYNTHESIZE: &str = "provider_market_synthesize";

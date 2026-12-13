@@ -87,7 +87,8 @@ pub use runtime::{
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{
-    GatewayInstanceRequest, ProviderCredentialWrite, ProviderService, ProviderServiceOptions,
+    apply_manual_plan_label, GatewayInstanceRequest, ModelVerificationResult,
+    PreparedModelVerification, ProviderCredentialWrite, ProviderService, ProviderServiceOptions,
 };
 pub use service_parameters::{
     validate_driver_config, EnvVarInput, RuntimeParamsOutcome, RuntimeParamsPatch,

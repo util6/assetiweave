@@ -71,6 +71,9 @@ export interface AccountRow extends ProviderRuntimeRow {
   region: string | null;
   isolatedDir: string | null;
   sharedHomeDir: string | null;
+  planLabel: string | null;
+  planLabelSource: "probe" | "import" | "manual" | null;
+  isDefaultForDriver: boolean;
   /** 本机该引擎唯一的原生槽位：置顶且不可删除。 */
   isNativeSlot: boolean;
 }
@@ -133,6 +136,9 @@ export function buildAccountRows(input: {
         region: instance.region ?? null,
         isolatedDir: instance.isolatedDir ?? null,
         sharedHomeDir: instance.sharedHomeDir ?? null,
+        planLabel: instance.planLabel ?? null,
+        planLabelSource: instance.planLabelSource ?? null,
+        isDefaultForDriver: Boolean(instance.isDefaultForDriver),
         isNativeSlot: storageLayout === "native_primary",
       };
     });

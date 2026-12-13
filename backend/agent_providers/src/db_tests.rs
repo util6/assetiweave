@@ -543,3 +543,29 @@ async fn verify_foreign_key_integrity_reports_child_and_parent_table_names() {
     );
     raw.close().await;
 }
+
+#[tokio::test]
+async fn m008_adds_plan_label_columns_and_driver_defaults_table() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let pool = open_control_plane_pool(&path).await.expect("open");
+
+    let columns: Vec<String> = sqlx::query("PRAGMA table_info(provider_instances)")
+        .fetch_all(&pool)
+        .await
+        .expect("table info")
+        .iter()
+        .map(|row| row.get::<String, _>("name"))
+        .collect();
+    assert!(columns.contains(&"plan_label".to_string()));
+    assert!(columns.contains(&"plan_label_source".to_string()));
+
+    let table_exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'provider_driver_defaults'",
+    )
+    .fetch_optional(&pool)
+    .await
+    .expect("table check");
+    assert!(table_exists.is_some());
+    pool.close().await;
+}

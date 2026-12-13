@@ -88,6 +88,17 @@ export async function checkProviderRuntime(
   });
 }
 
+/** 对指定 `(instanceId, model)` 发起一次受控 OneShot 实测验证（ADR-0017 两阶段流水线）。 */
+export async function verifyProviderInstanceModel(
+  instanceId: string,
+  model: string,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("verify_provider_instance_model", {
+    params: { instanceId, model },
+  });
+}
+
 export async function setProviderInstanceEnabled(
   instanceId: string,
   enabled: boolean,
@@ -95,6 +106,17 @@ export async function setProviderInstanceEnabled(
   assertTauriRuntime();
   return invoke<ProviderStatusSnapshot>("set_provider_instance_enabled", {
     params: { instanceId, enabled },
+  });
+}
+
+/** 为指定引擎设定默认账号实例（与 StorageLayout::NativePrimary 完全正交）。 */
+export async function setDriverDefaultInstance(
+  driver: string,
+  instanceId: string,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("set_driver_default_instance", {
+    params: { driver, instanceId },
   });
 }
 

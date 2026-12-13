@@ -98,6 +98,7 @@ fn unavailable(
         zero_spend_cap: None,
         unavailable_reason: Some(reason),
         unavailable_message: message.map(Into::into),
+        plan_label: None,
     }
 }
 
@@ -231,6 +232,7 @@ impl AntigravityUsageReader {
             zero_spend_cap: None,
             unavailable_reason: None,
             unavailable_message: None,
+            plan_label: None,
         }
     }
 }
