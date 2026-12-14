@@ -2,8 +2,9 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AccountDetailPanel } from "./AccountDetailPanel";
-import type { AccountRow } from "./accountsModel";
+
+import { AccountModelManagerPanel } from "./AccountModelManagerPanel";
+import type { AccountRow } from "../accountsModel";
 
 function buildRow(overrides: Partial<AccountRow> = {}): AccountRow {
   return {
@@ -81,94 +82,41 @@ function renderPanel(
   row: AccountRow,
   handlers: {
     onProbe?: () => void;
-    onSaveIdentity?: (input: unknown) => void;
-    onSetDefault?: () => void;
+    onSaveCustomModels?: (models: unknown) => void;
+    onSavePreferences?: (preferences: unknown) => void;
     onSetDefaultModel?: (slug: string) => void;
     onVerifyModel?: (model: string) => void;
   } = {},
 ) {
   return render(
-    <AccountDetailPanel
+    <AccountModelManagerPanel
       busy={false}
-      onDelete={vi.fn()}
       onProbe={handlers.onProbe ?? vi.fn()}
-      onRefreshQuota={vi.fn()}
-      onSaveAndProbe={vi.fn()}
-      onSaveCustomModels={vi.fn()}
-      onSaveEnvVars={vi.fn()}
-      onSaveIdentity={(input) => handlers.onSaveIdentity?.(input)}
-      onSavePreferences={vi.fn()}
-      onSaveRuntimeParams={vi.fn()}
-      onSetDefault={handlers.onSetDefault}
+      onSaveCustomModels={(models) => handlers.onSaveCustomModels?.(models)}
+      onSavePreferences={(preferences) =>
+        handlers.onSavePreferences?.(preferences)
+      }
       onSetDefaultModel={handlers.onSetDefaultModel}
-      onToggleEnabled={vi.fn()}
       onVerifyModel={handlers.onVerifyModel}
-      probing={false}
-      quotaRefreshing={false}
       row={row}
-      usage={null}
     />,
   );
 }
 
-describe("AccountDetailPanel & ModelManager", () => {
+describe("AccountModelManagerPanel", () => {
   afterEach(() => {
     cleanup();
   });
 
-  it("shows planLabel badge, sets driver default account, and preserves untouched planLabel on identity save", () => {
-    const onSetDefault = vi.fn();
-    const onSaveIdentity = vi.fn();
-    renderPanel(buildRow(), { onSetDefault, onSaveIdentity });
-
-    expect(screen.getByText("Team Plus 2026")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "设为默认账号" }));
-    expect(onSetDefault).toHaveBeenCalledTimes(1);
-
-    fireEvent.change(screen.getByLabelText("账号显示名"), {
-      target: { value: "Codex Renamed" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "保存账号资产" }));
-    expect(onSaveIdentity).toHaveBeenCalledWith({
-      instanceId: "codex-work",
-      displayName: "Codex Renamed",
-      accentColor: "",
-      roleNotes: "",
-    });
-  });
-
-  it("shows default badge when already driver default and submits manual planLabel when edited", () => {
-    const onSaveIdentity = vi.fn();
-    renderPanel(buildRow({ isDefaultForDriver: true }), { onSaveIdentity });
-
-    expect(screen.getByText("默认账号")).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "设为默认账号" }),
-    ).toBeNull();
-
-    fireEvent.change(screen.getByLabelText("订阅标签"), {
-      target: { value: "Enterprise Seat" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "保存账号资产" }));
-    expect(onSaveIdentity).toHaveBeenCalledWith(
-      expect.objectContaining({
-        instanceId: "codex-work",
-        planLabel: "Enterprise Seat",
-      }),
-    );
-  });
-
-  it("shows unprobed empty state with inline probe button and triggers one-click default model", () => {
+  it("shows the unprobed empty state with an inline probe button and never a static fake list", () => {
     const onProbe = vi.fn();
-    const onSetDefaultModel = vi.fn();
-
-    const { rerender } = renderPanel(
+    renderPanel(
       buildRow({
         capabilities: { probe_state: "unprobed" },
         models: [],
         defaultModel: null,
       }),
-      { onProbe, onSetDefaultModel },
+      { onProbe },
     );
 
     expect(
@@ -176,55 +124,56 @@ describe("AccountDetailPanel & ModelManager", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "立即探活" }));
     expect(onProbe).toHaveBeenCalledTimes(1);
+  });
 
-    rerender(
-      <AccountDetailPanel
-        busy={false}
-        onDelete={vi.fn()}
-        onProbe={onProbe}
-        onRefreshQuota={vi.fn()}
-        onSaveAndProbe={vi.fn()}
-        onSaveCustomModels={vi.fn()}
-        onSaveEnvVars={vi.fn()}
-        onSaveIdentity={vi.fn()}
-        onSavePreferences={vi.fn()}
-        onSaveRuntimeParams={vi.fn()}
-        onSetDefaultModel={onSetDefaultModel}
-        onToggleEnabled={vi.fn()}
-        probing={false}
-        quotaRefreshing={false}
-        row={buildRow()}
-        usage={null}
-      />,
-    );
+  it("marks the account default model and offers one-click default for the rest", () => {
+    const onSetDefaultModel = vi.fn();
+    renderPanel(buildRow(), { onSetDefaultModel });
 
     expect(screen.getByText("当前默认")).toBeTruthy();
-    const setDefaultBtns = screen.getAllByRole("button", { name: "设为默认" });
-    expect(setDefaultBtns).toHaveLength(1);
-    fireEvent.click(setDefaultBtns[0]!);
+    const setDefaultButtons = screen.getAllByRole("button", { name: "设为默认" });
+    expect(setDefaultButtons).toHaveLength(1);
+    fireEvent.click(setDefaultButtons[0]!);
     expect(onSetDefaultModel).toHaveBeenCalledWith("gpt-6-mini");
   });
 
-  it("never auto-runs model verification, shows non-ephemeral warning, and displays verification result", () => {
+  it("saves favourite / hidden / order drafts and custom supplement models", () => {
+    const onSavePreferences = vi.fn();
+    const onSaveCustomModels = vi.fn();
+    renderPanel(buildRow(), { onSavePreferences, onSaveCustomModels });
+
+    fireEvent.click(screen.getByRole("button", { name: "收藏 gpt-6-mini" }));
+    fireEvent.click(screen.getByRole("button", { name: "隐藏 gpt-6-astra" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存模型偏好" }));
+    expect(onSavePreferences).toHaveBeenCalledWith([
+      { slug: "gpt-6-astra", favorite: false, hidden: true },
+      { slug: "gpt-6-mini", favorite: true, hidden: false },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "新增模型" }));
+    fireEvent.change(screen.getByLabelText("模型 Slug"), {
+      target: { value: " gpt-private " },
+    });
+    fireEvent.change(screen.getByLabelText("显示名称"), {
+      target: { value: "私有模型" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存自定义模型" }));
+    expect(onSaveCustomModels).toHaveBeenCalledWith([
+      { slug: "gpt-private", displayName: "私有模型" },
+    ]);
+  });
+
+  it("never auto-runs model verification, warns about non-ephemeral drivers and renders the result", () => {
     const onVerifyModel = vi.fn();
     render(
-      <AccountDetailPanel
+      <AccountModelManagerPanel
         busy={false}
-        onDelete={vi.fn()}
         onProbe={vi.fn()}
-        onRefreshQuota={vi.fn()}
-        onSaveAndProbe={vi.fn()}
         onSaveCustomModels={vi.fn()}
-        onSaveEnvVars={vi.fn()}
-        onSaveIdentity={vi.fn()}
         onSavePreferences={vi.fn()}
-        onSaveRuntimeParams={vi.fn()}
-        onToggleEnabled={vi.fn()}
+        onSetDefaultModel={vi.fn()}
         onVerifyModel={onVerifyModel}
-        probing={false}
-        quotaRefreshing={false}
         row={buildRow()}
-        usage={null}
         verificationResult={{
           verified: true,
           instanceId: "codex-work",

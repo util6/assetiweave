@@ -7,8 +7,12 @@ import type {
 } from "../../types/agentProviders";
 import {
   accountBrandFilters,
+  accountStatusFilters,
   buildAccountRows,
+  filterAccountRows,
   groupAccountsByBrand,
+  isAccountProbed,
+  matchesAccountQuery,
   storageLayoutLabel,
 } from "./accountsModel";
 
@@ -176,5 +180,67 @@ describe("account presentation helpers", () => {
     expect(storageLayoutLabel("native_primary")).toBe("本机默认");
     expect(storageLayoutLabel("auth_overlay")).toBe("凭据隔离");
     expect(storageLayoutLabel("isolated_data")).toBe("数据隔离");
+  });
+
+  it("offers the three status filters required by the full-width canvas", () => {
+    expect(accountStatusFilters().map((item) => item.id)).toEqual([
+      "all",
+      "enabled",
+      "probed",
+    ]);
+  });
+});
+
+describe("account canvas filtering", () => {
+  const rows = buildAccountRows({
+    statuses: [CLAUDE_STATUS],
+    instances: [
+      CLAUDE_NATIVE,
+      { ...CLAUDE_WORK, planLabel: "Team Plus 2026" },
+      OPENCODE_INSTANCE,
+    ],
+    runtimes: [CLAUDE_RUNTIME],
+  });
+
+  it("matches display name, account identifier and the free-text plan label", () => {
+    const work = rows.find((row) => row.instanceId === "claude-work")!;
+    expect(matchesAccountQuery(work, "工作号")).toBe(true);
+    expect(matchesAccountQuery(work, "WORK@EXAMPLE.COM")).toBe(true);
+    expect(matchesAccountQuery(work, "team plus")).toBe(true);
+    expect(matchesAccountQuery(work, "  ")).toBe(true);
+    expect(matchesAccountQuery(work, "opus")).toBe(false);
+  });
+
+  it("reads probe truth from the capability snapshot instead of guessing", () => {
+    const native = rows.find((row) => row.instanceId === "claude")!;
+    expect(isAccountProbed(native)).toBe(false);
+    expect(
+      isAccountProbed({
+        ...native,
+        capabilities: { probe_state: "confirmed" },
+      }),
+    ).toBe(true);
+    expect(
+      isAccountProbed({
+        ...native,
+        capabilities: { probe_state: "version_changed_needs_revalidation" },
+      }),
+    ).toBe(true);
+  });
+
+  it("narrows rows by keyword and status without touching the brand grouping", () => {
+    expect(
+      filterAccountRows(rows, { query: "工作号", status: "all" }).map(
+        (row) => row.instanceId,
+      ),
+    ).toEqual(["claude-work"]);
+    expect(
+      filterAccountRows(rows, { query: "", status: "enabled" }).map(
+        (row) => row.instanceId,
+      ),
+    ).toEqual(["claude", "opencode"]);
+    expect(
+      filterAccountRows(rows, { query: "", status: "probed" }),
+    ).toEqual([]);
   });
 });
