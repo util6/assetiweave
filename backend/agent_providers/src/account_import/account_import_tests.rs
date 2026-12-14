@@ -48,6 +48,25 @@ fn fixture(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
+/// A source root whose single account declares **no mailbox at all**, so the candidate can only
+/// be anchored on the store's own external account key.
+fn key_only_fixture(root: &Path) -> PathBuf {
+    write_json(
+        &root.join("codex_accounts.json"),
+        json!({"version":"1.0","accounts":[{"id":"key_only"}]}),
+    );
+    write_json(
+        &root.join("accounts/key_only.json"),
+        json!({
+            "id":"key_only",
+            "auth_mode":"chatgpt",
+            "access_token":"super-secret-token-value"
+        }),
+    );
+
+    root.to_path_buf()
+}
+
 fn discover(root: &Path) -> AccountImportDiscovery {
     let service = AccountImportService::new(sandbox_anchors(root));
     let probed = service
@@ -325,6 +344,109 @@ fn a_row_still_on_the_historical_two_segment_provenance_refreshes_instead_of_con
         "a legacy row migrates once; it must never be mistaken for a cross-source conflict"
     );
     assert_eq!(preview.conflict_count, 0);
+}
+
+#[test]
+fn a_hand_created_row_is_never_silently_overwritten_by_an_import() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = fixture(dir.path());
+    let service = AccountImportService::new(sandbox_anchors(dir.path()));
+    let discovery = discover(&root);
+
+    // A row the user created by hand: same instance id, same engine, but no provenance and no
+    // account identifier, so nothing on it can prove it is this external account.
+    let persisted = vec![existing("acc_one", DriverKind::Codex, None)];
+    let preview = service.preview(discovery, &persisted);
+
+    let codex = preview
+        .items
+        .iter()
+        .find(|item| item.instance_id.as_str() == "acc_one")
+        .expect("codex candidate");
+    assert_eq!(
+        codex.status,
+        AccountImportItemStatus::Conflict,
+        "an unanchored hand-created row must never be re-pointed at an external store"
+    );
+    assert_ne!(codex.status, AccountImportItemStatus::Refreshable);
+    assert_eq!(preview.refreshable_count, 0);
+}
+
+#[test]
+fn a_reimport_of_an_external_key_anchored_account_stays_idempotent() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = key_only_fixture(dir.path());
+    let service = AccountImportService::new(sandbox_anchors(dir.path()));
+    let discovery = discover(&root);
+
+    let candidate = discovery
+        .candidates
+        .iter()
+        .find(|candidate| candidate.instance_id.as_str() == "key_only")
+        .expect("external-key anchored candidate");
+    assert!(
+        candidate.account_identifier.is_none(),
+        "this fixture deliberately declares no mailbox"
+    );
+    assert!(
+        candidate.credential_fingerprint().is_some(),
+        "the store's own key must still anchor the account"
+    );
+
+    let persisted = vec![ProviderInstanceRecord::new(
+        candidate.to_config(),
+        Utc::now(),
+    )];
+    let preview = service.preview(discovery, &persisted);
+
+    let item = preview
+        .items
+        .iter()
+        .find(|item| item.instance_id.as_str() == "key_only")
+        .expect("candidate item");
+    assert_eq!(
+        item.status,
+        AccountImportItemStatus::AlreadyUpToDate,
+        "an account anchored only on the store's own key must still re-import as a no-op"
+    );
+    assert_eq!(preview.conflict_count, 0);
+}
+
+#[test]
+fn an_external_key_anchored_account_owned_by_another_source_is_a_conflict() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = key_only_fixture(dir.path());
+    let service = AccountImportService::new(sandbox_anchors(dir.path()));
+    let discovery = discover(&root);
+
+    // Another adapter already imported this account. The persisted row cannot rebuild the
+    // candidate's fingerprint, so only the instance id can match — and that must still report
+    // the cross-source collision instead of silently refreshing the row.
+    let mut from_elsewhere = discovery.candidates[0].clone();
+    from_elsewhere.adapter_id = "other_source".to_string();
+    let persisted = vec![ProviderInstanceRecord::new(
+        from_elsewhere.to_config(),
+        Utc::now(),
+    )];
+
+    let preview = service.preview(discovery, &persisted);
+    let item = preview
+        .items
+        .iter()
+        .find(|item| item.instance_id.as_str() == "key_only")
+        .expect("candidate item");
+    assert_eq!(
+        item.status,
+        AccountImportItemStatus::Conflict,
+        "a second source claiming an already-imported account must never overwrite it"
+    );
+    assert!(
+        item.message
+            .as_deref()
+            .is_some_and(|message| message.contains("other_source")),
+        "the conflict must name the source that already owns the credential: {:?}",
+        item.message
+    );
 }
 
 #[test]

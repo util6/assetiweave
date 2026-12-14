@@ -126,3 +126,59 @@ async fn an_account_without_any_quota_window_has_no_digest() {
     // 纯 API-Key 账号没有任何窗口是正常状态，绝不能被读成错误。
     assert!(candidate.quota_summary.is_none());
 }
+
+#[tokio::test]
+async fn an_acp_family_instance_that_never_reports_an_auth_status_stays_selectable() {
+    // `generic_acp` / `opencode` / `codebuddy` have no auth-status assignment anywhere in this
+    // workspace, so their snapshot keeps the control plane's `Unknown` default. A strict
+    // `== Authenticated` verdict here would exclude them from the binding candidates forever.
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::GenericAcp));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts
+        .service
+        .create_instance(
+            ts.instance_config("acp-custom", DriverKind::GenericAcp),
+            None,
+        )
+        .await
+        .expect("create");
+    let id = record.config.instance_id.clone();
+    adapter.set_auth_status(ProviderAuthStatus::Unknown);
+    ts.service
+        .probe_passive(&id)
+        .await
+        .expect("passive probe confirms the fake driver");
+    let service = Arc::new(ts.service.clone());
+    let bridge = service.execution_bridge();
+
+    let candidates = bridge.binding_candidates().await;
+    let candidate = candidates
+        .iter()
+        .find(|candidate| candidate.provider_instance_id.as_ref() == Some(&id))
+        .expect("candidate present");
+
+    assert_eq!(
+        service
+            .cached_status(&id)
+            .await
+            .expect("status row")
+            .expect("status present")
+            .auth_status,
+        ProviderAuthStatus::Unknown,
+        "the fixture must really exercise the never-assigned auth status"
+    );
+    assert!(candidate.enabled && candidate.available);
+    assert!(
+        candidate.connected,
+        "an ACP runtime that never reports an auth status must stay selectable"
+    );
+
+    // Only an explicit sign-out may take connectivity away.
+    service.sign_out_instance(&id).await.expect("sign out");
+    let candidates = bridge.binding_candidates().await;
+    let candidate = candidates
+        .iter()
+        .find(|candidate| candidate.provider_instance_id.as_ref() == Some(&id))
+        .expect("candidate present");
+    assert!(!candidate.connected);
+}

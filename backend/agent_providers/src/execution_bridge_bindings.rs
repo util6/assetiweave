@@ -156,6 +156,18 @@ impl AssetCoreExecutionBridge {
                     quota_summary: quotas.get(&snapshot.instance_id).cloned(),
                     enabled: snapshot.enabled,
                     available: snapshot.available && snapshot.enabled,
+                    // Deliberately **not** `== Authenticated`, and deliberately different from
+                    // `execution_bridge.rs`. Only `claude` / `codex` / `antigravity` ever assign
+                    // an auth status; `generic_acp`, `opencode` and `codebuddy` have no such
+                    // assignment anywhere in this workspace, so their snapshot keeps the
+                    // control plane's `Unknown` default. A strict comparison would therefore
+                    // exclude OpenCode, CodeBuddy and every custom ACP runtime from the
+                    // binding candidates **permanently**, which no amount of probing could
+                    // ever repair. "Probe-confirmed" is not this field's job: it is carried by
+                    // `admission.allowed` in `asset_core`, and an instance that was never
+                    // observed never reaches the net list in the first place. What this field
+                    // must express is the one thing a snapshot can actually prove — the
+                    // account explicitly reported itself signed out.
                     connected: snapshot.auth_status != ProviderAuthStatus::Unauthenticated,
                     capabilities: snapshot.capabilities.clone(),
                     models,

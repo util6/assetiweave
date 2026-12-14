@@ -9,10 +9,7 @@
  *    `unconfirmed` / `probeState`，前端不推理「Antigravity 不支持」之类的结论。
  * 2. **绝不静默偷换实例。** 绑定失效只会呈现为「绑定需修复」，不会自动落到别的实例。
  */
-import {
-  capabilityLabels,
-  type CapabilityProbeState,
-} from "../../types/agentProviders";
+import type { CapabilityProbeState } from "../../types/agentProviders";
 
 /**
  * 「AI 业务绑定」读模型的共享查询键。
@@ -216,26 +213,6 @@ export function selectableCandidates(
   slot: AiBindingSlotView,
 ): AiBindingCandidateView[] {
   return slot.candidates.filter((candidate) => candidate.selectable);
-}
-
-/**
- * 候选被过滤的原因；可选中时返回 `null`。
- *
- * 「尚未探活确认能力」与「实测不支持」必须可区分：前者 `missingCapabilities` 为空、
- * `unconfirmed` 为 true，后者反之。两者绝不能合并成一句含糊的「不可用」。
- */
-export function candidateDisabledReason(
-  candidate: AiBindingCandidateView,
-): string | null {
-  if (candidate.selectable) return null;
-  if (!candidate.enabled) return "实例已停用";
-  if (!candidate.available) return "实例当前不可用（未安装或未就绪）";
-  if (!candidate.connected) return "账号已退出登录或未登录";
-  if (candidate.unconfirmed) return "尚未探活确认能力";
-  if (candidate.missingCapabilities.length > 0) {
-    return `实测不支持：${capabilityLabels(candidate.missingCapabilities).join("、")}`;
-  }
-  return "不满足该业务的必需能力";
 }
 
 /** 绑定失效原因 → 徽章文案。 */

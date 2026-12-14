@@ -180,11 +180,9 @@ impl<'a> AgentAccountOperations<'a> {
         source: Option<&str>,
     ) -> Result<AccountImportPreviewViewModel, CliError> {
         let path = resolve_source_path(source).map_err(|error| *error)?;
-        let root = self
-            .service
-            .probe_import_root(IMPORT_ADAPTER_ID, path.as_deref())
-            .map_err(map_error)?;
-        let preview = self
+        // The preview returns the root it actually discovered through; probing again here
+        // would let the reported root and the discovered accounts disagree.
+        let (root, preview) = self
             .service
             .preview_account_import(IMPORT_ADAPTER_ID, path.as_deref())
             .await

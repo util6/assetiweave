@@ -2035,7 +2035,7 @@ async fn import_readonly_phase(service: &ProviderService, recorder: &mut Recorde
         .preview_account_import(IMPORT_ADAPTER_ID, None)
         .await
     {
-        Ok(preview) => preview,
+        Ok((_root, preview)) => preview,
         Err(error) => {
             recorder.fail("import", format!("read-only preview failed: {error}"));
             return json!({

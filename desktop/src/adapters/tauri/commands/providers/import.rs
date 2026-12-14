@@ -232,11 +232,9 @@ pub(crate) async fn preview_account_import(
 ) -> RuntimeAppResult<AccountImportPreviewView> {
     let adapter_id = require_adapter_id(&params.adapter_id)?;
     let path = explicit_path(params.path.as_deref());
-    let root = state
-        .provider_service
-        .probe_import_root(adapter_id, path.as_deref())
-        .map_err(|error| AppError::External(error.user_message()))?;
-    let preview = state
+    // The preview returns the root it actually discovered through; probing again here would
+    // let the displayed root and the discovered accounts disagree.
+    let (root, preview) = state
         .provider_service
         .preview_account_import(adapter_id, path.as_deref())
         .await

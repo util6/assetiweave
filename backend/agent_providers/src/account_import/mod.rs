@@ -59,7 +59,7 @@ pub(crate) use materialize::{
 ///
 /// The variants name *our* engines, never a third-party product: a source is identified by
 /// the engine whose account it describes, and the on-disk layout behind it stays private to
-/// [`sources`].
+/// [`adapters`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum AccountImportSourceKind {
     /// External Codex account index.
@@ -464,12 +464,21 @@ impl AccountImportService {
                 }
             } else if let Some(record) = existing_by_id {
                 if same_driver_and_account(record, &candidate) {
-                    classify_existing(
-                        record,
-                        &candidate,
-                        "instance id '{}' is already imported",
-                        id_text.as_str(),
-                    )
+                    // A match that could only be established through the instance id must still
+                    // report a cross-source collision: an account anchored solely on the
+                    // external store's own key never reaches the identity branch above, and
+                    // letting it fall straight into `classify_existing` would silently
+                    // re-point the row at a second upstream store.
+                    if let Some(conflict) = cross_source_conflict(record, &candidate) {
+                        conflict
+                    } else {
+                        classify_existing(
+                            record,
+                            &candidate,
+                            "instance id '{}' is already imported",
+                            id_text.as_str(),
+                        )
+                    }
                 } else {
                     (
                         AccountImportItemStatus::Conflict,
@@ -524,8 +533,17 @@ fn record_identity_key(record: &ProviderInstanceRecord) -> Option<String> {
 
 /// True when `record` already describes exactly this candidate's engine and credential.
 ///
-/// A row that carries no credential anchor at all is compared on engine alone: it was
-/// created outside any import, so there is nothing to disagree with.
+/// "Cannot prove it is the same account" and "known to be the same account whose anchor the
+/// record side cannot rebuild" are deliberately different answers:
+///
+/// * both sides anchored — compare engine + credential fingerprint;
+/// * neither side anchored — engine alone is all there is, so they agree;
+/// * only the candidate is anchored — a hand-created row and a machine-native slot row carry
+///   no provenance and no account identifier, so an import must never claim them. Only a row
+///   that *was itself imported* may match here: an account anchored solely on the external
+///   store's own key persists no `account_identifier`, so the record side cannot rebuild the
+///   candidate's fingerprint and the instance id is the only thing left to match on;
+/// * only the record is anchored — nothing on the candidate can prove it is that account.
 fn same_driver_and_account(
     record: &ProviderInstanceRecord,
     candidate: &ExternalAccountCandidate,
@@ -541,7 +559,9 @@ fn same_driver_and_account(
         record_identity_key(record),
     ) {
         (Some(left), Some(right)) => identity::identity_key(&candidate.driver, &left) == right,
-        _ => true,
+        (None, None) => true,
+        (Some(_), None) => record.config.import_source.is_some(),
+        (None, Some(_)) => false,
     }
 }
 
