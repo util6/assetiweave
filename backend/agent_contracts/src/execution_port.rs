@@ -17,8 +17,9 @@ use thiserror::Error;
 use crate::{
     error::ProviderError,
     events::{ProviderEvent, TurnUsage},
-    ids::ProviderInstanceId,
-    provider::{ModelDescriptor, ProviderCapabilities},
+    extensions::StorageLayout,
+    ids::{DriverKind, ProviderInstanceId},
+    provider::{ModelDescriptor, ProviderCapabilities, UsageWindowKind},
 };
 
 /// Upper bound on prompt size accepted by [`AgentExecutionRequest::validate`].
@@ -435,23 +436,65 @@ pub struct AgentTargetSummary {
     pub available: bool,
 }
 
+/// Compact quota digest attached to one binding candidate.
+///
+/// Deliberately **not** the whole per-account usage-source shape: the binding read
+/// model only needs the single tightest window so a picker can show「还剩多少」without dragging
+/// every window, balance and refresh policy across the process boundary.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentBindingQuotaSummary {
+    /// Human-facing window label reported by the driver.
+    pub label: String,
+    /// Window classification (`session` / `weekly` / `monthly` / `other`).
+    pub kind: UsageWindowKind,
+    /// Whole-number percentage of the window already consumed.
+    pub used_percent: u8,
+    /// Whole-number percentage of the window still available.
+    pub remaining_percent: u8,
+}
+
 /// One control-plane instance together with the capability snapshot a binding may be
 /// gated against.
 ///
 /// This is the read model behind the「AI 业务绑定」view: the frontend must never decide
 /// admission from a driver or runtime name, so the backend hands it the exact
 /// [`ProviderCapabilities`] — probe state included — the gate was computed from.
-#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct AgentBindingCandidate {
     pub target_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     pub display_name: String,
+    /// Engine family this instance belongs to. Display grouping only — never a gate.
+    pub driver: DriverKind,
+    /// Account identity label (email, workspace, or profile subject).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_identifier: Option<String>,
+    /// Directory isolation layout the instance was created with.
+    pub storage_layout: StorageLayout,
+    /// Free-text subscription / plan tag.
+    ///
+    /// Pure display: it is never a closed enum and must never gate a model, a quota or a
+    /// capability.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_label: Option<String>,
+    /// True when this instance is the resolved default account of its driver.
+    pub is_default_for_driver: bool,
+    /// Tightest cached quota window, when the control plane has one. Pure cache read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_summary: Option<AgentBindingQuotaSummary>,
     /// The instance is enabled by the user.
     pub enabled: bool,
     /// The instance is installed and reachable right now.
     pub available: bool,
+    /// The control plane holds no positive evidence that this instance is disconnected.
+    ///
+    /// `false` means the instance explicitly reported itself unauthenticated (signed out,
+    /// missing sign-in). An unobserved instance stays `true` here and is excluded by
+    /// [`Self::available`] plus the capability probe state instead.
+    pub connected: bool,
     #[serde(default)]
     pub capabilities: ProviderCapabilities,
     /// Model list with the instance's favourite-pinning and hidden filtering already applied.

@@ -9,6 +9,7 @@ import {
   normalizeAiBusinessBindings,
   orderedSlotViews,
   repairMessage,
+  selectableCandidates,
   slotNeedsRepair,
   withSlotBinding,
   type AiBindingCandidateView,
@@ -21,12 +22,22 @@ function candidate(
   return {
     instanceId: "opencode",
     displayName: "OpenCode",
+    driver: "opencode",
+    driverLabel: "OpenCode",
+    accountIdentifier: "opencode@example.com",
+    storageLayout: "auth_overlay",
+    planLabel: null,
+    isDefaultForDriver: false,
+    quotaSummary: null,
     enabled: true,
     available: true,
+    connected: true,
     probeState: "confirmed",
     selectable: true,
     missingCapabilities: [],
     unconfirmed: false,
+    supportsEphemeralSession: true,
+    supportsNativeSessionDelete: true,
     models: [],
     defaultModel: null,
     ...overrides,
@@ -44,6 +55,14 @@ function slot(overrides: Partial<AiBindingSlotView> = {}): AiBindingSlotView {
     missingCapabilities: [],
     message: null,
     candidates: [candidate()],
+    hiddenCandidates: {
+      total: 0,
+      disabled: 0,
+      unavailable: 0,
+      disconnected: 0,
+      unconfirmed: 0,
+      capabilityMissing: 0,
+    },
     ...overrides,
   };
 }
@@ -171,7 +190,37 @@ describe("aiBindings", () => {
         candidate({ selectable: false, available: false }),
       ),
     ).toBe("实例当前不可用（未安装或未就绪）");
+    expect(
+      candidateDisabledReason(
+        candidate({ selectable: false, connected: false }),
+      ),
+    ).toBe("账号已退出登录或未登录");
     expect(candidateDisabledReason(candidate())).toBeNull();
+  });
+
+  it("hard-filters the net list down to selectable accounts only", () => {
+    const view = slot({
+      candidates: [
+        candidate({ instanceId: "opencode" }),
+        candidate({ instanceId: "codex", selectable: false, unconfirmed: true }),
+        candidate({ instanceId: "claude", selectable: false, connected: false }),
+        candidate({ instanceId: "antigravity", selectable: false, enabled: false }),
+      ],
+      hiddenCandidates: {
+        total: 3,
+        disabled: 1,
+        unavailable: 0,
+        disconnected: 1,
+        unconfirmed: 1,
+        capabilityMissing: 0,
+      },
+    });
+
+    // 未探活 / 未连通 / 停用账号一律不进下拉 —— 不塞灰项。
+    expect(selectableCandidates(view).map((item) => item.instanceId)).toEqual([
+      "opencode",
+    ]);
+    expect(view.hiddenCandidates.total).toBe(3);
   });
 
   it("reports a slot that needs repair and prefers the backend message", () => {

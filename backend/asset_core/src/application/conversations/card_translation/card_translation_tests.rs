@@ -346,8 +346,15 @@ fn bound_models_come_from_the_bound_instance_only() {
         target_id: "opencode".to_string(),
         provider_instance_id: ProviderInstanceId::parse("opencode").ok(),
         display_name: "OpenCode".to_string(),
+        driver: agent_contracts::DriverKind::OpenCode,
+        account_identifier: None,
+        storage_layout: agent_contracts::StorageLayout::AuthOverlay,
+        plan_label: None,
+        is_default_for_driver: false,
+        quota_summary: None,
         enabled: true,
         available: true,
+        connected: true,
         capabilities: agent_contracts::ProviderCapabilities {
             probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             ..agent_contracts::ProviderCapabilities::default()

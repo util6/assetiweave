@@ -6,10 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiBusinessBindingsView } from "./AiBusinessBindingsView";
 import { aiBusinessBindingsKey } from "../../../store/settings/aiBindings";
 import { defaultSettings } from "../../../store/settings/settingsSchema";
-import type { AiBusinessBindingsView as BindingsView } from "../../../store/settings/aiBindings";
+import type {
+  AiBindingCandidateView,
+  AiBusinessBindingsView as BindingsView,
+} from "../../../store/settings/aiBindings";
 
 const updateSettingMock = vi.hoisted(() => vi.fn());
 const checkProviderRuntimeMock = vi.hoisted(() => vi.fn());
+const verifyProviderInstanceModelMock = vi.hoisted(() => vi.fn());
 const settingsState = vi.hoisted(() => ({ current: null as unknown }));
 const notifyMock = vi.hoisted(() => ({
   success: vi.fn(),
@@ -44,7 +48,48 @@ vi.mock("../../../store/settings/useAppSettings", () => ({
 vi.mock("../../../services/agentProviders", () => ({
   checkProviderRuntime: (instanceId: string) =>
     checkProviderRuntimeMock(instanceId),
+  verifyProviderInstanceModel: (instanceId: string, model?: string | null) =>
+    verifyProviderInstanceModelMock(instanceId, model),
 }));
+
+function candidate(
+  overrides: Partial<AiBindingCandidateView> = {},
+): AiBindingCandidateView {
+  return {
+    instanceId: "opencode",
+    displayName: "OpenCode",
+    driver: "opencode",
+    driverLabel: "OpenCode",
+    accountIdentifier: "opencode@example.com",
+    storageLayout: "auth_overlay",
+    planLabel: null,
+    isDefaultForDriver: false,
+    quotaSummary: null,
+    enabled: true,
+    available: true,
+    connected: true,
+    probeState: "confirmed",
+    selectable: true,
+    missingCapabilities: [],
+    unconfirmed: false,
+    supportsEphemeralSession: true,
+    supportsNativeSessionDelete: true,
+    models: [],
+    defaultModel: null,
+    ...overrides,
+  };
+}
+
+function noHidden() {
+  return {
+    total: 0,
+    disabled: 0,
+    unavailable: 0,
+    disconnected: 0,
+    unconfirmed: 0,
+    capabilityMissing: 0,
+  };
+}
 
 function view(): BindingsView {
   return {
@@ -58,46 +103,49 @@ function view(): BindingsView {
         repairReason: null,
         missingCapabilities: [],
         message: null,
+        hiddenCandidates: {
+          total: 2,
+          disabled: 0,
+          unavailable: 0,
+          disconnected: 0,
+          unconfirmed: 1,
+          capabilityMissing: 1,
+        },
         candidates: [
-          {
-            instanceId: "opencode",
-            displayName: "OpenCode",
-            enabled: true,
-            available: true,
-            probeState: "confirmed",
-            selectable: true,
-            missingCapabilities: [],
-            unconfirmed: false,
+          candidate({
             models: [
               { slug: "opencode/hy3", name: "Hy3", isDefault: true },
               { slug: "opencode/other", name: "Other", isDefault: false },
             ],
             defaultModel: "opencode/hy3",
-          },
-          {
+            isDefaultForDriver: true,
+            planLabel: "Pro 订阅",
+            quotaSummary: {
+              label: "5 小时窗口",
+              kind: "session",
+              usedPercent: 82,
+              remainingPercent: 18,
+            },
+          }),
+          candidate({
             instanceId: "antigravity",
             displayName: "Antigravity",
-            enabled: true,
-            available: true,
-            probeState: "confirmed",
+            driver: "antigravity",
+            driverLabel: "Antigravity",
+            accountIdentifier: null,
             selectable: false,
             missingCapabilities: ["ephemeral_session"],
-            unconfirmed: false,
-            models: [],
-            defaultModel: null,
-          },
-          {
+          }),
+          candidate({
             instanceId: "never-probed",
             displayName: "Never Probed",
-            enabled: true,
-            available: true,
+            driver: "codex",
+            driverLabel: "Codex",
+            accountIdentifier: null,
             probeState: "unprobed",
             selectable: false,
-            missingCapabilities: [],
             unconfirmed: true,
-            models: [],
-            defaultModel: null,
-          },
+          }),
         ],
       },
       {
@@ -109,6 +157,7 @@ function view(): BindingsView {
         repairReason: "instance_missing",
         missingCapabilities: [],
         message: "绑定的运行时实例已不存在（已卸载或已改名），请重新指定",
+        hiddenCandidates: noHidden(),
         candidates: [],
       },
       {
@@ -120,6 +169,7 @@ function view(): BindingsView {
         repairReason: "unbound",
         missingCapabilities: [],
         message: "尚未绑定运行时实例",
+        hiddenCandidates: noHidden(),
         candidates: [],
       },
       {
@@ -131,6 +181,7 @@ function view(): BindingsView {
         repairReason: null,
         missingCapabilities: [],
         message: null,
+        hiddenCandidates: noHidden(),
         candidates: [],
       },
     ],
@@ -139,11 +190,12 @@ function view(): BindingsView {
 
 function renderView(
   focusSlot: Parameters<typeof AiBusinessBindingsView>[0] = {},
+  data: BindingsView = view(),
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(aiBusinessBindingsKey, view());
+  queryClient.setQueryData(aiBusinessBindingsKey, data);
   return render(
     <QueryClientProvider client={queryClient}>
       <AiBusinessBindingsView {...focusSlot} />
@@ -158,6 +210,9 @@ describe("AiBusinessBindingsView", () => {
     notifyMock.success.mockReset();
     notifyMock.error.mockReset();
     checkProviderRuntimeMock.mockReset().mockResolvedValue({ id: "task-1" });
+    verifyProviderInstanceModelMock
+      .mockReset()
+      .mockResolvedValue({ id: "verify-1" });
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -191,17 +246,86 @@ describe("AiBusinessBindingsView", () => {
     expect(screen.getAllByText("宿主 MCP 挂载").length).toBeGreaterThan(0);
   });
 
-  it("keeps greyed candidates visible and names the specific reason", async () => {
+  it("hard-filters the account dropdown down to the net list", async () => {
     renderView();
 
     const trigger = await screen.findByLabelText("对话卡片翻译 运行时实例");
     trigger.click();
 
-    // 置灰原因完全来自后端：实测不支持 vs 尚未探活确认能力，两者必须可区分。
-    expect(await screen.findByText("实测不支持：无痕单次执行")).toBeTruthy();
-    expect(screen.getByText("尚未探活确认能力")).toBeTruthy();
-    expect(screen.getByText("Antigravity")).toBeTruthy();
-    expect(screen.getByText("Never Probed")).toBeTruthy();
+    // 净列表：可选账号连同品牌徽章、账号标识、默认标记、订阅标签与紧凑余量一起出现。
+    // 触发器与下拉项都会渲染同一份元信息，因此按「至少出现一次」断言。
+    expect((await screen.findAllByText("OpenCode")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("opencode@example.com").length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getAllByText("默认账号").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pro 订阅").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("5 小时窗口 余 18%").length).toBeGreaterThan(0);
+
+    // 被过滤的账号一律不渲染 —— 不塞灰项。
+    expect(screen.queryByText("Antigravity")).toBeNull();
+    expect(screen.queryByText("Never Probed")).toBeNull();
+    expect(screen.queryByText("实测不支持：无痕单次执行")).toBeNull();
+    expect(screen.queryByText("尚未探活确认能力")).toBeNull();
+  });
+
+  it("names the hidden account count and deep-links to the accounts workspace", async () => {
+    const onOpenAccount = vi.fn();
+    renderView({ onOpenAccount });
+
+    expect(
+      await screen.findByText(/已隐藏 2 个账号（未探活 \/ 未连通 \/ 已停用 \/ 能力不满足）/),
+    ).toBeTruthy();
+
+    const link = screen.getByRole("button", { name: "前往「账号」探活" });
+    link.click();
+
+    // 深链不带实例定位：目标是「账号」工作区的探活入口。
+    expect(onOpenAccount).toHaveBeenCalledWith(null);
+  });
+
+  it("triggers a verification only when the user clicks 测试当前绑定", async () => {
+    renderView();
+
+    expect(verifyProviderInstanceModelMock).not.toHaveBeenCalled();
+
+    const buttons = await screen.findAllByRole("button", {
+      name: /测试当前绑定/,
+    });
+    buttons[0].click();
+
+    await waitFor(() =>
+      expect(verifyProviderInstanceModelMock).toHaveBeenCalledWith(
+        "opencode",
+        null,
+      ),
+    );
+  });
+
+  it("warns up front when the engine leaves a native trace", async () => {
+    const traceless = view();
+    traceless.slots[0].candidates[0] = candidate({
+      supportsEphemeralSession: false,
+      supportsNativeSessionDelete: false,
+    });
+    renderView({}, traceless);
+
+    expect(
+      await screen.findByText(
+        /将发起一次轻量实测，可能在该工具原生历史中留存 1 条极短测试记录/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("stays quiet for an engine that declares traceless execution", async () => {
+    renderView();
+
+    await screen.findByText("对话卡片翻译");
+    expect(
+      screen.queryByText(
+        /将发起一次轻量实测，可能在该工具原生历史中留存 1 条极短测试记录/,
+      ),
+    ).toBeNull();
   });
 
   it("surfaces 绑定需修复 instead of silently substituting another instance", async () => {

@@ -89,14 +89,19 @@ export async function checkProviderRuntime(
   });
 }
 
-/** 对指定 `(instanceId, model)` 发起一次受控 OneShot 实测验证（ADR-0017 两阶段流水线）。 */
+/**
+ * 对指定 `(instanceId, model)` 发起一次受控 OneShot 实测验证（ADR-0017 两阶段流水线）。
+ *
+ * `model` 省略 / 传 `null` 表示「跟随实例默认模型」，由后端在准备阶段解析并如实回填到
+ * `ModelVerificationResult.requestedModel`。只在用户显式点击时调用，绝不后台自动触发。
+ */
 export async function verifyProviderInstanceModel(
   instanceId: string,
-  model: string,
+  model?: string | null,
 ): Promise<TaskView> {
   assertTauriRuntime();
   return invoke<TaskView>("verify_provider_instance_model", {
-    params: { instanceId, model },
+    params: { instanceId, model: model ?? null },
   });
 }
 
