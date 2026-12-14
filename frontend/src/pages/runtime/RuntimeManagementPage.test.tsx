@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -188,6 +189,10 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
           args: ["acp"],
         },
       ],
+      catalogTier: "registry",
+      managedInstallSupported: true,
+      builtinDriver: null,
+      installGuideUrl: null,
       installed: true,
       managed: true,
       localVersion: "3.6.2",
@@ -230,6 +235,10 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
           args: ["--acp"],
         },
       ],
+      catalogTier: "registry",
+      managedInstallSupported: true,
+      builtinDriver: null,
+      installGuideUrl: null,
       installed: false,
       managed: false,
       localVersion: null,
@@ -239,6 +248,68 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
     },
   ],
 };
+
+/** 核心原生引擎条目：Codex 不受管安装，OpenCode 受管安装。 */
+const CORE_ENTRIES: AcpMarketCatalogView["entries"] = [
+  {
+    id: "codex",
+    name: "Codex",
+    version: "",
+    description: "OpenAI Codex 原生引擎，由官方安装器维护。",
+    repositoryUrl: null,
+    websiteUrl: null,
+    authors: [],
+    license: null,
+    licenseUrl: null,
+    iconUrl: null,
+    distributions: [],
+    catalogTier: "first_class",
+    managedInstallSupported: false,
+    builtinDriver: "codex",
+    installGuideUrl: "https://developers.openai.com/codex/cli",
+    installed: true,
+    managed: false,
+    localVersion: "1.2.3",
+    installedForm: null,
+    enabledInstances: 1,
+    update: null,
+  },
+  {
+    id: "opencode",
+    name: "OpenCode",
+    version: "2.4.5",
+    description: "OpenCode ACP 引擎。",
+    repositoryUrl: null,
+    websiteUrl: null,
+    authors: [],
+    license: null,
+    licenseUrl: null,
+    iconUrl: null,
+    distributions: [
+      {
+        kind: "npx",
+        platform: null,
+        platformMatched: true,
+        availablePlatforms: [],
+        package: "opencode-ai@2.4.5",
+        command: null,
+        hasSha256: false,
+        size: null,
+        args: [],
+      },
+    ],
+    catalogTier: "first_class",
+    managedInstallSupported: true,
+    builtinDriver: "opencode",
+    installGuideUrl: null,
+    installed: false,
+    managed: false,
+    localVersion: null,
+    installedForm: null,
+    enabledInstances: 0,
+    update: null,
+  },
+];
 
 class StubResizeObserver {
   observe() {}
@@ -265,15 +336,23 @@ function createTestQueryClient() {
 }
 
 const onOpenAccounts = vi.fn();
+const onNavigateSubNav = vi.fn();
 
-function renderPage(queryClient = createTestQueryClient()) {
+function renderPage(
+  subNavId: "installed" | "market" | "bindings" = "installed",
+  queryClient = createTestQueryClient(),
+) {
   const i18n = createAppI18nSync("zh");
   const result = render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <TooltipProvider delayDuration={0}>
           <div data-testid="runtime-page-host">
-            <RuntimeManagementPage onOpenAccounts={onOpenAccounts} />
+            <RuntimeManagementPage
+              activeSubNavId={subNavId}
+              onNavigateSubNav={onNavigateSubNav}
+              onOpenAccounts={onOpenAccounts}
+            />
           </div>
           <NotificationBanner />
         </TooltipProvider>
@@ -289,6 +368,7 @@ beforeEach(() => {
   useAppUiStore.getState().closeSettings();
   resetBrandIconRegistryForTests();
   onOpenAccounts.mockClear();
+  onNavigateSubNav.mockClear();
   mockTaskCenterState.activeTasks = [];
   mockTaskCenterState.terminalTasks = [];
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
@@ -442,23 +522,40 @@ describe("runtime management workspace", () => {
             {
               instanceId: "claude",
               displayName: "Claude Code",
+              driver: "claude",
+              driverLabel: "Claude Code",
+              accountIdentifier: "claude@example.com",
+              storageLayout: "native_primary",
+              planLabel: null,
+              isDefaultForDriver: true,
+              quotaSummary: null,
               enabled: true,
               available: true,
+              connected: true,
               probeState: "confirmed",
               selectable: true,
               missingCapabilities: [],
               unconfirmed: false,
+              supportsEphemeralSession: false,
+              supportsNativeSessionDelete: false,
               models: [],
               defaultModel: null,
             },
           ],
+          hiddenCandidates: {
+            total: 0,
+            disabled: 0,
+            unavailable: 0,
+            disconnected: 0,
+            unconfirmed: 0,
+            capabilityMissing: 0,
+          },
         },
       ],
     });
 
-    renderPage();
+    renderPage("bindings");
     await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /AI 业务绑定/ }));
 
     fireEvent.click(
       await screen.findByRole("button", { name: /在「账号」中查看/ }),
@@ -514,9 +611,7 @@ describe("runtime management workspace", () => {
   });
 
   it("switches to the ACP market view, filters entries, and triggers refresh/install/upgrade/uninstall", async () => {
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    renderPage("market");
 
     expect(
       (await screen.findAllByText("Kiro CLI")).length,
@@ -612,9 +707,7 @@ describe("runtime management workspace", () => {
       ],
     });
 
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    renderPage("market");
     await screen.findAllByText("Kiro CLI");
 
     expect(document.querySelectorAll("img").length).toBe(0);
@@ -664,9 +757,7 @@ describe("runtime management workspace", () => {
       },
     ];
 
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    renderPage("market");
 
     const pageHost = screen.getByTestId("runtime-page-host");
     const sourceBadge = await within(pageHost).findByText("离线本地缓存");
@@ -703,9 +794,7 @@ describe("runtime management workspace", () => {
       notice: null,
     });
 
-    const { queryClient } = renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    const { queryClient } = renderPage("market");
 
     const pageHost = screen.getByTestId("runtime-page-host");
     const builtinBadge = await within(pageHost).findByText("离线内置快照");
@@ -782,9 +871,7 @@ describe("runtime management workspace", () => {
       },
     ];
 
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    renderPage("market");
 
     expect(
       (await screen.findAllByText("Kiro CLI")).length,
@@ -805,9 +892,7 @@ describe("runtime management workspace", () => {
       new Error("runtime_host_missing: npx is required on this host"),
     );
 
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    renderPage("market");
     await screen.findAllByText("Kiro CLI");
 
     const pageHost = screen.getByTestId("runtime-page-host");
@@ -872,9 +957,7 @@ describe("runtime management workspace", () => {
       },
     ];
 
-    renderPage();
-    await screen.findAllByText("Claude Code");
-    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    renderPage("market");
     await screen.findAllByText("Kiro CLI");
 
     expect(
@@ -932,5 +1015,123 @@ describe("runtime management workspace", () => {
     expect(
       queryClient.getQueryState(providerKeys.acpMarket())?.isInvalidated,
     ).toBe(true);
+  });
+
+  it("renders the standard workspace shell with no second in-page view switcher", async () => {
+    const { container } = renderPage("installed");
+    await screen.findAllByText("Claude Code");
+
+    expect(container.querySelector(".app-bounded-route")).toBeTruthy();
+    // 顶部 SubNavigation 接管三视图后，页面内不得再出现第二排标签条。
+    expect(screen.queryByRole("tablist", { name: "运行时视图切换" })).toBeNull();
+    expect(screen.queryByText("运行时管理", { selector: "span" })).toBeNull();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(
+      within(pageHost).queryByRole("button", { name: /ACP 市场/ }),
+    ).toBeNull();
+    expect(
+      within(pageHost).queryByRole("button", { name: /AI 业务绑定/ }),
+    ).toBeNull();
+    // 唯一 primary 滚动面驱动页头折叠。
+    expect(
+      container.querySelectorAll('[data-scroll-role="primary"]'),
+    ).toHaveLength(1);
+  });
+
+  it("routes a requested deep-link tab to the matching sub page", async () => {
+    renderPage("installed");
+    await screen.findAllByText("Claude Code");
+
+    act(() => {
+      useAppUiStore.getState().requestRuntimeTab("bindings");
+    });
+
+    await waitFor(() => {
+      expect(onNavigateSubNav).toHaveBeenCalledWith("bindings");
+    });
+    expect(useAppUiStore.getState().runtimeRequestedTab).toBeNull();
+  });
+
+  it("keeps AppBrandBadge on the default brand tone instead of the monochrome theme tone", async () => {
+    publishBrandIconRegistry([
+      ...builtinBrandIconSeed(),
+      {
+        brandKey: "claude",
+        displayName: "Claude Code",
+        aliases: [],
+        accentColor: "#0EA5E9",
+        legacyIcon: "CC",
+        svgContent: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>',
+        source: "acp_market",
+        sourceUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/claude.svg",
+        contentHash: "hash-claude",
+        updatedAt: "2026-12-09T00:00:00Z",
+        customized: false,
+      },
+    ]);
+
+    renderPage("installed");
+    const row = await screen.findByRole("button", { name: /Claude Code/ });
+    const badge = row.querySelector("span[aria-hidden=\'true\']");
+    expect(badge).toBeTruthy();
+    // tone="theme" 会抹掉品牌色并追加 text-primary；默认 brand 必须保留内联品牌色。
+    expect(badge?.className).not.toContain("text-primary");
+    expect((badge as HTMLElement).getAttribute("style")).toContain("color:");
+  });
+
+  it("splits the ACP market into core native engines and the official registry, hiding empty regions", async () => {
+    getAcpMarketCatalog.mockResolvedValue({
+      ...MARKET_CATALOG,
+      entries: [...CORE_ENTRIES, ...MARKET_CATALOG.entries],
+    });
+
+    renderPage("market");
+    await screen.findAllByText("Codex");
+
+    const coreHeading = screen.getByText("核心原生引擎（五大主力）");
+    const registryHeading = screen.getByText("官方 ACP 注册表（CDN）");
+    expect(coreHeading).toBeTruthy();
+    expect(registryHeading).toBeTruthy();
+
+    // 核心区在注册表区之上。
+    expect(
+      coreHeading.compareDocumentPosition(registryHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Codex 不受管安装：只给系统环境探测、官方指引与深链，绝不给安装入口。
+    fireEvent.click(screen.getByRole("button", { name: /Codex/ }));
+    expect(await screen.findByText("已探测到系统环境")).toBeTruthy();
+    const guide = screen.getByRole("link", { name: /官方安装指引/ });
+    expect(guide.getAttribute("href")).toBe(
+      "https://developers.openai.com/codex/cli",
+    );
+    expect(screen.getByRole("button", { name: /重新探测/ })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /在「已装运行时」中查看/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /在「账号」中查看/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /安装（npx）/ })).toBeNull();
+
+    // OpenCode 仍保留完整受管安装能力。
+    fireEvent.click(screen.getByRole("button", { name: /OpenCode/ }));
+    expect(
+      await screen.findByRole("button", { name: /安装（npx）/ }),
+    ).toBeTruthy();
+
+    // 搜索统一作用于两个分区：只剩核心区时注册表区自动隐藏，反之亦然。
+    fireEvent.change(screen.getByLabelText("搜索 ACP 市场条目"), {
+      target: { value: "codex" },
+    });
+    expect(screen.getByText("核心原生引擎（五大主力）")).toBeTruthy();
+    expect(screen.queryByText("官方 ACP 注册表（CDN）")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("搜索 ACP 市场条目"), {
+      target: { value: "kiro" },
+    });
+    expect(screen.queryByText("核心原生引擎（五大主力）")).toBeNull();
+    expect(screen.getByText("官方 ACP 注册表（CDN）")).toBeTruthy();
   });
 });

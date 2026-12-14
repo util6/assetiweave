@@ -198,6 +198,10 @@ export const commonZh = {
   "nav.sub.memory.recent": "近期",
   "nav.sub.memory.recall": "深度回忆",
   "nav.sub.runtime.installed": "已装运行时与模型",
+  "nav.sub.runtime.market": "ACP 市场",
+  "nav.sub.runtime.bindings": "AI 业务绑定",
+  "nav.sub.accounts.agent": "Agent 账号与凭证",
+  "nav.sub.accounts.web": "网页同步账号",
   "underConstruction.eyebrow": "功能建设中",
   "underConstruction.title": "{{feature}} 正在建设中",
   "underConstruction.description":

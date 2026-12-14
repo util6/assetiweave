@@ -1,5 +1,5 @@
 use super::*;
-use agent_contracts::ProviderCapabilities;
+use agent_contracts::{DriverKind, ProviderCapabilities, StorageLayout};
 
 fn caps(ephemeral: bool, resume: bool, mcp: bool) -> ProviderCapabilities {
     ProviderCapabilities {
@@ -18,12 +18,30 @@ fn candidate(
     capabilities: ProviderCapabilities,
     probe_state: CapabilityProbeState,
 ) -> AgentBindingCandidate {
+    candidate_with(id, enabled, available, true, capabilities, probe_state)
+}
+
+fn candidate_with(
+    id: &str,
+    enabled: bool,
+    available: bool,
+    connected: bool,
+    capabilities: ProviderCapabilities,
+    probe_state: CapabilityProbeState,
+) -> AgentBindingCandidate {
     AgentBindingCandidate {
         target_id: id.to_string(),
         provider_instance_id: ProviderInstanceId::parse(id).ok(),
         display_name: id.to_string(),
+        driver: DriverKind::parse(id).unwrap_or(DriverKind::GenericAcp),
+        account_identifier: Some(format!("{id}@example.com")),
+        storage_layout: StorageLayout::AuthOverlay,
+        plan_label: None,
+        is_default_for_driver: false,
+        quota_summary: None,
         enabled,
         available,
+        connected,
         capabilities: ProviderCapabilities {
             probe_state,
             ..capabilities
@@ -289,4 +307,139 @@ fn an_empty_port_is_reported_as_repair_not_as_no_instances() {
         view.slots[0].repair_reason,
         Some(AiBindingRepairReason::InstanceMissing)
     );
+}
+
+#[test]
+fn a_disconnected_instance_is_never_selectable_even_when_fully_capable() {
+    let settings = settings_with(bind(AiBusinessSlot::TranslationCard, "codex", None));
+    let candidates = vec![candidate_with(
+        "codex",
+        true,
+        true,
+        false,
+        caps(true, true, true),
+        CapabilityProbeState::Confirmed,
+    )];
+
+    let view = bindings_view(&settings, &candidates);
+    let slot = &view.slots[0];
+    assert!(!slot.candidates[0].selectable);
+    assert!(!slot.candidates[0].connected);
+    // 已绑定账号失活必须显式呈现为「绑定需修复」，绝不静默换绑。
+    assert_eq!(
+        slot.repair_reason,
+        Some(AiBindingRepairReason::InstanceUnavailable)
+    );
+    assert_eq!(slot.hidden_candidates.total, 1);
+    assert_eq!(slot.hidden_candidates.disconnected, 1);
+}
+
+#[test]
+fn hidden_candidates_are_counted_by_their_single_blocking_reason() {
+    let settings = settings_with(serde_json::json!({}));
+    let candidates = vec![
+        candidate(
+            "codex",
+            true,
+            true,
+            caps(true, true, true),
+            CapabilityProbeState::Confirmed,
+        ),
+        candidate(
+            "claude",
+            false,
+            false,
+            caps(true, true, true),
+            CapabilityProbeState::Confirmed,
+        ),
+        candidate(
+            "antigravity",
+            true,
+            false,
+            caps(true, true, true),
+            CapabilityProbeState::Confirmed,
+        ),
+        candidate_with(
+            "opencode",
+            true,
+            true,
+            false,
+            caps(true, true, true),
+            CapabilityProbeState::Confirmed,
+        ),
+        candidate(
+            "codebuddy",
+            true,
+            true,
+            caps(true, true, true),
+            CapabilityProbeState::Unprobed,
+        ),
+        candidate(
+            "generic_acp",
+            true,
+            true,
+            caps(false, true, true),
+            CapabilityProbeState::Confirmed,
+        ),
+    ];
+
+    let view = bindings_view(&settings, &candidates);
+    let hidden = view.slots[0].hidden_candidates;
+    assert_eq!(hidden.total, 5);
+    assert_eq!(hidden.disabled, 1);
+    assert_eq!(hidden.unavailable, 1);
+    assert_eq!(hidden.disconnected, 1);
+    assert_eq!(hidden.unconfirmed, 1);
+    assert_eq!(hidden.capability_missing, 1);
+    // 净列表只留一个可选账号。
+    assert_eq!(
+        view.slots[0]
+            .candidates
+            .iter()
+            .filter(|candidate| candidate.selectable)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn the_candidate_view_carries_account_metadata_verbatim() {
+    let settings = settings_with(serde_json::json!({}));
+    let mut raw = candidate(
+        "codex",
+        true,
+        true,
+        caps(true, true, true),
+        CapabilityProbeState::Confirmed,
+    );
+    raw.plan_label = Some("ChatGPT Pro 100 Subscription".to_string());
+    raw.is_default_for_driver = true;
+    raw.storage_layout = StorageLayout::IsolatedData;
+    raw.quota_summary = Some(agent_contracts::AgentBindingQuotaSummary {
+        label: "5 小时窗口".to_string(),
+        kind: agent_contracts::UsageWindowKind::Session,
+        used_percent: 82,
+        remaining_percent: 18,
+    });
+
+    let view = bindings_view(&settings, &[raw]);
+    let candidate_view = &view.slots[0].candidates[0];
+    assert_eq!(candidate_view.driver, "codex");
+    assert_eq!(candidate_view.driver_label, "Codex");
+    assert_eq!(
+        candidate_view.account_identifier.as_deref(),
+        Some("codex@example.com")
+    );
+    assert_eq!(candidate_view.storage_layout, "isolated_data");
+    // plan_label 是纯展示自由文本：原样透出，不被归一化成任何封闭枚举。
+    assert_eq!(
+        candidate_view.plan_label.as_deref(),
+        Some("ChatGPT Pro 100 Subscription")
+    );
+    assert!(candidate_view.is_default_for_driver);
+    let quota = candidate_view.quota_summary.as_ref().expect("quota digest");
+    assert_eq!(quota.label, "5 小时窗口");
+    assert_eq!(quota.kind, "session");
+    assert_eq!(quota.used_percent, 82);
+    assert_eq!(quota.remaining_percent, 18);
 }

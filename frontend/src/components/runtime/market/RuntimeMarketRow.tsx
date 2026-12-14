@@ -44,11 +44,10 @@ export function RuntimeMarketRow({
       variant="ghost"
     >
       <AppBrandBadge
-        appKind={entry.id}
+        appKind={entry.builtinDriver ?? entry.id}
         className="size-9 shrink-0 rounded-xl"
         displayName={entry.name}
         iconClassName="size-5"
-        tone={entry.installed ? "theme" : "brand"}
       />
 
       <span className="min-w-0 flex-1">
@@ -56,7 +55,7 @@ export function RuntimeMarketRow({
           <TruncatedText className="text-body-sm font-semibold">
             {entry.name}
           </TruncatedText>
-          <Badge tone="neutral">v{entry.version}</Badge>
+          {entry.version ? <Badge tone="neutral">v{entry.version}</Badge> : null}
           {entry.installed && !entry.managed ? (
             <Badge tone="neutral">系统环境</Badge>
           ) : null}

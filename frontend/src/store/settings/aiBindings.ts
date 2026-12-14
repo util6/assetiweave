@@ -9,10 +9,7 @@
  *    `unconfirmed` / `probeState`，前端不推理「Antigravity 不支持」之类的结论。
  * 2. **绝不静默偷换实例。** 绑定失效只会呈现为「绑定需修复」，不会自动落到别的实例。
  */
-import {
-  capabilityLabels,
-  type CapabilityProbeState,
-} from "../../types/agentProviders";
+import type { CapabilityProbeState } from "../../types/agentProviders";
 
 /**
  * 「AI 业务绑定」读模型的共享查询键。
@@ -135,21 +132,52 @@ export interface AiBindingModelOption {
   isDefault: boolean;
 }
 
+/** 紧凑配额摘要：只带最紧的一个窗口，绝不把整个用量源塞进绑定读模型。 */
+export interface AiBindingQuotaSummary {
+  label: string;
+  kind: string;
+  usedPercent: number;
+  remainingPercent: number;
+}
+
 /** 后端为某个槽位投影出的候选实例。 */
 export interface AiBindingCandidateView {
   instanceId: string;
   displayName: string;
+  /** 引擎品牌；仅用于分组展示，绝不参与任何门控。 */
+  driver: string;
+  driverLabel: string;
+  accountIdentifier: string | null;
+  storageLayout: string;
+  /** 自由文本订阅标签：纯展示，绝不是封闭枚举，也绝不参与门控。 */
+  planLabel: string | null;
+  isDefaultForDriver: boolean;
+  quotaSummary: AiBindingQuotaSummary | null;
   enabled: boolean;
   available: boolean;
+  /** 控制面没有「已断开」的正向证据时为 true。 */
+  connected: boolean;
   probeState: CapabilityProbeState;
-  /** 只有它为 true 时才允许选中。 */
+  /** 只有它为 true 时才允许选中（已启用 && 可用 && 连通 && 已探活确认 && 能力满足）。 */
   selectable: boolean;
   /** 该实例不提供的必需能力 id；未探活时为空。 */
   missingCapabilities: string[];
   /** 仅因「尚未探活确认能力」而被拒。 */
   unconfirmed: boolean;
+  supportsEphemeralSession: boolean;
+  supportsNativeSessionDelete: boolean;
   models: AiBindingModelOption[];
   defaultModel: string | null;
+}
+
+/** 净列表按单一阻断原因统计的隐藏计数（后端权威给出）。 */
+export interface AiBindingHiddenCandidates {
+  total: number;
+  disabled: number;
+  unavailable: number;
+  disconnected: number;
+  unconfirmed: number;
+  capabilityMissing: number;
 }
 
 /** 一个槽位的完整读模型。 */
@@ -163,6 +191,7 @@ export interface AiBindingSlotView {
   missingCapabilities: string[];
   message: string | null;
   candidates: AiBindingCandidateView[];
+  hiddenCandidates: AiBindingHiddenCandidates;
 }
 
 export interface AiBusinessBindingsView {
@@ -175,22 +204,15 @@ export function slotNeedsRepair(slot: AiBindingSlotView): boolean {
 }
 
 /**
- * 候选被置灰的原因；可选中时返回 `null`。
+ * 净列表：**硬过滤**，只返回可被选中的账号。
  *
- * 「尚未探活确认能力」与「实测不支持」必须可区分：前者 `missingCapabilities` 为空、
- * `unconfirmed` 为 true，后者反之。两者绝不能合并成一句含糊的「不可用」。
+ * 未探活、未连通、已停用或能力不满足的账号一律不进入下拉 —— 不塞灰项。被过滤掉的账号
+ * 由后端给出的 `hiddenCandidates` 在控件下方以一行温和文案说明。
  */
-export function candidateDisabledReason(
-  candidate: AiBindingCandidateView,
-): string | null {
-  if (candidate.selectable) return null;
-  if (!candidate.enabled) return "实例已停用";
-  if (!candidate.available) return "实例当前不可用（未安装或未就绪）";
-  if (candidate.unconfirmed) return "尚未探活确认能力";
-  if (candidate.missingCapabilities.length > 0) {
-    return `实测不支持：${capabilityLabels(candidate.missingCapabilities).join("、")}`;
-  }
-  return "不满足该业务的必需能力";
+export function selectableCandidates(
+  slot: AiBindingSlotView,
+): AiBindingCandidateView[] {
+  return slot.candidates.filter((candidate) => candidate.selectable);
 }
 
 /** 绑定失效原因 → 徽章文案。 */

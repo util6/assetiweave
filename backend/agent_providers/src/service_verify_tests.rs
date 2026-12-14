@@ -13,7 +13,7 @@ fn make_config(id: &str, driver: DriverKind) -> ProviderInstanceConfig {
 }
 
 #[tokio::test]
-async fn prepare_rejects_disabled_instance_and_empty_model() {
+async fn prepare_rejects_disabled_instance_and_unresolvable_default_model() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts
@@ -22,11 +22,14 @@ async fn prepare_rejects_disabled_instance_and_empty_model() {
         .await
         .expect("create");
 
+    // A blank model now means「follow the instance default model」. With no configured default
+    // and no probed catalog there is nothing to verify, so the request must be refused.
+    adapter.set_models(Vec::new());
     let empty_err = ts
         .service
         .prepare_model_verification(&record.config.instance_id, "   ")
         .await
-        .expect_err("empty model rejected");
+        .expect_err("unresolvable default model rejected");
     assert!(matches!(empty_err, ProviderServiceError::Invalid { .. }));
 
     ts.service
@@ -39,6 +42,32 @@ async fn prepare_rejects_disabled_instance_and_empty_model() {
         .await
         .expect_err("disabled instance rejected");
     assert!(matches!(disabled_err, ProviderServiceError::Invalid { .. }));
+}
+
+#[tokio::test]
+async fn a_blank_model_resolves_the_instance_default_and_echoes_it_back() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let mut config = make_config("codex-work", DriverKind::Codex);
+    config.default_model = Some("gpt-6-astra".to_string());
+    let record = ts
+        .service
+        .create_instance(config, None)
+        .await
+        .expect("create");
+
+    let service = Arc::new(ts.service);
+    let prepared = service
+        .prepare_model_verification(&record.config.instance_id, "")
+        .await
+        .expect("default model resolves");
+    assert_eq!(prepared.requested_model, "gpt-6-astra");
+
+    adapter.set_response_text("OK");
+    let result = service.execute_model_verification(prepared).await;
+    assert!(result.verified);
+    // requested_model 必须如实回填解析后的模型，而不是空串。
+    assert_eq!(result.requested_model, "gpt-6-astra");
 }
 
 #[tokio::test]

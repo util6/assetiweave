@@ -12,8 +12,9 @@
 //!    [`agent_contracts::admission_for_purpose`] reading contract fields only.
 
 use agent_contracts::{
-    admission_for_purpose, AgentBindingCandidate, AiBindingRepairReason, AiBusinessBinding,
-    AiBusinessSlot, Capability, CapabilityAdmission, CapabilityProbeState, ProviderInstanceId,
+    admission_for_purpose, AgentBindingCandidate, AgentBindingQuotaSummary, AiBindingRepairReason,
+    AiBusinessBinding, AiBusinessSlot, Capability, CapabilityAdmission, CapabilityProbeState,
+    ProviderInstanceId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,14 +24,50 @@ use crate::backend::{
     infrastructure::app_settings::BackendSettings,
 };
 
+/// Compact quota digest of one candidate's tightest cached window.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiBindingQuotaSummaryView {
+    pub label: String,
+    pub kind: String,
+    pub used_percent: u8,
+    pub remaining_percent: u8,
+}
+
+impl From<&AgentBindingQuotaSummary> for AiBindingQuotaSummaryView {
+    fn from(summary: &AgentBindingQuotaSummary) -> Self {
+        Self {
+            label: summary.label.clone(),
+            kind: serde_json::to_value(summary.kind)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_string))
+                .unwrap_or_else(|| "other".to_string()),
+            used_percent: summary.used_percent,
+            remaining_percent: summary.remaining_percent,
+        }
+    }
+}
+
 /// One candidate instance as the「AI 业务绑定」view must render it for one slot.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiBindingCandidateView {
     pub instance_id: String,
     pub display_name: String,
+    /// Engine brand. Display grouping only — never a gate.
+    pub driver: String,
+    /// Engine display name for the picker group header.
+    pub driver_label: String,
+    pub account_identifier: Option<String>,
+    pub storage_layout: String,
+    /// Free-text subscription tag. Pure display; never a closed enum, never a gate.
+    pub plan_label: Option<String>,
+    pub is_default_for_driver: bool,
+    pub quota_summary: Option<AiBindingQuotaSummaryView>,
     pub enabled: bool,
     pub available: bool,
+    /// The control plane holds no positive evidence that this instance is disconnected.
+    pub connected: bool,
     pub probe_state: CapabilityProbeState,
     /// True only when this instance may be selected for this slot.
     pub selectable: bool,
@@ -38,6 +75,10 @@ pub struct AiBindingCandidateView {
     pub missing_capabilities: Vec<String>,
     /// True when the instance was refused purely because its snapshot is not confirmed.
     pub unconfirmed: bool,
+    /// True when the engine declares traceless single-turn execution.
+    pub supports_ephemeral_session: bool,
+    /// True when the engine advertises protocol-level `session/delete`.
+    pub supports_native_session_delete: bool,
     /// Model list with favourite-pinning and hidden filtering already applied.
     pub models: Vec<AiBindingModelOption>,
     /// The instance's configured default model, when it has one.
@@ -50,6 +91,21 @@ pub struct AiBindingModelOption {
     pub slug: String,
     pub name: String,
     pub is_default: bool,
+}
+
+/// Why the net list hid a candidate, grouped by the single blocking reason.
+///
+/// The picker never renders a greyed row: it shows this breakdown as one quiet helper line
+/// under the control instead.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiBindingHiddenCandidates {
+    pub total: usize,
+    pub disabled: usize,
+    pub unavailable: usize,
+    pub disconnected: usize,
+    pub unconfirmed: usize,
+    pub capability_missing: usize,
 }
 
 /// The resolved state of one slot.
@@ -71,6 +127,8 @@ pub struct AiBindingSlotView {
     pub message: Option<String>,
     /// Every control-plane instance, with the slot-specific admission verdict attached.
     pub candidates: Vec<AiBindingCandidateView>,
+    /// Candidates the net list must not render, counted by blocking reason.
+    pub hidden_candidates: AiBindingHiddenCandidates,
 }
 
 impl AiBindingSlotView {
@@ -142,16 +200,31 @@ pub fn candidate_view(
     AiBindingCandidateView {
         instance_id,
         display_name: candidate.display_name.clone(),
+        driver: candidate.driver.as_str().to_string(),
+        driver_label: candidate.driver.display_name().to_string(),
+        account_identifier: candidate.account_identifier.clone(),
+        storage_layout: candidate.storage_layout.as_str().to_string(),
+        plan_label: candidate.plan_label.clone(),
+        is_default_for_driver: candidate.is_default_for_driver,
+        quota_summary: candidate.quota_summary.as_ref().map(Into::into),
         enabled: candidate.enabled,
         available: candidate.available,
+        connected: candidate.connected,
         probe_state: candidate.capabilities.probe_state,
-        selectable: candidate.enabled && candidate.available && admission.allowed,
+        // The net-list gate: enabled, reachable, connected **and** admitted for this slot.
+        // `admission.allowed` already carries「已探活确认」and「满足必需能力」.
+        selectable: candidate.enabled
+            && candidate.available
+            && candidate.connected
+            && admission.allowed,
         missing_capabilities: admission
             .missing
             .iter()
             .map(|capability| capability.as_str().to_string())
             .collect(),
         unconfirmed: admission.unconfirmed,
+        supports_ephemeral_session: candidate.capabilities.supports_ephemeral_session,
+        supports_native_session_delete: candidate.capabilities.supports_native_session_delete,
         models: candidate
             .models
             .iter()
@@ -163,6 +236,52 @@ pub fn candidate_view(
             .collect(),
         default_model: candidate.default_model.clone(),
     }
+}
+
+/// Counts the candidates a net-list picker must not render, bucketed by blocking reason.
+///
+/// The order is the same one [`candidate_disabled_reason`] reports, so the helper line under
+/// the control never claims a reason the candidate list would disagree with.
+fn count_hidden(candidates: &[AiBindingCandidateView]) -> AiBindingHiddenCandidates {
+    let mut hidden = AiBindingHiddenCandidates::default();
+    for candidate in candidates {
+        if candidate.selectable {
+            continue;
+        }
+        hidden.total += 1;
+        if !candidate.enabled {
+            hidden.disabled += 1;
+        } else if !candidate.available {
+            hidden.unavailable += 1;
+        } else if !candidate.connected {
+            hidden.disconnected += 1;
+        } else if candidate.unconfirmed {
+            hidden.unconfirmed += 1;
+        } else {
+            hidden.capability_missing += 1;
+        }
+    }
+    hidden
+}
+
+/// The single blocking reason a candidate is not selectable, or `None` when it is.
+pub fn candidate_disabled_reason(candidate: &AiBindingCandidateView) -> Option<&'static str> {
+    if candidate.selectable {
+        return None;
+    }
+    if !candidate.enabled {
+        return Some("disabled");
+    }
+    if !candidate.available {
+        return Some("unavailable");
+    }
+    if !candidate.connected {
+        return Some("disconnected");
+    }
+    if candidate.unconfirmed {
+        return Some("unconfirmed");
+    }
+    Some("capability_missing")
 }
 
 /// Builds the full read model for the bindings view.
@@ -215,6 +334,7 @@ fn slot_view(
         repair_reason,
         missing_capabilities: missing_capabilities.clone(),
         message: repair_reason.map(|reason| repair_message(reason, &missing_capabilities)),
+        hidden_candidates: count_hidden(&candidate_views),
         candidates: candidate_views,
     }
 }
@@ -242,6 +362,11 @@ fn diagnose(
         return (Some(AiBindingRepairReason::InstanceDisabled), Vec::new());
     }
     if !candidate.available {
+        return (Some(AiBindingRepairReason::InstanceUnavailable), Vec::new());
+    }
+    // A bound account that explicitly reported itself unauthenticated is just as unusable as
+    // an uninstalled one — and just as ineligible for silent substitution.
+    if !candidate.connected {
         return (Some(AiBindingRepairReason::InstanceUnavailable), Vec::new());
     }
     let admission = candidate_admission(slot, candidate);
@@ -274,7 +399,8 @@ fn repair_message(reason: AiBindingRepairReason, missing: &[String]) -> String {
             "绑定的运行时实例已被停用，请重新启用或重新指定".to_string()
         }
         AiBindingRepairReason::InstanceUnavailable => {
-            "绑定的运行时实例当前不可用（未安装或未就绪），请先探活或重新指定".to_string()
+            "绑定的运行时实例当前不可用（未安装、未就绪或账号已退出登录），请先探活或重新指定"
+                .to_string()
         }
         AiBindingRepairReason::CapabilityUnconfirmed => {
             "绑定的运行时实例尚未探活确认能力，请先执行一次主动探活".to_string()

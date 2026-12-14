@@ -16,6 +16,7 @@
 
 pub mod account_import;
 pub mod acp_market;
+mod acp_market_catalog;
 pub mod bootstrap;
 pub mod coordinator;
 pub mod credentials;
@@ -43,16 +44,19 @@ pub mod status;
 pub mod usage_source;
 
 pub use account_import::{
-    AccountImportDiscovery, AccountImportFailure, AccountImportItemStatus, AccountImportPreview,
-    AccountImportPreviewItem, AccountImportReport, AccountImportService, AccountImportSourceKind,
-    AccountImportSourceRoots, AccountImportUnreadable, ExternalAccountCandidate, RootOrigin,
+    default_registry, format_import_source, parse_import_source, AccountImportAdapter,
+    AccountImportAdapterDescriptor, AccountImportCapabilities, AccountImportDiscovery,
+    AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
+    AccountImportRegistry, AccountImportReport, AccountImportRoot, AccountImportService,
+    AccountImportSourceKind, AccountImportUnreadable, ExternalAccountCandidate,
+    ExternalQuotaObservation, ExternalTotpEntry, ParsedImportSource,
 };
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
-    validate_registry_source, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
-    AcpMarketService, AcpMarketSourceState, AcpRegistrySource, AcpRegistrySourceOrigin,
-    ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
-    ACP_REGISTRY_SOURCE_SETTING_KEY, ACP_TRUSTED_ICON_PREFIX,
+    validate_registry_source, AcpCatalogTier, AcpDistributionAvailability, AcpMarketCatalog,
+    AcpMarketEntry, AcpMarketService, AcpMarketSourceState, AcpRegistrySource,
+    AcpRegistrySourceOrigin, ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
+    ACP_REGISTRY_SOURCE_SETTING_KEY, ACP_TRUSTED_ICON_PREFIX, CORE_ENGINE_IDS,
 };
 pub use bootstrap::{
     bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,

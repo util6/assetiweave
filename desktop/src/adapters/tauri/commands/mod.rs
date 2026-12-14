@@ -144,6 +144,7 @@ pub(crate) fn command_handler(
         refresh_account_usage_sources,
         set_provider_instance_enabled,
         set_driver_default_instance,
+        list_account_import_adapters,
         preview_account_import,
         apply_account_import,
         list_gateway_templates,

@@ -47,11 +47,11 @@ pub use events::{
     UserInputQuestion, UserInputQuestionOption,
 };
 pub use execution_port::{
-    AgentAvailabilitySnapshot, AgentBindingCandidate, AgentExecutionCleanup,
-    AgentExecutionErrorView, AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver,
-    AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
-    AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AgentRecallToolScope,
-    AgentTargetSummary, ExecutionCancellation, MAX_EXECUTION_PROMPT_BYTES,
+    AgentAvailabilitySnapshot, AgentBindingCandidate, AgentBindingQuotaSummary,
+    AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionLimits, AgentExecutionMode,
+    AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError,
+    AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget,
+    AgentRecallToolScope, AgentTargetSummary, ExecutionCancellation, MAX_EXECUTION_PROMPT_BYTES,
 };
 pub use extensions::{
     EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,

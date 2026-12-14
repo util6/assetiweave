@@ -24,6 +24,26 @@ export interface AccountImportItemView {
   message: string | null;
 }
 
+/**
+ * 一个已注册的导入来源及其本机探测状态（工单 429）。
+ *
+ * `adapterId` 是稳定的机器命名空间，写进后端 `import_source` 溯源；`detected` 如实反映本机
+ * 是否存在该外部账号库，来源列表页据此提示而不假装。
+ */
+export interface AccountImportAdapterView {
+  adapterId: string;
+  displayName: string;
+  summary: string;
+  supportedDrivers: string[];
+  readOnly: boolean;
+  quotaObservations: boolean;
+  totpEntries: boolean;
+  detected: boolean;
+  root: string | null;
+  rootOrigin: string | null;
+  detail: string;
+}
+
 export interface AccountImportUnreadableView {
   sourceKind: string;
   accountIdentifier: string | null;
@@ -32,6 +52,7 @@ export interface AccountImportUnreadableView {
 }
 
 export interface AccountImportPreviewView {
+  adapterId: string;
   items: AccountImportItemView[];
   unreadable: AccountImportUnreadableView[];
   newCount: number;

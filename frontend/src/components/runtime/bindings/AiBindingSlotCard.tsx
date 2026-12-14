@@ -1,33 +1,42 @@
 /**
- * 「AI 业务绑定」里单个业务槽位的行卡片（Issue 407）。
+ * 「AI 业务绑定」里单个业务槽位的行卡片（Issue 407，工单 428 升级为分层净列表）。
  *
- * 展示契约全部来自后端读模型：必需能力胶囊、候选实例（含置灰原因）、绑定失效告警。
- * 这里**不推理**任何驱动名——置灰原因只读 `missingCapabilities` / `unconfirmed` /
- * `enabled` / `available`，因此「尚未探活确认能力」与「实测不支持」天然可区分。
+ * 展示契约全部来自后端读模型：必需能力胶囊、净列表候选、隐藏计数、绑定失效告警。
+ * 这里**不推理**任何驱动名——准入结论只读后端给出的 `selectable`。
+ *
+ * 工单 428 的三条硬规则：
+ * 1. 下拉**只**包含满足「已启用 && 已探活确认 && 连通可用 && 满足该槽位必需能力」的账号，
+ *    被过滤的账号不塞灰项，改在控件下方以一行温和文案说明隐藏数量并给出探活深链。
+ * 2. 已绑定的历史账号若失活，卡片维持显式「绑定需修复」告警，**绝不自动改绑**。
+ * 3. 「测试当前绑定」只在用户点击时触发 ADR-0017 实测流水线，绝不后台自动发起。
  */
 import { AlertTriangle, Info, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/foundation/Badge";
 import { Panel } from "@/components/foundation/Panel";
-import { TruncatedText } from "@/components/foundation/TruncatedText";
 import { Button } from "@/components/ui/button";
 import { SimpleSelect, type SelectOption } from "@/components/ui/select";
+import type { ModelVerificationResult } from "../../../types/agentProviders";
 import { probeStateLabel, probeStateTone } from "../capabilityMatrix";
 import {
   AI_BUSINESS_SLOTS,
   FOLLOW_DEFAULT_MODEL,
   WORKLOAD_CLASS_LABELS,
-  candidateDisabledReason,
   capabilityLabel,
   capabilityLabels,
   repairMessage,
   repairReasonLabel,
+  selectableCandidates,
   slotNeedsRepair,
   type AiBindingCandidateView,
+  type AiBindingHiddenCandidates,
   type AiBindingSlotView,
   type AiBusinessSlotId,
 } from "../../../store/settings/aiBindings";
-
-const UNBOUND_OPTION = "__unbound__";
+import {
+  AiBindingAccountSelect,
+  UNBOUND_OPTION,
+} from "./AiBindingAccountSelect";
+import { AiBindingVerificationPanel } from "./AiBindingVerificationPanel";
 
 export interface AiBindingSlotCardProps {
   slot: AiBindingSlotView;
@@ -36,38 +45,39 @@ export interface AiBindingSlotCardProps {
   onSelectInstance: (slotId: AiBusinessSlotId, instanceId: string) => void;
   onSelectModel: (slotId: AiBusinessSlotId, modelId: string | null) => void;
   onReprobe: (instanceId: string) => void;
-  /** 双向深链：跳到一级「账号」工作区并定位到目标账号实例。 */
-  onOpenAccount?: (instanceId: string) => void;
+  /** 双向深链：跳到一级「账号」工作区；`null` 表示不带实例定位（用于探活入口）。 */
+  onOpenAccount?: (instanceId: string | null) => void;
+  /** 用户点击「测试当前绑定」时触发；`modelId` 为 `null` 表示跟随实例默认模型。 */
+  onVerify?: (instanceId: string, modelId: string | null) => void;
+  verifying?: boolean;
+  verificationResult?: ModelVerificationResult | null;
 }
 
 function slotMeta(slotId: string) {
   return AI_BUSINESS_SLOTS.find((meta) => meta.id === slotId);
 }
 
-function instanceOptions(slot: AiBindingSlotView): SelectOption<string>[] {
-  const options: SelectOption<string>[] = [
-    { value: UNBOUND_OPTION, label: "未绑定" },
-  ];
-  for (const candidate of slot.candidates) {
-    const reason = candidateDisabledReason(candidate);
-    options.push({
-      value: candidate.instanceId,
-      disabled: !candidate.selectable,
-      label: (
-        <span className="flex min-w-0 flex-col">
-          <TruncatedText className="text-body-sm text-on-surface">
-            {candidate.displayName}
-          </TruncatedText>
-          {reason ? (
-            <TruncatedText className="text-label-caps text-on-surface-variant">
-              {reason}
-            </TruncatedText>
-          ) : null}
-        </span>
-      ),
-    });
-  }
-  return options;
+/**
+ * 后端 `count_hidden` 的分桶顺序：停用 → 不可用（未安装/未就绪）→ 未连通 → 未探活 →
+ * 能力不满足。归因文案必须按后端**实际**分桶渲染，绝不写死一份固定清单 —— 写死就会漏桶，
+ * 让「准确的数量」配上「不准确的原因」。
+ */
+const HIDDEN_REASON_LABELS: ReadonlyArray<
+  readonly [Exclude<keyof AiBindingHiddenCandidates, "total">, string]
+> = [
+  ["disabled", "已停用"],
+  ["unavailable", "未安装或未就绪"],
+  ["disconnected", "未连通"],
+  ["unconfirmed", "未探活"],
+  ["capabilityMissing", "能力不满足"],
+];
+
+function hiddenReasons(hidden: AiBindingHiddenCandidates): string {
+  const reasons = HIDDEN_REASON_LABELS.filter(
+    ([bucket]) => hidden[bucket] > 0,
+  ).map(([, label]) => label);
+  // 数量以 `total` 为准；分桶之和理论上恒等于它，兜底只为不渲染出空括号。
+  return reasons.length > 0 ? reasons.join(" / ") : "原因未知";
 }
 
 function modelOptions(candidate: AiBindingCandidateView | undefined) {
@@ -96,16 +106,21 @@ export function AiBindingSlotCard({
   onSelectModel,
   onReprobe,
   onOpenAccount,
+  onVerify,
+  verifying = false,
+  verificationResult = null,
 }: AiBindingSlotCardProps) {
   const meta = slotMeta(slot.slot);
   const needsRepair = slotNeedsRepair(slot);
   const boundCandidate = slot.candidates.find(
     (candidate) => candidate.instanceId === slot.providerInstanceId,
   );
+  const netList = selectableCandidates(slot);
   const instanceValue = slot.providerInstanceId ?? UNBOUND_OPTION;
   const modelValue = slot.modelId ?? FOLLOW_DEFAULT_MODEL;
   const classLabel =
     WORKLOAD_CLASS_LABELS[slot.workloadClass] ?? slot.workloadClass;
+  const hidden = slot.hiddenCandidates;
 
   return (
     <Panel
@@ -195,22 +210,18 @@ export function AiBindingSlotCard({
         ) : null}
 
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 flex-col gap-1">
             <span className="text-label-caps uppercase text-on-surface-variant">
               运行时实例
             </span>
-            <SimpleSelect<string>
+            <AiBindingAccountSelect
               ariaLabel={`${meta?.label ?? slot.slot} 运行时实例`}
-              onChange={(value) =>
-                onSelectInstance(
-                  slot.slot,
-                  value === UNBOUND_OPTION ? "" : value,
-                )
-              }
-              options={instanceOptions(slot)}
+              candidates={netList}
+              onChange={(instanceId) => onSelectInstance(slot.slot, instanceId)}
+              selectedCandidate={boundCandidate ?? null}
               value={instanceValue}
             />
-          </label>
+          </div>
           <label className="flex min-w-0 flex-col gap-1">
             <span className="text-label-caps uppercase text-on-surface-variant">
               目标模型
@@ -229,6 +240,23 @@ export function AiBindingSlotCard({
             />
           </label>
         </div>
+
+        {hidden.total > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-label-caps text-on-surface-variant">
+              {`已隐藏 ${hidden.total} 个账号（${hiddenReasons(hidden)}），它们不会出现在下拉中。`}
+            </span>
+            {onOpenAccount ? (
+              <Button
+                onClick={() => onOpenAccount(null)}
+                size="sm"
+                variant="ghost"
+              >
+                前往「账号」探活
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-body-sm text-on-surface-variant">
@@ -257,6 +285,18 @@ export function AiBindingSlotCard({
             </Button>
           ) : null}
         </div>
+
+        {onVerify ? (
+          <AiBindingVerificationPanel
+            boundCandidate={boundCandidate}
+            busy={verifying}
+            onVerify={() =>
+              boundCandidate &&
+              onVerify(boundCandidate.instanceId, slot.modelId ?? null)
+            }
+            result={verificationResult}
+          />
+        ) : null}
       </div>
     </Panel>
   );

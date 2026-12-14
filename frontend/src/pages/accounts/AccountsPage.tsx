@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, KeyRound, Plus } from "lucide-react";
 
-import { PillTabs, type PillTabItem } from "../../components/common/PillTabs";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { AddAccountDialog } from "../../components/accounts/AddAccountDialog";
 import { AgentAccountsView } from "../../components/accounts/AgentAccountsView";
@@ -9,28 +8,26 @@ import { ExternalImportDialog } from "../../components/accounts/ExternalImportDi
 import { WebAccountsPanel } from "../../components/accounts/WebAccountsPanel";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { Button } from "../../components/ui/button";
-import {
-  useAppUiStore,
-  type AccountsTabId,
-} from "../../store/ui/appUiStore";
-
-const TABS: PillTabItem<AccountsTabId>[] = [
-  { id: "agent", label: "Agent 账号与凭证" },
-  { id: "web", label: "网页同步账号" },
-];
+import { useAppUiStore } from "../../store/ui/appUiStore";
 
 /**
- * 一级「账号」工作区（工单 417）：与 Skill / MCP / 对话记录 / 记忆 / 运行时管理完全平级。
+ * 一级「账号」工作区（工单 417 / 工单 430 壳层收敛）。
  *
- * 壳层严格走 `WorkspacePageShell` + `RenderSafeScrollSurface`：
- * 「Agent 账号与凭证」的左栏是 local 滚动面、右栏详情是唯一的 primary 滚动面；
- * 「网页同步账号」是单一 primary 滚动面。页头折叠只由 primary 驱动。
+ * 两个视图（Agent 账号与凭证 / 网页同步账号）由顶部 `SubNavigation` 平铺，
+ * 页面内**不再保留重复的视图切换 `PillTabs`**，壳层为不带 toolbar 的
+ * `WorkspacePageShell` + 子视图自带 `RenderSafeScrollSurface`。
  *
  * 顶栏的「+ 添加账号」与「外部导入」由工单 418 落地为真实向导。
  */
 export function AccountsPage({
+  activeSubNavId = "agent",
+  onNavigateSubNav,
   onOpenEngineLedger,
 }: {
+  /** 当前顶部 SubNavigation 选中的子页。 */
+  activeSubNavId?: string;
+  /** 深链改走标准子页路由。 */
+  onNavigateSubNav?: (subNavId: string) => void;
   /** 双向深链：一级「账号」→ 一级「运行时管理 → 已装运行时」引擎台账。 */
   onOpenEngineLedger?: () => void;
 }) {
@@ -42,7 +39,6 @@ export function AccountsPage({
   const clearRequestedTab = useAppUiStore(
     (state) => state.clearAccountsRequestedTab,
   );
-  const [activeTab, setActiveTab] = useState<AccountsTabId>("agent");
   const [dialog, setDialog] = useState<"add" | "import" | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [deepLink, setDeepLink] = useState<{
@@ -50,18 +46,24 @@ export function AccountsPage({
     instanceId: string | null;
   }>({ brand: null, instanceId: null });
 
+  const activeView = activeSubNavId === "web" ? "web" : "agent";
+
   useEffect(() => {
     if (!requestedTab) return;
-    setActiveTab(requestedTab);
     setDeepLink({
       brand: brandFilter,
       instanceId: focusInstanceId,
     });
     clearRequestedTab();
+    if (requestedTab !== activeView) {
+      onNavigateSubNav?.(requestedTab);
+    }
   }, [
+    activeView,
     brandFilter,
     clearRequestedTab,
     focusInstanceId,
+    onNavigateSubNav,
     requestedTab,
   ]);
 
@@ -95,17 +97,8 @@ export function AccountsPage({
           title="账号"
         />
       }
-      toolbar={
-        <PillTabs<AccountsTabId>
-          activeId={activeTab}
-          ariaLabel="账号工作区视图切换"
-          items={TABS}
-          onSelect={(id) => setActiveTab(id)}
-          size="sm"
-        />
-      }
     >
-      {activeTab === "agent" ? (
+      {activeView === "agent" ? (
         <AgentAccountsView
           brandFilter={deepLink.brand}
           focusInstanceId={deepLink.instanceId}

@@ -9,6 +9,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AccountImportAdapterView,
   AccountImportPreviewView,
   AccountImportReportView,
   CreateGatewayInstanceInput,
@@ -88,14 +89,19 @@ export async function checkProviderRuntime(
   });
 }
 
-/** 对指定 `(instanceId, model)` 发起一次受控 OneShot 实测验证（ADR-0017 两阶段流水线）。 */
+/**
+ * 对指定 `(instanceId, model)` 发起一次受控 OneShot 实测验证（ADR-0017 两阶段流水线）。
+ *
+ * `model` 省略 / 传 `null` 表示「跟随实例默认模型」，由后端在准备阶段解析并如实回填到
+ * `ModelVerificationResult.requestedModel`。只在用户显式点击时调用，绝不后台自动触发。
+ */
 export async function verifyProviderInstanceModel(
   instanceId: string,
-  model: string,
+  model?: string | null,
 ): Promise<TaskView> {
   assertTauriRuntime();
   return invoke<TaskView>("verify_provider_instance_model", {
-    params: { instanceId, model },
+    params: { instanceId, model: model ?? null },
   });
 }
 
@@ -303,6 +309,7 @@ export async function uninstallProviderRuntime(
 // ---- 外部账号导入与网关模板（工单 418） --------------------------------------
 
 const EMPTY_IMPORT_PREVIEW: AccountImportPreviewView = {
+  adapterId: "",
   items: [],
   unreadable: [],
   newCount: 0,
@@ -322,27 +329,54 @@ const EMPTY_IMPORT_REPORT: AccountImportReportView = {
 };
 
 /**
- * 只读预览外部账号库：源目录 100% 零写入。
+ * 列出本构建已注册的导入来源及其本机探测状态。
  *
- * `path` 为空时后端按「显式目录 → 环境变量 → 数据根指针 → 默认目录 → 历史目录」
- * 的优先级自行探测。
+ * 向导第一步始终展示这张列表：即便当前只注册了一个来源也不自动跳过，因为「只有一个
+ * 来源」是当前构建的事实，不是用户的选择，用户需要看见自己正在读哪个外部账号库。
+ */
+export async function listAccountImportAdapters(): Promise<
+  AccountImportAdapterView[]
+> {
+  if (!isTauriRuntime()) return [];
+  return invoke<AccountImportAdapterView[]>("list_account_import_adapters");
+}
+
+/**
+ * 只读预览一个导入来源：源目录 100% 零写入。
+ *
+ * `adapterId` 必传——后端拒绝猜测来源，否则预览会展示用户并未选择的账号库。
+ * `path` 为空时后端按该适配器自己的优先级探测本机数据根。
  */
 export async function previewAccountImport(
+  adapterId: string,
   path?: string | null,
 ): Promise<AccountImportPreviewView> {
   if (!isTauriRuntime()) return EMPTY_IMPORT_PREVIEW;
   return invoke<AccountImportPreviewView>("preview_account_import", {
-    params: { path: path ?? null },
+    params: { adapterId, path: path ?? null },
   });
 }
 
-/** 执行导入：写入 `0600` 凭证库并当场物化引擎原生凭证，再派发后台两阶段探活。 */
+/**
+ * 执行导入：写入 `0600` 凭证库并当场物化引擎原生凭证。
+ *
+ * `selectedInstanceIds` 是勾选白名单，缺省才表示「全部可导入项」；`autoProbe` 默认关闭，
+ * 只有用户显式打开时才在导入后派发后台两阶段探活。
+ */
 export async function applyAccountImport(
+  adapterId: string,
   path?: string | null,
+  selectedInstanceIds?: string[] | null,
+  autoProbe = false,
 ): Promise<AccountImportReportView> {
   assertTauriRuntime();
   return invoke<AccountImportReportView>("apply_account_import", {
-    params: { path: path ?? null },
+    params: {
+      adapterId,
+      path: path ?? null,
+      selectedInstanceIds: selectedInstanceIds ?? null,
+      autoProbe,
+    },
   });
 }
 

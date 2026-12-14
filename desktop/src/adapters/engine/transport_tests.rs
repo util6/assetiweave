@@ -1417,6 +1417,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "update_provider_instance_env_vars",
         "update_provider_instance_model_preferences",
         "register_custom_provider_runtime",
+        "list_account_import_adapters",
         "preview_account_import",
         "apply_account_import",
         "list_gateway_templates",

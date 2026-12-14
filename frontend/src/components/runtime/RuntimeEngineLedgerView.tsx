@@ -30,6 +30,7 @@ import { AppSkeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Badge } from "../foundation/Badge";
 import { ResizableColumns } from "../layout/ResizableColumns";
+import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
 import { Button } from "../ui/button";
 import { SimpleSelect } from "../ui/select";
 import type {
@@ -217,7 +218,10 @@ export function RuntimeEngineLedgerView({
           minimumWidth={720}
           storageKey="runtime.ledger.columns"
         >
-          <div className="flex h-full min-h-0 flex-col gap-1.5 overflow-y-auto pr-1">
+          <RenderSafeScrollSurface
+            className="flex h-full min-h-0 flex-col gap-1.5 overflow-y-auto pr-1"
+            scrollRole="local"
+          >
             {rows.map((row) => (
               <EngineLedgerListRow
                 active={row.driver === activeRow?.driver}
@@ -226,7 +230,7 @@ export function RuntimeEngineLedgerView({
                 row={row}
               />
             ))}
-          </div>
+          </RenderSafeScrollSurface>
           {activeRow ? (() => {
             const preferredId = selectedAccountByDriver[activeRow.driver];
             const probeInstanceId = activeRow.enabledInstances.some(
@@ -318,7 +322,6 @@ function EngineLedgerListRow({
         className="size-9 shrink-0 rounded-xl"
         displayName={row.label}
         iconClassName="size-5"
-        tone="theme"
       />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
@@ -378,9 +381,18 @@ function EngineLedgerDetail({
     label: item.isDefault ? `${item.label}（默认）` : item.label,
   }));
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+    <RenderSafeScrollSurface
+      className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1"
+      scrollRole="primary"
+    >
       <Panel className="shrink-0" padding="md">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <AppBrandBadge
+            appKind={row.brand}
+            className="size-9 shrink-0 rounded-xl"
+            displayName={row.label}
+            iconClassName="size-5"
+          />
           <TruncatedText className="text-body-md font-semibold text-on-surface">
             {row.label}
           </TruncatedText>
@@ -500,7 +512,7 @@ function EngineLedgerDetail({
         probeState={displayProbeState}
         probedVersion={displayProbedVersion}
       />
-    </div>
+    </RenderSafeScrollSurface>
   );
 }
 

@@ -1,10 +1,11 @@
 /**
- * 「运行时管理 → AI 业务绑定」集中视图（Issue 407）。
+ * 「运行时管理 → AI 业务绑定」集中视图（Issue 407，工单 428 升级为分层净列表）。
  *
  * 只做三件事：读后端四槽位读模型、按工作负载分类分组渲染、把用户的实例/模型选择写回
  * 应用设置。写绑定走既有 `save_app_settings`，因此与 `settings` 状态域修订同事务。
  *
  * 绑定失效时**绝不**自动改绑：这里只在用户显式选择时写设置。
+ * 「测试当前绑定」同样只在用户点击时发起，绝不后台自动触发。
  */
 import { useEffect, useMemo } from "react";
 import { Link2 } from "lucide-react";
@@ -24,12 +25,17 @@ import {
 } from "../../../store/settings/aiBindings";
 import { AiBindingSlotCard } from "./AiBindingSlotCard";
 import { useAiBusinessBindings } from "./useAiBusinessBindings";
+import { useSlotVerification } from "./useSlotVerification";
 
 export interface AiBusinessBindingsViewProps {
   /** 深链跳转时需要高亮的槽位。 */
   focusSlot?: AiBusinessSlotId | null;
-  /** 双向深链：槽位 → 一级「账号」工作区并定位到目标账号实例。 */
-  onOpenAccount?: (instanceId: string) => void;
+  /**
+   * 双向深链：槽位 → 一级「账号」工作区。
+   *
+   * `null` 表示不带实例定位，用于「前往「账号」探活」入口。
+   */
+  onOpenAccount?: (instanceId: string | null) => void;
 }
 
 const GROUPS = ["stateless", "stateful"] as const;
@@ -56,6 +62,7 @@ export function AiBusinessBindingsView({
 }: AiBusinessBindingsViewProps) {
   const { settings, updateSetting } = useAppSettings();
   const bindingsQuery = useAiBusinessBindings();
+  const verification = useSlotVerification();
 
   const slotViews = useMemo(
     () => orderedSlotViews(bindingsQuery.data ?? { slots: [] }),
@@ -119,13 +126,17 @@ export function AiBusinessBindingsView({
   }
 
   return (
-    <RenderSafeScrollSurface className="h-full overflow-y-auto pr-1">
+    <RenderSafeScrollSurface
+      className="h-full overflow-y-auto pr-1"
+      scrollRole="primary"
+    >
       <div className="flex flex-col gap-5 pb-6">
         <Panel padding="md" variant="muted">
           <p className="text-body-sm text-on-surface-variant">
             全系统调用 AI
             能力的业务收敛为四个槽位，每个槽位绑定到具体运行时实例。
-            不满足必需能力或尚未探活确认能力的实例会保持可见但置灰，并注明具体原因；
+            账号下拉是净列表：只有已启用、已探活确认、当前连通可用且满足该槽位必需能力的账号才会出现；
+            被隐藏的账号会在控件下方注明数量并给出探活入口。
             绑定失效时系统绝不会在后台偷换到其他实例。
           </p>
         </Panel>
@@ -166,7 +177,14 @@ export function AiBusinessBindingsView({
                   onSelectModel={(slotId, modelId) =>
                     commit(slotId, { modelId })
                   }
+                  onVerify={(instanceId, modelId) =>
+                    void verification.verify(instanceId, modelId)
+                  }
                   slot={slot}
+                  verificationResult={verification.resultFor(
+                    slot.providerInstanceId,
+                  )}
+                  verifying={verification.isVerifying(slot.providerInstanceId)}
                 />
               ))}
             </section>

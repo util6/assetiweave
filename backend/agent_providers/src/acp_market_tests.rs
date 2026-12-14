@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use plugin_manager::UpdateStatus;
 
 use super::*;
-use crate::domain::{ProviderRuntimeRecord, RuntimeSource};
+use crate::domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource};
 use crate::test_support::{
     unreachable_registry_url, MockRegistryReply, MockRegistryServer, TestService,
 };
@@ -59,13 +59,12 @@ fn snapshot(bytes: &str) -> AcpRegistrySnapshot {
 }
 
 #[test]
-fn filters_first_class_drivers_and_keeps_original_order() {
+fn synthesizes_the_five_core_engines_first_then_the_registry_in_order() {
     let snapshot = snapshot(ACP_MARKET_BUILTIN);
-    // Expected order is derived from the snapshot itself (structural, not a
-    // pinned id list): the shipped catalog is a live upstream snapshot whose
-    // membership drifts, so only the *filtering* and *ordering* invariants are
-    // asserted here.
-    let expected: Vec<String> = snapshot
+    // Expected registry order is derived from the snapshot itself (structural,
+    // not a pinned id list): the shipped catalog is a live upstream snapshot
+    // whose membership drifts, so only the *ordering* invariant is asserted.
+    let expected_registry: Vec<String> = snapshot
         .agents
         .iter()
         .filter(|agent| first_class_driver_for_registry_id(&agent.id).is_none())
@@ -83,17 +82,188 @@ fn filters_first_class_drivers_and_keeps_original_order() {
         .iter()
         .map(|entry| entry.id.clone())
         .collect();
-    assert_eq!(ids, expected, "registry order preserved after filtering");
-    assert!(ids.len() >= 40, "official snapshot carries the long tail");
-    for filtered in ["codex-acp", "claude-acp", "antigravity-acp"] {
+
+    // The five first-party engines lead the catalog in a fixed order, whether or
+    // not the registry published anything for them.
+    assert_eq!(
+        &ids[..CORE_ENGINE_IDS.len()],
+        CORE_ENGINE_IDS.as_slice(),
+        "core engines lead in fixed order"
+    );
+    assert_eq!(
+        &ids[CORE_ENGINE_IDS.len()..],
+        expected_registry.as_slice(),
+        "registry order preserved after the core block"
+    );
+    assert!(
+        expected_registry.len() >= 40,
+        "official snapshot carries the long tail"
+    );
+
+    // Wrapper aliases never survive as their own card.
+    for alias in [
+        "codex-acp",
+        "claude-acp",
+        "antigravity-acp",
+        "opencode-v2",
+        "codebuddy-code",
+    ] {
         assert!(
-            !ids.iter().any(|id| id == filtered),
-            "{filtered} is first-class"
+            !ids.iter().any(|id| id == alias),
+            "{alias} folds into its core engine"
         );
     }
-    assert!(ids.iter().any(|id| id == "opencode"));
-    assert!(ids.iter().any(|id| id == "opencode-v2"));
+    // Exactly one OpenCode card, however many aliases the registry shipped.
+    assert_eq!(ids.iter().filter(|id| *id == "opencode").count(), 1);
     assert!(!catalog.is_empty());
+}
+
+#[test]
+fn core_engine_entries_are_partitioned_and_carry_managed_metadata() {
+    let catalog = synthesize(
+        snapshot(ACP_MARKET_BUILTIN),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let find = |id: &str| {
+        catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .unwrap_or_else(|| panic!("{id} entry"))
+    };
+
+    for id in CORE_ENGINE_IDS {
+        let entry = find(id);
+        assert_eq!(entry.catalog_tier, AcpCatalogTier::FirstClass, "{id} tier");
+        assert!(
+            entry.builtin_driver.is_some(),
+            "{id} names its built-in driver"
+        );
+        assert!(
+            !entry.name.trim().is_empty() && !entry.description.trim().is_empty(),
+            "{id} is always presentable"
+        );
+    }
+
+    // Managed delivery only for the two ACP engines the app owns.
+    for (id, driver, managed, guide) in [
+        (
+            "codex",
+            DriverKind::Codex,
+            false,
+            Some("https://developers.openai.com/codex/cli"),
+        ),
+        (
+            "claude",
+            DriverKind::Claude,
+            false,
+            Some("https://docs.claude.com/en/docs/claude-code/setup"),
+        ),
+        (
+            "antigravity",
+            DriverKind::Antigravity,
+            false,
+            Some("https://antigravity.google/"),
+        ),
+        ("opencode", DriverKind::OpenCode, true, None),
+        ("codebuddy", DriverKind::CodeBuddy, true, None),
+    ] {
+        let entry = find(id);
+        assert_eq!(entry.builtin_driver, Some(driver), "{id} driver");
+        assert_eq!(entry.managed_install_supported, managed, "{id} managed");
+        assert_eq!(entry.install_guide_url.as_deref(), guide, "{id} guide");
+    }
+
+    // Every other entry is a plain registry card.
+    for entry in catalog
+        .entries
+        .iter()
+        .filter(|entry| !CORE_ENGINE_IDS.contains(&entry.id.as_str()))
+    {
+        assert_eq!(entry.catalog_tier, AcpCatalogTier::Registry);
+        assert_eq!(entry.builtin_driver, None);
+        assert_eq!(entry.install_guide_url, None);
+    }
+}
+
+#[test]
+fn core_engines_are_synthesized_even_when_the_registry_omits_them() {
+    let json = r#"{"agents":[
+      {"id":"kiro","name":"Kiro CLI","version":"3.6.2","description":"kiro agent",
+       "distribution":{"npx":{"package":"kiro@3.6.2"}}}
+    ]}"#;
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    assert_eq!(catalog.entries.len(), CORE_ENGINE_IDS.len() + 1);
+    for id in CORE_ENGINE_IDS {
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .unwrap_or_else(|| panic!("{id} is synthesized"));
+        assert_eq!(entry.catalog_tier, AcpCatalogTier::FirstClass);
+        assert!(
+            entry.distributions.is_empty(),
+            "{id} declares no distribution without a registry entry"
+        );
+        assert!(!entry.installed && !entry.managed);
+        assert!(entry.update.is_none());
+    }
+}
+
+#[test]
+fn codebuddy_code_aligns_to_the_codebuddy_driver() {
+    assert_eq!(
+        first_class_driver_for_registry_id("codebuddy-code"),
+        Some(DriverKind::CodeBuddy)
+    );
+    assert_eq!(
+        runtime_driver_for_agent("codebuddy-code"),
+        DriverKind::CodeBuddy
+    );
+    assert_eq!(runtime_driver_for_agent("codebuddy"), DriverKind::CodeBuddy);
+    assert_eq!(
+        runtime_driver_for_agent("opencode-v2"),
+        DriverKind::OpenCode
+    );
+    // Unrelated ids keep their own runtime family (this is not fuzzy matching).
+    assert_eq!(
+        runtime_driver_for_agent("kiro"),
+        DriverKind::Custom("kiro".to_string())
+    );
+
+    let json = r#"{"agents":[
+      {"id":"codebuddy-code","name":"CodeBuddy","version":"1.4.0","description":"codebuddy",
+       "distribution":{"npx":{"package":"codebuddy-code@1.4.0"}}}
+    ]}"#;
+    let installed = installed_map(&[(DriverKind::CodeBuddy, "1.4.0")]);
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &installed,
+    );
+    let codebuddy: Vec<_> = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.id == "codebuddy")
+        .collect();
+    assert_eq!(codebuddy.len(), 1, "exactly one CodeBuddy core card");
+    let entry = codebuddy[0];
+    assert_eq!(entry.builtin_driver, Some(DriverKind::CodeBuddy));
+    assert!(entry.installed, "reads the CodeBuddy ledger row");
+    assert_eq!(entry.local_version.as_deref(), Some("1.4.0"));
+    assert_eq!(entry.update, Some(UpdateStatus::UpToDate));
+    assert!(entry.managed_install_supported);
 }
 
 #[test]
@@ -106,7 +276,13 @@ fn builtin_snapshot_carries_brand_metadata_for_every_entry() {
         &HashMap::new(),
     );
     assert!(catalog.entries.len() >= 40);
-    for entry in &catalog.entries {
+    // Only registry cards are backed by the shipped snapshot; core engines are
+    // synthesized and may legitimately carry no distribution or icon.
+    for entry in catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.catalog_tier == AcpCatalogTier::Registry)
+    {
         assert!(!entry.name.trim().is_empty(), "{} has a name", entry.id);
         assert!(
             !entry.description.trim().is_empty(),
@@ -201,10 +377,11 @@ fn parses_brand_metadata_and_only_trusts_official_cdn_icons() {
 }
 
 #[test]
-fn opencode_v2_shares_the_opencode_runtime_ledger_entry() {
+fn opencode_and_opencode_v2_fold_into_one_catalog_entry() {
     let opencode = DriverKind::OpenCode;
     // The registry ships `opencode` and `opencode-v2` as two entries that both
-    // run the same pre-installed binary, so both must resolve to one ledger key.
+    // run the same binary, so both must resolve to one ledger key *and* one
+    // catalog card.
     assert_eq!(runtime_driver_for_agent("opencode"), opencode);
     assert_eq!(runtime_driver_for_agent("opencode-v2"), opencode);
     // An unrelated id keeps its own runtime family (this is not fuzzy matching).
@@ -220,7 +397,7 @@ fn opencode_v2_shares_the_opencode_runtime_ledger_entry() {
        "description":"Compatibility entry for existing opencode-v2 installations",
        "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/o.zip","cmd":"./opencode"}}}}
     ]}"#;
-    let installed = installed_map(&[(opencode, "2.4.5")]);
+    let installed = installed_map(&[(opencode.clone(), "2.4.5")]);
     let catalog = synthesize(
         snapshot(json),
         AcpMarketSourceState::Remote,
@@ -228,16 +405,50 @@ fn opencode_v2_shares_the_opencode_runtime_ledger_entry() {
         None,
         &installed,
     );
-    for id in ["opencode", "opencode-v2"] {
-        let entry = catalog
-            .entries
-            .iter()
-            .find(|entry| entry.id == id)
-            .expect("entry");
-        assert!(entry.installed, "{id} reads the installed ledger entry");
-        assert_eq!(entry.local_version.as_deref(), Some("2.4.5"));
-        assert_eq!(entry.update, Some(UpdateStatus::UpToDate));
-    }
+    let entries: Vec<_> = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.builtin_driver == Some(opencode.clone()))
+        .collect();
+    assert_eq!(entries.len(), 1, "one OpenCode card for both registry ids");
+    let entry = entries[0];
+    assert_eq!(entry.id, "opencode");
+    assert_eq!(entry.name, "OpenCode");
+    assert!(entry.installed, "reads the installed ledger entry");
+    assert_eq!(entry.local_version.as_deref(), Some("2.4.5"));
+    assert_eq!(entry.update, Some(UpdateStatus::UpToDate));
+    assert!(entry.managed_install_supported);
+    assert!(!catalog
+        .entries
+        .iter()
+        .any(|entry| entry.id == "opencode-v2"));
+}
+
+#[test]
+fn canonical_core_id_wins_over_a_wrapper_alias() {
+    let json = r#"{"agents":[
+      {"id":"codex-acp","name":"Codex ACP Wrapper","version":"0.9.0","description":"wrapper",
+       "distribution":{"npx":{"package":"@agentclientprotocol/codex-acp@0.9.0"}}},
+      {"id":"codex","name":"Codex","version":"1.0.0","description":"canonical",
+       "distribution":{"npx":{"package":"codex@1.0.0"}}}
+    ]}"#;
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let entry = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.id == "codex")
+        .expect("codex core card");
+    assert_eq!(
+        entry.name, "Codex",
+        "the canonical id supplies the metadata"
+    );
+    assert_eq!(entry.version, "1.0.0");
 }
 
 #[test]
@@ -253,6 +464,14 @@ fn first_class_mapping_is_explicit() {
     assert_eq!(
         first_class_driver_for_registry_id("antigravity"),
         Some(DriverKind::Antigravity)
+    );
+    assert_eq!(
+        first_class_driver_for_registry_id("opencode-v2"),
+        Some(DriverKind::OpenCode)
+    );
+    assert_eq!(
+        first_class_driver_for_registry_id("codebuddy-code"),
+        Some(DriverKind::CodeBuddy)
     );
     // Not a fuzzy substring match: an unrelated id that merely contains "codex" stays.
     assert_eq!(first_class_driver_for_registry_id("codex-helper"), None);
@@ -609,7 +828,16 @@ async fn catalog_passive_falls_back_to_builtin_before_first_fetch_then_reuses_ca
             .iter()
             .map(|e| e.id.as_str())
             .collect::<Vec<_>>(),
-        vec!["gemini", "github-copilot-cli", "kiro", "opencode"]
+        vec![
+            "codex",
+            "claude",
+            "antigravity",
+            "opencode",
+            "codebuddy",
+            "gemini",
+            "github-copilot-cli",
+            "kiro",
+        ]
     );
 }
 
@@ -814,10 +1042,15 @@ async fn real_cdn_registry_parses_the_full_catalog() {
         .await
         .expect("live CDN catalog");
     let elapsed = started.elapsed();
+    let registry_entries = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.catalog_tier == AcpCatalogTier::Registry)
+        .count();
     let icons = catalog
         .entries
         .iter()
-        .filter(|entry| entry.icon_url.is_some())
+        .filter(|entry| entry.catalog_tier == AcpCatalogTier::Registry && entry.icon_url.is_some())
         .count();
     println!(
         "acp-market live: source={:?} entries={} icons={} elapsed={:?}",
@@ -828,14 +1061,27 @@ async fn real_cdn_registry_parses_the_full_catalog() {
     );
     assert_eq!(catalog.source, AcpMarketSourceState::Remote);
     assert!(catalog.entries.len() >= 20, "long tail is present");
-    assert_eq!(icons, catalog.entries.len(), "every entry keeps its icon");
-    assert!(catalog.entries.iter().any(|entry| entry.id == "opencode"));
-    assert!(catalog
-        .entries
-        .iter()
-        .any(|entry| entry.id == "opencode-v2"));
+    assert_eq!(
+        icons, registry_entries,
+        "every registry entry keeps its icon"
+    );
+    assert_eq!(
+        catalog
+            .entries
+            .iter()
+            .filter(|entry| entry.id == "opencode")
+            .count(),
+        1,
+        "opencode-v2 folds into the single OpenCode card"
+    );
     assert!(!catalog
         .entries
         .iter()
         .any(|entry| entry.id == "codex-acp" || entry.id == "claude-acp"));
+    for id in CORE_ENGINE_IDS {
+        assert!(
+            catalog.entries.iter().any(|entry| entry.id == id),
+            "{id} core engine is always present"
+        );
+    }
 }

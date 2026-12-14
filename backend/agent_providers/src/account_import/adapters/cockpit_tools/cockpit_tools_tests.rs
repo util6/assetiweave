@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::account_import::AccountImportAdapter;
 use crate::test_support::sandbox_anchors;
 
 const KEY: [u8; 32] = [7u8; 32];
@@ -232,9 +233,10 @@ fn snapshot(root: &Path) -> BTreeMap<String, (u64, String, Option<SystemTime>)> 
 }
 
 fn discover(root: &Path) -> crate::account_import::AccountImportDiscovery {
-    let service = AccountImportService::new(sandbox_anchors(root));
-    let roots = crate::account_import::AccountImportSourceRoots::shared(root);
-    service.discover(&roots).expect("discover")
+    let anchors = sandbox_anchors(root);
+    let adapter = CockpitToolsAdapter;
+    let probed = adapter.probe_root(root, Some(root));
+    adapter.discover(&probed, &anchors).expect("discover")
 }
 
 #[test]
