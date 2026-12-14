@@ -1,4 +1,4 @@
-//! Read-only resolution of *where* an external account store lives.
+//! Read-only resolution of *where* the Cockpit Tools account store lives.
 //!
 //! The probe order is the one the ticket fixes, and it is deliberately explicit:
 //!
@@ -13,22 +13,22 @@
 
 use std::path::{Path, PathBuf};
 
-use super::AccountImportSourceKind;
+use crate::account_import::AccountImportSourceKind;
 
 /// Environment override for the shared external data root.
-pub const DATA_ROOT_ENV: &str = "ASSETIWEAVE_IMPORT_DATA_DIR";
+pub(super) const DATA_ROOT_ENV: &str = "ASSETIWEAVE_IMPORT_DATA_DIR";
 
 /// Legacy environment override kept for operators who already set it.
-pub const LEGACY_DATA_ROOT_ENV: &str = "COCKPIT_TOOLS_DATA_DIR";
+pub(super) const LEGACY_DATA_ROOT_ENV: &str = "COCKPIT_TOOLS_DATA_DIR";
 
 /// Pointer file that declares an absolute data root.
-pub const DATA_ROOT_POINTER_FILE: &str = ".cockpit_tools-data-root.json";
+pub(super) const DATA_ROOT_POINTER_FILE: &str = ".cockpit_tools-data-root.json";
 
 /// Default external data root.
-pub const DEFAULT_DATA_ROOT_DIR: &str = ".cockpit_tools";
+pub(super) const DEFAULT_DATA_ROOT_DIR: &str = ".cockpit_tools";
 
 /// Historical data root kept for machines that never migrated.
-pub const LEGACY_DATA_ROOT_DIR: &str = ".antigravity_cockpit";
+pub(super) const LEGACY_DATA_ROOT_DIR: &str = ".antigravity_cockpit";
 
 /// Directories an import pass reads.
 ///
@@ -36,7 +36,7 @@ pub const LEGACY_DATA_ROOT_DIR: &str = ".antigravity_cockpit";
 /// layout. The four per-source fields exist so a test (or an operator pointing at one exported
 /// directory) can narrow a pass without touching the probe.
 #[derive(Clone, Debug, Default)]
-pub struct AccountImportSourceRoots {
+pub(super) struct AccountImportSourceRoots {
     pub codex: Option<PathBuf>,
     pub claude: Option<PathBuf>,
     pub antigravity: Option<PathBuf>,
@@ -49,7 +49,7 @@ pub struct AccountImportSourceRoots {
 
 /// Which probe step produced the shared data root.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RootOrigin {
+pub(super) enum RootOrigin {
     /// An explicitly chosen directory.
     Explicit,
     /// An environment override.
@@ -64,7 +64,7 @@ pub enum RootOrigin {
 
 impl RootOrigin {
     /// Stable machine-readable identifier for diagnostics.
-    pub const fn as_str(self) -> &'static str {
+    pub(super) const fn as_str(self) -> &'static str {
         match self {
             Self::Explicit => "explicit",
             Self::Environment => "environment",
@@ -76,25 +76,8 @@ impl RootOrigin {
 }
 
 impl AccountImportSourceRoots {
-    /// Builds roots from explicit directories (tests and sandboxes).
-    pub fn new(
-        codex: Option<PathBuf>,
-        claude: Option<PathBuf>,
-        antigravity: Option<PathBuf>,
-        codebuddy: Option<PathBuf>,
-    ) -> Self {
-        Self {
-            codex,
-            claude,
-            antigravity,
-            codebuddy,
-            shared: None,
-            origin: None,
-        }
-    }
-
     /// Builds roots from a single shared data root.
-    pub fn shared(root: impl Into<PathBuf>) -> Self {
+    pub(super) fn shared(root: impl Into<PathBuf>) -> Self {
         Self {
             shared: Some(root.into()),
             origin: Some(RootOrigin::Explicit),
@@ -102,21 +85,12 @@ impl AccountImportSourceRoots {
         }
     }
 
-    /// Resolves the shared root from the host environment and home directory.
-    ///
-    /// The per-source environment overrides stay available for narrow passes; they never
-    /// replace the shared-root probe.
-    pub fn from_env() -> Self {
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        Self::probe(&home, None)
-    }
-
     /// Runs the full probe against `home`.
     ///
     /// `explicit` is the manually chosen directory; it wins over everything else. A pointer
     /// file whose declared root does not exist is ignored rather than trusted, so a stale
     /// pointer can never make an import read an unrelated directory.
-    pub fn probe(home: &Path, explicit: Option<&Path>) -> Self {
+    pub(super) fn probe(home: &Path, explicit: Option<&Path>) -> Self {
         let per_source = |key: &str| {
             std::env::var_os(key)
                 .map(PathBuf::from)
@@ -172,7 +146,7 @@ impl AccountImportSourceRoots {
     /// Returns the configured root for `kind`, if any.
     ///
     /// A per-source directory wins over the shared root so a narrow pass stays narrow.
-    pub fn root_for(&self, kind: AccountImportSourceKind) -> Option<&Path> {
+    pub(super) fn root_for(&self, kind: AccountImportSourceKind) -> Option<&Path> {
         match kind {
             AccountImportSourceKind::Codex => self.codex.as_deref(),
             AccountImportSourceKind::Claude => self.claude.as_deref(),

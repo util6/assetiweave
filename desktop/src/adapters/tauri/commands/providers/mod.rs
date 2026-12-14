@@ -45,7 +45,8 @@ pub(crate) use accounts::{
 pub(crate) use check::check_provider_runtime;
 pub(crate) use custom::register_custom_provider_runtime;
 pub(crate) use import::{
-    apply_account_import, create_gateway_instance, list_gateway_templates, preview_account_import,
+    apply_account_import, create_gateway_instance, list_account_import_adapters,
+    list_gateway_templates, preview_account_import,
 };
 pub(crate) use instances::{
     list_provider_instances, set_driver_default_instance, set_provider_instance_enabled,

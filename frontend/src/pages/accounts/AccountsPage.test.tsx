@@ -39,6 +39,7 @@ const updateProviderInstanceRuntimeParams = vi.fn();
 const updateProviderInstanceEnvVars = vi.fn();
 const updateProviderInstanceModelPreferences = vi.fn();
 const previewAccountImport = vi.fn();
+const listAccountImportAdapters = vi.fn();
 const applyAccountImport = vi.fn();
 const listGatewayTemplates = vi.fn();
 const createGatewayInstance = vi.fn();
@@ -64,8 +65,15 @@ vi.mock("../../services/agentProviders", () => ({
     updateProviderInstanceEnvVars(id, vars),
   updateProviderInstanceModelPreferences: (id: string, prefs: unknown) =>
     updateProviderInstanceModelPreferences(id, prefs),
-  previewAccountImport: (path?: string | null) => previewAccountImport(path),
-  applyAccountImport: (path?: string | null) => applyAccountImport(path),
+  listAccountImportAdapters: () => listAccountImportAdapters(),
+  previewAccountImport: (adapterId: string, path?: string | null) =>
+    previewAccountImport(adapterId, path),
+  applyAccountImport: (
+    adapterId: string,
+    path?: string | null,
+    selectedInstanceIds?: string[] | null,
+    autoProbe?: boolean,
+  ) => applyAccountImport(adapterId, path, selectedInstanceIds, autoProbe),
   listGatewayTemplates: () => listGatewayTemplates(),
   createGatewayInstance: (input: unknown) => createGatewayInstance(input),
   startOfficialOAuthLogin: (input: unknown) => startOfficialOAuthLogin(input),
@@ -209,7 +217,23 @@ beforeEach(() => {
   });
   updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_WORK);
   updateProviderInstanceModelPreferences.mockResolvedValue([]);
+  listAccountImportAdapters.mockResolvedValue([
+    {
+      adapterId: "cockpit_tools",
+      displayName: "Cockpit Tools",
+      summary: "从本机已有的 Cockpit Tools 数据目录只读导入账号凭证",
+      supportedDrivers: ["codex", "claude"],
+      readOnly: true,
+      quotaObservations: false,
+      totpEntries: false,
+      detected: true,
+      root: "/tmp/cockpit",
+      rootOrigin: "default_directory",
+      detail: "Cockpit Tools 数据根（default_directory）",
+    },
+  ]);
   previewAccountImport.mockResolvedValue({
+    adapterId: "cockpit_tools",
     items: [
       {
         instanceId: "acc_one",
@@ -424,14 +448,25 @@ describe("accounts workspace", () => {
     expect(
       await screen.findByRole("heading", { name: "从外部账号库导入" }),
     ).toBeTruthy();
+
+    // Step 1 is always shown first: the user picks the source explicitly.
+    expect(await screen.findByText("Cockpit Tools")).toBeTruthy();
+    expect(previewAccountImport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Cockpit Tools/ }));
+
     await waitFor(() => {
-      expect(previewAccountImport).toHaveBeenCalledWith(null);
+      expect(previewAccountImport).toHaveBeenCalledWith("cockpit_tools", null);
     });
     expect(await screen.findByText("one@example.com")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /导入 1 个账号/ }));
     await waitFor(() => {
-      expect(applyAccountImport).toHaveBeenCalledWith(null);
+      expect(applyAccountImport).toHaveBeenCalledWith(
+        "cockpit_tools",
+        null,
+        ["acc_one"],
+        false,
+      );
     });
     expect(
       useNotificationStore

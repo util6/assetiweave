@@ -14,7 +14,7 @@
 //! and the task centre shows real progress.
 
 use agent_providers::account_import::{
-    AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportSourceRoots,
+    AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportRoot,
 };
 use agent_providers::gateway_templates::{GatewayTemplate, BUILTIN_TEMPLATES};
 use agent_providers::{DriverKind, ProviderInstanceId};
@@ -61,6 +61,7 @@ pub(crate) struct AccountImportUnreadableView {
 #[derive(Clone, Debug, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AccountImportPreviewView {
+    pub(crate) adapter_id: String,
     pub(crate) items: Vec<AccountImportItemView>,
     pub(crate) unreadable: Vec<AccountImportUnreadableView>,
     pub(crate) new_count: usize,
@@ -82,12 +83,41 @@ pub(crate) struct AccountImportReportView {
     pub(crate) failed: Vec<(String, String)>,
 }
 
+/// One registered import source and what its probe found on this machine.
+#[derive(Clone, Debug, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AccountImportAdapterView {
+    pub(crate) adapter_id: String,
+    pub(crate) display_name: String,
+    pub(crate) summary: String,
+    pub(crate) supported_drivers: Vec<String>,
+    pub(crate) read_only: bool,
+    pub(crate) quota_observations: bool,
+    pub(crate) totp_entries: bool,
+    pub(crate) detected: bool,
+    pub(crate) root: Option<String>,
+    pub(crate) root_origin: Option<String>,
+    pub(crate) detail: String,
+}
+
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AccountImportParams {
-    /// Manually chosen external data root; omitted means "run the full probe".
+    /// Which registered import source to read. Required: a preview that guessed the source
+    /// would show the user accounts from a store they did not choose.
+    pub(crate) adapter_id: String,
+    /// Manually chosen external data root; omitted means "run the adapter's full probe".
     #[serde(default)]
     pub(crate) path: Option<String>,
+    /// Candidate instance ids the user ticked. `None` imports every actionable candidate.
+    #[serde(default)]
+    pub(crate) selected_instance_ids: Option<Vec<String>>,
+    /// Whether the host should dispatch the two-stage probe for freshly imported instances.
+    ///
+    /// Defaults to `false`: a bulk import that immediately spawns a vendor subprocess per
+    /// account is both slow and a good way to trip upstream rate limiting.
+    #[serde(default)]
+    pub(crate) auto_probe: bool,
 }
 
 fn status_wire(status: AccountImportItemStatus) -> &'static str {
@@ -100,10 +130,12 @@ fn status_wire(status: AccountImportItemStatus) -> &'static str {
 }
 
 fn preview_view(
+    adapter_id: &str,
     preview: AccountImportPreview,
-    roots: &AccountImportSourceRoots,
+    root: &AccountImportRoot,
 ) -> AccountImportPreviewView {
     AccountImportPreviewView {
+        adapter_id: adapter_id.to_string(),
         items: preview
             .items
             .into_iter()
@@ -134,35 +166,82 @@ fn preview_view(
         refreshable_count: preview.refreshable_count,
         already_up_to_date_count: preview.already_up_to_date_count,
         conflict_count: preview.conflict_count,
-        root: roots
-            .shared
+        root: root
+            .root
             .as_ref()
             .map(|path| path.to_string_lossy().to_string()),
-        root_origin: roots.origin.map(|origin| origin.as_str().to_string()),
+        root_origin: root.origin.clone(),
     }
 }
 
-fn roots_for(state: &AppState, path: Option<&str>) -> AccountImportSourceRoots {
-    let explicit = path
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from);
-    AccountImportSourceRoots::probe(&state.provider_service.anchors().home, explicit.as_deref())
+/// Rejects a blank `adapter_id` before it can reach the registry.
+///
+/// An empty id is a UI bug, not a request for a default: answering it with the first
+/// registered source would import accounts from a store the user never picked.
+fn require_adapter_id(raw: &str) -> RuntimeAppResult<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Validation(
+            "adapterId is required to import external accounts".to_string(),
+        ));
+    }
+    Ok(trimmed)
 }
 
-/// Classifies every account the external store exposes, without writing anything.
+fn explicit_path(path: Option<&str>) -> Option<std::path::PathBuf> {
+    path.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Lists every registered import source and its probe state on this machine.
+#[tauri::command]
+pub(crate) fn list_account_import_adapters(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<Vec<AccountImportAdapterView>> {
+    Ok(state
+        .provider_service
+        .list_import_adapters()
+        .into_iter()
+        .map(|status| AccountImportAdapterView {
+            adapter_id: status.descriptor.adapter_id.to_string(),
+            display_name: status.descriptor.display_name.to_string(),
+            summary: status.descriptor.summary.to_string(),
+            supported_drivers: status
+                .descriptor
+                .supported_drivers
+                .iter()
+                .map(|driver| driver.as_str().to_string())
+                .collect(),
+            read_only: status.descriptor.capabilities.read_only,
+            quota_observations: status.descriptor.capabilities.quota_observations,
+            totp_entries: status.descriptor.capabilities.totp_entries,
+            detected: status.detected,
+            root: status.root,
+            root_origin: status.root_origin,
+            detail: status.detail,
+        })
+        .collect())
+}
+
+/// Classifies every account one import source exposes, without writing anything.
 #[tauri::command]
 pub(crate) async fn preview_account_import(
     state: State<'_, AppState>,
     params: AccountImportParams,
 ) -> RuntimeAppResult<AccountImportPreviewView> {
-    let roots = roots_for(&state, params.path.as_deref());
+    let adapter_id = require_adapter_id(&params.adapter_id)?;
+    let path = explicit_path(params.path.as_deref());
+    let root = state
+        .provider_service
+        .probe_import_root(adapter_id, path.as_deref())
+        .map_err(|error| AppError::External(error.user_message()))?;
     let preview = state
         .provider_service
-        .preview_account_import(&roots)
+        .preview_account_import(adapter_id, path.as_deref())
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
-    Ok(preview_view(preview, &roots))
+    Ok(preview_view(adapter_id, preview, &root))
 }
 
 /// Dispatches the two-stage lightweight handshake probe for freshly imported instances.
@@ -238,18 +317,40 @@ fn dispatch_import_probe_task(state: &AppState, instances: Vec<ProviderInstanceI
 }
 
 /// Applies the import and returns what it did.
+///
+/// `auto_probe` gates the probe pipeline: a bulk import that immediately spawns a vendor
+/// subprocess per account is slow and an easy way to trip upstream rate limiting, so the
+/// host dispatches it only when the user explicitly asked for it.
 #[tauri::command]
 pub(crate) async fn apply_account_import(
     state: State<'_, AppState>,
     params: AccountImportParams,
 ) -> RuntimeAppResult<AccountImportReportView> {
-    let roots = roots_for(&state, params.path.as_deref());
+    let adapter_id = require_adapter_id(&params.adapter_id)?;
+    let path = explicit_path(params.path.as_deref());
+    let selected = params
+        .selected_instance_ids
+        .as_ref()
+        .map(|ids| {
+            ids.iter()
+                .map(|id| parse_instance_id(id))
+                .collect::<RuntimeAppResult<Vec<ProviderInstanceId>>>()
+        })
+        .transpose()?;
     let report: AccountImportReport = state
         .provider_service
-        .apply_account_import_with_progress(&roots, None)
+        .apply_account_import_with_progress(
+            adapter_id,
+            path.as_deref(),
+            selected.as_deref(),
+            params.auto_probe,
+            None,
+        )
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
-    dispatch_import_probe_task(&state, report.probed.clone());
+    if params.auto_probe {
+        dispatch_import_probe_task(&state, report.probed.clone());
+    }
     Ok(AccountImportReportView {
         imported: report.imported.iter().map(ToString::to_string).collect(),
         refreshed: report.refreshed.iter().map(ToString::to_string).collect(),

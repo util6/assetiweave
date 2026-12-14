@@ -3,6 +3,7 @@ use std::fs;
 use serde_json::json;
 
 use super::*;
+use crate::account_import::AccountImportSourceKind;
 
 fn write_pointer(home: &Path, declared: &str) {
     fs::write(

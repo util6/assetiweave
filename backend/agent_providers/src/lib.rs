@@ -43,9 +43,12 @@ pub mod status;
 pub mod usage_source;
 
 pub use account_import::{
-    AccountImportDiscovery, AccountImportFailure, AccountImportItemStatus, AccountImportPreview,
-    AccountImportPreviewItem, AccountImportReport, AccountImportService, AccountImportSourceKind,
-    AccountImportSourceRoots, AccountImportUnreadable, ExternalAccountCandidate, RootOrigin,
+    default_registry, format_import_source, parse_import_source, AccountImportAdapter,
+    AccountImportAdapterDescriptor, AccountImportCapabilities, AccountImportDiscovery,
+    AccountImportFailure, AccountImportItemStatus, AccountImportPreview, AccountImportPreviewItem,
+    AccountImportRegistry, AccountImportReport, AccountImportRoot, AccountImportService,
+    AccountImportSourceKind, AccountImportUnreadable, ExternalAccountCandidate,
+    ExternalQuotaObservation, ExternalTotpEntry, ParsedImportSource,
 };
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
