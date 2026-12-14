@@ -207,6 +207,10 @@ export const commonEn = {
   "nav.sub.memory.recent": "Recent",
   "nav.sub.memory.recall": "Recall",
   "nav.sub.runtime.installed": "Installed Runtimes & Models",
+  "nav.sub.runtime.market": "ACP Market",
+  "nav.sub.runtime.bindings": "AI Business Bindings",
+  "nav.sub.accounts.agent": "Agent Accounts & Credentials",
+  "nav.sub.accounts.web": "Web Sync Accounts",
   "underConstruction.eyebrow": "Feature in progress",
   "underConstruction.title": "{{feature}} is under construction",
   "underConstruction.description":

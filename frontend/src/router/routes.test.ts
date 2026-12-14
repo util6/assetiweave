@@ -19,6 +19,10 @@ describe("app route resolution", () => {
     expect(routePaths).toContain("/memory/recall");
     expect(routePaths).toContain("/agent/workspace");
     expect(routePaths).toContain("/runtime/installed");
+    expect(routePaths).toContain("/runtime/market");
+    expect(routePaths).toContain("/runtime/bindings");
+    expect(routePaths).toContain("/accounts/agent");
+    expect(routePaths).toContain("/accounts/web");
     expect(routePaths).toContain("/under-construction");
   });
 

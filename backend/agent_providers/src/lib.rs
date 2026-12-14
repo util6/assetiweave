@@ -16,6 +16,7 @@
 
 pub mod account_import;
 pub mod acp_market;
+mod acp_market_catalog;
 pub mod bootstrap;
 pub mod coordinator;
 pub mod credentials;
@@ -49,10 +50,10 @@ pub use account_import::{
 };
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
-    validate_registry_source, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
-    AcpMarketService, AcpMarketSourceState, AcpRegistrySource, AcpRegistrySourceOrigin,
-    ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
-    ACP_REGISTRY_SOURCE_SETTING_KEY, ACP_TRUSTED_ICON_PREFIX,
+    validate_registry_source, AcpCatalogTier, AcpDistributionAvailability, AcpMarketCatalog,
+    AcpMarketEntry, AcpMarketService, AcpMarketSourceState, AcpRegistrySource,
+    AcpRegistrySourceOrigin, ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
+    ACP_REGISTRY_SOURCE_SETTING_KEY, ACP_TRUSTED_ICON_PREFIX, CORE_ENGINE_IDS,
 };
 pub use bootstrap::{
     bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,

@@ -207,6 +207,13 @@ export const navigationModel: NavigationModel = {
         routeKey: "accounts.agent",
         enabled: true,
       },
+      {
+        id: "web",
+        label: "Web Sync Accounts",
+        labels: { zh: "网页同步账号", en: "Web Sync Accounts" },
+        routeKey: "accounts.web",
+        enabled: true,
+      },
     ],
     agent: [
       {
@@ -223,6 +230,20 @@ export const navigationModel: NavigationModel = {
         label: "Installed Runtimes & Models",
         labels: { zh: "已装运行时与模型", en: "Installed Runtimes & Models" },
         routeKey: "runtime.installed",
+        enabled: true,
+      },
+      {
+        id: "market",
+        label: "ACP Market",
+        labels: { zh: "ACP 市场", en: "ACP Market" },
+        routeKey: "runtime.market",
+        enabled: true,
+      },
+      {
+        id: "bindings",
+        label: "AI Business Bindings",
+        labels: { zh: "AI 业务绑定", en: "AI Business Bindings" },
+        routeKey: "runtime.bindings",
         enabled: true,
       },
     ],

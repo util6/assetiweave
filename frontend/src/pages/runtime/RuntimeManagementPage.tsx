@@ -1,28 +1,41 @@
-import { useEffect, useState } from "react";
-import { Cpu, Link2, Store } from "lucide-react";
-import { PillTabs, type PillTabItem } from "../../components/common/PillTabs";
+import { useEffect } from "react";
+import { Cpu } from "lucide-react";
+
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
+import { PageHeader } from "../../components/foundation/PageHeader";
+import { AiBusinessBindingsView } from "../../components/runtime/bindings/AiBusinessBindingsView";
 import { RuntimeEngineLedgerView } from "../../components/runtime/RuntimeEngineLedgerView";
 import { RuntimeMarketView } from "../../components/runtime/market/RuntimeMarketView";
-import { AiBusinessBindingsView } from "../../components/runtime/bindings/AiBusinessBindingsView";
 import { useAppUiStore } from "../../store/ui/appUiStore";
-import type { RuntimeTabId } from "../../store/ui/appUiStore";
+
+const RUNTIME_SUB_NAV_IDS = ["installed", "market", "bindings"] as const;
+
+export type RuntimeSubNavId = (typeof RUNTIME_SUB_NAV_IDS)[number];
+
+function normalizeSubNavId(value: string): RuntimeSubNavId {
+  return (RUNTIME_SUB_NAV_IDS as readonly string[]).includes(value)
+    ? (value as RuntimeSubNavId)
+    : "installed";
+}
 
 /**
- * 一级「运行时管理」工作区（Issue 379 / 工单 417 瘦身）。
+ * 一级「运行时管理」工作区（工单 430 壳层收敛）。
  *
- * 只服务 ACP Provider 运行时与独立的 ACP 市场；对话 Adapter 市场与网页同步
- * 市场继续留在各自业务域，这里不设跨业务的中央插件列表。
- *
- * Issue 407 在顶栏 `PillTabs` 上新增第三个视图「AI 业务绑定」——刻意不做成新的 subNav 条目，
- * 因为 `router/menu.ts` 的 `runtime` subNav 只有 `installed`，加进去会破坏结构。
- *
- * 工单 417 起「已装运行时」收敛为纯粹的引擎台账：账号级凭据、模型偏好、敏感环境变量与
- * 实例级启动参数全部迁到一级「账号」工作区。
+ * 三个视图（已装运行时 / ACP 市场 / AI 业务绑定）由顶部 `SubNavigation` 平铺，
+ * 页面内**不再自绘第二排视图切换栏**，整页收口为 `WorkspacePageShell`：
+ * 页头 + 主内容区（不带 toolbar 的标准结构），每个视图内部自带唯一
+ * `RenderSafeScrollSurface(scrollRole="primary")` 驱动页头折叠。
  */
 export function RuntimeManagementPage({
+  activeSubNavId = "installed",
+  onNavigateSubNav,
   onOpenAccounts,
 }: {
-  /** 双向深链：引擎台账 / AI 业务绑定槽位 → 一级「账号」工作区。 */
+  /** 当前顶部 SubNavigation 选中的子页。 */
+  activeSubNavId?: string;
+  /** 深链改走标准子页路由；缺省时页面保持当前子页不动。 */
+  onNavigateSubNav?: (subNavId: string) => void;
+  /** 双向深链：引擎台账 / AI 业务绑定槽位 / ACP 市场核心引擎 → 一级「账号」工作区。 */
   onOpenAccounts?: (target: {
     brand?: string | null;
     instanceId?: string | null;
@@ -33,68 +46,40 @@ export function RuntimeManagementPage({
   const clearRequestedTab = useAppUiStore(
     (state) => state.clearRuntimeRequestedTab,
   );
-  const [activeTab, setActiveTab] = useState<RuntimeTabId>(
-    () => requestedTab ?? "installed",
-  );
+  const activeView = normalizeSubNavId(activeSubNavId);
 
   useEffect(() => {
-    if (requestedTab) {
-      setActiveTab(requestedTab);
-      clearRequestedTab();
+    if (!requestedTab) return;
+    clearRequestedTab();
+    if (requestedTab !== activeView) {
+      onNavigateSubNav?.(requestedTab);
     }
-  }, [clearRequestedTab, requestedTab]);
-
-  const tabs: PillTabItem<RuntimeTabId>[] = [
-    {
-      id: "installed",
-      label: "已装运行时",
-      icon: <Cpu className="h-3.5 w-3.5" />,
-    },
-    {
-      id: "market",
-      label: "ACP 市场",
-      icon: <Store className="h-3.5 w-3.5" />,
-    },
-    {
-      id: "bindings",
-      label: "AI 业务绑定",
-      icon: <Link2 className="h-3.5 w-3.5" />,
-    },
-  ];
+  }, [activeView, clearRequestedTab, onNavigateSubNav, requestedTab]);
 
   return (
-    <div className="flex h-full w-full flex-col bg-background">
-      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-theme-card-border/60 bg-theme-toolbar/70 px-4 backdrop-blur-md">
-        <div className="flex items-center gap-2 text-primary-strong">
-          <Cpu className="h-4 w-4" />
-          <span className="text-label-caps font-semibold uppercase tracking-wider text-on-surface">
-            运行时管理
-          </span>
-        </div>
-
-        <div className="h-4 w-[1px] bg-theme-card-border/60" />
-
-        <PillTabs<RuntimeTabId>
-          activeId={activeTab}
-          ariaLabel="运行时视图切换"
-          items={tabs}
-          onSelect={(id) => setActiveTab(id)}
-          size="sm"
+    <WorkspacePageShell
+      header={
+        <PageHeader
+          description="引擎台账、ACP 市场与 AI 业务绑定三块能力平铺在顶部子导航，页面内不再嵌套视图切换。"
+          eyebrow="运行时与引擎"
+          icon={<Cpu size={16} />}
+          title="运行时管理"
         />
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-hidden p-4">
-        {activeTab === "installed" ? (
-          <RuntimeEngineLedgerView onOpenAccounts={onOpenAccounts} />
-        ) : activeTab === "market" ? (
-          <RuntimeMarketView />
-        ) : (
-          <AiBusinessBindingsView
-            focusSlot={focusSlot}
-            onOpenAccount={(instanceId) => onOpenAccounts?.({ instanceId })}
-          />
-        )}
-      </div>
-    </div>
+      }
+    >
+      {activeView === "installed" ? (
+        <RuntimeEngineLedgerView onOpenAccounts={onOpenAccounts} />
+      ) : activeView === "market" ? (
+        <RuntimeMarketView
+          onOpenAccounts={onOpenAccounts}
+          onOpenInstalledRuntimes={() => onNavigateSubNav?.("installed")}
+        />
+      ) : (
+        <AiBusinessBindingsView
+          focusSlot={focusSlot}
+          onOpenAccount={(instanceId) => onOpenAccounts?.({ instanceId })}
+        />
+      )}
+    </WorkspacePageShell>
   );
 }

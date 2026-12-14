@@ -344,7 +344,15 @@ async fn end_to_end_provider_lifecycle_and_doorbell() {
     );
     assert_eq!(offline_list["source"], "cached_offline");
     assert_eq!(offline_list["offline"], true);
-    assert_eq!(offline_list["entries"][0]["id"], AGENT_ID);
+    // The five core native engines always lead the catalog, so look the
+    // registry agent up by id instead of by position.
+    let offline_entry = offline_list["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .find(|entry| entry["id"] == AGENT_ID)
+        .unwrap_or_else(|| panic!("{AGENT_ID} entry missing: {offline_list}"));
+    assert_eq!(offline_entry["id"], AGENT_ID);
 
     let inspected_market = run_json_ok(
         home,

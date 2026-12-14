@@ -1710,6 +1710,215 @@ export const manualDocuments = [
       ],
     },
   ),
+  manual(
+    "runtime.market",
+    {
+      title: "ACP 市场使用手册",
+      subtitle: "在核心原生引擎与官方 ACP 注册表之间安装与升级运行时",
+      overview:
+        "ACP 市场分为上下两个分区：上方固定展示五大核心原生引擎（Codex、Claude Code、Antigravity、OpenCode、CodeBuddy），下方展示官方 ACP 注册表（CDN）的其余全部代理。搜索、分发形态与仅看可更新筛选同时作用于两个分区，筛选后为空的分区会自动隐藏。",
+      sections: [
+        {
+          heading: "核心原生引擎",
+          body: "五大主力引擎始终出现在市场中，即使远端注册表没有为它们发布条目。OpenCode 与 CodeBuddy 由应用受管交付；Codex、Claude Code 与 Antigravity 由各自官方安装器维护，应用只做系统环境探测。",
+          outcomes: [
+            "区分「应用可受管安装」与「系统环境探测」两类核心引擎。",
+            "为不受管引擎直接打开官方安装指引，并跳到已装运行时或账号继续治理。",
+            "避免把远端封装别名误认成第二个同名核心引擎卡片。",
+          ],
+          items: [
+            "对 OpenCode / CodeBuddy 使用安装、升级与安全卸载按钮。",
+            "对 Codex / Claude Code / Antigravity 查看本地版本、官方安装指引并重新探测。",
+            "用「在「已装运行时」中查看」「在「账号」中查看」深链继续排查。",
+          ],
+          cautions: [
+            "应用绝不会覆盖或删除由官方安装器维护的原生可执行文件。",
+            "同一核心引擎只应出现一张卡片；出现重复说明注册表源异常。",
+          ],
+          keywords: ["核心引擎", "Codex", "Claude Code", "Antigravity", "OpenCode", "CodeBuddy"],
+        },
+        {
+          heading: "官方 ACP 注册表",
+          body: "下方分区展示远端或离线快照中的其余全部代理，按注册表原始顺序排列，并声明当前主机可用的分发形态。",
+          outcomes: [
+            "看懂二进制包、npx、uvx 三种分发形态在当前平台的可用性。",
+            "用四态版本比对判断已安装条目是最新、可更新还是领先远端。",
+            "在离线缓存或内置快照降级时仍然能读到完整目录。",
+          ],
+          items: [
+            "顶部搜索可按名称、ID 或描述过滤两个分区。",
+            "分发形态筛选与「仅看可更新」统一作用于全集。",
+            "点击「刷新目录」联网重新拉取注册表并校验最新版本。",
+          ],
+          cautions: [
+            "标注「不适配当前平台」的二进制包无法在本机安装。",
+            "安全卸载会先停用关联实例，若存在活跃会话租约仍会被拦截。",
+          ],
+          keywords: ["注册表", "分发形态", "四态更新", "离线缓存", "安全卸载"],
+        },
+      ],
+    },
+    {
+      title: "ACP Market Manual",
+      subtitle: "Install and upgrade runtimes across core engines and the official ACP registry",
+      overview:
+        "The ACP Market renders two regions: the five core native engines (Codex, Claude Code, Antigravity, OpenCode, CodeBuddy) pinned on top, and every remaining agent from the official ACP registry (CDN) below. Search, distribution form and updates-only filters apply to both regions at once, and an empty region hides itself.",
+      sections: [
+        {
+          heading: "Core native engines",
+          body: "The five flagship engines are always present even when the remote registry publishes nothing for them. OpenCode and CodeBuddy are delivered as app-managed runtimes; Codex, Claude Code and Antigravity are maintained by their own upstream installers and only probed by the app.",
+          outcomes: [
+            "Tell app-managed engines apart from system-environment engines.",
+            "Open the official install guide for unmanaged engines and continue in Installed Runtimes or Accounts.",
+            "Never mistake a registry wrapper alias for a second core engine card.",
+          ],
+          items: [
+            "Use install, upgrade and safe uninstall for OpenCode and CodeBuddy.",
+            "For Codex, Claude Code and Antigravity read the local version, open the official install guide and re-probe.",
+            "Follow the deep links into Installed Runtimes and Accounts for further triage.",
+          ],
+          cautions: [
+            "The app never overwrites or removes native executables maintained by an upstream installer.",
+            "Each core engine must appear exactly once; duplicates mean the registry source is unhealthy.",
+          ],
+          keywords: ["core engine", "Codex", "Claude Code", "Antigravity", "OpenCode", "CodeBuddy"],
+        },
+        {
+          heading: "Official ACP registry",
+          body: "The lower region lists every remaining agent from the remote or offline snapshot in registry order, declaring which distribution forms are usable on this host.",
+          outcomes: [
+            "Read per-platform availability of binary archive, npx and uvx forms.",
+            "Use the four-state verdict to tell up-to-date, update-available and ahead-of-remote apart.",
+            "Keep a complete catalog even when degraded to an offline cache or the builtin snapshot.",
+          ],
+          items: [
+            "The search box filters both regions by name, id or description.",
+            "Distribution form and updates-only filters apply to the whole catalog.",
+            "Click Refresh Catalog to re-fetch the registry and re-evaluate versions.",
+          ],
+          cautions: [
+            "A binary marked as not matching this platform cannot be installed here.",
+            "Safe uninstall disables linked instances first and is still blocked while a session lease is active.",
+          ],
+          keywords: ["registry", "distribution", "four-state update", "offline cache", "safe uninstall"],
+        },
+      ],
+    },
+  ),
+  manual(
+    "runtime.bindings",
+    {
+      title: "AI 业务绑定使用手册",
+      subtitle: "把四个业务槽位绑定到具体运行时实例与目标模型",
+      overview:
+        "AI 业务绑定把全系统调用 AI 能力的业务收敛为四个槽位，每个槽位绑定到具体的运行时实例与目标模型；不满足必需能力或尚未探活确认能力的实例保持可见但置灰并注明原因，绑定失效时系统绝不会在后台偷换到其他实例。",
+      sections: [
+        {
+          heading: "槽位与候选",
+          body: "槽位按无状态瞬时与有状态工具会话两类分组展示，候选实例来自控制面已登记的账号实例。",
+          outcomes: [
+            "看清每个槽位当前绑定了哪个实例、哪个模型。",
+            "理解候选被置灰的具体原因：停用、不可用、未探活或实测不支持。",
+            "在绑定需修复时知道该补哪个能力或该去账号侧探活。",
+          ],
+          items: [
+            "在槽位卡片里选择运行时实例与目标模型。",
+            "点击「重新探活」为该实例刷新能力与模型真值。",
+            "点击「在「账号」中查看」跳到账号工作区定位该实例。",
+          ],
+          cautions: [
+            "未探活确认的实例不会被自动选入，绑定需修复时会明确提示缺失能力。",
+            "换实例后旧的模型覆盖不再成立，会回到跟随实例默认模型。",
+          ],
+          keywords: ["业务绑定", "槽位", "探活", "能力门控", "模型"],
+        },
+      ],
+    },
+    {
+      title: "AI Business Bindings Manual",
+      subtitle: "Bind the four business slots to concrete runtime instances and models",
+      overview:
+        "AI Business Bindings collapses every AI-consuming feature into four slots, each bound to one runtime instance and one target model; candidates that miss a required capability or have not been probe-confirmed stay visible but greyed out with an explicit reason, and a broken binding is never silently swapped to another instance.",
+      sections: [
+        {
+          heading: "Slots and candidates",
+          body: "Slots are grouped into stateless-ephemeral and stateful tool-session classes, and candidates come from the accounts registered in the control plane.",
+          outcomes: [
+            "See which instance and model each slot is currently bound to.",
+            "Understand the exact reason a candidate is greyed out: disabled, unavailable, unprobed or unsupported by probe.",
+            "Know which capability to add or which account to re-probe when a binding needs repair.",
+          ],
+          items: [
+            "Pick the runtime instance and target model inside a slot card.",
+            "Click Re-probe to refresh capability and model truth for that instance.",
+            "Click View in Accounts to jump to the accounts workspace for that instance.",
+          ],
+          cautions: [
+            "Unconfirmed instances are never auto-selected, and a binding needing repair names the missing capabilities.",
+            "Switching instance invalidates the old model override and falls back to the instance default model.",
+          ],
+          keywords: ["binding", "slot", "probe", "capability gate", "model"],
+        },
+      ],
+    },
+  ),
+  manual(
+    "accounts.web",
+    {
+      title: "网页同步账号使用手册",
+      subtitle: "管理对话记录同步所需的网页账号登录态",
+      overview:
+        "网页同步账号负责对话记录同步链路所需的网页侧登录态：在这里登录、刷新或停用网页账号，其状态独立于 Agent 账号与凭证，互不影响。",
+      sections: [
+        {
+          heading: "登录态与同步",
+          body: "网页账号只服务对话记录同步，不参与任何 AI 业务绑定或运行时台账。",
+          outcomes: [
+            "确认当前有哪些网页账号处于可同步状态。",
+            "在登录态失效时知道该重新登录还是该停用该账号。",
+            "理解网页账号与 Agent 账号是完全独立的两套凭证。",
+          ],
+          items: [
+            "新增或重新登录网页账号以恢复同步。",
+            "停用不再需要的网页账号，停止其同步任务。",
+            "同步失败时先确认账号状态，再回到对话记录查看结果。",
+          ],
+          cautions: [
+            "停用网页账号不会删除已同步到本机的对话记录。",
+            "网页账号的登录态不会影响 Agent 账号与运行时。",
+          ],
+          keywords: ["网页账号", "同步", "登录态", "对话记录"],
+        },
+      ],
+    },
+    {
+      title: "Web Sync Accounts Manual",
+      subtitle: "Manage the web-side logins conversation sync depends on",
+      overview:
+        "Web Sync Accounts owns the web-side login state the conversation sync pipeline needs: sign in, refresh or disable web accounts here, and their state stays independent from Agent accounts and credentials.",
+      sections: [
+        {
+          heading: "Login state and sync",
+          body: "Web accounts only serve conversation sync; they never take part in AI business bindings or the runtime ledger.",
+          outcomes: [
+            "See which web accounts are currently able to sync.",
+            "Know whether to sign in again or disable an account when its login state breaks.",
+            "Understand that web accounts and Agent accounts are two completely separate credential sets.",
+          ],
+          items: [
+            "Add or re-sign-in a web account to restore sync.",
+            "Disable a web account you no longer need to stop its sync tasks.",
+            "When sync fails, check account state first and then return to Conversations for the result.",
+          ],
+          cautions: [
+            "Disabling a web account never deletes conversations already synced to this machine.",
+            "Web account login state has no effect on Agent accounts or runtimes.",
+          ],
+          keywords: ["web account", "sync", "login state", "conversations"],
+        },
+      ],
+    },
+  ),
 ];
 
 const manualByRouteKey = new Map(

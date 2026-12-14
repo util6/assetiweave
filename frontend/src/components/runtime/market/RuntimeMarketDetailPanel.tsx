@@ -15,6 +15,7 @@ import type {
 } from "../../../types/agentProviders";
 import type { TaskView } from "../../../types/taskCenter";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
+import { RenderSafeScrollSurface } from "../../common/rendering/RenderSafeScrollSurface";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
@@ -26,6 +27,7 @@ import {
   isMarketEntryUpdatable,
   marketEntryBadge,
   pickPreferredDistribution,
+  supportsManagedInstall,
   toAcpDistributionKind,
   usableDistributions,
 } from "./runtimeMarketModel";
@@ -42,16 +44,30 @@ export function RuntimeMarketDetailPanel({
   entry,
   onCheckUpdate,
   onInstall,
+  onOpenAccounts,
+  onOpenInstalledRuntimes,
+  onReprobe,
   onRequestUninstall,
   onUpgrade,
+  probeTargetLabel,
+  reprobing,
 }: {
   activeTask: TaskView | null;
   checkingMarket: boolean;
   entry: AcpMarketEntryView;
   onCheckUpdate: () => void;
   onInstall: (distribution: AcpDistributionKind) => void;
+  /** 核心原生引擎 → 一级「账号」工作区。 */
+  onOpenAccounts?: () => void;
+  /** 核心原生引擎 → 「已装运行时」引擎台账。 */
+  onOpenInstalledRuntimes?: () => void;
+  /** 核心原生引擎的系统环境重新探测（复用实例探活流水线）。 */
+  onReprobe?: () => void;
   onRequestUninstall: () => void;
   onUpgrade: (distribution: AcpDistributionKind) => void;
+  /** 重新探测将使用的已启用账号显示名；为空表示没有可用账号。 */
+  probeTargetLabel?: string | null;
+  reprobing?: boolean;
 }) {
   const usable = usableDistributions(entry);
   const defaultDist = pickPreferredDistribution(entry);
@@ -66,17 +82,20 @@ export function RuntimeMarketDetailPanel({
   const statusBadge = marketEntryBadge(entry);
   const updatable = isMarketEntryUpdatable(entry);
   const targetLocked = activeTask !== null;
+  const managedInstall = supportsManagedInstall(entry);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+    <RenderSafeScrollSurface
+      className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1"
+      scrollRole="primary"
+    >
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
           <AppBrandBadge
-            appKind={entry.id}
+            appKind={entry.builtinDriver ?? entry.id}
             className="size-11 shrink-0 rounded-2xl"
             displayName={entry.name}
             iconClassName="size-6"
-            tone={entry.installed ? "theme" : "brand"}
           />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -88,6 +107,11 @@ export function RuntimeMarketDetailPanel({
               {entry.installed && !entry.managed ? (
                 <Badge tone="neutral">外部手动维护</Badge>
               ) : null}
+              {!managedInstall ? (
+                <Badge tone={entry.installed ? "create" : "neutral"}>
+                  {entry.installed ? "已探测到系统环境" : "未探测到二进制"}
+                </Badge>
+              ) : null}
             </div>
             <p className="mt-1 text-body-sm text-on-surface-variant">
               {entry.description || "官方 ACP 注册表代理条目"}
@@ -96,7 +120,9 @@ export function RuntimeMarketDetailPanel({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-label-caps text-on-surface-variant">
-          <Badge tone="neutral">市场版本 v{entry.version}</Badge>
+          {entry.version ? (
+            <Badge tone="neutral">市场版本 v{entry.version}</Badge>
+          ) : null}
           <Badge tone="neutral">
             本地版本 {entry.localVersion ? `v${entry.localVersion}` : "未安装"}
           </Badge>
@@ -154,6 +180,7 @@ export function RuntimeMarketDetailPanel({
           </div>
         ) : null}
 
+        {managedInstall ? (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {!entry.installed ? (
             <Button
@@ -215,6 +242,62 @@ export function RuntimeMarketDetailPanel({
             </Button>
           ) : null}
         </div>
+        ) : (
+          <div className="mt-4 flex flex-col gap-2">
+            <p className="text-label-caps text-on-surface-variant">
+              该引擎由官方安装器维护，应用只探测系统环境与本地版本，不会覆盖或删除其可执行文件。
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                disabled={!probeTargetLabel || Boolean(reprobing)}
+                onClick={() => onReprobe?.()}
+                size="sm"
+                variant="default"
+              >
+                {reprobing ? (
+                  <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
+                ) : (
+                  <RefreshCw aria-hidden className="mr-1.5 size-4" />
+                )}
+                重新探测
+              </Button>
+              {entry.installGuideUrl ? (
+                <a
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-theme-control-border/80 bg-theme-control/70 px-3 text-body-sm text-theme-control-fg transition-all hover:-translate-y-px"
+                  href={entry.installGuideUrl}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <Globe2 aria-hidden className="size-4" />
+                  官方安装指引
+                </a>
+              ) : null}
+              {onOpenInstalledRuntimes ? (
+                <Button
+                  onClick={onOpenInstalledRuntimes}
+                  size="sm"
+                  variant="outline"
+                >
+                  在「已装运行时」中查看
+                </Button>
+              ) : null}
+              {onOpenAccounts ? (
+                <Button onClick={onOpenAccounts} size="sm" variant="outline">
+                  在「账号」中查看
+                </Button>
+              ) : null}
+            </div>
+            {!probeTargetLabel ? (
+              <p className="text-label-caps text-on-surface-variant">
+                当前引擎没有已启用账号，无法发起探测；请先在「账号」中启用或新增一个账号。
+              </p>
+            ) : (
+              <p className="text-label-caps text-on-surface-variant">
+                重新探测将使用账号「{probeTargetLabel}」发起一次握手与能力/模型刷新。
+              </p>
+            )}
+          </div>
+        )}
 
         {activeTask ? (
           <div className="mt-3 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2.5">
@@ -246,6 +329,7 @@ export function RuntimeMarketDetailPanel({
         ) : null}
       </Panel>
 
+      {managedInstall ? (
       <Panel className="shrink-0" padding="md">
         <h3 className="text-label-caps uppercase text-on-surface-variant">
           分发形态与平台兼容性
@@ -312,6 +396,7 @@ export function RuntimeMarketDetailPanel({
           })}
         </div>
       </Panel>
-    </div>
+      ) : null}
+    </RenderSafeScrollSurface>
   );
 }
