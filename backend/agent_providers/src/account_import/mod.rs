@@ -4,43 +4,35 @@
 //! account stores that already exist on the user's machine. It deliberately exposes a small,
 //! vendor-neutral surface:
 //!
+//! * [`AccountImportAdapter`] / [`AccountImportRegistry`] — the pluggable source boundary;
 //! * [`AccountImportService`] — the stateless discovery/classification entry point;
-//! * [`AccountImportSourceKind`] — which external store a candidate came from;
+//! * [`AccountImportSourceKind`] — which engine a candidate belongs to;
 //! * [`ExternalAccountCandidate`] — one discovered account before any database comparison;
 //! * [`AccountImportPreview`] / [`AccountImportItemStatus`] — what applying the import would do;
 //! * [`AccountImportReport`] — what applying the import actually did.
 //!
-//! Every third-party **on-disk format** lives behind the private [`sources`] adapter and is
+//! Every third-party **on-disk format** lives behind an adapter under [`adapters`] and is
 //! strictly read-only: this module never writes to, renames, or deletes anything inside a
 //! source directory. Raw account snapshots leave discovery only through the control plane's
 //! `0600` credential store, never through SQLite.
 //!
-//! Scope note: this module owns the full read-only boundary — dual-generation indexes (SQLite
-//! summary index and legacy JSON), the local-key `AES-256-GCM` envelope, `.bak` fallbacks,
-//! pending-OAuth filtering and dual-region CodeBuddy stores — plus the conversion of a decoded
-//! snapshot into the target engine's native `AuthOverlay` credential files.
+//! # Identity is credential-anchored, not mailbox-anchored
 //!
-//! # Schema status: validated against a real store, with known gaps
+//! Two candidates are the same account when they agree on **target engine and credential
+//! identity fingerprint** (see [`identity`]). That single choice carries the three properties
+//! the product needs: one mailbox on two engines is two independent accounts, one mailbox on
+//! one engine may hold an OAuth and an API-key account side by side, and only a genuine
+//! same-engine/same-credential collision can ever be reported as a conflict.
 //!
-//! The on-disk contract below was confirmed against a real `~/.cockpit_tools` root, which
-//! corrected two assumptions this module was originally written on:
-//!
-//! * a per-account file is **itself** a top-level `SecureAccountEnvelope` (`version` / `kind` /
-//!   `algorithm` / `nonce` / `ciphertext`), so the account record is the envelope's *plaintext*
-//!   and not a field beside an embedded envelope;
-//! * a `<source>_accounts.sqlite` index keeps its accounts in `summaries` (keyed by
-//!   `account_id`) and parks a one-row `account_index_state` bookkeeping table beside it.
-//!
-//! Field names that are still **inferred** (`region`, `home_path`, plan labels, the auth-mode
-//! vocabulary) keep their tolerant multi-alias parsing: a spelling this build does not list
-//! degrades to a missing badge, never to a wrong import. A credential that cannot be opened
-//! with the local key is reported as unreadable rather than half-imported.
+//! Provenance (`import_source`) is a deliberately *separate*, narrower concept: it records
+//! which adapter last wrote a row and what upstream snapshot it saw, so a re-import can tell
+//! "unchanged" from "moved" without ever being mistaken for identity.
 
+mod adapter;
+mod adapters;
 mod claude_api_key;
-mod envelope;
+pub(crate) mod identity;
 mod materialize;
-mod roots;
-mod sources;
 
 use std::{collections::HashSet, fmt, path::Path};
 
@@ -51,7 +43,12 @@ use agent_contracts::{
 
 use crate::{domain::ProviderInstanceRecord, error::ProviderServiceError, paths::PathAnchors};
 
-pub use roots::{AccountImportSourceRoots, RootOrigin};
+pub use adapter::{
+    AccountImportAdapter, AccountImportAdapterDescriptor, AccountImportCapabilities,
+    AccountImportRegistry, AccountImportRoot, ExternalQuotaObservation, ExternalTotpEntry,
+};
+pub use adapters::default_registry;
+pub use identity::{format_import_source, parse_import_source, ParsedImportSource};
 
 pub(crate) use claude_api_key::plan as claude_api_key_plan;
 pub(crate) use materialize::{
@@ -114,6 +111,8 @@ impl fmt::Display for AccountImportSourceKind {
 /// A discovered account candidate before any database comparison.
 #[derive(Clone)]
 pub struct ExternalAccountCandidate {
+    /// The adapter that discovered this candidate; namespaces `import_source`.
+    pub adapter_id: String,
     pub source_kind: AccountImportSourceKind,
     pub driver: DriverKind,
     pub instance_id: ProviderInstanceId,
@@ -139,10 +138,15 @@ pub struct ExternalAccountCandidate {
     pub secret: Option<serde_json::Value>,
     /// Neutral, stable digest of everything this candidate would persist.
     ///
-    /// Persisted as `provider_instances.import_source` so a later import can tell an
-    /// unchanged account ([`AccountImportItemStatus::AlreadyUpToDate`]) from one whose
-    /// upstream snapshot moved ([`AccountImportItemStatus::Refreshable`]).
+    /// Persisted as the last segment of `provider_instances.import_source` so a later import
+    /// can tell an unchanged account ([`AccountImportItemStatus::AlreadyUpToDate`]) from one
+    /// whose upstream snapshot moved ([`AccountImportItemStatus::Refreshable`]).
     pub source_fingerprint: String,
+    /// The external store's own key for this account, when it declares one.
+    ///
+    /// Only a fallback anchor: an account whose snapshot carries no mailbox is still
+    /// de-duplicable through the store's own id.
+    pub external_account_key: Option<String>,
     /// Human-readable origin for diagnostics (never a credential).
     pub source: String,
 }
@@ -150,6 +154,7 @@ pub struct ExternalAccountCandidate {
 impl fmt::Debug for ExternalAccountCandidate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ExternalAccountCandidate")
+            .field("adapter_id", &self.adapter_id)
             .field("source_kind", &self.source_kind)
             .field("driver", &self.driver)
             .field("instance_id", &self.instance_id)
@@ -210,9 +215,31 @@ impl ExternalAccountCandidate {
             config.plan_label_source = Some("import".to_string());
         }
         config.storage_layout = StorageLayout::AuthOverlay;
-        config.import_source = Some(format!("{}:{}", self.source_kind, self.source_fingerprint));
+        config.import_source = Some(self.import_source());
         self.fold_claude_api_key_overlay(&mut config);
         config
+    }
+
+    /// The provenance string this candidate persists: `<adapter_id>:<engine>:<fingerprint>`.
+    ///
+    /// The adapter namespace is what makes "same account, different source" observable: two
+    /// adapters that both discover one credential agree on identity but disagree here, and
+    /// that is precisely the cross-source conflict the preview has to report.
+    pub fn import_source(&self) -> String {
+        format_import_source(
+            &self.adapter_id,
+            self.source_kind.as_str(),
+            &self.source_fingerprint,
+        )
+    }
+
+    /// The credential identity fingerprint this candidate is de-duplicated on.
+    pub fn credential_fingerprint(&self) -> Option<String> {
+        identity::credential_fingerprint(
+            self.account_identifier.as_deref(),
+            self.auth_method.as_deref(),
+            self.external_account_key.as_deref(),
+        )
     }
 
     /// Folds an API-key Claude account's environment overlay into the persisted configuration.
@@ -235,22 +262,15 @@ impl ExternalAccountCandidate {
         }
     }
 
-    fn account_key(&self) -> Option<String> {
-        self.account_identifier
-            .as_deref()
-            .map(|value| value.trim().to_lowercase())
-            .filter(|value| !value.is_empty())
-    }
-
-    /// Identity used for de-duplication: an account is unique per `(driver, region, email)`.
+    /// Identity used for de-duplication: an account is unique per
+    /// `(target engine, credential fingerprint)`.
+    ///
+    /// The engine is part of the key so one mailbox across two engines never collides; the
+    /// fingerprint folds in the credential shape so one engine may hold an OAuth and an
+    /// API-key account for the same mailbox at once.
     fn identity_key(&self) -> Option<String> {
-        self.account_key().map(|key| {
-            format!(
-                "{}:{}:{key}",
-                self.driver,
-                self.region.as_deref().unwrap_or("")
-            )
-        })
+        self.credential_fingerprint()
+            .map(|fingerprint| identity::identity_key(&self.driver, &fingerprint))
     }
 }
 
@@ -355,29 +375,56 @@ impl AccountImportService {
         Self { anchors }
     }
 
-    /// Discovers every candidate visible under `roots`.
+    /// The registry this service discovers through.
+    pub fn registry(&self) -> AccountImportRegistry {
+        default_registry()
+    }
+
+    /// Resolves one adapter by id, or `None` when this build registers no such source.
+    pub fn adapter(&self, adapter_id: &str) -> Option<std::sync::Arc<dyn AccountImportAdapter>> {
+        self.registry().get(adapter_id)
+    }
+
+    /// Probes one adapter's local data root.
+    pub fn probe(
+        &self,
+        adapter_id: &str,
+        explicit: Option<&Path>,
+    ) -> Result<AccountImportRoot, ProviderServiceError> {
+        let adapter = self.require_adapter(adapter_id)?;
+        Ok(adapter.probe_root(&self.anchors.home, explicit))
+    }
+
+    /// Discovers every candidate one adapter can see.
     ///
     /// Discovery is strictly read-only: a missing or unreadable source directory yields no
     /// candidates rather than an error, because an import preview must work on a machine
     /// where only some of the stores exist.
     pub fn discover(
         &self,
-        roots: &AccountImportSourceRoots,
+        adapter_id: &str,
+        root: &AccountImportRoot,
     ) -> Result<AccountImportDiscovery, ProviderServiceError> {
-        let mut discovery = AccountImportDiscovery::default();
-        for kind in AccountImportSourceKind::ALL {
-            let Some(root) = roots.root_for(kind) else {
-                continue;
-            };
-            let read = sources::read_source_root(self, kind, root)?;
-            discovery.candidates.extend(read.candidates);
-            discovery.unreadable.extend(read.unreadable);
-        }
+        let adapter = self.require_adapter(adapter_id)?;
+        let mut discovery = adapter.discover(root, &self.anchors)?;
         discovery.candidates = dedupe_candidates(discovery.candidates);
         Ok(discovery)
     }
 
+    fn require_adapter(
+        &self,
+        adapter_id: &str,
+    ) -> Result<std::sync::Arc<dyn AccountImportAdapter>, ProviderServiceError> {
+        self.adapter(adapter_id).ok_or_else(|| {
+            ProviderServiceError::invalid(format!("unknown import adapter '{adapter_id}'"))
+        })
+    }
+
     /// Classifies discovered candidates against the instances already in the control plane.
+    ///
+    /// The anchor is **engine + credential fingerprint**, so a candidate only ever meets an
+    /// existing row that is genuinely the same account. When it does, the adapter namespace
+    /// recorded on that row decides between a plain refresh and a cross-source conflict.
     pub fn preview(
         &self,
         discovery: AccountImportDiscovery,
@@ -394,33 +441,24 @@ impl AccountImportService {
             let existing_by_id = existing
                 .iter()
                 .find(|record| record.config.instance_id == id);
-            let existing_by_account = candidate.account_key().and_then(|key| {
-                existing.iter().find(|record| {
-                    record.config.driver == candidate.driver
-                        && record
-                            .config
-                            .account_identifier
-                            .as_deref()
-                            .map(|value| value.trim().to_lowercase() == key)
-                            .unwrap_or(false)
-                })
+            // Identity, not mailbox: a row only matches when it is the same engine holding the
+            // same credential. A row of another engine, or of the same engine with a different
+            // credential shape, is deliberately invisible here.
+            let existing_by_identity = candidate.credential_fingerprint().and_then(|fingerprint| {
+                let key = identity::identity_key(&candidate.driver, &fingerprint);
+                existing
+                    .iter()
+                    .find(|record| record_identity_key(record) == Some(key.clone()))
             });
 
-            let (status, message) = if let Some(record) = existing_by_account {
-                if regions_conflict(record.config.region.as_deref(), candidate.region.as_deref()) {
-                    (
-                        AccountImportItemStatus::Conflict,
-                        Some(format!(
-                            "instance '{}' already holds this account in region '{}'",
-                            record.config.instance_id,
-                            record.config.region.as_deref().unwrap_or("unknown")
-                        )),
-                    )
+            let (status, message) = if let Some(record) = existing_by_identity {
+                if let Some(conflict) = cross_source_conflict(record, &candidate) {
+                    conflict
                 } else {
                     classify_existing(
                         record,
                         &candidate,
-                        "same driver/account already imported as '{}'",
+                        "same engine and credential already imported as '{}'",
                         record.config.instance_id.as_str(),
                     )
                 }
@@ -472,14 +510,22 @@ impl AccountImportService {
         }
         preview
     }
-
-    /// Folds an absolute source path into an ADR-0020 portable anchor.
-    pub(super) fn fold_path(&self, raw: &str) -> Result<PortablePath, ProviderServiceError> {
-        self.anchors.fold_portable(Path::new(raw.trim()))
-    }
 }
 
-/// True when `record` already describes exactly this candidate's driver and account.
+/// The identity key an already-persisted row presents, or `None` when it carries no anchor.
+fn record_identity_key(record: &ProviderInstanceRecord) -> Option<String> {
+    identity::credential_fingerprint(
+        record.config.account_identifier.as_deref(),
+        record.config.auth_method.as_deref(),
+        None,
+    )
+    .map(|fingerprint| identity::identity_key(&record.config.driver, &fingerprint))
+}
+
+/// True when `record` already describes exactly this candidate's engine and credential.
+///
+/// A row that carries no credential anchor at all is compared on engine alone: it was
+/// created outside any import, so there is nothing to disagree with.
 fn same_driver_and_account(
     record: &ProviderInstanceRecord,
     candidate: &ExternalAccountCandidate,
@@ -491,27 +537,52 @@ fn same_driver_and_account(
         return false;
     }
     match (
-        candidate.account_key(),
-        record.config.account_identifier.as_deref(),
+        candidate.credential_fingerprint(),
+        record_identity_key(record),
     ) {
-        (Some(left), Some(right)) => left == right.trim().to_lowercase(),
-        (None, None) => true,
-        _ => false,
+        (Some(left), Some(right)) => identity::identity_key(&candidate.driver, &left) == right,
+        _ => true,
     }
+}
+
+/// Reports the conflict that arises when two sources both claim one credential.
+///
+/// A row written by a *different* adapter already owns this engine+credential anchor, so
+/// importing it again would silently re-point the instance at a second upstream store. The
+/// historical two-segment provenance carries no adapter namespace and is therefore treated
+/// as "not yet namespaced" — it migrates on the next import rather than alarming.
+fn cross_source_conflict(
+    record: &ProviderInstanceRecord,
+    candidate: &ExternalAccountCandidate,
+) -> Option<(AccountImportItemStatus, Option<String>)> {
+    let stored = record.config.import_source.as_deref()?;
+    let parsed = parse_import_source(stored)?;
+    let adapter_id = parsed.adapter_id?;
+    if adapter_id == candidate.adapter_id {
+        return None;
+    }
+    Some((
+        AccountImportItemStatus::Conflict,
+        Some(format!(
+            "instance '{}' already holds this credential from import source '{}'",
+            record.config.instance_id, adapter_id
+        )),
+    ))
 }
 
 /// Decides between "unchanged" and "moved upstream" for an already-imported candidate.
 ///
-/// The persisted `import_source` is the neutral `kind:fingerprint` pair this module writes, so
-/// a row imported before this field existed simply reads as `Refreshable` once: the first
-/// re-import adopts the fingerprint, and every later one is a no-op.
+/// The persisted `import_source` is compared against the three-segment value this candidate
+/// would write. A row still carrying the historical two-segment form, or one imported before
+/// the field existed at all, reads as `Refreshable` **once**: the first re-import adopts the
+/// namespaced provenance and every later one is a no-op.
 fn classify_existing(
     record: &ProviderInstanceRecord,
     candidate: &ExternalAccountCandidate,
     template: &str,
     argument: &str,
 ) -> (AccountImportItemStatus, Option<String>) {
-    let expected = format!("{}:{}", candidate.source_kind, candidate.source_fingerprint);
+    let expected = candidate.import_source();
     let unchanged = record.config.import_source.as_deref() == Some(expected.as_str());
     let status = if unchanged {
         AccountImportItemStatus::AlreadyUpToDate
@@ -632,11 +703,6 @@ pub(super) fn sanitize_instance_id(raw: &str, driver: &DriverKind) -> ProviderIn
     candidate.truncate(64);
     ProviderInstanceId::parse(candidate)
         .unwrap_or_else(|_| ProviderInstanceId::default_for_driver(driver))
-}
-
-/// Resolves the source roots from environment overrides (used by the service facade).
-pub(super) fn default_roots() -> AccountImportSourceRoots {
-    AccountImportSourceRoots::from_env()
 }
 
 #[cfg(test)]

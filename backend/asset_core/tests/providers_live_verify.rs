@@ -1992,8 +1992,15 @@ fn fingerprint_source_root(root: &Path) -> Result<SourceFingerprint, String> {
 /// A machine with no external store skips cleanly: the absence of a third-party directory is a
 /// normal state, not a gate failure.
 async fn import_readonly_phase(service: &ProviderService, recorder: &mut Recorder) -> Value {
-    let roots = agent_providers::AccountImportSourceRoots::from_env();
-    let Some(root) = roots.shared.clone() else {
+    const IMPORT_ADAPTER_ID: &str = "cockpit_tools";
+    let probed = match service.probe_import_root(IMPORT_ADAPTER_ID, None) {
+        Ok(probed) => probed,
+        Err(error) => {
+            recorder.fail("import", format!("adapter probe failed: {error}"));
+            return json!({ "status": "failed", "error": error.to_string() });
+        }
+    };
+    let Some(root) = probed.root.clone() else {
         return json!({
             "status": "skipped",
             "reason": "no external account data directory on this host",
@@ -2024,7 +2031,10 @@ async fn import_readonly_phase(service: &ProviderService, recorder: &mut Recorde
         });
     };
 
-    let preview = match service.preview_account_import(&roots).await {
+    let preview = match service
+        .preview_account_import(IMPORT_ADAPTER_ID, None)
+        .await
+    {
         Ok(preview) => preview,
         Err(error) => {
             recorder.fail("import", format!("read-only preview failed: {error}"));
@@ -2122,7 +2132,7 @@ async fn import_readonly_phase(service: &ProviderService, recorder: &mut Recorde
     json!({
         "status": status,
         "root": root.display().to_string(),
-        "rootOrigin": roots.origin.map(|origin| origin.as_str()),
+        "rootOrigin": probed.origin,
         "entriesFingerprinted": before.len(),
         "changedEntries": attributable,
         "addedEntries": added,

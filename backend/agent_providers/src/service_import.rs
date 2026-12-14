@@ -9,6 +9,8 @@
 //! its own: the two-stage lightweight handshake probe for freshly imported instances is
 //! dispatched by the host as an ADR-0017 pipeline task (see `report.probed`).
 
+use std::path::Path;
+
 use agent_contracts::{
     DriverKind, PortablePath, ProviderInstanceConfig, ProviderInstanceId, StorageLayout,
 };
@@ -16,9 +18,9 @@ use agent_contracts::{
 use crate::{
     account_import::{
         claude_api_key_plan, ensure_materializable, materialize_native_credential,
-        native_home_anchor, overlay_anchor, write_private_file, AccountImportItemStatus,
-        AccountImportPreview, AccountImportReport, AccountImportService, AccountImportSourceRoots,
-        ExternalAccountCandidate,
+        native_home_anchor, overlay_anchor, write_private_file, AccountImportAdapterDescriptor,
+        AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportRoot,
+        AccountImportService, ExternalAccountCandidate,
     },
     domain::ProviderInstanceRecord,
     env_secrets,
@@ -28,6 +30,23 @@ use crate::{
 };
 
 use super::{ProviderCredentialWrite, ProviderService};
+
+/// One registered import source plus what its probe found on this machine.
+///
+/// The descriptor half is static and vendor-declared; the probe half is what makes the
+/// source picker honest about a machine that simply does not have that store.
+#[derive(Clone, Debug)]
+pub struct AccountImportAdapterStatus {
+    pub descriptor: AccountImportAdapterDescriptor,
+    /// The directory this adapter would read, when it found one.
+    pub root: Option<String>,
+    /// Stable machine identifier of the probe step that produced `root`.
+    pub root_origin: Option<String>,
+    /// Human-readable explanation of how the root was located.
+    pub detail: String,
+    /// True when the probe found a readable data root.
+    pub detected: bool,
+}
 
 /// Refuses a candidate this build cannot turn into an instance the engine can authenticate
 /// with, **before** any row is written.
@@ -63,41 +82,96 @@ pub struct GatewayInstanceRequest {
 impl ProviderService {
     // ---- external account import ----------------------------------------
 
-    /// Reads every configured external account store and classifies what an apply would do.
+    /// Lists every registered import source and what its probe found on this machine.
+    ///
+    /// Probing is read-only and cheap: an adapter that finds nothing reports `detected:
+    /// false` instead of failing, because the source picker must work on a machine that has
+    /// none of the stores.
+    pub fn list_import_adapters(&self) -> Vec<AccountImportAdapterStatus> {
+        let service = AccountImportService::new(self.anchors.clone());
+        service
+            .registry()
+            .adapters()
+            .iter()
+            .map(|adapter| {
+                let descriptor = adapter.descriptor();
+                let probed = adapter.probe_root(&self.anchors.home, None);
+                let detected = probed.detected();
+                AccountImportAdapterStatus {
+                    descriptor,
+                    root: probed
+                        .root
+                        .as_ref()
+                        .map(|path| path.to_string_lossy().to_string()),
+                    root_origin: probed.origin,
+                    detail: probed.detail,
+                    detected,
+                }
+            })
+            .collect()
+    }
+
+    /// Resolves one adapter's local data root, refusing an unknown `adapter_id`.
+    pub fn probe_import_root(
+        &self,
+        adapter_id: &str,
+        path: Option<&Path>,
+    ) -> Result<AccountImportRoot, ProviderServiceError> {
+        AccountImportService::new(self.anchors.clone()).probe(adapter_id, path)
+    }
+
+    /// Reads one adapter's account store and classifies what an apply would do.
     ///
     /// Strictly read-only: no file under a source root is opened for writing.
     pub async fn preview_account_import(
         &self,
-        roots: &AccountImportSourceRoots,
+        adapter_id: &str,
+        path: Option<&Path>,
     ) -> Result<AccountImportPreview, ProviderServiceError> {
         let service = AccountImportService::new(self.anchors.clone());
-        let discovery = service.discover(roots)?;
+        let root = service.probe(adapter_id, path)?;
+        let discovery = service.discover(adapter_id, &root)?;
         let existing = self.repository.list_instances().await?;
         Ok(service.preview(discovery, &existing))
     }
 
-    /// Applies an import using the environment-resolved source roots.
+    /// Applies an import using the environment-resolved source roots of the first adapter.
     pub async fn apply_account_import(&self) -> Result<AccountImportReport, ProviderServiceError> {
-        self.apply_account_import_with_progress(&crate::account_import::default_roots(), None)
+        let adapter_id = crate::account_import::default_registry()
+            .descriptors()
+            .first()
+            .map(|descriptor| descriptor.adapter_id)
+            .unwrap_or_default();
+        self.apply_account_import_with_progress(adapter_id, None, None, false, None)
             .await
     }
 
-    /// Applies an import from explicit roots.
+    /// Applies an import from one adapter.
     ///
     /// `New` candidates are created and `Refreshable` ones are updated in place; `Conflict` and
     /// `AlreadyUpToDate` are skipped. Re-running the same import is a no-op, which is what
     /// makes the neutral `import_source` fingerprint worth persisting.
+    ///
+    /// `selected_instance_ids` narrows the pass to the candidates the user ticked; `None`
+    /// means "every actionable candidate", which is what the CLI does. `auto_probe` gates
+    /// only the **report**: this crate never spawns a probe itself, so a caller that does not
+    /// intend to probe asks for a report whose `probed` list is empty rather than reading a
+    /// list it would then have to ignore.
     ///
     /// For every applied candidate the raw snapshot lands in the `0600` credential store and is
     /// then converted into the target engine's native `AuthOverlay` credential file, so the
     /// account is usable the moment the import returns — no second sign-in.
     pub async fn apply_account_import_with_progress(
         &self,
-        roots: &AccountImportSourceRoots,
+        adapter_id: &str,
+        path: Option<&Path>,
+        selected_instance_ids: Option<&[ProviderInstanceId]>,
+        auto_probe: bool,
         progress: Option<ProgressCallback>,
     ) -> Result<AccountImportReport, ProviderServiceError> {
         let service = AccountImportService::new(self.anchors.clone());
-        let discovery = service.discover(roots)?;
+        let root = service.probe(adapter_id, path)?;
+        let discovery = service.discover(adapter_id, &root)?;
         let existing = self.repository.list_instances().await?;
         let preview = service.preview(discovery.clone(), &existing);
 
@@ -120,6 +194,14 @@ impl ProviderService {
                 AccountImportItemStatus::New | AccountImportItemStatus::Refreshable
             ) {
                 continue;
+            }
+            // An explicitly ticked set is an allow-list, never a hint: a candidate the user
+            // did not tick must not be imported even when it is perfectly importable.
+            if let Some(selected) = selected_instance_ids {
+                if !selected.contains(&item.instance_id) {
+                    report.skipped += 1;
+                    continue;
+                }
             }
             let Some(candidate) = discovery
                 .candidates
@@ -180,7 +262,11 @@ impl ProviderService {
                 }
             };
             match self.materialize_imported_credential(&record, candidate) {
-                Ok(()) => report.probed.push(instance_id),
+                Ok(()) => {
+                    if auto_probe {
+                        report.probed.push(instance_id);
+                    }
+                }
                 Err(error) => report
                     .failed
                     .push(crate::account_import::AccountImportFailure {
@@ -333,34 +419,40 @@ impl ProviderService {
         Ok(())
     }
 
-    /// Re-imports one already-existing account without disturbing anything the user edited    /// locally beyond the provenance fields the importer owns.
+    /// Re-imports one already-existing account without disturbing anything the user edited
+    /// locally beyond the provenance fields the importer owns.
     ///
-    /// The target is resolved by `(driver, account)` as well as by instance id: an account the
-    /// user renamed after the first import must still refresh **in place**, because deleting and
-    /// recreating it would throw away its model preferences, `role_notes` and business bindings.
+    /// The target is resolved by `(engine, credential fingerprint)` as well as by instance id:
+    /// an account the user renamed after the first import must still refresh **in place**,
+    /// because deleting and recreating it would throw away its model preferences, `role_notes`
+    /// and business bindings.
     async fn refresh_imported_instance(
         &self,
         candidate: &ExternalAccountCandidate,
         credential: Option<ProviderCredentialWrite>,
     ) -> Result<ProviderInstanceId, ProviderServiceError> {
         let existing = self.list_instances().await?;
+        let identity = candidate.credential_fingerprint().map(|fingerprint| {
+            crate::account_import::identity::identity_key(&candidate.driver, &fingerprint)
+        });
         let target = existing
             .iter()
             .find(|record| record.config.instance_id == candidate.instance_id)
             .or_else(|| {
-                let key = candidate
-                    .account_identifier
-                    .as_deref()?
-                    .trim()
-                    .to_lowercase();
+                let key = identity.as_ref()?;
                 existing.iter().find(|record| {
-                    record.config.driver == candidate.driver
-                        && record
-                            .config
-                            .account_identifier
-                            .as_deref()
-                            .map(|value| value.trim().to_lowercase() == key)
-                            .unwrap_or(false)
+                    crate::account_import::identity::credential_fingerprint(
+                        record.config.account_identifier.as_deref(),
+                        record.config.auth_method.as_deref(),
+                        None,
+                    )
+                    .map(|fingerprint| {
+                        &crate::account_import::identity::identity_key(
+                            &record.config.driver,
+                            &fingerprint,
+                        ) == key
+                    })
+                    .unwrap_or(false)
                 })
             })
             .cloned()
@@ -372,11 +464,9 @@ impl ProviderService {
         let mut config = target.config;
         // Only the importer-owned provenance moves; identity, layout, directories, model
         // preferences, role notes and business bindings stay exactly as the user configured
-        // them.
-        config.import_source = Some(format!(
-            "{}:{}",
-            candidate.source_kind, candidate.source_fingerprint
-        ));
+        // them. Writing the three-segment form here is what migrates a row off the
+        // historical two-segment provenance.
+        config.import_source = Some(candidate.import_source());
         if config.account_identifier.is_none() {
             config.account_identifier = candidate.account_identifier.clone();
         }

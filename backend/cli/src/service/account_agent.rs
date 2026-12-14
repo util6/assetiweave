@@ -25,9 +25,16 @@ use crate::view_models::{
 };
 use agent_contracts::{DriverKind, ProviderInstanceId, StorageLayout, UsageRefreshTrigger};
 use agent_providers::{
-    AccountImportItemStatus, AccountImportSourceRoots, ProviderInstanceRecord, ProviderService,
-    ProviderServiceError, UsageRefreshOutcome, UsageSource,
+    AccountImportItemStatus, ProviderInstanceRecord, ProviderService, ProviderServiceError,
+    UsageRefreshOutcome, UsageSource,
 };
+
+/// The import source `aiwc account import` reads.
+///
+/// The CLI command surface is unchanged: `--source` still names a data directory, and that
+/// directory belongs to the built-in adapter. Adding a second source must not change what an
+/// existing `--source` invocation reads.
+const IMPORT_ADAPTER_ID: &str = "cockpit_tools";
 
 /// `aiwc account` 的控制面账号资产操作集合。
 pub struct AgentAccountOperations<'a> {
@@ -172,15 +179,19 @@ impl<'a> AgentAccountOperations<'a> {
         &self,
         source: Option<&str>,
     ) -> Result<AccountImportPreviewViewModel, CliError> {
-        let roots = resolve_roots(source).map_err(|error| *error)?;
+        let path = resolve_source_path(source).map_err(|error| *error)?;
+        let root = self
+            .service
+            .probe_import_root(IMPORT_ADAPTER_ID, path.as_deref())
+            .map_err(map_error)?;
         let preview = self
             .service
-            .preview_account_import(&roots)
+            .preview_account_import(IMPORT_ADAPTER_ID, path.as_deref())
             .await
             .map_err(map_error)?;
         Ok(AccountImportPreviewViewModel {
-            root: roots.shared.as_ref().map(|path| path.display().to_string()),
-            root_origin: roots.origin.map(|origin| origin.as_str().to_string()),
+            root: root.root.as_ref().map(|path| path.display().to_string()),
+            root_origin: root.origin,
             items: preview
                 .items
                 .iter()
@@ -226,10 +237,19 @@ impl<'a> AgentAccountOperations<'a> {
         &self,
         source: Option<&str>,
     ) -> Result<AccountImportReportViewModel, CliError> {
-        let roots = resolve_roots(source).map_err(|error| *error)?;
+        let path = resolve_source_path(source).map_err(|error| *error)?;
+        // The CLI keeps its existing contract: it chains the lightweight handshake probe for
+        // every instance whose native `AuthOverlay` credential was just materialized, so it
+        // asks for the probe list explicitly rather than inheriting the desktop default.
         let report = self
             .service
-            .apply_account_import_with_progress(&roots, None)
+            .apply_account_import_with_progress(
+                IMPORT_ADAPTER_ID,
+                path.as_deref(),
+                None,
+                true,
+                None,
+            )
             .await
             .map_err(map_error)?;
 
@@ -262,9 +282,14 @@ impl<'a> AgentAccountOperations<'a> {
             }
         }
 
+        let root = self
+            .service
+            .probe_import_root(IMPORT_ADAPTER_ID, path.as_deref())
+            .map_err(map_error)?;
+
         Ok(AccountImportReportViewModel {
-            root: roots.shared.as_ref().map(|path| path.display().to_string()),
-            root_origin: roots.origin.map(|origin| origin.as_str().to_string()),
+            root: root.root.as_ref().map(|path| path.display().to_string()),
+            root_origin: root.origin,
             imported: report
                 .imported
                 .iter()
@@ -337,11 +362,12 @@ fn item_status(status: AccountImportItemStatus) -> &'static str {
     }
 }
 
-/// Resolves the external account roots for this invocation.
+/// Resolves the external account data directory for this invocation.
 ///
 /// An explicit `--source` must exist: silently falling back to the environment probe would
-/// make a preview read a directory the user did not name.
-fn resolve_roots(source: Option<&str>) -> Result<AccountImportSourceRoots, Box<CliError>> {
+/// make a preview read a directory the user did not name. `None` means "run the adapter's
+/// full probe", which is the historical behaviour of omitting the flag.
+fn resolve_source_path(source: Option<&str>) -> Result<Option<PathBuf>, Box<CliError>> {
     match source {
         Some(raw) => {
             let path = PathBuf::from(raw);
@@ -352,9 +378,9 @@ fn resolve_roots(source: Option<&str>) -> Result<AccountImportSourceRoots, Box<C
                     "pass an existing external account data directory",
                 )));
             }
-            Ok(AccountImportSourceRoots::shared(path))
+            Ok(Some(path))
         }
-        None => Ok(AccountImportSourceRoots::from_env()),
+        None => Ok(None),
     }
 }
 
