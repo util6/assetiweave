@@ -51,38 +51,37 @@ use view::{build_pricing_catalog_views, ActivePricingContext};
 impl AppService {
     async fn load_active_pricing_context(&self) -> AppResult<ActivePricingContext> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
 
-        let rate = load_usd_to_cny_rate_sqlx(pool, tenant_id)
+        let rate = load_usd_to_cny_rate_sqlx(pool)
             .await
             .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
-        let channel = get_pricing_metadata_sqlx(pool, tenant_id, "active_source_channel")
+        let channel = get_pricing_metadata_sqlx(pool, "active_source_channel")
             .await
             .ok()
             .flatten()
             .unwrap_or_else(|| "bundled".to_string());
-        let version = get_pricing_metadata_sqlx(pool, tenant_id, "catalog_version")
+        let version = get_pricing_metadata_sqlx(pool, "catalog_version")
             .await
             .ok()
             .flatten()
             .unwrap_or_else(|| "bundled".to_string());
-        let last_updated = get_pricing_metadata_sqlx(pool, tenant_id, "last_synced_at")
+        let last_updated = get_pricing_metadata_sqlx(pool, "last_synced_at")
             .await
             .ok()
             .flatten()
             .unwrap_or_default();
 
-        let local_rows: Vec<LocalPricingRow> = load_local_model_pricing_sqlx(pool, tenant_id)
+        let local_rows: Vec<LocalPricingRow> = load_local_model_pricing_sqlx(pool)
             .await
             .unwrap_or_default()
             .into_iter()
             .map(LocalPricingRow::from)
             .collect();
-        let resolver = load_local_pricing_resolver_sqlx(pool, tenant_id, rate).await?;
+        let resolver = load_local_pricing_resolver_sqlx(pool, rate).await?;
         // A ledger read failure must surface: silently substituting an empty ledger
         // would report every model as auto-matched and hide manual rebinds/ignores.
-        let bindings = load_local_model_bindings_sqlx(pool, tenant_id).await?;
-        let model_tags = load_model_tags_sqlx(pool, tenant_id).await?;
+        let bindings = load_local_model_bindings_sqlx(pool).await?;
+        let model_tags = load_model_tags_sqlx(pool).await?;
 
         Ok(ActivePricingContext {
             rate,
@@ -98,10 +97,9 @@ impl AppService {
 
     async fn build_pricing_status(&self) -> AppResult<ModelPricingStatusDto> {
         let ctx = self.load_active_pricing_context().await?;
-        let distinct_local =
-            load_distinct_observed_provider_models_sqlx(self.db.pool(), self.tenant_id())
-                .await
-                .unwrap_or_default();
+        let distinct_local = load_distinct_observed_provider_models_sqlx(self.db.pool())
+            .await
+            .unwrap_or_default();
         let views = build_pricing_catalog_views(&ctx, distinct_local);
 
         Ok(ModelPricingStatusDto {
@@ -121,10 +119,9 @@ impl AppService {
 
     pub async fn get_model_pricing_catalog(&self) -> AppResult<ModelPricingCatalogDto> {
         let ctx = self.load_active_pricing_context().await?;
-        let distinct_local =
-            load_distinct_observed_provider_models_sqlx(self.db.pool(), self.tenant_id())
-                .await
-                .unwrap_or_default();
+        let distinct_local = load_distinct_observed_provider_models_sqlx(self.db.pool())
+            .await
+            .unwrap_or_default();
         let views = build_pricing_catalog_views(&ctx, distinct_local);
 
         Ok(ModelPricingCatalogDto {
@@ -148,13 +145,7 @@ impl AppService {
         if !(rate.is_finite() && rate > 0.0) {
             return Err(AppError::Validation("汇率必须为正数".to_string()));
         }
-        set_pricing_metadata_sqlx(
-            self.db.pool(),
-            self.tenant_id(),
-            "usd_to_cny_rate",
-            &rate.to_string(),
-        )
-        .await?;
+        set_pricing_metadata_sqlx(self.db.pool(), "usd_to_cny_rate", &rate.to_string()).await?;
         self.build_pricing_status().await
     }
 
@@ -180,8 +171,7 @@ impl AppService {
             reasoning_per_million: entry.reasoning_per_million,
             output_per_million: entry.output_per_million,
         };
-        upsert_local_override_price_sqlx(self.db.pool(), self.tenant_id(), &base_id, &price)
-            .await?;
+        upsert_local_override_price_sqlx(self.db.pool(), &base_id, &price).await?;
         self.build_pricing_status().await
     }
 
@@ -295,13 +285,11 @@ impl AppService {
         target: Option<&str>,
     ) -> AppResult<ModelPricingStatusDto> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
 
         match target {
             Some(target_id) => {
                 upsert_local_model_binding_sqlx(
                     pool,
-                    tenant_id,
                     raw_model,
                     "",
                     LocalBindingAction::Rebind,
@@ -315,7 +303,6 @@ impl AppService {
                 // back to its canonical base.
                 revert_local_model_binding_to_auto_sqlx(
                     pool,
-                    tenant_id,
                     raw_model,
                     "",
                     canonical_base_model(raw_model).as_deref(),
@@ -350,7 +337,7 @@ impl AppService {
 
     /// The ledger's explicit rebind target for one raw model spelling, if any.
     async fn ledger_rebind_target(&self, raw_model: &str) -> AppResult<Option<String>> {
-        let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id()).await?;
+        let bindings = load_local_model_bindings_sqlx(self.db.pool()).await?;
         Ok(find_rebind_target_for_raw(&bindings, raw_model))
     }
 
@@ -358,7 +345,7 @@ impl AppService {
     /// active rebind target → existing self-canonical `local_model_pricing` row →
     /// ledger rebind target for raw spelling → canonical base → existing `local_model_pricing` key.
     async fn normalize_lock_base_id(&self, model_id: &str) -> AppResult<String> {
-        let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id()).await?;
+        let bindings = load_local_model_bindings_sqlx(self.db.pool()).await?;
         if let Some(target) = find_active_rebind_target(&bindings, model_id) {
             return Ok(target);
         }
@@ -372,7 +359,7 @@ impl AppService {
         // if raw model `X` was rebound to `Y` while base `X` still exists in
         // `local_model_pricing`, unlocking `X` must not redirect onto `Y`.
         if is_self_canonical {
-            if get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), model_id)
+            if get_local_model_pricing_sqlx(self.db.pool(), model_id)
                 .await?
                 .is_some()
             {
@@ -380,7 +367,7 @@ impl AppService {
             }
             if let Some(base) = canonical.as_deref() {
                 if base != model_id
-                    && get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), base)
+                    && get_local_model_pricing_sqlx(self.db.pool(), base)
                         .await?
                         .is_some()
                 {
@@ -401,7 +388,7 @@ impl AppService {
                 return Ok(base.to_string());
             }
         }
-        if get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), model_id)
+        if get_local_model_pricing_sqlx(self.db.pool(), model_id)
             .await?
             .is_some()
         {
@@ -420,7 +407,7 @@ impl AppService {
         base_id: &str,
         rate: f64,
     ) -> AppResult<Option<LocalOverridePrice>> {
-        let rows = load_local_model_pricing_sqlx(self.db.pool(), self.tenant_id()).await?;
+        let rows = load_local_model_pricing_sqlx(self.db.pool()).await?;
         Ok(rows
             .iter()
             .filter(|row| row.base_model_id.trim() != base_id)
@@ -442,14 +429,13 @@ impl AppService {
         let base_id = self.normalize_lock_base_id(&clean_id).await?;
 
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
 
         if !locked {
-            set_local_model_price_locked_sqlx(pool, tenant_id, &base_id, false).await?;
+            set_local_model_price_locked_sqlx(pool, &base_id, false).await?;
             return self.build_pricing_status().await;
         }
 
-        let existing = get_local_model_pricing_sqlx(pool, tenant_id, &base_id).await?;
+        let existing = get_local_model_pricing_sqlx(pool, &base_id).await?;
 
         let has_override = existing.as_ref().is_some_and(|row| {
             row.override_input_per_million.is_some() || row.override_output_per_million.is_some()
@@ -459,11 +445,11 @@ impl AppService {
         {
             // Re-locking a row that already carries an override (or is already locked):
             // just flip the flag, keep the user's price snapshot.
-            set_local_model_price_locked_sqlx(pool, tenant_id, &base_id, true).await?;
+            set_local_model_price_locked_sqlx(pool, &base_id, true).await?;
             return self.build_pricing_status().await;
         }
 
-        let rate = load_usd_to_cny_rate_sqlx(pool, tenant_id)
+        let rate = load_usd_to_cny_rate_sqlx(pool)
             .await
             .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
         let prices = match existing
@@ -478,7 +464,7 @@ impl AppService {
         .or_else(|| bundled_prices_cny(&base_id, rate))
         .ok_or_else(|| AppError::NotFound(format!("未找到可上锁的模型价格: {base_id}")))?;
 
-        upsert_local_override_price_sqlx(pool, tenant_id, &base_id, &prices).await?;
+        upsert_local_override_price_sqlx(pool, &base_id, &prices).await?;
         self.build_pricing_status().await
     }
 
@@ -494,12 +480,10 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
 
         if ignored {
             upsert_local_model_binding_sqlx(
                 pool,
-                tenant_id,
                 trimmed_raw,
                 provider.as_deref().unwrap_or(""),
                 LocalBindingAction::Ignore,
@@ -511,7 +495,6 @@ impl AppService {
             // deleting the row, so the raw model resolves again immediately.
             revert_local_model_binding_to_auto_sqlx(
                 pool,
-                tenant_id,
                 trimmed_raw,
                 provider.as_deref().unwrap_or(""),
                 canonical_base_model(trimmed_raw).as_deref(),
@@ -523,7 +506,7 @@ impl AppService {
     }
 
     pub async fn list_model_tags(&self) -> AppResult<Vec<ModelTagDefinitionDto>> {
-        Ok(load_model_tags_sqlx(self.db.pool(), self.tenant_id()).await?)
+        Ok(load_model_tags_sqlx(self.db.pool()).await?)
     }
 
     pub async fn upsert_model_tag(
@@ -532,8 +515,7 @@ impl AppService {
     ) -> AppResult<Vec<ModelTagDefinitionDto>> {
         let name = normalize_model_tag_name(&input.name).map_err(AppError::Validation)?;
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let mut tags = load_model_tags_sqlx(pool, tenant_id).await?;
+        let mut tags = load_model_tags_sqlx(pool).await?;
         let edit_id = input
             .id
             .as_deref()
@@ -567,7 +549,7 @@ impl AppService {
             });
         }
 
-        save_model_tags_sqlx(pool, tenant_id, &tags).await?;
+        save_model_tags_sqlx(pool, &tags).await?;
         self.runtime.notify_domain_events();
         Ok(tags)
     }
@@ -577,7 +559,7 @@ impl AppService {
         if clean_id.is_empty() {
             return Err(AppError::Validation("标签 ID 不能为空".to_string()));
         }
-        let tags = delete_model_tag_sqlx(self.db.pool(), self.tenant_id(), clean_id).await?;
+        let tags = delete_model_tag_sqlx(self.db.pool(), clean_id).await?;
         self.runtime.notify_domain_events();
         Ok(tags)
     }
@@ -587,8 +569,7 @@ impl AppService {
         tag_ids: Vec<String>,
     ) -> AppResult<Vec<ModelTagDefinitionDto>> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let tags = load_model_tags_sqlx(pool, tenant_id).await?;
+        let tags = load_model_tags_sqlx(pool).await?;
 
         let mut seen = std::collections::HashSet::new();
         let mut cleaned_ids = Vec::with_capacity(tag_ids.len());
@@ -615,7 +596,7 @@ impl AppService {
             reordered.push(tag);
         }
 
-        save_model_tags_sqlx(pool, tenant_id, &reordered).await?;
+        save_model_tags_sqlx(pool, &reordered).await?;
         self.runtime.notify_domain_events();
         Ok(reordered)
     }
@@ -635,8 +616,7 @@ impl AppService {
         let ordered_ids =
             validate_and_dedup_tag_ids(&tag_ids, &ctx.model_tags).map_err(AppError::Validation)?;
 
-        upsert_local_model_tag_ids_sqlx(self.db.pool(), self.tenant_id(), &base_id, &ordered_ids)
-            .await?;
+        upsert_local_model_tag_ids_sqlx(self.db.pool(), &base_id, &ordered_ids).await?;
         self.runtime.notify_domain_events();
         self.build_pricing_status().await
     }
@@ -672,7 +652,7 @@ impl AppService {
             return Ok(base);
         }
         if canonical.is_some()
-            && get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), clean_id)
+            && get_local_model_pricing_sqlx(self.db.pool(), clean_id)
                 .await?
                 .is_some()
         {

@@ -36,7 +36,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         updated_at: now.clone(),
     };
 
-    upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -132,7 +132,6 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
     // 1. First materialization: projection_version = 1
     reproject_conversation_session_sqlx(
         pool,
-        tenant_id,
         &source,
         &normalized,
         Some("hash-1"),
@@ -147,7 +146,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         "conversation-session",
         &[&source.id, &normalized.external_id],
     );
-    let detail = load_conversation_session_detail_sqlx(pool, tenant_id, &session_id)
+    let detail = load_conversation_session_detail_sqlx(pool, &session_id)
         .await
         .unwrap();
 
@@ -200,7 +199,6 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
 
     reproject_conversation_session_sqlx(
         pool,
-        tenant_id,
         &source,
         &updated_normalized,
         Some("hash-2"),
@@ -211,7 +209,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
     .await
     .unwrap();
 
-    let updated_detail = load_conversation_session_detail_sqlx(pool, tenant_id, &session_id)
+    let updated_detail = load_conversation_session_detail_sqlx(pool, &session_id)
         .await
         .unwrap();
 
@@ -220,7 +218,6 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
     // Verify observations track projection_version = 2
     let versions = load_conversation_session_versions_sqlx(
         pool,
-        tenant_id,
         &source.id,
         ConversationRecordKind::Session,
         Some("hash-2"),
@@ -237,12 +234,10 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
     );
 
     // 重复同步不再放大写入：在瘦身后命令收纳进 process.items，零件表仅留存 2 个中间零件
-    let part_row_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_parts WHERE tenant_id = ?1")
-            .bind(tenant_id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let part_row_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_parts")
+        .fetch_one(pool)
+        .await
+        .unwrap();
     assert_eq!(part_row_count, 2);
 
     drop(database);
@@ -281,7 +276,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -350,14 +345,13 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         }],
     };
 
-    import_conversation_sessions_sqlx(pool, tenant_id, &source, &[legacy_session], false)
+    import_conversation_sessions_sqlx(pool, &source, &[legacy_session], false)
         .await
         .unwrap();
 
     let session_id = stable_id("conversation-session", &[&source.id, "missing-session-1"]);
     // Mark session as missing = 1 AND attach response_translated_text in TurnProcess
-    sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE tenant_id = ?1 AND id = ?2")
-        .bind(tenant_id)
+    sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE id = ?1")
         .bind(&session_id)
         .execute(pool)
         .await
@@ -365,30 +359,24 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
     sqlx::query(
         r#"UPDATE conversation_turns
            SET process = '{"response_translated_text":"原始回答翻译"}'
-           WHERE tenant_id = ?1 AND session_id = ?2"#,
+           WHERE session_id = ?1"#,
     )
-    .bind(tenant_id)
     .bind(&session_id)
     .execute(pool)
     .await
     .unwrap();
 
-    let origins = load_sessions_for_reprojection_sqlx(
-        pool,
-        tenant_id,
-        None,
-        None,
-        &std::collections::BTreeSet::new(),
-    )
-    .await
-    .unwrap();
+    let origins =
+        load_sessions_for_reprojection_sqlx(pool, None, None, &std::collections::BTreeSet::new())
+            .await
+            .unwrap();
     assert_eq!(origins.len(), 1);
     assert_eq!(origins[0].session.id, session_id);
 
     // 1. Invariant guard rejects tampering with prompt/response or turn count.
     let mut bad_payload = origins[0].payload.clone();
     bad_payload.turns[0].prompt = "Tampered prompt".to_string();
-    let bad_report = apply_reprojected_sessions_sqlx(pool, tenant_id, &origins, &[bad_payload])
+    let bad_report = apply_reprojected_sessions_sqlx(pool, &origins, &[bad_payload])
         .await
         .unwrap();
     assert_eq!(bad_report.failed_sessions, 1);
@@ -409,29 +397,23 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         renderer: Some("compact_action".to_string()),
     });
 
-    let ok_report = apply_reprojected_sessions_sqlx(
-        pool,
-        tenant_id,
-        &origins,
-        std::slice::from_ref(&valid_payload),
-    )
-    .await
-    .unwrap();
+    let ok_report =
+        apply_reprojected_sessions_sqlx(pool, &origins, std::slice::from_ref(&valid_payload))
+            .await
+            .unwrap();
     assert_eq!(ok_report.updated_sessions, 1);
     assert_eq!(ok_report.failed_sessions, 0);
 
     // Verify missing = 1 intact & prompt/response intact & translation intact & ambient card persisted
-    let missing_after: i64 = sqlx::query_scalar(
-        "SELECT missing FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(&session_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let missing_after: i64 =
+        sqlx::query_scalar("SELECT missing FROM conversation_sessions WHERE id = ?1")
+            .bind(&session_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(missing_after, 1);
 
-    let detail = load_conversation_session_detail_sqlx(pool, tenant_id, &session_id)
+    let detail = load_conversation_session_detail_sqlx(pool, &session_id)
         .await
         .unwrap();
     assert_eq!(detail.turns[0].turn.prompt, "Original user prompt line");
@@ -454,14 +436,12 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
     );
 
     // 用量事实必须原样穿过重投影（只重算 parts/process，不碰 usage_json）。
-    let usage_raw: Option<String> = sqlx::query_scalar(
-        "SELECT usage_json FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(&session_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let usage_raw: Option<String> =
+        sqlx::query_scalar("SELECT usage_json FROM conversation_turns WHERE session_id = ?1")
+            .bind(&session_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     let usage =
         TurnUsage::decode_json(&usage_raw.expect("usage_json preserved")).expect("decodable usage");
     assert_eq!(usage.input_tokens, 42);
@@ -470,18 +450,12 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
     assert_eq!(usage.provider.as_deref(), Some("google"));
 
     // 3. Re-running with identical transformed state skips SQLite writes cleanly.
-    let origins_second = load_sessions_for_reprojection_sqlx(
-        pool,
-        tenant_id,
-        None,
-        None,
-        &std::collections::BTreeSet::new(),
-    )
-    .await
-    .unwrap();
+    let origins_second =
+        load_sessions_for_reprojection_sqlx(pool, None, None, &std::collections::BTreeSet::new())
+            .await
+            .unwrap();
     let second_report = apply_reprojected_sessions_sqlx(
         pool,
-        tenant_id,
         &origins_second,
         &[origins_second[0].payload.clone()],
     )

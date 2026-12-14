@@ -251,10 +251,9 @@ async fn startup_migrates_legacy_dev_override_into_managed_snapshot() {
         "migration must never delete the user's source directory"
     );
 
-    let adapters =
-        asset_core::store::list_conversation_adapters_sqlx(service.pool(), service.tenant_id())
-            .await
-            .expect("list adapters");
+    let adapters = asset_core::store::list_conversation_adapters_sqlx(service.pool())
+        .await
+        .expect("list adapters");
     let adapter = adapters
         .iter()
         .find(|adapter| adapter.id == "legacy-dev")
@@ -493,13 +492,12 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
     )
     .expect("tamper snapshot script");
 
-    let adapter =
-        asset_core::store::list_conversation_adapters_sqlx(service.pool(), service.tenant_id())
-            .await
-            .expect("list adapters")
-            .into_iter()
-            .find(|adapter| adapter.id == "legacy-dev")
-            .expect("adapter projection");
+    let adapter = asset_core::store::list_conversation_adapters_sqlx(service.pool())
+        .await
+        .expect("list adapters")
+        .into_iter()
+        .find(|adapter| adapter.id == "legacy-dev")
+        .expect("adapter projection");
 
     service
         .ensure_conversation_adapter_package_runtime_ready(&adapter)

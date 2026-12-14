@@ -177,23 +177,21 @@ async fn test_auto_fill_turn_started_at_from_sqlite() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
 
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
-         VALUES (?1, 'sess-autofill-1', 'src-1', 'claude-desktop', 'ext-1', 'Autofill Test', '2026-10-24T10:00:00Z', '2026-10-24T10:00:00Z', '', '', 0, '2026-10-24T10:00:00Z', '2026-10-24T10:00:00Z')",
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
+         VALUES ('sess-autofill-1', 'src-1', 'claude-desktop', 'ext-1', 'Autofill Test', '2026-10-24T10:00:00Z', '2026-10-24T10:00:00Z', '', '', 0, '2026-10-24T10:00:00Z', '2026-10-24T10:00:00Z')",
     )
-    .bind(tenant_id)
     .execute(service.db.pool())
     .await
     .unwrap();
 
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, started_at, imported_at) \
-         VALUES (?1, 'turn-autofill-1', 'sess-autofill-1', 1, '2026-10-24T10:05:00Z', '2026-10-24T10:05:00Z')",
+        "INSERT INTO conversation_turns (id, session_id, turn_index, started_at, imported_at) \
+         VALUES ('turn-autofill-1', 'sess-autofill-1', 1, '2026-10-24T10:05:00Z', '2026-10-24T10:05:00Z')",
     )
-    .bind(tenant_id)
     .execute(service.db.pool())
     .await
     .unwrap();
@@ -685,7 +683,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
 
     // 1. 准备测试适配器与数据源，并导入一个 3 轮会话
     let adapter = crate::backend::domain::ConversationAdapter {
@@ -719,10 +717,10 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -775,20 +773,13 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
         user_visible: Some(true),
     };
 
-    crate::backend::store::import_conversation_sessions_sqlx(
-        pool,
-        tenant_id,
-        &source,
-        &[session],
-        false,
-    )
-    .await
-    .unwrap();
+    crate::backend::store::import_conversation_sessions_sqlx(pool, &source, &[session], false)
+        .await
+        .unwrap();
 
     let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 's-wm-session-1'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 's-wm-session-1'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .unwrap();

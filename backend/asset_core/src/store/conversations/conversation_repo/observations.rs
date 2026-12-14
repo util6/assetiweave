@@ -23,7 +23,6 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub async fn load_conversation_session_versions_sqlx(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     record_kind: ConversationRecordKind,
     adapter_content_hash: Option<&str>,
@@ -31,8 +30,7 @@ pub async fn load_conversation_session_versions_sqlx(
     payload_policy_version: u32,
     projection_version: Option<u32>,
 ) -> StoreResult<std::collections::BTreeMap<String, String>> {
-    let Some(contract) = load_conversation_sync_cursor_sqlx(pool, tenant_id, source_id).await?
-    else {
+    let Some(contract) = load_conversation_sync_cursor_sqlx(pool, source_id).await? else {
         // 源尚未建立游标（首次同步）：差集为空，本轮全量。
         return Ok(std::collections::BTreeMap::new());
     };
@@ -79,7 +77,7 @@ pub async fn load_conversation_session_versions_sqlx(
             r#"
             SELECT external_id, source_fingerprint
             FROM conversation_sessions
-            WHERE tenant_id = ?1 AND source_id = ?2
+            WHERE source_id = ?1
               AND missing = 0
               AND source_fingerprint IS NOT NULL
               AND trim(source_fingerprint) <> ''
@@ -89,14 +87,13 @@ pub async fn load_conversation_session_versions_sqlx(
             r#"
             SELECT external_id, source_fingerprint
             FROM web_record_sessions
-            WHERE tenant_id = ?1 AND source_id = ?2
+            WHERE source_id = ?1
               AND missing = 0
               AND source_fingerprint IS NOT NULL
               AND trim(source_fingerprint) <> ''
             "#,
         ),
     }
-    .bind(tenant_id)
     .bind(source_id)
     .fetch_all(pool)
     .await
@@ -107,13 +104,11 @@ pub async fn load_conversation_session_versions_sqlx(
 
 pub async fn conversation_payload_policy_reparse_required_sqlx(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     payload_policy_version: u32,
 ) -> StoreResult<bool> {
     let applied_version = sqlx::query_scalar::<_, i64>(
-        "SELECT applied_version FROM conversation_payload_policy_state WHERE tenant_id = ?1",
+        "SELECT applied_version FROM conversation_payload_policy_state WHERE id = 1",
     )
-    .bind(tenant_id)
     .fetch_optional(pool)
     .await
     .map_err(StoreError::external)?;
@@ -125,10 +120,9 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         r#"
         SELECT COUNT(*)
         FROM conversation_sessions records
-        WHERE records.tenant_id = ?1 AND records.missing = 0
+        WHERE records.missing = 0
         "#,
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .map_err(StoreError::external)?;
@@ -136,10 +130,9 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         r#"
         SELECT COUNT(*)
         FROM web_record_sessions records
-        WHERE records.tenant_id = ?1 AND records.missing = 0
+        WHERE records.missing = 0
         "#,
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .map_err(StoreError::external)?;
@@ -147,25 +140,23 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         return Ok(true);
     }
 
-    mark_conversation_payload_policy_applied_sqlx(pool, tenant_id, payload_policy_version).await?;
+    mark_conversation_payload_policy_applied_sqlx(pool, payload_policy_version).await?;
     Ok(false)
 }
 
 pub async fn mark_conversation_payload_policy_applied_sqlx(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     payload_policy_version: u32,
 ) -> StoreResult<()> {
     sqlx::query(
         r#"
-        INSERT INTO conversation_payload_policy_state (tenant_id, applied_version, updated_at)
-        VALUES (?1, ?2, ?3)
-        ON CONFLICT(tenant_id) DO UPDATE SET
+        INSERT INTO conversation_payload_policy_state (id, applied_version, updated_at)
+        VALUES (1, ?1, ?2)
+        ON CONFLICT(id) DO UPDATE SET
             applied_version = MAX(conversation_payload_policy_state.applied_version, excluded.applied_version),
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
     .bind(i64::from(payload_policy_version))
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(pool)
@@ -180,20 +171,18 @@ pub async fn mark_conversation_payload_policy_applied_sqlx(
 /// 不再通过删除独立水位行来表达重试意图。
 pub async fn record_conversation_session_failure_sqlx(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     record_kind: &str,
     external_id: &str,
 ) -> StoreResult<()> {
     let statement = if record_kind == "web" {
         "UPDATE web_record_sessions SET source_fingerprint = NULL \
-         WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3"
+         WHERE source_id = ?1 AND external_id = ?2"
     } else {
         "UPDATE conversation_sessions SET source_fingerprint = NULL \
-         WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3"
+         WHERE source_id = ?1 AND external_id = ?2"
     };
     sqlx::query(statement)
-        .bind(tenant_id)
         .bind(source_id)
         .bind(external_id)
         .execute(pool)

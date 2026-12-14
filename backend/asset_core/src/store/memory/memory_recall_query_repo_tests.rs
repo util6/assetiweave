@@ -17,22 +17,22 @@ async fn seed(pool: &SqlitePool, statements: &[&str]) {
 
 fn source_fixture(adapter_id: &str) -> String {
     format!(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
-         VALUES ('{TENANT}', '{SOURCE}', '{adapter_id}', 'Source', 'fs', '/path', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')"
+        "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('{SOURCE}', '{adapter_id}', 'Source', 'fs', '/path', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')"
     )
 }
 
 fn session_fixture(session_id: &str, imported_at: &str) -> String {
     format!(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, project_path, missing, created_at, imported_at) \
-         VALUES ('{TENANT}', '{session_id}', '{SOURCE}', '{ADAPTER}', 'ext-{session_id}', 'Title {session_id}', '/path/project', 0, '{imported_at}', '{imported_at}')"
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, project_path, missing, created_at, imported_at) \
+         VALUES ('{session_id}', '{SOURCE}', '{ADAPTER}', 'ext-{session_id}', 'Title {session_id}', '/path/project', 0, '{imported_at}', '{imported_at}')"
     )
 }
 
 fn web_session_fixture(session_id: &str, imported_at: &str) -> String {
     format!(
-        "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at) \
-         VALUES ('{TENANT}', '{session_id}', '{SOURCE}', '{ADAPTER}', 'ext-{session_id}', 'Title {session_id}', 0, '{imported_at}', '{imported_at}')"
+        "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at) \
+         VALUES ('{session_id}', '{SOURCE}', '{ADAPTER}', 'ext-{session_id}', 'Title {session_id}', 0, '{imported_at}', '{imported_at}')"
     )
 }
 
@@ -46,8 +46,8 @@ fn turn_fixture(
 ) -> String {
     let started_at = format!("'{}'", started_at.unwrap_or(imported_at));
     format!(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) \
-         VALUES ('{TENANT}', '{turn_id}', '{session_id}', {turn_index}, 'prompt {turn_id}', {started_at}, '{imported_at}')"
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, imported_at) \
+         VALUES ('{turn_id}', '{session_id}', {turn_index}, 'prompt {turn_id}', {started_at}, '{imported_at}')"
     )
 }
 
@@ -61,8 +61,8 @@ fn web_turn_fixture(
 ) -> String {
     let started_at = format!("'{}'", started_at.unwrap_or(imported_at));
     format!(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) \
-         VALUES ('{TENANT}', '{turn_id}', '{session_id}', {turn_index}, 'prompt {turn_id}', {started_at}, '{imported_at}')"
+        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, started_at, imported_at) \
+         VALUES ('{turn_id}', '{session_id}', {turn_index}, 'prompt {turn_id}', {started_at}, '{imported_at}')"
     )
 }
 
@@ -388,8 +388,8 @@ async fn load_recall_parts_matches_turn_ids_for_both_session_and_web() {
                 Some("2026-10-20T09:00:00Z"),
                 "2026-10-23T00:00:00Z",
             ),
-            "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content, attrs_json) \
-             VALUES ('default', 'conversation-turn-part-001', 0, X'0102030405060708', 'text', 'hello world', '{}')",
+            "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json) \
+             VALUES ('conversation-turn-part-001', 0, X'0102030405060708', 'text', 'hello world', '{}')",
             &web_session_fixture("w-parts", "2026-10-23T00:00:00Z"),
             &web_turn_fixture(
                 "web-record-turn-part-001",
@@ -399,8 +399,8 @@ async fn load_recall_parts_matches_turn_ids_for_both_session_and_web() {
                 Some("2026-10-21T09:00:00Z"),
                 "2026-10-23T00:00:00Z",
             ),
-            "INSERT INTO web_record_parts (tenant_id, turn_id, part_index, id_key, kind, content) \
-             VALUES ('default', 'web-record-turn-part-001', 0, X'0102030405060708', 'answer', 'web response')",
+            "INSERT INTO web_record_parts (turn_id, part_index, id_key, kind, content) \
+             VALUES ('web-record-turn-part-001', 0, X'0102030405060708', 'answer', 'web response')",
         ],
     )
     .await;

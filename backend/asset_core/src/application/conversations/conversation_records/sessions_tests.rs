@@ -23,7 +23,7 @@ async fn setup_fixture_service(test_name: &str) -> (AppService, std::path::PathB
 #[tokio::test(flavor = "multi_thread")]
 async fn test_conversation_session_outline_folding_and_universal_resolver() {
     let (service, root) = setup_fixture_service("folding-resolver").await;
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let timestamp = "2026-09-28T12:00:00Z";
     let adapter_id = "test-adapter";
     let source_id = "test-source";
@@ -165,15 +165,14 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
         ..Default::default()
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
         service.db.pool(),
-        tenant_id,
         &source,
         &[session],
         false,
@@ -183,9 +182,8 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
 
     // Retrieve full session ID
     let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'session-ext-001'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'session-ext-001'",
     )
-    .bind(tenant_id)
     .fetch_one(service.db.pool())
     .await
     .expect("load full session id");
@@ -236,7 +234,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
     let (service, root) = setup_fixture_service("roles-block-get").await;
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let timestamp = "2026-09-28T12:00:00Z";
     let adapter_id = "test-adapter";
     let source_id = "test-source";
@@ -324,15 +322,14 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         ..Default::default()
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
         service.db.pool(),
-        tenant_id,
         &source,
         &[session],
         false,
@@ -341,9 +338,8 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
     .expect("import session");
 
     let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'session-ext-002'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'session-ext-002'",
     )
-    .bind(tenant_id)
     .fetch_one(service.db.pool())
     .await
     .expect("load full session id");
@@ -489,19 +485,18 @@ fn read_path_session(external_id: &str) -> NormalizedConversationSession {
 async fn drop_legacy_grouping_rows(_service: &AppService, _tenant_id: &str) {}
 
 async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (String, String) {
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let adapter = read_path_adapter(adapter_id);
     let source = read_path_source(adapter_id);
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("upsert source");
     let session = read_path_session("session-read-path");
     crate::backend::store::import_conversation_sessions_sqlx(
         service.db.pool(),
-        tenant_id,
         &source,
         &[session],
         false,
@@ -509,9 +504,8 @@ async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (St
     .await
     .expect("import session");
     let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'session-read-path'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'session-read-path'",
     )
-    .bind(tenant_id)
     .fetch_one(service.db.pool())
     .await
     .expect("load session id");
@@ -522,7 +516,7 @@ async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (St
 async fn turn_prompt_columns(service: &AppService, session_id: &str) -> Vec<(String, String)> {
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM conversation_turns \
-         WHERE tenant_id = 'default' AND session_id = ?1 ORDER BY turn_index ASC",
+         WHERE session_id = ?1 ORDER BY turn_index ASC",
     )
     .bind(session_id)
     .fetch_all(service.db.pool())
@@ -623,19 +617,18 @@ async fn test_conversation_turn_list_orders_by_first_turn_and_keeps_paging() {
 }
 
 async fn import_web_read_path_session(service: &AppService, adapter_id: &str) -> String {
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let adapter = read_path_adapter(adapter_id);
     let source = read_path_source(adapter_id);
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert web adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("upsert web source");
     let session = read_path_session("web-session-read-path");
     crate::backend::store::import_web_record_sessions_sqlx(
         service.db.pool(),
-        tenant_id,
         &source,
         &[session],
         false,
@@ -643,9 +636,8 @@ async fn import_web_read_path_session(service: &AppService, adapter_id: &str) ->
     .await
     .expect("import web session");
     sqlx::query_scalar(
-        "SELECT id FROM web_record_sessions WHERE tenant_id = ?1 AND external_id = 'web-session-read-path'",
+        "SELECT id FROM web_record_sessions WHERE external_id = 'web-session-read-path'",
     )
-    .bind(tenant_id)
     .fetch_one(service.db.pool())
     .await
     .expect("load web session id")
@@ -659,7 +651,7 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
     let session_id = import_web_read_path_session(&service, "web-read-path-detail").await;
     let turn_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM web_record_turns \
-         WHERE tenant_id = 'default' AND session_id = ?1 ORDER BY turn_index ASC",
+         WHERE session_id = ?1 ORDER BY turn_index ASC",
     )
     .bind(&session_id)
     .fetch_all(service.db.pool())
@@ -706,7 +698,7 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_session_list_window_includes_cross_window_long_running_sessions() {
     let (service, root) = setup_fixture_service("cross-window").await;
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let adapter_id = "window-adapter";
     let source_id = "window-source";
     let fixture_ts = "2026-09-01T08:00:00Z";
@@ -788,15 +780,14 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
         ..Default::default()
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
         service.db.pool(),
-        tenant_id,
         &source,
         &[long_running, stale],
         false,
@@ -849,12 +840,11 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
     use crate::backend::store::{save_model_tags_sqlx, upsert_local_model_tag_ids_sqlx};
 
     let (service, root) = setup_fixture_service("model-tag-equivalence").await;
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let pool = service.pool();
 
     save_model_tags_sqlx(
         pool,
-        tenant_id,
         &[ModelTagDefinitionDto {
             id: "tag_plan".to_string(),
             name: "规划".to_string(),
@@ -863,7 +853,7 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
     )
     .await
     .expect("save catalog");
-    upsert_local_model_tag_ids_sqlx(pool, tenant_id, "gemini-4-neon", &["tag_plan".to_string()])
+    upsert_local_model_tag_ids_sqlx(pool, "gemini-4-neon", &["tag_plan".to_string()])
         .await
         .expect("tag base");
 
@@ -874,14 +864,13 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
     ] {
         sqlx::query(
             "INSERT INTO conversation_sessions (
-                tenant_id, id, source_id, adapter_id, external_id, title,
+                id, source_id, adapter_id, external_id, title,
                 started_at, updated_at, missing, created_at, imported_at, execution_origin,
                 user_visible
-             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3,
+             ) VALUES (?1, 'src', 'adapter', ?1, ?2,
                 '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
                 '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
         )
-        .bind(tenant_id)
         .bind(session_id)
         .bind(title)
         .execute(pool)
@@ -917,12 +906,11 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
         let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
         sqlx::query(
             "INSERT INTO conversation_turns (
-                tenant_id, id, session_id, turn_index, prompt, process,
+                id, session_id, turn_index, prompt, process,
                 started_at, imported_at, model
-             ) VALUES (?1, ?2, ?3, ?4, 'q', ?5,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+             ) VALUES (?1, ?2, ?3, 'q', ?4,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
         )
-        .bind(tenant_id)
         .bind(turn_id)
         .bind(session_id)
         .bind(turn_index)
@@ -1003,12 +991,11 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
     use crate::backend::store::{save_model_tags_sqlx, upsert_local_model_tag_ids_sqlx};
 
     let (service, root) = setup_fixture_service("web-model-tags").await;
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let pool = service.pool();
 
     save_model_tags_sqlx(
         pool,
-        tenant_id,
         &[ModelTagDefinitionDto {
             id: "tag_plan".to_string(),
             name: "规划".to_string(),
@@ -1018,19 +1005,18 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
     .await
     .expect("save catalog");
     // `qwen3-max` 的规范底座是 `qwen-3-max`：标签必须打在底座上。
-    upsert_local_model_tag_ids_sqlx(pool, tenant_id, "qwen-3-max", &["tag_plan".to_string()])
+    upsert_local_model_tag_ids_sqlx(pool, "qwen-3-max", &["tag_plan".to_string()])
         .await
         .expect("tag base");
 
     for (session_id, title) in [("web-tagged", "Tagged"), ("web-plain", "Plain")] {
         sqlx::query(
             "INSERT INTO web_record_sessions (
-                tenant_id, id, source_id, adapter_id, external_id, title, missing,
+                id, source_id, adapter_id, external_id, title, missing,
                 created_at, imported_at
-             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3, 0,
+             ) VALUES (?1, 'src', 'adapter', ?1, ?2, 0,
                 '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
         )
-        .bind(tenant_id)
         .bind(session_id)
         .bind(title)
         .execute(pool)
@@ -1044,12 +1030,11 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
     ] {
         sqlx::query(
             "INSERT INTO web_record_turns (
-                tenant_id, id, session_id, turn_index, prompt,
+                id, session_id, turn_index, prompt,
                 started_at, imported_at, model
-             ) VALUES (?1, ?2, ?3, 0, 'q',
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4)",
+             ) VALUES (?1, ?2, 0, 'q',
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?3)",
         )
-        .bind(tenant_id)
         .bind(turn_id)
         .bind(session_id)
         .bind(model)

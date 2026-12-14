@@ -21,18 +21,15 @@ pub struct DistinctUsageModelInfo {
 /// answer aligned with what the dashboard will display.
 pub async fn load_distinct_usage_provider_models_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<DistinctUsageModelInfo>> {
     let rows = sqlx::query_as::<_, (String, String)>(
         "SELECT DISTINCT COALESCE(json_extract(usage_json, '$.p'), '') AS provider, \
                 model \
          FROM conversation_turns \
-         WHERE tenant_id = ?1 \
-           AND usage_json IS NOT NULL \
+         WHERE usage_json IS NOT NULL \
            AND model IS NOT NULL AND TRIM(model) != '' \
          ORDER BY provider ASC, model ASC",
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await?;
 
@@ -48,13 +45,12 @@ pub async fn load_distinct_usage_provider_models_sqlx(
 /// 没有 `model` 的轮次无法算费，直接排除。
 pub async fn load_usage_provider_models_for_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_ids: &[String],
 ) -> StoreResult<Vec<(String, String)>> {
     if session_ids.is_empty() {
         return Ok(Vec::new());
     }
-    build_usage_provider_models_for_sessions_query(tenant_id, session_ids)
+    build_usage_provider_models_for_sessions_query(session_ids)
         .build_query_as::<(String, String)>()
         .fetch_all(pool)
         .await
@@ -64,20 +60,13 @@ pub async fn load_usage_provider_models_for_sessions_sqlx(
 /// 把会话列表展开成字面量 `IN (?, ?, ...)` 绑定。
 ///
 /// 旧实现把列表塞进 `json_each(?)`，SQLite 无法把该子查询收缩成索引查找，只能扫过
-/// 该租户所有带用量的轮次。字面量绑定让 `(tenant_id, session_id)` 索引重新生效。
-fn build_usage_provider_models_for_sessions_query(
-    tenant_id: &str,
-    session_ids: &[String],
-) -> QueryBuilder<Sqlite> {
+/// 所有带用量的轮次。字面量绑定让 `session_id` 索引重新生效。
+fn build_usage_provider_models_for_sessions_query(session_ids: &[String]) -> QueryBuilder<Sqlite> {
     let mut builder = QueryBuilder::<Sqlite>::new(
         "SELECT DISTINCT COALESCE(json_extract(t.usage_json, '$.p'), '') AS provider, \
                 t.model AS model \
-         FROM conversation_turns t INDEXED BY idx_conversation_turns_tenant_session \
-         WHERE t.tenant_id = ",
-    );
-    builder.push_bind(tenant_id);
-    builder.push(
-        " AND t.usage_json IS NOT NULL \
+         FROM conversation_turns t INDEXED BY idx_conversation_turns_session \
+         WHERE t.usage_json IS NOT NULL \
            AND t.model IS NOT NULL AND TRIM(t.model) != '' \
            AND t.session_id IN (",
     );
@@ -90,7 +79,7 @@ fn build_usage_provider_models_for_sessions_query(
     builder
 }
 
-/// Tenant-wide distinct `(provider, model)` pairs across all observed turns
+/// Distinct `(provider, model)` pairs across all observed turns
 /// (both `conversation_turns` with or without `usage_json`, and `web_record_turns`).
 ///
 /// When the same trimmed `model` appears both with a non-empty `usage_json.p` and
@@ -98,7 +87,6 @@ fn build_usage_provider_models_for_sessions_query(
 /// preserves the non-empty provider.
 pub async fn load_distinct_observed_provider_models_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<DistinctUsageModelInfo>> {
     let rows = sqlx::query_as::<_, (String, String)>(
         "SELECT MAX(provider) AS provider, model \
@@ -106,18 +94,15 @@ pub async fn load_distinct_observed_provider_models_sqlx(
              SELECT TRIM(model) AS model, \
                     COALESCE(TRIM(json_extract(usage_json, '$.p')), '') AS provider \
              FROM conversation_turns \
-             WHERE tenant_id = ?1 \
-               AND model IS NOT NULL AND TRIM(model) != '' \
+             WHERE model IS NOT NULL AND TRIM(model) != '' \
              UNION ALL \
              SELECT TRIM(model) AS model, '' AS provider \
              FROM web_record_turns \
-             WHERE tenant_id = ?1 \
-               AND model IS NOT NULL AND TRIM(model) != '' \
+             WHERE model IS NOT NULL AND TRIM(model) != '' \
          ) \
          GROUP BY model \
          ORDER BY provider ASC, model ASC",
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await?;
 
@@ -131,14 +116,13 @@ pub async fn load_distinct_observed_provider_models_sqlx(
 /// regardless of whether `usage_json` is populated.
 pub async fn load_observed_provider_models_for_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_ids: &[String],
     record_kind: ConversationRecordKind,
 ) -> StoreResult<Vec<(String, String)>> {
     if session_ids.is_empty() {
         return Ok(Vec::new());
     }
-    build_observed_provider_models_for_sessions_query(tenant_id, session_ids, record_kind)
+    build_observed_provider_models_for_sessions_query(session_ids, record_kind)
         .build_query_as::<(String, String)>()
         .fetch_all(pool)
         .await
@@ -146,7 +130,6 @@ pub async fn load_observed_provider_models_for_sessions_sqlx(
 }
 
 fn build_observed_provider_models_for_sessions_query(
-    tenant_id: &str,
     session_ids: &[String],
     record_kind: ConversationRecordKind,
 ) -> QueryBuilder<Sqlite> {
@@ -154,18 +137,16 @@ fn build_observed_provider_models_for_sessions_query(
         ConversationRecordKind::Session => QueryBuilder::<Sqlite>::new(
             "SELECT DISTINCT COALESCE(TRIM(json_extract(t.usage_json, '$.p')), '') AS provider, \
                     TRIM(t.model) AS model \
-             FROM conversation_turns t INDEXED BY idx_conversation_turns_tenant_session \
-             WHERE t.tenant_id = ",
+             FROM conversation_turns t INDEXED BY idx_conversation_turns_session \
+             WHERE t.model IS NOT NULL AND TRIM(t.model) != '' AND t.session_id IN (",
         ),
         ConversationRecordKind::Web => QueryBuilder::<Sqlite>::new(
             "SELECT DISTINCT '' AS provider, \
                     TRIM(t.model) AS model \
-             FROM web_record_turns t INDEXED BY idx_web_record_turns_tenant_session \
-             WHERE t.tenant_id = ",
+             FROM web_record_turns t INDEXED BY idx_web_record_turns_session \
+             WHERE t.model IS NOT NULL AND TRIM(t.model) != '' AND t.session_id IN (",
         ),
     };
-    builder.push_bind(tenant_id.to_string());
-    builder.push(" AND t.model IS NOT NULL AND TRIM(t.model) != '' AND t.session_id IN (");
     let mut separated = builder.separated(", ");
     for session_id in session_ids {
         separated.push_bind(session_id.clone());

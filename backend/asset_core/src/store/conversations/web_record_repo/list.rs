@@ -3,7 +3,6 @@ use sqlx::AssertSqlSafe;
 
 pub async fn list_web_record_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
     query: Option<&str>,
@@ -11,7 +10,7 @@ pub async fn list_web_record_sessions_sqlx(
     offset: usize,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
     list_web_record_sessions_with_body_matches_sqlx(
-        pool, tenant_id, adapter_id, source_id, query, None, None, limit, offset,
+        pool, adapter_id, source_id, query, None, None, limit, offset,
     )
     .await
 }
@@ -20,7 +19,6 @@ pub async fn list_web_record_sessions_sqlx(
 #[allow(clippy::too_many_arguments)]
 pub async fn list_web_record_sessions_with_body_matches_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
     query: Option<&str>,
@@ -36,7 +34,7 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
     let matching_models_json = matching_raw_models_norm
         .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
     let model_tag_predicate =
-        crate::backend::store::model_tag_filter_sql_predicate("web_record_turns", 9);
+        crate::backend::store::model_tag_filter_sql_predicate("web_record_turns", 8);
     let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, NULL AS project_path,
@@ -45,27 +43,25 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
                (
                    SELECT COUNT(*)
                    FROM web_record_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
+                   WHERE t.session_id = s.id
                ) AS turn_count
         FROM web_record_sessions s
-        WHERE s.tenant_id = ?1
-          AND (?2 IS NULL OR s.adapter_id = ?2)
-          AND (?3 IS NULL OR s.source_id = ?3)
+        WHERE (?1 IS NULL OR s.adapter_id = ?1)
+          AND (?2 IS NULL OR s.source_id = ?2)
           AND (
-              ?4 IS NULL
-              OR instr(lower(s.title), ?4) > 0
-              OR instr(lower(s.external_id), ?4) > 0
-              OR (?5 IS NOT NULL AND instr(lower(s.id), ?5) > 0)
-              OR (?8 IS NOT NULL AND s.id IN (SELECT value FROM json_each(?8)))
+              ?3 IS NULL
+              OR instr(lower(s.title), ?3) > 0
+              OR instr(lower(s.external_id), ?3) > 0
+              OR (?4 IS NOT NULL AND instr(lower(s.id), ?4) > 0)
+              OR (?7 IS NOT NULL AND s.id IN (SELECT value FROM json_each(?7)))
           )
           -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
           AND {model_tag_predicate}
         ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
-        LIMIT ?6 OFFSET ?7
+        LIMIT ?5 OFFSET ?6
         "#,
     );
     let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(AssertSqlSafe(sql))
-        .bind(tenant_id)
         .bind(adapter_id)
         .bind(source_id)
         .bind(needle.as_deref())
@@ -129,7 +125,6 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
 /// the `web_record_sessions` table.
 pub async fn resolve_web_record_session_id_prefix_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     input: &str,
 ) -> StoreResult<String> {
     if input.len() >= 83 && input.starts_with("web-record-session-") {
@@ -142,11 +137,10 @@ pub async fn resolve_web_record_session_id_prefix_sqlx(
     let rows: Vec<String> = sqlx::query_scalar(
         r#"
         SELECT id FROM web_record_sessions
-        WHERE tenant_id = ?1 AND (id LIKE ?2 OR id LIKE ?3)
+        WHERE id LIKE ?1 OR id LIKE ?2
         LIMIT 11
         "#,
     )
-    .bind(tenant_id)
     .bind(&like_pattern_verbatim)
     .bind(&like_pattern_domain)
     .fetch_all(pool)
@@ -170,7 +164,6 @@ pub async fn resolve_web_record_session_id_prefix_sqlx(
 
 pub async fn resolve_web_record_part_id_prefix_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     input: &str,
 ) -> StoreResult<String> {
     if input.len() >= 80 && input.starts_with("web-record-part-") {
@@ -182,39 +175,30 @@ pub async fn resolve_web_record_part_id_prefix_sqlx(
     if let Some(parsed) = crate::backend::domain::parse_id_key_prefix(clean_prefix) {
         let part_rows: Vec<(String, i64)> = match parsed.lookup {
             crate::backend::domain::IdKeyLookup::Exact(key) => {
-                sqlx::query_as(
-                    "SELECT turn_id, part_index FROM web_record_parts WHERE tenant_id = ?1 AND id_key = ?2 LIMIT 11",
-                )
-                .bind(tenant_id)
-                .bind(key.to_vec())
-                .fetch_all(pool)
-                .await
-                .map_err(StoreError::external)?
+                sqlx::query_as("SELECT turn_id, part_index FROM web_record_parts WHERE id_key = ?1 LIMIT 11")
+                    .bind(key.to_vec())
+                    .fetch_all(pool)
+                    .await
+                    .map_err(StoreError::external)?
             }
             crate::backend::domain::IdKeyLookup::Range {
                 low,
                 high: Some(high),
-            } => {
-                sqlx::query_as(
-                    "SELECT turn_id, part_index FROM web_record_parts WHERE tenant_id = ?1 AND id_key >= ?2 AND id_key < ?3 LIMIT 11",
-                )
-                .bind(tenant_id)
-                .bind(low.to_vec())
-                .bind(high.to_vec())
-                .fetch_all(pool)
-                .await
-                .map_err(StoreError::external)?
-            }
-            crate::backend::domain::IdKeyLookup::Range { low, high: None } => {
-                sqlx::query_as(
-                    "SELECT turn_id, part_index FROM web_record_parts WHERE tenant_id = ?1 AND id_key >= ?2 LIMIT 11",
-                )
-                .bind(tenant_id)
-                .bind(low.to_vec())
-                .fetch_all(pool)
-                .await
-                .map_err(StoreError::external)?
-            }
+            } => sqlx::query_as(
+                "SELECT turn_id, part_index FROM web_record_parts WHERE id_key >= ?1 AND id_key < ?2 LIMIT 11",
+            )
+            .bind(low.to_vec())
+            .bind(high.to_vec())
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?,
+            crate::backend::domain::IdKeyLookup::Range { low, high: None } => sqlx::query_as(
+                "SELECT turn_id, part_index FROM web_record_parts WHERE id_key >= ?1 LIMIT 11",
+            )
+            .bind(low.to_vec())
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?,
         };
 
         for (turn_id, part_index) in part_rows {
@@ -236,7 +220,6 @@ pub async fn resolve_web_record_part_id_prefix_sqlx(
         let triad_candidates =
             crate::backend::store::conversations::conversation_repo::triad_locator::query_triad_parts_by_prefix(
                 pool,
-                tenant_id,
                 &parsed.normalized_hex,
                 false,
                 true,
@@ -266,7 +249,6 @@ pub async fn resolve_web_record_part_id_prefix_sqlx(
 
 pub async fn load_web_record_session_detail_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
 ) -> StoreResult<ConversationSessionDetail> {
     let session_row = sqlx::query(
@@ -275,10 +257,9 @@ pub async fn load_web_record_session_detail_sqlx(
                started_at, updated_at, source_locator, source_fingerprint,
                missing, created_at, imported_at
         FROM web_record_sessions
-        WHERE tenant_id = ?1 AND id = ?2
+        WHERE id = ?1
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_optional(pool)
     .await
@@ -291,11 +272,10 @@ pub async fn load_web_record_session_detail_sqlx(
         SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
                t.started_at, t.ended_at, t.model, t.imported_at
         FROM web_record_turns t
-        WHERE t.tenant_id = ?1 AND t.session_id = ?2
+        WHERE t.session_id = ?1
         ORDER BY t.turn_index ASC, t.id ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -309,12 +289,11 @@ pub async fn load_web_record_session_detail_sqlx(
         r#"
         SELECT p.turn_id, p.part_index, p.kind, p.content, p.translated_text
         FROM web_record_parts p
-        JOIN web_record_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-        WHERE t.tenant_id = ?1 AND t.session_id = ?2
+        JOIN web_record_turns t ON t.id = p.turn_id
+        WHERE t.session_id = ?1
         ORDER BY t.turn_index ASC, p.part_index ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -357,9 +336,8 @@ pub async fn load_web_record_session_detail_sqlx(
     }
 
     let card_kinds_json = sqlx::query_scalar::<_, String>(
-        "SELECT card_kinds_json FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT card_kinds_json FROM conversation_adapters WHERE id = ?1",
     )
-    .bind(tenant_id)
     .bind(&session.adapter_id)
     .fetch_optional(pool)
     .await
@@ -379,7 +357,6 @@ pub async fn load_web_record_session_detail_sqlx(
 
 pub async fn update_web_record_part_translation_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<()> {
@@ -389,11 +366,10 @@ pub async fn update_web_record_part_translation_sqlx(
         r#"
         UPDATE web_record_parts
         SET translated_text = ?1
-        WHERE tenant_id = ?2 AND id_key = ?3
+        WHERE id_key = ?2
         "#,
     )
     .bind(translated_text)
-    .bind(tenant_id)
     .bind(id_key.to_vec())
     .execute(pool)
     .await
@@ -402,7 +378,6 @@ pub async fn update_web_record_part_translation_sqlx(
     if result.rows_affected() == 0 {
         let updated = crate::backend::store::conversations::conversation_repo::triad_locator::update_triad_part_translation(
             pool,
-            tenant_id,
             crate::backend::domain::ConversationRecordKind::Web,
             part_id,
             translated_text,
@@ -423,12 +398,10 @@ pub async fn update_web_record_part_translation_sqlx(
 /// 只读统计，供账号读模型补齐「已同步会话数」而无需新增迁移。
 pub async fn count_web_record_sessions_by_source_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<std::collections::HashMap<String, u64>> {
     let rows = sqlx::query_as::<_, (String, i64)>(
-        "SELECT source_id, COUNT(*) FROM web_record_sessions WHERE tenant_id = ?1 GROUP BY source_id",
+        "SELECT source_id, COUNT(*) FROM web_record_sessions GROUP BY source_id",
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;

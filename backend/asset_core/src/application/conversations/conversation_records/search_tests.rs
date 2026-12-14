@@ -225,26 +225,20 @@ async fn seed_search_contract_fixture(service: &AppService, root: &std::path::Pa
     };
 
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert contract adapter");
     service
         .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .expect("declare contract adapter enabled");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert contract source");
-    crate::backend::store::import_conversation_sessions_sqlx(
-        pool,
-        tenant_id,
-        &source,
-        &[session],
-        false,
-    )
-    .await
-    .expect("import contract sessions");
+    crate::backend::store::import_conversation_sessions_sqlx(pool, &source, &[session], false)
+        .await
+        .expect("import contract sessions");
 }
 
 fn contract_search_params(query: &str) -> ConversationSearchParams {

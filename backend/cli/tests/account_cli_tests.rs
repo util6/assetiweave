@@ -45,7 +45,7 @@ async fn seed_web_adapter(service: &AppService, adapter_id: &str) {
         created_at: now.clone(),
         updated_at: now,
     };
-    asset_core::store::upsert_conversation_adapter_sqlx(service.pool(), "default", &adapter)
+    asset_core::store::upsert_conversation_adapter_sqlx(service.pool(), &adapter)
         .await
         .expect("seed web adapter");
 }

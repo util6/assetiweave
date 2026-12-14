@@ -8,7 +8,6 @@ use crate::backend::store::{StoreError, StoreResult};
 
 pub async fn update_triad_part_translation_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     part_id: &str,
     translated_text: &str,
@@ -21,9 +20,8 @@ pub async fn update_triad_part_translation_tx(
     };
 
     let rows = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
-        AssertSqlSafe(format!("SELECT id, process, response FROM {table} WHERE tenant_id = ?1 AND (process IS NOT NULL OR response IS NOT NULL)"))
+        AssertSqlSafe(format!("SELECT id, process, response FROM {table} WHERE (process IS NOT NULL OR response IS NOT NULL)"))
     )
-    .bind(tenant_id)
     .fetch_all(&mut **tx)
     .await
     .map_err(StoreError::external)?;
@@ -71,10 +69,9 @@ pub async fn update_triad_part_translation_tx(
         if updated {
             let new_json = serde_json::to_string(&process).map_err(StoreError::external)?;
             sqlx::query(AssertSqlSafe(format!(
-                "UPDATE {table} SET process = ?1 WHERE tenant_id = ?2 AND id = ?3"
+                "UPDATE {table} SET process = ?1 WHERE id = ?2"
             )))
             .bind(new_json)
-            .bind(tenant_id)
             .bind(&turn_id)
             .execute(&mut **tx)
             .await
@@ -88,15 +85,13 @@ pub async fn update_triad_part_translation_tx(
 
 pub async fn update_triad_part_translation(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<bool> {
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let res =
-        update_triad_part_translation_tx(&mut tx, tenant_id, record_kind, part_id, translated_text)
-            .await?;
+        update_triad_part_translation_tx(&mut tx, record_kind, part_id, translated_text).await?;
     if res {
         tx.commit().await.map_err(StoreError::external)?;
     }

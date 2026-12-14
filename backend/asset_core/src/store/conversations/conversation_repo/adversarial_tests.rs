@@ -59,10 +59,10 @@ async fn seed_source_and_adapter(
     sqlx::query(
         r#"
         INSERT OR REPLACE INTO conversation_adapters (
-            tenant_id, id, name, kind, version, enabled, trust_state,
+            id, name, kind, version, enabled, trust_state,
             capabilities, input_kinds, card_contract_version, card_kinds_json,
             created_at, updated_at
-        ) VALUES ('default', ?1, ?1, 'external', '1.0.0', 1, 'built_in', '[]', '["directory"]', 1, ?2, ?3, ?3)
+        ) VALUES (?1, ?1, 'external', '1.0.0', 1, 'built_in', '[]', '["directory"]', 1, ?2, ?3, ?3)
         "#,
     )
     .bind(adapter_id)
@@ -85,8 +85,8 @@ async fn seed_source_and_adapter(
     sqlx::query(
         r#"
         INSERT OR REPLACE INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
-        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', ?3, ?3)
+            id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES (?1, ?2, ?1, 'directory', '/tmp', ?3, ?3)
         "#,
     )
     .bind(source_id)
@@ -164,15 +164,14 @@ async fn bug1_web_record_answer_loses_markdown_renderer() {
         ..Default::default()
     };
 
-    import_web_record_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_web_record_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
-    let sessions = crate::backend::store::list_web_record_sessions_sqlx(
-        &pool, "default", None, None, None, 10, 0,
-    )
-    .await
-    .unwrap();
-    let detail = load_web_record_session_detail_sqlx(&pool, "default", &sessions[0].session.id)
+    let sessions =
+        crate::backend::store::list_web_record_sessions_sqlx(&pool, None, None, None, 10, 0)
+            .await
+            .unwrap();
+    let detail = load_web_record_session_detail_sqlx(&pool, &sessions[0].session.id)
         .await
         .unwrap();
     let nodes = &detail.turns[0].projected_content_nodes;
@@ -236,31 +235,29 @@ async fn bug2_prefix_resolution_cross_entity_contamination() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
-    let list = crate::backend::store::list_conversation_sessions_sqlx(
-        &pool, "default", None, None, None, 10, 0,
-    )
-    .await
-    .unwrap();
-    let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
+    let list =
+        crate::backend::store::list_conversation_sessions_sqlx(&pool, None, None, None, 10, 0)
+            .await
+            .unwrap();
+    let detail = load_conversation_session_detail_sqlx(&pool, &list[0].session.id)
         .await
         .unwrap();
     let part_id = &detail.turns[0].parts[0].id;
     let part_hex8 = &part_id["conversation-part-".len().."conversation-part-".len() + 8];
 
     let bogus_session_id = format!("conversation-session-{part_hex8}");
-    let outline_res = resolve_outline_target_sqlx(&pool, "default", &bogus_session_id).await;
+    let outline_res = resolve_outline_target_sqlx(&pool, &bogus_session_id).await;
     assert!(
         matches!(outline_res, Err(StoreError::NotFound(_))),
         "Explicit conversation-session-* matched a conversation-part! Got: {outline_res:?}"
     );
 
     let bogus_web_part = format!("web-record-part-{part_hex8}");
-    let part_res =
-        resolve_conversation_part_id_prefix_sqlx(&pool, "default", &bogus_web_part).await;
+    let part_res = resolve_conversation_part_id_prefix_sqlx(&pool, &bogus_web_part).await;
     assert!(
         matches!(part_res, Err(StoreError::NotFound(_))),
         "Explicit web-record-part-* matched an Agent conversation-part! Got: {part_res:?}"
@@ -276,9 +273,9 @@ async fn bug3_id_fragment_search_off_by_one_upper_bound() {
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title,
+            id, source_id, adapter_id, external_id, title,
             missing, created_at, imported_at, execution_origin, user_visible
-        ) VALUES ('default', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 'codex-src', 'codex', 'ext-1', 'OffByOne', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
+        ) VALUES ('conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 'codex-src', 'codex', 'ext-1', 'OffByOne', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
         "#,
     )
     .execute(&pool)
@@ -287,8 +284,8 @@ async fn bug3_id_fragment_search_off_by_one_upper_bound() {
     sqlx::query(
         r#"
         INSERT INTO conversation_turns (
-            tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
-        ) VALUES ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000001', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 0, 'hi', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
+            id, session_id, turn_index, prompt, started_at, imported_at
+        ) VALUES ('conversation-turn-0000000000000000000000000000000000000000000000000000000000000001', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 0, 'hi', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
         "#,
     )
     .execute(&pool)
@@ -297,9 +294,8 @@ async fn bug3_id_fragment_search_off_by_one_upper_bound() {
     sqlx::query(
         r#"
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content
+            turn_id, part_index, id_key, kind, content
         ) VALUES (
-            'default',
             'conversation-turn-0000000000000000000000000000000000000000000000000000000000000001',
             0,
             x'1234567900000000',
@@ -314,7 +310,6 @@ async fn bug3_id_fragment_search_off_by_one_upper_bound() {
 
     let hits = list_conversation_sessions_by_id_fragment_sqlx(
         &pool,
-        "default",
         ConversationRecordKind::Session,
         None,
         None,
@@ -377,16 +372,15 @@ async fn bug4_outline_fails_on_10_or_12_char_part_prefix() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
-    let list = crate::backend::store::list_conversation_sessions_sqlx(
-        &pool, "default", None, None, None, 10, 0,
-    )
-    .await
-    .unwrap();
-    let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
+    let list =
+        crate::backend::store::list_conversation_sessions_sqlx(&pool, None, None, None, 10, 0)
+            .await
+            .unwrap();
+    let detail = load_conversation_session_detail_sqlx(&pool, &list[0].session.id)
         .await
         .unwrap();
     let part_id = &detail.turns[0].parts[0].id;
@@ -437,15 +431,14 @@ async fn bug5_command_part_without_command_flips_text_to_command() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
-    let list = crate::backend::store::list_conversation_sessions_sqlx(
-        &pool, "default", None, None, None, 10, 0,
-    )
-    .await
-    .unwrap();
-    let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
+    let list =
+        crate::backend::store::list_conversation_sessions_sqlx(&pool, None, None, None, 10, 0)
+            .await
+            .unwrap();
+    let detail = load_conversation_session_detail_sqlx(&pool, &list[0].session.id)
         .await
         .unwrap();
     let p = &detail.turns[0].parts[0];
@@ -495,7 +488,7 @@ async fn bug6_attrs_json_signal_tool_name_file_path_wiped_on_import() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
@@ -535,9 +528,9 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title,
+            id, source_id, adapter_id, external_id, title,
             missing, created_at, imported_at, execution_origin, user_visible
-        ) VALUES ('default', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000002', 'codex-src', 'codex', 'ext-2', 'Ambiguous', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
+        ) VALUES ('conversation-session-0000000000000000000000000000000000000000000000000000000000000002', 'codex-src', 'codex', 'ext-2', 'Ambiguous', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
         "#,
     )
     .execute(&pool)
@@ -552,8 +545,8 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (
-                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES ('default', ?1, ?2, ?3, ?4, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
+                id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, ?4, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
             "#,
         )
         .bind(turn_id)
@@ -578,8 +571,8 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
     ] {
         sqlx::query(
             r#"
-            INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content)
-            VALUES ('default', ?1, 0, ?2, 'text', ?3)
+            INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
+            VALUES (?1, 0, ?2, 'text', ?3)
             "#,
         )
         .bind(turn_id)
@@ -590,13 +583,9 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
         .unwrap();
     }
 
-    let store_res = load_conversation_block_detail_sqlx(
-        &pool,
-        "default",
-        ConversationRecordKind::Session,
-        "deadbeef",
-    )
-    .await;
+    let store_res =
+        load_conversation_block_detail_sqlx(&pool, ConversationRecordKind::Session, "deadbeef")
+            .await;
     assert!(
         matches!(store_res, Err(StoreError::Conflict(_))),
         "Expected StoreError::Conflict on ambiguous short ID `deadbeef`, got: {store_res:?}"
@@ -658,17 +647,17 @@ async fn r2_bug1_migration_0005_poisons_normal_command_parts() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
     pool.close().await;
 
     let pool2 = open_migrated_pool(&dir.db_path()).await.unwrap();
-    let list = list_conversation_sessions_sqlx(&pool2, "default", None, None, None, 10, 0)
+    let list = list_conversation_sessions_sqlx(&pool2, None, None, None, 10, 0)
         .await
         .unwrap();
-    let detail = load_conversation_session_detail_sqlx(&pool2, "default", &list[0].session.id)
+    let detail = load_conversation_session_detail_sqlx(&pool2, &list[0].session.id)
         .await
         .unwrap();
     let p = &detail.turns[0].parts[0];
@@ -726,14 +715,14 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
-    let list = list_conversation_sessions_sqlx(&pool, "default", None, None, None, 10, 0)
+    let list = list_conversation_sessions_sqlx(&pool, None, None, None, 10, 0)
         .await
         .unwrap();
-    let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
+    let detail = load_conversation_session_detail_sqlx(&pool, &list[0].session.id)
         .await
         .unwrap();
     let turn_id = &detail.turns[0].turn.id;
@@ -743,7 +732,7 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
 
     // 1. Explicit `conversation-session-<turn_hex8>` in outline MUST NOT match a turn!
     let bogus_session_from_turn = format!("conversation-session-{turn_hex8}");
-    let outline_res = resolve_outline_target_sqlx(&pool, "default", &bogus_session_from_turn).await;
+    let outline_res = resolve_outline_target_sqlx(&pool, &bogus_session_from_turn).await;
     assert!(
         matches!(outline_res, Err(StoreError::NotFound(_))),
         "Explicit conversation-session-* matched a conversation-turn! Got: {outline_res:?}"
@@ -751,8 +740,7 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
 
     // 2. Explicit `conversation-session-<part_hex8>` in `resolve_any_id_to_session_id_sqlx` MUST NOT match a part!
     let bogus_session_from_part = format!("conversation-session-{part_hex8}");
-    let any_res =
-        resolve_any_id_to_session_id_sqlx(&pool, "default", &bogus_session_from_part).await;
+    let any_res = resolve_any_id_to_session_id_sqlx(&pool, &bogus_session_from_part).await;
     assert!(
         matches!(any_res, Err(StoreError::NotFound(_))),
         "resolve_any_id_to_session_id_sqlx matched a part for explicit conversation-session-*! Got: {any_res:?}"
@@ -796,20 +784,20 @@ async fn r2_bug3_web_part_40_char_prefix_short_circuits_unresolved() {
         }],
         ..Default::default()
     };
-    import_web_record_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_web_record_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
-    let sessions = list_web_record_sessions_sqlx(&pool, "default", None, None, None, 10, 0)
+    let sessions = list_web_record_sessions_sqlx(&pool, None, None, None, 10, 0)
         .await
         .unwrap();
-    let detail = load_web_record_session_detail_sqlx(&pool, "default", &sessions[0].session.id)
+    let detail = load_web_record_session_detail_sqlx(&pool, &sessions[0].session.id)
         .await
         .unwrap();
     let full_part_id = &detail.turns[0].parts[0].id;
     assert_eq!(full_part_id.len(), 80);
 
     let prefix_40 = &full_part_id[..40]; // `web-record-part-` (16) + 24 hex = 40 chars
-    let resolved = resolve_web_record_part_id_prefix_sqlx(&pool, "default", prefix_40)
+    let resolved = resolve_web_record_part_id_prefix_sqlx(&pool, prefix_40)
         .await
         .unwrap();
     assert_eq!(
@@ -854,11 +842,11 @@ async fn r2_bug4_session_detail_and_id_search_drop_last_cwd() {
         }],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
-    let list = list_conversation_sessions_sqlx(&pool, "default", None, None, None, 10, 0)
+    let list = list_conversation_sessions_sqlx(&pool, None, None, None, 10, 0)
         .await
         .unwrap();
     assert_eq!(
@@ -867,7 +855,7 @@ async fn r2_bug4_session_detail_and_id_search_drop_last_cwd() {
     );
 
     let session_id = &list[0].session.id;
-    let detail = load_conversation_session_detail_sqlx(&pool, "default", session_id)
+    let detail = load_conversation_session_detail_sqlx(&pool, session_id)
         .await
         .unwrap();
     assert_eq!(
@@ -879,7 +867,6 @@ async fn r2_bug4_session_detail_and_id_search_drop_last_cwd() {
     let short8 = &session_id["conversation-session-".len().."conversation-session-".len() + 8];
     let search_hits = list_conversation_sessions_by_id_fragment_sqlx(
         &pool,
-        "default",
         ConversationRecordKind::Session,
         None,
         None,
@@ -1188,7 +1175,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     };
 
     // 2. Import session into SQLite
-    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+    import_conversation_sessions_sqlx(&pool, &source, &[session], false)
         .await
         .unwrap();
 
@@ -1251,14 +1238,13 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     );
 
     // 4. Domain session detail loading and question grouping
-    let sessions =
-        list_conversation_sessions_sqlx(&pool, "default", None, Some(&source.id), None, 10, 0)
-            .await
-            .unwrap();
+    let sessions = list_conversation_sessions_sqlx(&pool, None, Some(&source.id), None, 10, 0)
+        .await
+        .unwrap();
     assert_eq!(sessions.len(), 1);
     let session_id = &sessions[0].session.id;
 
-    let detail = load_conversation_session_detail_sqlx(&pool, "default", session_id)
+    let detail = load_conversation_session_detail_sqlx(&pool, session_id)
         .await
         .unwrap();
 
@@ -1293,10 +1279,9 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     assert!(!detail.turns[2].turn.is_subagent());
 
     // 5. Verify list_conversation_turn_details_sqlx matches
-    let q_details =
-        super::list_conversation_turn_details_sqlx(&pool, "default", session_id, None, 10, 0)
-            .await
-            .unwrap();
+    let q_details = super::list_conversation_turn_details_sqlx(&pool, session_id, None, 10, 0)
+        .await
+        .unwrap();
     assert_eq!(q_details.len(), 3);
     assert_eq!(q_details[0].turn.id, detail.turns[0].turn.id);
     assert_eq!(q_details[1].turn.id, detail.turns[1].turn.id);

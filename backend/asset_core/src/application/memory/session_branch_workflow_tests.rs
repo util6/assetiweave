@@ -196,7 +196,7 @@ async fn insert_adapter_and_source(
     source_id: &str,
 ) -> ConversationStream {
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
 
     let adapter = ConversationAdapter {
         id: adapter_id.to_string(),
@@ -230,10 +230,10 @@ async fn insert_adapter_and_source(
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
     source
@@ -243,7 +243,7 @@ async fn insert_adapter_and_source(
 async fn test_oldest_first_sorting_order_workflow() {
     let (service, root_base, _mem_dir) = setup_fixture_service("oldest-first").await;
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-order", "src-order").await;
 
@@ -275,7 +275,6 @@ async fn test_oldest_first_sorting_order_workflow() {
     // Import into DB in REVERSE chronological order (newest first, then oldest, then mid)
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[sess3.clone(), sess1.clone(), sess2.clone()],
         false,
@@ -343,7 +342,7 @@ async fn test_oldest_first_sorting_order_workflow() {
 async fn test_watermark_match_zero_llm_calls_short_circuit() {
     let (service, root_base, _mem_dir) = setup_fixture_service("watermark-zero-llm").await;
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-wm", "src-wm").await;
 
@@ -362,7 +361,6 @@ async fn test_watermark_match_zero_llm_calls_short_circuit() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         std::slice::from_ref(&sess),
         false,
@@ -371,14 +369,12 @@ async fn test_watermark_match_zero_llm_calls_short_circuit() {
     .unwrap();
 
     let proj_slug = project_path_to_slug("/code/proj-wm");
-    let db_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind("sess-wm-001")
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let db_session_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+            .bind("sess-wm-001")
+            .fetch_one(pool)
+            .await
+            .unwrap();
 
     // Manually record watermark turn = 2 in .state/projects/<slug>.json
     service
@@ -412,7 +408,7 @@ async fn test_watermark_match_zero_llm_calls_short_circuit() {
 async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
     let (service, root_base, _mem_dir) = setup_fixture_service("zero-sessions-md").await;
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-zero", "src-zero").await;
 
@@ -428,7 +424,6 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         std::slice::from_ref(&sess),
         false,
@@ -484,14 +479,12 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
 
     // 3. Verify .state/projects/<slug>.json contains watermark and topic tree
     let proj_slug = project_path_to_slug("/code/proj-zero");
-    let db_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind("sess-zero-001")
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let db_session_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+            .bind("sess-zero-001")
+            .fetch_one(pool)
+            .await
+            .unwrap();
     let state = service
         .get_project_memory_state_in(&proj_slug, &storage)
         .await
@@ -516,7 +509,7 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
 async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     let (service, root_base, _mem_dir) = setup_fixture_service("empty-turns").await;
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-empty", "src-empty").await;
 
@@ -528,7 +521,6 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         std::slice::from_ref(&sess),
         false,
@@ -549,14 +541,12 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     assert_eq!(runtime.calls(), 0, "No QA turns means 0 LLM calls");
 
     // Watermark advanced to 0 in global watermarks.json ledger
-    let db_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind("sess-empty-001")
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let db_session_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+            .bind("sess-empty-001")
+            .fetch_one(pool)
+            .await
+            .unwrap();
     let short_id = crate::backend::domain::conversation_id_fragment(&db_session_id);
     let ledger = storage.load_or_migrate_watermarks().unwrap();
     assert_eq!(

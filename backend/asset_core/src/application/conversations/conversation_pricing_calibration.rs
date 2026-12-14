@@ -83,11 +83,10 @@ fn override_snapshot_matches(row: &LocalModelPricing, price: &LocalOverridePrice
 ///    lock is inherited from the old row, then the old row is deleted.
 pub(crate) async fn calibrate_pricing_ledger_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<LedgerCalibrationReport> {
     let mut report = LedgerCalibrationReport::default();
 
-    let observed = load_distinct_usage_provider_models_sqlx(pool, tenant_id).await?;
+    let observed = load_distinct_usage_provider_models_sqlx(pool).await?;
     let missing_inputs: Vec<AutoBindingInput> = observed
         .into_iter()
         .map(|item| AutoBindingInput {
@@ -98,13 +97,12 @@ pub(crate) async fn calibrate_pricing_ledger_sqlx(
         .collect();
     report.auto_inserted = upsert_auto_bindings_sqlx(
         pool,
-        tenant_id,
         &missing_inputs,
         AutoBindingWriteMode::InsertMissingOnly,
     )
     .await?;
 
-    let bindings = load_local_model_bindings_sqlx(pool, tenant_id).await?;
+    let bindings = load_local_model_bindings_sqlx(pool).await?;
     let mut changed_inputs = Vec::new();
     for binding in bindings
         .iter()
@@ -127,13 +125,12 @@ pub(crate) async fn calibrate_pricing_ledger_sqlx(
     }
     report.auto_recomputed = upsert_auto_bindings_sqlx(
         pool,
-        tenant_id,
         &changed_inputs,
         AutoBindingWriteMode::RecomputeAutoOnly,
     )
     .await?;
 
-    report.pricing_rows_merged = converge_pricing_rows_sqlx(pool, tenant_id).await?;
+    report.pricing_rows_merged = converge_pricing_rows_sqlx(pool).await?;
     Ok(report)
 }
 
@@ -149,8 +146,8 @@ pub(crate) async fn calibrate_pricing_ledger_sqlx(
 /// Priority is deterministic: the canonical spelling itself always wins; otherwise the
 /// lexicographically smallest row wins the reference price and the lock. Dirty names
 /// are never canonicalisable and therefore never merged or deleted.
-async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> StoreResult<usize> {
-    let rows = load_local_model_pricing_sqlx(pool, tenant_id).await?;
+async fn converge_pricing_rows_sqlx(pool: &SqlitePool) -> StoreResult<usize> {
+    let rows = load_local_model_pricing_sqlx(pool).await?;
 
     let mut groups: BTreeMap<String, Vec<&LocalModelPricing>> = BTreeMap::new();
     for row in &rows {
@@ -191,7 +188,7 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> Store
             // Writing an unchanged snapshot would bump `updated_at` and make a second
             // pass observably different, so only write real changes.
             if canonical_row.is_none_or(|existing| !ref_snapshot_matches(existing, &price)) {
-                upsert_local_ref_price_sqlx(pool, tenant_id, &canon, &price).await?;
+                upsert_local_ref_price_sqlx(pool, &canon, &price).await?;
             }
         }
 
@@ -210,7 +207,7 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> Store
                 output_per_million: row.override_output_per_million.unwrap_or(0.0),
             };
             if canonical_row.is_none_or(|existing| !override_snapshot_matches(existing, &price)) {
-                upsert_local_override_price_sqlx(pool, tenant_id, &canon, &price).await?;
+                upsert_local_override_price_sqlx(pool, &canon, &price).await?;
             }
         }
 
@@ -229,14 +226,14 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> Store
             .map(|row| row.tag_ids.as_slice())
             .unwrap_or(&[]);
         if !merged_tag_ids.is_empty() && canonical_tags != merged_tag_ids.as_slice() {
-            upsert_local_model_tag_ids_sqlx(pool, tenant_id, &canon, &merged_tag_ids).await?;
+            upsert_local_model_tag_ids_sqlx(pool, &canon, &merged_tag_ids).await?;
         }
 
         for row in group {
             if row.base_model_id.trim() == canon {
                 continue;
             }
-            if delete_local_model_pricing_sqlx(pool, tenant_id, &row.base_model_id).await? {
+            if delete_local_model_pricing_sqlx(pool, &row.base_model_id).await? {
                 merged += 1;
             }
         }
@@ -244,23 +241,20 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> Store
     Ok(merged)
 }
 
-/// Runs [`calibrate_pricing_ledger_sqlx`] at most once per tenant.
+/// Runs [`calibrate_pricing_ledger_sqlx`] at most once.
 ///
 /// Returns `true` only for the pass that actually ran. The metadata marker is
 /// written after a successful pass, so a crash mid-pass retries on the next start
 /// instead of leaving a half-calibrated ledger marked as done.
-pub(crate) async fn ensure_pricing_ledger_calibrated_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<bool> {
-    if get_pricing_metadata_sqlx(pool, tenant_id, LEDGER_CALIBRATED_METADATA_KEY)
+pub(crate) async fn ensure_pricing_ledger_calibrated_sqlx(pool: &SqlitePool) -> StoreResult<bool> {
+    if get_pricing_metadata_sqlx(pool, LEDGER_CALIBRATED_METADATA_KEY)
         .await?
         .is_some()
     {
         return Ok(false);
     }
-    calibrate_pricing_ledger_sqlx(pool, tenant_id).await?;
-    set_pricing_metadata_sqlx(pool, tenant_id, LEDGER_CALIBRATED_METADATA_KEY, "1").await?;
+    calibrate_pricing_ledger_sqlx(pool).await?;
+    set_pricing_metadata_sqlx(pool, LEDGER_CALIBRATED_METADATA_KEY, "1").await?;
     Ok(true)
 }
 

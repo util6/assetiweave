@@ -3,15 +3,14 @@ use crate::backend::store::test_support::create_test_pool;
 
 const TENANT: &str = "session-model-tags-tenant";
 
-async fn seed_session(pool: &SqlitePool, tenant_id: &str, session_id: &str) {
+async fn seed_session(pool: &SqlitePool, _tenant_id: &str, session_id: &str) {
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at, execution_origin, \
             user_visible) \
-         VALUES (?1, ?2, 'src', 'adapter', ?2, 'S', '2026-11-01T00:00:00Z', \
+         VALUES (?1, 'src', 'adapter', ?1, 'S', '2026-11-01T00:00:00Z', \
             '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
     )
-    .bind(tenant_id)
     .bind(session_id)
     .execute(pool)
     .await
@@ -20,7 +19,7 @@ async fn seed_session(pool: &SqlitePool, tenant_id: &str, session_id: &str) {
 
 async fn seed_turn(
     pool: &SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     session_id: &str,
     turn_index: i64,
     model: Option<&str>,
@@ -28,11 +27,10 @@ async fn seed_turn(
 ) {
     let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, process, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, process, \
             started_at, imported_at, model) \
-         VALUES (?1, ?2, ?3, ?4, 'q', ?5, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+         VALUES (?1, ?2, ?3, 'q', ?4, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
     )
-    .bind(tenant_id)
     .bind(format!("turn-{session_id}-{turn_index}"))
     .bind(session_id)
     .bind(turn_index)
@@ -45,12 +43,11 @@ async fn seed_turn(
 
 async fn seed_web_session(pool: &SqlitePool, session_id: &str) {
     sqlx::query(
-        "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
             title, missing, created_at, imported_at) \
-         VALUES (?1, ?2, 'web-src', 'web-adapter', ?2, 'W', 0, \
+         VALUES (?1, 'web-src', 'web-adapter', ?1, 'W', 0, \
             '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
-    .bind(TENANT)
     .bind(session_id)
     .execute(pool)
     .await
@@ -66,11 +63,10 @@ async fn seed_web_turn(
 ) {
     let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
     sqlx::query(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, process, \
+        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, process, \
             started_at, imported_at, model) \
-         VALUES (?1, ?2, ?3, ?4, 'q', ?5, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+         VALUES (?1, ?2, ?3, 'q', ?4, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
     )
-    .bind(TENANT)
     .bind(format!("wturn-{session_id}-{turn_index}"))
     .bind(session_id)
     .bind(turn_index)
@@ -95,7 +91,6 @@ async fn splits_system_and_non_system_counts_and_trims_model_names() {
 
     let counts = load_session_model_turn_counts_sqlx(
         &pool,
-        TENANT,
         ConversationRecordKind::Session,
         &["session-a".to_string()],
     )
@@ -114,17 +109,15 @@ async fn splits_system_and_non_system_counts_and_trims_model_names() {
 }
 
 #[tokio::test]
-async fn scopes_to_requested_sessions_and_tenant() {
+async fn scopes_to_requested_sessions() {
     let pool = create_test_pool().await;
     seed_session(&pool, TENANT, "session-a").await;
     seed_session(&pool, TENANT, "session-b").await;
     seed_turn(&pool, TENANT, "session-a", 0, Some("gpt-5"), None).await;
     seed_turn(&pool, TENANT, "session-b", 0, Some("gpt-5"), None).await;
-    seed_turn(&pool, "other-tenant", "session-a", 0, Some("gpt-5"), None).await;
 
     let counts = load_session_model_turn_counts_sqlx(
         &pool,
-        TENANT,
         ConversationRecordKind::Session,
         &["session-a".to_string()],
     )
@@ -134,10 +127,9 @@ async fn scopes_to_requested_sessions_and_tenant() {
     assert_eq!(counts.len(), 1);
     assert_eq!(counts["session-a"][0].total_count, 1);
 
-    let empty =
-        load_session_model_turn_counts_sqlx(&pool, TENANT, ConversationRecordKind::Session, &[])
-            .await
-            .expect("empty ids short circuit");
+    let empty = load_session_model_turn_counts_sqlx(&pool, ConversationRecordKind::Session, &[])
+        .await
+        .expect("empty ids short circuit");
     assert!(empty.is_empty());
 }
 
@@ -153,7 +145,6 @@ async fn web_record_kind_reads_web_tables() {
 
     let counts = load_session_model_turn_counts_sqlx(
         &pool,
-        TENANT,
         ConversationRecordKind::Web,
         &["web-1".to_string()],
     )
@@ -191,14 +182,10 @@ async fn chunks_session_id_lists_beyond_the_bind_limit() {
     session_ids.insert(0, "session-first".to_string());
     session_ids.push("session-last".to_string());
 
-    let counts = load_session_model_turn_counts_sqlx(
-        &pool,
-        TENANT,
-        ConversationRecordKind::Session,
-        &session_ids,
-    )
-    .await
-    .expect("load chunked counts");
+    let counts =
+        load_session_model_turn_counts_sqlx(&pool, ConversationRecordKind::Session, &session_ids)
+            .await
+            .expect("load chunked counts");
 
     assert_eq!(counts.len(), 2);
     assert_eq!(counts["session-first"][0].non_system_count, 1);

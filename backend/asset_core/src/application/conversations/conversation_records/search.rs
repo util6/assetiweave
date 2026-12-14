@@ -55,7 +55,6 @@ impl AppService {
         let limit = params.limit.unwrap_or(50).clamp(1, 500);
         let offset = params.offset.unwrap_or(0);
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let adapter_id = params.adapter_id.clone();
         let source_id = params.source_id.clone();
         let (allowed_session_ids, incremental_match_by_session, incremental_scope) =
@@ -64,13 +63,11 @@ impl AppService {
                     r#"
                     SELECT id, created_at, imported_at
                     FROM conversation_sessions
-                    WHERE tenant_id = ?1
-                      AND (?2 IS NULL OR adapter_id = ?2)
-                      AND (?3 IS NULL OR source_id = ?3)
+                    WHERE (?1 IS NULL OR adapter_id = ?1)
+                      AND (?2 IS NULL OR source_id = ?2)
                     ORDER BY imported_at DESC
                     "#,
                 )
-                .bind(tenant_id)
                 .bind(adapter_id.as_deref())
                 .bind(source_id.as_deref())
                 .fetch_all(pool)
@@ -172,7 +169,6 @@ impl AppService {
             crate::backend::application::conversations::conversation_search::search_ready_conversation_index(
                 pool,
                 &self.db_path,
-                tenant_id,
                 search_query.clone(),
                 record_kind_label.clone(),
                 card_kinds.clone(),
@@ -203,7 +199,6 @@ impl AppService {
                 let semantic_counts = matches.semantic_role_counts.clone();
                 match crate::backend::store::hydrate_conversation_search_matches_sqlx(
                     pool,
-                    tenant_id,
                     record_kind,
                     adapter_id.as_deref(),
                     source_id.as_deref(),
@@ -216,7 +211,6 @@ impl AppService {
                     Err(_) => {
                         let page = crate::backend::store::search_conversation_cards_sqlx(
                             pool,
-                            tenant_id,
                             record_kind,
                             adapter_id.as_deref(),
                             source_id.as_deref(),
@@ -243,7 +237,6 @@ impl AppService {
                 let allowed_session_ids = allowed_session_ids.clone();
                 let page = crate::backend::store::search_conversation_cards_sqlx(
                     pool,
-                    tenant_id,
                     record_kind,
                     adapter_id.as_deref(),
                     source_id.as_deref(),

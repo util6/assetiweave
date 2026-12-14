@@ -259,7 +259,7 @@ impl AppService {
         };
 
         // 只读分支（无事可做 / 干跑）都需要当前检索修订号，统一在分支前读一次。
-        let current_search_revision = read_search_revision(self.pool(), self.tenant_id()).await?;
+        let current_search_revision = read_search_revision(self.pool()).await?;
 
         if resolved.is_empty() {
             // 没有可删目标：not_found / 全部受保护都不算失败，但索引无需收敛。
@@ -309,7 +309,6 @@ impl AppService {
         let batch_category = priority_category(&resolved);
         let delete_result = delete_conversation_sessions_cascade_sqlx(
             self.pool(),
-            self.tenant_id(),
             &target_ids,
             batch_category.as_deref(),
             Some("manual conversation data cleanup"),
@@ -335,7 +334,7 @@ impl AppService {
             status.health.clone()
         };
 
-        let post_check = orphan_counts(self.pool(), self.tenant_id()).await?;
+        let post_check = orphan_counts(self.pool()).await?;
 
         Ok(ConversationCleanupReport {
             schema_version: CONVERSATION_CLEANUP_SCHEMA_VERSION,
@@ -369,11 +368,9 @@ impl AppService {
             r#"
             SELECT id, source_id, external_id
             FROM conversation_sessions
-            WHERE tenant_id = ?1
             ORDER BY id ASC
             "#,
         )
-        .bind(self.tenant_id())
         .fetch_all(self.pool())
         .await
         .map_err(AppError::external)?;
@@ -452,31 +449,26 @@ fn priority_category(sessions: &[ResolvedSession]) -> Option<String> {
 }
 
 /// 只读地取当前检索源修订号，不在干跑时创建索引状态行。
-async fn read_search_revision(pool: &SqlitePool, tenant_id: &str) -> AppResult<Option<i64>> {
+async fn read_search_revision(pool: &SqlitePool) -> AppResult<Option<i64>> {
     sqlx::query_scalar::<_, i64>(
-        "SELECT source_revision FROM conversation_search_index_state WHERE tenant_id = ?1",
+        "SELECT source_revision FROM conversation_search_index_state WHERE id = 1",
     )
-    .bind(tenant_id)
     .fetch_optional(pool)
     .await
     .map_err(AppError::external)
 }
 
 /// 复用 `data audit` 的孤儿检查口径，只统计不落审计账本。
-async fn orphan_counts(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> AppResult<ConversationCleanupPostCheck> {
+async fn orphan_counts(pool: &SqlitePool) -> AppResult<ConversationCleanupPostCheck> {
     let orphan_turns = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)
         FROM conversation_turns t
         LEFT JOIN conversation_sessions s
-          ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-        WHERE t.tenant_id = ?1 AND s.id IS NULL
+          ON s.id = t.session_id
+        WHERE s.id IS NULL
         "#,
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .map_err(AppError::external)?;
@@ -485,11 +477,10 @@ async fn orphan_counts(
         SELECT COUNT(*)
         FROM conversation_parts p
         LEFT JOIN conversation_turns t
-          ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-        WHERE p.tenant_id = ?1 AND t.id IS NULL
+          ON t.id = p.turn_id
+        WHERE t.id IS NULL
         "#,
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .map_err(AppError::external)?;

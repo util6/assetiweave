@@ -32,7 +32,6 @@ pub(crate) async fn repair_positional_turn_identities(pool: &SqlitePool) -> Stor
 
 #[derive(Debug)]
 struct PendingTurn {
-    tenant_id: String,
     old_id: String,
     new_id: String,
 }
@@ -40,7 +39,6 @@ struct PendingTurn {
 /// 待改写的父引用：某轮 `process.parent_turn_id` 指向一个已换轨的旧主键。
 #[derive(Debug)]
 struct PendingParentRef {
-    tenant_id: String,
     turn_id: String,
     new_parent_id: String,
 }
@@ -57,7 +55,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     }
 
     let rows = sqlx::query(AssertSqlSafe(format!(
-        "SELECT tenant_id, id, session_id, turn_index FROM {}",
+        "SELECT id, session_id, turn_index FROM {}",
         tables.turns
     )))
     .fetch_all(pool)
@@ -65,9 +63,8 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     .map_err(StoreError::external)?;
 
     let mut pending = Vec::new();
-    let mut old_to_new = HashMap::<(String, String), String>::new();
+    let mut old_to_new = HashMap::<String, String>::new();
     for row in &rows {
-        let tenant_id: String = row.try_get("tenant_id").map_err(StoreError::external)?;
         let old_id: String = row.try_get("id").map_err(StoreError::external)?;
         let session_id: String = row.try_get("session_id").map_err(StoreError::external)?;
         let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
@@ -75,12 +72,8 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
         if new_id == old_id {
             continue;
         }
-        old_to_new.insert((tenant_id.clone(), old_id.clone()), new_id.clone());
-        pending.push(PendingTurn {
-            tenant_id,
-            old_id,
-            new_id,
-        });
+        old_to_new.insert(old_id.clone(), new_id.clone());
+        pending.push(PendingTurn { old_id, new_id });
     }
 
     if pending.is_empty() {
@@ -126,10 +119,10 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
 async fn load_pending_parent_refs(
     pool: &SqlitePool,
     tables: RecordTables,
-    old_to_new: &HashMap<(String, String), String>,
+    old_to_new: &HashMap<String, String>,
 ) -> StoreResult<Vec<PendingParentRef>> {
     let rows = sqlx::query(AssertSqlSafe(format!(
-        "SELECT tenant_id, id, json_extract(process, '$.parent_turn_id') AS parent_turn_id \
+        "SELECT id, json_extract(process, '$.parent_turn_id') AS parent_turn_id \
          FROM {turns} WHERE json_extract(process, '$.parent_turn_id') IS NOT NULL",
         turns = tables.turns
     )))
@@ -139,7 +132,6 @@ async fn load_pending_parent_refs(
 
     let mut refs = Vec::new();
     for row in &rows {
-        let tenant_id: String = row.try_get("tenant_id").map_err(StoreError::external)?;
         let turn_id: String = row.try_get("id").map_err(StoreError::external)?;
         let parent_turn_id: Option<String> = row
             .try_get("parent_turn_id")
@@ -147,11 +139,10 @@ async fn load_pending_parent_refs(
         let Some(parent_turn_id) = parent_turn_id else {
             continue;
         };
-        let Some(new_parent_id) = old_to_new.get(&(tenant_id.clone(), parent_turn_id)) else {
+        let Some(new_parent_id) = old_to_new.get(&parent_turn_id) else {
             continue;
         };
         refs.push(PendingParentRef {
-            tenant_id,
             turn_id,
             new_parent_id: new_parent_id.clone(),
         });
@@ -166,10 +157,9 @@ async fn rewrite_parent_turn_reference_sqlx_tx(
 ) -> StoreResult<()> {
     // process 可能很大，只在确实需要改写的轮次上单独读取，避免每次启动都全表搬运 JSON。
     let raw: Option<String> = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT process FROM {} WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT process FROM {} WHERE id = ?1",
         tables.turns
     )))
-    .bind(&parent_ref.tenant_id)
     .bind(&parent_ref.turn_id)
     .fetch_optional(&mut **tx)
     .await
@@ -184,11 +174,10 @@ async fn rewrite_parent_turn_reference_sqlx_tx(
     process.parent_turn_id = Some(parent_ref.new_parent_id.clone());
     let rewritten = serde_json::to_string(&process).map_err(StoreError::external)?;
     sqlx::query(AssertSqlSafe(format!(
-        "UPDATE {} SET process = ?1 WHERE tenant_id = ?2 AND id = ?3",
+        "UPDATE {} SET process = ?1 WHERE id = ?2",
         tables.turns
     )))
     .bind(rewritten)
-    .bind(&parent_ref.tenant_id)
     .bind(&parent_ref.turn_id)
     .execute(&mut **tx)
     .await
@@ -203,10 +192,9 @@ async fn repoint_parts_sqlx_tx(
     parts_have_id_key: bool,
 ) -> StoreResult<()> {
     let part_indices: Vec<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT part_index FROM {} WHERE tenant_id = ?1 AND turn_id = ?2",
+        "SELECT part_index FROM {} WHERE turn_id = ?1",
         tables.parts
     )))
-    .bind(&turn.tenant_id)
     .bind(&turn.old_id)
     .fetch_all(&mut **tx)
     .await
@@ -218,12 +206,11 @@ async fn repoint_parts_sqlx_tx(
             let id_key = derive_part_id_key(&new_part_id).unwrap_or([0u8; 8]);
             sqlx::query(AssertSqlSafe(format!(
                 "UPDATE {parts} SET turn_id = ?1, id_key = ?2 \
-                 WHERE tenant_id = ?3 AND turn_id = ?4 AND part_index = ?5",
+                 WHERE turn_id = ?3 AND part_index = ?4",
                 parts = tables.parts
             )))
             .bind(&turn.new_id)
             .bind(id_key.as_slice())
-            .bind(&turn.tenant_id)
             .bind(&turn.old_id)
             .bind(part_index)
             .execute(&mut **tx)
@@ -232,11 +219,10 @@ async fn repoint_parts_sqlx_tx(
         } else {
             sqlx::query(AssertSqlSafe(format!(
                 "UPDATE {parts} SET turn_id = ?1 \
-                 WHERE tenant_id = ?2 AND turn_id = ?3 AND part_index = ?4",
+                 WHERE turn_id = ?2 AND part_index = ?3",
                 parts = tables.parts
             )))
             .bind(&turn.new_id)
-            .bind(&turn.tenant_id)
             .bind(&turn.old_id)
             .bind(part_index)
             .execute(&mut **tx)
@@ -254,11 +240,10 @@ async fn stage_rename_turn_sqlx_tx(
     turn: &PendingTurn,
 ) -> StoreResult<()> {
     sqlx::query(AssertSqlSafe(format!(
-        "UPDATE {} SET id = ?1 WHERE tenant_id = ?2 AND id = ?3",
+        "UPDATE {} SET id = ?1 WHERE id = ?2",
         tables.turns
     )))
     .bind(staging_id(&turn.new_id))
-    .bind(&turn.tenant_id)
     .bind(&turn.old_id)
     .execute(&mut **tx)
     .await
@@ -273,11 +258,10 @@ async fn commit_turn_rename_sqlx_tx(
     turn: &PendingTurn,
 ) -> StoreResult<()> {
     sqlx::query(AssertSqlSafe(format!(
-        "UPDATE {} SET id = ?1 WHERE tenant_id = ?2 AND id = ?3",
+        "UPDATE {} SET id = ?1 WHERE id = ?2",
         tables.turns
     )))
     .bind(&turn.new_id)
-    .bind(&turn.tenant_id)
     .bind(staging_id(&turn.new_id))
     .execute(&mut **tx)
     .await

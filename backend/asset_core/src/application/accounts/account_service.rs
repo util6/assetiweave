@@ -45,7 +45,7 @@ impl AppService {
                 .into_iter()
                 .map(|config| (config.account_id.clone(), config))
                 .collect();
-        let synced_session_counts = count_web_record_sessions_by_source_sqlx(pool, tenant_id)
+        let synced_session_counts = count_web_record_sessions_by_source_sqlx(pool)
             .await
             .map_err(AppError::Store)?;
         Ok(accounts
@@ -137,7 +137,7 @@ impl AppService {
                 .map_err(AppError::Store)?;
             if let Some(plan) = &plan {
                 if plan.source_is_new {
-                    upsert_conversation_stream_sqlx_tx(&mut tx, tenant_id, &plan.source)
+                    upsert_conversation_stream_sqlx_tx(&mut tx, &plan.source)
                         .await
                         .map_err(AppError::Store)?;
                 }
@@ -347,21 +347,18 @@ impl AppService {
             if params.purge_history {
                 crate::backend::store::purge_web_records_for_source_sqlx_tx(
                     &mut tx,
-                    &tenant_id,
                     &web_sync.source_id,
                 )
                 .await
                 .map_err(AppError::Store)?;
                 crate::backend::store::clear_legacy_conversation_records_for_source_sqlx_tx(
                     &mut tx,
-                    &tenant_id,
                     &web_sync.source_id,
                 )
                 .await
                 .map_err(AppError::Store)?;
                 crate::backend::store::delete_conversation_stream_sqlx_tx(
                     &mut tx,
-                    &tenant_id,
                     &web_sync.source_id,
                 )
                 .await
@@ -435,13 +432,11 @@ impl AppService {
         web_sync: Option<WebSyncAccountConfig>,
     ) -> AppResult<AccountView> {
         let synced_session_count = match web_sync.as_ref() {
-            Some(config) => {
-                count_web_record_sessions_by_source_sqlx(self.db.pool(), self.tenant_id())
-                    .await
-                    .map_err(AppError::Store)?
-                    .get(&config.source_id)
-                    .copied()
-            }
+            Some(config) => count_web_record_sessions_by_source_sqlx(self.db.pool())
+                .await
+                .map_err(AppError::Store)?
+                .get(&config.source_id)
+                .copied(),
             None => None,
         };
         Ok(AccountView::new(account, web_sync).with_synced_session_count(synced_session_count))

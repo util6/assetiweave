@@ -21,8 +21,8 @@ pub struct SessionModelTurnCount {
 
 fn turn_scan_index(record_kind: ConversationRecordKind) -> &'static str {
     match record_kind {
-        ConversationRecordKind::Session => "idx_conversation_turns_tenant_session_model",
-        ConversationRecordKind::Web => "idx_web_record_turns_tenant_session_model",
+        ConversationRecordKind::Session => "idx_conversation_turns_session_model",
+        ConversationRecordKind::Web => "idx_web_record_turns_session_model",
     }
 }
 
@@ -32,7 +32,6 @@ fn turn_scan_index(record_kind: ConversationRecordKind) -> &'static str {
 /// 不发起任何 SQL。
 pub async fn load_session_model_turn_counts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     session_ids: &[String],
 ) -> StoreResult<HashMap<String, Vec<SessionModelTurnCount>>> {
@@ -64,11 +63,9 @@ pub async fn load_session_model_turn_counts_sqlx(
                         THEN 1 ELSE 0 END) AS non_system_count, \
                     COUNT(*) AS total_count \
              FROM {} t INDEXED BY {} \
-             WHERE t.tenant_id = ",
+             WHERE t.model IS NOT NULL AND TRIM(t.model) != '' AND t.session_id IN (",
             tables.turns, index
         ));
-        builder.push_bind(tenant_id);
-        builder.push(" AND t.model IS NOT NULL AND TRIM(t.model) != '' AND t.session_id IN (");
         for (position, session_id) in chunk.iter().enumerate() {
             if position > 0 {
                 builder.push(", ");
@@ -110,8 +107,7 @@ pub fn model_tag_filter_sql_predicate(turns_table: &str, param_index: usize) -> 
     format!(
         "(?{param_index} IS NULL OR EXISTS (\
             SELECT 1 FROM {turns_table} mt \
-            WHERE mt.tenant_id = s.tenant_id \
-              AND mt.session_id = s.id \
+            WHERE mt.session_id = s.id \
               AND mt.model IS NOT NULL \
               AND TRIM(mt.model) != '' \
               AND LOWER(TRIM(mt.model)) IN (SELECT value FROM json_each(?{param_index})) \
@@ -119,8 +115,7 @@ pub fn model_tag_filter_sql_predicate(turns_table: &str, param_index: usize) -> 
                   COALESCE(json_extract(mt.process, '$.prompt_kind'), '') <> 'system' \
                   OR NOT EXISTS (\
                       SELECT 1 FROM {turns_table} ns \
-                      WHERE ns.tenant_id = s.tenant_id \
-                        AND ns.session_id = s.id \
+                      WHERE ns.session_id = s.id \
                         AND ns.model IS NOT NULL \
                         AND TRIM(ns.model) != '' \
                         AND COALESCE(json_extract(ns.process, '$.prompt_kind'), '') <> 'system'\

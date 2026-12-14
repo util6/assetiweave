@@ -2,7 +2,6 @@ use super::*;
 
 pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     source_id: &str,
     incoming_session_ids: &BTreeSet<String>,
     _sync_run_id: &str,
@@ -10,9 +9,8 @@ pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
 ) -> StoreResult<Vec<String>> {
     let mut changed_session_ids = Vec::new();
     let existing_sessions = sqlx::query_as::<_, (String, i64)>(
-        "SELECT id, missing FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2",
+        "SELECT id, missing FROM conversation_sessions WHERE source_id = ?1",
     )
-    .bind(tenant_id)
     .bind(source_id)
     .fetch_all(&mut **tx)
     .await
@@ -26,10 +24,9 @@ pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
                 r#"
                 UPDATE conversation_sessions
                 SET missing = 0
-                WHERE tenant_id = ?1 AND id = ?2
+                WHERE id = ?1
                 "#,
             )
-            .bind(tenant_id)
             .bind(&session_id)
             .execute(&mut **tx)
             .await
@@ -44,11 +41,10 @@ pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
             r#"
             UPDATE conversation_sessions
             SET missing = 1, imported_at = ?1
-            WHERE tenant_id = ?2 AND id = ?3
+            WHERE id = ?2
             "#,
         )
         .bind(now)
-        .bind(tenant_id)
         .bind(&session_id)
         .execute(&mut **tx)
         .await

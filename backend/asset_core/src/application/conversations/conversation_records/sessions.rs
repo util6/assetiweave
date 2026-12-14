@@ -10,17 +10,13 @@ struct SessionListTagPlan {
 
 async fn prepare_session_list_tag_plan(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     model_tag_ids: Option<&[String]>,
     query: Option<&str>,
 ) -> AppResult<Option<SessionListTagPlan>> {
     // 标签筛选必须作用于全量分页前查询：先把标签反推成规范化原始模型集合。
-    let matching_raw_models = super::session_model_tags::resolve_matching_raw_models_for_tags(
-        pool,
-        tenant_id,
-        model_tag_ids,
-    )
-    .await?;
+    let matching_raw_models =
+        super::session_model_tags::resolve_matching_raw_models_for_tags(pool, model_tag_ids)
+            .await?;
     if matching_raw_models
         .as_deref()
         .is_some_and(|models| models.is_empty())
@@ -45,7 +41,6 @@ impl AppService {
         params: ConversationSessionListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationSessionListItem>> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let adapter_id = params.adapter_id;
         let source_id = params.source_id;
         let query = params.query;
@@ -54,13 +49,8 @@ impl AppService {
         let Some(SessionListTagPlan {
             matching_raw_models,
             direct_id_query,
-        }) = prepare_session_list_tag_plan(
-            pool,
-            tenant_id,
-            params.model_tag_ids.as_deref(),
-            query.as_deref(),
-        )
-        .await?
+        }) = prepare_session_list_tag_plan(pool, params.model_tag_ids.as_deref(), query.as_deref())
+            .await?
         else {
             return Ok(Vec::new());
         };
@@ -71,17 +61,14 @@ impl AppService {
             .filter(|value| !value.is_empty())
         {
             Some(raw) => Some(
-                crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
-                    pool, tenant_id, raw,
-                )
-                .await?,
+                crate::backend::store::resolve_conversation_session_id_prefix_sqlx(pool, raw)
+                    .await?,
             ),
             None => None,
         };
         if direct_id_query && parent_session_id.is_none() {
             let mut items = crate::backend::store::list_conversation_sessions_by_id_fragment_sqlx(
                 pool,
-                tenant_id,
                 crate::backend::domain::conversations::ConversationRecordKind::Session,
                 adapter_id.as_deref(),
                 source_id.as_deref(),
@@ -92,7 +79,6 @@ impl AppService {
             .await?;
             super::session_model_tags::hydrate_session_list_model_tags(
                 pool,
-                tenant_id,
                 ConversationRecordKind::Session,
                 &mut items,
             )
@@ -128,13 +114,11 @@ impl AppService {
                 offset,
                 order_asc: params.order_asc,
             };
-            let mut items = crate::backend::store::list_conversation_sessions_filtered_sqlx(
-                pool, tenant_id, filter,
-            )
-            .await?;
+            let mut items =
+                crate::backend::store::list_conversation_sessions_filtered_sqlx(pool, filter)
+                    .await?;
             super::session_model_tags::hydrate_session_list_model_tags(
                 pool,
-                tenant_id,
                 ConversationRecordKind::Session,
                 &mut items,
             )
@@ -148,20 +132,15 @@ impl AppService {
         params: ConversationSessionGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
-            tenant_id,
             &params.session_id,
         )
         .await?;
-        let mut detail = crate::backend::store::load_conversation_session_detail_sqlx(
-            pool,
-            tenant_id,
-            &session_id,
-        )
-        .await
-        .map_err(AppError::external)?;
+        let mut detail =
+            crate::backend::store::load_conversation_session_detail_sqlx(pool, &session_id)
+                .await
+                .map_err(AppError::external)?;
 
         if let Some(raw_roles) = params.roles {
             let role_set: std::collections::HashSet<String> = raw_roles
@@ -212,8 +191,7 @@ impl AppService {
             }
         }
 
-        super::session_model_tags::hydrate_session_detail_model_tags(pool, tenant_id, &mut detail)
-            .await?;
+        super::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail).await?;
         Ok(detail)
     }
 
@@ -234,7 +212,6 @@ impl AppService {
         params: ConversationSessionListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationSessionListItem>> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let adapter_id = params.adapter_id;
         let source_id = params.source_id;
         let query = params.query;
@@ -243,20 +220,14 @@ impl AppService {
         let Some(SessionListTagPlan {
             matching_raw_models,
             direct_id_query,
-        }) = prepare_session_list_tag_plan(
-            pool,
-            tenant_id,
-            params.model_tag_ids.as_deref(),
-            query.as_deref(),
-        )
-        .await?
+        }) = prepare_session_list_tag_plan(pool, params.model_tag_ids.as_deref(), query.as_deref())
+            .await?
         else {
             return Ok(Vec::new());
         };
         if direct_id_query {
             let mut items = crate::backend::store::list_conversation_sessions_by_id_fragment_sqlx(
                 pool,
-                tenant_id,
                 crate::backend::domain::conversations::ConversationRecordKind::Web,
                 adapter_id.as_deref(),
                 source_id.as_deref(),
@@ -267,7 +238,6 @@ impl AppService {
             .await?;
             super::session_model_tags::hydrate_session_list_model_tags(
                 pool,
-                tenant_id,
                 ConversationRecordKind::Web,
                 &mut items,
             )
@@ -285,7 +255,6 @@ impl AppService {
             .await?;
             let mut items = crate::backend::store::list_web_record_sessions_with_body_matches_sqlx(
                 pool,
-                tenant_id,
                 adapter_id.as_deref(),
                 source_id.as_deref(),
                 query.as_deref(),
@@ -297,7 +266,6 @@ impl AppService {
             .await?;
             super::session_model_tags::hydrate_session_list_model_tags(
                 pool,
-                tenant_id,
                 ConversationRecordKind::Web,
                 &mut items,
             )
@@ -311,21 +279,14 @@ impl AppService {
         params: ConversationSessionGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let session_id = crate::backend::store::resolve_web_record_session_id_prefix_sqlx(
             pool,
-            tenant_id,
             &params.session_id,
         )
         .await?;
-        let mut detail = crate::backend::store::load_web_record_session_detail_sqlx(
-            pool,
-            tenant_id,
-            &session_id,
-        )
-        .await?;
-        super::session_model_tags::hydrate_session_detail_model_tags(pool, tenant_id, &mut detail)
-            .await?;
+        let mut detail =
+            crate::backend::store::load_web_record_session_detail_sqlx(pool, &session_id).await?;
+        super::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail).await?;
         Ok(detail)
     }
 
@@ -342,39 +303,27 @@ impl AppService {
         session_id: &str,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
-        let resolved_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
-            pool, tenant_id, session_id,
-        )
-        .await?;
+        let resolved_id =
+            crate::backend::store::resolve_conversation_session_id_prefix_sqlx(pool, session_id)
+                .await?;
 
-        let detail = crate::backend::store::load_conversation_session_detail_sqlx(
-            pool,
-            tenant_id,
-            &resolved_id,
-        )
-        .await
-        .map_err(AppError::external)?;
+        let detail =
+            crate::backend::store::load_conversation_session_detail_sqlx(pool, &resolved_id)
+                .await
+                .map_err(AppError::external)?;
 
-        let source = crate::backend::store::load_conversation_stream_sqlx(
-            pool,
-            tenant_id,
-            &detail.session.source_id,
-        )
-        .await?
-        .ok_or_else(|| {
-            AppError::NotFound(format!(
-                "conversation source '{}' not found",
-                detail.session.source_id
-            ))
-        })?;
+        let source =
+            crate::backend::store::load_conversation_stream_sqlx(pool, &detail.session.source_id)
+                .await?
+                .ok_or_else(|| {
+                    AppError::NotFound(format!(
+                        "conversation source '{}' not found",
+                        detail.session.source_id
+                    ))
+                })?;
 
-        let adapter = crate::backend::store::load_conversation_adapter_sqlx(
-            pool,
-            tenant_id,
-            &source.adapter_id,
-        )
-        .await?;
+        let adapter =
+            crate::backend::store::load_conversation_adapter_sqlx(pool, &source.adapter_id).await?;
 
         let adapter_ref = adapter.as_ref().ok_or_else(|| {
             AppError::NotFound(format!(
@@ -420,7 +369,6 @@ impl AppService {
 
         crate::backend::store::reproject_conversation_session_sqlx(
             pool,
-            tenant_id,
             &source,
             &normalized,
             adapter_content_hash.as_deref(),
@@ -430,7 +378,7 @@ impl AppService {
         )
         .await?;
 
-        crate::backend::store::load_conversation_session_detail_sqlx(pool, tenant_id, &resolved_id)
+        crate::backend::store::load_conversation_session_detail_sqlx(pool, &resolved_id)
             .await
             .map_err(AppError::external)
     }
@@ -459,7 +407,6 @@ async fn resolve_body_match_session_ids(
     if let Some(session_ids) = super::super::conversation_search::search_conversation_session_ids(
         service.pool(),
         &service.db_path,
-        service.tenant_id(),
         query,
         index_kind,
         adapter_id,
@@ -474,7 +421,6 @@ async fn resolve_body_match_session_ids(
     Ok(Some(
         crate::backend::store::search_session_ids_by_corpus_sqlx(
             service.pool(),
-            service.tenant_id(),
             record_kind,
             query,
             aggregate_to_parent,

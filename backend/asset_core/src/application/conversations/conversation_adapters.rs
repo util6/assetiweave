@@ -13,7 +13,6 @@ impl AppService {
     pub async fn conversation_payload_policy_reparse_required(&self) -> AppResult<bool> {
         crate::backend::store::conversation_payload_policy_reparse_required_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
         )
         .await
@@ -26,8 +25,7 @@ impl AppService {
     /// overwritten from `plugin_enablements` on this call so cross-process
     /// changes are visible without a restart and no cached enabled set exists.
     pub async fn list_conversation_adapters(&self) -> AppResult<Vec<ConversationAdapter>> {
-        let mut adapters =
-            super::conversation_storage::list_adapters(self.db.pool(), self.tenant_id()).await?;
+        let mut adapters = super::conversation_storage::list_adapters(self.db.pool()).await?;
         let enablement = self.load_plugin_enablement().await?;
         enablement.apply(&mut adapters);
         Ok(adapters)
@@ -82,8 +80,7 @@ impl AppService {
                 preview.clone(),
             )?;
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let existing = super::conversation_storage::load_adapter(pool, tenant_id, &adapter.id)
+        let existing = super::conversation_storage::load_adapter(pool, &adapter.id)
             .await
             .map_err(conversation_storage_error)?;
         let reactivating_builtin = existing.as_ref().is_some_and(|existing| {
@@ -107,7 +104,7 @@ impl AppService {
             )));
         }
         if !dry_run {
-            super::conversation_storage::save_adapter(pool, tenant_id, &adapter)
+            super::conversation_storage::save_adapter(pool, &adapter)
                 .await
                 .map_err(conversation_storage_error)?;
             // Registration is an explicit user action: record the declaration in
@@ -115,7 +112,7 @@ impl AppService {
             self.declare_adapter_plugin_enabled(&adapter.id).await?;
             // 注册是适配器进入系统的另一条入口：内置数据流可能因为适配器此前
             // 不存在而从未落库，这里补一次（幂等，不覆盖用户改过的行）。
-            super::conversation_storage::seed_builtin_sources_for_tenant(pool, tenant_id).await;
+            super::conversation_storage::seed_builtin_sources(pool).await;
         }
         Ok(preview)
     }
@@ -143,17 +140,15 @@ impl AppService {
             ));
         }
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let adapter =
-            super::conversation_storage::load_adapter(pool, tenant_id, &params.adapter_id)
-                .await
-                .map_err(conversation_storage_error)?
-                .ok_or_else(|| {
-                    AppError::NotFound(format!(
-                        "conversation adapter not found: {}",
-                        params.adapter_id
-                    ))
-                })?;
+        let adapter = super::conversation_storage::load_adapter(pool, &params.adapter_id)
+            .await
+            .map_err(conversation_storage_error)?
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "conversation adapter not found: {}",
+                    params.adapter_id
+                ))
+            })?;
         if params.dry_run {
             return Ok(json!({
                 "dry_run": true,
@@ -184,7 +179,6 @@ impl AppService {
             .await?;
         let adapter = crate::backend::store::delete_conversation_adapter_registration_sqlx(
             pool,
-            tenant_id,
             &params.adapter_id,
             preflight.package_id.as_deref(),
         )
@@ -274,14 +268,14 @@ impl AppService {
     /// legacy conversation-source CLI/Tauri/UI concept was removed (#351). It
     /// only feeds runtime-status derivation and sync fan-out.
     pub async fn list_conversation_streams(&self) -> AppResult<Vec<ConversationStream>> {
-        super::conversation_streams::list_sources(self.db.pool(), self.tenant_id())
+        super::conversation_streams::list_sources(self.db.pool())
             .await
             .map_err(conversation_storage_error)
     }
 
     /// Persist a single data stream identity (test / internal seeding helper).
     pub async fn save_conversation_stream(&self, stream: &ConversationStream) -> AppResult<()> {
-        super::conversation_streams::save_source(self.db.pool(), self.tenant_id(), stream)
+        super::conversation_streams::save_source(self.db.pool(), stream)
             .await
             .map_err(conversation_storage_error)
     }

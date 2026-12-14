@@ -11,8 +11,6 @@ use crate::backend::store::conversations::conversation_repo::{
 use crate::backend::store::Database;
 use uuid::Uuid;
 
-const TEST_TENANT_ID: &str = "default";
-
 #[test]
 fn anchor_meta_requires_child_external_id() {
     assert!(SubagentAnchorMeta::parse(None).is_none());
@@ -104,7 +102,6 @@ async fn parent_anchor_resolves_child_session_id_regardless_of_import_order() {
         };
         import_conversation_sessions_with_control_sqlx(
             pool,
-            TEST_TENANT_ID,
             &source,
             &ordered,
             Some(&discovered),
@@ -115,20 +112,17 @@ async fn parent_anchor_resolves_child_session_id_regardless_of_import_order() {
         .await
         .unwrap();
 
-        let stored_child_id: String = sqlx::query_scalar(
-            "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-        )
-        .bind(TEST_TENANT_ID)
-        .bind(child_external_id)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+        let stored_child_id: String =
+            sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+                .bind(child_external_id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
         assert_eq!(stored_child_id, expected_child_id);
 
         let child_session_row: (i64, String) = sqlx::query_as(
-            "SELECT user_visible, execution_origin FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
+            "SELECT user_visible, execution_origin FROM conversation_sessions WHERE id = ?1",
         )
-        .bind(TEST_TENANT_ID)
         .bind(&expected_child_id)
         .fetch_one(pool)
         .await
@@ -138,10 +132,9 @@ async fn parent_anchor_resolves_child_session_id_regardless_of_import_order() {
 
         let (process_json, response): (Option<String>, Option<String>) = sqlx::query_as(
             "SELECT t.process, t.response FROM conversation_turns t \
-             JOIN conversation_sessions s ON s.tenant_id = t.tenant_id AND s.id = t.session_id \
-             WHERE t.tenant_id = ?1 AND s.external_id = ?2 AND t.turn_index = 0",
+             JOIN conversation_sessions s ON s.id = t.session_id \
+             WHERE s.external_id = ?1 AND t.turn_index = 0",
         )
-        .bind(TEST_TENANT_ID)
         .bind("parent-1")
         .fetch_one(pool)
         .await
@@ -162,11 +155,10 @@ async fn parent_anchor_resolves_child_session_id_regardless_of_import_order() {
 
         let anchor_attrs: Option<String> = sqlx::query_scalar(
             "SELECT p.attrs_json FROM conversation_parts p \
-             JOIN conversation_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-             JOIN conversation_sessions s ON s.tenant_id = t.tenant_id AND s.id = t.session_id \
-             WHERE p.tenant_id = ?1 AND s.external_id = ?2 AND p.kind LIKE '%.subagent'",
+             JOIN conversation_turns t ON t.id = p.turn_id \
+             JOIN conversation_sessions s ON s.id = t.session_id \
+             WHERE s.external_id = ?1 AND p.kind LIKE '%.subagent'",
         )
-        .bind(TEST_TENANT_ID)
         .bind("parent-1")
         .fetch_one(pool)
         .await
@@ -223,7 +215,6 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
     let first = discovered_ids(&["parent-1", inline_child, file_child]);
     import_conversation_sessions_with_control_sqlx(
         pool,
-        TEST_TENANT_ID,
         &source,
         &[parent.clone(), inline_session.clone(), file_session.clone()],
         Some(&first),
@@ -243,7 +234,6 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
     let parent_only = discovered_ids(&["parent-1"]);
     import_conversation_sessions_with_control_sqlx(
         pool,
-        TEST_TENANT_ID,
         &source,
         std::slice::from_ref(&rewound),
         Some(&parent_only),
@@ -257,9 +247,8 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
     for child_id in [&inline_child_id, &file_child_id] {
         let row: (i64, Option<String>) = sqlx::query_as(
             "SELECT missing, execution_purpose FROM conversation_sessions \
-             WHERE tenant_id = ?1 AND id = ?2",
+             WHERE id = ?1",
         )
-        .bind(TEST_TENANT_ID)
         .bind(child_id)
         .fetch_one(pool)
         .await
@@ -277,7 +266,6 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
     rewound_twice.source_fingerprint = Some("fp-3".to_string());
     import_conversation_sessions_with_control_sqlx(
         pool,
-        TEST_TENANT_ID,
         &source,
         &[rewound_twice],
         Some(&parent_only),
@@ -334,10 +322,10 @@ async fn fixture_database(label: &str) -> (Database, ConversationStream) {
         updated_at: "2026-11-09T00:00:00Z".to_string(),
     };
     let pool = database.pool();
-    upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
+    upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
     (database, source)
@@ -489,25 +477,20 @@ fn anchor_part(child_external_id: &str, title: &str, summary: &str) -> Normalize
 }
 
 async fn session_row_exists(pool: &sqlx::SqlitePool, session_id: &str) -> bool {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TEST_TENANT_ID)
-    .bind(session_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE id = ?1")
+        .bind(session_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
     count > 0
 }
 
 async fn parent_session_exists(pool: &sqlx::SqlitePool, external_id: &str) -> bool {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(TEST_TENANT_ID)
-    .bind(external_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE external_id = ?1")
+            .bind(external_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     count > 0
 }

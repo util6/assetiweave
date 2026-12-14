@@ -129,13 +129,10 @@ impl AppService {
         on_progress_detail: &mut (dyn FnMut(String) + Send),
     ) -> AppResult<Option<Value>> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
-        let mut adapter = super::conversation_storage::load_adapter(
-            self.db.pool(),
-            self.tenant_id(),
-            &source.adapter_id,
-        )
-        .await
-        .map_err(conversation_storage_error)?;
+        let mut adapter =
+            super::conversation_storage::load_adapter(self.db.pool(), &source.adapter_id)
+                .await
+                .map_err(conversation_storage_error)?;
         if !sync_source_matches_record_kind(adapter.as_ref(), &source.adapter_id, record_kind) {
             return Ok(None);
         }
@@ -147,12 +144,8 @@ impl AppService {
             None => Ok(()),
         };
         if ready_check.is_ok() && adapter.is_some() {
-            if let Ok(Some(refreshed)) = super::conversation_storage::load_adapter(
-                self.db.pool(),
-                self.tenant_id(),
-                &source.adapter_id,
-            )
-            .await
+            if let Ok(Some(refreshed)) =
+                super::conversation_storage::load_adapter(self.db.pool(), &source.adapter_id).await
             {
                 adapter = Some(refreshed);
             }
@@ -186,7 +179,6 @@ impl AppService {
         let known_versions = if params.mode.uses_known_versions() {
             crate::backend::store::load_conversation_session_versions_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 &source.id,
                 source_record_kind,
                 adapter_content_hash.as_deref(),
@@ -231,10 +223,8 @@ impl AppService {
         let sync_result = match read_result {
             Ok(read) if web_record_source => {
                 let pool = self.db.pool();
-                let tenant_id = self.tenant_id();
                 let result = crate::backend::store::import_web_record_sessions_sqlx(
                     pool,
-                    tenant_id,
                     source,
                     &read.sessions,
                     params.dry_run,
@@ -249,7 +239,6 @@ impl AppService {
                 };
                 let retained_session_count = stamp_source_contract_after_sync(
                     pool,
-                    tenant_id,
                     &source.id,
                     &source.adapter_id,
                     source_record_kind,
@@ -268,7 +257,6 @@ impl AppService {
             }
             Ok(read) => {
                 let pool = self.db.pool();
-                let tenant_id = self.tenant_id();
                 let discovered_external_ids = read.incremental.then(|| {
                     read.session_descriptors
                         .iter()
@@ -283,7 +271,6 @@ impl AppService {
                 };
                 let result = crate::backend::store::import_conversation_sessions_advanced_sqlx(
                     pool,
-                    tenant_id,
                     source,
                     &read.sessions,
                     discovered_external_ids.as_ref(),
@@ -308,7 +295,6 @@ impl AppService {
                 };
                 let retained_session_count = stamp_source_contract_after_sync(
                     pool,
-                    tenant_id,
                     &source.id,
                     &source.adapter_id,
                     source_record_kind,
@@ -356,7 +342,6 @@ struct SourceContractStamp<'a> {
 #[allow(clippy::too_many_arguments)]
 async fn stamp_source_contract_after_sync(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     adapter_id: &str,
     record_kind: crate::backend::domain::conversations::ConversationRecordKind,
@@ -380,7 +365,6 @@ async fn stamp_source_contract_after_sync(
         // 失败会话清空版本指纹，下一轮差集必然重新纳入。
         let _ = crate::backend::store::record_conversation_session_failure_sqlx(
             pool,
-            tenant_id,
             source_id,
             kind_str,
             &failure.session_external_id,
@@ -390,7 +374,7 @@ async fn stamp_source_contract_after_sync(
 
     crate::backend::store::stamp_conversation_sync_contract_sqlx(
         pool,
-        crate::backend::store::ConversationStreamRef::new(tenant_id, source_id, adapter_id),
+        crate::backend::store::ConversationStreamRef::new(source_id, adapter_id),
         crate::backend::store::ConversationSyncContract {
             adapter_content_hash,
             card_contract_version,

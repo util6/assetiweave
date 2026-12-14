@@ -25,7 +25,7 @@ async fn setup_fixture_service(test_name: &str) -> (AppService, std::path::PathB
 async fn test_conversation_outline_and_card_get_full_suite() {
     let (service, root) = setup_fixture_service("outline-suite").await;
     let pool = service.db.pool();
-    let tenant_id = "default";
+    let _tenant_id = "default";
 
     let adapter_id = "test-adapter-outline";
     let source_id = "test-source-outline";
@@ -168,26 +168,19 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         ..Default::default()
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert source");
-    crate::backend::store::import_conversation_sessions_sqlx(
-        pool,
-        tenant_id,
-        &source,
-        &[session],
-        false,
-    )
-    .await
-    .expect("import session");
+    crate::backend::store::import_conversation_sessions_sqlx(pool, &source, &[session], false)
+        .await
+        .expect("import session");
 
     let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'session-ext-outline-001'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'session-ext-outline-001'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .expect("load full session id");
@@ -248,13 +241,11 @@ async fn test_conversation_outline_and_card_get_full_suite() {
     }
 
     // Load full turn 1 ID from database
-    let full_turn_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_turns WHERE tenant_id = ?1 AND turn_index = 0",
-    )
-    .bind(tenant_id)
-    .fetch_one(pool)
-    .await
-    .expect("load full turn id");
+    let full_turn_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_turns WHERE turn_index = 0")
+            .fetch_one(pool)
+            .await
+            .expect("load full turn id");
     let short_turn_id = crate::backend::domain::conversation_id_fragment(&full_turn_id);
 
     // 3. Query outline by Turn ID
@@ -521,10 +512,10 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert source");
 
@@ -643,7 +634,6 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[parent, child],
         false,
@@ -869,17 +859,14 @@ fn test_truncate_answer_summary() {
 
 async fn session_id_by_external_id(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     external_id: &str,
 ) -> String {
-    sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(external_id)
-    .fetch_one(pool)
-    .await
-    .expect("load session id")
+    sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+        .bind(external_id)
+        .fetch_one(pool)
+        .await
+        .expect("load session id")
 }
 
 fn make_text_part(text: &str) -> NormalizedConversationPart {
@@ -903,7 +890,7 @@ fn make_text_part(text: &str) -> NormalizedConversationPart {
 async fn test_answer_summary_and_batch_outline_suite() {
     let (service, root) = setup_fixture_service("batch-suite").await;
     let pool = service.db.pool();
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let timestamp = "2026-11-04T12:00:00Z";
 
     let adapter = ConversationAdapter {
@@ -938,10 +925,10 @@ async fn test_answer_summary_and_batch_outline_suite() {
         updated_at: timestamp.to_string(),
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert source");
 
@@ -998,7 +985,6 @@ async fn test_answer_summary_and_batch_outline_suite() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[session1, session2],
         false,
@@ -1007,17 +993,15 @@ async fn test_answer_summary_and_batch_outline_suite() {
     .expect("import sessions");
 
     let s1_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'sess-batch-001'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-batch-001'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .expect("load session 1 id");
 
     let s2_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'sess-batch-002'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-batch-002'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .expect("load session 2 id");
@@ -1101,7 +1085,6 @@ async fn test_answer_summary_and_batch_outline_suite() {
     };
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[session_huge_1, session_huge_2],
         false,
@@ -1110,17 +1093,15 @@ async fn test_answer_summary_and_batch_outline_suite() {
     .expect("import huge sessions");
 
     let h1_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'sess-huge-001'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-huge-001'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .expect("load huge session 1 id");
 
     let h2_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'sess-huge-002'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-huge-002'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .expect("load huge session 2 id");
@@ -1188,7 +1169,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
 async fn test_conversation_outline_layer_exploration() {
     let (service, root) = setup_fixture_service("layer-exploration").await;
     let pool = service.db.pool();
-    let tenant_id = "default";
+    let _tenant_id = "default";
 
     let adapter_id = "test-adapter-layer";
     let source_id = "test-source-layer";
@@ -1334,26 +1315,19 @@ async fn test_conversation_outline_layer_exploration() {
         ..Default::default()
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert source");
-    crate::backend::store::import_conversation_sessions_sqlx(
-        pool,
-        tenant_id,
-        &source,
-        &[session],
-        false,
-    )
-    .await
-    .expect("import session");
+    crate::backend::store::import_conversation_sessions_sqlx(pool, &source, &[session], false)
+        .await
+        .expect("import session");
 
     let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'sess-layer-001'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-layer-001'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .expect("load session id");

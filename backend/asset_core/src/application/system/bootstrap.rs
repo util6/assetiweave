@@ -75,6 +75,7 @@ impl AppService {
         if let Some(target_home) = db_path.parent() {
             let _ = crate::backend::infrastructure::runtime::storage_migration::migrate_legacy_skills_library_if_needed(target_home);
         }
+        let _ = crate::backend::infrastructure::search::conversation::migrate_legacy_default_search_index_dir_if_needed(&db_path);
         purge_legacy_agent_market_cache_disk_files(&runtime_config.home_dir);
         let pool = store::open_migrated_pool(&db_path).await?;
         ensure_app_library_dirs_at(&runtime_config.home_dir)?;
@@ -140,18 +141,12 @@ impl AppService {
         // 由 `model_pricing_metadata` 标记短路，每个租户只真正执行一次；纯 SQLite 小表
         // 整理，不扫目录、不触网，故不属于 ADR-0017 关注的长耗时启动任务。失败只 warn，
         // 不阻断启动（下次启动会重试）。
-        for tenant_id in &tenant_ids {
+        if !tenant_ids.is_empty() {
             if let Err(error) = crate::backend::application::conversations::
-                conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(
-                    &pool, tenant_id,
-                )
+                conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(&pool)
                 .await
             {
-                tracing::warn!(
-                    tenant_id = %tenant_id,
-                    %error,
-                    "pricing ledger calibration skipped"
-                );
+                tracing::warn!(%error, "pricing ledger calibration skipped");
             }
         }
 
@@ -192,12 +187,10 @@ pub async fn seed_discovered_conversation_adapters(
     .await
 }
 
-pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
+pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool, _tenant_id: &str) -> AppResult<()> {
     for mut adapter in
-        crate::backend::application::conversations::conversation_storage::list_adapters(
-            pool, tenant_id,
-        )
-        .await?
+        crate::backend::application::conversations::conversation_storage::list_adapters(pool)
+            .await?
     {
         if adapter.kind != ConversationAdapterKind::External {
             continue;
@@ -222,7 +215,7 @@ pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool, tenant_id: &str) -
             if adapter.content_hash.as_deref() != Some(content_hash) {
                 adapter.content_hash = Some(validation.content_hash);
                 crate::backend::application::conversations::conversation_storage::save_adapter(
-                    pool, tenant_id, &adapter,
+                    pool, &adapter,
                 )
                 .await?;
             }
@@ -234,7 +227,7 @@ pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool, tenant_id: &str) -
             adapter.content_hash = Some(validation.content_hash.clone());
             adapter.trusted_hash = Some(validation.content_hash);
             crate::backend::application::conversations::conversation_storage::save_adapter(
-                pool, tenant_id, &adapter,
+                pool, &adapter,
             )
             .await?;
         }

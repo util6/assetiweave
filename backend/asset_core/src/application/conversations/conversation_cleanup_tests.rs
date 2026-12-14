@@ -59,13 +59,9 @@ impl Fixture {
     }
 
     async fn seed_source(&self) {
-        crate::backend::store::upsert_conversation_stream_sqlx(
-            self.pool(),
-            &self.tenant_id,
-            &self.source,
-        )
-        .await
-        .expect("seed source");
+        crate::backend::store::upsert_conversation_stream_sqlx(self.pool(), &self.source)
+            .await
+            .expect("seed source");
     }
 
     async fn seed(&mut self) {
@@ -153,13 +149,12 @@ impl Fixture {
         sqlx::query(
             r#"
             INSERT INTO conversation_sessions (
-                tenant_id, id, source_id, adapter_id, external_id, title, missing,
+                id, source_id, adapter_id, external_id, title, missing,
                 created_at, imported_at, execution_origin, execution_purpose,
                 user_visible, updated_at
-            ) VALUES (?1, ?2, ?3, 'codex', ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?7)
+            ) VALUES (?1, ?2, 'codex', ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?6)
             "#,
         )
-        .bind(&self.tenant_id)
         .bind(&session_id)
         .bind(SOURCE_A)
         .bind(external_id)
@@ -179,11 +174,10 @@ impl Fixture {
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (
-                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+                id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
             "#,
         )
-        .bind(&self.tenant_id)
         .bind(&turn_id)
         .bind(session_id)
         .bind(turn_index)
@@ -199,11 +193,10 @@ impl Fixture {
         sqlx::query(
             r#"
             INSERT INTO conversation_parts (
-                tenant_id, turn_id, part_index, id_key, kind, content
-            ) VALUES (?1, ?2, 0, ?3, ?4, 'tool output')
+                turn_id, part_index, id_key, kind, content
+            ) VALUES (?1, 0, ?2, ?3, 'tool output')
             "#,
         )
-        .bind(&self.tenant_id)
         .bind(&turn_id)
         .bind(b"part-key".to_vec())
         .bind(kind)
@@ -221,9 +214,8 @@ impl Fixture {
 
     async fn session_exists(&self, session_id: &str) -> bool {
         sqlx::query_scalar::<_, i64>(
-            "SELECT EXISTS(SELECT 1 FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2)",
+            "SELECT EXISTS(SELECT 1 FROM conversation_sessions WHERE id = ?1)",
         )
-        .bind(&self.tenant_id)
         .bind(session_id)
         .fetch_one(self.pool())
         .await
@@ -341,13 +333,11 @@ async fn confirmed_cleanup_cascades_and_reports_counts() {
         "stale_scheduled" | "ready"
     ));
 
-    let tombstones: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_cleanup_tombstones WHERE tenant_id = ?1",
-    )
-    .bind(&fixture.tenant_id)
-    .fetch_one(fixture.pool())
-    .await
-    .expect("count tombstones");
+    let tombstones: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_cleanup_tombstones")
+            .fetch_one(fixture.pool())
+            .await
+            .expect("count tombstones");
     assert_eq!(tombstones, 1);
 }
 
@@ -522,7 +512,6 @@ async fn cleanup_prevents_resurrection_on_full_sync() {
 
     import_conversation_sessions_advanced_sqlx(
         fixture.pool(),
-        &fixture.tenant_id,
         &source,
         &[normalized],
         Some(&discovered),
@@ -546,52 +535,40 @@ async fn cleanup_prevents_resurrection_on_full_sync() {
     );
 }
 
-async fn read_revision(pool: &sqlx::SqlitePool, tenant_id: &str) -> i64 {
-    sqlx::query_scalar::<_, i64>(
-        "SELECT source_revision FROM conversation_search_index_state WHERE tenant_id = ?1",
-    )
-    .bind(tenant_id)
-    .fetch_optional(pool)
-    .await
-    .expect("read revision")
-    .unwrap_or(0)
+async fn read_revision(pool: &sqlx::SqlitePool, _tenant_id: &str) -> i64 {
+    sqlx::query_scalar::<_, i64>("SELECT source_revision FROM conversation_search_index_state")
+        .fetch_optional(pool)
+        .await
+        .expect("read revision")
+        .unwrap_or(0)
 }
 
-async fn database_fingerprint(pool: &sqlx::SqlitePool, tenant_id: &str) -> String {
+async fn database_fingerprint(pool: &sqlx::SqlitePool, _tenant_id: &str) -> String {
     let sessions: Vec<(String, i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, missing, imported_at, updated_at FROM conversation_sessions WHERE tenant_id = ?1 ORDER BY id",
+        "SELECT id, missing, imported_at, updated_at FROM conversation_sessions ORDER BY id",
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await
     .expect("snapshot sessions");
-    let turns: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, prompt FROM conversation_turns WHERE tenant_id = ?1 ORDER BY id",
-    )
-    .bind(tenant_id)
-    .fetch_all(pool)
-    .await
-    .expect("snapshot turns");
-    let parts: Vec<(String, String)> = sqlx::query_as(
-        "SELECT turn_id, kind FROM conversation_parts WHERE tenant_id = ?1 ORDER BY turn_id, part_index",
-    )
-    .bind(tenant_id)
-    .fetch_all(pool)
-    .await
-    .expect("snapshot parts");
-    let tombstones: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_cleanup_tombstones WHERE tenant_id = ?1",
-    )
-    .bind(tenant_id)
-    .fetch_one(pool)
-    .await
-    .expect("snapshot tombstones");
-    let revision: Option<i64> = sqlx::query_scalar(
-        "SELECT source_revision FROM conversation_search_index_state WHERE tenant_id = ?1",
-    )
-    .bind(tenant_id)
-    .fetch_optional(pool)
-    .await
-    .expect("snapshot revision");
+    let turns: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, prompt FROM conversation_turns ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .expect("snapshot turns");
+    let parts: Vec<(String, String)> =
+        sqlx::query_as("SELECT turn_id, kind FROM conversation_parts ORDER BY turn_id, part_index")
+            .fetch_all(pool)
+            .await
+            .expect("snapshot parts");
+    let tombstones: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_cleanup_tombstones")
+            .fetch_one(pool)
+            .await
+            .expect("snapshot tombstones");
+    let revision: Option<i64> =
+        sqlx::query_scalar("SELECT source_revision FROM conversation_search_index_state")
+            .fetch_optional(pool)
+            .await
+            .expect("snapshot revision");
     format!("{sessions:?}|{turns:?}|{parts:?}|{tombstones}|{revision:?}")
 }

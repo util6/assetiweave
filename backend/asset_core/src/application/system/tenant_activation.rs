@@ -41,9 +41,7 @@ pub async fn activate_tenant_with_fault(
             )
             .await;
         }
-        let _adapters =
-            crate::backend::store::list_conversation_adapters_sqlx(&pool, &next_context.tenant.id)
-                .await?;
+        let _adapters = crate::backend::store::list_conversation_adapters_sqlx(&pool).await?;
         if fault_point == Some("after_list_adapters") {
             return Err(AppError::External(
                 "fault injected: after_list_adapters".to_string(),

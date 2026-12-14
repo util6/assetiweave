@@ -6,9 +6,8 @@ use crate::backend::domain::conversations::usage::{
 async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> {
     sqlx::query_as::<_, (String, Option<String>)>(
         "SELECT id, usage_json FROM conversation_turns \
-         WHERE tenant_id = ? AND session_id = 'cost-session' ORDER BY turn_index",
+         WHERE session_id = 'cost-session' ORDER BY turn_index",
     )
-    .bind(service.tenant_id())
     .fetch_all(service.db.pool())
     .await
     .expect("load cost turn usage")
@@ -80,24 +79,22 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
     // 看板只读 conversation_turns.usage_json：两轮各 1M input，分别来自
     // 未匹配的 proxy-x 与走内置目录的 gpt-4o。
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at) \
-         VALUES (?1, 'cost-session', 'cost-src', 'adapter-1', 'cost-session', 'S', \
+         VALUES ('cost-session', 'cost-src', 'adapter-1', 'cost-session', 'S', \
             '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z', 0, \
             '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z')",
     )
-    .bind(service.tenant_id())
     .execute(service.db.pool())
     .await
     .expect("seed cost session");
     for (index, provider, model) in [(0, "proxy", "proxy-x"), (1, "openai", "gpt-4o")] {
         sqlx::query(
-            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
                 started_at, imported_at, model, usage_json) \
-             VALUES (?1, ?2, 'cost-session', ?3, 'q', '2026-11-20T10:00:00Z', \
-                '2026-11-20T10:00:00Z', ?4, ?5)",
+             VALUES (?1, 'cost-session', ?2, 'q', '2026-11-20T10:00:00Z', \
+                '2026-11-20T10:00:00Z', ?3, ?4)",
         )
-        .bind(service.tenant_id())
         .bind(format!("cost-turn-{index}"))
         .bind(index)
         .bind(model)

@@ -74,12 +74,11 @@ async fn seed_usage_turn_at(
     model: &str,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, 'usage-session', ?3, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', ?4, ?5)",
+         VALUES (?1, 'usage-session', ?2, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', ?3, ?4)",
     )
-    .bind(service.tenant_id())
     .bind(turn_id)
     .bind(turn_index)
     .bind(model)
@@ -153,7 +152,7 @@ async fn lazy_pricing_fetches_once_then_respects_cooldown() {
     assert_eq!(calls.load(Ordering::SeqCst), 1, "fetcher must run once");
     assert_eq!(written, 1, "exactly one local row is written");
 
-    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+    let rows = load_local_model_pricing_sqlx(service.db.pool())
         .await
         .expect("load local pricing");
     assert_eq!(rows.len(), 1);
@@ -278,11 +277,10 @@ async fn corrupt_cache_degrades_and_still_prices() {
 async fn online_sync_never_overrides_user_intent() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     upsert_local_override_price_sqlx(
         pool,
-        tenant,
         "gpt-4o",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -295,7 +293,7 @@ async fn online_sync_never_overrides_user_intent() {
     )
     .await
     .expect("seed locked override");
-    let before = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+    let before = get_local_model_pricing_sqlx(pool, "gpt-4o")
         .await
         .expect("read before")
         .expect("row exists");
@@ -318,7 +316,7 @@ async fn online_sync_never_overrides_user_intent() {
         .await
         .expect("sync finished");
 
-    let after = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+    let after = get_local_model_pricing_sqlx(pool, "gpt-4o")
         .await
         .expect("read after")
         .expect("row exists");
@@ -347,13 +345,12 @@ async fn online_sync_never_overrides_user_intent() {
 async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     seed_usage_turn(&service, "rate-turn", "acme", "rate-model").await;
 
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "rate-model",
         &LocalReferencePrice {
             provider: "acme".to_string(),
@@ -376,7 +373,7 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
         .set_model_pricing_exchange_rate(7.0)
         .await
         .expect("set rate 7");
-    let resolver_at_7 = load_local_pricing_resolver_sqlx(pool, tenant, 7.0)
+    let resolver_at_7 = load_local_pricing_resolver_sqlx(pool, 7.0)
         .await
         .expect("resolver at 7");
     let cost_at_7 = resolver_at_7
@@ -395,7 +392,7 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
         .set_model_pricing_exchange_rate(8.0)
         .await
         .expect("set rate 8");
-    let resolver_at_8 = load_local_pricing_resolver_sqlx(pool, tenant, 8.0)
+    let resolver_at_8 = load_local_pricing_resolver_sqlx(pool, 8.0)
         .await
         .expect("resolver at 8");
     let cost_at_8 = resolver_at_8
@@ -425,7 +422,6 @@ async fn pricing_catalog_payload_carries_local_models_only() {
     let service = temp_service().await;
     upsert_local_ref_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         "locally-used-model",
         &LocalReferencePrice {
             provider: "acme".to_string(),
@@ -469,13 +465,12 @@ async fn pricing_catalog_payload_carries_local_models_only() {
 async fn settings_rows_merge_usage_and_local_pricing_on_the_same_raw_model() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     seed_usage_turn(&service, "dup-turn", "acme", "dup-model").await;
 
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "dup-model",
         &LocalReferencePrice {
             provider: "acme".to_string(),
@@ -504,7 +499,7 @@ async fn settings_rows_merge_usage_and_local_pricing_on_the_same_raw_model() {
         Some("dup-model")
     );
 
-    let rows = load_local_model_pricing_sqlx(pool, tenant)
+    let rows = load_local_model_pricing_sqlx(pool)
         .await
         .expect("load local pricing");
     assert_eq!(
@@ -558,7 +553,7 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
         .expect("status after pricing task");
     assert_eq!(status_after.local_models_count, 1);
 
-    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+    let rows = load_local_model_pricing_sqlx(service.db.pool())
         .await
         .expect("load local pricing");
     assert_eq!(rows.len(), 1, "exactly one local_model_pricing row");
@@ -566,7 +561,7 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
     assert_eq!(rows[0].ref_raw_input_per_million, Some(4.0));
     assert_eq!(rows[0].ref_raw_output_per_million, Some(16.0));
 
-    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+    let bindings = load_local_model_bindings_sqlx(service.db.pool())
         .await
         .expect("load bindings");
     assert_eq!(bindings.len(), 1);
@@ -640,7 +635,7 @@ async fn editing_one_alias_prices_every_alias_and_writes_one_canonical_row() {
         assert_eq!(entry.matched_model_id.as_deref(), Some(NEON_BASE));
     }
 
-    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+    let rows = load_local_model_pricing_sqlx(service.db.pool())
         .await
         .expect("load local pricing");
     let bases: Vec<&str> = rows.iter().map(|row| row.base_model_id.as_str()).collect();
@@ -658,7 +653,6 @@ async fn locking_the_base_locks_every_alias_then_falls_back_to_reference() {
     seed_neon_aliases(&service).await;
     upsert_local_ref_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         NEON_BASE,
         &LocalReferencePrice {
             provider: "acme".to_string(),
@@ -731,7 +725,7 @@ async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
             .await
             .expect("rebind pricing task finished");
     }
-    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+    let bindings = load_local_model_bindings_sqlx(service.db.pool())
         .await
         .expect("load bindings");
     assert_eq!(bindings.len(), 1);
@@ -753,7 +747,7 @@ async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
         handle.is_none(),
         "cancelling a rebind spawns no pricing task"
     );
-    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+    let bindings = load_local_model_bindings_sqlx(service.db.pool())
         .await
         .expect("load bindings after cancel");
     assert_eq!(
@@ -791,7 +785,7 @@ async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
         .set_model_pricing_ignored(raw.to_string(), Some("acme".to_string()), false)
         .await
         .expect("cancel ignore");
-    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+    let bindings = load_local_model_bindings_sqlx(service.db.pool())
         .await
         .expect("load bindings after cancel ignore");
     assert_eq!(bindings.len(), 1);
@@ -815,7 +809,6 @@ async fn orphan_locked_base_stays_in_the_catalog() {
     let service = temp_service().await;
     upsert_local_override_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         "legacy-locked-base",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -878,7 +871,7 @@ async fn lazy_pricing_keys_the_remote_hit_by_canonical_base() {
         .expect("lazy pricing");
     assert_eq!(written, 1);
 
-    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+    let rows = load_local_model_pricing_sqlx(service.db.pool())
         .await
         .expect("load local pricing");
     assert_eq!(rows.len(), 1);
@@ -893,7 +886,6 @@ async fn display_name_pricing_row_never_satisfies_the_canonical_base() {
     let service = temp_service().await;
     upsert_local_ref_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         "gemini 4 neon (high)",
         &LocalReferencePrice {
             provider: "acme".to_string(),
@@ -931,9 +923,8 @@ async fn display_name_pricing_row_never_satisfies_the_canonical_base() {
 async fn read_turn_usage_json(service: &AppService, turn_id: &str) -> String {
     sqlx::query_scalar::<_, String>(
         "SELECT usage_json FROM conversation_turns \
-         WHERE tenant_id = ? AND id = ? LIMIT 1",
+         WHERE id = ? LIMIT 1",
     )
-    .bind(service.tenant_id())
     .bind(turn_id)
     .fetch_one(service.db.pool())
     .await
@@ -950,12 +941,11 @@ async fn locking_a_display_name_locks_the_canonical_base_only() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     // Legacy display-name row is the only carrier of a reference price.
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "Gemini 4 Neon (High)",
         &LocalReferencePrice {
             provider: "google".to_string(),
@@ -973,7 +963,7 @@ async fn locking_a_display_name_locks_the_canonical_base_only() {
         .await
         .expect("lock the model");
 
-    let canonical = get_local_model_pricing_sqlx(pool, tenant, NEON_BASE)
+    let canonical = get_local_model_pricing_sqlx(pool, NEON_BASE)
         .await
         .expect("read canonical row")
         .expect("the lock must materialise the canonical base");
@@ -983,7 +973,7 @@ async fn locking_a_display_name_locks_the_canonical_base_only() {
         "the lock must inherit the reference price it was created from"
     );
 
-    let display = get_local_model_pricing_sqlx(pool, tenant, "Gemini 4 Neon (High)")
+    let display = get_local_model_pricing_sqlx(pool, "Gemini 4 Neon (High)")
         .await
         .expect("read display row")
         .expect("display row stays as a reference carrier");
@@ -999,7 +989,7 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
 
     let service = temp_service().await;
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     // 1. 标签 CRUD + 重排 + 重名校验
     let created = service
@@ -1064,27 +1054,25 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
 
     // 2. 无 usage_json 轮次 + 网页轮次均进入本地模型目录；多拼写共享同一规范底座标签
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, 't-no-usage', 's-obs', 0, 'q', '2026-11-15T00:00:00Z', \
+         VALUES ('t-no-usage', 's-obs', 0, 'q', '2026-11-15T00:00:00Z', \
             '2026-11-15T00:00:00Z', 'Gemini 4 Neon (High)', NULL), \
-                (?1, 't-variant', 's-obs', 1, 'q', '2026-11-15T00:00:00Z', \
+                ('t-variant', 's-obs', 1, 'q', '2026-11-15T00:00:00Z', \
             '2026-11-15T00:00:00Z', 'gemini-4-neon-xhigh', NULL), \
-                (?1, 't-dirty', 's-obs', 2, 'q', '2026-11-15T00:00:00Z', \
+                ('t-dirty', 's-obs', 2, 'q', '2026-11-15T00:00:00Z', \
             '2026-11-15T00:00:00Z', 'bad \"dirty\" {model}', NULL)",
     )
-    .bind(tenant)
     .execute(pool)
     .await
     .expect("seed turns without usage");
 
     sqlx::query(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model) \
-         VALUES (?1, 'wt-obs', 'w-obs', 0, 'wq', '2026-11-15T00:00:00Z', \
+         VALUES ('wt-obs', 'w-obs', 0, 'wq', '2026-11-15T00:00:00Z', \
             '2026-11-15T00:00:00Z', 'claude-3-5-sonnet')",
     )
-    .bind(tenant)
     .execute(pool)
     .await
     .expect("seed web turn");
@@ -1231,7 +1219,6 @@ async fn dual_entity_views_separate_raw_bindings_from_deduped_bases_and_orphans(
     // 1. Seed reference price and lock gemini-4-neon; manual rebind one custom raw model to a dated custom target.
     upsert_local_ref_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         NEON_BASE,
         &LocalReferencePrice {
             provider: "acme".to_string(),
@@ -1255,7 +1242,6 @@ async fn dual_entity_views_separate_raw_bindings_from_deduped_bases_and_orphans(
     // Seed an orphan locked base and ignore claude-3-5-sonnet.
     upsert_local_override_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         "orphan-locked-base",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1413,7 +1399,7 @@ async fn dual_entity_views_separate_raw_bindings_from_deduped_bases_and_orphans(
 async fn rebound_raw_model_with_legacy_locked_pricing_does_not_resurrect_as_orphan_base() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     seed_usage_turn_at(&service, "turn-flash", 0, "google", "flash").await;
     seed_usage_turn_at(
@@ -1427,7 +1413,6 @@ async fn rebound_raw_model_with_legacy_locked_pricing_does_not_resurrect_as_orph
 
     upsert_local_override_price_sqlx(
         pool,
-        tenant,
         "flash",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1443,7 +1428,6 @@ async fn rebound_raw_model_with_legacy_locked_pricing_does_not_resurrect_as_orph
 
     upsert_local_override_price_sqlx(
         pool,
-        tenant,
         "gemini-3.8-flash",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1548,7 +1532,7 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
 
     let service = temp_service().await;
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     seed_usage_turn_at(&service, "turn-4o-raw", 0, "openai", "gpt-4o").await;
     seed_usage_turn_at(
@@ -1563,7 +1547,6 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
 
     upsert_local_override_price_sqlx(
         pool,
-        tenant,
         "gpt-4o",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1578,7 +1561,6 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
     .expect("seed gpt-4o lock");
     upsert_local_override_price_sqlx(
         pool,
-        tenant,
         "gpt-4.1",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1619,11 +1601,11 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
         .await
         .expect("unlock gpt-4o");
 
-    let gpt4o_row = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+    let gpt4o_row = get_local_model_pricing_sqlx(pool, "gpt-4o")
         .await
         .expect("read gpt-4o")
         .expect("gpt-4o row exists");
-    let gpt41_row = get_local_model_pricing_sqlx(pool, tenant, "gpt-4.1")
+    let gpt41_row = get_local_model_pricing_sqlx(pool, "gpt-4.1")
         .await
         .expect("read gpt-4.1")
         .expect("gpt-4.1 row exists");
@@ -1648,11 +1630,11 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
         .set_model_tags("gpt-4o".to_string(), vec![tag_id.clone()])
         .await
         .expect("tag gpt-4o");
-    let gpt4o_after_tag = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+    let gpt4o_after_tag = get_local_model_pricing_sqlx(pool, "gpt-4o")
         .await
         .expect("read gpt-4o after tag")
         .expect("gpt-4o row");
-    let gpt41_after_tag = get_local_model_pricing_sqlx(pool, tenant, "gpt-4.1")
+    let gpt41_after_tag = get_local_model_pricing_sqlx(pool, "gpt-4.1")
         .await
         .expect("read gpt-4.1 after tag")
         .expect("gpt-4.1 row");
@@ -1667,7 +1649,7 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
         .set_model_pricing_lock("GPT-4.1".to_string(), false)
         .await
         .expect("unlock active rebind target case-insensitively");
-    let gpt41_unlocked = get_local_model_pricing_sqlx(pool, tenant, "gpt-4.1")
+    let gpt41_unlocked = get_local_model_pricing_sqlx(pool, "gpt-4.1")
         .await
         .expect("read gpt-4.1 unlocked")
         .expect("gpt-4.1 row");

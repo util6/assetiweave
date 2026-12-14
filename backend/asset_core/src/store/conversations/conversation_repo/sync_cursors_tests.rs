@@ -11,8 +11,6 @@ use crate::backend::store::{
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-const TENANT: &str = "default";
-
 fn temp_db_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
         "assetiweave-sync-cursors-{label}-{}.sqlite",
@@ -112,7 +110,6 @@ async fn import_once(
 ) -> crate::backend::store::ConversationImportResult {
     import_conversation_sessions_advanced_sqlx(
         pool,
-        TENANT,
         source,
         &[session_fixture("session-1")],
         None,
@@ -132,7 +129,7 @@ async fn import_once(
 }
 
 async fn seed_source(pool: &SqlitePool, source: &ConversationStream) {
-    upsert_conversation_stream_sqlx(pool, TENANT, source)
+    upsert_conversation_stream_sqlx(pool, source)
         .await
         .expect("seed source");
 }
@@ -186,7 +183,7 @@ async fn migration_backfills_every_cursor_field_for_both_partition_shapes() {
     .await
     .expect("run cursor migration");
 
-    let local = load_conversation_sync_cursor_sqlx(&pool, TENANT, "codex-live")
+    let local = load_conversation_sync_cursor_sqlx(&pool, "codex-live")
         .await
         .expect("load local cursor")
         .expect("local cursor backfilled");
@@ -202,7 +199,7 @@ async fn migration_backfills_every_cursor_field_for_both_partition_shapes() {
     assert_eq!(local.synced_projection_version, Some(7));
     assert_eq!(local.updated_at, "2026-12-01T10:00:00+00:00");
 
-    let web = load_conversation_sync_cursor_sqlx(&pool, TENANT, "chatgpt-web-acc-42")
+    let web = load_conversation_sync_cursor_sqlx(&pool, "chatgpt-web-acc-42")
         .await
         .expect("load web cursor")
         .expect("web cursor backfilled");
@@ -243,7 +240,6 @@ async fn cursor_table_has_no_enabled_column_and_exactly_the_ticket_columns() {
     assert_eq!(
         columns,
         vec![
-            "tenant_id",
             "stream_key",
             "adapter_id",
             "last_synced_at",
@@ -279,7 +275,6 @@ async fn cursor_writes_compose_without_clobbering() {
         .expect("begin watermark tx");
     record_conversation_sync_watermark_sqlx_tx(
         &mut tx,
-        TENANT,
         "codex-live",
         "codex",
         "2026-12-03T09:00:00+00:00",
@@ -289,7 +284,7 @@ async fn cursor_writes_compose_without_clobbering() {
     .expect("record watermark");
     tx.commit().await.expect("commit watermark");
 
-    let cursor = load_conversation_sync_cursor_sqlx(pool, TENANT, "codex-live")
+    let cursor = load_conversation_sync_cursor_sqlx(pool, "codex-live")
         .await
         .expect("load cursor")
         .expect("cursor created by watermark");
@@ -306,7 +301,7 @@ async fn cursor_writes_compose_without_clobbering() {
 
     stamp_conversation_sync_contract_sqlx(
         pool,
-        ConversationStreamRef::new(TENANT, "codex-live", "codex"),
+        ConversationStreamRef::new("codex-live", "codex"),
         ConversationSyncContract {
             adapter_content_hash: Some("hash-a"),
             card_contract_version: Some(2),
@@ -317,7 +312,7 @@ async fn cursor_writes_compose_without_clobbering() {
     .await
     .expect("stamp contract");
 
-    let cursor = load_conversation_sync_cursor_sqlx(pool, TENANT, "codex-live")
+    let cursor = load_conversation_sync_cursor_sqlx(pool, "codex-live")
         .await
         .expect("reload cursor")
         .expect("cursor exists");
@@ -379,17 +374,15 @@ async fn incremental_sync_after_migration_imports_no_duplicates_for_both_partiti
             "{stream_key}: unchanged source must be skipped, not reparsed"
         );
 
-        let rows: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2",
-        )
-        .bind(TENANT)
-        .bind(stream_key)
-        .fetch_one(pool)
-        .await
-        .expect("count sessions");
+        let rows: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE source_id = ?1")
+                .bind(stream_key)
+                .fetch_one(pool)
+                .await
+                .expect("count sessions");
         assert_eq!(rows, 1, "{stream_key}: incremental sync duplicates nothing");
 
-        let cursor = load_conversation_sync_cursor_sqlx(pool, TENANT, stream_key)
+        let cursor = load_conversation_sync_cursor_sqlx(pool, stream_key)
             .await
             .expect("load cursor")
             .expect("sync completed stamps a cursor");
@@ -424,7 +417,6 @@ async fn reparse_decisions_are_driven_by_the_cursor_table() {
     // 1) 仅脚本字节 Hash 变化（未升级语义版本）：不触发重解析，水位保留。
     let known = load_conversation_session_versions_sqlx(
         pool,
-        TENANT,
         "codex-live",
         ConversationRecordKind::Session,
         Some("hash-b"),
@@ -453,7 +445,7 @@ async fn reparse_decisions_are_driven_by_the_cursor_table() {
         "hash-only drift must not reparse stored sessions"
     );
     assert_eq!(hash_drift.skipped_session_count, 1);
-    let cursor = load_conversation_sync_cursor_sqlx(pool, TENANT, "codex-live")
+    let cursor = load_conversation_sync_cursor_sqlx(pool, "codex-live")
         .await
         .expect("load cursor")
         .expect("cursor exists");
@@ -466,7 +458,6 @@ async fn reparse_decisions_are_driven_by_the_cursor_table() {
     // 2) 语义契约版本上移（projection 6 -> 7）：整源重解析。
     let known = load_conversation_session_versions_sqlx(
         pool,
-        TENANT,
         "codex-live",
         ConversationRecordKind::Session,
         Some("hash-b"),
@@ -520,9 +511,8 @@ async fn drifted_cursor_forces_reparse() {
     // 游标契约漂移：以游标表为准，必须触发重解析。
     sqlx::query(
         "UPDATE conversation_sync_cursors SET synced_projection_version = 999
-         WHERE tenant_id = ?1 AND stream_key = ?2",
+         WHERE stream_key = ?1",
     )
-    .bind(TENANT)
     .bind("codex-live")
     .execute(pool)
     .await

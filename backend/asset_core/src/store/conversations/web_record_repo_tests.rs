@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::domain::conversations::{ConversationRecordKind, ConversationSearchCardType};
+use crate::backend::domain::conversations::ConversationRecordKind;
 use crate::backend::domain::{
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
     ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
@@ -19,15 +19,10 @@ async fn sqlx_web_records_use_independent_tables_and_remove_legacy_session_rows(
     let source = fixture_source();
 
     let (legacy_count_before_import, legacy_count_after_import, sessions, detail) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await?;
         super::super::conversation_repo::import_conversation_sessions_sqlx(
             database.pool(),
-            TEST_TENANT_ID,
             &source,
             &[fixture_session()],
             false,
@@ -37,32 +32,15 @@ async fn sqlx_web_records_use_independent_tables_and_remove_legacy_session_rows(
             count_legacy_conversation_sessions_sqlx(database.pool(), &source.id)
                 .await
                 .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[fixture_session()],
-            false,
-        )
-        .await?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[fixture_session()], false)
+            .await?;
         let legacy_count_after_import =
             count_legacy_conversation_sessions_sqlx(database.pool(), &source.id).await?;
-        let sessions = list_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await?;
-        let detail = load_web_record_session_detail_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &sessions[0].session.id,
-        )
-        .await?;
+        let sessions =
+            list_web_record_sessions_sqlx(database.pool(), None, Some(&source.id), None, 20, 0)
+                .await?;
+        let detail =
+            load_web_record_session_detail_sqlx(database.pool(), &sessions[0].session.id).await?;
         StoreResult::Ok((
             legacy_count_before_import,
             legacy_count_after_import,
@@ -139,38 +117,16 @@ async fn sqlx_web_record_details_derive_execution_pairs_from_parts() {
     ];
 
     let detail = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        let sessions = list_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await?;
-        load_web_record_session_detail_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &sessions[0].session.id,
-        )
-        .await
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[session], false)
+            .await
+            .map_err(StoreError::external)?;
+        let sessions =
+            list_web_record_sessions_sqlx(database.pool(), None, Some(&source.id), None, 20, 0)
+                .await?;
+        load_web_record_session_detail_sqlx(database.pool(), &sessions[0].session.id).await
     }
     .await
     .expect("derive web execution pairs from parts");
@@ -222,43 +178,22 @@ async fn sqlx_web_record_sessions_do_not_store_project_paths() {
     session.project_path = Some("/tmp/web-project".to_string());
 
     let (columns, sessions, detail) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[session], false)
+            .await
+            .map_err(StoreError::external)?;
         let columns = sqlx::query_scalar::<_, String>(
             "SELECT name FROM pragma_table_info('web_record_sessions')",
         )
         .fetch_all(database.pool())
         .await
         .map_err(StoreError::external)?;
-        let sessions = list_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await?;
-        let detail = load_web_record_session_detail_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &sessions[0].session.id,
-        )
-        .await?;
+        let sessions =
+            list_web_record_sessions_sqlx(database.pool(), None, Some(&source.id), None, 20, 0)
+                .await?;
+        let detail =
+            load_web_record_session_detail_sqlx(database.pool(), &sessions[0].session.id).await?;
         StoreResult::Ok((columns, sessions, detail))
     }
     .await
@@ -267,100 +202,6 @@ async fn sqlx_web_record_sessions_do_not_store_project_paths() {
     assert!(!columns.iter().any(|column| column == "project_path"));
     assert_eq!(sessions[0].session.project_path, None);
     assert_eq!(detail.session.project_path, None);
-
-    drop(database);
-    cleanup_database(&db_path);
-}
-
-#[tokio::test]
-async fn sqlx_web_record_legacy_cleanup_is_tenant_scoped() {
-    let db_path = std::env::temp_dir().join(format!(
-        "assetiweave-web-record-legacy-cleanup-tenant-sqlx-{}.sqlite",
-        Uuid::new_v4()
-    ));
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let tenant_alpha = "tenant-alpha";
-    let tenant_beta = "tenant-beta";
-    let source = fixture_source();
-
-    let (beta_before, beta_after, alpha_legacy_count) = async {
-        for tenant_id in [tenant_alpha, tenant_beta] {
-            super::super::conversation_repo::upsert_conversation_stream_sqlx(
-                database.pool(),
-                tenant_id,
-                &source,
-            )
-            .await
-            .map_err(StoreError::external)?;
-            super::super::conversation_repo::import_conversation_sessions_sqlx(
-                database.pool(),
-                tenant_id,
-                &source,
-                &[fixture_session()],
-                false,
-            )
-            .await
-            .map_err(StoreError::external)?;
-        }
-
-        let beta_sessions = super::super::conversation_repo::list_conversation_sessions_sqlx(
-            database.pool(),
-            tenant_beta,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        let beta_detail = super::super::conversation_repo::load_conversation_session_detail_sqlx(
-            database.pool(),
-            tenant_beta,
-            &beta_sessions[0].session.id,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        let beta_before = (beta_detail.turns.len(), beta_detail.turns[0].parts.len());
-
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            tenant_alpha,
-            &source,
-            &[fixture_session()],
-            false,
-        )
-        .await?;
-
-        let beta_detail = super::super::conversation_repo::load_conversation_session_detail_sqlx(
-            database.pool(),
-            tenant_beta,
-            &beta_sessions[0].session.id,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        let beta_after = (beta_detail.turns.len(), beta_detail.turns[0].parts.len());
-        let alpha_legacy_count = super::super::conversation_repo::list_conversation_sessions_sqlx(
-            database.pool(),
-            tenant_alpha,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await
-        .map_err(StoreError::external)?
-        .len();
-
-        StoreResult::Ok((beta_before, beta_after, alpha_legacy_count))
-    }
-    .await
-    .expect("web record legacy cleanup stays tenant-scoped");
-
-    assert_eq!(beta_before, (1, 1));
-    assert_eq!(beta_after, (1, 1));
-    assert_eq!(alpha_legacy_count, 0);
 
     drop(database);
     cleanup_database(&db_path);
@@ -378,16 +219,11 @@ async fn sqlx_web_record_import_skips_unchanged_fingerprinted_sessions() {
     session.source_fingerprint = Some("unchanged".to_string());
 
     let imported_at = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(|error| error.to_string())?;
         import_web_record_sessions_sqlx(
             database.pool(),
-            TEST_TENANT_ID,
             &source,
             std::slice::from_ref(&session),
             false,
@@ -401,15 +237,9 @@ async fn sqlx_web_record_import_skips_unchanged_fingerprinted_sessions() {
         .execute(database.pool())
         .await
         .map_err(|error| error.to_string())?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[session], false)
+            .await
+            .map_err(|error| error.to_string())?;
         sqlx::query_scalar::<_, String>(
             "SELECT imported_at FROM web_record_sessions WHERE source_id = ?1",
         )
@@ -441,44 +271,25 @@ async fn conversation_incremental_web_import_retains_sessions_omitted_by_source(
     archived_session.title = Some("Archived web fixture".to_string());
 
     let (listed, retained_detail) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
         import_web_record_sessions_sqlx(
             database.pool(),
-            TEST_TENANT_ID,
             &source,
             &[current_session.clone(), archived_session],
             false,
         )
         .await
         .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[current_session],
-            false,
-        )
-        .await?;
-        let listed = list_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[current_session], false)
+            .await?;
+        let listed =
+            list_web_record_sessions_sqlx(database.pool(), None, Some(&source.id), None, 20, 0)
+                .await?;
         let retained_id = stable_id("web-record-session", &[&source.id, "archived-web-session"]);
         let retained_detail =
-            load_web_record_session_detail_sqlx(database.pool(), TEST_TENANT_ID, &retained_id)
-                .await?;
+            load_web_record_session_detail_sqlx(database.pool(), &retained_id).await?;
         StoreResult::Ok((listed, retained_detail))
     }
     .await
@@ -511,22 +322,12 @@ async fn sqlx_web_record_import_rewrites_when_normalized_parts_change() {
     refreshed_session.turns[0].parts[0].text = Some("refreshed body".to_string());
 
     let (result, imported_at, refreshed_content) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[old_session],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[old_session], false)
+            .await
+            .map_err(StoreError::external)?;
         let _session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
         sqlx::query(
             "UPDATE web_record_sessions SET imported_at = 'preserved' WHERE source_id = ?1",
@@ -535,14 +336,9 @@ async fn sqlx_web_record_import_rewrites_when_normalized_parts_change() {
         .execute(database.pool())
         .await
         .map_err(StoreError::external)?;
-        let result = import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[refreshed_session],
-            false,
-        )
-        .await?;
+        let result =
+            import_web_record_sessions_sqlx(database.pool(), &source, &[refreshed_session], false)
+                .await?;
         let imported_at = sqlx::query_scalar::<_, String>(
             "SELECT imported_at FROM web_record_sessions WHERE source_id = ?1",
         )
@@ -594,22 +390,12 @@ async fn sqlx_web_record_reads_filter_detail() {
     second.turns[0].parts[0].text = Some("Loaded through SQLx answer".to_string());
 
     let (sessions, detail) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[first, second],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[first, second], false)
+            .await
+            .map_err(StoreError::external)?;
         let sessions = list_web_sessions_with_corpus_body_matches(
             database.pool(),
             TEST_TENANT_ID,
@@ -617,12 +403,8 @@ async fn sqlx_web_record_reads_filter_detail() {
             "sqlx answer",
         )
         .await?;
-        let detail = load_web_record_session_detail_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &sessions[0].session.id,
-        )
-        .await?;
+        let detail =
+            load_web_record_session_detail_sqlx(database.pool(), &sessions[0].session.id).await?;
         StoreResult::Ok((sessions, detail))
     }
     .await
@@ -652,22 +434,12 @@ async fn sqlx_web_record_lists_sessions_by_display_id_fragment() {
     let source = fixture_source();
 
     let (fragment_matches, direct_fragment_matches, full_matches) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[fixture_session()],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[fixture_session()], false)
+            .await
+            .map_err(StoreError::external)?;
         let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
         let fragment = crate::backend::domain::conversation_id_fragment(&session_id);
         let fragment_matches = list_web_sessions_with_corpus_body_matches(
@@ -680,7 +452,6 @@ async fn sqlx_web_record_lists_sessions_by_display_id_fragment() {
         let direct_fragment_matches =
             super::super::conversation_repo::list_conversation_sessions_by_id_fragment_sqlx(
                 database.pool(),
-                TEST_TENANT_ID,
                 crate::backend::domain::conversations::ConversationRecordKind::Web,
                 None,
                 Some(&source.id),
@@ -750,38 +521,16 @@ async fn sqlx_web_record_aggregates_only_declared_content_cards() {
     });
 
     let detail = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        let sessions = list_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            None,
-            Some(&source.id),
-            None,
-            20,
-            0,
-        )
-        .await?;
-        load_web_record_session_detail_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &sessions[0].session.id,
-        )
-        .await
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[session], false)
+            .await
+            .map_err(StoreError::external)?;
+        let sessions =
+            list_web_record_sessions_sqlx(database.pool(), None, Some(&source.id), None, 20, 0)
+                .await?;
+        load_web_record_session_detail_sqlx(database.pool(), &sessions[0].session.id).await
     }
     .await
     .expect("aggregate declared web content cards through SQLx");
@@ -798,135 +547,6 @@ async fn sqlx_web_record_aggregates_only_declared_content_cards() {
             .map(|node| node.content.as_str()),
         Some("declared web answer")
     );
-
-    drop(database);
-    cleanup_database(&db_path);
-}
-
-#[tokio::test]
-async fn sqlx_web_records_are_isolated_by_tenant() {
-    let db_path = std::env::temp_dir().join(format!(
-        "assetiweave-web-record-tenant-isolation-sqlx-{}.sqlite",
-        Uuid::new_v4()
-    ));
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let tenant_alpha = "tenant-alpha";
-    let tenant_beta = "tenant-beta";
-    let source = fixture_source();
-    let mut alpha_session = fixture_session();
-    alpha_session.turns[0].parts[0].text = Some("alpha web answer".to_string());
-    let mut beta_session = fixture_session();
-    beta_session.turns[0].parts[0].text = Some("beta web answer".to_string());
-
-    let (session_id, alpha_detail, beta_detail, alpha_page, beta_page) = async {
-        for tenant_id in [tenant_alpha, tenant_beta] {
-            super::super::conversation_repo::upsert_conversation_stream_sqlx(
-                database.pool(),
-                tenant_id,
-                &source,
-            )
-            .await
-            .map_err(StoreError::external)?;
-        }
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            tenant_alpha,
-            &source,
-            &[alpha_session],
-            false,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            tenant_beta,
-            &source,
-            &[beta_session],
-            false,
-        )
-        .await?;
-
-        let alpha_sessions = list_web_sessions_with_corpus_body_matches(
-            database.pool(),
-            tenant_alpha,
-            &source.id,
-            "alpha web",
-        )
-        .await?;
-        let beta_sessions = list_web_sessions_with_corpus_body_matches(
-            database.pool(),
-            tenant_beta,
-            &source.id,
-            "beta web",
-        )
-        .await?;
-        let session_id = alpha_sessions[0].session.id.clone();
-        assert_eq!(beta_sessions[0].session.id, session_id);
-        let alpha_detail =
-            load_web_record_session_detail_sqlx(database.pool(), tenant_alpha, &session_id).await?;
-        let beta_detail =
-            load_web_record_session_detail_sqlx(database.pool(), tenant_beta, &session_id).await?;
-        let alpha_page = super::super::conversation_repo::search_conversation_cards_sqlx(
-            database.pool(),
-            tenant_alpha,
-            ConversationRecordKind::Web,
-            Some(&source.adapter_id),
-            Some(&source.id),
-            None,
-            "beta web answer",
-            &[ConversationSearchCardType::answer()],
-            &[],
-            false,
-            true,
-            true,
-            None,
-            None,
-            false,
-            20,
-            0,
-            None,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        let beta_page = super::super::conversation_repo::search_conversation_cards_sqlx(
-            database.pool(),
-            tenant_beta,
-            ConversationRecordKind::Web,
-            Some(&source.adapter_id),
-            Some(&source.id),
-            None,
-            "alpha web answer",
-            &[ConversationSearchCardType::answer()],
-            &[],
-            false,
-            true,
-            true,
-            None,
-            None,
-            false,
-            20,
-            0,
-            None,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        StoreResult::Ok((session_id, alpha_detail, beta_detail, alpha_page, beta_page))
-    }
-    .await
-    .expect("isolate web records by tenant");
-
-    assert_eq!(alpha_detail.session.id, session_id);
-    assert_eq!(beta_detail.session.id, session_id);
-    assert!(alpha_detail.turns[0]
-        .projected_content_nodes
-        .iter()
-        .any(|node| node.content == "alpha web answer"));
-    assert!(beta_detail.turns[0]
-        .projected_content_nodes
-        .iter()
-        .any(|node| node.content == "beta web answer"));
-    assert_eq!(alpha_page.total_count, 0);
-    assert_eq!(beta_page.total_count, 0);
 
     drop(database);
     cleanup_database(&db_path);
@@ -951,33 +571,18 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
     second.turns[0].parts[0].content_card.as_mut().unwrap().kind = "qwen-web.analysis".to_string();
 
     let (part_id, detail) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(database.pool(), TEST_TENANT_ID, &source, &[first], false)
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[first], false)
             .await
             .map_err(StoreError::external)?;
         let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
-        let initial =
-            load_web_record_session_detail_sqlx(database.pool(), TEST_TENANT_ID, &session_id)
-                .await?;
+        let initial = load_web_record_session_detail_sqlx(database.pool(), &session_id).await?;
         let part_id = initial.turns[0].parts[0].id.clone();
-        update_web_record_part_translation_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &part_id,
-            "网页译文",
-        )
-        .await?;
-        import_web_record_sessions_sqlx(database.pool(), TEST_TENANT_ID, &source, &[second], false)
-            .await?;
-        let detail =
-            load_web_record_session_detail_sqlx(database.pool(), TEST_TENANT_ID, &session_id)
-                .await?;
+        update_web_record_part_translation_sqlx(database.pool(), &part_id, "网页译文").await?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[second], false).await?;
+        let detail = load_web_record_session_detail_sqlx(database.pool(), &session_id).await?;
         StoreResult::Ok((part_id, detail))
     }
     .await
@@ -1018,37 +623,31 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
     ];
     let pool = database.pool();
 
-    super::super::conversation_repo::upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
+    super::super::conversation_repo::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert source");
-    import_web_record_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session], false)
+    import_web_record_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import web record session");
 
     let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
     let turn_id: String = sqlx::query_scalar(
-        "SELECT id FROM web_record_turns WHERE tenant_id = ?1 AND session_id = ?2 AND turn_index = 0",
+        "SELECT id FROM web_record_turns WHERE session_id = ?1 AND turn_index = 0",
     )
-    .bind(TEST_TENANT_ID)
     .bind(&session_id)
     .fetch_one(pool)
     .await
     .expect("load web turn id");
     let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
     let (kind, resolved_session_id) =
-        super::super::conversation_repo::resolve_any_id_to_session_id_sqlx(
-            pool,
-            TEST_TENANT_ID,
-            &fragment,
-        )
-        .await
-        .expect("resolve web question fragment to its session");
+        super::super::conversation_repo::resolve_any_id_to_session_id_sqlx(pool, &fragment)
+            .await
+            .expect("resolve web question fragment to its session");
     assert_eq!(kind, ConversationRecordKind::Web);
     assert_eq!(resolved_session_id, session_id);
 
     let locators = super::super::conversation_repo::list_conversation_block_locators_sqlx(
         pool,
-        TEST_TENANT_ID,
         ConversationRecordKind::Web,
         &turn_id,
     )
@@ -1065,7 +664,6 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
         .expect("web prompt block locator");
     let block = super::super::conversation_repo::load_conversation_block_detail_sqlx(
         pool,
-        TEST_TENANT_ID,
         ConversationRecordKind::Web,
         &question_locator.block_id,
     )
@@ -1126,29 +724,19 @@ async fn count_web_record_sessions_groups_by_source() {
     beta_only.external_id = "beta-1".to_string();
 
     for source in [&alpha, &beta] {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            source,
-        )
-        .await
-        .expect("upsert conversation source");
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), source)
+            .await
+            .expect("upsert conversation source");
     }
 
-    import_web_record_sessions_sqlx(
-        database.pool(),
-        TEST_TENANT_ID,
-        &alpha,
-        &[alpha_first, alpha_second],
-        false,
-    )
-    .await
-    .expect("import alpha sessions");
-    import_web_record_sessions_sqlx(database.pool(), TEST_TENANT_ID, &beta, &[beta_only], false)
+    import_web_record_sessions_sqlx(database.pool(), &alpha, &[alpha_first, alpha_second], false)
+        .await
+        .expect("import alpha sessions");
+    import_web_record_sessions_sqlx(database.pool(), &beta, &[beta_only], false)
         .await
         .expect("import beta sessions");
 
-    let counts = count_web_record_sessions_by_source_sqlx(database.pool(), TEST_TENANT_ID)
+    let counts = count_web_record_sessions_by_source_sqlx(database.pool())
         .await
         .expect("count web record sessions by source");
 
@@ -1226,33 +814,21 @@ async fn sqlx_web_record_unchanged_session_keeps_part_index_rows() {
     session.source_fingerprint = Some("same-source".to_string());
 
     let (skipped_session_count, stored_prompt) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
         import_web_record_sessions_sqlx(
             database.pool(),
-            TEST_TENANT_ID,
             &source,
             std::slice::from_ref(&session),
             false,
         )
         .await?;
-        let result = import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[session],
-            false,
-        )
-        .await?;
+        let result =
+            import_web_record_sessions_sqlx(database.pool(), &source, &[session], false).await?;
         let stored_prompt = sqlx::query_scalar::<_, String>(
-            "SELECT prompt FROM web_record_turns WHERE tenant_id = ?1 ORDER BY turn_index ASC LIMIT 1",
+            "SELECT prompt FROM web_record_turns ORDER BY turn_index ASC LIMIT 1",
         )
-        .bind(TEST_TENANT_ID)
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
@@ -1296,21 +872,10 @@ async fn sqlx_web_record_search_follows_the_high_signal_corpus() {
     });
 
     let (tool_hits, answer_hits, prompt_hits, missing_hits) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[session],
-            false,
-        )
-        .await?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[session], false).await?;
         let mut results = Vec::new();
         for needle in [
             "SIGSEGV",
@@ -1361,21 +926,11 @@ async fn sqlx_web_record_search_falls_back_to_committed_facts_without_any_index(
     let source = fixture_source();
 
     let (body_hits, title_hits, missing_hits) = async {
-        super::super::conversation_repo::upsert_conversation_stream_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-        )
-        .await
-        .map_err(StoreError::external)?;
-        import_web_record_sessions_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &source,
-            &[fixture_session()],
-            false,
-        )
-        .await?;
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(database.pool(), &source)
+            .await
+            .map_err(StoreError::external)?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[fixture_session()], false)
+            .await?;
         // 刻意不写任何派生索引：回退直接读已提交事实。
         let body_hits = list_web_sessions_with_corpus_body_matches(
             database.pool(),
@@ -1414,13 +969,12 @@ async fn sqlx_web_record_search_falls_back_to_committed_facts_without_any_index(
 /// 按"回退检索给出的正文命中集合"查 web 列表：不依赖任何派生索引。
 async fn list_web_sessions_with_corpus_body_matches(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     source_id: &str,
     needle: &str,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
     let body_match_session_ids = crate::backend::store::search_session_ids_by_corpus_sqlx(
         pool,
-        tenant_id,
         ConversationRecordKind::Web,
         needle,
         true,
@@ -1428,7 +982,6 @@ async fn list_web_sessions_with_corpus_body_matches(
     .await?;
     list_web_record_sessions_with_body_matches_sqlx(
         pool,
-        tenant_id,
         None,
         Some(source_id),
         Some(needle),
@@ -1459,12 +1012,11 @@ async fn sqlx_web_record_model_tag_filter_matches_non_system_turns_before_fallin
     for (session_id, title) in [("web-mixed", "Mixed"), ("web-system", "System")] {
         sqlx::query(
             "INSERT INTO web_record_sessions (
-                tenant_id, id, source_id, adapter_id, external_id, title, missing,
+                id, source_id, adapter_id, external_id, title, missing,
                 created_at, imported_at
-             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3, 0,
+             ) VALUES (?1, 'src', 'adapter', ?1, ?2, 0,
                 '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
         )
-        .bind(TEST_TENANT_ID)
         .bind(session_id)
         .bind(title)
         .execute(pool)
@@ -1492,12 +1044,11 @@ async fn sqlx_web_record_model_tag_filter_matches_non_system_turns_before_fallin
         let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
         sqlx::query(
             "INSERT INTO web_record_turns (
-                tenant_id, id, session_id, turn_index, prompt, process,
+                id, session_id, turn_index, prompt, process,
                 started_at, imported_at, model
-             ) VALUES (?1, ?2, ?3, ?4, 'q', ?5,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+             ) VALUES (?1, ?2, ?3, 'q', ?4,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
         )
-        .bind(TEST_TENANT_ID)
         .bind(turn_id)
         .bind(session_id)
         .bind(turn_index)
@@ -1511,7 +1062,6 @@ async fn sqlx_web_record_model_tag_filter_matches_non_system_turns_before_fallin
     let matching = vec!["gemini-4-neon".to_string()];
     let matched = list_web_record_sessions_with_body_matches_sqlx(
         pool,
-        TEST_TENANT_ID,
         None,
         None,
         None,

@@ -14,7 +14,6 @@ pub(super) fn conversation_id_fragment_range(prefix: &str, fragment: &str) -> (S
 #[allow(clippy::too_many_arguments)]
 pub async fn list_conversation_sessions_by_id_fragment_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
@@ -33,27 +32,19 @@ pub async fn list_conversation_sessions_by_id_fragment_sqlx(
         })?;
     let fragment = crate::backend::domain::conversation_id_fragment(&search_term);
     let tables = record_kind.tables();
-    let session_ids =
-        load_search_session_ids_by_id_fragment_sqlx(pool, tenant_id, tables, &fragment).await?;
+    let session_ids = load_search_session_ids_by_id_fragment_sqlx(pool, tables, &fragment).await?;
     if session_ids.is_empty() {
         return Ok(Vec::new());
     }
     let session_ids_json = serde_json::to_string(&session_ids).map_err(StoreError::external)?;
-    let sessions = load_search_sessions_sqlx(
-        pool,
-        tenant_id,
-        tables,
-        adapter_id,
-        source_id,
-        Some(&session_ids_json),
-    )
-    .await?;
+    let sessions =
+        load_search_sessions_sqlx(pool, tables, adapter_id, source_id, Some(&session_ids_json))
+            .await?;
     Ok(sessions.into_iter().skip(offset).take(limit).collect())
 }
 
 pub async fn resolve_conversation_session_id_prefix_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     prefix_or_id: &str,
 ) -> StoreResult<String> {
     if prefix_or_id.len() >= 85 && prefix_or_id.starts_with("conversation-session-") {
@@ -66,9 +57,8 @@ pub async fn resolve_conversation_session_id_prefix_sqlx(
     let like_pattern_domain = format!("conversation-session-{}%", clean_prefix);
 
     let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND (id LIKE ?2 OR id LIKE ?3) LIMIT 11",
+        "SELECT id FROM conversation_sessions WHERE id LIKE ?1 OR id LIKE ?2 LIMIT 11",
     )
-    .bind(tenant_id)
     .bind(&like_pattern_verbatim)
     .bind(&like_pattern_domain)
     .fetch_all(pool)
@@ -102,7 +92,6 @@ pub async fn resolve_conversation_session_id_prefix_sqlx(
 
 pub async fn resolve_conversation_turn_id_prefix_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     prefix_or_id: &str,
 ) -> StoreResult<String> {
     if prefix_or_id.len() >= 82 && prefix_or_id.starts_with("conversation-turn-") {
@@ -115,9 +104,8 @@ pub async fn resolve_conversation_turn_id_prefix_sqlx(
     let like_pattern_domain = format!("conversation-turn-{}%", clean_prefix);
 
     let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_turns WHERE tenant_id = ?1 AND (id LIKE ?2 OR id LIKE ?3) LIMIT 11",
+        "SELECT id FROM conversation_turns WHERE id LIKE ?1 OR id LIKE ?2 LIMIT 11",
     )
-    .bind(tenant_id)
     .bind(&like_pattern_verbatim)
     .bind(&like_pattern_domain)
     .fetch_all(pool)
@@ -151,31 +139,28 @@ pub async fn resolve_conversation_turn_id_prefix_sqlx(
 
 pub(super) async fn query_parts_by_id_key(
     pool: &SqlitePool,
-    tenant_id: &str,
     lookup: &IdKeyLookup,
     parts_table: &str,
     turns_table: &str,
 ) -> StoreResult<Vec<(String, String, i64, Vec<u8>)>> {
     let (clause, low_vec, high_vec) = match lookup {
-        IdKeyLookup::Exact(key) => ("p.id_key = ?2", key.to_vec(), None),
+        IdKeyLookup::Exact(key) => ("p.id_key = ?1", key.to_vec(), None),
         IdKeyLookup::Range {
             low,
             high: Some(high),
         } => (
-            "p.id_key >= ?2 AND p.id_key < ?3",
+            "p.id_key >= ?1 AND p.id_key < ?2",
             low.to_vec(),
             Some(high.to_vec()),
         ),
-        IdKeyLookup::Range { low, high: None } => ("p.id_key >= ?2", low.to_vec(), None),
+        IdKeyLookup::Range { low, high: None } => ("p.id_key >= ?1", low.to_vec(), None),
     };
     let sql = format!(
         "SELECT t.session_id, p.turn_id, p.part_index, p.id_key FROM {parts_table} p \
-         JOIN {turns_table} t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-         WHERE p.tenant_id = ?1 AND {clause} LIMIT 11"
+         JOIN {turns_table} t ON t.id = p.turn_id \
+         WHERE {clause} LIMIT 11"
     );
-    let mut q = sqlx::query_as(AssertSqlSafe(sql))
-        .bind(tenant_id)
-        .bind(low_vec);
+    let mut q = sqlx::query_as(AssertSqlSafe(sql)).bind(low_vec);
     if let Some(high) = high_vec {
         q = q.bind(high);
     }
@@ -184,7 +169,6 @@ pub(super) async fn query_parts_by_id_key(
 
 pub async fn resolve_conversation_part_id_prefix_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     prefix_or_id: &str,
 ) -> StoreResult<String> {
     let trimmed = prefix_or_id.trim();
@@ -228,7 +212,6 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
         if allow_conversation {
             let part_rows = query_parts_by_id_key(
                 pool,
-                tenant_id,
                 &parsed.lookup,
                 "conversation_parts",
                 "conversation_turns",
@@ -255,14 +238,9 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
             }
         }
         if allow_web {
-            let web_rows = query_parts_by_id_key(
-                pool,
-                tenant_id,
-                &parsed.lookup,
-                "web_record_parts",
-                "web_record_turns",
-            )
-            .await?;
+            let web_rows =
+                query_parts_by_id_key(pool, &parsed.lookup, "web_record_parts", "web_record_turns")
+                    .await?;
             for (_, turn_id, part_index, id_key) in web_rows {
                 let full_id = crate::backend::domain::derive_standard_part_id(
                     "web-record-part",
@@ -288,7 +266,6 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
 
         let triad_candidates = triad_locator::query_triad_parts_by_prefix(
             pool,
-            tenant_id,
             &parsed.normalized_hex,
             allow_conversation,
             allow_web,

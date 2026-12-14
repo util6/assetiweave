@@ -5,7 +5,6 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub async fn import_conversation_sessions_advanced_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
@@ -59,7 +58,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     let now = Utc::now().to_rfc3339();
 
     // #347：解析契约的比对只认游标表，旧表列仅为兼容读取面而镜像回写。
-    let stored_contract = load_conversation_sync_cursor_sqlx(pool, tenant_id, &source.id).await?;
+    let stored_contract = load_conversation_sync_cursor_sqlx(pool, &source.id).await?;
     let (stored_card_contract_version, stored_payload_policy_version, stored_projection_version) =
         match stored_contract {
             Some(cursor) => (
@@ -86,7 +85,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     for failure in &session_failures {
         let _ = record_conversation_session_failure_sqlx(
             pool,
-            tenant_id,
             &source.id,
             "session",
             &failure.session_external_id,
@@ -142,7 +140,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                 }
                 match import_single_session_sqlx_tx(
                     &mut batch_tx,
-                    tenant_id,
                     source,
                     normalized,
                     &session,
@@ -169,7 +166,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                 && !chunk_changed.is_empty()
                 && crate::backend::store::bump_state_revision_sqlx(
                     &mut batch_tx,
-                    tenant_id,
+                    crate::backend::store::DEFAULT_TENANT_ID,
                     crate::backend::domain::StateDomain::Conversations,
                 )
                 .await
@@ -217,7 +214,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                         });
                         let _ = record_conversation_session_failure_sqlx(
                             pool,
-                            tenant_id,
                             &source.id,
                             "session",
                             &normalized.external_id,
@@ -231,7 +227,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
 
                 let session_res = import_single_session_sqlx_tx(
                     &mut tx,
-                    tenant_id,
                     source,
                     normalized,
                     &session,
@@ -246,7 +241,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                         let bump_res = if changed_opt.is_some() {
                             crate::backend::store::bump_state_revision_sqlx(
                                 &mut tx,
-                                tenant_id,
+                                crate::backend::store::DEFAULT_TENANT_ID,
                                 crate::backend::domain::StateDomain::Conversations,
                             )
                             .await
@@ -291,7 +286,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                         });
                         let _ = record_conversation_session_failure_sqlx(
                             pool,
-                            tenant_id,
                             &source.id,
                             "session",
                             &session.external_id,
@@ -314,7 +308,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
             let mut tx = begin_immediate_with_retry(pool, 8).await?;
             let missing_ids = mark_missing_conversation_sessions_sqlx_tx(
                 &mut tx,
-                tenant_id,
                 &source.id,
                 &incoming_session_ids,
                 &sync_run_id,
@@ -324,7 +317,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
             if !missing_ids.is_empty() {
                 crate::backend::store::bump_state_revision_sqlx(
                     &mut tx,
-                    tenant_id,
+                    crate::backend::store::DEFAULT_TENANT_ID,
                     crate::backend::domain::StateDomain::Conversations,
                 )
                 .await?;
@@ -367,7 +360,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
     record_conversation_sync_completion_sqlx_tx(
         &mut final_tx,
-        ConversationStreamRef::new(tenant_id, &source.id, &source.adapter_id),
+        ConversationStreamRef::new(&source.id, &source.adapter_id),
         &now,
         status_str,
         ConversationSyncContract {
@@ -381,14 +374,13 @@ pub async fn import_conversation_sessions_advanced_sqlx(
 
     if !all_changed_session_ids.is_empty() || !missing_or_restored_session_ids.is_empty() {
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
-                .await?;
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx).await?;
         let mut affected = all_changed_session_ids;
         affected.extend(missing_or_restored_session_ids);
         crate::backend::store::append_outbox_event_sqlx_tx(
             &mut final_tx,
             &DomainEvent::conversation_source_committed(
-                tenant_id,
+                crate::backend::store::DEFAULT_TENANT_ID,
                 &sync_run_id,
                 &source.id,
                 revision,

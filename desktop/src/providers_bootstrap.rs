@@ -35,10 +35,10 @@ pub(crate) type ProviderBootstrap = ControlPlaneBootstrap;
 /// register and remove its stream row.
 pub(crate) async fn bootstrap_provider_service(
     main_pool: sqlx::SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
 ) -> Result<ProviderBootstrap, String> {
     let options = ProviderServiceOptions {
-        managed_stream_port: Some(Arc::new(MainDbManagedStreamPort::new(main_pool, tenant_id))),
+        managed_stream_port: Some(Arc::new(MainDbManagedStreamPort::new(main_pool))),
         ..ProviderServiceOptions::default()
     };
     bootstrap_control_plane(options, true, |paths| {

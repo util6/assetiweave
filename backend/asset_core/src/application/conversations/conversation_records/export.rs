@@ -11,23 +11,18 @@ impl AppService {
         params: ConversationSessionExportParams,
     ) -> AppResult<Value> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
-            tenant_id,
             &params.session_id,
         )
         .await
         .map_err(AppError::external)?;
-        let detail = crate::backend::store::load_conversation_session_detail_sqlx(
-            pool,
-            tenant_id,
-            &session_id,
-        )
-        .await
-        .map_err(AppError::external)?;
-        let adapter = load_export_adapter_for_detail(pool, tenant_id, &detail).await?;
-        let source = load_export_source_for_detail(pool, tenant_id, &detail).await?;
+        let detail =
+            crate::backend::store::load_conversation_session_detail_sqlx(pool, &session_id)
+                .await
+                .map_err(AppError::external)?;
+        let adapter = load_export_adapter_for_detail(pool, &detail).await?;
+        let source = load_export_source_for_detail(pool, &detail).await?;
         if matches!(params.format, ConversationExportFormat::Rendered) {
             self.ensure_conversation_adapter_package_runtime_ready(&adapter)
                 .await?;
@@ -50,21 +45,15 @@ impl AppService {
         params: ConversationSessionExportParams,
     ) -> AppResult<Value> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let session_id = crate::backend::store::resolve_web_record_session_id_prefix_sqlx(
             pool,
-            tenant_id,
             &params.session_id,
         )
         .await?;
-        let detail = crate::backend::store::load_web_record_session_detail_sqlx(
-            pool,
-            tenant_id,
-            &session_id,
-        )
-        .await?;
-        let adapter = load_export_adapter_for_detail(pool, tenant_id, &detail).await?;
-        let source = load_export_source_for_detail(pool, tenant_id, &detail).await?;
+        let detail =
+            crate::backend::store::load_web_record_session_detail_sqlx(pool, &session_id).await?;
+        let adapter = load_export_adapter_for_detail(pool, &detail).await?;
+        let source = load_export_source_for_detail(pool, &detail).await?;
         if matches!(params.format, ConversationExportFormat::Rendered) {
             self.ensure_conversation_adapter_package_runtime_ready(&adapter)
                 .await?;
@@ -79,10 +68,9 @@ impl AppService {
 
 pub async fn load_export_adapter_for_detail(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
 ) -> AppResult<ConversationAdapter> {
-    super::super::conversation_storage::load_adapter(pool, tenant_id, &detail.session.adapter_id)
+    super::super::conversation_storage::load_adapter(pool, &detail.session.adapter_id)
         .await
         .map_err(AppError::external)?
         .ok_or_else(|| {
@@ -95,10 +83,9 @@ pub async fn load_export_adapter_for_detail(
 
 pub async fn load_export_source_for_detail(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
 ) -> AppResult<ConversationStream> {
-    super::super::conversation_streams::load_source(pool, tenant_id, &detail.session.source_id)
+    super::super::conversation_streams::load_source(pool, &detail.session.source_id)
         .await
         .map_err(AppError::external)?
         .ok_or_else(|| {

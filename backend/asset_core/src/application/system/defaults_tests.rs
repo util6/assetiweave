@@ -504,14 +504,11 @@ async fn normalize_conversation_paths_migrates_legacy_paths_outside_store() {
 
     let expected_install_dir =
         "@config/assetiweave/conversation-adapters/path-normalization-fixture";
-    let stored_adapter = crate::backend::store::load_conversation_adapter_sqlx(
-        database.pool(),
-        "default",
-        &adapter.id,
-    )
-    .await
-    .expect("load normalized adapter")
-    .expect("adapter exists");
+    let stored_adapter =
+        crate::backend::store::load_conversation_adapter_sqlx(database.pool(), &adapter.id)
+            .await
+            .expect("load normalized adapter")
+            .expect("adapter exists");
     let stored_package = crate::backend::store::load_conversation_adapter_package_sqlx(
         database.pool(),
         &package.package_id,

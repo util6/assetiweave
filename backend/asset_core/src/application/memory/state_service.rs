@@ -88,17 +88,15 @@ fn collect_sync_entries_for_payload(
 impl AppService {
     /// Query SQLite for started_at of a turn, falling back to session started_at or now.
     async fn resolve_turn_started_at(&self, session_id: &str, turn_index: u32) -> String {
-        let tenant_id = self.tenant_id();
         let prefix = format!("{}%", session_id);
 
         // 1. Try conversation_turns
         let turn_res: Result<Option<String>, _> = sqlx::query_scalar(
             "SELECT started_at FROM conversation_turns \
-             WHERE tenant_id = ?1 AND (session_id = ?2 OR session_id LIKE ?3) AND turn_index = ?4 \
+             WHERE (session_id = ?1 OR session_id LIKE ?2) AND turn_index = ?3 \
              AND started_at IS NOT NULL AND started_at != '' \
-             ORDER BY CASE WHEN session_id = ?2 THEN 0 ELSE 1 END LIMIT 1",
+             ORDER BY CASE WHEN session_id = ?1 THEN 0 ELSE 1 END LIMIT 1",
         )
-        .bind(tenant_id)
         .bind(session_id)
         .bind(&prefix)
         .bind(turn_index as i64)
@@ -114,11 +112,10 @@ impl AppService {
         // 2. Try conversation_sessions
         let sess_res: Result<Option<String>, _> = sqlx::query_scalar(
             "SELECT started_at FROM conversation_sessions \
-             WHERE tenant_id = ?1 AND (id = ?2 OR id LIKE ?3) \
+             WHERE (id = ?1 OR id LIKE ?2) \
              AND started_at IS NOT NULL AND started_at != '' \
-             ORDER BY CASE WHEN id = ?2 THEN 0 ELSE 1 END LIMIT 1",
+             ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END LIMIT 1",
         )
-        .bind(tenant_id)
         .bind(session_id)
         .bind(&prefix)
         .fetch_optional(self.db.pool())
@@ -210,21 +207,18 @@ impl AppService {
         } else {
             let resolved_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
                 self.pool(),
-                self.tenant_id(),
                 &source_session_id,
             )
             .await
             .unwrap_or_else(|_| source_session_id.clone());
 
-            let db_turn_count: Option<i64> = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2",
-            )
-            .bind(self.tenant_id())
-            .bind(&resolved_id)
-            .fetch_optional(self.pool())
-            .await
-            .ok()
-            .flatten();
+            let db_turn_count: Option<i64> =
+                sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
+                    .bind(&resolved_id)
+                    .fetch_optional(self.pool())
+                    .await
+                    .ok()
+                    .flatten();
 
             let count = db_turn_count
                 .filter(|&c| c > 0)

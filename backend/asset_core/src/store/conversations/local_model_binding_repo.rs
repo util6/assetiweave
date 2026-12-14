@@ -57,7 +57,6 @@ pub struct AutoBindingInput {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalModelBinding {
-    pub tenant_id: String,
     pub raw_model_norm: String,
     pub raw_model: String,
     pub provider: String,
@@ -76,7 +75,6 @@ pub fn normalize_raw_model_norm(raw_model: &str) -> String {
 fn row_to_binding(row: &sqlx::sqlite::SqliteRow) -> LocalModelBinding {
     let action_raw: String = row.get("action");
     LocalModelBinding {
-        tenant_id: row.get("tenant_id"),
         raw_model_norm: row.get("raw_model_norm"),
         raw_model: row.get("raw_model"),
         provider: row.get("provider"),
@@ -94,7 +92,6 @@ fn row_to_binding(row: &sqlx::sqlite::SqliteRow) -> LocalModelBinding {
 /// - `rebind` requires a non-empty target.
 pub async fn upsert_local_model_binding_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     raw_model: &str,
     provider: &str,
     action: LocalBindingAction,
@@ -128,10 +125,10 @@ pub async fn upsert_local_model_binding_sqlx(
     sqlx::query(
         r#"
         INSERT INTO local_model_bindings (
-            tenant_id, raw_model_norm, raw_model, provider, action,
+            raw_model_norm, raw_model, provider, action,
             target_base_model_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(tenant_id, raw_model_norm) DO UPDATE SET
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(raw_model_norm) DO UPDATE SET
             raw_model = excluded.raw_model,
             provider = CASE WHEN excluded.provider <> '' THEN excluded.provider
                             ELSE local_model_bindings.provider END,
@@ -140,7 +137,6 @@ pub async fn upsert_local_model_binding_sqlx(
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
     .bind(&raw_model_norm)
     .bind(trimmed_raw)
     .bind(provider.trim())
@@ -171,7 +167,6 @@ const AUTO_BINDING_BATCH_SIZE: usize = 200;
 /// Returns the number of rows actually inserted or updated.
 pub async fn upsert_auto_bindings_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     entries: &[AutoBindingInput],
     mode: AutoBindingWriteMode,
 ) -> StoreResult<usize> {
@@ -182,19 +177,19 @@ pub async fn upsert_auto_bindings_sqlx(
         AutoBindingWriteMode::InsertMissingOnly => {
             r#"
             INSERT INTO local_model_bindings (
-                tenant_id, raw_model_norm, raw_model, provider, action,
+                raw_model_norm, raw_model, provider, action,
                 target_base_model_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(tenant_id, raw_model_norm) DO NOTHING
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(raw_model_norm) DO NOTHING
             "#
         }
         AutoBindingWriteMode::RecomputeAutoOnly => {
             r#"
             INSERT INTO local_model_bindings (
-                tenant_id, raw_model_norm, raw_model, provider, action,
+                raw_model_norm, raw_model, provider, action,
                 target_base_model_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(tenant_id, raw_model_norm) DO UPDATE SET
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(raw_model_norm) DO UPDATE SET
                 target_base_model_id = excluded.target_base_model_id,
                 provider = CASE WHEN excluded.provider <> '' THEN excluded.provider
                                 ELSE local_model_bindings.provider END,
@@ -220,7 +215,6 @@ pub async fn upsert_auto_bindings_sqlx(
                 .map(str::trim)
                 .filter(|target| !target.is_empty());
             let result = sqlx::query(sql)
-                .bind(tenant_id)
                 .bind(&raw_model_norm)
                 .bind(trimmed_raw)
                 .bind(entry.provider.trim())
@@ -244,7 +238,6 @@ pub async fn upsert_auto_bindings_sqlx(
 /// existing row; only `updated_at` moves.
 pub async fn revert_local_model_binding_to_auto_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     raw_model: &str,
     provider: &str,
     target_base_model_id: Option<&str>,
@@ -263,10 +256,10 @@ pub async fn revert_local_model_binding_to_auto_sqlx(
     sqlx::query(
         r#"
         INSERT INTO local_model_bindings (
-            tenant_id, raw_model_norm, raw_model, provider, action,
+            raw_model_norm, raw_model, provider, action,
             target_base_model_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(tenant_id, raw_model_norm) DO UPDATE SET
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(raw_model_norm) DO UPDATE SET
             raw_model = excluded.raw_model,
             provider = CASE WHEN excluded.provider <> '' THEN excluded.provider
                             ELSE local_model_bindings.provider END,
@@ -275,7 +268,6 @@ pub async fn revert_local_model_binding_to_auto_sqlx(
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
     .bind(&raw_model_norm)
     .bind(trimmed_raw)
     .bind(provider.trim())
@@ -293,36 +285,30 @@ pub async fn revert_local_model_binding_to_auto_sqlx(
 /// model keeps an `auto` ledger entry instead of disappearing.
 pub async fn delete_local_model_binding_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     raw_model: &str,
 ) -> StoreResult<bool> {
     let raw_model_norm = normalize_raw_model_norm(raw_model);
     if raw_model_norm.is_empty() {
         return Ok(false);
     }
-    let result =
-        sqlx::query("DELETE FROM local_model_bindings WHERE tenant_id = ? AND raw_model_norm = ?")
-            .bind(tenant_id)
-            .bind(&raw_model_norm)
-            .execute(pool)
-            .await?;
+    let result = sqlx::query("DELETE FROM local_model_bindings WHERE raw_model_norm = ?")
+        .bind(&raw_model_norm)
+        .execute(pool)
+        .await?;
     Ok(result.rows_affected() > 0)
 }
 
 pub async fn load_local_model_bindings_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<LocalModelBinding>> {
     let rows = sqlx::query(
         r#"
-        SELECT tenant_id, raw_model_norm, raw_model, provider, action,
+        SELECT raw_model_norm, raw_model, provider, action,
                target_base_model_id, created_at, updated_at
         FROM local_model_bindings
-        WHERE tenant_id = ?
         ORDER BY raw_model_norm
         "#,
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await?;
     Ok(rows.iter().map(row_to_binding).collect())

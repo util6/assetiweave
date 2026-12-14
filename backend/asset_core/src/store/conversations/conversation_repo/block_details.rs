@@ -2,14 +2,12 @@ use super::*;
 
 pub async fn list_conversation_block_locators_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     turn_id: &str,
 ) -> StoreResult<Vec<ConversationBlockLocator>> {
-    let detail = load_conversation_turn_detail_sqlx(pool, tenant_id, turn_id).await?;
+    let detail = load_conversation_turn_detail_sqlx(pool, turn_id).await?;
     let (adapter_id, card_kinds) = load_conversation_card_projection_context_for_record_sqlx(
         pool,
-        tenant_id,
         record_kind,
         &detail.turn.session_id,
     )
@@ -82,7 +80,6 @@ impl ConversationPartDetailRow {
 
 pub async fn load_conversation_block_detail_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     block_id: &str,
 ) -> StoreResult<ConversationBlockDetail> {
@@ -92,10 +89,10 @@ pub async fn load_conversation_block_detail_sqlx(
         .strip_suffix("-prompt")
         .or_else(|| block_id.strip_suffix("-question"))
     {
-        let resolved_turn_id = resolve_conversation_turn_id_prefix_sqlx(pool, tenant_id, turn_id)
+        let resolved_turn_id = resolve_conversation_turn_id_prefix_sqlx(pool, turn_id)
             .await
             .unwrap_or_else(|_| turn_id.to_string());
-        let detail = load_conversation_turn_detail_sqlx(pool, tenant_id, &resolved_turn_id).await?;
+        let detail = load_conversation_turn_detail_sqlx(pool, &resolved_turn_id).await?;
         let locator =
             conversation_prompt_block_locator(record_kind, &detail.turn.session_id, &detail.turn);
         return Ok(ConversationBlockDetail {
@@ -106,21 +103,20 @@ pub async fn load_conversation_block_detail_sqlx(
     }
 
     let raw_part_id = conversation_part_id_for_block_id(block_id);
-    let resolved_part_id =
-        match resolve_conversation_part_id_prefix_sqlx(pool, tenant_id, raw_part_id).await {
-            Ok(id) => id,
-            Err(StoreError::Conflict(e)) => return Err(StoreError::Conflict(e)),
-            Err(_) => raw_part_id.to_string(),
-        };
+    let resolved_part_id = match resolve_conversation_part_id_prefix_sqlx(pool, raw_part_id).await {
+        Ok(id) => id,
+        Err(StoreError::Conflict(e)) => return Err(StoreError::Conflict(e)),
+        Err(_) => raw_part_id.to_string(),
+    };
 
     let key = crate::backend::domain::derive_part_id_key(&resolved_part_id).unwrap_or([0u8; 8]);
     let query = format!(
         r#"
         SELECT {part_columns}, t.session_id
         FROM {parts} p
-        JOIN {turns} t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-        JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-        WHERE p.tenant_id = ?1 AND p.id_key = ?2
+        JOIN {turns} t ON t.id = p.turn_id
+        JOIN {sessions} s ON s.id = t.session_id
+        WHERE p.id_key = ?1
         "#,
         parts = tables.parts,
         turns = tables.turns,
@@ -128,7 +124,6 @@ pub async fn load_conversation_block_detail_sqlx(
         part_columns = tables.part_columns,
     );
     let row = sqlx::query_as::<_, ConversationPartDetailRow>(AssertSqlSafe(query))
-        .bind(tenant_id)
         .bind(key.to_vec())
         .fetch_optional(pool)
         .await
@@ -138,7 +133,6 @@ pub async fn load_conversation_block_detail_sqlx(
         None => {
             if let Some(detail) = triad_locator::load_triad_block_detail(
                 pool,
-                tenant_id,
                 record_kind,
                 &resolved_part_id,
                 block_id,
@@ -152,13 +146,9 @@ pub async fn load_conversation_block_detail_sqlx(
             )));
         }
     };
-    let (adapter_id, card_kinds) = load_conversation_card_projection_context_for_record_sqlx(
-        pool,
-        tenant_id,
-        record_kind,
-        &session_id,
-    )
-    .await?;
+    let (adapter_id, card_kinds) =
+        load_conversation_card_projection_context_for_record_sqlx(pool, record_kind, &session_id)
+            .await?;
     let cards =
         crate::backend::domain::conversations::projection::project_conversation_content_cards(
             &part,

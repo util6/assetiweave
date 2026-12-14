@@ -91,7 +91,6 @@ impl AppService {
             );
         let mut records = crate::backend::store::list_recent_conversation_sessions_sqlx(
             &pool,
-            &tenant_id,
             &cutoff,
             &now_text,
             &internal_agent_workspace,

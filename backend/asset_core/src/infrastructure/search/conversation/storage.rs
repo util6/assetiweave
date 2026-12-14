@@ -50,9 +50,38 @@ pub fn index_root_owner_directory(db_path: &Path) -> PathBuf {
     conversation_search_index_base(db_path).join(conversation_search_index_hash(db_path))
 }
 
-pub fn conversation_search_index_root(db_path: &Path, tenant_id: &str) -> PathBuf {
-    let tenant_hash = format!("{:x}", Sha256::digest(tenant_id.as_bytes()));
-    index_root_owner_directory(db_path).join(&tenant_hash[..16])
+/// 默认租户历史哈希目录名（`sha256("default")[..16]`），用于一次性无损接管。
+const LEGACY_DEFAULT_TENANT_INDEX_DIR: &str = "37a8eec1ce19687d";
+/// 去租户化后的固定扁平索引目录名。
+const FLAT_INDEX_DIR: &str = "index";
+
+pub fn conversation_search_index_root(db_path: &Path) -> PathBuf {
+    index_root_owner_directory(db_path).join(FLAT_INDEX_DIR)
+}
+
+/// 若发现遗留默认租户哈希目录且目标扁平目录尚不存在，执行一次性幂等同盘原子重命名。
+pub fn migrate_legacy_default_search_index_dir_if_needed(db_path: &Path) -> InfraResult<bool> {
+    let owner_dir = index_root_owner_directory(db_path);
+    let target = owner_dir.join(FLAT_INDEX_DIR);
+    if target.exists() {
+        return Ok(false);
+    }
+    let legacy = owner_dir.join(LEGACY_DEFAULT_TENANT_INDEX_DIR);
+    if !legacy.is_dir() {
+        return Ok(false);
+    }
+    match fs::rename(&legacy, &target) {
+        Ok(()) => {
+            tracing::info!(
+                legacy = %legacy.display(),
+                target = %target.display(),
+                "Adopted legacy default-tenant conversation search index directory"
+            );
+            Ok(true)
+        }
+        Err(_) if target.exists() => Ok(false),
+        Err(err) => Err(err.into()),
+    }
 }
 
 pub fn set_private_directory_permissions(path: &Path) -> InfraResult<()> {

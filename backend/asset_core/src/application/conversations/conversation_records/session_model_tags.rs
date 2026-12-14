@@ -28,11 +28,11 @@ use crate::backend::store::load_session_model_turn_counts_sqlx;
 use sqlx::SqlitePool;
 use std::collections::{BTreeMap, HashSet};
 
-async fn load_resolver(pool: &SqlitePool, tenant_id: &str) -> AppResult<LocalPricingResolver> {
-    let rate = load_usd_to_cny_rate_sqlx(pool, tenant_id)
+async fn load_resolver(pool: &SqlitePool) -> AppResult<LocalPricingResolver> {
+    let rate = load_usd_to_cny_rate_sqlx(pool)
         .await
         .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
-    Ok(load_local_pricing_resolver_sqlx(pool, tenant_id, rate).await?)
+    Ok(load_local_pricing_resolver_sqlx(pool, rate).await?)
 }
 
 fn clean_requested_tag_ids(requested: Option<&[String]>) -> Vec<String> {
@@ -57,7 +57,6 @@ fn clean_requested_tag_ids(requested: Option<&[String]>) -> Vec<String> {
 /// 模型能命中（调用方应直接短路为空列表）。
 pub(crate) async fn resolve_matching_raw_models_for_tags(
     pool: &SqlitePool,
-    tenant_id: &str,
     requested_tag_ids: Option<&[String]>,
 ) -> AppResult<Option<Vec<String>>> {
     let requested = clean_requested_tag_ids(requested_tag_ids);
@@ -65,7 +64,7 @@ pub(crate) async fn resolve_matching_raw_models_for_tags(
         return Ok(None);
     }
 
-    let catalog = load_model_tags_sqlx(pool, tenant_id).await?;
+    let catalog = load_model_tags_sqlx(pool).await?;
     if catalog.is_empty() {
         return Ok(Some(Vec::new()));
     }
@@ -79,7 +78,7 @@ pub(crate) async fn resolve_matching_raw_models_for_tags(
         return Ok(Some(Vec::new()));
     }
 
-    let pricing_rows = load_local_model_pricing_sqlx(pool, tenant_id).await?;
+    let pricing_rows = load_local_model_pricing_sqlx(pool).await?;
     let matched_bases: HashSet<String> = pricing_rows
         .iter()
         .filter(|row| {
@@ -94,11 +93,11 @@ pub(crate) async fn resolve_matching_raw_models_for_tags(
         return Ok(Some(Vec::new()));
     }
 
-    let resolver = load_resolver(pool, tenant_id).await?;
-    let observed = load_distinct_observed_provider_models_sqlx(pool, tenant_id)
+    let resolver = load_resolver(pool).await?;
+    let observed = load_distinct_observed_provider_models_sqlx(pool)
         .await
         .unwrap_or_default();
-    let bindings = load_local_model_bindings_sqlx(pool, tenant_id).await?;
+    let bindings = load_local_model_bindings_sqlx(pool).await?;
 
     let mut matched: HashSet<String> = HashSet::new();
     for raw_model in observed
@@ -125,21 +124,20 @@ pub(crate) async fn resolve_matching_raw_models_for_tags(
 /// 为列表条目回填 `model_tags`。无标签词典或无条目时零额外聚合开销。
 pub(crate) async fn hydrate_session_list_model_tags(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     items: &mut [ConversationSessionListItem],
 ) -> AppResult<()> {
     if items.is_empty() {
         return Ok(());
     }
-    let catalog = load_model_tags_sqlx(pool, tenant_id).await?;
+    let catalog = load_model_tags_sqlx(pool).await?;
     if catalog.is_empty() {
         return Ok(());
     }
-    let resolver = load_resolver(pool, tenant_id).await?;
+    let resolver = load_resolver(pool).await?;
     let session_ids: Vec<String> = items.iter().map(|item| item.session.id.clone()).collect();
     let counts_by_session =
-        load_session_model_turn_counts_sqlx(pool, tenant_id, record_kind, &session_ids).await?;
+        load_session_model_turn_counts_sqlx(pool, record_kind, &session_ids).await?;
 
     for item in items.iter_mut() {
         let counts = counts_by_session.get(&item.session.id);
@@ -163,7 +161,6 @@ pub(crate) async fn hydrate_session_list_model_tags(
 /// 为会话详情回填去重后的「原始模型名 → 标签定义」字典。
 pub(crate) async fn hydrate_session_detail_model_tags(
     pool: &SqlitePool,
-    tenant_id: &str,
     detail: &mut ConversationSessionDetail,
 ) -> AppResult<()> {
     let mut seen = HashSet::new();
@@ -182,11 +179,11 @@ pub(crate) async fn hydrate_session_detail_model_tags(
         return Ok(());
     }
 
-    let catalog = load_model_tags_sqlx(pool, tenant_id).await?;
+    let catalog = load_model_tags_sqlx(pool).await?;
     if catalog.is_empty() {
         return Ok(());
     }
-    let resolver = load_resolver(pool, tenant_id).await?;
+    let resolver = load_resolver(pool).await?;
 
     let mut resolved: BTreeMap<String, Vec<_>> = BTreeMap::new();
     for raw_model in raw_models {

@@ -505,15 +505,11 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
     let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_conversation_adapter_sqlx(
-        service.db.pool(),
-        &tenant_id,
-        &adapter,
-    )
-    .await
-    .map_err(AppError::external)
-    .expect("seed adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &tenant_id, &source)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+        .await
+        .map_err(AppError::external)
+        .expect("seed adapter");
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .map_err(AppError::external)
         .expect("seed source");
@@ -560,7 +556,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    let current_tenant_id = service.tenant_id().to_string();
+    let _current_tenant_id = service.tenant_id().to_string();
     let adapter = adapter("cross-tenant-preflight", "1.0.0");
     let source = ConversationStream {
         id: "cross-tenant-preflight-source".to_string(),
@@ -581,13 +577,13 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         })
         .await
         .expect("create tenant");
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &current_tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("seed current tenant adapter");
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &other_tenant.id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("seed other tenant adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, &other_tenant.id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("seed other tenant source");
     let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
@@ -629,14 +625,10 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
         .expect("open service");
     let mut builtin = adapter("builtin-preflight", "1.0.0");
     builtin.trust_state = crate::backend::domain::ConversationAdapterTrustState::BuiltIn;
-    let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_conversation_adapter_sqlx(
-        service.db.pool(),
-        &tenant_id,
-        &builtin,
-    )
-    .await
-    .expect("seed built-in adapter");
+    let _tenant_id = service.tenant_id().to_string();
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &builtin)
+        .await
+        .expect("seed built-in adapter");
     // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let preflight = service
@@ -801,14 +793,11 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         .await
         .expect("load package before failed revision")
         .expect("active package before failed revision");
-    let adapter_before_failure = crate::backend::store::load_conversation_adapter_sqlx(
-        service.pool(),
-        service.tenant_id(),
-        "external-test",
-    )
-    .await
-    .expect("load adapter before failed revision")
-    .expect("active adapter before failed revision");
+    let adapter_before_failure =
+        crate::backend::store::load_conversation_adapter_sqlx(service.pool(), "external-test")
+            .await
+            .expect("load adapter before failed revision")
+            .expect("active adapter before failed revision");
 
     set_version("1.0.2");
     write_executable("#!/bin/sh\ncat >/dev/null\nprintf 'invalid\\n'\n");
@@ -834,14 +823,11 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         retained, package_before_failure,
         "a failed promotion must not mutate the package row"
     );
-    let adapter_after_failure = crate::backend::store::load_conversation_adapter_sqlx(
-        service.pool(),
-        service.tenant_id(),
-        "external-test",
-    )
-    .await
-    .expect("load adapter after failed revision")
-    .expect("active adapter after failed revision");
+    let adapter_after_failure =
+        crate::backend::store::load_conversation_adapter_sqlx(service.pool(), "external-test")
+            .await
+            .expect("load adapter after failed revision")
+            .expect("active adapter after failed revision");
     assert_eq!(
         adapter_after_failure, adapter_before_failure,
         "a failed promotion must not mutate the adapter row"

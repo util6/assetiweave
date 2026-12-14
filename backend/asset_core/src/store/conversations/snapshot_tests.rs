@@ -19,8 +19,6 @@ use crate::backend::store::conversations::{
 };
 use crate::backend::store::Database;
 
-const TENANT: &str = "default";
-
 fn adapter(id: &str) -> ConversationAdapter {
     ConversationAdapter {
         id: id.to_string(),
@@ -133,9 +131,8 @@ fn usage_session(
 async fn usage_rows(pool: &sqlx::SqlitePool, session_id: &str) -> Vec<(i64, Option<TurnUsage>)> {
     let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
         "SELECT turn_index, usage_json FROM conversation_turns \
-         WHERE tenant_id = ?1 AND session_id = ?2 ORDER BY turn_index",
+         WHERE session_id = ?1 ORDER BY turn_index",
     )
-    .bind(TENANT)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -148,10 +145,10 @@ async fn usage_rows(pool: &sqlx::SqlitePool, session_id: &str) -> Vec<(i64, Opti
 async fn prepare_usage_source(pool: &sqlx::SqlitePool, label: &str) -> ConversationStream {
     let adapter = adapter(label);
     let source = source(&adapter.id);
-    upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
+    upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    upsert_conversation_stream_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
     source
@@ -163,10 +160,10 @@ async fn snapshot_assigns_positional_identity_and_fills_started_at() {
     let pool = database.pool();
     let adapter = adapter("snapshot-identity");
     let source = source(&adapter.id);
-    upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
+    upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    upsert_conversation_stream_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -196,7 +193,7 @@ async fn snapshot_assigns_positional_identity_and_fills_started_at() {
         ..Default::default()
     };
 
-    let result = import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+    let result = import_conversation_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import snapshot");
     assert_eq!(result.changed_session_count, 1);
@@ -205,7 +202,7 @@ async fn snapshot_assigns_positional_identity_and_fills_started_at() {
         "conversation-session",
         &[&source.id, "identity-session"],
     );
-    let detail = load_conversation_session_detail_sqlx(pool, TENANT, &session_id)
+    let detail = load_conversation_session_detail_sqlx(pool, &session_id)
         .await
         .expect("load detail");
     let turns = detail
@@ -258,10 +255,10 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     let pool = database.pool();
     let adapter = adapter("snapshot-rewind");
     let source = source(&adapter.id);
-    upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
+    upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    upsert_conversation_stream_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -282,13 +279,13 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
         ],
         ..Default::default()
     };
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[full], false)
+    import_conversation_sessions_sqlx(pool, &source, &[full], false)
         .await
         .expect("import full snapshot");
 
     let session_id =
         crate::backend::domain::stable_id("conversation-session", &[&source.id, "rewind-session"]);
-    let before = load_conversation_session_detail_sqlx(pool, TENANT, &session_id)
+    let before = load_conversation_session_detail_sqlx(pool, &session_id)
         .await
         .expect("load detail");
     let before_turns = before
@@ -301,7 +298,7 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     let first_turn_id = before_turns[0].id.clone();
 
     // 给第一轮打上局部翻译，验证整包替换会把它物理清空。
-    update_conversation_part_translation_sqlx(pool, TENANT, &first_part_id, "译文")
+    update_conversation_part_translation_sqlx(pool, &first_part_id, "译文")
         .await
         .expect("stamp translation");
 
@@ -321,11 +318,11 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
         ..Default::default()
     };
     rewound.turns[1].started_at = Some("2026-11-06T03:00:00Z".to_string());
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[rewound], false)
+    import_conversation_sessions_sqlx(pool, &source, &[rewound], false)
         .await
         .expect("import rewound snapshot");
 
-    let after = load_conversation_session_detail_sqlx(pool, TENANT, &session_id)
+    let after = load_conversation_session_detail_sqlx(pool, &session_id)
         .await
         .expect("load rewound detail");
     let after_turns = after
@@ -355,11 +352,10 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     // 回滚后的内容事实必须只剩当前快照：被抹掉的轮次正文不得残留。
     let rolled_back_content: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM conversation_turns \
-         WHERE tenant_id = ?1 AND session_id = ?2 \
+         WHERE session_id = ?1 \
            AND (COALESCE(response, '') LIKE '%ghost answer epsilon%' \
                 OR COALESCE(response, '') LIKE '%ghost answer delta%')",
     )
-    .bind(TENANT)
     .bind(&session_id)
     .fetch_one(pool)
     .await
@@ -367,10 +363,9 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     assert_eq!(rolled_back_content, 0, "被回滚掉的轮次正文必须消失");
     let fresh_content: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM conversation_turns \
-         WHERE tenant_id = ?1 AND session_id = ?2 \
+         WHERE session_id = ?1 \
            AND COALESCE(response, '') LIKE '%fresh answer%'",
     )
-    .bind(TENANT)
     .bind(&session_id)
     .fetch_one(pool)
     .await
@@ -380,7 +375,6 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     // 整包替换后必须没有孤儿轮次 / 孤儿零件等结构异常。
     let audit = crate::backend::application::conversations::conversation_maintenance_ops::audit_conversation_data_sqlx(
         pool,
-        TENANT,
         None,
         None,
         false,
@@ -416,10 +410,10 @@ async fn web_snapshot_import_matches_session_family_contract() {
     let pool = database.pool();
     let adapter = adapter("snapshot-web");
     let source = source(&adapter.id);
-    upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
+    upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    upsert_conversation_stream_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -437,7 +431,7 @@ async fn web_snapshot_import_matches_session_family_contract() {
         ],
         ..Default::default()
     };
-    let result = import_web_record_sessions_sqlx(pool, TENANT, &source, &[session], false)
+    let result = import_web_record_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import web snapshot");
     assert_eq!(result.changed_session_count, 1);
@@ -445,9 +439,8 @@ async fn web_snapshot_import_matches_session_family_contract() {
     let session_id =
         crate::backend::domain::stable_id("web-record-session", &[&source.id, "web-session"]);
     let rows: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT id, turn_index, started_at FROM web_record_turns WHERE tenant_id = ?1 AND session_id = ?2 ORDER BY turn_index",
+        "SELECT id, turn_index, started_at FROM web_record_turns WHERE session_id = ?1 ORDER BY turn_index",
     )
-    .bind(TENANT)
     .bind(&session_id)
     .fetch_all(pool)
     .await
@@ -499,7 +492,7 @@ async fn usage_json_persists_only_for_turns_that_carry_tokens() {
         "usage-v1",
         vec![with_usage, without_usage, zero_usage],
     );
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+    import_conversation_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import usage snapshot");
 
@@ -521,9 +514,8 @@ async fn usage_json_persists_only_for_turns_that_carry_tokens() {
 
     // 落库形态必须是短键紧凑 JSON，而不是长名对象。
     let raw: Option<String> = sqlx::query_scalar(
-        "SELECT usage_json FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 AND turn_index = 0",
+        "SELECT usage_json FROM conversation_turns WHERE session_id = ?1 AND turn_index = 0",
     )
-    .bind(TENANT)
     .bind(&session_id)
     .fetch_one(pool)
     .await
@@ -556,7 +548,7 @@ async fn empty_turn_usage_merges_into_previous_valid_turn() {
     let trailing = turn(2, "Q2", "A2");
 
     let session = usage_session("merge-prev", "merge-prev-v1", vec![host, orphan, trailing]);
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+    import_conversation_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import merged snapshot");
 
@@ -585,7 +577,7 @@ async fn leading_empty_turn_usage_merges_into_next_valid_turn() {
     first_valid.usage = Some(usage(70, 30));
 
     let session = usage_session("merge-next", "merge-next-v1", vec![orphan, first_valid]);
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+    import_conversation_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import leading orphan snapshot");
 
@@ -623,7 +615,7 @@ async fn empty_turn_currency_conflict_drops_cost_but_keeps_tokens() {
     });
 
     let session = usage_session("currency", "currency-v1", vec![host, orphan]);
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+    import_conversation_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import currency conflict snapshot");
 
@@ -654,7 +646,6 @@ async fn resync_inherits_stored_usage_only_for_unchanged_prompts() {
     let session = usage_session("resync", "resync-v1", vec![first]);
     import_conversation_sessions_advanced_sqlx(
         pool,
-        TENANT,
         &source,
         &[session],
         Some(&discovered),
@@ -679,7 +670,6 @@ async fn resync_inherits_stored_usage_only_for_unchanged_prompts() {
     let session = usage_session("resync", "resync-v2", vec![turn(0, "Q1", "A1")]);
     import_conversation_sessions_advanced_sqlx(
         pool,
-        TENANT,
         &source,
         &[session],
         Some(&discovered),
@@ -705,7 +695,6 @@ async fn resync_inherits_stored_usage_only_for_unchanged_prompts() {
     let session = usage_session("resync", "resync-v3", vec![turn(0, "Q1 edited", "A1")]);
     import_conversation_sessions_advanced_sqlx(
         pool,
-        TENANT,
         &source,
         &[session],
         Some(&discovered),

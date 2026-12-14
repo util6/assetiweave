@@ -30,13 +30,12 @@ async fn seed_session(
     user_visible: bool,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, project_path, started_at, updated_at, missing, created_at, imported_at, \
             execution_origin, user_visible) \
-         VALUES (?1, ?2, ?3, ?4, ?2, 'S', ?5, '2026-01-01T00:00:00Z', \
-            '2026-01-01T00:00:00Z', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?6, ?7)",
+         VALUES (?1, ?2, ?3, ?1, 'S', ?4, '2026-01-01T00:00:00Z', \
+            '2026-01-01T00:00:00Z', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?5, ?6)",
     )
-    .bind(TENANT)
     .bind(id)
     .bind(source_id)
     .bind(adapter_id)
@@ -57,11 +56,10 @@ async fn seed_turn(
     usage_json: Option<&str>,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, ?3, ?4, 'q', ?5, '2026-01-01T00:00:00Z', ?6, ?7)",
+         VALUES (?1, ?2, ?3, 'q', ?4, '2026-01-01T00:00:00Z', ?5, ?6)",
     )
-    .bind(TENANT)
     .bind(format!("turn-{session_id}-{turn_index}"))
     .bind(session_id)
     .bind(turn_index)
@@ -83,7 +81,6 @@ async fn lock_price(
 ) {
     upsert_local_override_price_sqlx(
         pool,
-        TENANT,
         base_model_id,
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -96,7 +93,7 @@ async fn lock_price(
     )
     .await
     .expect("upsert override price");
-    set_local_model_price_locked_sqlx(pool, TENANT, base_model_id, true)
+    set_local_model_price_locked_sqlx(pool, base_model_id, true)
         .await
         .expect("lock price");
 }
@@ -166,7 +163,6 @@ async fn dashboard_aggregates_turns_across_days_sources_projects_and_models() {
     lock_price(&pool, "beta-model", 10.0, 20.0).await;
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "alpha-model-2026",
         "acme",
         LocalBindingAction::Rebind,
@@ -242,10 +238,9 @@ async fn dashboard_aggregates_turns_across_days_sources_projects_and_models() {
     )
     .await;
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-01-01", "2026-01-03", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-03", 0))
+        .await
+        .expect("query dashboard");
 
     let hero = &dashboard.hero;
     assert_eq!(hero.requests_count, 4);
@@ -369,13 +364,12 @@ async fn dashboard_date_bucket_follows_timezone_without_changing_totals() {
     )
     .await;
 
-    let utc = query_usage_dashboard_sqlx(&pool, TENANT, &filter("2025-12-31", "2026-01-03", 0))
+    let utc = query_usage_dashboard_sqlx(&pool, &filter("2025-12-31", "2026-01-03", 0))
         .await
         .expect("utc dashboard");
-    let shanghai =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2025-12-31", "2026-01-03", 480))
-            .await
-            .expect("shanghai dashboard");
+    let shanghai = query_usage_dashboard_sqlx(&pool, &filter("2025-12-31", "2026-01-03", 480))
+        .await
+        .expect("shanghai dashboard");
 
     assert_eq!(utc.dates[0].date, "2026-01-01");
     assert_eq!(shanghai.dates[0].date, "2026-01-02");
@@ -387,13 +381,12 @@ async fn dashboard_date_bucket_follows_timezone_without_changing_totals() {
 #[tokio::test]
 async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
     let pool = create_test_pool().await;
-    set_pricing_metadata_sqlx(&pool, TENANT, "usd_to_cny_rate", "7.0")
+    set_pricing_metadata_sqlx(&pool, "usd_to_cny_rate", "7.0")
         .await
         .expect("set rate");
     lock_price(&pool, "alpha-model", 100.0, 200.0).await;
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "alpha-model-2026",
         "acme",
         LocalBindingAction::Rebind,
@@ -403,7 +396,6 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
     .expect("bind alpha-model-2026");
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "ignored-model",
         "acme",
         LocalBindingAction::Ignore,
@@ -441,10 +433,9 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
     )
     .await;
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-01-01", "2026-01-31", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-31", 0))
+        .await
+        .expect("query dashboard");
 
     assert_eq!(dashboard.hero.requests_count, 3);
     assert_eq!(dashboard.hero.total_tokens, 1700);
@@ -482,14 +473,13 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
 #[tokio::test]
 async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_pricing() {
     let pool = create_test_pool().await;
-    set_pricing_metadata_sqlx(&pool, TENANT, "usd_to_cny_rate", "7.0")
+    set_pricing_metadata_sqlx(&pool, "usd_to_cny_rate", "7.0")
         .await
         .expect("set rate");
     lock_price(&pool, "alpha-model", 100.0, 200.0).await;
     lock_price(&pool, "beta-model", 100.0, 200.0).await;
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "alpha-model-2026",
         "acme",
         LocalBindingAction::Rebind,
@@ -499,7 +489,6 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
     .expect("bind alpha-model-2026");
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "beta-model-2026",
         "beta-inc",
         LocalBindingAction::Rebind,
@@ -550,7 +539,7 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
 
     // SQL 层先验证桶的切分：币种与「是否宿主上报」都进入分组键。
     let day = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-    let rows = load_usage_turn_rows_sqlx(&pool, TENANT, day, day, 0)
+    let rows = load_usage_turn_rows_sqlx(&pool, day, day, 0)
         .await
         .expect("load turn rows");
     let mut buckets = rows
@@ -594,10 +583,9 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
         ]
     );
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-01-01", "2026-01-31", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-31", 0))
+        .await
+        .expect("query dashboard");
 
     // 2 USD × 7 + 10 CNY + 5 USD × 7 + 1000 Token × ¥100/M = 14 + 10 + 35 + 0.1
     assert_eq!(dashboard.hero.costs_by_currency[0].amount, 59.1);
@@ -626,8 +614,7 @@ async fn dashboard_surfaces_pricing_storage_failure_instead_of_defaulting() {
         .await
         .expect("drop pricing metadata");
 
-    let result =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-01-01", "2026-01-31", 0)).await;
+    let result = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-31", 0)).await;
     assert!(
         result.is_err(),
         "a storage failure must be surfaced, not silently repriced at bundled defaults"
@@ -641,7 +628,6 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
     lock_price(&pool, "beta-model", 10.0, 20.0).await;
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "alpha-model-2026",
         "acme",
         LocalBindingAction::Rebind,
@@ -681,7 +667,6 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
 
     let by_source = query_usage_dashboard_sqlx(
         &pool,
-        TENANT,
         &UsageDashboardFilter {
             source_id: Some("src-a".to_string()),
             ..filter("2026-01-01", "2026-01-31", 0)
@@ -694,7 +679,6 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
 
     let by_adapter = query_usage_dashboard_sqlx(
         &pool,
-        TENANT,
         &UsageDashboardFilter {
             adapter_id: Some("adapter-b".to_string()),
             ..filter("2026-01-01", "2026-01-31", 0)
@@ -708,7 +692,6 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
     // 命中底座模型 id 也必须匹配到原始模型名。
     let by_base_model = query_usage_dashboard_sqlx(
         &pool,
-        TENANT,
         &UsageDashboardFilter {
             model: Some("alpha-model".to_string()),
             ..filter("2026-01-01", "2026-01-31", 0)
@@ -723,7 +706,6 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
 
     let by_project = query_usage_dashboard_sqlx(
         &pool,
-        TENANT,
         &UsageDashboardFilter {
             project_path: Some("/repo/beta".to_string()),
             ..filter("2026-01-01", "2026-01-31", 0)
@@ -787,7 +769,7 @@ async fn distinct_usage_models_only_reads_turns_with_usage() {
     )
     .await;
 
-    let rows = load_distinct_usage_provider_models_sqlx(&pool, TENANT)
+    let rows = load_distinct_usage_provider_models_sqlx(&pool)
         .await
         .expect("distinct models");
     let pairs = rows
@@ -850,10 +832,9 @@ async fn dashboard_merges_unpriced_model_variants_into_one_base_bucket() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+        .await
+        .expect("query dashboard");
 
     assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
     let merged = &dashboard.models[0];
@@ -884,10 +865,9 @@ async fn dashboard_ignores_non_canonical_pricing_rows_when_bucketing() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+        .await
+        .expect("query dashboard");
 
     assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
     let merged = &dashboard.models[0];
@@ -913,10 +893,9 @@ async fn dashboard_prices_every_variant_of_a_priced_base() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+        .await
+        .expect("query dashboard");
 
     assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
     let merged = &dashboard.models[0];
@@ -937,7 +916,6 @@ async fn dashboard_keeps_ignored_raw_model_in_its_own_bucket() {
     lock_price(&pool, "gemini-4-neon", 100.0, 200.0).await;
     upsert_local_model_binding_sqlx(
         &pool,
-        TENANT,
         "gemini-4-neon-xhigh",
         "google",
         LocalBindingAction::Ignore,
@@ -951,10 +929,9 @@ async fn dashboard_keeps_ignored_raw_model_in_its_own_bucket() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+        .await
+        .expect("query dashboard");
 
     assert_eq!(dashboard.models.len(), 2, "{:?}", dashboard.models);
     let merged = dashboard
@@ -988,10 +965,9 @@ async fn dashboard_keeps_dirty_model_names_unmerged() {
     seed_usage_turns(&pool, "dirty-session", 0, dirty_quoted, 1, 100).await;
     seed_usage_turns(&pool, "dirty-session", 1, dirty_newline, 1, 100).await;
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+        .await
+        .expect("query dashboard");
 
     assert_eq!(dashboard.models.len(), 2, "{:?}", dashboard.models);
     for raw in [dirty_quoted, dirty_newline] {
@@ -1065,13 +1041,12 @@ async fn dashboard_resolves_source_app_kind_and_display_name_with_explicit_overr
     ] {
         sqlx::query(
             "INSERT INTO conversation_adapters (
-                tenant_id, id, name, kind, version, enabled, trust_state,
+                id, name, kind, version, enabled, trust_state,
                 capabilities, input_kinds, card_kinds_json, app_kind, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, 'external', '1.0.0', 1, 'built_in',
-                '[\"read_session\"]', '[\"directory\"]', '[]', ?4,
+             ) VALUES (?1, ?2, 'external', '1.0.0', 1, 'built_in',
+                '[\"read_session\"]', '[\"directory\"]', '[]', ?3,
                 '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
         )
-        .bind(TENANT)
         .bind(id)
         .bind(name)
         .bind(app_kind)
@@ -1085,10 +1060,9 @@ async fn dashboard_resolves_source_app_kind_and_display_name_with_explicit_overr
         seed_usage_turns(&pool, &session_id, 0, "alpha-model", 1, 100).await;
     }
 
-    let dashboard =
-        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
-            .await
-            .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+        .await
+        .expect("query dashboard");
 
     let by_adapter: std::collections::HashMap<&str, (&str, &str)> = dashboard
         .sources

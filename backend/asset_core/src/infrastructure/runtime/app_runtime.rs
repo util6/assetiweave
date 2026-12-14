@@ -207,10 +207,9 @@ impl AppRuntime {
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("target-providers");
-        let adapters =
-            crate::backend::store::list_conversation_adapters_sqlx(db.pool(), &context.tenant.id)
-                .await
-                .unwrap_or_default();
+        let adapters = crate::backend::store::list_conversation_adapters_sqlx(db.pool())
+            .await
+            .unwrap_or_default();
         let builtin_conversation_adapters = adapters
             .iter()
             .filter(|adapter| adapter.trust_state == ConversationAdapterTrustState::BuiltIn)

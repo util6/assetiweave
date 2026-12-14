@@ -423,7 +423,6 @@ pub async fn prepare_workspace_promotion(
         let active_adapter =
             crate::backend::application::conversations::conversation_storage::load_adapter(
                 service.db.pool(),
-                service.tenant_id(),
                 &adapter_id,
             )
             .await?;

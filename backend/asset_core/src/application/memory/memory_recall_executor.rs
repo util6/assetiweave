@@ -380,7 +380,7 @@ impl AppService {
 
     pub async fn persist_recall_conversation(
         &self,
-        tenant_id: &str,
+        _tenant_id: &str,
         session: &MemoryRecallSession,
         turns: &[MemoryRecallTurn],
     ) -> AppResult<()> {
@@ -464,13 +464,11 @@ impl AppService {
         };
         crate::backend::application::conversations::conversation_streams::save_source(
             self.db.pool(),
-            tenant_id,
             &source,
         )
         .await?;
         crate::backend::store::import_conversation_sessions_sqlx(
             self.db.pool(),
-            tenant_id,
             &source,
             &[normalized],
             false,

@@ -11,14 +11,13 @@ use crate::backend::store::conversations::pricing_repo::get_pricing_metadata_sql
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::SqlitePool;
 
-async fn seed_turn(pool: &SqlitePool, tenant: &str, index: usize, model: &str, provider: &str) {
+async fn seed_turn(pool: &SqlitePool, _tenant: &str, index: usize, model: &str, provider: &str) {
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, 'calibration-session', ?3, 'q', '2026-11-20T00:00:00Z', \
-            '2026-11-20T00:00:00Z', ?4, ?5)",
+         VALUES (?1, 'calibration-session', ?2, 'q', '2026-11-20T00:00:00Z', \
+            '2026-11-20T00:00:00Z', ?3, ?4)",
     )
-    .bind(tenant)
     .bind(format!("calibration-turn-{index}"))
     .bind(index as i64)
     .bind(model)
@@ -42,11 +41,10 @@ fn binding_for<'a>(bindings: &'a [LocalModelBinding], raw: &str) -> &'a LocalMod
 #[tokio::test(flavor = "multi_thread")]
 async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference() {
     let pool = create_test_pool().await;
-    let tenant = "cal-merge";
+    let _tenant = "cal-merge";
 
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         "Gemini 4 Neon (High)",
         &LocalReferencePrice {
             provider: "relay-vendor".to_string(),
@@ -61,16 +59,11 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
     )
     .await
     .expect("seed dirty reference row");
-    upsert_local_ref_price_sqlx(
-        &pool,
-        tenant,
-        "gemini-4-neon",
-        &LocalReferencePrice::default(),
-    )
-    .await
-    .expect("seed canonical placeholder row");
+    upsert_local_ref_price_sqlx(&pool, "gemini-4-neon", &LocalReferencePrice::default())
+        .await
+        .expect("seed canonical placeholder row");
 
-    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let report = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate");
     assert_eq!(
@@ -82,7 +75,7 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
         }
     );
 
-    let rows = load_local_model_pricing_sqlx(&pool, tenant)
+    let rows = load_local_model_pricing_sqlx(&pool)
         .await
         .expect("load pricing rows");
     assert_eq!(rows.len(), 1, "old dirty key must be deleted");
@@ -97,12 +90,12 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
     assert_eq!(row.ref_synced_at.as_deref(), Some("2026-11-20T00:00:00Z"));
     assert!(!row.price_locked);
 
-    let second = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let second = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("second calibrate");
     assert_eq!(second, LedgerCalibrationReport::default());
     assert_eq!(
-        load_local_model_pricing_sqlx(&pool, tenant)
+        load_local_model_pricing_sqlx(&pool)
             .await
             .expect("reload pricing rows"),
         rows
@@ -116,10 +109,9 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     let pool = create_test_pool().await;
 
     // Case 1: canonical unlocked, old key locked with no currency -> CNY default.
-    let unlocked_tenant = "cal-lock-inherit";
+    let _unlocked_tenant = "cal-lock-inherit";
     upsert_local_override_price_sqlx(
         &pool,
-        unlocked_tenant,
         "Gemini 4 Neon (High)",
         &LocalOverridePrice {
             currency: String::new(),
@@ -134,7 +126,6 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     .expect("seed old locked row");
     upsert_local_ref_price_sqlx(
         &pool,
-        unlocked_tenant,
         "gemini-4-neon",
         &LocalReferencePrice {
             provider: "gemini".to_string(),
@@ -146,11 +137,11 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     .await
     .expect("seed canonical unlocked row");
 
-    calibrate_pricing_ledger_sqlx(&pool, unlocked_tenant)
+    calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate inherited lock");
 
-    let canonical = get_local_model_pricing_sqlx(&pool, unlocked_tenant, "gemini-4-neon")
+    let canonical = get_local_model_pricing_sqlx(&pool, "gemini-4-neon")
         .await
         .expect("load canonical")
         .expect("canonical row");
@@ -161,7 +152,7 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     assert_eq!(canonical.override_cache_write_per_million, Some(0.3));
     assert_eq!(canonical.override_output_per_million, Some(7.0));
     assert!(
-        get_local_model_pricing_sqlx(&pool, unlocked_tenant, "Gemini 4 Neon (High)")
+        get_local_model_pricing_sqlx(&pool, "Gemini 4 Neon (High)")
             .await
             .expect("load old row")
             .is_none(),
@@ -169,10 +160,9 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     );
 
     // Case 2: canonical already locked -> its override survives, old override dropped.
-    let locked_tenant = "cal-lock-keep";
+    let _locked_tenant = "cal-lock-keep";
     upsert_local_override_price_sqlx(
         &pool,
-        locked_tenant,
         "Gemini 4 Neon (High)",
         &LocalOverridePrice {
             currency: "USD".to_string(),
@@ -187,7 +177,6 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     .expect("seed old locked row");
     upsert_local_override_price_sqlx(
         &pool,
-        locked_tenant,
         "gemini-4-neon",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -201,11 +190,11 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
     .await
     .expect("seed canonical locked row");
 
-    calibrate_pricing_ledger_sqlx(&pool, locked_tenant)
+    calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate kept lock");
 
-    let canonical = get_local_model_pricing_sqlx(&pool, locked_tenant, "gemini-4-neon")
+    let canonical = get_local_model_pricing_sqlx(&pool, "gemini-4-neon")
         .await
         .expect("load canonical")
         .expect("canonical row");
@@ -228,7 +217,6 @@ async fn keeps_rebind_and_ignore_rows_untouched() {
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "custom-rebind-raw",
         "vendor",
         LocalBindingAction::Rebind,
@@ -238,7 +226,6 @@ async fn keeps_rebind_and_ignore_rows_untouched() {
     .expect("seed rebind");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "noise-model",
         "relay",
         LocalBindingAction::Ignore,
@@ -247,11 +234,11 @@ async fn keeps_rebind_and_ignore_rows_untouched() {
     .await
     .expect("seed ignore");
 
-    let before = load_local_model_bindings_sqlx(&pool, tenant)
+    let before = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load ledger before");
 
-    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let report = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate");
     assert_eq!(
@@ -260,7 +247,7 @@ async fn keeps_rebind_and_ignore_rows_untouched() {
     );
     assert_eq!(report.auto_recomputed, 0);
 
-    let after = load_local_model_bindings_sqlx(&pool, tenant)
+    let after = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load ledger after");
     assert_eq!(after, before, "rebind / ignore rows must be byte-identical");
@@ -285,12 +272,12 @@ async fn backfills_auto_rows_for_observed_usage_models() {
     seed_turn(&pool, tenant, 1, "gpt-4o-2024-08-06", "openai").await;
     seed_turn(&pool, tenant, 2, "\"broken\"\nmodel", "relay").await;
 
-    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let report = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate");
     assert_eq!(report.auto_inserted, 3);
 
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load ledger");
     let plain = binding_for(&bindings, "GPT-4o");
@@ -305,7 +292,7 @@ async fn backfills_auto_rows_for_observed_usage_models() {
         "dirty text must be recorded as unmergeable"
     );
 
-    let second = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let second = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("second calibrate");
     assert_eq!(second, LedgerCalibrationReport::default());
@@ -316,16 +303,16 @@ async fn backfills_auto_rows_for_observed_usage_models() {
 #[tokio::test(flavor = "multi_thread")]
 async fn ensure_runs_once_after_migration() {
     let pool = create_test_pool().await;
-    let tenant = "cal-ensure";
+    let _tenant = "cal-ensure";
 
-    assert!(ensure_pricing_ledger_calibrated_sqlx(&pool, tenant)
+    assert!(ensure_pricing_ledger_calibrated_sqlx(&pool)
         .await
         .expect("first ensure"));
-    assert!(!ensure_pricing_ledger_calibrated_sqlx(&pool, tenant)
+    assert!(!ensure_pricing_ledger_calibrated_sqlx(&pool)
         .await
         .expect("second ensure"));
     assert_eq!(
-        get_pricing_metadata_sqlx(&pool, tenant, LEDGER_CALIBRATED_METADATA_KEY)
+        get_pricing_metadata_sqlx(&pool, LEDGER_CALIBRATED_METADATA_KEY)
             .await
             .expect("read marker")
             .as_deref(),
@@ -339,11 +326,10 @@ async fn ensure_runs_once_after_migration() {
 #[tokio::test(flavor = "multi_thread")]
 async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
     let pool = create_test_pool().await;
-    let tenant = "cal-case-dup";
+    let _tenant = "cal-case-dup";
 
     upsert_local_override_price_sqlx(
         &pool,
-        tenant,
         "gemini-4-neon",
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -358,7 +344,6 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
     .expect("seed locked canonical row");
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         "Gemini-4-Neon",
         &LocalReferencePrice {
             provider: "google".to_string(),
@@ -371,7 +356,7 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
     .await
     .expect("seed case-variant reference row");
 
-    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let report = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate");
     assert_eq!(
@@ -379,7 +364,7 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
         "the case variant must be folded"
     );
 
-    let rows = load_local_model_pricing_sqlx(&pool, tenant)
+    let rows = load_local_model_pricing_sqlx(&pool)
         .await
         .expect("load pricing rows");
     assert_eq!(rows.len(), 1, "only the canonical spelling may survive");
@@ -395,7 +380,7 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
     );
     assert_eq!(row.ref_raw_output_per_million, Some(2.0));
 
-    let again = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let again = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("recalibrate");
     assert_eq!(
@@ -410,36 +395,35 @@ async fn merges_tag_ids_across_duplicate_rows_into_canonical_base() {
     use crate::backend::store::conversations::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
 
     let pool = create_test_pool().await;
-    let tenant = "cal-tags-merge";
+    let _tenant = "cal-tags-merge";
 
-    upsert_local_model_tag_ids_sqlx(&pool, tenant, "gemini-4-neon", &["tag_plan".to_string()])
+    upsert_local_model_tag_ids_sqlx(&pool, "gemini-4-neon", &["tag_plan".to_string()])
         .await
         .expect("seed canon tag");
     upsert_local_model_tag_ids_sqlx(
         &pool,
-        tenant,
         "Gemini 4 Neon (High)",
         &["tag_plan".to_string(), "tag_main".to_string()],
     )
     .await
     .expect("seed display tag");
-    upsert_local_model_tag_ids_sqlx(&pool, tenant, "Gemini-4-Neon", &["tag_extra".to_string()])
+    upsert_local_model_tag_ids_sqlx(&pool, "Gemini-4-Neon", &["tag_extra".to_string()])
         .await
         .expect("seed case tag");
 
-    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let report = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("calibrate");
     assert_eq!(report.pricing_rows_merged, 2);
 
-    let rows = load_local_model_pricing_sqlx(&pool, tenant)
+    let rows = load_local_model_pricing_sqlx(&pool)
         .await
         .expect("load rows");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].base_model_id, "gemini-4-neon");
     assert_eq!(rows[0].tag_ids, vec!["tag_plan", "tag_main", "tag_extra"]);
 
-    let second = calibrate_pricing_ledger_sqlx(&pool, tenant)
+    let second = calibrate_pricing_ledger_sqlx(&pool)
         .await
         .expect("second calibrate");
     assert_eq!(second, LedgerCalibrationReport::default());

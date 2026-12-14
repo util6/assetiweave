@@ -21,7 +21,6 @@ pub struct TriadPartCandidate {
 
 pub async fn query_triad_parts_by_prefix(
     pool: &SqlitePool,
-    tenant_id: &str,
     clean_hash: &str,
     allow_session: bool,
     allow_web: bool,
@@ -31,9 +30,8 @@ pub async fn query_triad_parts_by_prefix(
 
     if allow_session {
         let rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
-            "SELECT session_id, id, process, response FROM conversation_turns WHERE tenant_id = ?1 AND (process IS NOT NULL OR response IS NOT NULL)",
+            "SELECT session_id, id, process, response FROM conversation_turns WHERE (process IS NOT NULL OR response IS NOT NULL)",
         )
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
@@ -87,9 +85,8 @@ pub async fn query_triad_parts_by_prefix(
 
     if allow_web {
         let rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
-            "SELECT session_id, id, process, response FROM web_record_turns WHERE tenant_id = ?1 AND (process IS NOT NULL OR response IS NOT NULL)",
+            "SELECT session_id, id, process, response FROM web_record_turns WHERE (process IS NOT NULL OR response IS NOT NULL)",
         )
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
@@ -163,7 +160,6 @@ fn matches_hash_or_key(full_id: &str, clean_prefix: &str) -> bool {
 
 pub async fn load_triad_block_detail(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     resolved_part_id: &str,
     block_id: &str,
@@ -176,9 +172,8 @@ pub async fn load_triad_block_detail(
     };
 
     let rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
-        AssertSqlSafe(format!("SELECT session_id, id, process, response FROM {table} WHERE tenant_id = ?1 AND (process IS NOT NULL OR response IS NOT NULL)"))
+        AssertSqlSafe(format!("SELECT session_id, id, process, response FROM {table} WHERE (process IS NOT NULL OR response IS NOT NULL)"))
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;
@@ -200,7 +195,6 @@ pub async fn load_triad_block_detail(
                     let (adapter_id, card_kinds) =
                         load_conversation_card_projection_context_for_record_sqlx(
                             pool,
-                            tenant_id,
                             record_kind,
                             &session_id,
                         )
@@ -308,7 +302,6 @@ pub async fn load_triad_block_detail(
                     let (adapter_id, card_kinds) =
                         load_conversation_card_projection_context_for_record_sqlx(
                             pool,
-                            tenant_id,
                             record_kind,
                             &session_id,
                         )

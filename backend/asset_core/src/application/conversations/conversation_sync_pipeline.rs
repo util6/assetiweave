@@ -98,7 +98,7 @@ impl AppService {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         let record_kind = normalize_sync_record_kind(params.record_kind.as_deref())?;
         let settings = self.app_settings_value();
-        let adapters = super::conversation_storage::list_adapters(self.db.pool(), self.tenant_id())
+        let adapters = super::conversation_storage::list_adapters(self.db.pool())
             .await
             .map_err(conversation_storage_error)?;
         let adapter_map: std::collections::BTreeMap<String, ConversationAdapter> = adapters
@@ -108,7 +108,7 @@ impl AppService {
         let enablement = self.load_plugin_enablement().await?;
         let mut skipped = Vec::new();
         let mut matched_any_source = false;
-        let sources = super::conversation_streams::list_sources(self.db.pool(), self.tenant_id())
+        let sources = super::conversation_streams::list_sources(self.db.pool())
             .await
             .map_err(conversation_storage_error)?
             .into_iter()
@@ -725,7 +725,6 @@ impl AppService {
         {
             crate::backend::store::mark_conversation_payload_policy_applied_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
             )
             .await
@@ -849,7 +848,6 @@ impl AppService {
                 .collect();
             if let Err(error) = upsert_auto_bindings_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 &binding_inputs,
                 AutoBindingWriteMode::InsertMissingOnly,
             )
@@ -870,7 +868,6 @@ impl AppService {
         let usage_observed =
             match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 &session_ids,
             )
             .await
@@ -915,7 +912,6 @@ impl AppService {
         }
         match crate::backend::store::load_observed_provider_models_for_sessions_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             session_ids,
             record_kind,
         )

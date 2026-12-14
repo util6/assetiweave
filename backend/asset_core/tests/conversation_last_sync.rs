@@ -236,10 +236,9 @@ async fn seed_cursor(
 ) {
     sqlx::query(
         "INSERT INTO conversation_sync_cursors \
-         (tenant_id, stream_key, adapter_id, last_synced_at, last_sync_status, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?4)",
+         (stream_key, adapter_id, last_synced_at, last_sync_status, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?3)",
     )
-    .bind(service.tenant_id())
     .bind(stream_key)
     .bind(adapter_id)
     .bind(last_synced_at)

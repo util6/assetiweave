@@ -106,12 +106,12 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         created_at: now.clone(),
         updated_at: now,
     };
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .map_err(AppError::external)
         .expect("register fixture adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .map_err(AppError::external)
         .expect("register fixture source");
@@ -164,12 +164,10 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
 
     sync_source(&service, &source_id, ConversationSyncMode::Full).await;
 
-    let imported_sessions: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1")
-            .bind(service.tenant_id())
-            .fetch_one(service.db.pool())
-            .await
-            .expect("count imported sessions");
+    let imported_sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions")
+        .fetch_one(service.db.pool())
+        .await
+        .expect("count imported sessions");
     assert_eq!(imported_sessions, 1, "the sync wrote one session");
 
     let view = service.state_revisions().await.expect("read revisions");

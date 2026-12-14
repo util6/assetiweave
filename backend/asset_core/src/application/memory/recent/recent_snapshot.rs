@@ -275,7 +275,6 @@ impl AppService {
         if lookup.is_empty() && short_id.trim().is_empty() {
             return None;
         }
-        let tenant_id = self.tenant_id();
         let frag = if !short_id.trim().is_empty() {
             short_id.trim().to_ascii_lowercase()
         } else {
@@ -297,12 +296,10 @@ impl AppService {
         let row = sqlx::query_as::<_, SessionRow>(
             "SELECT id, title, adapter_id, project_path, last_cwd, missing \
              FROM conversation_sessions \
-             WHERE tenant_id = ?1 \
-               AND (id = ?2 OR id LIKE ?3 OR id LIKE ?4) \
-             ORDER BY CASE WHEN id = ?2 THEN 0 ELSE 1 END, user_visible DESC, missing ASC \
+             WHERE (id = ?1 OR id LIKE ?2 OR id LIKE ?3) \
+             ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, user_visible DESC, missing ASC \
              LIMIT 1",
         )
-        .bind(tenant_id)
         .bind(lookup)
         .bind(&domain_prefix)
         .bind(&raw_prefix)

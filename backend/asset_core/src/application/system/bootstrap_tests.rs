@@ -51,8 +51,8 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
         )
         .await
         .unwrap_or_else(|error| panic!("bootstrap pass {pass} failed: {error}"));
-        let tenant_id = runtime.context().tenant.id.clone();
-        let adapter = store::list_conversation_adapters_sqlx(runtime.db().pool(), &tenant_id)
+        let _tenant_id = runtime.context().tenant.id.clone();
+        let adapter = store::list_conversation_adapters_sqlx(runtime.db().pool())
             .await
             .expect("list adapters")
             .into_iter()
@@ -100,8 +100,8 @@ async fn bootstrap_projects_no_built_in_adapters_for_an_empty_managed_directory(
     .await
     .expect("bootstrap fresh installation");
 
-    let tenant_id = runtime.context().tenant.id.clone();
-    let adapters = store::list_conversation_adapters_sqlx(runtime.db().pool(), &tenant_id)
+    let _tenant_id = runtime.context().tenant.id.clone();
+    let adapters = store::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters");
     assert!(
@@ -138,8 +138,8 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     )
     .await
     .expect("bootstrap with a dropped package");
-    let tenant_id = runtime.context().tenant.id.clone();
-    let first = store::list_conversation_adapters_sqlx(runtime.db().pool(), &tenant_id)
+    let _tenant_id = runtime.context().tenant.id.clone();
+    let first = store::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters")
         .into_iter()
@@ -178,8 +178,8 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     )
     .await
     .expect("second bootstrap");
-    let tenant_id = runtime.context().tenant.id.clone();
-    let second = store::list_conversation_adapters_sqlx(runtime.db().pool(), &tenant_id)
+    let _tenant_id = runtime.context().tenant.id.clone();
+    let second = store::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters")
         .into_iter()
@@ -269,7 +269,7 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     seed_result.expect("store seed should only persist prepared data");
     assert_eq!(directory_entries(&read_only_dir), before);
 
-    let loaded = store::load_conversation_adapter_sqlx(&pool, "default", &prepared.id)
+    let loaded = store::load_conversation_adapter_sqlx(&pool, &prepared.id)
         .await
         .expect("load prepared adapter")
         .expect("prepared adapter should be persisted");
@@ -339,7 +339,7 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
 
     assert!(result.is_err(), "invalid adapter paths should be rejected");
     assert!(
-        store::load_conversation_adapter_sqlx(&pool, "default", &invalid.id)
+        store::load_conversation_adapter_sqlx(&pool, "default")
             .await
             .expect("load adapter")
             .is_none(),

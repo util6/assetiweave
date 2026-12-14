@@ -576,7 +576,7 @@ async fn insert_adapter_source(
     source_id: &str,
 ) -> ConversationStream {
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
 
     let adapter = ConversationAdapter {
         id: adapter_id.to_string(),
@@ -610,10 +610,10 @@ async fn insert_adapter_source(
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
 
-    asset_core::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    asset_core::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    asset_core::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    asset_core::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
     source
@@ -670,7 +670,6 @@ async fn test_adv_out_of_order_sessions_processed_chronologically() {
     // Insert into DB completely scrambled: s3 (5h), s5 (1h), s1 (24h), s4 (2h), s2 (10h)
     asset_core::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[s3.clone(), s5.clone(), s1.clone(), s4.clone(), s2.clone()],
         false,
@@ -765,7 +764,6 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
 
     asset_core::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[
             s_at_wm.clone(),
@@ -779,23 +777,19 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
     .unwrap();
 
     // Query DB session IDs
-    let id_equal: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind("sess-wm-equal")
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let id_equal: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+            .bind("sess-wm-equal")
+            .fetch_one(pool)
+            .await
+            .unwrap();
 
-    let id_above: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind("sess-wm-above")
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let id_above: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+            .bind("sess-wm-above")
+            .fetch_one(pool)
+            .await
+            .unwrap();
 
     // Pre-record watermarks in .state/projects/<slug>.json
     service

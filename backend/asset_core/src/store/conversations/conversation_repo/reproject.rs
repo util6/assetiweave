@@ -45,7 +45,6 @@ pub struct LegacyReprojectionReport {
 
 pub async fn load_sessions_for_reprojection_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: Option<&str>,
     adapter_id: Option<&str>,
     exclude_session_ids: &BTreeSet<String>,
@@ -57,13 +56,11 @@ pub async fn load_sessions_for_reprojection_sqlx(
                missing, created_at, imported_at, execution_origin,
                execution_purpose, user_visible, last_cwd
         FROM conversation_sessions
-        WHERE tenant_id = ?1
-          AND (?2 IS NULL OR source_id = ?2)
-          AND (?3 IS NULL OR adapter_id = ?3)
+        WHERE (?1 IS NULL OR source_id = ?1)
+          AND (?2 IS NULL OR adapter_id = ?2)
         ORDER BY updated_at DESC, created_at DESC
         "#,
     )
-    .bind(tenant_id)
     .bind(source_id)
     .bind(adapter_id)
     .fetch_all(pool)
@@ -83,7 +80,6 @@ pub async fn load_sessions_for_reprojection_sqlx(
         }
         let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
             &mut tx,
-            tenant_id,
             ConversationRecordKind::Session,
             &session.id,
         )
@@ -259,7 +255,6 @@ fn build_reprojected_prepared_turns(
 
 pub async fn apply_reprojected_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     origins: &[StoredSessionReprojectionOrigin],
     reprojected: &[ReprojectStoredSessionPayload],
 ) -> StoreResult<LegacyReprojectionReport> {
@@ -296,7 +291,6 @@ pub async fn apply_reprojected_sessions_sqlx(
         let mut tx = begin_immediate_with_retry(pool, 8).await?;
         replace_session_snapshot_sqlx_tx(
             &mut tx,
-            tenant_id,
             ConversationRecordKind::Session,
             &origin.session,
             &prepared,
@@ -314,14 +308,13 @@ pub async fn apply_reprojected_sessions_sqlx(
         let now = Utc::now().to_rfc3339();
         let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
-                .await?;
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx).await?;
         for (source_id, session_ids) in changed_by_source {
             let sync_run_id = stable_id("conversation-reproject", &[&source_id, &now]);
             crate::backend::store::append_outbox_event_sqlx_tx(
                 &mut final_tx,
                 &DomainEvent::conversation_source_committed(
-                    tenant_id,
+                    crate::backend::store::DEFAULT_TENANT_ID,
                     &sync_run_id,
                     &source_id,
                     revision,
@@ -339,7 +332,6 @@ pub async fn apply_reprojected_sessions_sqlx(
 #[allow(clippy::too_many_arguments)]
 pub async fn reproject_conversation_session_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     adapter_content_hash: Option<&str>,
@@ -363,10 +355,9 @@ pub async fn reproject_conversation_session_sqlx(
         &now,
     );
 
-    upsert_conversation_session_sqlx_tx(&mut tx, tenant_id, &session).await?;
+    upsert_conversation_session_sqlx_tx(&mut tx, &session).await?;
     replace_session_snapshot_sqlx_tx(
         &mut tx,
-        tenant_id,
         ConversationRecordKind::Session,
         &session,
         &prepared,
@@ -374,17 +365,11 @@ pub async fn reproject_conversation_session_sqlx(
     .await?;
 
     let last_cwd = derive_session_last_cwd(&normalized.turns);
-    update_conversation_session_last_cwd_sqlx_tx(
-        &mut tx,
-        tenant_id,
-        &session.id,
-        last_cwd.as_deref(),
-    )
-    .await?;
+    update_conversation_session_last_cwd_sqlx_tx(&mut tx, &session.id, last_cwd.as_deref()).await?;
 
     stamp_conversation_sync_contract_sqlx_tx(
         &mut tx,
-        ConversationStreamRef::new(tenant_id, &source.id, &source.adapter_id),
+        ConversationStreamRef::new(&source.id, &source.adapter_id),
         ConversationSyncContract {
             adapter_content_hash,
             card_contract_version,

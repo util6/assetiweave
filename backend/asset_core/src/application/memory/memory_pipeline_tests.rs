@@ -385,7 +385,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     let db_path = temp_dir.join("pending.sqlite");
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
 
     let adapter = crate::backend::domain::ConversationAdapter {
         id: "adapter-pending".to_string(),
@@ -419,10 +419,10 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -485,7 +485,6 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     // 1. Internal agent session (user_visible: false)
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[internal_session],
         false,
@@ -503,7 +502,6 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     // #247: 脱钩 48h 窗口，只要存在未处理轮次，即使是 100h / 10 天前的旧会话也必须触发 has_pending_memory_work
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[expired_session],
         false,
@@ -517,9 +515,8 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     );
 
     let expired_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 's-pending-expired'",
+        "SELECT id FROM conversation_sessions WHERE external_id = 's-pending-expired'",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .unwrap();
@@ -561,7 +558,6 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[active_session],
         false,
@@ -589,7 +585,7 @@ async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window
     std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let storage = service.memory_storage();
 
     let adapter = crate::backend::domain::ConversationAdapter {
@@ -623,10 +619,10 @@ async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -679,7 +675,6 @@ async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        &tenant_id,
         &source,
         &[backlog_session, active_session],
         false,
@@ -774,7 +769,7 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let storage = service.memory_storage();
 
     let adapter = crate::backend::domain::ConversationAdapter {
@@ -808,10 +803,10 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -870,20 +865,17 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
         user_visible: Some(true),
     });
 
-    crate::backend::store::import_conversation_sessions_sqlx(
-        pool, &tenant_id, &source, &sessions, false,
-    )
-    .await
-    .unwrap();
+    crate::backend::store::import_conversation_sessions_sqlx(pool, &source, &sessions, false)
+        .await
+        .unwrap();
 
     // 把 3 条新近会话的水位推到满，只留下积压会话未处理
     let mut project_state = crate::backend::domain::memory::ProjectMemoryState::new(
         crate::backend::application::memory::project_path_to_slug("~/code-space/scan-project"),
     );
     let done_ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id LIKE 's-done-%'",
+        "SELECT id FROM conversation_sessions WHERE external_id LIKE 's-done-%'",
     )
-    .bind(&tenant_id)
     .fetch_all(pool)
     .await
     .unwrap();
@@ -932,7 +924,7 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.pool();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let storage = service.memory_storage();
 
     let adapter = crate::backend::domain::ConversationAdapter {
@@ -966,10 +958,10 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -983,12 +975,11 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
     ] {
         sqlx::query(
             "INSERT INTO conversation_sessions (
-                id, tenant_id, source_id, adapter_id, external_id, title,
+                id, source_id, adapter_id, external_id, title,
                 missing, created_at, imported_at, execution_origin, user_visible
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?7, 'user', 1)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?6, 'user', 1)",
         )
         .bind(sess_id)
-        .bind(&tenant_id)
         .bind(&source.id)
         .bind(&adapter.id)
         .bind(ext_id)
@@ -1000,11 +991,10 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
 
         sqlx::query(
             "INSERT INTO conversation_turns (
-                id, tenant_id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, 0, 'hello', ?4, ?4)",
+                id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, 0, 'hello', ?3, ?3)",
         )
         .bind(format!("conversation-turn-{}", ext_id))
-        .bind(&tenant_id)
         .bind(sess_id)
         .bind(&ts)
         .execute(pool)

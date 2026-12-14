@@ -5,7 +5,6 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub async fn search_conversation_cards_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
@@ -37,11 +36,11 @@ pub async fn search_conversation_cards_sqlx(
         .filter(|role| !role.is_empty())
         .collect::<BTreeSet<_>>();
     let all_types = BTreeSet::new();
-    let adapter_card_kinds = load_search_adapter_card_kinds_sqlx(pool, tenant_id).await?;
+    let adapter_card_kinds = load_search_adapter_card_kinds_sqlx(pool).await?;
     let tables = record_kind.tables();
     let id_matched_session_ids = if let Some(fragment) = id_fragment.as_deref() {
         let session_ids =
-            load_search_session_ids_by_id_fragment_sqlx(pool, tenant_id, tables, fragment).await?;
+            load_search_session_ids_by_id_fragment_sqlx(pool, tables, fragment).await?;
         if session_ids.is_empty() {
             return Ok(ConversationSearchPage {
                 total_count: 0,
@@ -74,7 +73,6 @@ pub async fn search_conversation_cards_sqlx(
     };
     let mut sessions = load_search_sessions_sqlx(
         pool,
-        tenant_id,
         tables,
         adapter_id,
         source_id,
@@ -90,7 +88,6 @@ pub async fn search_conversation_cards_sqlx(
     }
     let mut turns_by_session = load_search_turns_sqlx(
         pool,
-        tenant_id,
         tables,
         adapter_id,
         source_id,
@@ -99,7 +96,6 @@ pub async fn search_conversation_cards_sqlx(
     .await?;
     let mut parts_by_turn = load_search_parts_sqlx(
         pool,
-        tenant_id,
         tables,
         adapter_id,
         source_id,
@@ -241,7 +237,6 @@ pub async fn search_conversation_cards_sqlx(
 
 pub async fn hydrate_conversation_search_matches_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
@@ -249,48 +244,30 @@ pub async fn hydrate_conversation_search_matches_sqlx(
     matches: crate::backend::domain::ConversationSearchMatches,
 ) -> StoreResult<ConversationSearchPage> {
     let tables = record_kind.tables();
-    let adapter_card_kinds = load_search_adapter_card_kinds_sqlx(pool, tenant_id).await?;
+    let adapter_card_kinds = load_search_adapter_card_kinds_sqlx(pool).await?;
     let session_ids = matches
         .hits
         .iter()
         .map(|matched| matched.session_id.as_str())
         .collect::<BTreeSet<_>>();
     let session_ids_json = serde_json::to_string(&session_ids).map_err(StoreError::external)?;
-    let sessions = load_search_sessions_sqlx(
-        pool,
-        tenant_id,
-        tables,
-        adapter_id,
-        source_id,
-        Some(&session_ids_json),
-    )
-    .await?
-    .into_iter()
-    .map(|item| (item.session.id.clone(), item))
-    .collect::<BTreeMap<_, _>>();
-    let turns_by_session = load_search_turns_sqlx(
-        pool,
-        tenant_id,
-        tables,
-        adapter_id,
-        source_id,
-        Some(&session_ids_json),
-    )
-    .await?;
+    let sessions =
+        load_search_sessions_sqlx(pool, tables, adapter_id, source_id, Some(&session_ids_json))
+            .await?
+            .into_iter()
+            .map(|item| (item.session.id.clone(), item))
+            .collect::<BTreeMap<_, _>>();
+    let turns_by_session =
+        load_search_turns_sqlx(pool, tables, adapter_id, source_id, Some(&session_ids_json))
+            .await?;
     let turns = turns_by_session
         .into_values()
         .flatten()
         .map(|item| (item.id.clone(), item))
         .collect::<BTreeMap<_, _>>();
-    let parts_by_turn = load_search_parts_sqlx(
-        pool,
-        tenant_id,
-        tables,
-        adapter_id,
-        source_id,
-        Some(&session_ids_json),
-    )
-    .await?;
+    let parts_by_turn =
+        load_search_parts_sqlx(pool, tables, adapter_id, source_id, Some(&session_ids_json))
+            .await?;
     let parts = parts_by_turn
         .values()
         .flatten()

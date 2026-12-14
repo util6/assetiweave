@@ -161,7 +161,6 @@ impl RecentConversationSessionRecordRow {
 /// 没有落库令牌（首次导入、或上次失败未推进水线）一律视为已变化，保证失败可重试。
 pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     session: &ConversationSession,
 ) -> StoreResult<bool> {
     let Some(discovered) = session.source_fingerprint.as_deref() else {
@@ -171,10 +170,9 @@ pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
         r#"
         SELECT source_fingerprint
         FROM conversation_sessions
-        WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3
+        WHERE source_id = ?1 AND external_id = ?2
         "#,
     )
-    .bind(tenant_id)
     .bind(&session.source_id)
     .bind(&session.external_id)
     .fetch_optional(&mut **tx)
@@ -186,18 +184,17 @@ pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
 
 pub(crate) async fn upsert_conversation_session_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     session: &ConversationSession,
 ) -> StoreResult<()> {
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title, project_path, started_at,
+            id, source_id, adapter_id, external_id, title, project_path, started_at,
             updated_at, source_locator, source_fingerprint, missing, created_at, imported_at,
             execution_origin, execution_purpose, user_visible
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
-        ON CONFLICT(tenant_id, source_id, external_id) DO UPDATE SET
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        ON CONFLICT(source_id, external_id) DO UPDATE SET
             adapter_id = excluded.adapter_id,
             title = excluded.title,
             project_path = excluded.project_path,
@@ -212,7 +209,6 @@ pub(crate) async fn upsert_conversation_session_sqlx_tx(
             user_visible = excluded.user_visible
         "#,
     )
-    .bind(tenant_id)
     .bind(&session.id)
     .bind(&session.source_id)
     .bind(&session.adapter_id)

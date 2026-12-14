@@ -33,7 +33,6 @@ impl AppService {
         }
         crate::backend::store::latest_successful_conversation_sync_at_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             &eligible,
         )
         .await

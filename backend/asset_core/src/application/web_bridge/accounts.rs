@@ -94,7 +94,7 @@ pub(crate) async fn resolve_or_create_companion_account(
     crate::backend::store::insert_account_sqlx_tx(&mut tx, tenant_id, &account)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, tenant_id, &plan.source)
+    crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, &plan.source)
         .await
         .map_err(AppError::Store)?;
     crate::backend::store::insert_web_sync_config_sqlx_tx(&mut tx, tenant_id, &plan.config)

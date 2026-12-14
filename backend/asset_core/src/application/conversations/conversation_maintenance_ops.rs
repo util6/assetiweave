@@ -20,7 +20,6 @@ pub struct AuditIssue {
 
 pub async fn audit_conversation_data_sqlx<F>(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: Option<&str>,
     source_id: Option<&str>,
     include_resolved: bool,
@@ -45,16 +44,16 @@ where
         let parts = format!("{table_prefix}_parts");
         let legacy_split_query = if family_kind == "session" {
             format!(
-                "SELECT COUNT(*) FROM (SELECT p.turn_id, json_extract(p.attrs_json, '$.exec_id') AS exec_id FROM {parts} p JOIN {turns} t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id WHERE p.tenant_id = ?1 AND json_extract(p.attrs_json, '$.exec_id') IS NOT NULL AND (?2 IS NULL OR s.source_id = ?2) GROUP BY p.turn_id, exec_id HAVING COUNT(*) > 1)"
+                "SELECT COUNT(*) FROM (SELECT p.turn_id, json_extract(p.attrs_json, '$.exec_id') AS exec_id FROM {parts} p JOIN {turns} t ON t.id = p.turn_id JOIN {sessions} s ON s.id = t.session_id WHERE json_extract(p.attrs_json, '$.exec_id') IS NOT NULL AND (?1 IS NULL OR s.source_id = ?1) GROUP BY p.turn_id, exec_id HAVING COUNT(*) > 1)"
             )
         } else {
-            "SELECT 0 WHERE 1 = 1 OR (?1 IS NULL AND ?2 IS NULL)".to_string()
+            "SELECT 0 WHERE 1 = 1 OR ?1 IS NULL".to_string()
         };
         let checks = [
             (
                 "orphan_turns",
                 format!(
-                    "SELECT COUNT(*) FROM {turns} t LEFT JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id WHERE t.tenant_id = ?1 AND s.id IS NULL AND ?2 IS NULL"
+                    "SELECT COUNT(*) FROM {turns} t LEFT JOIN {sessions} s ON s.id = t.session_id WHERE s.id IS NULL AND ?1 IS NULL"
                 ),
                 "error",
                 true,
@@ -63,7 +62,7 @@ where
             (
                 "orphan_parts",
                 format!(
-                    "SELECT COUNT(*) FROM {parts} p LEFT JOIN {turns} t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id WHERE p.tenant_id = ?1 AND t.id IS NULL AND ?2 IS NULL"
+                    "SELECT COUNT(*) FROM {parts} p LEFT JOIN {turns} t ON t.id = p.turn_id WHERE t.id IS NULL AND ?1 IS NULL"
                 ),
                 "error",
                 true,
@@ -86,7 +85,6 @@ where
             );
             progress_index += 1;
             let count = sqlx::query_scalar::<_, i64>(AssertSqlSafe(query))
-                .bind(tenant_id)
                 .bind(source_id)
                 .fetch_one(pool)
                 .await
@@ -101,7 +99,7 @@ where
                 affected_count: count,
                 details: json!({ "message": detail, "record_kind": family_kind }),
             };
-            persist_audit_issue_sqlx(pool, tenant_id, &issue, family_kind, source_id).await?;
+            persist_audit_issue_sqlx(pool, &issue, family_kind, source_id).await?;
             issues.push(issue);
         }
     }
@@ -114,12 +112,11 @@ where
     ensure_maintenance_not_cancelled(cancellation)?;
     let snapshot_count = if record_kind.is_none() && source_id.is_none() {
         let snapshot_query = if include_resolved {
-            "SELECT COALESCE(SUM(affected_count), 0) FROM conversation_data_audit_issues WHERE tenant_id = ?1 AND category = 'question_snapshot_dependencies'"
+            "SELECT COALESCE(SUM(affected_count), 0) FROM conversation_data_audit_issues WHERE category = 'question_snapshot_dependencies'"
         } else {
-            "SELECT COALESCE(SUM(affected_count), 0) FROM conversation_data_audit_issues WHERE tenant_id = ?1 AND category = 'question_snapshot_dependencies' AND status = 'open'"
+            "SELECT COALESCE(SUM(affected_count), 0) FROM conversation_data_audit_issues WHERE category = 'question_snapshot_dependencies' AND status = 'open'"
         };
         sqlx::query_scalar::<_, i64>(snapshot_query)
-            .bind(tenant_id)
             .fetch_one(pool)
             .await
             .map_err(AppError::external)?
@@ -144,9 +141,8 @@ where
     );
     ensure_maintenance_not_cancelled(cancellation)?;
     let search_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM tenants t LEFT JOIN conversation_search_index_state s ON s.tenant_id = t.id WHERE t.id = ?1 AND (s.tenant_id IS NULL OR s.health != 'ready' OR s.indexed_revision IS NULL OR s.indexed_revision != s.source_revision)",
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM conversation_search_index_state s WHERE s.id = 1 AND s.health = 'ready' AND s.indexed_revision IS NOT NULL AND s.indexed_revision = s.source_revision) THEN 0 ELSE 1 END",
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await
     .map_err(AppError::external)?;
@@ -158,7 +154,7 @@ where
             affected_count: search_count,
             details: json!({ "message": "search index is missing, stale, or incompatible with source revision" }),
         };
-        persist_audit_issue_sqlx(pool, tenant_id, &issue, "all", None).await?;
+        persist_audit_issue_sqlx(pool, &issue, "all", None).await?;
         issues.push(issue);
     }
     on_progress(
@@ -171,7 +167,6 @@ where
     let affected_count = issues.iter().map(|issue| issue.affected_count).sum::<i64>();
     Ok(json!({
         "schema_version": AUDIT_SCHEMA_VERSION,
-        "tenant_id": tenant_id,
         "record_kind": record_kind,
         "source_id": source_id,
         "include_resolved": include_resolved,
@@ -200,7 +195,6 @@ pub fn ensure_maintenance_not_cancelled(
 
 async fn persist_audit_issue_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     issue: &AuditIssue,
     record_kind: &str,
     source_id: Option<&str>,
@@ -210,9 +204,9 @@ async fn persist_audit_issue_sqlx(
     sqlx::query(
         r#"
         INSERT INTO conversation_data_audit_issues (
-            tenant_id, id, category, fingerprint, severity, auto_repairable, status,
+            id, category, fingerprint, severity, auto_repairable, status,
             affected_count, sample_ids_json, details_json, first_seen_at, last_seen_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, '[]', ?8, ?9, ?9)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, '[]', ?7, ?8, ?8)
         ON CONFLICT DO UPDATE SET
             status = 'open',
             category = excluded.category,
@@ -224,7 +218,6 @@ async fn persist_audit_issue_sqlx(
             resolved_at = NULL
         "#,
     )
-    .bind(tenant_id)
     .bind(&fingerprint)
     .bind(issue.category)
     .bind(&fingerprint)
@@ -241,7 +234,6 @@ async fn persist_audit_issue_sqlx(
 
 pub async fn resolve_safe_conversation_audit_issues_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: Option<&str>,
     source_id: Option<&str>,
     active_fingerprints: &HashSet<String>,
@@ -275,11 +267,10 @@ pub async fn resolve_safe_conversation_audit_issues_sqlx(
             resolved += sqlx::query(
                 r#"
                 UPDATE conversation_data_audit_issues
-                SET status = 'resolved', resolved_at = ?3, last_seen_at = ?3
-                WHERE tenant_id = ?1 AND fingerprint = ?2 AND status = 'open'
+                SET status = 'resolved', resolved_at = ?2, last_seen_at = ?2
+                WHERE fingerprint = ?1 AND status = 'open'
                 "#,
             )
-            .bind(tenant_id)
             .bind(fingerprint)
             .bind(&now)
             .execute(pool)
@@ -313,7 +304,6 @@ pub fn audit_issue_source_scope<'a>(category: &str, source_id: Option<&'a str>) 
 
 pub async fn apply_safe_conversation_repairs_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: Option<&str>,
     source_id: Option<&str>,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
@@ -339,9 +329,8 @@ pub async fn apply_safe_conversation_repairs_sqlx(
         let parts = format!("{prefix}_parts");
         ensure_maintenance_not_cancelled(cancellation)?;
         deleted_parts += sqlx::query(AssertSqlSafe(format!(
-            "DELETE FROM {parts} WHERE tenant_id = ?1 AND NOT EXISTS (SELECT 1 FROM {turns} t WHERE t.tenant_id = {parts}.tenant_id AND t.id = {parts}.turn_id) AND ?2 IS NULL"
+            "DELETE FROM {parts} WHERE NOT EXISTS (SELECT 1 FROM {turns} t WHERE t.id = {parts}.turn_id) AND ?1 IS NULL"
         )))
-        .bind(tenant_id)
         .bind(source_id)
         .execute(&mut *tx)
         .await
@@ -349,9 +338,8 @@ pub async fn apply_safe_conversation_repairs_sqlx(
         .rows_affected();
         ensure_maintenance_not_cancelled(cancellation)?;
         deleted_turns += sqlx::query(AssertSqlSafe(format!(
-            "DELETE FROM {turns} WHERE tenant_id = ?1 AND NOT EXISTS (SELECT 1 FROM {sessions} s WHERE s.tenant_id = {turns}.tenant_id AND s.id = {turns}.session_id) AND ?2 IS NULL"
+            "DELETE FROM {turns} WHERE NOT EXISTS (SELECT 1 FROM {sessions} s WHERE s.id = {turns}.session_id) AND ?1 IS NULL"
         )))
-        .bind(tenant_id)
         .bind(source_id)
         .execute(&mut *tx)
         .await
@@ -359,8 +347,7 @@ pub async fn apply_safe_conversation_repairs_sqlx(
         .rows_affected();
     }
     ensure_maintenance_not_cancelled(cancellation)?;
-    crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id)
-        .await?;
+    crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
     ensure_maintenance_not_cancelled(cancellation)?;
     tx.commit().await.map_err(AppError::external)?;
     Ok(json!({

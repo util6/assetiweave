@@ -41,19 +41,18 @@ fn reference_entry(base: &str, input: f64, output: f64) -> RemoteReferenceEntry 
 /// Seeds one usage-bearing turn; the ledger calibration observes these rows.
 async fn seed_usage_turn(
     pool: &sqlx::SqlitePool,
-    tenant: &str,
+    _tenant: &str,
     session_id: &str,
     turn_id: &str,
     model: &str,
     provider: &str,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, ?3, 0, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', ?4, ?5)",
+         VALUES (?1, ?2, 0, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', ?3, ?4)",
     )
-    .bind(tenant)
     .bind(turn_id)
     .bind(session_id)
     .bind(model)
@@ -73,19 +72,18 @@ async fn online_sync_skips_dirty_and_ignored_targets() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     let dirty = "https://relay.example/v1/models/custom";
     let ignored = "private-relay-model";
 
     for (index, model) in [dirty, ignored].into_iter().enumerate() {
         sqlx::query(
-            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
                 started_at, imported_at, model, usage_json) \
-             VALUES (?1, ?2, 'sync-session', ?3, 'q', '2026-11-15T00:00:00Z', \
-                '2026-11-15T00:00:00Z', ?4, ?5)",
+             VALUES (?1, 'sync-session', ?2, 'q', '2026-11-15T00:00:00Z', \
+                '2026-11-15T00:00:00Z', ?3, ?4)",
         )
-        .bind(tenant)
         .bind(format!("sync-turn-{index}"))
         .bind(index as i64)
         .bind(model)
@@ -95,16 +93,9 @@ async fn online_sync_skips_dirty_and_ignored_targets() {
         .expect("seed usage row");
     }
 
-    upsert_local_model_binding_sqlx(
-        pool,
-        tenant,
-        ignored,
-        "vendor",
-        LocalBindingAction::Ignore,
-        None,
-    )
-    .await
-    .expect("seed ignore binding");
+    upsert_local_model_binding_sqlx(pool, ignored, "vendor", LocalBindingAction::Ignore, None)
+        .await
+        .expect("seed ignore binding");
 
     let handle = service
         .start_model_pricing_sync_with_fetcher(false, move |_rate: f64| {
@@ -130,14 +121,14 @@ async fn online_sync_skips_dirty_and_ignored_targets() {
         .expect("pricing sync snapshot");
 
     assert!(
-        get_local_model_pricing_sqlx(pool, tenant, dirty)
+        get_local_model_pricing_sqlx(pool, dirty)
             .await
             .expect("load dirty")
             .is_none(),
         "dirty model names must never be written into local_model_pricing"
     );
     assert!(
-        get_local_model_pricing_sqlx(pool, tenant, ignored)
+        get_local_model_pricing_sqlx(pool, ignored)
             .await
             .expect("load ignored")
             .is_none(),
@@ -155,11 +146,10 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let _tenant = service.tenant_id();
 
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "gpt-4o",
         &LocalReferencePrice {
             provider: "openai".to_string(),
@@ -173,7 +163,7 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
     )
     .await
     .expect("seed local ref");
-    set_pricing_metadata_sqlx(pool, tenant, "last_synced_at", "2026-01-01T00:00:00Z")
+    set_pricing_metadata_sqlx(pool, "last_synced_at", "2026-01-01T00:00:00Z")
         .await
         .expect("seed last_synced_at");
 
@@ -197,7 +187,7 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
         .await
         .expect("downgraded sync snapshot");
 
-    let row = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+    let row = get_local_model_pricing_sqlx(pool, "gpt-4o")
         .await
         .expect("load local ref")
         .expect("row");
@@ -207,7 +197,7 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
         "a downgraded sync must not stamp ref_synced_at"
     );
     assert_eq!(row.ref_raw_input_per_million, Some(2.0));
-    let last = get_pricing_metadata_sqlx(pool, tenant, "last_synced_at")
+    let last = get_pricing_metadata_sqlx(pool, "last_synced_at")
         .await
         .expect("load metadata");
     assert_eq!(
@@ -235,7 +225,6 @@ async fn pricing_sync_pipeline_is_two_stages_and_writes_cache() {
     // Seed a used model so the sync refreshes its reference price.
     upsert_local_ref_price_sqlx(
         service.db.pool(),
-        service.tenant_id(),
         "gpt-4o",
         &LocalReferencePrice {
             provider: "openai".to_string(),
@@ -302,7 +291,7 @@ async fn pricing_sync_pipeline_is_two_stages_and_writes_cache() {
     assert!(loaded.fetched_at().is_some());
 
     // Reference price refreshed, in original currency.
-    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+    let rows = load_local_model_pricing_sqlx(service.db.pool())
         .await
         .expect("load local rows");
     let row = rows
@@ -330,7 +319,6 @@ async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
 
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "Gemini 4 Neon (High)",
         &LocalReferencePrice {
             provider: "google".to_string(),
@@ -374,7 +362,7 @@ async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
         .await
         .expect("pricing sync snapshot");
 
-    let rows = load_local_model_pricing_sqlx(pool, tenant)
+    let rows = load_local_model_pricing_sqlx(pool)
         .await
         .expect("load pricing rows");
     assert!(
@@ -393,7 +381,7 @@ async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
     );
     assert_eq!(canon.ref_raw_output_per_million, Some(12.0));
 
-    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(pool)
         .await
         .expect("load bindings");
     let auto = bindings
@@ -421,7 +409,6 @@ async fn pricing_sync_preserves_manual_rebind_and_ignore_rows() {
     let ignore_raw = "private-relay-model";
     upsert_local_model_binding_sqlx(
         pool,
-        tenant,
         rebind_raw,
         "vendor",
         LocalBindingAction::Rebind,
@@ -429,16 +416,9 @@ async fn pricing_sync_preserves_manual_rebind_and_ignore_rows() {
     )
     .await
     .expect("seed rebind");
-    upsert_local_model_binding_sqlx(
-        pool,
-        tenant,
-        ignore_raw,
-        "vendor",
-        LocalBindingAction::Ignore,
-        None,
-    )
-    .await
-    .expect("seed ignore");
+    upsert_local_model_binding_sqlx(pool, ignore_raw, "vendor", LocalBindingAction::Ignore, None)
+        .await
+        .expect("seed ignore");
     seed_usage_turn(
         pool,
         tenant,
@@ -458,7 +438,7 @@ async fn pricing_sync_preserves_manual_rebind_and_ignore_rows() {
     )
     .await;
 
-    let before = load_local_model_bindings_sqlx(pool, tenant)
+    let before = load_local_model_bindings_sqlx(pool)
         .await
         .expect("load bindings before");
 
@@ -485,7 +465,7 @@ async fn pricing_sync_preserves_manual_rebind_and_ignore_rows() {
         .await
         .expect("pricing sync snapshot");
 
-    let after = load_local_model_bindings_sqlx(pool, tenant)
+    let after = load_local_model_bindings_sqlx(pool)
         .await
         .expect("load bindings after");
     for raw in [rebind_raw, ignore_raw] {
@@ -554,7 +534,7 @@ async fn pricing_sync_never_persists_remote_dated_key() {
         .await
         .expect("pricing sync snapshot");
 
-    let rows = load_local_model_pricing_sqlx(pool, tenant)
+    let rows = load_local_model_pricing_sqlx(pool)
         .await
         .expect("load pricing rows");
     assert!(
@@ -598,7 +578,6 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
     // 已有有效底座价，查价阶段不会再触网。
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "gemini-4-neon",
         &LocalReferencePrice {
             provider: "google".to_string(),
@@ -622,7 +601,7 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
         .price_newly_synced_usage_models(&results, None)
         .await;
 
-    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(pool)
         .await
         .expect("load bindings");
     let rows = bindings
@@ -676,7 +655,7 @@ async fn conversation_sync_records_dirty_raw_models_with_null_target() {
         .price_newly_synced_usage_models(&results, None)
         .await;
 
-    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(pool)
         .await
         .expect("load bindings");
     let dirty = bindings
@@ -689,7 +668,7 @@ async fn conversation_sync_records_dirty_raw_models_with_null_target() {
         "a dirty name cannot be auto-merged, but must still be recorded"
     );
 
-    let rows = load_local_model_pricing_sqlx(pool, tenant)
+    let rows = load_local_model_pricing_sqlx(pool)
         .await
         .expect("load pricing rows");
     assert!(
@@ -740,7 +719,6 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
 
     upsert_local_model_binding_sqlx(
         pool,
-        tenant,
         "glm5",
         "zhipu",
         LocalBindingAction::Rebind,
@@ -750,7 +728,6 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
     .expect("seed rebind");
     upsert_local_model_binding_sqlx(
         pool,
-        tenant,
         "totally-ignored-model",
         "zhipu",
         LocalBindingAction::Ignore,
@@ -761,7 +738,6 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
     // 改绑目标已有有效底座价：查价阶段不会再触网。
     upsert_local_ref_price_sqlx(
         pool,
-        tenant,
         "my-custom-base",
         &LocalReferencePrice {
             provider: "zhipu".to_string(),
@@ -782,7 +758,7 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
         .price_newly_synced_usage_models(&results, None)
         .await;
 
-    let rows = load_local_model_pricing_sqlx(pool, tenant)
+    let rows = load_local_model_pricing_sqlx(pool)
         .await
         .expect("load pricing rows");
     let bases: Vec<&str> = rows.iter().map(|row| row.base_model_id.as_str()).collect();
@@ -848,12 +824,11 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
     )
     .await;
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, 't-no-usage', ?2, 1, 'q', '2026-11-15T00:00:00Z', \
+         VALUES ('t-no-usage', ?1, 1, 'q', '2026-11-15T00:00:00Z', \
             '2026-11-15T00:00:00Z', 'unpriced-no-usage-model', NULL)",
     )
-    .bind(tenant)
     .bind(&session_id)
     .execute(pool)
     .await
@@ -865,12 +840,11 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
     let web_session_id =
         crate::backend::domain::stable_id("web-record-session", &[web_source_id, web_ext]);
     sqlx::query(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model) \
-         VALUES (?1, 'wt-1', ?2, 0, 'wq', '2026-11-15T00:00:00Z', \
+         VALUES ('wt-1', ?1, 0, 'wq', '2026-11-15T00:00:00Z', \
             '2026-11-15T00:00:00Z', 'web-only-o3-pro')",
     )
-    .bind(tenant)
     .bind(&web_session_id)
     .execute(pool)
     .await
@@ -897,7 +871,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
         .await;
     assert_eq!(web_priced, 0, "web sync must never trigger pricing lookup");
 
-    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(pool)
         .await
         .expect("load bindings");
     let norms: Vec<&str> = bindings.iter().map(|b| b.raw_model_norm.as_str()).collect();
@@ -905,7 +879,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
     assert!(norms.contains(&"unpriced-no-usage-model"));
     assert!(norms.contains(&"web-only-o3-pro"));
 
-    let pricing_rows = load_local_model_pricing_sqlx(pool, tenant)
+    let pricing_rows = load_local_model_pricing_sqlx(pool)
         .await
         .expect("load pricing rows");
     assert_eq!(pricing_rows.len(), 1);

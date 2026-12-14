@@ -6,7 +6,6 @@ use crate::backend::store::{StoreError, StoreResult};
 
 pub async fn resolve_any_id_to_session_id_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     any_id: &str,
 ) -> StoreResult<(ConversationRecordKind, String)> {
     let trimmed = any_id.trim();
@@ -69,25 +68,24 @@ pub async fn resolve_any_id_to_session_id_sqlx(
         WITH candidates AS (
             SELECT s.id AS session_id, 'session' AS kind
             FROM conversation_sessions s
-            WHERE s.tenant_id = ?1 AND (?5 = 1) AND (s.id = ?2 OR s.id LIKE ?3 OR s.id LIKE ?4)
+            WHERE (?4 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
             UNION
             SELECT t.session_id, 'session' AS kind
             FROM conversation_turns t
-            WHERE t.tenant_id = ?1 AND (?6 = 1) AND (t.id = ?2 OR t.id LIKE ?3 OR t.id LIKE ?4)
+            WHERE (?5 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
             UNION
             SELECT s.id AS session_id, 'web' AS kind
             FROM web_record_sessions s
-            WHERE s.tenant_id = ?1 AND (?7 = 1) AND (s.id = ?2 OR s.id LIKE ?3 OR s.id LIKE ?4)
+            WHERE (?6 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
             UNION
             SELECT t.session_id, 'web' AS kind
             FROM web_record_turns t
-            WHERE t.tenant_id = ?1 AND (?8 = 1) AND (t.id = ?2 OR t.id LIKE ?3 OR t.id LIKE ?4)
+            WHERE (?7 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
         )
         SELECT session_id, kind FROM candidates LIMIT 11
     "#;
 
     let mut rows: Vec<(String, String)> = sqlx::query_as(query)
-        .bind(tenant_id)
         .bind(trimmed)
         .bind(&verbatim_like)
         .bind(&hash_like)
@@ -109,7 +107,6 @@ pub async fn resolve_any_id_to_session_id_sqlx(
             if allow_session_parts {
                 let part_rows = query_parts_by_id_key(
                     pool,
-                    tenant_id,
                     &parsed.lookup,
                     "conversation_parts",
                     "conversation_turns",
@@ -125,7 +122,6 @@ pub async fn resolve_any_id_to_session_id_sqlx(
             if allow_web_parts {
                 let web_part_rows = query_parts_by_id_key(
                     pool,
-                    tenant_id,
                     &parsed.lookup,
                     "web_record_parts",
                     "web_record_turns",
@@ -141,7 +137,6 @@ pub async fn resolve_any_id_to_session_id_sqlx(
 
             let triad_candidates = super::triad_locator::query_triad_parts_by_prefix(
                 pool,
-                tenant_id,
                 clean_hash,
                 allow_session_parts,
                 allow_web_parts,

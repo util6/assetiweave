@@ -4,7 +4,6 @@ pub(super) const LIST_CONVERSATION_ADAPTERS_SQL: &str = r#"
            capabilities, input_kinds, card_contract_version, card_kinds_json,
            projection_version, app_kind, created_at, updated_at
     FROM conversation_adapters
-    WHERE tenant_id = ?1
     ORDER BY kind ASC, name ASC
     "#;
 
@@ -14,18 +13,18 @@ pub(super) const LOAD_CONVERSATION_ADAPTER_SQL: &str = r#"
            capabilities, input_kinds, card_contract_version, card_kinds_json,
            projection_version, app_kind, created_at, updated_at
     FROM conversation_adapters
-    WHERE tenant_id = ?1 AND id = ?2
+    WHERE id = ?1
     "#;
 
 pub(super) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
     INSERT INTO conversation_adapters (
-        tenant_id, id, name, kind, version, enabled, manifest_path, executable_path,
+        id, name, kind, version, enabled, manifest_path, executable_path,
         content_hash, trusted_hash, trust_state, protocol_version,
         capabilities, input_kinds, card_contract_version, card_kinds_json,
         projection_version, app_kind, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
-    ON CONFLICT(tenant_id, id) DO UPDATE SET
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+    ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         kind = excluded.kind,
         version = excluded.version,
@@ -46,7 +45,7 @@ pub(super) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
     "#;
 
 pub(super) const DELETE_CONVERSATION_ADAPTER_SQL: &str =
-    "DELETE FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2";
+    "DELETE FROM conversation_adapters WHERE id = ?1";
 
 pub(super) const LIST_CONVERSATION_ADAPTER_PACKAGES_SQL: &str = r#"
     SELECT extension_id, capability_kind, target_id, display_name, active_version,
@@ -109,23 +108,22 @@ pub(super) const DELETE_CONVERSATION_ADAPTER_PACKAGE_SQL: &str =
 pub(super) const LIST_CONVERSATION_STREAMS_SQL: &str = r#"
     SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at
     FROM conversation_streams
-    WHERE tenant_id = ?1
     ORDER BY adapter_id ASC, name ASC
     "#;
 
 pub(super) const LOAD_CONVERSATION_STREAM_SQL: &str = r#"
     SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at
     FROM conversation_streams
-    WHERE tenant_id = ?1 AND id = ?2
+    WHERE id = ?1
     "#;
 
 pub(super) const UPSERT_CONVERSATION_STREAM_SQL: &str = r#"
     INSERT INTO conversation_streams (
-        tenant_id, id, adapter_id, name, kind, location, config_json,
+        id, adapter_id, name, kind, location, config_json,
         created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-    ON CONFLICT(tenant_id, id) DO UPDATE SET
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+    ON CONFLICT(id) DO UPDATE SET
         adapter_id = excluded.adapter_id,
         name = excluded.name,
         kind = excluded.kind,

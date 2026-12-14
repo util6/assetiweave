@@ -25,10 +25,9 @@ async fn session_commit_creates_one_durable_phase1_job() {
 
     // Setup an initial session record
     sqlx::query(
-        "INSERT INTO conversation_sessions (id, tenant_id, adapter_id, source_id, external_id, title, missing, created_at, imported_at) VALUES (?1, ?2, 'test_adapter', ?3, ?4, ?5, 0, datetime('now'), datetime('now'))"
+        "INSERT INTO conversation_sessions (id, adapter_id, source_id, external_id, title, missing, created_at, imported_at) VALUES (?1, 'test_adapter', ?2, ?3, ?4, 0, datetime('now'), datetime('now'))"
     )
     .bind(session_id)
-    .bind(tenant_id)
     .bind(source_id)
     .bind("ext_1")
     .bind("Session 1")

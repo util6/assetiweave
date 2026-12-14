@@ -103,14 +103,13 @@ pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
                    json_extract(t.usage_json, '$.hc') AS host_reported_cost,
                    json_extract(t.usage_json, '$.hcur') AS host_reported_currency
             FROM conversation_turns t INDEXED BY idx_conversation_turns_usage
-            WHERE t.tenant_id = ?1
-              AND t.usage_json IS NOT NULL
-              AND t.started_at >= ?2
-              AND t.started_at < ?3
-              AND julianday(t.started_at) >= julianday(?4)
-              AND julianday(t.started_at) < julianday(?5)
+            WHERE t.usage_json IS NOT NULL
+              AND t.started_at >= ?1
+              AND t.started_at < ?2
+              AND julianday(t.started_at) >= julianday(?3)
+              AND julianday(t.started_at) < julianday(?4)
         )
-        SELECT date(scoped.started_at, printf('%+d minutes', ?6)) AS usage_date,
+        SELECT date(scoped.started_at, printf('%+d minutes', ?5)) AS usage_date,
                s.source_id AS source_id,
                COALESCE(s.project_path, '') AS project_path,
                s.adapter_id AS adapter_id,
@@ -126,7 +125,7 @@ pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
                SUM(scoped.output_tokens) AS output_tokens,
                SUM(scoped.host_reported_cost) AS host_reported_cost
         FROM scoped
-        JOIN conversation_sessions s ON s.tenant_id = ?1 AND s.id = scoped.session_id
+        JOIN conversation_sessions s ON s.id = scoped.session_id
         GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
         "#;
 
@@ -137,7 +136,6 @@ pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
 /// scan stays an index-only range scan even for large conversation tables.
 pub(super) async fn load_usage_turn_rows_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     start_date_local: NaiveDate,
     end_date_local: NaiveDate,
     tz_offset_minutes: i32,
@@ -145,7 +143,6 @@ pub(super) async fn load_usage_turn_rows_sqlx(
     let (coarse_start, coarse_end, exact_start, exact_end) =
         utc_bounds_for_local_days(start_date_local, end_date_local, tz_offset_minutes);
     let rows = sqlx::query(USAGE_TURN_ROWS_SQL)
-        .bind(tenant_id)
         .bind(&coarse_start)
         .bind(&coarse_end)
         .bind(&exact_start)
@@ -295,7 +292,6 @@ fn cost_for_bucket(
 
 pub async fn query_usage_dashboard_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     filter: &UsageDashboardFilter,
 ) -> StoreResult<UsageDashboardDto> {
     let tz_offset_duration = Duration::minutes(filter.timezone_offset_minutes.unwrap_or(0) as i64);
@@ -306,29 +302,22 @@ pub async fn query_usage_dashboard_sqlx(
     // A storage failure here must surface as an error: silently substituting the
     // bundled rate / an empty resolver would reprice every model without telling
     // the user.
-    let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool, tenant_id).await?;
-    let resolver = super::local_pricing_repo::load_local_pricing_resolver_sqlx(
-        pool,
-        tenant_id,
-        usd_to_cny_rate,
-    )
-    .await?;
+    let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool).await?;
+    let resolver =
+        super::local_pricing_repo::load_local_pricing_resolver_sqlx(pool, usd_to_cny_rate).await?;
 
     let turn_rows = load_usage_turn_rows_sqlx(
         pool,
-        tenant_id,
         start_date_local,
         end_date_local,
         filter.timezone_offset_minutes.unwrap_or(0),
     )
     .await?;
 
-    let sources_meta_rows =
-        sqlx::query("SELECT id, name, adapter_id FROM conversation_streams WHERE tenant_id = ?")
-            .bind(tenant_id)
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
+    let sources_meta_rows = sqlx::query("SELECT id, name, adapter_id FROM conversation_streams")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
     let mut source_name_map = HashMap::new();
     for row in sources_meta_rows {
         let id: String = row.get("id");
@@ -336,12 +325,10 @@ pub async fn query_usage_dashboard_sqlx(
         source_name_map.insert(id, name);
     }
 
-    let adapter_meta_rows =
-        sqlx::query("SELECT id, name, app_kind FROM conversation_adapters WHERE tenant_id = ?")
-            .bind(tenant_id)
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
+    let adapter_meta_rows = sqlx::query("SELECT id, name, app_kind FROM conversation_adapters")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
     let mut adapter_meta_map: HashMap<String, (String, Option<String>)> = HashMap::new();
     for row in adapter_meta_rows {
         let id: String = row.get("id");
@@ -350,12 +337,13 @@ pub async fn query_usage_dashboard_sqlx(
         adapter_meta_map.insert(id, (name, app_kind));
     }
 
-    let registered_roots = crate::backend::store::load_sources_sqlx(pool, tenant_id)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|source| source.repo_root)
-        .collect::<Vec<_>>();
+    let registered_roots =
+        crate::backend::store::load_sources_sqlx(pool, crate::backend::store::DEFAULT_TENANT_ID)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|source| source.repo_root)
+            .collect::<Vec<_>>();
 
     let target_project_filter = filter
         .project_path

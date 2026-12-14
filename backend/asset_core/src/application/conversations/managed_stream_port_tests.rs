@@ -37,10 +37,8 @@ async fn revision(pool: &sqlx::SqlitePool, domain: &str) -> i64 {
 
 async fn stream_rows(pool: &sqlx::SqlitePool) -> Vec<(String, String, String, String)> {
     sqlx::query_as::<_, (String, String, String, String)>(
-        "SELECT id, adapter_id, location, created_at FROM conversation_streams
-         WHERE tenant_id = ?1 ORDER BY id",
+        "SELECT id, adapter_id, location, created_at FROM conversation_streams ORDER BY id",
     )
-    .bind(DEFAULT_TENANT_ID)
     .fetch_all(pool)
     .await
     .expect("stream rows")
@@ -49,7 +47,7 @@ async fn stream_rows(pool: &sqlx::SqlitePool) -> Vec<(String, String, String, St
 #[tokio::test]
 async fn registering_twice_leaves_one_row_and_keeps_the_original_creation_stamp() {
     let pool = pool().await;
-    let port = MainDbManagedStreamPort::new(pool.clone(), DEFAULT_TENANT_ID);
+    let port = MainDbManagedStreamPort::new(pool.clone());
 
     port.register_managed_stream(stream("opencode-work", "@local-data/a"))
         .await
@@ -76,7 +74,7 @@ async fn registering_twice_leaves_one_row_and_keeps_the_original_creation_stamp(
 #[tokio::test]
 async fn every_stream_write_advances_the_conversations_revision() {
     let pool = pool().await;
-    let port = MainDbManagedStreamPort::new(pool.clone(), DEFAULT_TENANT_ID);
+    let port = MainDbManagedStreamPort::new(pool.clone());
     let before = revision(&pool, "conversations").await;
 
     port.register_managed_stream(stream("opencode-work", "@local-data/a"))
@@ -102,7 +100,7 @@ async fn every_stream_write_advances_the_conversations_revision() {
 #[tokio::test]
 async fn unregistering_an_absent_stream_is_a_successful_no_op() {
     let pool = pool().await;
-    let port = MainDbManagedStreamPort::new(pool.clone(), DEFAULT_TENANT_ID);
+    let port = MainDbManagedStreamPort::new(pool.clone());
 
     port.unregister_managed_stream(&instance("never-existed"))
         .await
@@ -116,7 +114,7 @@ async fn unregistering_an_absent_stream_is_a_successful_no_op() {
 #[tokio::test]
 async fn a_managed_stream_never_names_a_real_conversation_adapter() {
     let pool = pool().await;
-    let port = MainDbManagedStreamPort::new(pool.clone(), DEFAULT_TENANT_ID);
+    let port = MainDbManagedStreamPort::new(pool.clone());
     port.register_managed_stream(stream("opencode-work", "@local-data/a"))
         .await
         .expect("register");

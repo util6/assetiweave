@@ -18,7 +18,6 @@ use sqlx::QueryBuilder;
 /// 一个同步流（= 一个数据源）的游标。
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct ConversationSyncCursor {
-    pub tenant_id: String,
     pub stream_key: String,
     pub adapter_id: String,
     pub last_synced_at: Option<String>,
@@ -33,15 +32,13 @@ pub struct ConversationSyncCursor {
 /// 游标与契约写入的流定位信息。
 #[derive(Debug, Clone, Copy)]
 pub struct ConversationStreamRef<'a> {
-    pub tenant_id: &'a str,
     pub stream_key: &'a str,
     pub adapter_id: &'a str,
 }
 
 impl<'a> ConversationStreamRef<'a> {
-    pub fn new(tenant_id: &'a str, stream_key: &'a str, adapter_id: &'a str) -> Self {
+    pub fn new(stream_key: &'a str, adapter_id: &'a str) -> Self {
         Self {
-            tenant_id,
             stream_key,
             adapter_id,
         }
@@ -58,22 +55,20 @@ pub struct ConversationSyncContract<'a> {
 }
 
 const LOAD_CURSOR_SQL: &str = r#"
-    SELECT tenant_id, stream_key, adapter_id,
+    SELECT stream_key, adapter_id,
            last_synced_at, last_sync_status,
            synced_adapter_hash, synced_card_contract_version,
            synced_payload_policy_version, synced_projection_version,
            updated_at
     FROM conversation_sync_cursors
-    WHERE tenant_id = ?1 AND stream_key = ?2
+    WHERE stream_key = ?1
     "#;
 
 pub async fn load_conversation_sync_cursor_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     stream_key: &str,
 ) -> StoreResult<Option<ConversationSyncCursor>> {
     sqlx::query_as::<_, ConversationSyncCursor>(LOAD_CURSOR_SQL)
-        .bind(tenant_id)
         .bind(stream_key)
         .fetch_optional(pool)
         .await
@@ -83,7 +78,6 @@ pub async fn load_conversation_sync_cursor_sqlx(
 /// 只推进水位（`last_synced_at` / `last_sync_status`），保留既有契约列。
 pub async fn record_conversation_sync_watermark_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     stream_key: &str,
     adapter_id: &str,
     synced_at: &str,
@@ -92,18 +86,17 @@ pub async fn record_conversation_sync_watermark_sqlx_tx(
     sqlx::query(
         r#"
         INSERT INTO conversation_sync_cursors (
-            tenant_id, stream_key, adapter_id,
+            stream_key, adapter_id,
             last_synced_at, last_sync_status, updated_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?4)
-        ON CONFLICT(tenant_id, stream_key) DO UPDATE SET
+        VALUES (?1, ?2, ?3, ?4, ?3)
+        ON CONFLICT(stream_key) DO UPDATE SET
             adapter_id = excluded.adapter_id,
             last_synced_at = excluded.last_synced_at,
             last_sync_status = excluded.last_sync_status,
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
     .bind(stream_key)
     .bind(adapter_id)
     .bind(synced_at)
@@ -125,13 +118,13 @@ pub async fn stamp_conversation_sync_contract_sqlx_tx(
     sqlx::query(
         r#"
         INSERT INTO conversation_sync_cursors (
-            tenant_id, stream_key, adapter_id,
+            stream_key, adapter_id,
             synced_adapter_hash, synced_card_contract_version,
             synced_payload_policy_version, synced_projection_version,
             updated_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-        ON CONFLICT(tenant_id, stream_key) DO UPDATE SET
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        ON CONFLICT(stream_key) DO UPDATE SET
             adapter_id = excluded.adapter_id,
             synced_adapter_hash = excluded.synced_adapter_hash,
             synced_card_contract_version = excluded.synced_card_contract_version,
@@ -140,7 +133,6 @@ pub async fn stamp_conversation_sync_contract_sqlx_tx(
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(stream.tenant_id)
     .bind(stream.stream_key)
     .bind(stream.adapter_id)
     .bind(contract.adapter_content_hash)
@@ -179,14 +171,14 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
     sqlx::query(
         r#"
         INSERT INTO conversation_sync_cursors (
-            tenant_id, stream_key, adapter_id,
+            stream_key, adapter_id,
             last_synced_at, last_sync_status,
             synced_adapter_hash, synced_card_contract_version,
             synced_payload_policy_version, synced_projection_version,
             updated_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?4)
-        ON CONFLICT(tenant_id, stream_key) DO UPDATE SET
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?3)
+        ON CONFLICT(stream_key) DO UPDATE SET
             adapter_id = excluded.adapter_id,
             last_synced_at = excluded.last_synced_at,
             last_sync_status = excluded.last_sync_status,
@@ -197,7 +189,6 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(stream.tenant_id)
     .bind(stream.stream_key)
     .bind(stream.adapter_id)
     .bind(synced_at)
@@ -213,7 +204,7 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
     Ok(())
 }
 
-/// 作用域内最近一次**成功**同步完成时间（`RFC3339` 文本，无记录为 `None`）。
+/// 最近一次**成功**同步完成时间（`RFC3339` 文本，无记录为 `None`）。
 ///
 /// - `adapter_ids` 由调用方按「已声明启用（`plugin_enablements`）&& 非 web」收敛，
 ///   本函数只负责 `adapter_id IN (...)` 的行过滤——**不得**把 web 账号游标算进来，
@@ -224,19 +215,15 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
 ///   `ORDER BY julianday(...)` 而不是字符串 `MAX()` 比较，避免同一时刻错序。
 pub async fn latest_successful_conversation_sync_at_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_ids: &[String],
 ) -> StoreResult<Option<String>> {
     if adapter_ids.is_empty() {
         return Ok(None);
     }
     let mut builder = QueryBuilder::<Sqlite>::new(
-        "SELECT last_synced_at FROM conversation_sync_cursors WHERE tenant_id = ",
-    );
-    builder.push_bind(tenant_id.to_string());
-    builder.push(
-        " AND last_sync_status IN ('completed', 'partial_success') \
-         AND last_synced_at IS NOT NULL AND adapter_id IN (",
+        "SELECT last_synced_at FROM conversation_sync_cursors \
+         WHERE last_sync_status IN ('completed', 'partial_success') \
+           AND last_synced_at IS NOT NULL AND adapter_id IN (",
     );
     let mut separated = builder.separated(", ");
     for adapter_id in adapter_ids {

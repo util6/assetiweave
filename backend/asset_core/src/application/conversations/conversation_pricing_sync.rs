@@ -143,7 +143,6 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
         let task_runtime = self.runtime.task_runtime();
 
         if let Some(tid) = task_id {
@@ -166,7 +165,7 @@ impl AppService {
                 .map(|ctx| ctx.enter_stage(stages::FETCH_PRICING));
             // 同步前先幂等收敛台账：补齐观测到的 auto 行、重算 auto target、
             // 把非规范定价行折进底座。拉价前的台账是目标集合的唯一事实来源。
-            let calibration = calibrate_pricing_ledger_sqlx(pool, tenant_id).await;
+            let calibration = calibrate_pricing_ledger_sqlx(pool).await;
             if let Some(ref guard) = stage_guard {
                 let message = match &calibration {
                     Ok(report) => format!(
@@ -193,7 +192,7 @@ impl AppService {
                 );
             }
 
-            let cached_rate = get_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate")
+            let cached_rate = get_pricing_metadata_sqlx(pool, "usd_to_cny_rate")
                 .await
                 .ok()
                 .flatten()
@@ -308,7 +307,7 @@ impl AppService {
                 }
 
                 // Refresh only existing local bases ∪ rebind targets ∪ currently used models.
-                let targets = collect_refresh_targets(pool, tenant_id, target_models).await;
+                let targets = collect_refresh_targets(pool, target_models).await;
 
                 let mut written: HashSet<String> = HashSet::new();
                 let mut count = 0usize;
@@ -335,18 +334,15 @@ impl AppService {
                             output_per_million: Some(entry.raw_output_per_million),
                             synced_at: Some(now.clone()),
                         };
-                        upsert_local_ref_price_sqlx(pool, tenant_id, &base, &price).await?;
+                        upsert_local_ref_price_sqlx(pool, &base, &price).await?;
                         count += 1;
                     }
                 }
 
-                set_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate", &rate.to_string())
-                    .await?;
-                set_pricing_metadata_sqlx(pool, tenant_id, "catalog_version", &catalog_version)
-                    .await?;
-                set_pricing_metadata_sqlx(pool, tenant_id, "active_source_channel", &channel_str)
-                    .await?;
-                set_pricing_metadata_sqlx(pool, tenant_id, "last_synced_at", &now).await?;
+                set_pricing_metadata_sqlx(pool, "usd_to_cny_rate", &rate.to_string()).await?;
+                set_pricing_metadata_sqlx(pool, "catalog_version", &catalog_version).await?;
+                set_pricing_metadata_sqlx(pool, "active_source_channel", &channel_str).await?;
+                set_pricing_metadata_sqlx(pool, "last_synced_at", &now).await?;
 
                 if let Some(ref guard) = stage_guard {
                     guard.record_step(
@@ -384,10 +380,9 @@ impl AppService {
 /// model is canonicalised just like everything else.
 async fn collect_refresh_targets(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     explicit: Option<Vec<String>>,
 ) -> Vec<(String, String)> {
-    let bindings = load_local_model_bindings_sqlx(pool, tenant_id)
+    let bindings = load_local_model_bindings_sqlx(pool)
         .await
         .unwrap_or_default();
     let ignore_set: HashSet<String> = bindings
@@ -449,7 +444,7 @@ async fn collect_refresh_targets(
         return targets;
     }
 
-    for row in load_local_model_pricing_sqlx(pool, tenant_id)
+    for row in load_local_model_pricing_sqlx(pool)
         .await
         .unwrap_or_default()
     {

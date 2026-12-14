@@ -10,8 +10,6 @@ use sqlx::AssertSqlSafe;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const TENANT: &str = "default";
-
 fn fixture_root(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!("assetiweave-accounts-{label}-{}", Uuid::new_v4()))
 }
@@ -46,7 +44,7 @@ async fn seed_web_adapter(service: &AppService, adapter_id: &str) {
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), TENANT, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("seed web adapter");
 }
@@ -95,11 +93,10 @@ fn web_create(site_id: &str, display_name: &str) -> AccountCreateParams {
 async fn insert_web_record(service: &AppService, source_id: &str, adapter_id: &str, id: &str) {
     let statement = sqlx::query(AssertSqlSafe(
         "INSERT INTO web_record_sessions (\
-            tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at\
-         ) VALUES (?1, ?2, ?3, ?4, ?2, 'fixture conversation', 0, ?5, ?5)"
+            id, source_id, adapter_id, external_id, title, missing, created_at, imported_at\
+         ) VALUES (?1, ?2, ?3, ?1, 'fixture conversation', 0, ?4, ?4)"
             .to_string(),
     ))
-    .bind(TENANT)
     .bind(id)
     .bind(source_id)
     .bind(adapter_id)
@@ -111,14 +108,11 @@ async fn insert_web_record(service: &AppService, source_id: &str, adapter_id: &s
 }
 
 async fn count_web_records(service: &AppService, source_id: &str) -> i64 {
-    sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM web_record_sessions WHERE tenant_id = ?1 AND source_id = ?2",
-    )
-    .bind(TENANT)
-    .bind(source_id)
-    .fetch_one(service.db.pool())
-    .await
-    .expect("count web records")
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM web_record_sessions WHERE source_id = ?1")
+        .bind(source_id)
+        .fetch_one(service.db.pool())
+        .await
+        .expect("count web records")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -160,14 +154,11 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
         .as_deref()
         .is_some_and(|path| path.starts_with("~/")));
 
-    let source = crate::backend::store::load_conversation_stream_sqlx(
-        service.db.pool(),
-        TENANT,
-        &web.source_id,
-    )
-    .await
-    .expect("load source")
-    .expect("auto-created source");
+    let source =
+        crate::backend::store::load_conversation_stream_sqlx(service.db.pool(), &web.source_id)
+            .await
+            .expect("load source")
+            .expect("auto-created source");
     assert_eq!(source.adapter_id, "chatgpt-web");
     assert_eq!(
         crate::backend::infrastructure::path_utils::normalize_path_for_storage(&source.location)
@@ -388,7 +379,6 @@ async fn purge_on_unbind_removes_records_source_and_profile_directory() {
     assert_eq!(count_web_records(&service, &web.source_id).await, 0);
     assert!(crate::backend::store::load_conversation_stream_sqlx(
         service.db.pool(),
-        TENANT,
         &web.source_id,
     )
     .await
@@ -564,13 +554,9 @@ async fn reusing_a_source_from_another_site_is_rejected() {
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_stream_sqlx(
-        service.db.pool(),
-        TENANT,
-        &foreign_source,
-    )
-    .await
-    .expect("seed foreign source");
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &foreign_source)
+        .await
+        .expect("seed foreign source");
 
     let mut params = web_create("chatgpt-web", "Wrong site");
     params.web.as_mut().unwrap().source_id = Some("qwen-legacy".to_string());

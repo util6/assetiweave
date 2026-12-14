@@ -23,7 +23,7 @@ async fn setup_fixture_service(test_name: &str) -> (AppService, std::path::PathB
 
 async fn insert_test_source_and_session(
     service: &AppService,
-    tenant_id: &str,
+    _tenant_id: &str,
     source_id: &str,
     session_external_id: &str,
     session_title: &str,
@@ -97,29 +97,26 @@ async fn insert_test_source_and_session(
         }],
         ..Default::default()
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
         service.db.pool(),
-        tenant_id,
         &source,
         &[session],
         false,
     )
     .await
     .expect("import session");
-    let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(session_external_id)
-    .fetch_one(service.db.pool())
-    .await
-    .expect("load session id");
+    let session_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
+            .bind(session_external_id)
+            .fetch_one(service.db.pool())
+            .await
+            .expect("load session id");
     (source, session_id)
 }
 
@@ -249,49 +246,6 @@ async fn search_memory_recall_locators_and_ranking() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn search_memory_recall_tenant_isolation() {
-    let (service, root) = setup_fixture_service("tenant-isolation").await;
-
-    sqlx::query(
-            "INSERT OR IGNORE INTO tenants (id, name, created_at, updated_at) VALUES ('tenant-b', 'Tenant B', '2026-08-30T22:00:00Z', '2026-08-30T22:00:00Z')",
-        )
-        .execute(service.db.pool())
-        .await
-        .expect("insert tenant-b");
-
-    let (_source, _session_id) = insert_test_source_and_session(
-        &service,
-        "tenant-b",
-        "source-tenant-b",
-        "session-tenant-b",
-        "Tenant B Exclusive Session",
-        "Tenant B special migration secrets",
-        "Confidential database migration info for tenant B only.",
-    )
-    .await;
-
-    let params = MemoryRecallSearchParams {
-        query: "Tenant B special migration secrets".to_string(),
-        scope: MemoryScope::default(),
-        since: None,
-        until: None,
-        file: None,
-        command: None,
-        error: None,
-        limit: None,
-        offset: None,
-    };
-    let result = service.search_memory_recall(params).await.unwrap();
-    assert!(
-        result.hits.is_empty(),
-        "tenant-b data must not leak into default tenant search"
-    );
-
-    drop(service);
-    std::fs::remove_dir_all(root).ok();
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn search_memory_recall_excluded_records() {
     let (service, root) = setup_fixture_service("excluded-records").await;
 
@@ -325,7 +279,7 @@ async fn search_memory_recall_excluded_records() {
     );
 
     // (a) #351：检索不再依赖数据流行或启停状态。即使数据流行被删除，历史会话仍可召回。
-    sqlx::query("DELETE FROM conversation_streams WHERE tenant_id = 'default' AND id = ?1")
+    sqlx::query("DELETE FROM conversation_streams WHERE id = ?1")
         .bind(&source.id)
         .execute(service.db.pool())
         .await
@@ -335,12 +289,12 @@ async fn search_memory_recall_excluded_records() {
         !without_stream.hits.is_empty(),
         "history must stay searchable even when the stream row is gone"
     );
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), "default", &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .expect("restore stream row");
 
     // (b) Missing session
-    sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE tenant_id = 'default'")
+    sqlx::query("UPDATE conversation_sessions SET missing = 1")
         .execute(service.db.pool())
         .await
         .expect("mark session missing");
@@ -350,13 +304,13 @@ async fn search_memory_recall_excluded_records() {
         "missing session records must be excluded"
     );
 
-    sqlx::query("UPDATE conversation_sessions SET missing = 0 WHERE tenant_id = 'default'")
+    sqlx::query("UPDATE conversation_sessions SET missing = 0")
         .execute(service.db.pool())
         .await
         .expect("unmark session missing");
 
     // (c) assetiweave-memory-recall adapter
-    sqlx::query("UPDATE conversation_sessions SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND source_id = ?1")
+    sqlx::query("UPDATE conversation_sessions SET adapter_id = 'assetiweave-memory-recall' WHERE source_id = ?1")
             .bind(&source.id)
             .execute(service.db.pool())
             .await

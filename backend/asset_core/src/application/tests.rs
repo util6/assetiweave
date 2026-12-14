@@ -89,7 +89,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
         updated_at: now,
     };
     let pool = service.db.pool().clone();
-    crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &legacy_adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &legacy_adapter)
         .await
         .expect("save legacy conversation adapter");
     // Enablement is read from plugin_enablements per call; no catalog refresh needed.
@@ -164,7 +164,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
         updated_at: now,
     };
     let pool = service.db.pool().clone();
-    crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &unavailable_adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &unavailable_adapter)
         .await
         .expect("save unavailable conversation adapter");
     // Enablement is read from plugin_enablements per call; no catalog refresh needed.
@@ -463,16 +463,15 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     let unix_seconds = (now - ChronoDuration::minutes(90)).timestamp();
     let unix_milliseconds = (now - ChronoDuration::minutes(100)).timestamp_millis();
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &conversation_source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &conversation_source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &conversation_source,
         &sessions,
         false,
@@ -480,46 +479,21 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     .await
     .expect("import sessions");
     sqlx::query(
-        "UPDATE conversation_sessions SET updated_at = ?1 WHERE tenant_id = ?2 AND external_id = 'unix-seconds'",
+        "UPDATE conversation_sessions SET updated_at = ?1 WHERE external_id = 'unix-seconds'",
     )
     .bind(unix_seconds)
-    .bind(tenant_id)
     .execute(pool)
     .await
     .map_err(AppError::Db)
     .expect("update unix-seconds");
     sqlx::query(
-        "UPDATE conversation_sessions SET updated_at = ?1 WHERE tenant_id = ?2 AND external_id = 'unix-milliseconds'",
+        "UPDATE conversation_sessions SET updated_at = ?1 WHERE external_id = 'unix-milliseconds'",
     )
     .bind(unix_milliseconds)
-    .bind(tenant_id)
     .execute(pool)
     .await
     .map_err(AppError::Db)
     .expect("update unix-milliseconds");
-
-    let other_tenant_session = fixture_session(
-        "other-tenant-session",
-        "Other tenant session",
-        now - ChronoDuration::hours(2),
-        now - ChronoDuration::minutes(15),
-        Some(&other_worktree.join("src")),
-    );
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, "tenant-a", &adapter)
-        .await
-        .expect("upsert tenant-a adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, "tenant-a", &conversation_source)
-        .await
-        .expect("upsert tenant-a source");
-    crate::backend::store::import_conversation_sessions_sqlx(
-        pool,
-        "tenant-a",
-        &conversation_source,
-        &[other_tenant_session],
-        false,
-    )
-    .await
-    .expect("import other tenant conversation fixture");
 
     let project_view = service
         .list_recent_conversation_sessions_at(
@@ -685,8 +659,8 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         sqlx::query(
             r#"
             INSERT INTO conversation_parts (
-                tenant_id, turn_id, part_index, id_key, kind, content
-            ) VALUES ('default', 'maintenance-missing-turn', 0, x'0000000000000000',
+                turn_id, part_index, id_key, kind, content
+            ) VALUES ('maintenance-missing-turn', 0, x'0000000000000000',
                 'text', 'orphan')
             "#,
         )
@@ -697,8 +671,8 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (
-                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES ('default', 'maintenance-orphan-turn', 'maintenance-missing-session', 0,
+                id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES ('maintenance-orphan-turn', 'maintenance-missing-session', 0,
                 'orphan text', '2026-08-25T00:00:00Z', '2026-08-25T00:00:00Z')
             "#,
         )
@@ -793,7 +767,7 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
             Some("orphan_parts" | "orphan_memberships")
         )));
     let open_scoped_safe_issue_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_data_audit_issues WHERE tenant_id = 'default' AND status = 'open' AND auto_repairable = 1 AND fingerprint LIKE '%:source:unrelated-source'",
+        "SELECT COUNT(*) FROM conversation_data_audit_issues WHERE status = 'open' AND auto_repairable = 1 AND fingerprint LIKE '%:source:unrelated-source'",
     )
     .fetch_one(service.db.pool())
     .await
@@ -820,7 +794,7 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
     assert!(Path::new(backup_path).is_file());
     assert!(Path::new(backup_path).starts_with(root.join("conversation-repair-backups")));
     let resolved_issue_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_data_audit_issues WHERE tenant_id = 'default' AND status = 'resolved' AND category IN ('orphan_parts', 'orphan_turns')",
+        "SELECT COUNT(*) FROM conversation_data_audit_issues WHERE status = 'resolved' AND category IN ('orphan_parts', 'orphan_turns')",
     )
     .fetch_one(service.db.pool())
     .await
@@ -854,8 +828,8 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         sqlx::query(
             r#"
             INSERT INTO conversation_parts (
-                tenant_id, turn_id, part_index, id_key, kind, content
-            ) VALUES ('default', 'maintenance-recurrent-missing-turn', 0, x'0000000000000000',
+                turn_id, part_index, id_key, kind, content
+            ) VALUES ('maintenance-recurrent-missing-turn', 0, x'0000000000000000',
                 'text', 'orphan')
             "#,
         )
@@ -948,10 +922,10 @@ async fn conversation_data_audit_reports_affected_snapshot_rows() {
         &service,
         r#"
         INSERT INTO conversation_data_audit_issues (
-            tenant_id, id, category, fingerprint, severity, auto_repairable, status,
+            id, category, fingerprint, severity, auto_repairable, status,
             affected_count, sample_ids_json, details_json, first_seen_at, last_seen_at
         ) VALUES (
-            'default', 'question-snapshot-test', 'question_snapshot_dependencies',
+            'question-snapshot-test', 'question_snapshot_dependencies',
             'question_snapshot_dependencies', 'warning', 0, 'open', 7, '[]', '{}',
             '2026-08-25T00:00:00Z', '2026-08-25T00:00:00Z'
         )
@@ -996,10 +970,10 @@ async fn conversation_data_rollback_previews_requires_confirmation_and_restores_
         &service,
         r#"
         INSERT INTO conversation_data_audit_issues (
-            tenant_id, id, category, fingerprint, severity, status,
+            id, category, fingerprint, severity, status,
             first_seen_at, last_seen_at
         ) VALUES (
-            'default', 'rollback-marker', 'search_index_mismatch',
+            'rollback-marker', 'search_index_mismatch',
             'rollback-marker', 'warning', 'open',
             '2026-08-25T00:00:00Z', '2026-08-25T00:00:00Z'
         )
@@ -1264,11 +1238,8 @@ async fn switching_tenant_rebinds_tenant_scoped_runtime_catalogs() {
         .expect("create tenant B");
     execute_test_sql(
         &service,
-        &format!(
-            "INSERT INTO conversation_adapters (tenant_id, id, name, kind, version, enabled, manifest_path, executable_path, content_hash, trusted_hash, trust_state, protocol_version, capabilities, input_kinds, card_contract_version, card_kinds_json, created_at, updated_at) VALUES ('{}', 'tenant-b-only-adapter', 'Tenant B only adapter', 'external', '1.0.0', 1, NULL, NULL, NULL, NULL, 'trusted', 1, '[\"list\"]', '[\"directory\"]', NULL, '[]', '2026-08-23T00:00:00Z', '2026-08-23T00:00:00Z')",
-            tenant_b.id
-        ),
-    ).await.expect("save tenant B adapter");
+        "INSERT INTO conversation_adapters (id, name, kind, version, enabled, manifest_path, executable_path, content_hash, trusted_hash, trust_state, protocol_version, capabilities, input_kinds, card_contract_version, card_kinds_json, created_at, updated_at) VALUES ('tenant-b-only-adapter', 'Tenant B only adapter', 'external', '1.0.0', 1, NULL, NULL, NULL, NULL, 'trusted', 1, '[\"list\"]', '[\"directory\"]', NULL, '[]', '2026-08-23T00:00:00Z', '2026-08-23T00:00:00Z')",
+    ).await.expect("save global adapter");
 
     service
         .switch_tenant(tenant_b.id)
@@ -1589,8 +1560,8 @@ async fn upsert_conversation_export_fixture(
         ..Default::default()
     };
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
@@ -1598,24 +1569,17 @@ async fn upsert_conversation_export_fixture(
         .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .expect("declare fixture adapter enabled");
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .map_err(AppError::external)
         .expect("upsert source");
     let sessions = if web_record {
-        crate::backend::store::import_web_record_sessions_sqlx(
-            pool,
-            tenant_id,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .map_err(AppError::external)
-        .expect("import web record sessions");
+        crate::backend::store::import_web_record_sessions_sqlx(pool, &source, &[session], false)
+            .await
+            .map_err(AppError::external)
+            .expect("import web record sessions");
         crate::backend::store::list_web_record_sessions_sqlx(
             pool,
-            tenant_id,
             Some(&source.adapter_id),
             Some(&source.id),
             None,
@@ -1625,19 +1589,12 @@ async fn upsert_conversation_export_fixture(
         .await
         .expect("list web record sessions")
     } else {
-        crate::backend::store::import_conversation_sessions_sqlx(
-            pool,
-            tenant_id,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .map_err(AppError::external)
-        .expect("import conversation sessions");
+        crate::backend::store::import_conversation_sessions_sqlx(pool, &source, &[session], false)
+            .await
+            .map_err(AppError::external)
+            .expect("import conversation sessions");
         crate::backend::store::list_conversation_sessions_sqlx(
             pool,
-            tenant_id,
             Some(&source.adapter_id),
             Some(&source.id),
             None,
@@ -1658,22 +1615,17 @@ async fn load_export_fixture_adapter(
     session_id: &str,
 ) -> ConversationAdapter {
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    let detail =
-        crate::backend::store::load_conversation_session_detail_sqlx(pool, tenant_id, session_id)
-            .await
-            .map_err(|error| error.to_string())
-            .expect("load detail");
-    crate::backend::store::load_conversation_adapter_sqlx(
-        pool,
-        tenant_id,
-        &detail.session.adapter_id,
-    )
-    .await
-    .map_err(|error| error.to_string())
-    .expect("load export fixture adapter")
-    .ok_or_else(|| "fixture adapter not found".to_string())
-    .expect("export fixture adapter")
+    let _tenant_id = service.tenant_id();
+    let detail = crate::backend::store::load_conversation_session_detail_sqlx(pool, session_id)
+        .await
+        .map_err(|error| error.to_string())
+        .expect("load detail");
+    crate::backend::store::load_conversation_adapter_sqlx(pool, &detail.session.adapter_id)
+        .await
+        .map_err(|error| error.to_string())
+        .expect("load export fixture adapter")
+        .ok_or_else(|| "fixture adapter not found".to_string())
+        .expect("export fixture adapter")
 }
 
 #[cfg(unix)]
@@ -1776,10 +1728,13 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         let session_id =
             upsert_conversation_export_fixture(&service, &root, Vec::new(), None, web_record).await;
         let turn_id: String = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT id FROM {}_turns WHERE tenant_id = ?1 AND session_id = ?2 ORDER BY turn_index ASC LIMIT 1",
-            if web_record { "web_record" } else { "conversation" }
+            "SELECT id FROM {}_turns WHERE session_id = ?1 ORDER BY turn_index ASC LIMIT 1",
+            if web_record {
+                "web_record"
+            } else {
+                "conversation"
+            }
         )))
-        .bind(service.tenant_id())
         .bind(&session_id)
         .fetch_one(service.db.pool())
         .await
@@ -1989,14 +1944,12 @@ esac
         false,
     )
     .await;
-    let source_id: String = sqlx::query_scalar(
-        "SELECT source_id FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(service.tenant_id())
-    .bind(&session_id)
-    .fetch_one(service.db.pool())
-    .await
-    .unwrap();
+    let source_id: String =
+        sqlx::query_scalar("SELECT source_id FROM conversation_sessions WHERE id = ?1")
+            .bind(&session_id)
+            .fetch_one(service.db.pool())
+            .await
+            .unwrap();
     for (mode, active_count) in [
         (ConversationSyncMode::Full, 1),
         (ConversationSyncMode::Incremental, 0),
@@ -2065,14 +2018,12 @@ esac
         false,
     )
     .await;
-    let source_id: String = sqlx::query_scalar(
-        "SELECT source_id FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(service.tenant_id())
-    .bind(&session_id)
-    .fetch_one(service.db.pool())
-    .await
-    .unwrap();
+    let source_id: String =
+        sqlx::query_scalar("SELECT source_id FROM conversation_sessions WHERE id = ?1")
+            .bind(&session_id)
+            .fetch_one(service.db.pool())
+            .await
+            .unwrap();
 
     let task_runtime = service.runtime.task_runtime();
     let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
@@ -2250,15 +2201,15 @@ esac
         updated_at: now,
     };
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service
         .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -2288,20 +2239,17 @@ esac
     assert!(!failure_msg.contains("/Users/testuser/"));
 
     // Verify DB state after Round 1
-    let session_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(&source_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let session_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversation_sessions WHERE source_id = ?1")
+            .bind(&source_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(session_count, 2);
 
     let s2_observed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-2' AND source_fingerprint IS NOT NULL",
+        "SELECT count(*) FROM conversation_sessions WHERE source_id = ?1 AND external_id = 'session-2' AND source_fingerprint IS NOT NULL",
     )
-    .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
@@ -2309,9 +2257,8 @@ esac
     assert_eq!(s2_observed, 0);
 
     let s1_observed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-1' AND source_fingerprint IS NOT NULL",
+        "SELECT count(*) FROM conversation_sessions WHERE source_id = ?1 AND external_id = 'session-1' AND source_fingerprint IS NOT NULL",
     )
-    .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
@@ -2335,20 +2282,17 @@ esac
     assert_eq!(result2["results"][0]["status"], "completed");
     assert_eq!(result2["results"][0]["active_session_count"], 1);
 
-    let session_count_r2: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(&source_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let session_count_r2: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversation_sessions WHERE source_id = ?1")
+            .bind(&source_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(session_count_r2, 3);
 
     let s2_r2_observed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-2' AND source_fingerprint IS NOT NULL",
+        "SELECT count(*) FROM conversation_sessions WHERE source_id = ?1 AND external_id = 'session-2' AND source_fingerprint IS NOT NULL",
     )
-    .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
@@ -2461,15 +2405,15 @@ esac
         updated_at: now,
     };
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service
         .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -2618,15 +2562,15 @@ esac
         updated_at: now,
     };
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    let _tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service
         .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -2645,9 +2589,8 @@ esac
     assert_eq!(res1["results"][0]["active_session_count"], 1);
 
     let fingerprinted_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND source_fingerprint IS NOT NULL",
+        "SELECT count(*) FROM conversation_sessions WHERE source_id = ?1 AND source_fingerprint IS NOT NULL",
     )
-    .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
@@ -2658,9 +2601,8 @@ esac
     );
 
     let synced_hash: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE stream_key = ?1",
     )
-    .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
@@ -2691,7 +2633,7 @@ esac
     // Round 3: 仅内容哈希变化（未升级语义版本）不触发存量重解析，但会回签新 Hash；
     // 只有升级 projection_version / card_contract_version 才触发整源重解析。
     adapter.content_hash = Some("hash-v2".to_string());
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
 
@@ -2712,9 +2654,8 @@ esac
     );
 
     let updated_hash: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE stream_key = ?1",
     )
-    .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
@@ -2727,7 +2668,7 @@ esac
 
     // Round 4: 升级 projection_version 才真正驱动存量会话重解析。
     adapter.projection_version = Some(2);
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
 
@@ -3009,7 +2950,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     .await;
     let adapter = load_export_fixture_adapter(&service, &session_id).await;
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     sqlx::query(
         "UPDATE conversation_adapters SET card_contract_version = 1, card_kinds_json = ?1 WHERE id = ?2",
     )
@@ -3020,25 +2961,22 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     .map_err(AppError::external)
     .expect("update adapter card contract");
     sqlx::query(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT tenant_id, id, 1, x'0000000000000001', 'fixture-export.trace', '{\"step\":\"inspect\"}', '{\"renderer\":\"json\"}', NULL FROM conversation_turns WHERE tenant_id = ?1 LIMIT 1",
+        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT id, 1, x'0000000000000001', 'fixture-export.trace', '{\"step\":\"inspect\"}', '{\"renderer\":\"json\"}', NULL FROM conversation_turns LIMIT 1",
     )
-    .bind(&tenant_id)
     .execute(&pool)
     .await
     .map_err(AppError::external)
     .expect("insert fixture json part");
     sqlx::query(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT tenant_id, id, 2, x'0000000000000002', 'future.history-note', 'Future history remains visible', '{\"renderer\":\"plain\"}', NULL FROM conversation_turns WHERE tenant_id = ?1 LIMIT 1",
+        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT id, 2, x'0000000000000002', 'future.history-note', 'Future history remains visible', '{\"renderer\":\"plain\"}', NULL FROM conversation_turns LIMIT 1",
     )
-    .bind(&tenant_id)
     .execute(&pool)
     .await
     .map_err(AppError::external)
     .expect("insert fixture history part");
     sqlx::query(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT tenant_id, id, 3, x'0000000000000003', 'fixture-export.reasoning', 'Compare both paths', '{\"renderer\":\"markdown\"}', NULL FROM conversation_turns WHERE tenant_id = ?1 LIMIT 1",
+        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT id, 3, x'0000000000000003', 'fixture-export.reasoning', 'Compare both paths', '{\"renderer\":\"markdown\"}', NULL FROM conversation_turns LIMIT 1",
     )
-    .bind(tenant_id)
     .execute(&pool)
     .await
     .map_err(AppError::external)
@@ -3101,29 +3039,24 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
     )
     .await;
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let lookup_session_id = session_id.clone();
-    let detail = crate::backend::store::load_web_record_session_detail_sqlx(
-        &pool,
-        &tenant_id,
-        &lookup_session_id,
-    )
-    .await
-    .expect("load web record session detail");
+    let detail =
+        crate::backend::store::load_web_record_session_detail_sqlx(&pool, &lookup_session_id)
+            .await
+            .expect("load web record session detail");
     sqlx::query(
-        "UPDATE conversation_adapters SET card_contract_version = 1, card_kinds_json = ?1 WHERE tenant_id = ?2 AND id = ?3",
+        "UPDATE conversation_adapters SET card_contract_version = 1, card_kinds_json = ?1 WHERE id = ?2",
     )
     .bind(r#"[{"id":"fixture-export.reasoning","semantic_role":"reasoning","label":"Reasoning","default_renderer":"markdown","allowed_renderers":["markdown"]}]"#)
-    .bind(&tenant_id)
     .bind(&detail.session.adapter_id)
     .execute(&pool)
     .await
     .map_err(AppError::external)
     .expect("update conversation adapters card contract");
     sqlx::query(
-        "INSERT INTO web_record_parts (tenant_id, turn_id, part_index, id_key, kind, content, translated_text) SELECT tenant_id, id, 1, x'0000000000000001', 'process', 'Web reasoning survives', NULL FROM web_record_turns WHERE tenant_id = ?1 LIMIT 1",
+        "INSERT INTO web_record_parts (turn_id, part_index, id_key, kind, content, translated_text) SELECT id, 1, x'0000000000000001', 'process', 'Web reasoning survives', NULL FROM web_record_turns LIMIT 1",
     )
-    .bind(tenant_id)
     .execute(&pool)
     .await
     .map_err(AppError::external)
@@ -3474,8 +3407,8 @@ printf '%s\n' '{"type":"complete","item":{}}'
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
         let pool = database.pool().clone();
-        let tenant_id = "default".to_string();
-        crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &tenant_id, &adapter)
+        let _tenant_id = "default".to_string();
+        crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("insert legacy adapter");
     }
@@ -3484,15 +3417,12 @@ printf '%s\n' '{"type":"complete","item":{}}'
         .await
         .expect("open initialized service");
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
-    let migrated = crate::backend::store::load_conversation_adapter_sqlx(
-        &pool,
-        &tenant_id,
-        "legacy-hash-adapter",
-    )
-    .await
-    .expect("load migrated adapter")
-    .expect("migrated adapter");
+    let _tenant_id = service.tenant_id().to_string();
+    let migrated =
+        crate::backend::store::load_conversation_adapter_sqlx(&pool, "legacy-hash-adapter")
+            .await
+            .expect("load migrated adapter")
+            .expect("migrated adapter");
 
     assert_eq!(
         migrated.content_hash.as_deref(),
@@ -5560,7 +5490,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
 
     let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let second_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
     let second_id_key =
         crate::backend::domain::derive_part_id_key(&second_part_id).unwrap_or([0u8; 8]);
@@ -5570,14 +5500,13 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     sqlx::query(
         r#"
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content,
+            turn_id, part_index, id_key, kind, content,
             attrs_json, translated_text
         )
-        VALUES (?1, ?2, 1, ?3, 'answer', 'Second projected Part',
+        VALUES (?1, 1, ?2, 'answer', 'Second projected Part',
             '{"command_label":"second","exec_id":"execution-second"}', NULL)
         "#,
     )
-    .bind(&tenant_id)
     .bind(&turn_id)
     .bind(second_id_key.to_vec())
     .execute(&pool)
@@ -5587,13 +5516,12 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     sqlx::query(
         r#"
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content,
+            turn_id, part_index, id_key, kind, content,
             attrs_json, translated_text
         )
-        VALUES (?1, ?2, 2, ?3, 'text', NULL, NULL, NULL)
+        VALUES (?1, 2, ?2, 'text', NULL, NULL, NULL)
         "#,
     )
-    .bind(&tenant_id)
     .bind(&turn_id)
     .bind(third_id_key.to_vec())
     .execute(&pool)
@@ -5650,7 +5578,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         .expect("load Codex shell projection question");
     let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let raw_command = "printf '%s\\n' '--- inspect ---'; rg 'quoted && value' ./src | sed 's/;/|/' && git status --short > /tmp/status.txt";
     let cmd_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
     let cmd_id_key = crate::backend::domain::derive_part_id_key(&cmd_part_id).unwrap_or([0u8; 8]);
@@ -5661,15 +5589,14 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     sqlx::query(
         r#"
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content,
+            turn_id, part_index, id_key, kind, content,
             attrs_json, translated_text
         )
-        VALUES (?1, ?2, 1, ?3, 'codex.command', ?4,
+        VALUES (?1, 1, ?2, 'codex.command', ?3,
             '{"command_label":"exec","cwd":"/tmp/project","status":"failed","exit_code":1,"exec_id":"codex-shell-execution","renderer":"command"}',
             NULL)
         "#,
     )
-    .bind(&tenant_id)
     .bind(&turn_id)
     .bind(cmd_id_key.to_vec())
     .bind(raw_command)
@@ -5681,15 +5608,14 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     sqlx::query(
         r#"
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content,
+            turn_id, part_index, id_key, kind, content,
             attrs_json, translated_text
         )
-        VALUES (?1, ?2, 2, ?3, 'codex.result', 'Error: failed',
+        VALUES (?1, 2, ?2, 'codex.result', 'Error: failed',
             '{"cwd":"/tmp/project","status":"failed","exit_code":1,"exec_id":"codex-shell-execution","renderer":"terminal_output"}',
             NULL)
         "#,
     )
-    .bind(&tenant_id)
     .bind(&turn_id)
     .bind(result_id_key.to_vec())
     .execute(&pool)
@@ -5759,18 +5685,18 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     sqlx::query(
         r#"
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content,
+            turn_id, part_index, id_key, kind, content,
             attrs_json, translated_text
         ) VALUES (
-            'default', ?1, 3, ?2, 'codex.command',
+            ?1, 3, ?2, 'codex.command',
             'printf legacy split first',
             '{"renderer":"command","exec_id":"legacy-split-execution"}', NULL
         );
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content,
+            turn_id, part_index, id_key, kind, content,
             attrs_json, translated_text
         ) VALUES (
-            'default', ?1, 4, ?3, 'codex.command',
+            ?1, 4, ?3, 'codex.command',
             'printf legacy split second',
             '{"renderer":"command","exec_id":"legacy-split-execution"}', NULL
         );
@@ -6009,18 +5935,17 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         "Deep recall now prioritizes recent incremental sync evidence.",
     );
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &tenant_id, &adapter)
+    let _tenant_id = service.tenant_id().to_string();
+    crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &source)
         .await
         .map_err(AppError::external)
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
         &pool,
-        &tenant_id,
         &source,
         &[old_changed, unchanged.clone()],
         false,
@@ -6030,7 +5955,6 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
     .expect("import old sessions");
     crate::backend::store::import_conversation_sessions_sqlx(
         &pool,
-        &tenant_id,
         &source,
         &[updated_old, unchanged],
         false,
@@ -6120,7 +6044,6 @@ async fn conversation_session_list_uses_tantivy_and_keeps_body_hits_when_index_i
     // 索引不可用：列表正文命中必须由已提交事实回退保住。
     crate::backend::store::mark_conversation_search_index_unusable_sqlx(
         service.pool(),
-        service.tenant_id(),
         "test-forced-unusable",
     )
     .await
@@ -6167,7 +6090,6 @@ async fn conversation_search_incremental_advance_is_scoped_and_idempotent() {
         .expect("rebuild conversation search index");
     let session_ids = crate::backend::store::search_session_ids_by_corpus_sqlx(
         service.pool(),
-        service.tenant_id(),
         crate::backend::domain::ConversationRecordKind::Session,
         "Rust fallback",
         true,
@@ -6180,7 +6102,6 @@ async fn conversation_search_incremental_advance_is_scoped_and_idempotent() {
         crate::backend::application::conversations::conversation_search::advance_conversation_search_index(
             service.pool(),
             &service.db_path,
-            service.tenant_id(),
             &session_ids,
             None,
         )
@@ -6240,7 +6161,6 @@ async fn conversation_search_advance_overflows_into_a_controlled_rebuild() {
     crate::backend::application::conversations::conversation_search::advance_conversation_search_index(
         service.pool(),
         &service.db_path,
-        service.tenant_id(),
         &overflow_ids,
         None,
     )

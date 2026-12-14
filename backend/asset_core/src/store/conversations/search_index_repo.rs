@@ -33,8 +33,6 @@ impl ConversationSearchIndexHealth {
 #[derive(Debug, Clone)]
 pub struct ConversationSearchIndexState {
     #[allow(dead_code)]
-    pub tenant_id: String,
-    #[allow(dead_code)]
     pub index_instance_id: String,
     pub schema_version: i64,
     pub tokenizer_version: String,
@@ -75,19 +73,17 @@ impl ConversationSearchIndexState {
 
 pub async fn load_or_create_conversation_search_index_state_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<ConversationSearchIndexState> {
     let now = Utc::now().to_rfc3339();
     sqlx::query(
         r#"
         INSERT INTO conversation_search_index_state (
-            tenant_id, index_instance_id, schema_version, tokenizer_version,
+            id, index_instance_id, schema_version, tokenizer_version,
             corpus_policy_version, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-        ON CONFLICT(tenant_id) DO NOTHING
+        ) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+        ON CONFLICT(id) DO NOTHING
         "#,
     )
-    .bind(tenant_id)
     .bind(Uuid::new_v4().to_string())
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
@@ -100,16 +96,15 @@ pub async fn load_or_create_conversation_search_index_state_sqlx(
 
     let row = sqlx::query_as::<_, SearchIndexStateRow>(
         r#"
-        SELECT tenant_id, index_instance_id, schema_version, tokenizer_version,
+        SELECT index_instance_id, schema_version, tokenizer_version,
                corpus_policy_version, source_revision, indexed_revision, active_generation, health,
                document_count, size_bytes, active_size_bytes, total_disk_bytes,
                orphan_generation_count, last_built_at, last_error,
                lease_owner, lease_expires_at, updated_at
         FROM conversation_search_index_state
-        WHERE tenant_id = ?1
+        WHERE id = 1
         "#,
     )
-    .bind(tenant_id)
     .fetch_one(pool)
     .await?;
     map_search_index_state(row)
@@ -118,26 +113,16 @@ pub async fn load_or_create_conversation_search_index_state_sqlx(
 #[allow(dead_code)]
 pub async fn bump_conversation_search_source_revision_sqlx_tx(
     connection: &mut SqliteConnection,
-    tenant_id: &str,
 ) -> StoreResult<i64> {
-    let tenant_exists =
-        sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM tenants WHERE id = ?1)")
-            .bind(tenant_id)
-            .fetch_one(&mut *connection)
-            .await?;
-    if tenant_exists == 0 {
-        return Ok(0);
-    }
     sqlx::query(
         r#"
         INSERT INTO conversation_search_index_state (
-            tenant_id, index_instance_id, schema_version, tokenizer_version,
+            id, index_instance_id, schema_version, tokenizer_version,
             corpus_policy_version, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-        ON CONFLICT(tenant_id) DO NOTHING
+        ) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+        ON CONFLICT(id) DO NOTHING
         "#,
     )
-    .bind(tenant_id)
     .bind(Uuid::new_v4().to_string())
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
@@ -153,12 +138,11 @@ pub async fn bump_conversation_search_source_revision_sqlx_tx(
         SET source_revision = source_revision + 1,
             health = CASE WHEN health = 'ready' THEN 'stale' ELSE health END,
             updated_at = ?1
-        WHERE tenant_id = ?2
+        WHERE id = 1
         RETURNING source_revision
         "#,
     )
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .fetch_one(connection)
     .await?;
     Ok(revision)
@@ -166,17 +150,16 @@ pub async fn bump_conversation_search_source_revision_sqlx_tx(
 
 pub async fn try_acquire_conversation_search_writer_lease_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     owner: &str,
     now: &str,
     expires_at: &str,
 ) -> StoreResult<bool> {
-    load_or_create_conversation_search_index_state_sqlx(pool, tenant_id).await?;
+    load_or_create_conversation_search_index_state_sqlx(pool).await?;
     let result = sqlx::query(
         r#"
         UPDATE conversation_search_index_state
         SET lease_owner = ?1, lease_expires_at = ?2, updated_at = ?3
-        WHERE tenant_id = ?4
+        WHERE id = 1
           AND (
               lease_owner IS NULL
               OR lease_owner = ?1
@@ -188,7 +171,6 @@ pub async fn try_acquire_conversation_search_writer_lease_sqlx(
     .bind(owner)
     .bind(expires_at)
     .bind(now)
-    .bind(tenant_id)
     .execute(pool)
     .await?;
     Ok(result.rows_affected() == 1)
@@ -196,7 +178,6 @@ pub async fn try_acquire_conversation_search_writer_lease_sqlx(
 
 #[derive(Debug, sqlx::FromRow)]
 struct SearchIndexStateRow {
-    tenant_id: String,
     index_instance_id: String,
     schema_version: i64,
     tokenizer_version: String,
@@ -219,7 +200,6 @@ struct SearchIndexStateRow {
 
 pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     expected_revision: i64,
     generation: &str,
     document_count: i64,
@@ -235,8 +215,8 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
             document_count = ?3, size_bytes = ?4, last_built_at = ?5,
             last_error = NULL, lease_owner = NULL, lease_expires_at = NULL,
             schema_version = ?6, tokenizer_version = ?7,
-            corpus_policy_version = ?9, updated_at = ?5
-        WHERE tenant_id = ?8 AND source_revision = ?1
+            corpus_policy_version = ?8, updated_at = ?5
+        WHERE id = 1 AND source_revision = ?1
         "#,
     )
     .bind(expected_revision)
@@ -246,7 +226,6 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     .bind(&now)
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
-    .bind(tenant_id)
     .bind(i64::from(
         crate::backend::domain::conversations::search_corpus::search_corpus_policy_version(),
     ))
@@ -258,12 +237,11 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
                 "INSERT INTO domain_event_consumer_offsets (consumer_id, tenant_id, last_seq, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (consumer_id, tenant_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
             )
             .bind(consumer_id)
-            .bind(tenant_id)
+            .bind(crate::backend::store::DEFAULT_TENANT_ID)
             .bind(last_seq)
             .bind(&now)
             .execute(&mut *tx)
-            .await
-            ?;
+            .await?;
         }
     }
     tx.commit().await?;
@@ -276,7 +254,6 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
 /// 推进期间 `source_revision` 没有前进时才追平，否则保持 `stale` 交给后续事件收敛。
 pub async fn complete_conversation_search_index_advance_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     expected_revision: i64,
     generation: &str,
     document_count: i64,
@@ -294,7 +271,7 @@ pub async fn complete_conversation_search_index_advance_sqlx(
             last_error = NULL, lease_owner = NULL, lease_expires_at = NULL,
             schema_version = ?5, tokenizer_version = ?6, corpus_policy_version = ?7,
             updated_at = ?4
-        WHERE tenant_id = ?8 AND active_generation = ?9
+        WHERE id = 1 AND active_generation = ?8
         "#,
     )
     .bind(expected_revision)
@@ -306,16 +283,14 @@ pub async fn complete_conversation_search_index_advance_sqlx(
     .bind(i64::from(
         crate::backend::domain::conversations::search_corpus::search_corpus_policy_version(),
     ))
-    .bind(tenant_id)
     .bind(generation)
     .execute(&mut *tx)
     .await?;
     let caught_up = result.rows_affected() == 1
         && sqlx::query_scalar::<_, i64>(
             "SELECT CASE WHEN indexed_revision = source_revision THEN 1 ELSE 0 END \
-             FROM conversation_search_index_state WHERE tenant_id = ?1",
+             FROM conversation_search_index_state WHERE id = 1",
         )
-        .bind(tenant_id)
         .fetch_optional(&mut *tx)
         .await?
         .is_some_and(|value| value == 1);
@@ -325,7 +300,7 @@ pub async fn complete_conversation_search_index_advance_sqlx(
                 "INSERT INTO domain_event_consumer_offsets (consumer_id, tenant_id, last_seq, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (consumer_id, tenant_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
             )
             .bind(consumer_id)
-            .bind(tenant_id)
+            .bind(crate::backend::store::DEFAULT_TENANT_ID)
             .bind(last_seq)
             .bind(&now)
             .execute(&mut *tx)
@@ -340,7 +315,6 @@ pub async fn complete_conversation_search_index_advance_sqlx(
 
 pub async fn fail_conversation_search_index_rebuild_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     owner: &str,
     error: &str,
 ) -> StoreResult<()> {
@@ -349,12 +323,11 @@ pub async fn fail_conversation_search_index_rebuild_sqlx(
         UPDATE conversation_search_index_state
         SET health = 'failed', last_error = ?1, lease_owner = NULL,
             lease_expires_at = NULL, updated_at = ?2
-        WHERE tenant_id = ?3 AND lease_owner = ?4
+        WHERE id = 1 AND lease_owner = ?3
         "#,
     )
     .bind(error)
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .bind(owner)
     .execute(pool)
     .await?;
@@ -363,19 +336,17 @@ pub async fn fail_conversation_search_index_rebuild_sqlx(
 
 pub async fn mark_conversation_search_index_unusable_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     error: &str,
 ) -> StoreResult<()> {
     sqlx::query(
         r#"
         UPDATE conversation_search_index_state
         SET health = 'failed', last_error = ?1, updated_at = ?2
-        WHERE tenant_id = ?3
+        WHERE id = 1
         "#,
     )
     .bind(error)
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .execute(pool)
     .await?;
     Ok(())
@@ -392,7 +363,6 @@ pub async fn mark_conversation_search_index_unusable_sqlx(
 /// 新口径漂移。
 pub async fn update_conversation_search_index_disk_metrics_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     active_size_bytes: i64,
     total_disk_bytes: i64,
     orphan_generation_count: i64,
@@ -402,14 +372,13 @@ pub async fn update_conversation_search_index_disk_metrics_sqlx(
         UPDATE conversation_search_index_state
         SET active_size_bytes = ?1, total_disk_bytes = ?2, orphan_generation_count = ?3,
             size_bytes = ?1, updated_at = ?4
-        WHERE tenant_id = ?5
+        WHERE id = 1
         "#,
     )
     .bind(active_size_bytes)
     .bind(total_disk_bytes)
     .bind(orphan_generation_count)
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .execute(pool)
     .await?;
     Ok(())
@@ -417,7 +386,6 @@ pub async fn update_conversation_search_index_disk_metrics_sqlx(
 
 fn map_search_index_state(row: SearchIndexStateRow) -> StoreResult<ConversationSearchIndexState> {
     Ok(ConversationSearchIndexState {
-        tenant_id: row.tenant_id,
         index_instance_id: row.index_instance_id,
         schema_version: row.schema_version,
         tokenizer_version: row.tokenizer_version,

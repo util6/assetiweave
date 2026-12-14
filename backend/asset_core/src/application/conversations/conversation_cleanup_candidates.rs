@@ -159,7 +159,6 @@ pub struct ConversationCleanupCandidateSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ConversationCleanupCandidateReport {
     pub schema_version: u32,
-    pub tenant_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_id: Option<String>,
     pub requested_categories: Vec<ConversationCleanupCandidateCategory>,
@@ -215,10 +214,8 @@ impl AppService {
         let offset = params.offset.unwrap_or(0);
         let limit = params.limit.filter(|limit| *limit > 0);
 
-        let tenant_id = self.tenant_id().to_string();
         let rows = list_conversation_cleanup_candidates_sqlx(
             self.pool(),
-            &tenant_id,
             ConversationCleanupCandidateFilter {
                 source_id: params.source_id.as_deref(),
                 include_missing: true,
@@ -239,7 +236,7 @@ impl AppService {
         let substantive_sessions = if needs_activity_probe.is_empty() {
             HashSet::new()
         } else {
-            load_substantive_activity_sqlx(self.pool(), &tenant_id, &needs_activity_probe).await?
+            load_substantive_activity_sqlx(self.pool(), &needs_activity_probe).await?
         };
 
         let now = Utc::now();
@@ -300,7 +297,6 @@ impl AppService {
 
         Ok(ConversationCleanupCandidateReport {
             schema_version: CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION,
-            tenant_id,
             source_id: params.source_id.clone(),
             requested_categories,
             stale_grace_days,
@@ -521,7 +517,6 @@ fn summarize_candidates(
 /// 所以这里做一次批量查询，绝不为单条会话回查。
 async fn load_substantive_activity_sqlx(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     session_ids: &[String],
 ) -> AppResult<HashSet<String>> {
     let ids = serde_json::to_string(session_ids)
@@ -530,29 +525,25 @@ async fn load_substantive_activity_sqlx(
         r#"
         SELECT DISTINCT t.session_id AS session_id
         FROM conversation_turns t
-        WHERE t.tenant_id = ?1
-          AND t.session_id IN (SELECT value FROM json_each(?2))
+        WHERE t.session_id IN (SELECT value FROM json_each(?1))
           AND (
               COALESCE(json_array_length(json_extract(t.process, '$.items')), 0) > 0
               OR EXISTS (
                   SELECT 1
                   FROM conversation_parts p
-                  WHERE p.tenant_id = t.tenant_id
-                    AND p.turn_id = t.id
+                  WHERE p.turn_id = t.id
                     AND p.kind IN ('tool', 'file_change', 'subagent')
               )
           )
         UNION
         SELECT DISTINCT json_extract(s.execution_purpose, '$.parent_session_id') AS session_id
         FROM conversation_sessions s
-        WHERE s.tenant_id = ?1
-          AND json_valid(s.execution_purpose)
+        WHERE json_valid(s.execution_purpose)
           AND json_extract(s.execution_purpose, '$.parent_session_id') IS NOT NULL
           AND json_extract(s.execution_purpose, '$.parent_session_id')
-              IN (SELECT value FROM json_each(?2))
+              IN (SELECT value FROM json_each(?1))
         "#,
     )
-    .bind(tenant_id)
     .bind(ids)
     .fetch_all(pool)
     .await

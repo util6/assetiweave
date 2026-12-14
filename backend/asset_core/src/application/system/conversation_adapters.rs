@@ -116,18 +116,15 @@ async fn collect_seed_candidate_plugin_ids(
     plugin_by_adapter: &BTreeMap<String, String>,
 ) -> AppResult<BTreeSet<String>> {
     let mut ids = BTreeSet::new();
-    let tenant_ids = store::load_all_tenant_ids_sqlx(pool).await?;
-    for tenant_id in tenant_ids {
-        for adapter in store::list_conversation_adapters_sqlx(pool, &tenant_id).await? {
-            if !is_seed_candidate(&adapter) {
-                continue;
-            }
-            let plugin_id = plugin_by_adapter
-                .get(&adapter.id)
-                .cloned()
-                .unwrap_or_else(|| normalize_plugin_id(&adapter.id).into_owned());
-            ids.insert(plugin_id);
+    for adapter in store::list_conversation_adapters_sqlx(pool).await? {
+        if !is_seed_candidate(&adapter) {
+            continue;
         }
+        let plugin_id = plugin_by_adapter
+            .get(&adapter.id)
+            .cloned()
+            .unwrap_or_else(|| normalize_plugin_id(&adapter.id).into_owned());
+        ids.insert(plugin_id);
     }
     Ok(ids)
 }
@@ -231,7 +228,7 @@ pub async fn seed_discovered_conversation_adapters(
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(adapter)?;
     }
 
-    store::seed_discovered_conversation_adapters_sqlx(pool, tenant_id, discovered_adapters)
+    store::seed_discovered_conversation_adapters_sqlx(pool, discovered_adapters)
         .await
         .map_err(AppError::external)?;
     normalize_conversation_paths(pool, tenant_id).await?;
@@ -239,9 +236,7 @@ pub async fn seed_discovered_conversation_adapters(
     // 对账过程可能投影出市场包适配器（例如从旧版本升级上来的库），其来源行
     // 可能从未播种过。再补一次：只插入缺失行，不触碰用户改动。补播种是尽力
     // 而为，失败不应阻断启动。
-    if let Err(error) =
-        crate::backend::store::seed_builtin_conversation_streams_sqlx(pool, tenant_id).await
-    {
+    if let Err(error) = crate::backend::store::seed_builtin_conversation_streams_sqlx(pool).await {
         tracing::warn!(
             target: "assetiweave.operation",
             operation = "app.conversation_adapter.builtin_source_seed",
@@ -256,16 +251,16 @@ pub async fn seed_discovered_conversation_adapters(
 /// Collapse legacy host-absolute paths back into portable anchors for one
 /// tenant: conversation adapters, adapter packages, package versions and
 /// conversation sources. Idempotent; only changed rows are rewritten.
-pub async fn normalize_conversation_paths(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
-    for mut adapter in store::list_conversation_adapters_sqlx(pool, tenant_id).await? {
+pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -> AppResult<()> {
+    for mut adapter in store::list_conversation_adapters_sqlx(pool).await? {
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(
             &mut adapter,
         )?;
-        store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter).await?;
+        store::upsert_conversation_adapter_sqlx(pool, &adapter).await?;
     }
 
     crate::backend::application::conversations::conversation_streams::normalize_persisted_streams(
-        pool, tenant_id,
+        pool,
     )
     .await?;
 
@@ -423,7 +418,6 @@ pub async fn reconcile_app_conversation_adapters(
         }
         store::set_app_conversation_adapter_projection_sqlx(
             pool,
-            tenant_id,
             &package.adapter_id,
             adapter.as_ref(),
         )

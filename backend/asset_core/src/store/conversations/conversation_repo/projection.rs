@@ -2,7 +2,6 @@ use super::*;
 
 pub async fn update_conversation_part_translation_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<()> {
@@ -13,11 +12,10 @@ pub async fn update_conversation_part_translation_sqlx(
         r#"
         UPDATE conversation_parts
         SET translated_text = ?1
-        WHERE tenant_id = ?2 AND id_key = ?3
+        WHERE id_key = ?2
         "#,
     )
     .bind(translated_text)
-    .bind(tenant_id)
     .bind(id_key.as_slice())
     .execute(&mut *tx)
     .await
@@ -26,7 +24,6 @@ pub async fn update_conversation_part_translation_sqlx(
     if result.rows_affected() == 0 {
         let updated = triad_locator::update_triad_part_translation_tx(
             &mut tx,
-            tenant_id,
             ConversationRecordKind::Session,
             part_id,
             translated_text,
@@ -39,7 +36,7 @@ pub async fn update_conversation_part_translation_sqlx(
         }
     }
 
-    super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
+    super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(())
 }
@@ -76,22 +73,20 @@ pub(crate) fn build_turn_details_from_groups(
 
 pub(super) async fn load_conversation_turn_details_for_session_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
 ) -> StoreResult<Vec<ConversationTurnDetail>> {
     let (adapter_id, card_kinds) =
-        load_conversation_card_projection_context_sqlx(pool, tenant_id, session_id).await?;
+        load_conversation_card_projection_context_sqlx(pool, session_id).await?;
 
     let turn_rows = sqlx::query_as::<_, ConversationTurnRow>(
         r#"
         SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
                t.started_at, t.ended_at, t.model, t.imported_at
-        FROM conversation_turns t INDEXED BY idx_conversation_turns_tenant_session
-        WHERE t.tenant_id = ?1 AND t.session_id = ?2
+        FROM conversation_turns t INDEXED BY idx_conversation_turns_session
+        WHERE t.session_id = ?1
         ORDER BY t.turn_index ASC, t.id ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -114,14 +109,13 @@ pub(super) async fn load_conversation_turn_details_for_session_sqlx(
     >(
         r#"
         SELECT p.turn_id, p.part_index, p.kind, p.content, p.attrs_json, p.translated_text
-        FROM conversation_turns t INDEXED BY idx_conversation_turns_tenant_session
+        FROM conversation_turns t INDEXED BY idx_conversation_turns_session
         JOIN conversation_parts p
-          ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
-        WHERE t.tenant_id = ?1 AND t.session_id = ?2
+          ON p.turn_id = t.id
+        WHERE t.session_id = ?1
         ORDER BY t.turn_index ASC, p.part_index ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -169,12 +163,10 @@ pub(super) async fn load_conversation_turn_details_for_session_sqlx(
 
 pub(super) async fn load_conversation_card_projection_context_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
 ) -> StoreResult<(String, Vec<ConversationCardKindDefinition>)> {
     load_conversation_card_projection_context_for_record_sqlx(
         pool,
-        tenant_id,
         ConversationRecordKind::Session,
         session_id,
     )
@@ -183,24 +175,21 @@ pub(super) async fn load_conversation_card_projection_context_sqlx(
 
 pub(super) async fn load_conversation_card_projection_context_for_record_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     session_id: &str,
 ) -> StoreResult<(String, Vec<ConversationCardKindDefinition>)> {
     let tables = record_kind.tables();
     let adapter_id = sqlx::query_scalar::<_, String>(AssertSqlSafe(format!(
-        "SELECT adapter_id FROM {} WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT adapter_id FROM {} WHERE id = ?1",
         tables.sessions
     )))
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_one(pool)
     .await
     .map_err(StoreError::external)?;
     let card_kinds_json = sqlx::query_scalar::<_, String>(
-        "SELECT card_kinds_json FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT card_kinds_json FROM conversation_adapters WHERE id = ?1",
     )
-    .bind(tenant_id)
     .bind(&adapter_id)
     .fetch_optional(pool)
     .await

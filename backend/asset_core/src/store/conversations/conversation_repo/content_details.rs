@@ -2,15 +2,13 @@ use super::*;
 
 pub async fn list_conversation_turn_details_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
     query: Option<&str>,
     limit: usize,
     offset: usize,
 ) -> StoreResult<Vec<ConversationTurnDetail>> {
     let needle = normalize_query(query);
-    let details =
-        load_conversation_turn_details_for_session_sqlx(pool, tenant_id, session_id).await?;
+    let details = load_conversation_turn_details_for_session_sqlx(pool, session_id).await?;
     Ok(details
         .into_iter()
         .filter(|detail| {
@@ -37,7 +35,6 @@ pub async fn list_conversation_turn_details_sqlx(
 /// 单轮次详情：纯函数折叠 + 投影，完全解耦已删除的持久化 question 列与跳转表。
 pub async fn load_conversation_turn_detail_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn_id: &str,
 ) -> StoreResult<ConversationTurnDetail> {
     let candidates = turn_lookup_candidates(turn_id);
@@ -45,17 +42,15 @@ pub async fn load_conversation_turn_detail_sqlx(
     // Try finding in conversation_turns
     for candidate in &candidates {
         if let Some(session_id) = sqlx::query_scalar::<_, String>(
-            "SELECT session_id FROM conversation_turns WHERE tenant_id = ?1 AND id = ?2 LIMIT 1",
+            "SELECT session_id FROM conversation_turns WHERE id = ?1 LIMIT 1",
         )
-        .bind(tenant_id)
         .bind(candidate)
         .fetch_optional(pool)
         .await
         .map_err(StoreError::external)?
         {
             let details =
-                load_conversation_turn_details_for_session_sqlx(pool, tenant_id, &session_id)
-                    .await?;
+                load_conversation_turn_details_for_session_sqlx(pool, &session_id).await?;
             if let Some(detail) = details
                 .into_iter()
                 .find(|detail| candidates.contains(&detail.turn.id))
@@ -68,20 +63,16 @@ pub async fn load_conversation_turn_detail_sqlx(
     // Try finding in web_record_turns
     for candidate in &candidates {
         if let Some(session_id) = sqlx::query_scalar::<_, String>(
-            "SELECT session_id FROM web_record_turns WHERE tenant_id = ?1 AND id = ?2 LIMIT 1",
+            "SELECT session_id FROM web_record_turns WHERE id = ?1 LIMIT 1",
         )
-        .bind(tenant_id)
         .bind(candidate)
         .fetch_optional(pool)
         .await
         .map_err(StoreError::external)?
         {
-            let session_detail = crate::backend::store::load_web_record_session_detail_sqlx(
-                pool,
-                tenant_id,
-                &session_id,
-            )
-            .await?;
+            let session_detail =
+                crate::backend::store::load_web_record_session_detail_sqlx(pool, &session_id)
+                    .await?;
             if let Some(detail) = session_detail
                 .turns
                 .into_iter()

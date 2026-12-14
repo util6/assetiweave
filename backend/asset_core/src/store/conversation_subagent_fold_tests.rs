@@ -3,7 +3,6 @@ use crate::backend::domain::derive_turn_id;
 use crate::backend::store::{load_conversation_session_detail_sqlx, open_migrated_pool, Database};
 use uuid::Uuid;
 
-const TENANT: &str = "default";
 const ADAPTER: &str = "legacy-adapter";
 const SOURCE: &str = "legacy-source";
 const PARENT_EXTERNAL_ID: &str = "parent-session";
@@ -66,11 +65,10 @@ fn continuation_process() -> serde_json::Value {
 
 async fn seed_legacy_parent(pool: &sqlx::SqlitePool, turns: &[LegacyTurnFixture]) -> Vec<String> {
     sqlx::query(
-        "INSERT INTO conversation_adapters (tenant_id, id, name, kind, version, enabled, \
+        "INSERT INTO conversation_adapters (id, name, kind, version, enabled, \
             trust_state, capabilities, input_kinds, created_at, updated_at) \
-         VALUES (?1, ?2, ?2, 'external', '1.0.0', 1, 'trusted', '[]', '[]', ?3, ?3)",
+         VALUES (?1, ?1, 'external', '1.0.0', 1, 'trusted', '[]', '[]', ?2, ?2)",
     )
-    .bind(TENANT)
     .bind(ADAPTER)
     .bind("2026-11-01T00:00:00Z")
     .execute(pool)
@@ -78,11 +76,10 @@ async fn seed_legacy_parent(pool: &sqlx::SqlitePool, turns: &[LegacyTurnFixture]
     .expect("insert adapter");
 
     sqlx::query(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+        "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, \
             created_at, updated_at) \
-         VALUES (?1, ?2, ?3, 'Legacy source', 'directory', '/tmp/legacy', ?4, ?4)",
+         VALUES (?1, ?2, 'Legacy source', 'directory', '/tmp/legacy', ?3, ?3)",
     )
-    .bind(TENANT)
     .bind(SOURCE)
     .bind(ADAPTER)
     .bind("2026-11-01T00:00:00Z")
@@ -91,13 +88,12 @@ async fn seed_legacy_parent(pool: &sqlx::SqlitePool, turns: &[LegacyTurnFixture]
     .expect("insert source");
 
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, project_path, started_at, updated_at, missing, created_at, imported_at, \
             execution_origin, user_visible, last_cwd) \
-         VALUES (?1, 'parent-session-id', ?2, ?3, ?4, 'Parent', '~/work/demo', ?5, ?5, 0, ?5, ?5, \
+         VALUES ('parent-session-id', ?1, ?2, ?3, 'Parent', '~/work/demo', ?4, ?4, 0, ?4, ?4, \
             'user', 1, '~/work/demo')",
     )
-    .bind(TENANT)
     .bind(SOURCE)
     .bind(ADAPTER)
     .bind(PARENT_EXTERNAL_ID)
@@ -110,11 +106,10 @@ async fn seed_legacy_parent(pool: &sqlx::SqlitePool, turns: &[LegacyTurnFixture]
     for (index, fixture) in turns.iter().enumerate() {
         let turn_id = format!("legacy-turn-{}", fixture.suffix);
         sqlx::query(
-            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
                 process, response, started_at, ended_at, model, imported_at) \
-             VALUES (?1, ?2, 'parent-session-id', ?3, ?4, ?5, ?6, ?7, ?8, 'gpt-5', ?7)",
+             VALUES (?1, 'parent-session-id', ?2, ?3, ?4, ?5, ?6, ?7, 'gpt-5', ?6)",
         )
-        .bind(TENANT)
         .bind(&turn_id)
         .bind(index as i64)
         .bind(fixture.prompt)
@@ -148,10 +143,9 @@ async fn insert_part(
     content: &str,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content) \
-         VALUES (?1, ?2, ?3, X'0000000000000000', ?4, ?5)",
+        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content) \
+         VALUES (?1, ?2, X'0000000000000000', ?3, ?4)",
     )
-    .bind(TENANT)
     .bind(turn_id)
     .bind(part_index)
     .bind(kind)
@@ -256,7 +250,7 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     assert_eq!(report.failed_session_count, 0);
 
     // 1. 父会话从 8 个物理轮次收敛为 2 个真实人类轮次。
-    let detail = load_conversation_session_detail_sqlx(pool, TENANT, "parent-session-id")
+    let detail = load_conversation_session_detail_sqlx(pool, "parent-session-id")
         .await
         .expect("load parent detail");
     let parent_turns: Vec<_> = detail.turns.iter().map(|detail| &detail.turn).collect();
@@ -293,10 +287,9 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     let mut child_ids = Vec::new();
     for (index, anchor) in anchors.iter().enumerate() {
         let attrs: serde_json::Value = sqlx::query_scalar(
-            "SELECT attrs_json FROM conversation_parts WHERE tenant_id = ?1 AND turn_id = ?2 \
-             AND part_index = ?3",
+            "SELECT attrs_json FROM conversation_parts WHERE turn_id = ?1 \
+             AND part_index = ?2",
         )
-        .bind(TENANT)
         .bind(&parent_turns[0].id)
         .bind(anchor.part_index)
         .fetch_one(pool)
@@ -353,7 +346,7 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
         "复查结论：幂等通过。",
     ];
     for (index, child_id) in child_ids.iter().enumerate() {
-        let child = load_conversation_session_detail_sqlx(pool, TENANT, child_id)
+        let child = load_conversation_session_detail_sqlx(pool, child_id)
             .await
             .expect("load child detail");
         assert!(!child.session.user_visible, "子代理会话不得出现在顶层列表");
@@ -406,7 +399,6 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     // 4. 顶层会话列表只返回父会话。
     let sessions = crate::backend::store::list_conversation_sessions_filtered_sqlx(
         pool,
-        TENANT,
         crate::backend::store::ConversationSessionListFilter {
             limit: 50,
             ..Default::default()
@@ -422,14 +414,12 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     //    每个子会话保留自己的轮次与零件；派生索引由消费者按需重算，
     //    折算本身不写任何索引（ADR-0023）。
     for child_id in &child_ids {
-        let child_turns: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2",
-        )
-        .bind(TENANT)
-        .bind(child_id)
-        .fetch_one(pool)
-        .await
-        .expect("count child turns");
+        let child_turns: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
+                .bind(child_id)
+                .fetch_one(pool)
+                .await
+                .expect("count child turns");
         assert!(child_turns > 0, "子会话必须保留自己的轮次: {child_id}");
     }
 
@@ -456,26 +446,20 @@ struct Shape {
 
 async fn snapshot_shape(pool: &sqlx::SqlitePool) -> Shape {
     let sessions = sqlx::query_as::<_, (String, i64, String, i64)>(
-        "SELECT id, user_visible, execution_origin, missing FROM conversation_sessions \
-         WHERE tenant_id = ?1 ORDER BY id",
+        "SELECT id, user_visible, execution_origin, missing FROM conversation_sessions ORDER BY id",
     )
-    .bind(TENANT)
     .fetch_all(pool)
     .await
     .expect("shape sessions");
     let turns = sqlx::query_as::<_, (String, String, i64)>(
-        "SELECT id, session_id, turn_index FROM conversation_turns \
-         WHERE tenant_id = ?1 ORDER BY id",
+        "SELECT id, session_id, turn_index FROM conversation_turns ORDER BY id",
     )
-    .bind(TENANT)
     .fetch_all(pool)
     .await
     .expect("shape turns");
     let parts = sqlx::query_as::<_, (String, i64, String)>(
-        "SELECT turn_id, part_index, kind FROM conversation_parts \
-         WHERE tenant_id = ?1 ORDER BY turn_id, part_index",
+        "SELECT turn_id, part_index, kind FROM conversation_parts ORDER BY turn_id, part_index",
     )
-    .bind(TENANT)
     .fetch_all(pool)
     .await
     .expect("shape parts");
@@ -520,16 +504,12 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
     assert_eq!(first.folded_subagent_session_count, 3);
 
     // 模拟标记写入后又有一次旧格式导入：会话导入时刻推进，并带进两个新伪轮次。
-    sqlx::query(
-        "UPDATE conversation_sessions SET imported_at = ?1 \
-         WHERE tenant_id = ?2 AND id = 'parent-session-id'",
-    )
-    // 子会话在本轮折算时用的是当前时间，因此模拟值必须晚于它才能推进 MAX(imported_at)。
-    .bind("2999-01-01T00:00:00Z")
-    .bind(TENANT)
-    .execute(pool)
-    .await
-    .expect("advance imported_at");
+    sqlx::query("UPDATE conversation_sessions SET imported_at = ?1 WHERE id = 'parent-session-id'")
+        // 子会话在本轮折算时用的是当前时间，因此模拟值必须晚于它才能推进 MAX(imported_at)。
+        .bind("2999-01-01T00:00:00Z")
+        .execute(pool)
+        .await
+        .expect("advance imported_at");
     for (index, suffix, kind) in [
         (2, "late-subagent", "subagent"),
         (3, "late-continuation", "continuation"),
@@ -541,11 +521,10 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
             "items": [],
         });
         sqlx::query(
-            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
                 process, response, started_at, imported_at) \
-             VALUES (?1, ?2, 'parent-session-id', ?3, ?4, ?5, ?6, ?7, ?7)",
+             VALUES (?1, 'parent-session-id', ?2, ?3, ?4, ?5, ?6, ?6)",
         )
-        .bind(TENANT)
         .bind(suffix)
         .bind(index)
         .bind(if kind == "continuation" {
@@ -577,9 +556,8 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
 
     let child_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM conversation_sessions \
-         WHERE tenant_id = ?1 AND execution_origin = 'subagent'",
+         WHERE execution_origin = 'subagent'",
     )
-    .bind(TENANT)
     .fetch_one(pool)
     .await
     .expect("count child sessions");
@@ -589,9 +567,8 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
     );
     let legacy_four: Option<String> = sqlx::query_scalar(
         "SELECT external_id FROM conversation_sessions \
-         WHERE tenant_id = ?1 AND external_id = ?2",
+         WHERE external_id = ?1",
     )
-    .bind(TENANT)
     .bind(format!("{PARENT_EXTERNAL_ID}:subagent:legacy-4"))
     .fetch_optional(pool)
     .await
@@ -673,7 +650,7 @@ async fn session_starting_with_a_pseudo_turn_still_folds() {
     assert_eq!(report.folded_session_count, 1);
     assert_eq!(report.folded_subagent_session_count, 1);
 
-    let detail = load_conversation_session_detail_sqlx(pool, TENANT, "parent-session-id")
+    let detail = load_conversation_session_detail_sqlx(pool, "parent-session-id")
         .await
         .expect("load parent detail");
     let turns: Vec<_> = detail.turns.iter().map(|detail| &detail.turn).collect();
@@ -704,13 +681,12 @@ async fn flat_subagent_sessions_are_hidden_and_marked_as_subagent() {
     )
     .await;
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, missing, created_at, imported_at, execution_origin, user_visible) \
-         VALUES (?1, 'flat-subagent-session', ?2, ?3, 'sess_subagent_agent_legacy', \
+         VALUES ('flat-subagent-session', ?1, ?2, 'sess_subagent_agent_legacy', \
             'Legacy flat subagent', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', \
             'user', 1)",
     )
-    .bind(TENANT)
     .bind(SOURCE)
     .bind(ADAPTER)
     .execute(pool)
@@ -718,13 +694,12 @@ async fn flat_subagent_sessions_are_hidden_and_marked_as_subagent() {
     .expect("insert flat subagent session");
     // 名字里带 subagent 的父会话不能被误伤（CLI outline 单缝测试的真实夹具形态）。
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, missing, created_at, imported_at, execution_origin, user_visible) \
-         VALUES (?1, 'outline-parent-session', ?2, ?3, 'session-subagent-outline', \
+         VALUES ('outline-parent-session', ?1, ?2, 'session-subagent-outline', \
             'Subagent outline parent', 0, '2026-11-01T00:00:00Z', \
             '2026-11-01T00:00:00Z', 'user', 1)",
     )
-    .bind(TENANT)
     .bind(SOURCE)
     .bind(ADAPTER)
     .execute(pool)
@@ -737,31 +712,27 @@ async fn flat_subagent_sessions_are_hidden_and_marked_as_subagent() {
     assert_eq!(report.converged_subagent_session_count, 1);
     let (origin, visible): (String, i64) = sqlx::query_as(
         "SELECT execution_origin, user_visible FROM conversation_sessions \
-         WHERE tenant_id = ?1 AND id = 'flat-subagent-session'",
+         WHERE id = 'flat-subagent-session'",
     )
-    .bind(TENANT)
     .fetch_one(pool)
     .await
     .expect("load converged session");
     assert_eq!(origin, "subagent");
     assert_eq!(visible, 0);
 
-    let visible_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1 AND user_visible = 1",
-    )
-    .bind(TENANT)
-    .fetch_one(pool)
-    .await
-    .expect("count visible sessions");
+    let visible_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE user_visible = 1")
+            .fetch_one(pool)
+            .await
+            .expect("count visible sessions");
     assert_eq!(
         visible_count, 2,
         "顶层列表保留父会话与同名父会话，不泄漏子代理会话"
     );
     let decoy: (String, i64) = sqlx::query_as(
         "SELECT execution_origin, user_visible FROM conversation_sessions \
-         WHERE tenant_id = ?1 AND id = 'outline-parent-session'",
+         WHERE id = 'outline-parent-session'",
     )
-    .bind(TENANT)
     .fetch_one(pool)
     .await
     .expect("load decoy parent");
@@ -823,9 +794,8 @@ async fn startup_hook_folds_legacy_rows_once() {
 
     let pool = open_migrated_pool(&db_path).await.expect("reopen database");
     let turn_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_turns WHERE tenant_id = ?1 AND session_id = 'parent-session-id'",
+        "SELECT COUNT(*) FROM conversation_turns WHERE session_id = 'parent-session-id'",
     )
-    .bind(TENANT)
     .fetch_one(&pool)
     .await
     .expect("count parent turns");
@@ -848,8 +818,7 @@ async fn set_turn_usage(
     usage: &crate::backend::domain::TurnUsage,
 ) {
     let raw = usage.encode_json().expect("usage must carry tokens");
-    sqlx::query("UPDATE conversation_turns SET usage_json = ?3 WHERE tenant_id = ?1 AND id = ?2")
-        .bind(TENANT)
+    sqlx::query("UPDATE conversation_turns SET usage_json = ?2 WHERE id = ?1")
         .bind(turn_id)
         .bind(raw)
         .execute(pool)
@@ -862,10 +831,9 @@ async fn session_turn_usages(
     session_id: &str,
 ) -> Vec<Option<crate::backend::domain::TurnUsage>> {
     let rows: Vec<Option<String>> = sqlx::query_scalar(
-        "SELECT usage_json FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 \
+        "SELECT usage_json FROM conversation_turns WHERE session_id = ?1 \
          ORDER BY turn_index",
     )
-    .bind(TENANT)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -951,15 +919,12 @@ async fn fold_keeps_usage_without_double_counting_parent_and_child() {
     assert_eq!(host.output_tokens, 6);
     assert_eq!(host.provider, None, "provider 取宿主轮，不被续接轮改写");
 
-    let child_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 \
-         AND external_id LIKE ?2 || '%'",
-    )
-    .bind(TENANT)
-    .bind(format!("{PARENT_EXTERNAL_ID}:subagent:legacy-"))
-    .fetch_one(pool)
-    .await
-    .expect("load folded child session");
+    let child_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id LIKE ?1 || '%'")
+            .bind(format!("{PARENT_EXTERNAL_ID}:subagent:legacy-"))
+            .fetch_one(pool)
+            .await
+            .expect("load folded child session");
     let child_usages = session_turn_usages(pool, &child_id).await;
     assert_eq!(child_usages.len(), 1);
     let child = child_usages[0]

@@ -670,11 +670,10 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
         .await
         .expect("insert legacy web config");
         sqlx::query(
-            "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+            "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, \
              config_json, created_at, updated_at) \
-             VALUES (?1, ?2, 'gemini-web', 'legacy', 'directory', ?3, NULL, ?4, ?4)",
+             VALUES (?1, 'gemini-web', 'legacy', 'directory', ?2, NULL, ?3, ?3)",
         )
-        .bind(&tenant)
         .bind(source_id)
         .bind(format!("{source_id}-dir"))
         .bind(&now)
@@ -682,11 +681,10 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
         .await
         .expect("insert legacy stream");
         sqlx::query(
-            "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+            "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
              title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
-             VALUES (?1, ?2, ?3, 'gemini-web', ?4, 'legacy session', ?5, ?5, NULL, 'legacy-fp', 0, ?5, ?5)",
+             VALUES (?1, ?2, 'gemini-web', ?3, 'legacy session', ?4, ?4, NULL, 'legacy-fp', 0, ?4, ?4)",
         )
-        .bind(&tenant)
         .bind(format!("{id}-session"))
         .bind(source_id)
         .bind(format!("{id}-external"))
@@ -800,11 +798,10 @@ async fn poll_discovery_bumps_account_revision_and_recovers_needs_reauth() {
     .await
     .expect("insert config");
     sqlx::query(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+        "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, \
          config_json, created_at, updated_at) \
-         VALUES (?1, 'reauth-src', 'gemini-web', 'reauth', 'directory', 'reauth-dir', NULL, ?2, ?2)",
+         VALUES ('reauth-src', 'gemini-web', 'reauth', 'directory', 'reauth-dir', NULL, ?1, ?1)",
     )
-    .bind(&tenant)
     .bind(&now)
     .execute(pool)
     .await
@@ -943,22 +940,20 @@ async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells()
         .await
         .expect("insert zombie config");
         sqlx::query(
-            "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
+            "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, \
              config_json, created_at, updated_at) \
-             VALUES (?1, 'zombie-stream', 'gemini-web', 'zombie', 'directory', 'zombie-dir', NULL, ?2, ?2)",
+             VALUES ('zombie-stream', 'gemini-web', 'zombie', 'directory', 'zombie-dir', NULL, ?1, ?1)",
         )
-        .bind(&tenant)
         .bind(&now)
         .execute(pool)
         .await
         .expect("insert zombie stream");
         sqlx::query(
-            "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+            "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
              title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
-             VALUES (?1, 'zombie-session', 'zombie-stream', 'gemini-web', 'ext-zombie', \
-             'kept history', ?2, ?2, NULL, 'fp-zombie', 0, ?2, ?2)",
+             VALUES ('zombie-session', 'zombie-stream', 'gemini-web', 'ext-zombie', \
+             'kept history', ?1, ?1, NULL, 'fp-zombie', 0, ?1, ?1)",
         )
-        .bind(&tenant)
         .bind(&now)
         .execute(pool)
         .await

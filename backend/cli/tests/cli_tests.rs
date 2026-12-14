@@ -1560,7 +1560,6 @@ fn test_conversation_outline_exposes_subagent_semantics() {
         let pool = asset_core::store::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
-        let tenant_id = "default";
         let now = "2026-10-27T00:00:00Z".to_string();
 
         let adapter = asset_core::domain::ConversationAdapter {
@@ -1718,15 +1717,14 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             ..Default::default()
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
         asset_core::store::import_conversation_sessions_sqlx(
             &pool,
-            tenant_id,
             &source,
             &[parent, child],
             false,
@@ -2316,7 +2314,6 @@ fn test_conversation_search_command_keyword_vfox() {
         let pool = asset_core::store::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
-        let tenant_id = "default";
         let now = "2026-10-25T00:00:00Z".to_string();
 
         let adapter = asset_core::domain::ConversationAdapter {
@@ -2351,10 +2348,10 @@ fn test_conversation_search_command_keyword_vfox() {
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
@@ -2410,15 +2407,9 @@ fn test_conversation_search_command_keyword_vfox() {
             ..Default::default()
         };
 
-        asset_core::store::import_conversation_sessions_sqlx(
-            &pool,
-            tenant_id,
-            &source,
-            &[session],
-            false,
-        )
-        .await
-        .expect("import session");
+        asset_core::store::import_conversation_sessions_sqlx(&pool, &source, &[session], false)
+            .await
+            .expect("import session");
     });
 
     // 1. JSON 格式搜索验证：aiwc conversation search --query vfox --format json
@@ -2482,7 +2473,6 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
         let pool = asset_core::store::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
-        let tenant_id = "default";
         let now = "2026-11-04T00:00:00Z".to_string();
 
         let adapter = asset_core::domain::ConversationAdapter {
@@ -2517,10 +2507,10 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
@@ -2568,7 +2558,6 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
 
         asset_core::store::import_conversation_sessions_sqlx(
             &pool,
-            tenant_id,
             &source,
             &[session_a, session_b],
             false,
@@ -2714,7 +2703,6 @@ fn test_conversation_batch_outline_and_prompts_cli() {
         let pool = asset_core::store::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
-        let tenant_id = "default";
         let now = "2026-11-04T00:00:00Z".to_string();
 
         let adapter = asset_core::domain::ConversationAdapter {
@@ -2749,10 +2737,10 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
@@ -2816,7 +2804,6 @@ fn test_conversation_batch_outline_and_prompts_cli() {
 
         asset_core::store::import_conversation_sessions_sqlx(
             &pool,
-            tenant_id,
             &source,
             &[session1, session2],
             false,
@@ -2902,7 +2889,6 @@ fn test_conversation_outline_layer_cli() {
         let pool = asset_core::store::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
-        let tenant_id = "default";
         let now = "2026-11-04T00:00:00Z".to_string();
 
         let adapter = asset_core::domain::ConversationAdapter {
@@ -2937,10 +2923,10 @@ fn test_conversation_outline_layer_cli() {
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
@@ -3024,15 +3010,9 @@ fn test_conversation_outline_layer_cli() {
             ..Default::default()
         };
 
-        asset_core::store::import_conversation_sessions_sqlx(
-            &pool,
-            tenant_id,
-            &source,
-            &[session1],
-            false,
-        )
-        .await
-        .expect("import session");
+        asset_core::store::import_conversation_sessions_sqlx(&pool, &source, &[session1], false)
+            .await
+            .expect("import session");
     });
 
     let mut cmd_init = aiwc_command();

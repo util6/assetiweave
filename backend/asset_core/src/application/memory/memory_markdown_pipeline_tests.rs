@@ -184,7 +184,7 @@ async fn setup_pipeline_fixture() -> (AppService, std::path::PathBuf, std::path:
 async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
     let (service, root_base, _mem_dir) = setup_pipeline_fixture().await;
     let pool = service.pool();
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let storage = service.memory_storage();
 
     let adapter = ConversationAdapter {
@@ -219,10 +219,10 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
 
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
 
@@ -239,7 +239,6 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         std::slice::from_ref(&sess1),
         false,
@@ -320,7 +319,6 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
 
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
-        tenant_id,
         &source,
         &[sess1.clone(), sess2.clone()],
         false,

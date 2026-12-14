@@ -8,8 +8,7 @@ impl AppService {
         filter: UsageDashboardFilter,
     ) -> AppResult<UsageDashboardDto> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        Ok(query_usage_dashboard_sqlx(pool, tenant_id, &filter).await?)
+        Ok(query_usage_dashboard_sqlx(pool, &filter).await?)
     }
 }
 

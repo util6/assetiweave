@@ -110,16 +110,14 @@ pub(crate) async fn fold_legacy_subagent_pseudo_turns(
     }
 
     let mut report = SubagentFoldReport::default();
-    let mut changed_tenants = Vec::new();
-    for (tenant_id, session_id) in load_candidate_sessions(pool).await? {
-        match fold_one_session(pool, &tenant_id, &session_id).await {
+    let mut changed = false;
+    for session_id in load_candidate_sessions(pool).await? {
+        match fold_one_session(pool, &session_id).await {
             Ok(Some(outcome)) => {
                 report.folded_session_count += 1;
                 report.folded_subagent_session_count += outcome.child_count;
                 report.folded_pseudo_turn_count += outcome.pseudo_turn_count;
-                if !changed_tenants.contains(&tenant_id) {
-                    changed_tenants.push(tenant_id);
-                }
+                changed = true;
             }
             Ok(None) => {}
             Err(error) => {
@@ -136,9 +134,9 @@ pub(crate) async fn fold_legacy_subagent_pseudo_turns(
 
     report.converged_subagent_session_count = converge_flat_subagent_sessions(pool).await?;
 
-    for tenant_id in &changed_tenants {
+    if changed {
         let mut tx = pool.begin().await.map_err(StoreError::external)?;
-        bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
+        bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
         tx.commit().await.map_err(StoreError::external)?;
     }
 
@@ -185,13 +183,15 @@ async fn current_data_generation(pool: &SqlitePool) -> StoreResult<FoldDataGener
             .map_err(StoreError::external)?;
     let mut source_revisions = std::collections::BTreeMap::<String, i64>::new();
     if table_exists(pool, "conversation_search_index_state").await? {
-        let rows: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT tenant_id, source_revision FROM conversation_search_index_state",
+        if let Some(source_revision) = sqlx::query_scalar::<_, i64>(
+            "SELECT source_revision FROM conversation_search_index_state LIMIT 1",
         )
-        .fetch_all(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(StoreError::external)?;
-        source_revisions.extend(rows);
+        .map_err(StoreError::external)?
+        {
+            source_revisions.insert("default".to_string(), source_revision);
+        }
     }
     Ok(FoldDataGeneration {
         session_count,
@@ -262,13 +262,13 @@ async fn converge_flat_subagent_sessions(pool: &SqlitePool) -> StoreResult<usize
 ///
 /// 刻意不用 `json_extract` 过滤：存量 `process` 里可能有非法 JSON，一条坏行就会让
 /// 整条查询报 "malformed JSON"。这里先用 LIKE 粗筛，分类交给 Rust。
-async fn load_candidate_sessions(pool: &SqlitePool) -> StoreResult<Vec<(String, String)>> {
-    sqlx::query_as::<_, (String, String)>(
-        "SELECT DISTINCT t.tenant_id, t.session_id \
+async fn load_candidate_sessions(pool: &SqlitePool) -> StoreResult<Vec<String>> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT t.session_id \
          FROM conversation_turns t \
-         JOIN conversation_sessions s ON s.tenant_id = t.tenant_id AND s.id = t.session_id \
+         JOIN conversation_sessions s ON s.id = t.session_id \
          WHERE t.process LIKE '%\"turn_kind\"%' OR trim(t.prompt) = ?1 \
-         ORDER BY t.tenant_id, t.session_id",
+         ORDER BY t.session_id",
     )
     .bind(CONTINUATION_PROMPT)
     .fetch_all(pool)
@@ -281,22 +281,17 @@ struct FoldOutcome {
     pseudo_turn_count: usize,
 }
 
-async fn fold_one_session(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    session_id: &str,
-) -> StoreResult<Option<FoldOutcome>> {
-    let Some(parent) = load_session(pool, tenant_id, session_id).await? else {
+async fn fold_one_session(pool: &SqlitePool, session_id: &str) -> StoreResult<Option<FoldOutcome>> {
+    let Some(parent) = load_session(pool, session_id).await? else {
         return Ok(None);
     };
-    let turns = load_turns(pool, tenant_id, session_id).await?;
+    let turns = load_turns(pool, session_id).await?;
     if !turns.iter().any(|turn| turn.class.is_pseudo()) {
         return Ok(None);
     }
 
     let now = Utc::now().to_rfc3339();
-    let ordinal_start =
-        next_subagent_ordinal(pool, tenant_id, &parent.source_id, &parent.external_id).await?;
+    let ordinal_start = next_subagent_ordinal(pool, &parent.source_id, &parent.external_id).await?;
     let folded = FoldContext {
         parent: &parent,
         now: &now,
@@ -308,17 +303,15 @@ async fn fold_one_session(
 
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     for child in &folded.children {
-        upsert_conversation_session_sqlx_tx(&mut tx, tenant_id, &child.session).await?;
+        upsert_conversation_session_sqlx_tx(&mut tx, &child.session).await?;
         update_conversation_session_last_cwd_sqlx_tx(
             &mut tx,
-            tenant_id,
             &child.session.id,
             child.session.last_cwd.as_deref(),
         )
         .await?;
         replace_session_snapshot_sqlx_tx(
             &mut tx,
-            tenant_id,
             crate::backend::domain::ConversationRecordKind::Session,
             &child.session,
             std::slice::from_ref(&child.turn),
@@ -327,7 +320,6 @@ async fn fold_one_session(
     }
     replace_session_snapshot_sqlx_tx(
         &mut tx,
-        tenant_id,
         crate::backend::domain::ConversationRecordKind::Session,
         &parent,
         &folded.parent_turns,
@@ -337,8 +329,7 @@ async fn fold_one_session(
     // Outbox 事件。不推进修订号的话，派生索引会一直停留在折算前的快照上，且没人
     // 知道它已经过期。这里只做"标记落后"：检索立刻切到事实回退，孤儿文档由下一次
     // 重建清理——绝不在事实事务里写索引（ADR-0023）。
-    super::conversations::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id)
-        .await?;
+    super::conversations::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
     tx.commit().await.map_err(StoreError::external)?;
 
     Ok(Some(FoldOutcome {
@@ -351,16 +342,14 @@ async fn fold_one_session(
 /// 否则会重算出 `legacy-1` 并覆盖上一次抽离子会话。
 async fn next_subagent_ordinal(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     parent_external_id: &str,
 ) -> StoreResult<i64> {
     let prefix = format!("{parent_external_id}:subagent:legacy-");
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT external_id FROM conversation_sessions \
-         WHERE tenant_id = ?1 AND source_id = ?2 AND external_id LIKE ?3 || '%'",
+         WHERE source_id = ?1 AND external_id LIKE ?2 || '%'",
     )
-    .bind(tenant_id)
     .bind(source_id)
     .bind(&prefix)
     .fetch_all(pool)
@@ -377,16 +366,14 @@ async fn next_subagent_ordinal(
 
 async fn load_session(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
 ) -> StoreResult<Option<ConversationSession>> {
     let row = sqlx::query(
         "SELECT id, source_id, adapter_id, external_id, title, project_path, started_at, \
                 updated_at, source_locator, source_fingerprint, missing, created_at, imported_at, \
                 execution_origin, execution_purpose, user_visible, last_cwd \
-         FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
+         FROM conversation_sessions WHERE id = ?1",
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_optional(pool)
     .await
@@ -445,18 +432,13 @@ struct LoadedTurn {
     parts: Vec<TriadPart>,
 }
 
-async fn load_turns(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    session_id: &str,
-) -> StoreResult<Vec<LoadedTurn>> {
+async fn load_turns(pool: &SqlitePool, session_id: &str) -> StoreResult<Vec<LoadedTurn>> {
     let rows = sqlx::query_as::<_, LegacyTurnRow>(
         "SELECT id, turn_index, prompt, process, response, started_at, ended_at, model, imported_at, \
                 usage_json \
-         FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 \
+         FROM conversation_turns WHERE session_id = ?1 \
          ORDER BY turn_index ASC, id ASC",
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -473,11 +455,10 @@ async fn load_turns(
     let part_rows: Vec<FoldPartRow> = sqlx::query_as(
         "SELECT p.turn_id, p.part_index, p.kind, p.content, p.attrs_json, p.translated_text \
              FROM conversation_turns t \
-             CROSS JOIN conversation_parts p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id \
-             WHERE t.tenant_id = ?1 AND t.session_id = ?2 \
+             CROSS JOIN conversation_parts p ON p.turn_id = t.id \
+             WHERE t.session_id = ?1 \
              ORDER BY p.turn_id ASC, p.part_index ASC",
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await

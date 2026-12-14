@@ -1,16 +1,37 @@
 use super::*;
 
 #[test]
-fn index_roots_are_isolated_by_database_and_tenant() {
+fn index_roots_are_isolated_by_database() {
     let root = std::env::temp_dir().join("assetiweave-index-root-test");
     assert_ne!(
-        conversation_search_index_root(&root.join("app.db"), "default"),
-        conversation_search_index_root(&root.join("other.db"), "default")
+        conversation_search_index_root(&root.join("app.db")),
+        conversation_search_index_root(&root.join("other.db"))
     );
-    assert_ne!(
-        conversation_search_index_root(&root.join("app.db"), "default"),
-        conversation_search_index_root(&root.join("app.db"), "tenant-b")
+    assert_eq!(
+        conversation_search_index_root(&root.join("app.db")),
+        index_root_owner_directory(&root.join("app.db")).join("index")
     );
+}
+
+#[test]
+fn legacy_default_search_index_dir_is_atomically_adopted_and_idempotent() {
+    let root = std::env::temp_dir().join(format!("assetiweave-index-adopt-{}", Uuid::new_v4()));
+    let db_path = root.join("app.db");
+    let owner_dir = index_root_owner_directory(&db_path);
+    let legacy = owner_dir.join(LEGACY_DEFAULT_TENANT_INDEX_DIR);
+    let generation = legacy.join("generation-abc");
+    write_sized_file(&generation.join("meta.json"), 16);
+
+    assert!(migrate_legacy_default_search_index_dir_if_needed(&db_path).expect("adopt legacy dir"));
+    let target = conversation_search_index_root(&db_path);
+    assert!(target.join("generation-abc").join("meta.json").is_file());
+    assert!(!legacy.exists());
+
+    // Idempotent second call returns false and preserves target.
+    assert!(!migrate_legacy_default_search_index_dir_if_needed(&db_path)
+        .expect("idempotent second call"));
+    assert!(target.join("generation-abc").join("meta.json").is_file());
+    let _ = fs::remove_dir_all(root);
 }
 
 /// 构造指定字节数的文件（内容无关，只校验落盘大小）。

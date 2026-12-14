@@ -78,12 +78,11 @@ async fn seed_source(db: &TestDb, source: &ConversationStream) {
     sqlx::query(
         r#"
         INSERT OR REPLACE INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, config_json,
+            id, adapter_id, name, kind, location, config_json,
             created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?7)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6)
         "#,
     )
-    .bind(TENANT)
     .bind(&source.id)
     .bind(&source.adapter_id)
     .bind(&source.name)
@@ -112,94 +111,73 @@ fn normalized_session(external_id: &str) -> NormalizedConversationSession {
 
 async fn seed_tombstone(db: &TestDb, external_id: &str) {
     let mut tx = db.pool().begin().await.unwrap();
-    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, TENANT, &tombstone(external_id))
+    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, &tombstone(external_id))
         .await
         .unwrap();
     tx.commit().await.unwrap();
 }
 
 async fn session_external_ids(db: &TestDb) -> Vec<String> {
-    sqlx::query_scalar(
-        "SELECT external_id FROM conversation_sessions WHERE tenant_id = ?1 ORDER BY external_id",
-    )
-    .bind(TENANT)
-    .fetch_all(db.pool())
-    .await
-    .unwrap()
+    sqlx::query_scalar("SELECT external_id FROM conversation_sessions ORDER BY external_id")
+        .fetch_all(db.pool())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
 async fn tombstone_round_trips_and_scopes_by_source_and_tenant() {
     let db = TestDb::open().await;
     let mut tx = db.pool().begin().await.unwrap();
-    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, TENANT, &tombstone("t3code:t1"))
+    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, &tombstone("t3code:t1"))
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     assert!(
-        conversation_cleanup_tombstone_exists_sqlx(db.pool(), TENANT, "source-a", "t3code:t1")
+        conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-a", "t3code:t1")
             .await
             .unwrap()
     );
     assert!(
-        !conversation_cleanup_tombstone_exists_sqlx(db.pool(), TENANT, "source-b", "t3code:t1")
+        !conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-b", "t3code:t1")
             .await
             .unwrap(),
         "tombstones must be scoped by source"
     );
     assert!(
-        !conversation_cleanup_tombstone_exists_sqlx(
-            db.pool(),
-            "other-tenant",
-            "source-a",
-            "t3code:t1"
-        )
-        .await
-        .unwrap(),
-        "tombstones must be scoped by tenant"
+        !conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-a", "t3code:t2")
+            .await
+            .unwrap()
     );
-    assert!(!conversation_cleanup_tombstone_exists_sqlx(
-        db.pool(),
-        TENANT,
-        "source-a",
-        "t3code:t2"
-    )
-    .await
-    .unwrap());
 }
 
 #[tokio::test]
 async fn tombstone_upsert_refreshes_category_and_cleaned_at() {
     let db = TestDb::open().await;
     let mut tx = db.pool().begin().await.unwrap();
-    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, TENANT, &tombstone("t3code:t1"))
+    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, &tombstone("t3code:t1"))
         .await
         .unwrap();
     let mut updated = tombstone("t3code:t1");
     updated.category = Some("missing_migrated".to_string());
     updated.cleaned_at = "2026-12-01T00:00:00Z".to_string();
-    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, TENANT, &updated)
+    upsert_conversation_cleanup_tombstone_sqlx_tx(&mut tx, &updated)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let row: (String, Option<String>, String) = sqlx::query_as(
-        "SELECT session_id, category, cleaned_at FROM conversation_cleanup_tombstones WHERE tenant_id = ?1",
+        "SELECT session_id, category, cleaned_at FROM conversation_cleanup_tombstones",
     )
-    .bind(TENANT)
     .fetch_one(db.pool())
     .await
     .unwrap();
     assert_eq!(row.1.as_deref(), Some("missing_migrated"));
     assert_eq!(row.2, "2026-12-01T00:00:00Z");
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_cleanup_tombstones WHERE tenant_id = ?1",
-    )
-    .bind(TENANT)
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_cleanup_tombstones")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
     assert_eq!(count, 1, "identity is unique per tenant/source/external id");
 }
 
@@ -211,7 +189,7 @@ async fn basic_import_skips_tombstoned_sessions_and_keeps_others_intact() {
     seed_tombstone(&db, "noise").await;
 
     let sessions = vec![normalized_session("noise"), normalized_session("keep")];
-    let result = import_conversation_sessions_sqlx(db.pool(), TENANT, &source, &sessions, false)
+    let result = import_conversation_sessions_sqlx(db.pool(), &source, &sessions, false)
         .await
         .unwrap();
 
@@ -229,29 +207,16 @@ async fn tombstone_does_not_block_other_sources_with_same_external_id() {
     seed_source(&db, &source_b).await;
     seed_tombstone(&db, "shared").await;
 
-    import_conversation_sessions_sqlx(
-        db.pool(),
-        TENANT,
-        &source_a,
-        &[normalized_session("shared")],
-        false,
-    )
-    .await
-    .unwrap();
-    import_conversation_sessions_sqlx(
-        db.pool(),
-        TENANT,
-        &source_b,
-        &[normalized_session("shared")],
-        false,
-    )
-    .await
-    .unwrap();
+    import_conversation_sessions_sqlx(db.pool(), &source_a, &[normalized_session("shared")], false)
+        .await
+        .unwrap();
+    import_conversation_sessions_sqlx(db.pool(), &source_b, &[normalized_session("shared")], false)
+        .await
+        .unwrap();
 
     let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT source_id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'shared'",
+        "SELECT source_id FROM conversation_sessions WHERE external_id = 'shared'",
     )
-    .bind(TENANT)
     .fetch_all(db.pool())
     .await
     .unwrap();
@@ -272,7 +237,6 @@ async fn full_sync_advanced_import_skips_tombstoned_sessions_and_does_not_resurr
     // 先正常导入，模拟"清理前"的库状态。
     import_conversation_sessions_advanced_sqlx(
         db.pool(),
-        TENANT,
         &source,
         &sessions,
         Some(&discovered),
@@ -296,14 +260,12 @@ async fn full_sync_advanced_import_skips_tombstoned_sessions_and_does_not_resurr
 
     // 人工清理 noise 后，下一轮全量同步不得把它复活。
     seed_tombstone(&db, "noise").await;
-    sqlx::query("DELETE FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'noise'")
-        .bind(TENANT)
+    sqlx::query("DELETE FROM conversation_sessions WHERE external_id = 'noise'")
         .execute(db.pool())
         .await
         .unwrap();
     let result = import_conversation_sessions_advanced_sqlx(
         db.pool(),
-        TENANT,
         &source,
         &sessions,
         Some(&discovered),
@@ -352,12 +314,11 @@ async fn insert_session(db: &TestDb, seed: &SessionSeed) -> String {
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title, project_path,
+            id, source_id, adapter_id, external_id, title, project_path,
             missing, created_at, imported_at, execution_origin, execution_purpose, user_visible
-        ) VALUES (?1, ?2, ?3, 'codex', ?4, ?5, '/tmp/project', ?6, ?7, ?7, ?8, ?9, ?10)
+        ) VALUES (?1, ?2, 'codex', ?3, ?4, '/tmp/project', ?5, ?6, ?6, ?7, ?8, ?9)
         "#,
     )
-    .bind(TENANT)
     .bind(&session_id)
     .bind(seed.source_id)
     .bind(seed.external_id)
@@ -375,11 +336,10 @@ async fn insert_session(db: &TestDb, seed: &SessionSeed) -> String {
     sqlx::query(
         r#"
         INSERT INTO conversation_turns (
-            tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
-        ) VALUES (?1, ?2, ?3, 0, 'hello', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')
+            id, session_id, turn_index, prompt, started_at, imported_at
+        ) VALUES (?1, ?2, 0, 'hello', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')
         "#,
     )
-    .bind(TENANT)
     .bind(&turn_id)
     .bind(&session_id)
     .execute(db.pool())
@@ -387,11 +347,10 @@ async fn insert_session(db: &TestDb, seed: &SessionSeed) -> String {
     .expect("insert turn");
     sqlx::query(
         r#"
-        INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content)
-        VALUES (?1, ?2, 0, X'00', 'text', 'world')
+        INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
+        VALUES (?1, 0, X'00', 'text', 'world')
         "#,
     )
-    .bind(TENANT)
     .bind(&turn_id)
     .execute(db.pool())
     .await
@@ -432,7 +391,6 @@ async fn candidate_query_returns_normal_and_missing_sessions_with_derived_metric
 
     let rows = list_conversation_cleanup_candidates_sqlx(
         db.pool(),
-        TENANT,
         ConversationCleanupCandidateFilter {
             include_missing: true,
             ..Default::default()
@@ -487,7 +445,6 @@ async fn candidate_query_honours_source_and_missing_filters_without_touching_lis
 
     let visible_only = list_conversation_cleanup_candidates_sqlx(
         db.pool(),
-        TENANT,
         ConversationCleanupCandidateFilter::default(),
     )
     .await
@@ -502,7 +459,6 @@ async fn candidate_query_honours_source_and_missing_filters_without_touching_lis
 
     let source_scoped = list_conversation_cleanup_candidates_sqlx(
         db.pool(),
-        TENANT,
         ConversationCleanupCandidateFilter {
             source_id: Some("source-a"),
             include_missing: true,
@@ -518,7 +474,7 @@ async fn candidate_query_honours_source_and_missing_filters_without_touching_lis
     source_scoped_externals.sort_unstable();
     assert_eq!(source_scoped_externals, vec!["normal", "zombie"]);
 
-    let listed = list_conversation_sessions_sqlx(db.pool(), TENANT, None, None, None, 50, 0)
+    let listed = list_conversation_sessions_sqlx(db.pool(), None, None, None, 50, 0)
         .await
         .unwrap();
     assert!(
@@ -539,11 +495,10 @@ async fn insert_session_tree(
     for part_index in 1..parts_per_turn {
         sqlx::query(
             r#"
-            INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content)
-            VALUES (?1, ?2, ?3, X'00', 'text', 'world')
+            INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
+            VALUES (?1, ?2, X'00', 'text', 'world')
             "#,
         )
-        .bind(TENANT)
         .bind(&first_turn_id)
         .bind(part_index)
         .execute(db.pool())
@@ -555,11 +510,10 @@ async fn insert_session_tree(
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (
-                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, ?4, 'hello', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')
+                id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, 'hello', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')
             "#,
         )
-        .bind(TENANT)
         .bind(&turn_id)
         .bind(&session_id)
         .bind(turn_index)
@@ -569,11 +523,10 @@ async fn insert_session_tree(
         for part_index in 0..parts_per_turn {
             sqlx::query(
                 r#"
-                INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content)
-                VALUES (?1, ?2, ?3, X'00', 'text', 'world')
+                INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
+                VALUES (?1, ?2, X'00', 'text', 'world')
                 "#,
             )
-            .bind(TENANT)
             .bind(&turn_id)
             .bind(part_index)
             .execute(db.pool())
@@ -588,13 +541,12 @@ async fn seed_search_health(db: &TestDb, health: &str) -> i64 {
     sqlx::query(
         r#"
         INSERT INTO conversation_search_index_state (
-            tenant_id, index_instance_id, schema_version, tokenizer_version,
+            id, index_instance_id, schema_version, tokenizer_version,
             corpus_policy_version, source_revision, health, updated_at
-        ) VALUES (?1, 'test-index', 1, 1, 1, 3, ?2, '2026-11-30T00:00:00Z')
-        ON CONFLICT(tenant_id) DO UPDATE SET health = excluded.health, source_revision = 3
+        ) VALUES (1, 'test-index', 1, 1, 1, 3, ?1, '2026-11-30T00:00:00Z')
+        ON CONFLICT(id) DO UPDATE SET health = excluded.health, source_revision = 3
         "#,
     )
-    .bind(TENANT)
     .bind(health)
     .execute(db.pool())
     .await
@@ -603,26 +555,20 @@ async fn seed_search_health(db: &TestDb, health: &str) -> i64 {
 }
 
 async fn count_rows(db: &TestDb, table: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM {table} WHERE tenant_id = ?1"
-    )))
-    .bind(TENANT)
-    .fetch_one(db.pool())
-    .await
-    .unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+        .fetch_one(db.pool())
+        .await
+        .unwrap()
 }
 
 /// 检索索引状态快照：`(source_revision, health)`。
 ///
 /// 用于验证回滚后检索修订号与索引健康度都回到删除前的值，而不是用硬编码常量。
 async fn search_state_snapshot(db: &TestDb) -> (i64, String) {
-    sqlx::query_as(
-        "SELECT source_revision, health FROM conversation_search_index_state WHERE tenant_id = ?1",
-    )
-    .bind(TENANT)
-    .fetch_one(db.pool())
-    .await
-    .unwrap()
+    sqlx::query_as("SELECT source_revision, health FROM conversation_search_index_state")
+        .fetch_one(db.pool())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -660,7 +606,6 @@ async fn cascade_delete_removes_descendants_and_parts_and_bumps_search_revision(
 
     let result = delete_conversation_sessions_cascade_sqlx(
         db.pool(),
-        TENANT,
         std::slice::from_ref(&parent_id),
         Some("low_value_noise"),
         Some("manual"),
@@ -689,14 +634,13 @@ async fn cascade_delete_removes_descendants_and_parts_and_bumps_search_revision(
     assert_eq!(count_rows(&db, "conversation_turns").await, 1);
     assert_eq!(count_rows(&db, "conversation_parts").await, 1);
     assert!(
-        conversation_cleanup_tombstone_exists_sqlx(db.pool(), TENANT, "source-a", "parent")
+        conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-a", "parent")
             .await
             .unwrap()
     );
 
     let audit = crate::backend::application::conversations::conversation_maintenance_ops::audit_conversation_data_sqlx(
         db.pool(),
-        TENANT,
         Some("session"),
         None,
         false,
@@ -730,7 +674,6 @@ async fn cascade_delete_reports_unknown_ids_and_only_tombstones_deleted_roots() 
 
     let result = delete_conversation_sessions_cascade_sqlx(
         db.pool(),
-        TENANT,
         &[parent_id, "conversation-session-does-not-exist".to_string()],
         None,
         None,
@@ -747,7 +690,6 @@ async fn cascade_delete_reports_unknown_ids_and_only_tombstones_deleted_roots() 
     assert_eq!(result.tombstoned[0].category, None);
     assert!(!conversation_cleanup_tombstone_exists_sqlx(
         db.pool(),
-        TENANT,
         "source-a",
         "conversation-session-does-not-exist"
     )
@@ -766,7 +708,6 @@ async fn cascade_delete_tx_rolls_back_facts_and_tombstone_together() {
         let mut tx = db.pool().begin().await.unwrap();
         let result = delete_conversation_sessions_cascade_sqlx_tx(
             &mut tx,
-            TENANT,
             std::slice::from_ref(&parent_id),
             None,
             None,
@@ -782,7 +723,7 @@ async fn cascade_delete_tx_rolls_back_facts_and_tombstone_together() {
     assert_eq!(count_rows(&db, "conversation_turns").await, 1);
     assert_eq!(count_rows(&db, "conversation_parts").await, 1);
     assert!(
-        !conversation_cleanup_tombstone_exists_sqlx(db.pool(), TENANT, "source-a", "parent")
+        !conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-a", "parent")
             .await
             .unwrap(),
         "tombstone must never outlive a rolled back deletion"

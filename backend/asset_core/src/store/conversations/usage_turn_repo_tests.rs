@@ -6,13 +6,12 @@ const TENANT: &str = "usage-turn-tenant";
 
 async fn seed_session(pool: &SqlitePool, session_id: &str) {
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at, execution_origin, \
             user_visible) \
-         VALUES (?1, ?2, 'src', 'adapter', ?2, 'S', '2026-11-01T00:00:00Z', \
+         VALUES (?1, 'src', 'adapter', ?1, 'S', '2026-11-01T00:00:00Z', \
             '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
     )
-    .bind(TENANT)
     .bind(session_id)
     .execute(pool)
     .await
@@ -27,11 +26,10 @@ async fn seed_turn(
     usage_json: Option<&str>,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, ?3, ?4, 'q', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5, ?6)",
+         VALUES (?1, ?2, ?3, 'q', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4, ?5)",
     )
-    .bind(TENANT)
     .bind(format!("turn-{session_id}-{turn_index}"))
     .bind(session_id)
     .bind(turn_index)
@@ -60,7 +58,7 @@ async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
         "session-a".to_string(),
         "sess'); DROP TABLE conversation_turns; --".to_string(),
     ];
-    let builder = build_usage_provider_models_for_sessions_query(TENANT, &session_ids);
+    let builder = build_usage_provider_models_for_sessions_query(&session_ids);
     let explain = format!("EXPLAIN QUERY PLAN {}", builder.sql().as_ref());
     let mut query = sqlx::query(sqlx::AssertSqlSafe(explain)).bind(TENANT);
     for session_id in &session_ids {
@@ -79,12 +77,12 @@ async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
         "session filter must not scan a json_each subquery: {plan}"
     );
     assert!(
-        plan.contains("idx_conversation_turns_tenant_session"),
+        plan.contains("idx_conversation_turns_session"),
         "session filter should use the tenant/session index: {plan}"
     );
 
     // 绑定而非拼接：注入样式的 id 不会破坏表，真实会话仍正常返回模型。
-    let rows = load_usage_provider_models_for_sessions_sqlx(&pool, TENANT, &session_ids)
+    let rows = load_usage_provider_models_for_sessions_sqlx(&pool, &session_ids)
         .await
         .expect("load usage provider models");
     assert_eq!(rows, vec![("openai".to_string(), "gpt-5".to_string())]);
@@ -143,10 +141,9 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
     )
     .await;
 
-    let rows =
-        load_usage_provider_models_for_sessions_sqlx(&pool, TENANT, &["session-a".to_string()])
-            .await
-            .expect("load usage provider models");
+    let rows = load_usage_provider_models_for_sessions_sqlx(&pool, &["session-a".to_string()])
+        .await
+        .expect("load usage provider models");
     assert_eq!(
         rows,
         vec![
@@ -157,14 +154,13 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
 
     let both = load_usage_provider_models_for_sessions_sqlx(
         &pool,
-        TENANT,
         &["session-a".to_string(), "session-b".to_string()],
     )
     .await
     .expect("load usage provider models for both sessions");
     assert!(both.contains(&("google".to_string(), "gemini-3".to_string())));
 
-    let none = load_usage_provider_models_for_sessions_sqlx(&pool, TENANT, &[])
+    let none = load_usage_provider_models_for_sessions_sqlx(&pool, &[])
         .await
         .expect("empty session list");
     assert!(none.is_empty());
@@ -172,12 +168,11 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
 
 async fn seed_web_session(pool: &SqlitePool, session_id: &str) {
     sqlx::query(
-        "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+        "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at) \
-         VALUES (?1, ?2, 'src-web', 'web-adapter', ?2, 'W', '2026-11-01T00:00:00Z', \
+         VALUES (?1, 'src-web', 'web-adapter', ?1, 'W', '2026-11-01T00:00:00Z', \
             '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
-    .bind(TENANT)
     .bind(session_id)
     .execute(pool)
     .await
@@ -186,11 +181,10 @@ async fn seed_web_session(pool: &SqlitePool, session_id: &str) {
 
 async fn seed_web_turn(pool: &SqlitePool, session_id: &str, turn_index: i64, model: Option<&str>) {
     sqlx::query(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, \
+        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, \
             started_at, imported_at, model) \
-         VALUES (?1, ?2, ?3, ?4, 'wq', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+         VALUES (?1, ?2, ?3, 'wq', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4)",
     )
-    .bind(TENANT)
     .bind(format!("wturn-{session_id}-{turn_index}"))
     .bind(session_id)
     .bind(turn_index)
@@ -222,7 +216,7 @@ async fn observed_models_include_turns_without_usage_and_web_records_preserving_
     seed_web_turn(&pool, "web-obs", 2, Some("  ")).await;
 
     // 原有计费接口仍只看带 usage_json 的记录
-    let usage_only = load_distinct_usage_provider_models_sqlx(&pool, TENANT)
+    let usage_only = load_distinct_usage_provider_models_sqlx(&pool)
         .await
         .expect("usage only");
     assert_eq!(
@@ -234,7 +228,7 @@ async fn observed_models_include_turns_without_usage_and_web_records_preserving_
     );
 
     // 全量观测接口包含无用量轮次与网页记录，且对同一模型保留非空 provider
-    let observed = load_distinct_observed_provider_models_sqlx(&pool, TENANT)
+    let observed = load_distinct_observed_provider_models_sqlx(&pool)
         .await
         .expect("observed models");
     assert_eq!(
@@ -257,7 +251,6 @@ async fn observed_models_include_turns_without_usage_and_web_records_preserving_
 
     let session_observed = load_observed_provider_models_for_sessions_sqlx(
         &pool,
-        TENANT,
         &["session-obs".to_string()],
         ConversationRecordKind::Session,
     )
@@ -274,7 +267,6 @@ async fn observed_models_include_turns_without_usage_and_web_records_preserving_
 
     let web_observed = load_observed_provider_models_for_sessions_sqlx(
         &pool,
-        TENANT,
         &["web-obs".to_string()],
         ConversationRecordKind::Web,
     )

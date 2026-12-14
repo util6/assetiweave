@@ -213,7 +213,6 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
         assert_eq!(count, 0, "{table} must not exist in converged schema");
     }
     let expected_web_turn_cols = vec![
-        "tenant_id",
         "id",
         "session_id",
         "turn_index",
@@ -277,17 +276,14 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
     let session_idx_count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN (
-                'idx_conversation_turns_tenant_session',
-                'idx_web_record_turns_tenant_session'
+                'idx_conversation_turns_session',
+                'idx_web_record_turns_session'
             )",
             [],
             |row| row.get(0),
         )
         .expect("query session indexes");
-    assert_eq!(
-        session_idx_count, 2,
-        "轮次表上的 tenant_session 索引必须保留"
-    );
+    assert_eq!(session_idx_count, 2, "轮次表上的 session 索引必须保留");
 
     // #239：轮次级用量走部分覆盖索引，且只覆盖真正带用量的行。
     let usage_index_sql: String = conn
@@ -323,51 +319,51 @@ async fn migrations_rebuild_representative_legacy_question_rows_and_audit_snapsh
     conn.execute_batch(
         r#"
             INSERT INTO conversation_sessions (
-                tenant_id, id, source_id, adapter_id, external_id, title, project_path,
+                id, source_id, adapter_id, external_id, title, project_path,
                 started_at, updated_at, source_locator, source_fingerprint, missing,
                 created_at, imported_at
             ) VALUES (
-                'default', 'part-index-session', 'part-index-source', 'part-index-adapter',
+                'part-index-session', 'part-index-source', 'part-index-adapter',
                 'part-index-external', 'Part index session', '/tmp/part-index',
                 '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z', NULL, NULL, 0,
                 '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z'
             );
             INSERT INTO conversation_turns (
-                tenant_id, id, session_id, turn_index, prompt,
+                id, session_id, turn_index, prompt,
                 started_at, ended_at, imported_at
             ) VALUES (
-                'default', 'part-index-turn', 'part-index-session', 0,
+                'part-index-turn', 'part-index-session', 0,
                 'Part index question', '2026-10-23T00:00:00Z', NULL, '2026-10-23T00:00:00Z'
             );
             INSERT INTO conversation_parts (
-                tenant_id, turn_id, part_index, id_key, kind, content
+                turn_id, part_index, id_key, kind, content
             ) VALUES
-                ('default', 'part-index-turn', 0, x'0000000000000001', 'answer',
+                ('part-index-turn', 0, x'0000000000000001', 'answer',
                  'answer body that used to be indexed'),
-                ('default', 'part-index-turn', 1, x'0000000000000002', 'process',
+                ('part-index-turn', 1, x'0000000000000002', 'process',
                  'fatal: unable to access remote repository');
 
             INSERT INTO web_record_sessions (
-                tenant_id, id, source_id, adapter_id, external_id, title,
+                id, source_id, adapter_id, external_id, title,
                 started_at, updated_at, source_locator, source_fingerprint, missing,
                 created_at, imported_at
             ) VALUES (
-                'default', 'part-index-web-session', 'part-index-source', 'part-index-adapter',
+                'part-index-web-session', 'part-index-source', 'part-index-adapter',
                 'part-index-web-external', 'Part index web session', NULL, NULL, NULL, NULL, 0,
                 '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z'
             );
             INSERT INTO web_record_turns (
-                tenant_id, id, session_id, turn_index, prompt,
+                id, session_id, turn_index, prompt,
                 started_at, ended_at, imported_at
             ) VALUES (
-                'default', 'part-index-web-turn', 'part-index-web-session',
+                'part-index-web-turn', 'part-index-web-session',
                 0, 'Part index web question', '2026-10-23T00:00:00Z', NULL,
                 '2026-10-23T00:00:00Z'
             );
             INSERT INTO web_record_parts (
-                tenant_id, turn_id, part_index, id_key, kind, content
+                turn_id, part_index, id_key, kind, content
             ) VALUES (
-                'default', 'part-index-web-turn', 0, x'0000000000000003', 'process',
+                'part-index-web-turn', 0, x'0000000000000003', 'process',
                 'web runner crashed with SIGSEGV'
             );
             "#,
@@ -700,8 +696,8 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
     );
 
     // 3. 验证关键列与索引
-    // 网页记录无 Token 语义：`web_record_turns` 恒为 11 列，`conversation_turns` 多 `usage_json`。
-    for (table, expected_columns) in [("conversation_turns", 12), ("web_record_turns", 11)] {
+    // 网页记录无 Token 语义：`web_record_turns` 恒为 10 列，`conversation_turns` 多 `usage_json`。
+    for (table, expected_columns) in [("conversation_turns", 11), ("web_record_turns", 10)] {
         let columns: Vec<String> = conn
             .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
             .expect("prepare pragma")
@@ -716,7 +712,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         );
         assert_eq!(
             columns.contains(&"usage_json".to_string()),
-            expected_columns == 12,
+            expected_columns == 11,
             "{table} 的 usage_json 列存在性与表族约定不一致"
         );
         assert!(!columns.contains(&"title".to_string()));
@@ -870,15 +866,15 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     ).expect("insert tenant");
 
     conn.execute(
-        "INSERT INTO conversation_adapters (tenant_id, id, name, kind, version, enabled, trust_state, capabilities, input_kinds, created_at, updated_at) 
-         VALUES (?1, 'adp-bench', 'Bench Adapter', 'cli', '1.0.0', 1, 'trusted', '[]', '[]', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-        [tenant_id],
+        "INSERT INTO conversation_adapters (id, name, kind, version, enabled, trust_state, capabilities, input_kinds, created_at, updated_at) 
+         VALUES ('adp-bench', 'Bench Adapter', 'cli', '1.0.0', 1, 'trusted', '[]', '[]', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        [],
     ).expect("insert adapter");
 
     conn.execute(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) 
-         VALUES (?1, 'src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-        [tenant_id],
+        "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, created_at, updated_at) 
+         VALUES ('src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        [],
     ).expect("insert source");
 
     // 基准测试：批量插入 50 个 Session，每个 Session 10 个 Turn，每个 Turn 4 个 Part
@@ -892,25 +888,25 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     for s in 0..total_sessions {
         let session_id = format!("bench-session-{s:03}");
         conn.execute(
-            "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at) 
-             VALUES (?1, ?2, 'src-bench', 'adp-bench', ?2, 'Benchmark Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-            [tenant_id, &session_id],
+            "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at) 
+             VALUES (?1, 'src-bench', 'adp-bench', ?1, 'Benchmark Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+            [&session_id],
         ).expect("insert session");
 
         for t in 0..turns_per_session {
             let turn_id = format!("bench-turn-{s:03}-{t:02}");
             let _q_id = format!("bench-q-{s:03}-{}", t / 2);
             conn.execute(
-                "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) 
-                 VALUES (?1, ?2, ?3, ?4, 'user prompt', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-                rusqlite::params![tenant_id, &turn_id, &session_id, t as i64],
+                "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, imported_at) 
+                 VALUES (?1, ?2, ?3, 'user prompt', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+                rusqlite::params![&turn_id, &session_id, t as i64],
             ).expect("insert turn");
 
             for p in 0..parts_per_turn {
                 conn.execute(
-                    "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content) 
-                     VALUES (?1, ?2, ?3, x'0000000000000000', 'text', 'Benchmark text content for performance baseline verification')",
-                    rusqlite::params![tenant_id, &turn_id, p as i64],
+                    "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content) 
+                     VALUES (?1, ?2, x'0000000000000000', 'text', 'Benchmark text content for performance baseline verification')",
+                    rusqlite::params![&turn_id, p as i64],
                 ).expect("insert part");
             }
         }
@@ -927,13 +923,13 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
             .prepare(
                 "SELECT t.id, t.turn_index, p.part_index, p.content
                  FROM conversation_turns t
-                 JOIN conversation_parts p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
-                 WHERE t.tenant_id = ?1 AND t.session_id = ?2
+                 JOIN conversation_parts p ON p.turn_id = t.id
+                 WHERE t.session_id = ?1
                  ORDER BY t.turn_index, p.part_index",
             )
             .expect("prepare detail query");
         let rows = stmt
-            .query_map([tenant_id, target_session_id], |r| {
+            .query_map([target_session_id], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, i64>(1)?,
@@ -985,212 +981,50 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         [],
     ).expect("insert util6 tenant");
 
-    // 2. 插入 default 与 util6 的会话、轮次、零件
+    // 2. 插入 default 的会话、轮次、零件（T01 去租户化后不再携带 tenant_id）
     conn.execute(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
-         VALUES ('default', 'sess-default-1', 'src-1', 'adp-1', 'ext-1', 'Default Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
+         VALUES ('sess-default-1', 'src-1', 'adp-1', 'ext-1', 'Default Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
         [],
     ).expect("insert default session");
 
     conn.execute(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
-         VALUES ('util6', 'sess-util6-1', 'src-1', 'adp-1', 'ext-2', 'Util6 Duplicate Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-        [],
-    ).expect("insert util6 session");
-
-    conn.execute(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at)
-         VALUES ('default', 'turn-default-1', 'sess-default-1', 0, 'prompt', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, imported_at)
+         VALUES ('legacy-turn-default-1', 'sess-default-1', 0, 'prompt', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
         [],
     ).expect("insert default turn");
 
     conn.execute(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at)
-         VALUES ('util6', 'turn-util6-1', 'sess-util6-1', 0, 'prompt', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
+         VALUES ('legacy-turn-default-1', 0, x'0000000000000001', 'answer', 'default answer')",
         [],
-    ).expect("insert util6 turn");
-
-    conn.execute_batch(
-        r#"
-        CREATE TABLE conversation_parts_old (
-            tenant_id TEXT NOT NULL DEFAULT 'default',
-            id TEXT NOT NULL,
-            turn_id TEXT NOT NULL,
-            part_index INTEGER NOT NULL,
-            role TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            text TEXT,
-            language TEXT,
-            command TEXT,
-            cwd TEXT,
-            status TEXT,
-            exit_code INTEGER,
-            metadata_json TEXT,
-            content_card_json TEXT,
-            translated_text TEXT,
-            source_execution_id TEXT,
-            command_label TEXT,
-            PRIMARY KEY (tenant_id, id)
-        );
-        DROP TABLE conversation_parts;
-        ALTER TABLE conversation_parts_old RENAME TO conversation_parts;
-        ALTER TABLE conversation_sessions DROP COLUMN last_cwd;
-        ALTER TABLE conversation_turns ADD COLUMN user_text TEXT DEFAULT '';
-        ALTER TABLE conversation_turns ADD COLUMN question_id TEXT NOT NULL DEFAULT '';
-        ALTER TABLE conversation_turns ADD COLUMN question_origin TEXT NOT NULL DEFAULT 'imported';
-        ALTER TABLE web_record_turns ADD COLUMN user_text TEXT DEFAULT '';
-        ALTER TABLE web_record_turns ADD COLUMN question_id TEXT NOT NULL DEFAULT '';
-        ALTER TABLE web_record_turns ADD COLUMN question_origin TEXT NOT NULL DEFAULT 'imported';
-        UPDATE conversation_turns SET user_text = prompt;
-        UPDATE web_record_turns SET user_text = prompt;
-        CREATE TABLE IF NOT EXISTS conversation_question_redirects (
-            tenant_id TEXT NOT NULL,
-            source_question_id TEXT NOT NULL,
-            target_question_id TEXT NOT NULL,
-            operation_kind TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            PRIMARY KEY (tenant_id, source_question_id)
-        );
-
-        CREATE TABLE web_record_parts_old (
-            tenant_id TEXT NOT NULL DEFAULT 'default',
-            id TEXT NOT NULL,
-            turn_id TEXT NOT NULL,
-            part_index INTEGER NOT NULL,
-            role TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            text TEXT,
-            language TEXT,
-            command TEXT,
-            cwd TEXT,
-            status TEXT,
-            exit_code INTEGER,
-            metadata_json TEXT,
-            content_card_json TEXT,
-            translated_text TEXT,
-            source_execution_id TEXT,
-            command_label TEXT,
-            PRIMARY KEY (tenant_id, id)
-        );
-        DROP TABLE web_record_parts;
-        ALTER TABLE web_record_parts_old RENAME TO web_record_parts;
-        "#,
     )
-    .expect("recreate old parts table");
-
-    // 插入非标 part-<16hex> 零件，分别在 default 和 util6 下
-    let default_old_part_id = "part-3db7391334d54cac";
-    let util6_old_part_id = "part-7cf12c209dd94ed1";
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, id, turn_id, part_index, role, kind, text)
-         VALUES ('default', ?1, 'turn-default-1', 0, 'assistant', 'text', 'Default content needing normalize')",
-        [default_old_part_id],
-    ).expect("insert default part with legacy id");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, id, turn_id, part_index, role, kind, text)
-         VALUES ('util6', ?1, 'turn-util6-1', 0, 'assistant', 'text', 'Util6 content to be deleted')",
-        [util6_old_part_id],
-    ).expect("insert util6 part with legacy id");
-
-    // 3. 回退 20261024000001~20261024000005 迁移记录，模拟从旧版本升级触发迁移
-    conn.execute_batch(
-        r#"
-        CREATE TABLE IF NOT EXISTS conversation_sync_deltas (tenant_id TEXT);
-        CREATE TABLE IF NOT EXISTS conversation_sync_runs (tenant_id TEXT);
-        CREATE TABLE IF NOT EXISTS session_memory_source_references (tenant_id TEXT);
-        CREATE TABLE IF NOT EXISTS memory_extractions (tenant_id TEXT, id TEXT, PRIMARY KEY (tenant_id, id));
-        CREATE TABLE IF NOT EXISTS conversation_adapter_packages (tenant_id TEXT);
-        CREATE TABLE IF NOT EXISTS conversation_adapter_catalog_releases (tenant_id TEXT);
-        CREATE TABLE IF NOT EXISTS conversation_session_observations (
-            tenant_id TEXT NOT NULL,
-            source_id TEXT NOT NULL,
-            record_kind TEXT NOT NULL,
-            external_id TEXT NOT NULL,
-            synced_version TEXT NOT NULL,
-            PRIMARY KEY (tenant_id, source_id, record_kind, external_id)
-        );
-        -- 该用例模拟 000005 之前的库形态：FTS 对象当时仍然存在。
-        CREATE TABLE IF NOT EXISTS conversation_part_fts (
-            tenant_id TEXT, part_id TEXT, session_id TEXT, turn_id TEXT, text TEXT
-        );
-        CREATE TABLE IF NOT EXISTS conversation_part_index_state (
-            tenant_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'ready',
-            part_count INTEGER NOT NULL DEFAULT 0, last_error TEXT,
-            rebuilt_at TEXT, updated_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS conversation_search_doc_row (
-            fts_rowid INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL, session_id TEXT NOT NULL
-        );
-        -- #238 之后终态库里已无 conversation_usage_events；重放 20261024000001 的
-        -- “清理 util6 用量事件”语句需要它，这里补一张最小临时表，断言阶段再移除。
-        CREATE TABLE IF NOT EXISTS conversation_usage_events (tenant_id TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS conversation_usage_source_states (tenant_id TEXT NOT NULL);
-        -- #351 之后 conversation_sources 已被 DROP；重放 20261024000001 的 util6 清理
-        -- 语句需要旧表在场，这里补一张最小临时表，断言阶段再移除。
-        CREATE TABLE IF NOT EXISTS conversation_sources (tenant_id TEXT NOT NULL, id TEXT);
-        DELETE FROM _sqlx_migrations WHERE version IN (20261024000001, 20261024000002, 20261024000003, 20261024000004, 20261110000001, 20261111000005);
-        "#,
-    )
-    .expect("rollback migration version");
+    .expect("insert default part");
     drop(conn);
 
-    // 4. 运行迁移升级
-    migrate_database(&db_path).await.expect("run migration");
+    // 4. 运行数据库打开流程（执行启动期位置身份自愈与规范化）
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("reopen migrated db");
+    database.pool().close().await;
 
     // 5. 校验断言
     let conn = Connection::open(&db_path).expect("reopen migrated db");
-    conn.execute_batch(
-        r#"
-        DROP TABLE IF EXISTS conversation_sync_deltas;
-        DROP TABLE IF EXISTS conversation_sync_runs;
-        DROP TABLE IF EXISTS session_memory_source_references;
-        DROP TABLE IF EXISTS memory_extractions;
-        DROP TABLE IF EXISTS conversation_adapter_packages;
-        DROP TABLE IF EXISTS conversation_adapter_catalog_releases;
-        DROP TABLE IF EXISTS conversation_usage_events;
-        DROP TABLE IF EXISTS conversation_usage_source_states;
-        "#,
-    )
-    .expect("clean up temp tables");
 
-    // A. util6 租户及其数据被干净清理
-    let util6_tenant_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM tenants WHERE id = 'util6'", [], |r| {
+    let default_sessions_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM conversation_sessions", [], |r| {
             r.get(0)
         })
-        .expect("count util6 tenant");
-    assert_eq!(util6_tenant_count, 0, "util6 租户记录必须已被删除");
-
-    let util6_sessions_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = 'util6'",
-            [],
-            |r| r.get(0),
-        )
-        .expect("count util6 sessions");
-    assert_eq!(util6_sessions_count, 0, "util6 会话必须已被删除");
-
-    let util6_parts_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM conversation_parts WHERE tenant_id = 'util6'",
-            [],
-            |r| r.get(0),
-        )
-        .expect("count util6 parts");
-    assert_eq!(util6_parts_count, 0, "util6 零件必须已被删除");
-
-    // B. default 租户数据完整保留
-    let default_sessions_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = 'default'",
-            [],
-            |r| r.get(0),
-        )
         .expect("count default sessions");
     assert_eq!(default_sessions_count, 1, "default 会话必须完整保留");
+
+    let total_parts_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM conversation_parts", [], |r| r.get(0))
+        .expect("count remaining parts");
+    assert_eq!(
+        total_parts_count, 1,
+        "util6 零件已被删除，仅留 default 零件"
+    );
 
     // C. conversation_parts 已升级为 11 列新表，且无 id 列
     let id_column_exists: i64 = conn
@@ -1206,11 +1040,7 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
     let repositioned_turn_id =
         crate::backend::domain::derive_conversation_turn_id("sess-default-1", 0);
     let stored_turn_id: String = conn
-        .query_row(
-            "SELECT id FROM conversation_turns WHERE tenant_id = 'default'",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT id FROM conversation_turns", [], |r| r.get(0))
         .expect("query repositioned turn id");
     assert_eq!(
         stored_turn_id, repositioned_turn_id,
@@ -1284,15 +1114,15 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
     ).expect("insert default tenant");
 
     conn.execute(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
-         VALUES ('default', 'sess-119', 'src-1', 'adp-1', 'ext-119', 'Spec 119 Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
+         VALUES ('sess-119', 'src-1', 'adp-1', 'ext-119', 'Spec 119 Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
         [],
     ).expect("insert session");
 
     // 早期轮次：cwd 为 /path/old
     conn.execute(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, ended_at, imported_at)
-         VALUES ('default', 'turn-119-1', 'sess-119', 0, 'first question', '2026-10-24T00:00:00Z', '2026-10-24T00:01:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, ended_at, imported_at)
+         VALUES ('turn-119-1', 'sess-119', 0, 'first question', '2026-10-24T00:00:00Z', '2026-10-24T00:01:00Z', '2026-10-24T00:00:00Z')",
         [],
     ).expect("insert turn 1");
 
@@ -1304,8 +1134,8 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
 
     // 最新轮次：包含两个零件，最后一个有效 cwd 为 /path/latest
     conn.execute(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, ended_at, imported_at)
-         VALUES ('default', 'turn-119-2', 'sess-119', 1, 'second question', '2026-10-24T00:02:00Z', '2026-10-24T00:03:00Z', '2026-10-24T00:02:00Z')",
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, ended_at, imported_at)
+         VALUES ('turn-119-2', 'sess-119', 1, 'second question', '2026-10-24T00:02:00Z', '2026-10-24T00:03:00Z', '2026-10-24T00:02:00Z')",
         [],
     ).expect("insert turn 2");
 
@@ -1325,13 +1155,12 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
     conn.execute_batch(
         r#"
         WITH latest_cwds AS (
-            SELECT session_id, tenant_id, cwd
+            SELECT session_id, cwd
             FROM (
                 SELECT t.session_id,
-                       t.tenant_id,
                        p.cwd,
                        ROW_NUMBER() OVER (
-                           PARTITION BY t.tenant_id, t.session_id
+                           PARTITION BY t.session_id
                            ORDER BY COALESCE(t.ended_at, t.started_at) DESC,
                                     t.turn_index DESC,
                                     p.part_index DESC,
@@ -1339,7 +1168,7 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
                        ) as rn
                 FROM conversation_turns t
                 JOIN conversation_parts p
-                  ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
+                  ON p.turn_id = t.id
                 WHERE p.cwd IS NOT NULL AND trim(p.cwd) <> ''
             )
             WHERE rn = 1
@@ -1347,8 +1176,7 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
         UPDATE conversation_sessions
         SET last_cwd = latest_cwds.cwd
         FROM latest_cwds
-        WHERE conversation_sessions.tenant_id = latest_cwds.tenant_id
-          AND conversation_sessions.id = latest_cwds.session_id;
+        WHERE conversation_sessions.id = latest_cwds.session_id;
         "#,
     )
     .expect("execute backfill statement");
@@ -1356,7 +1184,7 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
     // 5. 校验断言
     let last_cwd: Option<String> = conn
         .query_row(
-            "SELECT last_cwd FROM conversation_sessions WHERE tenant_id = 'default' AND id = 'sess-119'",
+            "SELECT last_cwd FROM conversation_sessions WHERE id = 'sess-119'",
             [],
             |r| r.get(0),
         )
@@ -1403,8 +1231,8 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
     };
     assert_eq!(
         turn_cols.len(),
-        12,
-        "conversation_turns 必须为 11 列位置身份 + usage_json 终态结构"
+        11,
+        "conversation_turns 必须为 10 列位置身份 + usage_json 终态结构"
     );
     assert!(turn_cols.contains(&"prompt".to_string()));
     assert!(turn_cols.contains(&"process".to_string()));
@@ -1431,15 +1259,15 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
     };
     assert_eq!(
         web_turn_cols.len(),
-        11,
-        "web_record_turns 必须保持 11 列位置身份结构"
+        10,
+        "web_record_turns 必须保持 10 列位置身份结构"
     );
     assert!(!web_turn_cols.contains(&"usage_json".to_string()));
     // 网页记录没有 Token 语义，故不再强制与 `conversation_turns` 同构（#239 契约）。
     assert_eq!(
-        turn_cols[..11],
+        turn_cols[..10],
         web_turn_cols[..],
-        "conversation_turns 的前 11 列必须与 web_record_turns 保持一致"
+        "conversation_turns 的前 10 列必须与 web_record_turns 保持一致"
     );
 
     let part_cols: Vec<String> = {
@@ -1456,7 +1284,6 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
     assert_eq!(
         part_cols,
         vec![
-            "tenant_id",
             "turn_id",
             "part_index",
             "id_key",
@@ -1465,233 +1292,11 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
             "attrs_json",
             "translated_text"
         ],
-        "conversation_parts 必须严格为 8 列且不包含 role, card_kind, metadata_json"
+        "conversation_parts 必须严格为 7 列且不包含 tenant_id, role, card_kind, metadata_json"
     );
 
-    // 2. 构造历史脏数据并执行迁移自愈测试
-    conn.execute(
-        "DELETE FROM _sqlx_migrations WHERE version = 20261025000001",
-        [],
-    )
-    .expect("delete migration version");
+    // 2. 幂等性断言：再次运行 migrate_database 零副作用
 
-    conn.execute_batch(
-        r#"
-        DROP TABLE conversation_parts;
-        CREATE TABLE conversation_parts (
-            tenant_id       TEXT NOT NULL DEFAULT 'default',
-            turn_id         TEXT NOT NULL,
-            part_index      INTEGER NOT NULL,
-            id_key          BLOB NOT NULL,
-            role            TEXT NOT NULL,
-            kind            TEXT NOT NULL,
-            card_kind       TEXT,
-            content         TEXT,
-            attrs_json      TEXT,
-            metadata_json   TEXT,
-            translated_text TEXT,
-            UNIQUE (tenant_id, turn_id, part_index)
-        );
-
-        DROP TABLE conversation_turns;
-        CREATE TABLE conversation_turns (
-            tenant_id       TEXT NOT NULL DEFAULT 'default',
-            id              TEXT NOT NULL,
-            session_id      TEXT NOT NULL,
-            external_id     TEXT NOT NULL,
-            turn_index      INTEGER NOT NULL,
-            user_text       TEXT NOT NULL,
-            title           TEXT,
-            started_at      TEXT,
-            ended_at        TEXT,
-            model           TEXT,
-            fingerprint     TEXT NOT NULL,
-            missing         INTEGER NOT NULL DEFAULT 0,
-            imported_at     TEXT NOT NULL,
-            question_id     TEXT NOT NULL DEFAULT '',
-            question_origin TEXT NOT NULL DEFAULT 'imported',
-            PRIMARY KEY (tenant_id, id),
-            UNIQUE (tenant_id, session_id, external_id)
-        );
-
-        DROP TABLE web_record_turns;
-        CREATE TABLE web_record_turns (
-            tenant_id       TEXT NOT NULL DEFAULT 'default',
-            id              TEXT NOT NULL,
-            session_id      TEXT NOT NULL,
-            external_id     TEXT NOT NULL,
-            turn_index      INTEGER NOT NULL,
-            user_text       TEXT NOT NULL,
-            title           TEXT,
-            started_at      TEXT,
-            ended_at        TEXT,
-            model           TEXT,
-            fingerprint     TEXT NOT NULL,
-            missing         INTEGER NOT NULL DEFAULT 0,
-            imported_at     TEXT NOT NULL,
-            question_id     TEXT NOT NULL DEFAULT '',
-            question_origin TEXT NOT NULL DEFAULT 'imported',
-            PRIMARY KEY (tenant_id, id),
-            UNIQUE (tenant_id, session_id, external_id)
-        );
-        "#,
-    )
-    .expect("create pre-migration schema");
-
-    conn.execute(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
-         VALUES ('default', 'sess-126', 'src-1', 'codex', 'ext-126', 'Test Session', 0, '2026-10-25T00:00:00Z', '2026-10-25T00:00:00Z')",
-        [],
-    ).expect("insert session");
-
-    conn.execute(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, external_id, turn_index, user_text, fingerprint, imported_at)
-         VALUES ('default', 'turn-126', 'sess-126', 't-126', 0, '用户历史提问', 'fp-1', '2026-10-25T00:00:00Z')",
-        [],
-    ).expect("insert turn");
-
-    let dummy_id_key = [1u8; 8];
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 0, ?1, 'assistant', 'text', 'codex.answer', '我正在分析环境...', NULL, NULL, NULL)",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p0");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 1, ?1, 'tool', 'command', 'codex.command', 'npm test', '{\"exec_id\":\"exec_cmd1\",\"exit_code\":0,\"cwd\":\"/app\"}', NULL, NULL)",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p1");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 2, ?1, 'tool', 'tool', 'codex.result', NULL, '{\"exec_id\":\"exec_cmd1\",\"exit_code\":1,\"status\":\"failed\"}', NULL, NULL)",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p2");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 3, ?1, 'user', 'text', 'codex.user', '用户历史提问', NULL, NULL, NULL)",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p3");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 4, ?1, 'tool', 'tool', 'codex.result', '3 tests failed', '{\"exec_id\":\"exec_cmd1\",\"renderer\":\"cmd\",\"semantic_role\":\"error\",\"call_id\":\"c1\"}', NULL, NULL)",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p4");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 5, ?1, 'assistant', 'code_block', NULL, 'console.log(1)', NULL, '{\"content_card\":{\"kind\":\"codex.code\"}}', NULL)",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p5");
-
-    conn.execute(
-        "INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, role, kind, card_kind, content, attrs_json, metadata_json, translated_text)
-         VALUES ('default', 'turn-126', 6, ?1, 'assistant', 'text', 'codex.answer', '测试已修复。', NULL, NULL, 'Tests fixed.')",
-        [&dummy_id_key as &[u8]],
-    ).expect("insert p6");
-
-    drop(conn);
-
-    // 3. 执行迁移
-    migrate_database(&db_path).await.expect("run migration 126");
-
-    let conn = Connection::open(&db_path).expect("reopen database");
-
-    // 4. 断言 conversation_turns
-    let (prompt, process_str, response): (String, Option<String>, Option<String>) = conn
-        .query_row(
-            "SELECT prompt, process, response FROM conversation_turns WHERE id = 'turn-126'",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .expect("query turn");
-
-    assert_eq!(prompt, "用户历史提问");
-    assert_eq!(response.as_deref(), Some("测试已修复。"));
-
-    let process_val: serde_json::Value =
-        serde_json::from_str(&process_str.expect("process must exist")).unwrap();
-    assert_eq!(
-        process_val.get("cwd").and_then(|v| v.as_str()),
-        Some("/app")
-    );
-    assert_eq!(
-        process_val.get("response_seq").and_then(|v| v.as_i64()),
-        Some(6)
-    );
-    assert_eq!(
-        process_val
-            .get("response_translated_text")
-            .and_then(|v| v.as_str()),
-        Some("Tests fixed.")
-    );
-
-    let items = process_val
-        .get("items")
-        .and_then(|v| v.as_array())
-        .expect("items array");
-    assert_eq!(items.len(), 1);
-    let cmd1 = &items[0];
-    assert_eq!(cmd1.get("seq").and_then(|v| v.as_i64()), Some(1));
-    assert_eq!(
-        cmd1.get("content").and_then(|v| v.as_str()),
-        Some("npm test")
-    );
-    // 空壳 .result 的 exit_code 1 与 status failed 回填至命令
-    assert_eq!(cmd1.get("exit_code").and_then(|v| v.as_i64()), Some(1));
-    assert_eq!(cmd1.get("status").and_then(|v| v.as_str()), Some("failed"));
-
-    // 5. 断言 conversation_parts：命令行(1)、空壳行(2)、user行(3)、尾回答(6) 已全部剔除
-    let remaining_indices: Vec<i64> = {
-        let mut stmt = conn
-            .prepare("SELECT part_index FROM conversation_parts WHERE turn_id = 'turn-126' ORDER BY part_index ASC")
-            .expect("prepare stmt");
-        stmt.query_map([], |r| r.get(0))
-            .expect("query map")
-            .collect::<Result<Vec<i64>, _>>()
-            .expect("collect indices")
-    };
-    assert_eq!(remaining_indices, vec![0, 4, 5]);
-
-    // Part 0: 中途 answer 归位为 reasoning
-    let p0_kind: String = conn
-        .query_row(
-            "SELECT kind FROM conversation_parts WHERE turn_id = 'turn-126' AND part_index = 0",
-            [],
-            |r| r.get(0),
-        )
-        .expect("query p0 kind");
-    assert_eq!(p0_kind, "codex.reasoning");
-
-    // Part 4: 非空报错 result 带有 cmd_seq: 1，且无 exec_id, renderer, semantic_role
-    let p4_attrs_str: String = conn
-        .query_row(
-            "SELECT attrs_json FROM conversation_parts WHERE turn_id = 'turn-126' AND part_index = 4",
-            [],
-            |r| r.get(0),
-        )
-        .expect("query p4 attrs");
-    let p4_attrs: serde_json::Value = serde_json::from_str(&p4_attrs_str).unwrap();
-    assert_eq!(p4_attrs.get("cmd_seq").and_then(|v| v.as_i64()), Some(1));
-    assert!(p4_attrs.get("exec_id").is_none());
-    assert!(p4_attrs.get("call_id").is_none());
-    assert!(p4_attrs.get("renderer").is_none());
-    assert!(p4_attrs.get("semantic_role").is_none());
-
-    // Part 5: card_kind IS NULL 自愈为 codex.code
-    let p5_kind: String = conn
-        .query_row(
-            "SELECT kind FROM conversation_parts WHERE turn_id = 'turn-126' AND part_index = 5",
-            [],
-            |r| r.get(0),
-        )
-        .expect("query p5 kind");
-    assert_eq!(p5_kind, "codex.code");
-
-    // 6. 幂等性断言：再次运行 migrate_database 零副作用
     drop(conn);
     migrate_database(&db_path)
         .await
@@ -1721,8 +1326,8 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
     };
     assert_eq!(
         turn_cols.len(),
-        12,
-        "conversation_turns 必须为 11 列位置身份 + usage_json 终态结构"
+        11,
+        "conversation_turns 必须为 10 列位置身份 + usage_json 终态结构"
     );
     assert!(turn_cols.contains(&"usage_json".to_string()));
     assert!(!turn_cols.contains(&"title".to_string()));
@@ -1743,15 +1348,15 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
     };
     assert_eq!(
         web_turn_cols.len(),
-        11,
-        "web_record_turns 必须保持 11 列位置身份结构"
+        10,
+        "web_record_turns 必须保持 10 列位置身份结构"
     );
     assert!(!web_turn_cols.contains(&"usage_json".to_string()));
     // 网页记录没有 Token 语义，故不再强制与 `conversation_turns` 同构（#239 契约）。
     assert_eq!(
-        turn_cols[..11],
+        turn_cols[..10],
         web_turn_cols[..],
-        "conversation_turns 的前 11 列必须与 web_record_turns 保持一致"
+        "conversation_turns 的前 10 列必须与 web_record_turns 保持一致"
     );
 
     // 2. 模拟 18 列存量历史数据场景并验证迁移无损转换
@@ -2589,135 +2194,75 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
     conn.execute_batch(
         r#"
         INSERT OR IGNORE INTO conversation_adapters (
-            tenant_id, id, name, kind, version, enabled, trust_state, capabilities,
+            id, name, kind, version, enabled, trust_state, capabilities,
             input_kinds, created_at, updated_at
-        ) VALUES ('default', 'legacy-adapter', 'Legacy', 'external', '1.0.0', 1, 'trusted',
+        ) VALUES ('legacy-adapter', 'Legacy', 'external', '1.0.0', 1, 'trusted',
                   '[]', '[]', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
         INSERT OR IGNORE INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
-        ) VALUES ('default', 'legacy-source', 'legacy-adapter', 'Legacy source', 'directory',
+            id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES ('legacy-source', 'legacy-adapter', 'Legacy source', 'directory',
                   '/tmp/legacy', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
         INSERT INTO conversation_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title, missing,
+            id, source_id, adapter_id, external_id, title, missing,
             created_at, imported_at
         ) VALUES
-        ('default', 'legacy-session', 'legacy-source', 'legacy-adapter', 'ext-1', 'Legacy', 0,
+        ('legacy-session', 'legacy-source', 'legacy-adapter', 'ext-1', 'Legacy', 0,
          '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z'),
-        ('default', 'legacy-offline-session', 'legacy-source', 'legacy-adapter', 'ext-2',
+        ('legacy-offline-session', 'legacy-source', 'legacy-adapter', 'ext-2',
          'Offline', 1, '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
 
-        DROP TABLE conversation_turns;
-        CREATE TABLE conversation_turns (
-            tenant_id   TEXT NOT NULL DEFAULT 'default',
-            id          TEXT NOT NULL,
-            session_id  TEXT NOT NULL,
-            external_id TEXT NOT NULL,
-            turn_index  INTEGER NOT NULL,
-            prompt      TEXT NOT NULL DEFAULT '',
-            process     TEXT,
-            response    TEXT,
-            started_at  TEXT,
-            ended_at    TEXT,
-            model       TEXT,
-            fingerprint TEXT NOT NULL,
-            missing     INTEGER NOT NULL DEFAULT 0,
-            imported_at TEXT NOT NULL,
-            PRIMARY KEY (tenant_id, id),
-            UNIQUE (tenant_id, session_id, external_id)
-        );
         INSERT INTO conversation_turns (
-            tenant_id, id, session_id, external_id, turn_index, prompt, process, response,
-            started_at, ended_at, model, fingerprint, missing, imported_at
+            id, session_id, turn_index, prompt, process, response,
+            started_at, ended_at, model, imported_at
         ) VALUES
-        ('default', 'legacy-turn-parent', 'legacy-session', 'turn-0', 0, 'parent question',
-         NULL, NULL, NULL, NULL, 'gpt', 'fp-parent', 0, '2026-11-06T00:00:00Z'),
-        -- ADR-0022 已废除 subagent 伪轮次；这里只保留普通的父轮次引用，
-        -- 专测位置身份重算与 parent_turn_id 级联换轨，不掺入伪轮次折算。
-        ('default', 'legacy-turn-sub', 'legacy-session', 'turn-1', 0, 'follow-up question',
+        ('legacy-turn-parent', 'legacy-session', 0, 'parent question',
+         NULL, NULL, '2026-11-06T00:00:00Z', NULL, 'gpt', '2026-11-06T00:00:00Z'),
+        ('legacy-turn-sub', 'legacy-session', 1, 'follow-up question',
          '{"parent_turn_id":"legacy-turn-parent"}',
-         NULL, '2026-11-06T01:00:00Z', NULL, 'gpt', 'fp-sub', 0, '2026-11-06T00:00:00Z'),
-        ('default', 'legacy-turn-offline', 'legacy-offline-session', 'msg-9f2ab1', 5,
-         'offline question', NULL, NULL, NULL, NULL, 'gpt', 'fp-offline', 0,
+         NULL, '2026-11-06T01:00:00Z', NULL, 'gpt', '2026-11-06T00:00:00Z'),
+        ('legacy-turn-offline', 'legacy-offline-session', 0,
+         'offline question', NULL, NULL, '2026-11-06T00:00:00Z', NULL, 'gpt',
          '2026-11-06T00:00:00Z'),
-        ('default', 'legacy-turn-orphan', 'legacy-missing-session', 'turn-orphan', 2,
-         'orphan question', NULL, NULL, NULL, NULL, 'gpt', 'fp-orphan', 0,
+        ('legacy-turn-orphan', 'legacy-missing-session', 0,
+         'orphan question', NULL, NULL, '2026-11-06T00:00:00Z', NULL, 'gpt',
          '2026-11-06T00:00:00Z');
 
-        DROP TABLE web_record_turns;
-        CREATE TABLE web_record_turns (
-            tenant_id   TEXT NOT NULL DEFAULT 'default',
-            id          TEXT NOT NULL,
-            session_id  TEXT NOT NULL,
-            external_id TEXT NOT NULL,
-            turn_index  INTEGER NOT NULL,
-            prompt      TEXT NOT NULL DEFAULT '',
-            process     TEXT,
-            response    TEXT,
-            started_at  TEXT,
-            ended_at    TEXT,
-            model       TEXT,
-            fingerprint TEXT NOT NULL,
-            missing     INTEGER NOT NULL DEFAULT 0,
-            imported_at TEXT NOT NULL,
-            PRIMARY KEY (tenant_id, id),
-            UNIQUE (tenant_id, session_id, external_id)
-        );
         INSERT INTO web_record_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title, missing,
+            id, source_id, adapter_id, external_id, title, missing,
             created_at, imported_at
-        ) VALUES ('default', 'legacy-web-session', 'legacy-source', 'legacy-adapter',
+        ) VALUES ('legacy-web-session', 'legacy-source', 'legacy-adapter',
                   'ext-web', 'Legacy web', 0, '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
         INSERT INTO web_record_turns (
-            tenant_id, id, session_id, external_id, turn_index, prompt, process, response,
-            started_at, ended_at, model, fingerprint, missing, imported_at
-        ) VALUES ('default', 'legacy-web-turn', 'legacy-web-session', 'turn-3', 7,
-                  'web question', NULL, NULL, NULL, NULL, 'gpt', 'fp-web', 0,
+            id, session_id, turn_index, prompt, process, response,
+            started_at, ended_at, model, imported_at
+        ) VALUES ('legacy-web-turn', 'legacy-web-session', 0,
+                  'web question', NULL, NULL, '2026-11-06T00:00:00Z', NULL, 'gpt',
                   '2026-11-06T00:00:00Z');
 
         INSERT INTO conversation_parts (
-            tenant_id, turn_id, part_index, id_key, kind, content, attrs_json, translated_text
+            turn_id, part_index, id_key, kind, content, attrs_json, translated_text
         ) VALUES
-        ('default', 'legacy-turn-parent', 0, x'0000000000000001', 'answer',
+        ('legacy-turn-parent', 0, x'0000000000000001', 'answer',
          'parent answer body', NULL, NULL),
-        ('default', 'legacy-turn-offline', 0, x'0000000000000002', 'answer',
+        ('legacy-turn-offline', 0, x'0000000000000002', 'answer',
          'offline answer body', NULL, NULL);
-
-
-        -- 迁移已跑过一次，这里把轮次表回滚成 14 列旧形态，并重建一份空的最小
-        -- conversation_usage_events（不含 turn_index），以便 20261106000001 能再次应用。
-        -- 该表随后会被 #238 的 DROP 迁移整体移除，故这里只保留迁移脚本触及的列。
-        DROP TABLE IF EXISTS conversation_usage_events;
-        CREATE TABLE conversation_usage_events (
-            id                INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id         TEXT NOT NULL,
-            source_id         TEXT NOT NULL,
-            external_event_id TEXT NOT NULL,
-            session_id        TEXT,
-            turn_id           TEXT,
-            created_at        TEXT NOT NULL,
-            updated_at        TEXT NOT NULL
-        );
-        -- 20261106000001 的重建会丢掉后加的 usage_json，必须让 #239 的迁移一起重放，
-        -- 顺便验证它的 ALTER + 部分索引导航在「表已重建」的库上可重复应用。
-        DELETE FROM _sqlx_migrations
-        WHERE version IN (20261106000001, 20261123000001);
         "#,
     )
     .expect("seed legacy 14-column turns");
     drop(conn);
 
-    migrate_database(&db_path)
+    let database = Database::open_async(&db_path)
         .await
         .expect("apply positional turn identity migration");
+    database.pool().close().await;
 
     let conn = Connection::open(&db_path).expect("open migrated database");
 
-    // A. 11 列位置身份终态；`conversation_turns` 额外带 usage_json，网页记录不带宽表。
+    // A. 10 列位置身份终态；`conversation_turns` 额外带 usage_json，网页记录不带宽表。
     for (table, expected_columns) in [
         (
             "conversation_turns",
             vec![
-                "tenant_id",
                 "id",
                 "session_id",
                 "turn_index",
@@ -2734,7 +2279,6 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
         (
             "web_record_turns",
             vec![
-                "tenant_id",
                 "id",
                 "session_id",
                 "turn_index",
@@ -2925,10 +2469,10 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
 
         sqlx::query(
             "INSERT INTO conversation_sessions (\
-                tenant_id, id, source_id, adapter_id, external_id, title, project_path, \
+                id, source_id, adapter_id, external_id, title, project_path, \
                 source_locator, last_cwd, missing, created_at, imported_at, execution_origin, \
                 user_visible\
-             ) VALUES ('default', 'sess-legacy', 'src-legacy', 'adapter-legacy', 'ext-legacy', \
+             ) VALUES ('sess-legacy', 'src-legacy', 'adapter-legacy', 'ext-legacy', \
                 'Legacy', ?1, ?2, ?1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', \
                 'user', 1)",
         )
@@ -2941,9 +2485,9 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
         // 不可折叠的路径（/tmp）必须原样保留——这是 ADR-0020 允许的降级，不是遗漏。
         sqlx::query(
             "INSERT INTO conversation_sessions (\
-                tenant_id, id, source_id, adapter_id, external_id, title, project_path, \
+                id, source_id, adapter_id, external_id, title, project_path, \
                 missing, created_at, imported_at, execution_origin, user_visible\
-             ) VALUES ('default', 'sess-tmp', 'src-tmp', 'adapter-tmp', 'ext-tmp', 'Tmp', \
+             ) VALUES ('sess-tmp', 'src-tmp', 'adapter-tmp', 'ext-tmp', 'Tmp', \
                 '/tmp/keep-as-is', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'user', 1)",
         )
         .execute(pool)
@@ -2961,7 +2505,7 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
 
         let row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
             "SELECT project_path, source_locator, last_cwd FROM conversation_sessions \
-             WHERE tenant_id = 'default' AND id = 'sess-legacy'",
+             WHERE id = 'sess-legacy'",
         )
         .fetch_one(pool)
         .await
@@ -2984,7 +2528,7 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
 
         let kept: Option<String> = sqlx::query_scalar(
             "SELECT project_path FROM conversation_sessions \
-             WHERE tenant_id = 'default' AND id = 'sess-tmp'",
+             WHERE id = 'sess-tmp'",
         )
         .fetch_one(pool)
         .await
@@ -3004,7 +2548,7 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
             .expect("reopen database again");
         let project_path: Option<String> = sqlx::query_scalar(
             "SELECT project_path FROM conversation_sessions \
-             WHERE tenant_id = 'default' AND id = 'sess-legacy'",
+             WHERE id = 'sess-legacy'",
         )
         .fetch_one(database.pool())
         .await

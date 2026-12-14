@@ -32,26 +32,18 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
     }
 
     fn handle<'a>(&'a self, batch: &'a [SequencedEvent], cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
-        struct TenantAdvance {
-            session_ids: BTreeSet<String>,
-            requires_rebuild: bool,
-        }
-        let mut tenants = std::collections::BTreeMap::<String, TenantAdvance>::new();
+        let mut session_ids = BTreeSet::new();
+        let mut requires_rebuild = false;
         for item in batch {
             let DomainEvent::ConversationSourceCommitted {
-                tenant_id,
                 changed_session_ids,
                 ..
             } = &item.event;
-            let plan = tenants.entry(tenant_id.clone()).or_insert(TenantAdvance {
-                session_ids: BTreeSet::new(),
-                requires_rebuild: false,
-            });
             match changed_session_ids {
-                Some(session_ids) => plan.session_ids.extend(session_ids.iter().cloned()),
+                Some(ids) => session_ids.extend(ids.iter().cloned()),
                 // 事件载荷没有携带会话清单（变更超出可可靠承载的边界）：不能猜，
                 // 只能请求一次受控整代重建，否则会静默漏掉更新。
-                None => plan.requires_rebuild = true,
+                None => requires_rebuild = true,
             }
         }
         let database = self.database.clone();
@@ -62,30 +54,26 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
             let Some(database) = database else {
                 return Ok(());
             };
-            for (tenant_id, plan) in tenants {
-                let session_ids = plan.session_ids.into_iter().collect::<Vec<_>>();
-                if plan.requires_rebuild || session_ids.is_empty() {
-                    super::conversation_search::rebuild_conversation_search_index_with_offset(
-                        database.pool(),
-                        &db_path,
-                        &tenant_id,
-                        &consumer_id,
-                        batch_last_seq,
-                    )
-                    .await
-                    .map_err(InfraError::external)?;
-                    continue;
-                }
-                super::conversation_search::advance_conversation_search_index(
+            let session_ids = session_ids.into_iter().collect::<Vec<_>>();
+            if requires_rebuild || session_ids.is_empty() {
+                super::conversation_search::rebuild_conversation_search_index_with_offset(
                     database.pool(),
                     &db_path,
-                    &tenant_id,
-                    &session_ids,
-                    Some((&consumer_id, batch_last_seq)),
+                    &consumer_id,
+                    batch_last_seq,
                 )
                 .await
                 .map_err(InfraError::external)?;
+                return Ok(());
             }
+            super::conversation_search::advance_conversation_search_index(
+                database.pool(),
+                &db_path,
+                &session_ids,
+                Some((&consumer_id, batch_last_seq)),
+            )
+            .await
+            .map_err(InfraError::external)?;
             Ok(())
         })
     }

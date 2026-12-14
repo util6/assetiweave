@@ -21,7 +21,6 @@ pub enum ResolvedOutlineTarget {
 
 pub async fn resolve_outline_target_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     any_id: &str,
 ) -> StoreResult<ResolvedOutlineTarget> {
     let trimmed = any_id.trim();
@@ -80,25 +79,24 @@ pub async fn resolve_outline_target_sqlx(
         WITH candidates AS (
             SELECT s.id AS entity_id, s.id AS session_id, '' AS turn_id, 'session' AS level, 'session' AS kind
             FROM conversation_sessions s
-            WHERE s.tenant_id = ?1 AND (?5 = 1) AND (s.id = ?2 OR s.id LIKE ?3 OR s.id LIKE ?4)
+            WHERE (?4 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
             UNION
             SELECT t.id AS entity_id, t.session_id, t.id AS turn_id, 'turn' AS level, 'session' AS kind
             FROM conversation_turns t
-            WHERE t.tenant_id = ?1 AND (?6 = 1) AND (t.id = ?2 OR t.id LIKE ?3 OR t.id LIKE ?4)
+            WHERE (?5 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
             UNION
             SELECT s.id AS entity_id, s.id AS session_id, '' AS turn_id, 'session' AS level, 'web' AS kind
             FROM web_record_sessions s
-            WHERE s.tenant_id = ?1 AND (?7 = 1) AND (s.id = ?2 OR s.id LIKE ?3 OR s.id LIKE ?4)
+            WHERE (?6 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
             UNION
             SELECT t.id AS entity_id, t.session_id, t.id AS turn_id, 'turn' AS level, 'web' AS kind
             FROM web_record_turns t
-            WHERE t.tenant_id = ?1 AND (?8 = 1) AND (t.id = ?2 OR t.id LIKE ?3 OR t.id LIKE ?4)
+            WHERE (?7 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
         )
         SELECT entity_id, session_id, turn_id, level, kind FROM candidates LIMIT 11
     "#;
 
     let mut rows: Vec<(String, String, String, String, String)> = sqlx::query_as(query)
-        .bind(tenant_id)
         .bind(trimmed)
         .bind(&verbatim_like)
         .bind(&hash_like)
@@ -124,10 +122,9 @@ pub async fn resolve_outline_target_sqlx(
                     sqlx::query_as::<_, (String, String, i64)>(
                         "SELECT t.session_id, p.turn_id, p.part_index \
                      FROM conversation_parts p \
-                     JOIN conversation_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-                     WHERE p.tenant_id = ?1 AND p.id_key = ?2 LIMIT 11",
+                     JOIN conversation_turns t ON t.id = p.turn_id \
+                     WHERE p.id_key = ?1 LIMIT 11",
                     )
-                    .bind(tenant_id)
                     .bind(key.to_vec())
                 }
                 crate::backend::domain::IdKeyLookup::Range {
@@ -136,20 +133,18 @@ pub async fn resolve_outline_target_sqlx(
                 } => sqlx::query_as::<_, (String, String, i64)>(
                     "SELECT t.session_id, p.turn_id, p.part_index \
                      FROM conversation_parts p \
-                     JOIN conversation_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-                     WHERE p.tenant_id = ?1 AND p.id_key >= ?2 AND p.id_key < ?3 LIMIT 11",
+                     JOIN conversation_turns t ON t.id = p.turn_id \
+                     WHERE p.id_key >= ?1 AND p.id_key < ?2 LIMIT 11",
                 )
-                .bind(tenant_id)
                 .bind(low.to_vec())
                 .bind(high.to_vec()),
                 crate::backend::domain::IdKeyLookup::Range { low, high: None } => {
                     sqlx::query_as::<_, (String, String, i64)>(
                         "SELECT t.session_id, p.turn_id, p.part_index \
                      FROM conversation_parts p \
-                     JOIN conversation_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-                     WHERE p.tenant_id = ?1 AND p.id_key >= ?2 LIMIT 11",
+                     JOIN conversation_turns t ON t.id = p.turn_id \
+                     WHERE p.id_key >= ?1 LIMIT 11",
                     )
-                    .bind(tenant_id)
                     .bind(low.to_vec())
                 }
             };
@@ -190,10 +185,9 @@ pub async fn resolve_outline_target_sqlx(
                     sqlx::query_as::<_, (String, String, i64)>(
                         "SELECT t.session_id, p.turn_id, p.part_index \
                  FROM web_record_parts p \
-                 JOIN web_record_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-                 WHERE p.tenant_id = ?1 AND p.id_key = ?2 LIMIT 11",
+                 JOIN web_record_turns t ON t.id = p.turn_id \
+                 WHERE p.id_key = ?1 LIMIT 11",
                     )
-                    .bind(tenant_id)
                     .bind(key.to_vec())
                 }
                 crate::backend::domain::IdKeyLookup::Range {
@@ -202,20 +196,18 @@ pub async fn resolve_outline_target_sqlx(
                 } => sqlx::query_as::<_, (String, String, i64)>(
                     "SELECT t.session_id, p.turn_id, p.part_index \
                  FROM web_record_parts p \
-                 JOIN web_record_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-                 WHERE p.tenant_id = ?1 AND p.id_key >= ?2 AND p.id_key < ?3 LIMIT 11",
+                 JOIN web_record_turns t ON t.id = p.turn_id \
+                 WHERE p.id_key >= ?1 AND p.id_key < ?2 LIMIT 11",
                 )
-                .bind(tenant_id)
                 .bind(low.to_vec())
                 .bind(high.to_vec()),
                 crate::backend::domain::IdKeyLookup::Range { low, high: None } => {
                     sqlx::query_as::<_, (String, String, i64)>(
                         "SELECT t.session_id, p.turn_id, p.part_index \
                      FROM web_record_parts p \
-                     JOIN web_record_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id \
-                     WHERE p.tenant_id = ?1 AND p.id_key >= ?2 LIMIT 11",
+                     JOIN web_record_turns t ON t.id = p.turn_id \
+                     WHERE p.id_key >= ?1 LIMIT 11",
                     )
-                    .bind(tenant_id)
                     .bind(low.to_vec())
                 }
             };
@@ -253,7 +245,6 @@ pub async fn resolve_outline_target_sqlx(
 
         let triad_candidates = triad_locator::query_triad_parts_by_prefix(
             pool,
-            tenant_id,
             &parsed.normalized_hex,
             allow_session_parts,
             allow_web_parts,

@@ -2,7 +2,6 @@ use super::*;
 
 pub async fn import_web_record_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     dry_run: bool,
@@ -32,8 +31,7 @@ pub async fn import_web_record_sessions_sqlx(
     let sync_run_id = stable_id("web-record-sync", &[&source.id, &now]);
     {
         let mut tx = crate::backend::store::begin_immediate(pool).await?;
-        clear_legacy_conversation_records_for_source_sqlx_tx(&mut tx, tenant_id, &source.id)
-            .await?;
+        clear_legacy_conversation_records_for_source_sqlx_tx(&mut tx, &source.id).await?;
         tx.commit().await.map_err(StoreError::external)?;
     }
 
@@ -41,12 +39,11 @@ pub async fn import_web_record_sessions_sqlx(
     for batch in sessions.chunks(CONVERSATION_IMPORT_BATCH_SIZE) {
         let mut tx = crate::backend::store::begin_immediate(pool).await?;
         let batch_changed =
-            import_web_record_batch_tx(&mut tx, tenant_id, source, batch, &now, &mut counters)
-                .await?;
+            import_web_record_batch_tx(&mut tx, source, batch, &now, &mut counters).await?;
         if batch_changed > 0 {
             crate::backend::store::bump_state_revision_sqlx(
                 &mut tx,
-                tenant_id,
+                crate::backend::store::DEFAULT_TENANT_ID,
                 crate::backend::domain::StateDomain::Conversations,
             )
             .await?;
@@ -57,7 +54,6 @@ pub async fn import_web_record_sessions_sqlx(
     let mut tx = crate::backend::store::begin_immediate(pool).await?;
     crate::backend::store::record_conversation_sync_watermark_sqlx_tx(
         &mut tx,
-        tenant_id,
         &source.id,
         &source.adapter_id,
         &now,
@@ -85,7 +81,6 @@ pub async fn import_web_record_sessions_sqlx(
 /// （恰好一次，与「一个逻辑写一次 bump」的约定一致）。
 pub async fn import_web_record_sessions_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
 ) -> StoreResult<ConversationImportResult> {
@@ -93,22 +88,21 @@ pub async fn import_web_record_sessions_sqlx_tx(
     let now = Utc::now().to_rfc3339();
     let sync_run_id = stable_id("web-record-sync", &[&source.id, &now]);
 
-    clear_legacy_conversation_records_for_source_sqlx_tx(tx, tenant_id, &source.id).await?;
+    clear_legacy_conversation_records_for_source_sqlx_tx(tx, &source.id).await?;
 
     let mut counters = WebRecordImportCounters::default();
     let batch_changed =
-        import_web_record_batch_tx(tx, tenant_id, source, sessions, &now, &mut counters).await?;
+        import_web_record_batch_tx(tx, source, sessions, &now, &mut counters).await?;
     if batch_changed > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             tx,
-            tenant_id,
+            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Conversations,
         )
         .await?;
     }
     crate::backend::store::record_conversation_sync_watermark_sqlx_tx(
         tx,
-        tenant_id,
         &source.id,
         &source.adapter_id,
         &now,
@@ -134,7 +128,6 @@ struct WebRecordImportCounters {
 
 async fn import_web_record_batch_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     source: &ConversationStream,
     batch: &[NormalizedConversationSession],
     now: &str,
@@ -143,7 +136,7 @@ async fn import_web_record_batch_tx(
     let mut batch_changed = 0usize;
     for normalized in batch {
         let session = web_record_session_from_normalized(source, normalized, now);
-        if web_record_session_is_unchanged_sqlx_tx(tx, tenant_id, &session).await? {
+        if web_record_session_is_unchanged_sqlx_tx(tx, &session).await? {
             counters.skipped_session_count += 1;
             continue;
         }
@@ -163,15 +156,9 @@ async fn import_web_record_batch_tx(
             &normalized.turns,
             now,
         );
-        upsert_web_record_session_sqlx_tx(tx, tenant_id, &session).await?;
-        replace_session_snapshot_sqlx_tx(
-            tx,
-            tenant_id,
-            ConversationRecordKind::Web,
-            &session,
-            &prepared,
-        )
-        .await?;
+        upsert_web_record_session_sqlx_tx(tx, &session).await?;
+        replace_session_snapshot_sqlx_tx(tx, ConversationRecordKind::Web, &session, &prepared)
+            .await?;
         counters.changed_session_count += 1;
         batch_changed += 1;
     }
@@ -207,7 +194,6 @@ fn build_web_record_import_result(
 /// Web 记录会话是否未发生变化：同样只比较不透明版本令牌。
 pub async fn web_record_session_is_unchanged_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     session: &ConversationSession,
 ) -> StoreResult<bool> {
     let Some(discovered) = session.source_fingerprint.as_deref() else {
@@ -217,10 +203,9 @@ pub async fn web_record_session_is_unchanged_sqlx_tx(
         r#"
         SELECT source_fingerprint
         FROM web_record_sessions
-        WHERE tenant_id = ?1 AND id = ?2
+        WHERE id = ?1
         "#,
     )
-    .bind(tenant_id)
     .bind(&session.id)
     .fetch_optional(&mut **tx)
     .await
@@ -231,17 +216,16 @@ pub async fn web_record_session_is_unchanged_sqlx_tx(
 
 pub async fn upsert_web_record_session_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     session: &ConversationSession,
 ) -> StoreResult<()> {
     sqlx::query(
         r#"
         INSERT INTO web_record_sessions (
-            tenant_id, id, source_id, adapter_id, external_id, title, started_at,
+            id, source_id, adapter_id, external_id, title, started_at,
             updated_at, source_locator, source_fingerprint, missing, created_at, imported_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-        ON CONFLICT(tenant_id, source_id, external_id) DO UPDATE SET
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(source_id, external_id) DO UPDATE SET
             adapter_id = excluded.adapter_id,
             title = excluded.title,
             started_at = excluded.started_at,
@@ -252,7 +236,6 @@ pub async fn upsert_web_record_session_sqlx_tx(
             imported_at = excluded.imported_at
         "#,
     )
-    .bind(tenant_id)
     .bind(&session.id)
     .bind(&session.source_id)
     .bind(&session.adapter_id)

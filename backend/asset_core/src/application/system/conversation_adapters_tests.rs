@@ -140,7 +140,7 @@ async fn reconcile_heals_legacy_brand_manifest_mismatch_when_trusted_hash_matche
     );
     assert_eq!(healed.error_message, None);
 
-    let adapter = store::load_conversation_adapter_sqlx(&pool, "default", "codex")
+    let adapter = store::load_conversation_adapter_sqlx(&pool, "codex")
         .await
         .expect("load projected adapter")
         .expect("healed package must project its adapter");
@@ -190,7 +190,7 @@ async fn reconcile_refuses_to_heal_when_package_content_hash_was_tampered() {
         ConversationAdapterRuntimeGateStatus::ManifestInvalid
     );
     assert!(
-        store::load_conversation_adapter_sqlx(&pool, "default", "codex")
+        store::load_conversation_adapter_sqlx(&pool, "default")
             .await
             .expect("load adapter")
             .is_none(),
@@ -320,7 +320,7 @@ async fn initialize_plugin_enablements_preserves_empty_legacy_plugins_json() {
     .expect("write empty plugins.json");
 
     let pool = create_test_pool().await;
-    store::upsert_conversation_adapter_sqlx(&pool, "default", &trusted_codex_adapter(&install_dir))
+    store::upsert_conversation_adapter_sqlx(&pool, &trusted_codex_adapter(&install_dir))
         .await
         .expect("seed adapter");
 
@@ -359,7 +359,7 @@ async fn initialize_plugin_enablements_falls_back_to_adapters_when_legacy_json_i
     store::upsert_conversation_adapter_package_sqlx(&pool, &pkg)
         .await
         .expect("insert package");
-    store::upsert_conversation_adapter_sqlx(&pool, "default", &trusted_codex_adapter(&install_dir))
+    store::upsert_conversation_adapter_sqlx(&pool, &trusted_codex_adapter(&install_dir))
         .await
         .expect("seed adapter");
 

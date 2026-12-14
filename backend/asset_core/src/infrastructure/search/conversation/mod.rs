@@ -17,6 +17,6 @@ pub use storage::{
     apply_session_documents_to_generation, conversation_search_index_base,
     conversation_search_index_hash, conversation_search_index_root, directory_size,
     ensure_rebuild_not_cancelled, index_root_owner_directory, materialize_index_generation,
-    search_generation_index, search_generation_session_ids, set_private_directory_permissions,
-    MaterializedGeneration,
+    migrate_legacy_default_search_index_dir_if_needed, search_generation_index,
+    search_generation_session_ids, set_private_directory_permissions, MaterializedGeneration,
 };

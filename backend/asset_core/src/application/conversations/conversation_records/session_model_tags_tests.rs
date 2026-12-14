@@ -7,8 +7,6 @@ use crate::backend::store::conversations::local_pricing_repo::upsert_local_model
 use crate::backend::store::conversations::model_tag_repo::save_model_tags_sqlx;
 use crate::backend::store::test_support::create_test_pool;
 
-const TENANT: &str = "session-model-tags-hydrate-tenant";
-
 fn tag(id: &str, name: &str) -> ModelTagDefinitionDto {
     ModelTagDefinitionDto {
         id: id.to_string(),
@@ -26,11 +24,10 @@ async fn seed_turn(
 ) {
     let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, process, \
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, process, \
             started_at, imported_at, model) \
-         VALUES (?1, ?2, ?3, ?4, 'q', ?5, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+         VALUES (?1, ?2, ?3, 'q', ?4, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
     )
-    .bind(TENANT)
     .bind(format!("turn-{session_id}-{turn_index}"))
     .bind(session_id)
     .bind(turn_index)
@@ -43,11 +40,10 @@ async fn seed_turn(
 
 async fn seed_rebind(pool: &SqlitePool, raw_model: &str, target_base: &str) {
     sqlx::query(
-        "INSERT INTO local_model_bindings (tenant_id, raw_model_norm, raw_model, provider, action, \
+        "INSERT INTO local_model_bindings (raw_model_norm, raw_model, provider, action, \
             target_base_model_id, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, '', 'rebind', ?4, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+         VALUES (?1, ?2, '', 'rebind', ?3, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
-    .bind(TENANT)
     .bind(raw_model.trim().to_ascii_lowercase())
     .bind(raw_model)
     .bind(target_base)
@@ -119,22 +115,22 @@ fn session_detail(
 #[tokio::test(flavor = "multi_thread")]
 async fn resolve_matching_raw_models_requires_requested_tags() {
     let pool = create_test_pool().await;
-    save_model_tags_sqlx(&pool, TENANT, &[tag("tag_plan", "规划")])
+    save_model_tags_sqlx(&pool, &[tag("tag_plan", "规划")])
         .await
         .expect("save catalog");
 
-    assert!(resolve_matching_raw_models_for_tags(&pool, TENANT, None)
+    assert!(resolve_matching_raw_models_for_tags(&pool, None)
         .await
         .expect("no request")
         .is_none());
     assert_eq!(
-        resolve_matching_raw_models_for_tags(&pool, TENANT, Some(&["  ".to_string()]))
+        resolve_matching_raw_models_for_tags(&pool, Some(&["  ".to_string()]))
             .await
             .expect("blank ids"),
         None
     );
     assert_eq!(
-        resolve_matching_raw_models_for_tags(&pool, TENANT, Some(&["tag_missing".to_string()]))
+        resolve_matching_raw_models_for_tags(&pool, Some(&["tag_missing".to_string()]))
             .await
             .expect("unknown tag"),
         Some(Vec::new())
@@ -144,10 +140,10 @@ async fn resolve_matching_raw_models_requires_requested_tags() {
 #[tokio::test(flavor = "multi_thread")]
 async fn resolve_matching_raw_models_reverses_tags_into_normalized_models() {
     let pool = create_test_pool().await;
-    save_model_tags_sqlx(&pool, TENANT, &[tag("tag_plan", "规划")])
+    save_model_tags_sqlx(&pool, &[tag("tag_plan", "规划")])
         .await
         .expect("save catalog");
-    upsert_local_model_tag_ids_sqlx(&pool, TENANT, "gemini-4-neon", &["tag_plan".to_string()])
+    upsert_local_model_tag_ids_sqlx(&pool, "gemini-4-neon", &["tag_plan".to_string()])
         .await
         .expect("tag base");
     // 观测到的原始拼写（大小写/空白变体）必须被反推出来并规范化。
@@ -156,11 +152,10 @@ async fn resolve_matching_raw_models_reverses_tags_into_normalized_models() {
     // 只在改绑台账里出现过、从未落过轮次的原始名也要覆盖。
     seed_rebind(&pool, "Planning Model", "gemini-4-neon").await;
 
-    let models =
-        resolve_matching_raw_models_for_tags(&pool, TENANT, Some(&["tag_plan".to_string()]))
-            .await
-            .expect("resolve")
-            .expect("filtering requested");
+    let models = resolve_matching_raw_models_for_tags(&pool, Some(&["tag_plan".to_string()]))
+        .await
+        .expect("resolve")
+        .expect("filtering requested");
 
     assert_eq!(
         models,
@@ -174,7 +169,7 @@ async fn resolve_matching_raw_models_is_empty_without_any_catalog() {
     seed_turn(&pool, "session-a", 0, "gemini-4-neon", None).await;
 
     assert_eq!(
-        resolve_matching_raw_models_for_tags(&pool, TENANT, Some(&["tag_plan".to_string()]))
+        resolve_matching_raw_models_for_tags(&pool, Some(&["tag_plan".to_string()]))
             .await
             .expect("resolve"),
         Some(Vec::new())
@@ -184,10 +179,10 @@ async fn resolve_matching_raw_models_is_empty_without_any_catalog() {
 #[tokio::test(flavor = "multi_thread")]
 async fn list_hydration_prefers_non_system_turns_and_falls_back_to_all() {
     let pool = create_test_pool().await;
-    save_model_tags_sqlx(&pool, TENANT, &[tag("tag_plan", "规划")])
+    save_model_tags_sqlx(&pool, &[tag("tag_plan", "规划")])
         .await
         .expect("save catalog");
-    upsert_local_model_tag_ids_sqlx(&pool, TENANT, "gemini-4-neon", &["tag_plan".to_string()])
+    upsert_local_model_tag_ids_sqlx(&pool, "gemini-4-neon", &["tag_plan".to_string()])
         .await
         .expect("tag base");
 
@@ -205,7 +200,7 @@ async fn list_hydration_prefers_non_system_turns_and_falls_back_to_all() {
         list_item("session-system"),
         list_item("session-plain"),
     ];
-    hydrate_session_list_model_tags(&pool, TENANT, ConversationRecordKind::Session, &mut items)
+    hydrate_session_list_model_tags(&pool, ConversationRecordKind::Session, &mut items)
         .await
         .expect("hydrate list");
 
@@ -226,7 +221,7 @@ async fn list_hydration_is_a_noop_without_catalog() {
     seed_turn(&pool, "session-a", 0, "gemini-4-neon", None).await;
     let mut items = vec![list_item("session-a")];
 
-    hydrate_session_list_model_tags(&pool, TENANT, ConversationRecordKind::Session, &mut items)
+    hydrate_session_list_model_tags(&pool, ConversationRecordKind::Session, &mut items)
         .await
         .expect("hydrate list");
 
@@ -236,17 +231,13 @@ async fn list_hydration_is_a_noop_without_catalog() {
 #[tokio::test(flavor = "multi_thread")]
 async fn detail_hydration_builds_a_trimmed_deduplicated_dictionary() {
     let pool = create_test_pool().await;
-    save_model_tags_sqlx(
-        &pool,
-        TENANT,
-        &[tag("tag_plan", "规划"), tag("tag_exec", "执行")],
-    )
-    .await
-    .expect("save catalog");
-    upsert_local_model_tag_ids_sqlx(&pool, TENANT, "gemini-4-neon", &["tag_plan".to_string()])
+    save_model_tags_sqlx(&pool, &[tag("tag_plan", "规划"), tag("tag_exec", "执行")])
+        .await
+        .expect("save catalog");
+    upsert_local_model_tag_ids_sqlx(&pool, "gemini-4-neon", &["tag_plan".to_string()])
         .await
         .expect("tag base");
-    upsert_local_model_tag_ids_sqlx(&pool, TENANT, "gpt-5", &["tag_exec".to_string()])
+    upsert_local_model_tag_ids_sqlx(&pool, "gpt-5", &["tag_exec".to_string()])
         .await
         .expect("tag exec");
 
@@ -259,7 +250,7 @@ async fn detail_hydration_builds_a_trimmed_deduplicated_dictionary() {
             turn_detail("session-a", 3, "claude-opus-4-6"),
         ],
     );
-    hydrate_session_detail_model_tags(&pool, TENANT, &mut detail)
+    hydrate_session_detail_model_tags(&pool, &mut detail)
         .await
         .expect("hydrate detail");
 

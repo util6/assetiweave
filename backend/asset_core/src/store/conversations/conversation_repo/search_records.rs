@@ -2,7 +2,6 @@ use super::*;
 
 pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: ConversationRecordTables,
     fragment: &str,
 ) -> StoreResult<BTreeSet<String>> {
@@ -13,7 +12,7 @@ pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
         if let Some(parsed) = crate::backend::domain::parse_id_key_prefix(fragment) {
             match parsed.lookup {
                 crate::backend::domain::IdKeyLookup::Exact(exact) => (
-                    "p.id_key = ?6 AND (?7 IS NULL OR 1 = 1)",
+                    "p.id_key = ?5 AND (?6 IS NULL OR 1 = 1)",
                     Some(exact.to_vec()),
                     None,
                 ),
@@ -21,19 +20,19 @@ pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
                     low,
                     high: Some(high),
                 } => (
-                    "p.id_key >= ?6 AND p.id_key < ?7",
+                    "p.id_key >= ?5 AND p.id_key < ?6",
                     Some(low.to_vec()),
                     Some(high.to_vec()),
                 ),
                 crate::backend::domain::IdKeyLookup::Range { low, high: None } => (
-                    "p.id_key >= ?6 AND (?7 IS NULL OR 1 = 1)",
+                    "p.id_key >= ?5 AND (?6 IS NULL OR 1 = 1)",
                     Some(low.to_vec()),
                     None,
                 ),
             }
         } else {
             (
-                "0 = 1 AND (?6 IS NULL OR 1 = 1) AND (?7 IS NULL OR 1 = 1)",
+                "0 = 1 AND (?5 IS NULL OR 1 = 1) AND (?6 IS NULL OR 1 = 1)",
                 None,
                 None,
             )
@@ -43,18 +42,18 @@ pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
         SELECT session_id FROM (
             SELECT s.id AS session_id
             FROM {sessions} s
-            WHERE s.tenant_id = ?1 AND s.missing = 0 AND s.id >= ?2 AND s.id < ?3
+            WHERE s.missing = 0 AND s.id >= ?1 AND s.id < ?2
             UNION
             SELECT t.session_id
             FROM {turns} t
-            JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-            WHERE t.tenant_id = ?1 AND s.missing = 0 AND t.id >= ?4 AND t.id < ?5
+            JOIN {sessions} s ON s.id = t.session_id
+            WHERE s.missing = 0 AND t.id >= ?3 AND t.id < ?4
             UNION
             SELECT t.session_id
             FROM {parts} p
-            JOIN {turns} t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-            JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-            WHERE p.tenant_id = ?1 AND s.missing = 0 AND {part_clause}
+            JOIN {turns} t ON t.id = p.turn_id
+            JOIN {sessions} s ON s.id = t.session_id
+            WHERE s.missing = 0 AND {part_clause}
         )
         "#,
         sessions = tables.sessions,
@@ -63,7 +62,6 @@ pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
         part_clause = part_clause,
     );
     let builder = sqlx::query_scalar::<_, String>(AssertSqlSafe(query))
-        .bind(tenant_id)
         .bind(session_lower)
         .bind(session_upper)
         .bind(turn_lower)
@@ -79,7 +77,6 @@ pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
 
 pub(super) async fn load_search_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: ConversationRecordTables,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
@@ -94,13 +91,12 @@ pub(super) async fn load_search_sessions_sqlx(
                (
                    SELECT COUNT(*)
                    FROM {turns} t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
+                   WHERE t.session_id = s.id
                ) AS turn_count
         FROM {sessions} s
-        WHERE s.tenant_id = ?1
-          AND (?2 IS NULL OR s.adapter_id = ?2)
-          AND (?3 IS NULL OR s.source_id = ?3)
-          AND (?4 IS NULL OR s.id IN (SELECT value FROM json_each(?4)))
+        WHERE (?1 IS NULL OR s.adapter_id = ?1)
+          AND (?2 IS NULL OR s.source_id = ?2)
+          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
         ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
         "#,
         sessions = tables.sessions,
@@ -109,7 +105,6 @@ pub(super) async fn load_search_sessions_sqlx(
         turns = tables.turns,
     );
     let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(AssertSqlSafe(query))
-        .bind(tenant_id)
         .bind(adapter_id)
         .bind(source_id)
         .bind(session_ids_json)
@@ -124,7 +119,6 @@ pub(super) async fn load_search_sessions_sqlx(
 /// 检索水合直接按会话装载轮次（按 `turn_index` 排序），不再构造任何分组壳。
 pub(super) async fn load_search_turns_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: ConversationRecordTables,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
@@ -135,18 +129,16 @@ pub(super) async fn load_search_turns_sqlx(
         SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
                t.started_at, t.ended_at, t.model, t.imported_at
         FROM {turns} t
-        JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-        WHERE t.tenant_id = ?1
-          AND (?2 IS NULL OR s.adapter_id = ?2)
-          AND (?3 IS NULL OR s.source_id = ?3)
-          AND (?4 IS NULL OR s.id IN (SELECT value FROM json_each(?4)))
+        JOIN {sessions} s ON s.id = t.session_id
+        WHERE (?1 IS NULL OR s.adapter_id = ?1)
+          AND (?2 IS NULL OR s.source_id = ?2)
+          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
         ORDER BY t.session_id ASC, t.turn_index ASC, t.id ASC
         "#,
         turns = tables.turns,
         sessions = tables.sessions,
     );
     let rows = sqlx::query_as::<_, ConversationTurnRow>(AssertSqlSafe(query))
-        .bind(tenant_id)
         .bind(adapter_id)
         .bind(source_id)
         .bind(session_ids_json)
@@ -167,7 +159,6 @@ pub(super) async fn load_search_turns_sqlx(
 
 pub(super) async fn load_search_parts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: ConversationRecordTables,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
@@ -177,11 +168,10 @@ pub(super) async fn load_search_parts_sqlx(
         r#"
         SELECT t.id, s.adapter_id, t.prompt, t.process, t.response
         FROM {turns} t
-        JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-        WHERE t.tenant_id = ?1
-          AND (?2 IS NULL OR s.adapter_id = ?2)
-          AND (?3 IS NULL OR s.source_id = ?3)
-          AND (?4 IS NULL OR s.id IN (SELECT value FROM json_each(?4)))
+        JOIN {sessions} s ON s.id = t.session_id
+        WHERE (?1 IS NULL OR s.adapter_id = ?1)
+          AND (?2 IS NULL OR s.source_id = ?2)
+          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
         ORDER BY t.session_id ASC, t.turn_index ASC, t.id ASC
         "#,
         turns = tables.turns,
@@ -190,7 +180,6 @@ pub(super) async fn load_search_parts_sqlx(
     let turn_rows = sqlx::query_as::<_, (String, String, String, Option<String>, Option<String>)>(
         AssertSqlSafe(turn_query),
     )
-    .bind(tenant_id)
     .bind(adapter_id)
     .bind(source_id)
     .bind(session_ids_json)
@@ -206,18 +195,17 @@ pub(super) async fn load_search_parts_sqlx(
         "conversation-part"
     };
 
-    // 会话 → 轮次 → 零件定向驱动：零件表只有 (tenant_id, turn_id) 索引，
-    // 零件驱动会退化成"扫描本租户全部零件"，一次搜索水合就要数秒。
+    // 会话 → 轮次 → 零件定向驱动：零件表只有 turn_id 索引，
+    // 零件驱动会退化成"扫描全部零件"，一次搜索水合就要数秒。
     let part_query = format!(
         r#"
         SELECT p.turn_id, p.part_index, p.kind, p.content, {attrs_expr} AS attrs_json, p.translated_text
         FROM {sessions} s
-        CROSS JOIN {turns} t ON t.tenant_id = s.tenant_id AND t.session_id = s.id
-        CROSS JOIN {parts} p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
-        WHERE s.tenant_id = ?1
-          AND (?2 IS NULL OR s.adapter_id = ?2)
-          AND (?3 IS NULL OR s.source_id = ?3)
-          AND (?4 IS NULL OR s.id IN (SELECT value FROM json_each(?4)))
+        CROSS JOIN {turns} t ON t.session_id = s.id
+        CROSS JOIN {parts} p ON p.turn_id = t.id
+        WHERE (?1 IS NULL OR s.adapter_id = ?1)
+          AND (?2 IS NULL OR s.source_id = ?2)
+          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
         ORDER BY p.turn_id ASC, p.part_index ASC
         "#,
         parts = tables.parts,
@@ -236,7 +224,6 @@ pub(super) async fn load_search_parts_sqlx(
             Option<String>,
         ),
     >(AssertSqlSafe(part_query))
-    .bind(tenant_id)
     .bind(adapter_id)
     .bind(source_id)
     .bind(session_ids_json)
@@ -389,12 +376,10 @@ pub(super) struct AdapterCardKindsRow {
 
 pub(super) async fn load_search_adapter_card_kinds_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<BTreeMap<String, Vec<ConversationCardKindDefinition>>> {
     let rows = sqlx::query_as::<_, AdapterCardKindsRow>(
-        "SELECT id, card_kinds_json FROM conversation_adapters WHERE tenant_id = ?1",
+        "SELECT id, card_kinds_json FROM conversation_adapters",
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;

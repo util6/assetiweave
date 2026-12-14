@@ -288,7 +288,6 @@ pub(crate) struct ExistingTurnSnapshot {
 
 pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     kind: ConversationRecordKind,
     session_id: &str,
 ) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
@@ -297,9 +296,8 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
     let tables = kind.record_tables();
     let existing_fp = if matches!(kind, ConversationRecordKind::Session) {
         sqlx::query_scalar::<_, Option<String>>(
-            "SELECT source_fingerprint FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2",
+            "SELECT source_fingerprint FROM conversation_sessions WHERE id = ?1",
         )
-        .bind(tenant_id)
         .bind(session_id)
         .fetch_optional(&mut **tx)
         .await
@@ -317,11 +315,10 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
     let turn_sql = format!(
         "SELECT id, session_id, turn_index, prompt, process, response, \
                 started_at, ended_at, model, imported_at, {usage_column} \
-         FROM {turns} WHERE tenant_id = ?1 AND session_id = ?2 ORDER BY turn_index ASC",
+         FROM {turns} WHERE session_id = ?1 ORDER BY turn_index ASC",
         turns = tables.turns,
     );
     let turn_rows = sqlx::query(sqlx::AssertSqlSafe(turn_sql))
-        .bind(tenant_id)
         .bind(session_id)
         .fetch_all(&mut **tx)
         .await
@@ -333,18 +330,17 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
         let part_sql = if tables.parts_have_attrs {
             format!(
                 "SELECT part_index, kind, content, attrs_json, translated_text \
-                 FROM {parts} WHERE tenant_id = ?1 AND turn_id = ?2 ORDER BY part_index ASC",
+                 FROM {parts} WHERE turn_id = ?1 ORDER BY part_index ASC",
                 parts = tables.parts,
             )
         } else {
             format!(
                 "SELECT part_index, kind, content, NULL AS attrs_json, translated_text \
-                 FROM {parts} WHERE tenant_id = ?1 AND turn_id = ?2 ORDER BY part_index ASC",
+                 FROM {parts} WHERE turn_id = ?1 ORDER BY part_index ASC",
                 parts = tables.parts,
             )
         };
         let part_rows = sqlx::query(sqlx::AssertSqlSafe(part_sql))
-            .bind(tenant_id)
             .bind(&turn_id)
             .fetch_all(&mut **tx)
             .await
@@ -533,7 +529,6 @@ pub(crate) fn preserve_qa_and_translations(
 /// 调用方负责先 `UPSERT` 会话主表行与成功版本凭据。
 pub(crate) async fn replace_session_snapshot_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     kind: ConversationRecordKind,
     session: &ConversationSession,
     prepared: &[PreparedTurn],
@@ -541,32 +536,30 @@ pub(crate) async fn replace_session_snapshot_sqlx_tx(
     let tables = kind.record_tables();
 
     let delete_parts = format!(
-        "DELETE FROM {parts} WHERE tenant_id = ?1 AND turn_id IN \
-         (SELECT id FROM {turns} WHERE tenant_id = ?1 AND session_id = ?2)",
+        "DELETE FROM {parts} WHERE turn_id IN \
+         (SELECT id FROM {turns} WHERE session_id = ?1)",
         parts = tables.parts,
         turns = tables.turns,
     );
     sqlx::query(sqlx::AssertSqlSafe(delete_parts))
-        .bind(tenant_id)
         .bind(&session.id)
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;
 
     let delete_turns = format!(
-        "DELETE FROM {turns} WHERE tenant_id = ?1 AND session_id = ?2",
+        "DELETE FROM {turns} WHERE session_id = ?1",
         turns = tables.turns,
     );
     sqlx::query(sqlx::AssertSqlSafe(delete_turns))
-        .bind(tenant_id)
         .bind(&session.id)
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;
 
     for entry in prepared {
-        insert_turn_sqlx_tx(tx, tenant_id, tables, &entry.turn).await?;
-        insert_parts_sqlx_tx(tx, tenant_id, tables, &entry.turn.id, &entry.parts).await?;
+        insert_turn_sqlx_tx(tx, tables, &entry.turn).await?;
+        insert_parts_sqlx_tx(tx, tables, &entry.turn.id, &entry.parts).await?;
     }
 
     Ok(())
@@ -601,7 +594,6 @@ pub(crate) fn restore_turn_parts(
 
 async fn insert_turn_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     tables: RecordTables,
     turn: &ConversationTurn,
 ) -> StoreResult<()> {
@@ -610,13 +602,12 @@ async fn insert_turn_sqlx_tx(
     if tables.has_usage {
         let insert = format!(
             "INSERT INTO {turns} (\
-                tenant_id, id, session_id, turn_index, prompt, process, response, \
+                id, session_id, turn_index, prompt, process, response, \
                 started_at, ended_at, model, imported_at, usage_json\
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             turns = tables.turns,
         );
         sqlx::query(sqlx::AssertSqlSafe(insert))
-            .bind(tenant_id)
             .bind(&turn.id)
             .bind(&turn.session_id)
             .bind(turn.turn_index)
@@ -636,13 +627,12 @@ async fn insert_turn_sqlx_tx(
 
     let insert = format!(
         "INSERT INTO {turns} (\
-            tenant_id, id, session_id, turn_index, prompt, process, response, \
+            id, session_id, turn_index, prompt, process, response, \
             started_at, ended_at, model, imported_at\
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         turns = tables.turns,
     );
     sqlx::query(sqlx::AssertSqlSafe(insert))
-        .bind(tenant_id)
         .bind(&turn.id)
         .bind(&turn.session_id)
         .bind(turn.turn_index)
@@ -661,7 +651,6 @@ async fn insert_turn_sqlx_tx(
 
 async fn insert_parts_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     tables: RecordTables,
     turn_id: &str,
     parts: &[TriadPart],
@@ -672,12 +661,11 @@ async fn insert_parts_sqlx_tx(
         if tables.parts_have_attrs {
             let insert = format!(
                 "INSERT INTO {parts} (\
-                    tenant_id, turn_id, part_index, id_key, kind, content, attrs_json, translated_text\
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    turn_id, part_index, id_key, kind, content, attrs_json, translated_text\
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 parts = tables.parts,
             );
             sqlx::query(sqlx::AssertSqlSafe(insert))
-                .bind(tenant_id)
                 .bind(turn_id)
                 .bind(part.part_index)
                 .bind(id_key.as_slice())
@@ -691,12 +679,11 @@ async fn insert_parts_sqlx_tx(
         } else {
             let insert = format!(
                 "INSERT INTO {parts} (\
-                    tenant_id, turn_id, part_index, id_key, kind, content, translated_text\
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    turn_id, part_index, id_key, kind, content, translated_text\
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 parts = tables.parts,
             );
             sqlx::query(sqlx::AssertSqlSafe(insert))
-                .bind(tenant_id)
                 .bind(turn_id)
                 .bind(part.part_index)
                 .bind(id_key.as_slice())

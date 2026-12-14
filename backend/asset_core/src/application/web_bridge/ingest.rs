@@ -74,7 +74,6 @@ impl AppService {
         })?;
         let source = crate::backend::application::conversations::conversation_streams::load_source(
             self.pool(),
-            self.tenant_id(),
             &web_sync.source_id,
         )
         .await?
@@ -131,7 +130,6 @@ impl AppService {
         let adapter =
             crate::backend::application::conversations::conversation_storage::load_adapter(
                 self.pool(),
-                self.tenant_id(),
                 &source.adapter_id,
             )
             .await
@@ -159,11 +157,10 @@ impl AppService {
         let mut tx = crate::backend::store::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
-        let result = crate::backend::store::import_web_record_sessions_sqlx_tx(
-            &mut tx, tenant_id, source, sessions,
-        )
-        .await
-        .map_err(AppError::Store)?;
+        let result =
+            crate::backend::store::import_web_record_sessions_sqlx_tx(&mut tx, source, sessions)
+                .await
+                .map_err(AppError::Store)?;
 
         if let Some(cursor) = cursor.filter(|value| !value.is_null()) {
             let mut updated = source.clone();
@@ -176,7 +173,7 @@ impl AppService {
             config.insert("web_sync_cursor".to_string(), cursor.clone());
             updated.config_json = Some(Value::Object(config).to_string());
             updated.updated_at = Utc::now().to_rfc3339();
-            crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, tenant_id, &updated)
+            crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, &updated)
                 .await
                 .map_err(AppError::Store)?;
         }

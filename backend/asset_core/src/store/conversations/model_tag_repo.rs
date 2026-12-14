@@ -16,27 +16,22 @@ use sqlx::{Row as _, SqlitePool};
 
 pub const MODEL_TAGS_METADATA_KEY: &str = "model_tags_v1";
 
-pub async fn load_model_tags_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<Vec<ModelTagDefinitionDto>> {
-    let raw = get_pricing_metadata_sqlx(pool, tenant_id, MODEL_TAGS_METADATA_KEY).await?;
+pub async fn load_model_tags_sqlx(pool: &SqlitePool) -> StoreResult<Vec<ModelTagDefinitionDto>> {
+    let raw = get_pricing_metadata_sqlx(pool, MODEL_TAGS_METADATA_KEY).await?;
     Ok(parse_model_tags_json(raw.as_deref()))
 }
 
 pub async fn save_model_tags_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tags: &[ModelTagDefinitionDto],
 ) -> StoreResult<()> {
     let encoded = encode_model_tags_json(tags);
-    set_pricing_metadata_sqlx(pool, tenant_id, MODEL_TAGS_METADATA_KEY, &encoded).await
+    set_pricing_metadata_sqlx(pool, MODEL_TAGS_METADATA_KEY, &encoded).await
 }
 
 /// 在单个 SQLite 事务内删除词典标签并清理所有 `local_model_pricing.tag_ids_json` 悬空引用。
 pub async fn delete_model_tag_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tag_id: &str,
 ) -> StoreResult<Vec<ModelTagDefinitionDto>> {
     let clean_tag_id = tag_id.trim();
@@ -45,13 +40,11 @@ pub async fn delete_model_tag_sqlx(
     }
 
     let mut tx = pool.begin().await?;
-    let existing_raw: Option<String> = sqlx::query_scalar(
-        "SELECT value FROM model_pricing_metadata WHERE tenant_id = ? AND key = ?",
-    )
-    .bind(tenant_id)
-    .bind(MODEL_TAGS_METADATA_KEY)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let existing_raw: Option<String> =
+        sqlx::query_scalar("SELECT value FROM model_pricing_metadata WHERE key = ?")
+            .bind(MODEL_TAGS_METADATA_KEY)
+            .fetch_optional(&mut *tx)
+            .await?;
 
     let mut tags = parse_model_tags_json(existing_raw.as_deref());
     let Some(pos) = tags.iter().position(|tag| tag.id == clean_tag_id) else {
@@ -65,14 +58,13 @@ pub async fn delete_model_tag_sqlx(
     let encoded_catalog = encode_model_tags_json(&tags);
     sqlx::query(
         r#"
-        INSERT INTO model_pricing_metadata (tenant_id, key, value, updated_at)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(tenant_id, key) DO UPDATE SET
+        INSERT INTO model_pricing_metadata (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
             value = excluded.value,
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
     .bind(MODEL_TAGS_METADATA_KEY)
     .bind(&encoded_catalog)
     .bind(&now)
@@ -81,9 +73,8 @@ pub async fn delete_model_tag_sqlx(
 
     let tagged_rows = sqlx::query(
         "SELECT base_model_id, tag_ids_json FROM local_model_pricing \
-         WHERE tenant_id = ? AND tag_ids_json IS NOT NULL",
+         WHERE tag_ids_json IS NOT NULL",
     )
-    .bind(tenant_id)
     .fetch_all(&mut *tx)
     .await?;
 
@@ -99,11 +90,10 @@ pub async fn delete_model_tag_sqlx(
         let next_json = encode_tag_ids_json(&ids);
         sqlx::query(
             "UPDATE local_model_pricing SET tag_ids_json = ?, updated_at = ? \
-             WHERE tenant_id = ? AND base_model_id = ?",
+             WHERE base_model_id = ?",
         )
         .bind(next_json)
         .bind(&now)
-        .bind(tenant_id)
         .bind(&base_model_id)
         .execute(&mut *tx)
         .await?;

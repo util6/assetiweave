@@ -4,11 +4,8 @@ use crate::backend::domain::{
 };
 use sqlx::SqlitePool;
 
-pub async fn list_adapters(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> AppResult<Vec<ConversationAdapter>> {
-    crate::backend::store::list_conversation_adapters_sqlx(pool, tenant_id)
+pub async fn list_adapters(pool: &SqlitePool) -> AppResult<Vec<ConversationAdapter>> {
+    crate::backend::store::list_conversation_adapters_sqlx(pool)
         .await?
         .into_iter()
         .map(normalize_adapter)
@@ -17,22 +14,17 @@ pub async fn list_adapters(
 
 pub async fn load_adapter(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_id: &str,
 ) -> AppResult<Option<ConversationAdapter>> {
-    crate::backend::store::load_conversation_adapter_sqlx(pool, tenant_id, adapter_id)
+    crate::backend::store::load_conversation_adapter_sqlx(pool, adapter_id)
         .await?
         .map(normalize_adapter)
         .transpose()
 }
 
-pub async fn save_adapter(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    adapter: &ConversationAdapter,
-) -> AppResult<()> {
+pub async fn save_adapter(pool: &SqlitePool, adapter: &ConversationAdapter) -> AppResult<()> {
     let adapter = normalize_adapter(adapter.clone())?;
-    Ok(crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter).await?)
+    Ok(crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter).await?)
 }
 
 pub async fn list_packages(pool: &SqlitePool) -> AppResult<Vec<ConversationAdapterPackage>> {
@@ -95,7 +87,7 @@ pub async fn activate_package(
         pool, &adapter, &package, &version,
     )
     .await?;
-    seed_builtin_sources_for_all_tenants(pool).await;
+    seed_builtin_sources(pool).await;
     Ok(())
 }
 
@@ -108,42 +100,20 @@ pub async fn activate_workspace(
     let package = normalize_package(package.clone())?;
     crate::backend::store::activate_conversation_adapter_workspace_sqlx(pool, &adapter, &package)
         .await?;
-    seed_builtin_sources_for_all_tenants(pool).await;
+    seed_builtin_sources(pool).await;
     Ok(())
 }
 
 /// 给刚刚激活的适配器补齐对应的内置对话来源。
 ///
-/// 激活会把适配器投影到所有租户，所以这里逐租户补齐。补齐只插入缺失行：
-/// 已存在的来源（含被用户停用的、被改过配置的）不会被重写；适配器仍未
-/// 存在的来源也不会落库。
-///
+/// 补齐只插入缺失行：已存在的来源（含被用户停用的、被改过配置的）不会被重写；
+/// 适配器仍未存在的来源也不会落库。
 /// 失败只记 warn：适配器已经装好了，缺一个默认来源不应该让激活整体失败。
-async fn seed_builtin_sources_for_all_tenants(pool: &SqlitePool) {
-    match crate::backend::store::load_all_tenant_ids_sqlx(pool).await {
-        Ok(tenant_ids) => {
-            for tenant_id in tenant_ids {
-                seed_builtin_sources_for_tenant(pool, &tenant_id).await;
-            }
-        }
-        Err(error) => tracing::warn!(
-            target: "assetiweave.operation",
-            operation = "app.conversation_adapter.builtin_source_seed",
-            error = %error,
-            "builtin conversation source backfill was skipped"
-        ),
-    }
-}
-
-/// 单租户版本的补齐入口，供只操作当前租户的注册路径复用。
-pub(super) async fn seed_builtin_sources_for_tenant(pool: &SqlitePool, tenant_id: &str) {
-    if let Err(error) =
-        crate::backend::store::seed_builtin_conversation_streams_sqlx(pool, tenant_id).await
-    {
+pub(super) async fn seed_builtin_sources(pool: &SqlitePool) {
+    if let Err(error) = crate::backend::store::seed_builtin_conversation_streams_sqlx(pool).await {
         tracing::warn!(
             target: "assetiweave.operation",
             operation = "app.conversation_adapter.builtin_source_seed",
-            tenant_id = %tenant_id,
             error = %error,
             "builtin conversation source backfill was skipped"
         );

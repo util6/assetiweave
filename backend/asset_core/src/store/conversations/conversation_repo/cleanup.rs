@@ -9,7 +9,7 @@ use super::*;
 
 /// 一次人工清理的墓碑记录。
 ///
-/// 身份是 `(tenant_id, source_id, external_id)`：会话主键会随来源重建而变化，
+/// 身份是 `(source_id, external_id)`：会话主键会随来源重建而变化，
 /// 但「这条外部会话被人主动遗忘过」这个事实必须绑在外部身份上。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationCleanupTombstone {
@@ -27,23 +27,21 @@ pub struct ConversationCleanupTombstone {
 /// 就是外部身份本身。
 pub async fn upsert_conversation_cleanup_tombstone_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     tombstone: &ConversationCleanupTombstone,
 ) -> StoreResult<()> {
     sqlx::query(
         r#"
         INSERT INTO conversation_cleanup_tombstones (
-            tenant_id, source_id, external_id, session_id, category, reason, cleaned_at
+            source_id, external_id, session_id, category, reason, cleaned_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-        ON CONFLICT(tenant_id, source_id, external_id) DO UPDATE SET
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        ON CONFLICT(source_id, external_id) DO UPDATE SET
             session_id = excluded.session_id,
             category = excluded.category,
             reason = excluded.reason,
             cleaned_at = excluded.cleaned_at
         "#,
     )
-    .bind(tenant_id)
     .bind(&tombstone.source_id)
     .bind(&tombstone.external_id)
     .bind(&tombstone.session_id)
@@ -113,7 +111,6 @@ struct ConversationCleanupCandidateRowSqlx {
 /// `missing = 0` 且带检索命中、模型标签等列表语义，改它会污染用户可见列表。
 pub async fn list_conversation_cleanup_candidates_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     filter: ConversationCleanupCandidateFilter<'_>,
 ) -> StoreResult<Vec<ConversationCleanupCandidateRow>> {
     let rows = sqlx::query_as::<_, ConversationCleanupCandidateRowSqlx>(
@@ -123,12 +120,12 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
                (
                    SELECT COUNT(*)
                    FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
+                   WHERE t.session_id = s.id
                ) AS turn_count,
                (
                    SELECT t.prompt
                    FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
+                   WHERE t.session_id = s.id
                    ORDER BY t.turn_index ASC
                    LIMIT 1
                ) AS first_prompt,
@@ -139,7 +136,7 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
                        + length(CAST(COALESCE(t.response, '') AS BLOB))
                    )
                    FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
+                   WHERE t.session_id = s.id
                ), 0) + COALESCE((
                    SELECT SUM(
                        length(CAST(COALESCE(p.content, '') AS BLOB))
@@ -148,18 +145,16 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
                    )
                    FROM conversation_parts p
                    JOIN conversation_turns t
-                     ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-                   WHERE p.tenant_id = s.tenant_id AND t.session_id = s.id
+                     ON t.id = p.turn_id
+                   WHERE t.session_id = s.id
                ), 0) AS estimated_bytes
         FROM conversation_sessions s
-        WHERE s.tenant_id = ?1
-          AND (?2 IS NULL OR s.source_id = ?2)
-          AND (?3 = 1 OR s.missing = 0)
-          AND (?4 = 1 OR s.user_visible = 1)
+        WHERE (?1 IS NULL OR s.source_id = ?1)
+          AND (?2 = 1 OR s.missing = 0)
+          AND (?3 = 1 OR s.user_visible = 1)
         ORDER BY s.source_id ASC, s.id ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(filter.source_id)
     .bind(i64::from(filter.include_missing))
     .bind(i64::from(filter.include_hidden))
@@ -193,7 +188,6 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
 /// 导入路径在写入会话前调用；命中即整会话跳过，未命中行为与今天完全一致。
 pub async fn conversation_cleanup_tombstone_exists_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     external_id: &str,
 ) -> StoreResult<bool> {
@@ -201,11 +195,10 @@ pub async fn conversation_cleanup_tombstone_exists_sqlx(
         r#"
         SELECT EXISTS(
             SELECT 1 FROM conversation_cleanup_tombstones
-            WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3
+            WHERE source_id = ?1 AND external_id = ?2
         )
         "#,
     )
-    .bind(tenant_id)
     .bind(source_id)
     .bind(external_id)
     .fetch_one(pool)
@@ -216,7 +209,6 @@ pub async fn conversation_cleanup_tombstone_exists_sqlx(
 /// 事务内版本的墓碑判定，供导入路径在既有写事务里复用。
 pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     source_id: &str,
     external_id: &str,
 ) -> StoreResult<bool> {
@@ -224,11 +216,10 @@ pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
         r#"
         SELECT EXISTS(
             SELECT 1 FROM conversation_cleanup_tombstones
-            WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3
+            WHERE source_id = ?1 AND external_id = ?2
         )
         "#,
     )
-    .bind(tenant_id)
     .bind(source_id)
     .bind(external_id)
     .fetch_one(&mut **tx)
@@ -265,7 +256,6 @@ pub struct ConversationCleanupDeleteResult {
 /// 同一事务内递增对话检索源修订号并写入墓碑，任何一步失败都整体回滚。
 pub async fn delete_conversation_sessions_cascade_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_ids: &[String],
     category: Option<&str>,
     reason: Option<&str>,
@@ -274,14 +264,9 @@ pub async fn delete_conversation_sessions_cascade_sqlx(
         return Ok(ConversationCleanupDeleteResult::default());
     }
     let mut tx = begin_immediate_with_retry(pool, 8).await?;
-    let result = delete_conversation_sessions_cascade_sqlx_tx(
-        &mut tx,
-        tenant_id,
-        session_ids,
-        category,
-        reason,
-    )
-    .await?;
+    let result =
+        delete_conversation_sessions_cascade_sqlx_tx(&mut tx, session_ids, category, reason)
+            .await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(result)
 }
@@ -289,7 +274,6 @@ pub async fn delete_conversation_sessions_cascade_sqlx(
 /// 事务内版本的级联删除，供上层把清理并入更大的写事务。
 pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     session_ids: &[String],
     category: Option<&str>,
     reason: Option<&str>,
@@ -305,12 +289,10 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         r#"
         SELECT id, source_id, external_id
         FROM conversation_sessions
-        WHERE tenant_id = ?1
-          AND id IN (SELECT value FROM json_each(?2))
+        WHERE id IN (SELECT value FROM json_each(?1))
         ORDER BY id ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(&requested)
     .fetch_all(&mut **tx)
     .await
@@ -337,21 +319,19 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     let tree_ids: Vec<String> = sqlx::query_scalar(
         r#"
         WITH RECURSIVE tree(id) AS (
-            SELECT value FROM json_each(?2)
+            SELECT value FROM json_each(?1)
             UNION
             SELECT s.id
             FROM conversation_sessions s
             JOIN tree ON json_valid(s.execution_purpose)
                      AND json_extract(s.execution_purpose, '$.parent_session_id') = tree.id
-            WHERE s.tenant_id = ?1
         )
         SELECT DISTINCT t.id
         FROM tree t
-        JOIN conversation_sessions s ON s.tenant_id = ?1 AND s.id = t.id
+        JOIN conversation_sessions s ON s.id = t.id
         ORDER BY t.id ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(&requested)
     .fetch_all(&mut **tx)
     .await
@@ -362,15 +342,12 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     let parts_deleted = sqlx::query(
         r#"
         DELETE FROM conversation_parts
-        WHERE tenant_id = ?1
-          AND turn_id IN (
+        WHERE turn_id IN (
             SELECT id FROM conversation_turns
-            WHERE tenant_id = ?1
-              AND session_id IN (SELECT value FROM json_each(?2))
-          )
+            WHERE session_id IN (SELECT value FROM json_each(?1))
+        )
         "#,
     )
-    .bind(tenant_id)
     .bind(&tree_json)
     .execute(&mut **tx)
     .await
@@ -380,11 +357,9 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     let turns_deleted = sqlx::query(
         r#"
         DELETE FROM conversation_turns
-        WHERE tenant_id = ?1
-          AND session_id IN (SELECT value FROM json_each(?2))
+        WHERE session_id IN (SELECT value FROM json_each(?1))
         "#,
     )
-    .bind(tenant_id)
     .bind(&tree_json)
     .execute(&mut **tx)
     .await
@@ -394,11 +369,9 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     let sessions_deleted = sqlx::query(
         r#"
         DELETE FROM conversation_sessions
-        WHERE tenant_id = ?1
-          AND id IN (SELECT value FROM json_each(?2))
+        WHERE id IN (SELECT value FROM json_each(?1))
         "#,
     )
-    .bind(tenant_id)
     .bind(&tree_json)
     .execute(&mut **tx)
     .await
@@ -410,7 +383,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     if sessions_deleted > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             &mut *tx,
-            tenant_id,
+            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Conversations,
         )
         .await
@@ -418,14 +391,11 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     }
 
     let search_source_revision =
-        super::super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(
-            &mut *tx, tenant_id,
-        )
-        .await?;
+        super::super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(&mut *tx)
+            .await?;
     let search_index_health = sqlx::query_scalar::<_, String>(
-        "SELECT health FROM conversation_search_index_state WHERE tenant_id = ?1",
+        "SELECT health FROM conversation_search_index_state WHERE id = 1",
     )
-    .bind(tenant_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(StoreError::external)?;
@@ -440,7 +410,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
             reason: reason.map(str::to_string),
             cleaned_at: cleaned_at.clone(),
         };
-        upsert_conversation_cleanup_tombstone_sqlx_tx(tx, tenant_id, &tombstone).await?;
+        upsert_conversation_cleanup_tombstone_sqlx_tx(tx, &tombstone).await?;
         tombstoned.push(tombstone);
     }
 

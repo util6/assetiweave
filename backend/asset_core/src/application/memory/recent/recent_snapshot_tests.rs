@@ -379,8 +379,8 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
 
     // Insert a conversation source + session into SQLite
     sqlx::query(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
-         VALUES ('default', 'src-1', 'claude-code', 'Claude Code', 'local', '/tmp', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('src-1', 'claude-code', 'Claude Code', 'local', '/tmp', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
     .execute(service.db.pool())
     .await
@@ -389,8 +389,8 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
     let full_sess_id =
         "conversation-session-098b0c4b11223344556677889900aabbccddeeff00112233445566778899001122";
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, project_path, last_cwd, missing, created_at, imported_at) \
-         VALUES ('default', ?1, 'src-1', 'claude-code', 'ext-1', 'Refactor Recent UI', '/Users/test/assetiweave', '/Users/test/assetiweave', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, project_path, last_cwd, missing, created_at, imported_at) \
+         VALUES (?1, 'src-1', 'claude-code', 'ext-1', 'Refactor Recent UI', '/Users/test/assetiweave', '/Users/test/assetiweave', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
     .bind(full_sess_id)
     .execute(service.db.pool())

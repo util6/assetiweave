@@ -1,8 +1,7 @@
 use super::*;
 use crate::backend::domain::conversations::pricing::MatchSource;
 use crate::backend::store::conversations::{
-    get_pricing_metadata_sqlx, load_local_model_bindings_sqlx, set_pricing_metadata_sqlx,
-    upsert_local_model_binding_sqlx, LocalBindingAction,
+    load_local_model_bindings_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::SqlitePool;
@@ -10,11 +9,10 @@ use sqlx::SqlitePool;
 #[tokio::test(flavor = "multi_thread")]
 async fn resolver_maps_three_state_bindings() {
     let pool = create_test_pool().await;
-    let tenant = "t11";
+    let _tenant = "t11";
 
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         "gpt-4o",
         &LocalReferencePrice {
             provider: "openai".to_string(),
@@ -29,7 +27,6 @@ async fn resolver_maps_three_state_bindings() {
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "dirty-rebind-raw",
         "openai",
         LocalBindingAction::Rebind,
@@ -39,7 +36,6 @@ async fn resolver_maps_three_state_bindings() {
     .expect("seed rebind");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "noise-model",
         "private",
         LocalBindingAction::Ignore,
@@ -52,7 +48,6 @@ async fn resolver_maps_three_state_bindings() {
     // is unmerged dirty text.
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "gpt-4o-2024-08-06",
         "openai",
         LocalBindingAction::Auto,
@@ -62,7 +57,6 @@ async fn resolver_maps_three_state_bindings() {
     .expect("seed auto without target");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "gpt-4o-mini-2024-08-06",
         "openai",
         LocalBindingAction::Auto,
@@ -72,7 +66,6 @@ async fn resolver_maps_three_state_bindings() {
     .expect("seed auto with target");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "blank-target-raw",
         "openai",
         LocalBindingAction::Auto,
@@ -81,7 +74,7 @@ async fn resolver_maps_three_state_bindings() {
     .await
     .expect("seed auto with blank target");
 
-    let resolver = load_local_pricing_resolver_sqlx(&pool, tenant, 7.0)
+    let resolver = load_local_pricing_resolver_sqlx(&pool, 7.0)
         .await
         .expect("load resolver");
 
@@ -454,7 +447,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .expect("apply local pricing tags migration");
 
     // --- local_model_pricing ---
-    let gpt4o = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
+    let gpt4o = get_local_model_pricing_sqlx(&pool, "gpt-4o")
         .await
         .expect("load gpt-4o")
         .expect("gpt-4o migrated");
@@ -472,7 +465,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     assert_eq!(gpt4o.ref_raw_cache_read_per_million, Some(2.0));
     assert_eq!(gpt4o.ref_raw_output_per_million, Some(60.0));
 
-    let claude = get_local_model_pricing_sqlx(&pool, tenant, "claude-3-7-sonnet")
+    let claude = get_local_model_pricing_sqlx(&pool, "claude-3-7-sonnet")
         .await
         .expect("load claude")
         .expect("claude migrated");
@@ -485,7 +478,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     assert_eq!(claude.ref_raw_output_per_million, Some(108.75));
     assert_eq!(claude.override_input_per_million, None);
 
-    let gemini = get_local_model_pricing_sqlx(&pool, tenant, "gemini-2.5-pro")
+    let gemini = get_local_model_pricing_sqlx(&pool, "gemini-2.5-pro")
         .await
         .expect("load gemini")
         .expect("gemini migrated");
@@ -496,14 +489,14 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     assert_eq!(gemini.override_input_per_million, None);
 
     assert!(
-        get_local_model_pricing_sqlx(&pool, tenant, "unused-model")
+        get_local_model_pricing_sqlx(&pool, "unused-model")
             .await
             .expect("load unused")
             .is_none(),
         "unreferenced reference rows must not be migrated"
     );
     assert!(
-        get_local_model_pricing_sqlx(&pool, tenant, "__ignore__::0123456789abcdef")
+        get_local_model_pricing_sqlx(&pool, "__ignore__::0123456789abcdef")
             .await
             .expect("load ignore")
             .is_none(),
@@ -511,7 +504,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     );
 
     // --- local_model_bindings ---
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings");
     let private = bindings
@@ -545,10 +538,10 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     }
 
     // --- idempotency: re-running the backfill must not duplicate or mutate counts ---
-    let pricing_before = load_local_model_pricing_sqlx(&pool, tenant)
+    let pricing_before = load_local_model_pricing_sqlx(&pool)
         .await
         .expect("load pricing");
-    let bindings_before = load_local_model_bindings_sqlx(&pool, tenant)
+    let bindings_before = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings");
 
@@ -557,10 +550,10 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .await
         .expect("re-apply local pricing migration");
 
-    let pricing_after = load_local_model_pricing_sqlx(&pool, tenant)
+    let pricing_after = load_local_model_pricing_sqlx(&pool)
         .await
         .expect("load pricing");
-    let bindings_after = load_local_model_bindings_sqlx(&pool, tenant)
+    let bindings_after = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings");
 
@@ -603,7 +596,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
 
     // The converged tables keep every migrated row after the legacy tables disappear.
     assert_eq!(
-        load_local_model_pricing_sqlx(&pool, tenant)
+        load_local_model_pricing_sqlx(&pool)
             .await
             .expect("load pricing after drop")
             .len(),
@@ -611,14 +604,14 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         "dropping legacy tables must not touch local_model_pricing"
     );
     assert_eq!(
-        load_local_model_bindings_sqlx(&pool, tenant)
+        load_local_model_bindings_sqlx(&pool)
             .await
             .expect("load bindings after drop")
             .len(),
         bindings_after.len(),
         "dropping legacy tables must not touch local_model_bindings"
     );
-    let gpt_after_drop = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
+    let gpt_after_drop = get_local_model_pricing_sqlx(&pool, "gpt-4o")
         .await
         .expect("load gpt-4o after drop")
         .expect("gpt-4o still priced");
@@ -635,7 +628,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
             });
     }
     assert_eq!(
-        load_local_model_pricing_sqlx(&pool, tenant)
+        load_local_model_pricing_sqlx(&pool)
             .await
             .expect("load pricing after re-run")
             .len(),
@@ -658,7 +651,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         "the daily source index must be gone after the #239 drop script"
     );
     assert_eq!(
-        load_local_model_pricing_sqlx(&pool, tenant)
+        load_local_model_pricing_sqlx(&pool)
             .await
             .expect("load pricing after daily drop")
             .len(),
@@ -666,7 +659,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         "dropping the daily aggregate must not touch local_model_pricing"
     );
     assert_eq!(
-        load_local_model_bindings_sqlx(&pool, tenant)
+        load_local_model_bindings_sqlx(&pool)
             .await
             .expect("load bindings after daily drop")
             .len(),
@@ -773,24 +766,32 @@ async fn migration_succeeds_on_empty_and_metadata_only_database() {
         .await
         .expect("apply tags migration on empty db");
 
-    // Metadata-only database.
-    set_pricing_metadata_sqlx(&pool, "t2", "usd_to_cny_rate", "7.1")
-        .await
-        .expect("seed metadata");
+    // Metadata-only database (pre-detenantization schema).
+    sqlx::query(
+        "INSERT INTO model_pricing_metadata (tenant_id, key, value, updated_at) \
+         VALUES ('t2', 'usd_to_cny_rate', '7.1', '2026-11-21T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed metadata");
     sqlx::raw_sql(LOCAL_PRICING_MIGRATION_SQL)
         .execute(&pool)
         .await
         .expect("apply on metadata-only db");
 
-    let rate = get_pricing_metadata_sqlx(&pool, "t2", "usd_to_cny_rate")
-        .await
-        .expect("read metadata");
+    let rate: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM model_pricing_metadata WHERE tenant_id = 't2' AND key = 'usd_to_cny_rate'",
+    )
+    .fetch_optional(&pool)
+    .await
+    .expect("read metadata");
     assert_eq!(rate.as_deref(), Some("7.1"));
-    assert!(load_local_model_pricing_sqlx(&pool, "t2")
+    let pricing_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_model_pricing")
+        .fetch_one(&pool)
         .await
-        .expect("load pricing")
-        .is_empty());
-    assert!(load_local_model_bindings_sqlx(&pool, "t2")
+        .expect("count pricing");
+    assert_eq!(pricing_count, 0);
+    assert!(load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings")
         .is_empty());
@@ -831,12 +832,11 @@ async fn migration_succeeds_on_empty_and_metadata_only_database() {
         index_exists(&pool, "idx_conversation_turns_usage").await,
         "idx_conversation_turns_usage must exist after the full #239 chain"
     );
-    let metadata_keys: Vec<String> = sqlx::query_scalar(
-        "SELECT key FROM model_pricing_metadata WHERE tenant_id = 't2' ORDER BY key",
-    )
-    .fetch_all(&pool)
-    .await
-    .expect("load metadata keys");
+    let metadata_keys: Vec<String> =
+        sqlx::query_scalar("SELECT key FROM model_pricing_metadata ORDER BY key")
+            .fetch_all(&pool)
+            .await
+            .expect("load metadata keys");
     assert_eq!(
         metadata_keys,
         vec!["usd_to_cny_rate".to_string()],
@@ -861,7 +861,7 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
         .execute(&pool)
         .await
         .expect("apply tags migration on pre-#239-drop pool");
-    let tenant = "t5";
+    let _tenant = "t5";
 
     sqlx::query(
         r#"
@@ -878,41 +878,36 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
     .await
     .expect("seed daily aggregate row");
 
-    upsert_local_override_price_sqlx(
-        &pool,
-        tenant,
-        "gpt-4o",
-        &LocalOverridePrice {
-            currency: "CNY".to_string(),
-            input_per_million: 18.0,
-            cache_read_per_million: 1.8,
-            cache_write_per_million: 21.6,
-            reasoning_per_million: 72.0,
-            output_per_million: 72.0,
-        },
+    sqlx::query(
+        "INSERT INTO local_model_pricing (tenant_id, base_model_id, price_locked, override_currency, \
+            override_input_per_million, override_cache_read_per_million, override_cache_write_per_million, \
+            override_reasoning_per_million, override_output_per_million, created_at, updated_at) \
+         VALUES ('t5', 'gpt-4o', 1, 'CNY', 18.0, 1.8, 21.6, 72.0, 72.0, '2026-11-21T00:00:00Z', '2026-11-21T00:00:00Z')",
     )
+    .execute(&pool)
     .await
     .expect("seed local pricing");
-    upsert_local_model_binding_sqlx(
-        &pool,
-        tenant,
-        "raw-model-x",
-        "openai",
-        LocalBindingAction::Rebind,
-        Some("gpt-4o"),
+    sqlx::query(
+        "INSERT INTO local_model_bindings (tenant_id, raw_model, raw_model_norm, provider, action, \
+            target_base_model_id, created_at, updated_at) \
+         VALUES ('t5', 'raw-model-x', 'raw-model-x', 'openai', 'rebind', 'gpt-4o', '2026-11-21T00:00:00Z', '2026-11-21T00:00:00Z')",
     )
+    .execute(&pool)
     .await
     .expect("seed binding");
 
     // The retired scan watermark is generated from fragments so the terminal grep stays
     // clean outside migration SQL, while the test still proves the DELETE removes it.
     let retired_scan_key = ["last_usage", "_scan", "_at"].concat();
-    set_pricing_metadata_sqlx(&pool, tenant, &retired_scan_key, "2026-11-21T02:00:00Z")
-        .await
-        .expect("seed retired scan watermark");
-    set_pricing_metadata_sqlx(&pool, tenant, "usd_to_cny_rate", "7.1")
-        .await
-        .expect("seed unrelated metadata");
+    sqlx::query(
+        "INSERT INTO model_pricing_metadata (tenant_id, key, value, updated_at) \
+         VALUES ('t5', ?1, '2026-11-21T02:00:00Z', '2026-11-21T00:00:00Z'), \
+                ('t5', 'usd_to_cny_rate', '7.1', '2026-11-21T00:00:00Z')",
+    )
+    .bind(&retired_scan_key)
+    .execute(&pool)
+    .await
+    .expect("seed metadata");
 
     for attempt in 0..2 {
         sqlx::raw_sql(DROP_CONVERSATION_USAGE_DAILY_SQL)
@@ -929,25 +924,24 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
         !index_exists(&pool, "idx_conversation_usage_daily_source").await,
         "the daily source index must be dropped"
     );
-    let metadata_keys: Vec<String> = sqlx::query_scalar(
-        "SELECT key FROM model_pricing_metadata WHERE tenant_id = 't5' ORDER BY key",
-    )
-    .fetch_all(&pool)
-    .await
-    .expect("load metadata keys");
+    let metadata_keys: Vec<String> =
+        sqlx::query_scalar("SELECT key FROM model_pricing_metadata ORDER BY key")
+            .fetch_all(&pool)
+            .await
+            .expect("load metadata keys");
     assert_eq!(
         metadata_keys,
         vec!["usd_to_cny_rate".to_string()],
         "only the retired scan watermark may be deleted"
     );
 
-    let pricing = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
+    let pricing = get_local_model_pricing_sqlx(&pool, "gpt-4o")
         .await
         .expect("load pricing")
         .expect("pricing row must survive the daily drop");
     assert!(pricing.price_locked);
     assert_eq!(pricing.override_input_per_million, Some(18.0));
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
+    let bindings = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings");
     assert_eq!(
@@ -961,12 +955,11 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
 #[tokio::test(flavor = "multi_thread")]
 async fn ref_and_override_prices_never_overwrite_each_other() {
     let pool = create_test_pool().await;
-    let tenant = "t3";
+    let _tenant = "t3";
     let base = "gpt-4o";
 
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalReferencePrice {
             provider: "openai".to_string(),
@@ -983,7 +976,7 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
     .await
     .expect("upsert ref");
 
-    let row = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let row = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
@@ -993,7 +986,6 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
 
     upsert_local_override_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1009,7 +1001,6 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
 
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalReferencePrice {
             provider: "openai".to_string(),
@@ -1024,7 +1015,7 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
     .await
     .expect("refresh ref");
 
-    let row = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let row = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
@@ -1038,12 +1029,10 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
     );
     assert_eq!(row.override_output_per_million, Some(72.0));
 
-    assert!(
-        set_local_model_price_locked_sqlx(&pool, tenant, base, false)
-            .await
-            .expect("unlock")
-    );
-    let unlocked = get_local_model_pricing_sqlx(&pool, tenant, base)
+    assert!(set_local_model_price_locked_sqlx(&pool, base, false)
+        .await
+        .expect("unlock"));
+    let unlocked = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
@@ -1058,12 +1047,11 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
 #[tokio::test(flavor = "multi_thread")]
 async fn override_upsert_keeps_existing_ref_snapshot() {
     let pool = create_test_pool().await;
-    let tenant = "t4";
+    let _tenant = "t4";
     let base = "claude-3-7-sonnet";
 
     upsert_local_override_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1077,7 +1065,7 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
     .await
     .expect("lock free price");
 
-    let locked = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let locked = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
@@ -1086,7 +1074,6 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
 
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalReferencePrice {
             raw_currency: Some("USD".to_string()),
@@ -1098,7 +1085,7 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
     .await
     .expect("sync ref");
 
-    let synced = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let synced = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
@@ -1110,14 +1097,14 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
 #[tokio::test(flavor = "multi_thread")]
 async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     let pool = create_test_pool().await;
-    let tenant = "t-tags";
+    let _tenant = "t-tags";
     let base = "claude-opus-4-6";
 
     // 清空不存在底座的标签不能凭空制造空白无价行
-    upsert_local_model_tag_ids_sqlx(&pool, tenant, base, &[])
+    upsert_local_model_tag_ids_sqlx(&pool, base, &[])
         .await
         .expect("clear missing base is noop");
-    assert!(get_local_model_pricing_sqlx(&pool, tenant, base)
+    assert!(get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load missing")
         .is_none());
@@ -1125,13 +1112,12 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     // 打标新建行：price_locked 必须保持 false，价格列全部为 None
     upsert_local_model_tag_ids_sqlx(
         &pool,
-        tenant,
         base,
         &["tag_plan".to_string(), "tag_main".to_string()],
     )
     .await
     .expect("upsert tags");
-    let tagged = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let tagged = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load tagged")
         .expect("row created");
@@ -1143,7 +1129,6 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     // 刷新参考价与保存覆盖价都不能抹除 tag_ids
     upsert_local_ref_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalReferencePrice {
             provider: "anthropic".to_string(),
@@ -1157,7 +1142,6 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     .expect("upsert ref price");
     upsert_local_override_price_sqlx(
         &pool,
-        tenant,
         base,
         &LocalOverridePrice {
             currency: "CNY".to_string(),
@@ -1171,7 +1155,7 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     .await
     .expect("upsert override price");
 
-    let after_prices = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let after_prices = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load after prices")
         .expect("row kept");
@@ -1181,10 +1165,10 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     assert_eq!(after_prices.tag_ids, vec!["tag_plan", "tag_main"]);
 
     // 二次更新 tag_ids 不能篡改价格与锁定态
-    upsert_local_model_tag_ids_sqlx(&pool, tenant, base, &[])
+    upsert_local_model_tag_ids_sqlx(&pool, base, &[])
         .await
         .expect("clear existing tags");
-    let after_clear = get_local_model_pricing_sqlx(&pool, tenant, base)
+    let after_clear = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load after clear")
         .expect("row still kept");

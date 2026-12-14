@@ -12,7 +12,8 @@ use sqlx::SqlitePool;
 use crate::backend::application::prelude::*;
 use crate::backend::infrastructure::search::conversation::{
     cleanup_old_generations, cleanup_orphan_temporary_generations, conversation_search_index_base,
-    conversation_search_index_root, index_root_owner_directory, reclaim_orphan_index_roots,
+    conversation_search_index_root, index_root_owner_directory,
+    migrate_legacy_default_search_index_dir_if_needed, reclaim_orphan_index_roots,
     storage::{measure_index_disk_usage, IndexDiskUsage},
     write_index_owner_marker, GenerationCleanupReport, IndexRootReclaimReport,
 };
@@ -40,10 +41,9 @@ pub(super) async fn cleanup_generations_async(
 pub(super) async fn persist_index_disk_metrics(
     pool: &SqlitePool,
     db_path: &Path,
-    tenant_id: &str,
     active_generation: Option<String>,
 ) -> Option<IndexDiskUsage> {
-    let root = conversation_search_index_root(db_path, tenant_id);
+    let root = conversation_search_index_root(db_path);
     let usage = match tokio::task::spawn_blocking(move || {
         measure_index_disk_usage(&root, active_generation.as_deref(), None)
     })
@@ -67,7 +67,6 @@ pub(super) async fn persist_index_disk_metrics(
     };
     if let Err(error) = crate::backend::store::update_conversation_search_index_disk_metrics_sqlx(
         pool,
-        tenant_id,
         usage.active_size_bytes,
         usage.total_disk_bytes,
         usage.orphan_generation_count,
@@ -140,32 +139,30 @@ impl AppService {
             .build();
         let spec = tasks::TaskSpec::new(
             tasks::TaskKind::SearchIndexReclaim,
-            Some(format!("search-index-reclaim:{}", self.tenant_id())),
+            Some("search-index-reclaim".to_string()),
         )
         .with_pipeline(pipeline)
         .with_admission(tasks::TaskAdmission::Shadow)
         .with_title("回收搜索索引空间");
 
         let db_path = self.db_path.clone();
-        let tenant_id = self.tenant_id().to_string();
         let pool = self.pool().clone();
         let result = self
             .execute_task(spec, move |cx| async move {
                 let generation_for_cleanup = active_generation.clone();
                 let reclaim_path = db_path.clone();
-                let reclaim_tenant = tenant_id.clone();
                 let (roots, generations) = {
                     let _stage = cx.enter_stage(tasks::stages::PREPARE);
                     tokio::task::spawn_blocking(move || {
+                        let _ = migrate_legacy_default_search_index_dir_if_needed(&reclaim_path);
                         refresh_index_owner_marker(&reclaim_path);
                         let base = conversation_search_index_base(&reclaim_path);
                         let roots = reclaim_orphan_index_roots(&base, &reclaim_path);
-                        let tenant_root =
-                            conversation_search_index_root(&reclaim_path, &reclaim_tenant);
+                        let index_root = conversation_search_index_root(&reclaim_path);
                         let generations = match generation_for_cleanup.as_deref() {
-                            Some(active) => cleanup_old_generations(&tenant_root, active),
+                            Some(active) => cleanup_old_generations(&index_root, active),
                             None => cleanup_orphan_temporary_generations(
-                                &tenant_root,
+                                &index_root,
                                 None,
                                 std::time::SystemTime::now(),
                             ),
@@ -184,9 +181,7 @@ impl AppService {
                 report_generation_cleanup("startup", &generations);
 
                 // 清理完孤儿代之后再度量：投影记录清理后的稳态，而不是清理前的遗留。
-                let usage =
-                    persist_index_disk_metrics(&pool, &db_path, &tenant_id, active_generation)
-                        .await;
+                let usage = persist_index_disk_metrics(&pool, &db_path, active_generation).await;
 
                 let summary = reclaim_summary(&roots, &generations, usage.as_ref());
                 {

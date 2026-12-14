@@ -82,7 +82,7 @@ async fn application_adapter_and_package_storage_normalizes_paths_before_store()
         installed_at: package.created_at.clone(),
     };
 
-    save_adapter(database.pool(), "default", &adapter)
+    save_adapter(database.pool(), &adapter)
         .await
         .expect("save adapter through application");
     save_package(database.pool(), &package)
@@ -91,14 +91,11 @@ async fn application_adapter_and_package_storage_normalizes_paths_before_store()
     activate_package(database.pool(), &adapter, &package, &version)
         .await
         .expect("activate package through application");
-    let persisted_adapter = crate::backend::store::load_conversation_adapter_sqlx(
-        database.pool(),
-        "default",
-        &adapter.id,
-    )
-    .await
-    .expect("load persisted adapter")
-    .expect("adapter exists");
+    let persisted_adapter =
+        crate::backend::store::load_conversation_adapter_sqlx(database.pool(), &adapter.id)
+            .await
+            .expect("load persisted adapter")
+            .expect("adapter exists");
     let persisted_package = crate::backend::store::load_conversation_adapter_package_sqlx(
         database.pool(),
         &package.package_id,

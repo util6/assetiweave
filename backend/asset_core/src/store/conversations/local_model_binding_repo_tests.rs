@@ -4,11 +4,10 @@ use crate::backend::store::test_support::create_test_pool;
 #[tokio::test(flavor = "multi_thread")]
 async fn binding_upsert_normalizes_key_and_round_trips() {
     let pool = create_test_pool().await;
-    let tenant = "t5";
+    let _tenant = "t5";
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "  GPT-4o-Mini-2024-08-06 ",
         "openai",
         LocalBindingAction::Rebind,
@@ -19,7 +18,6 @@ async fn binding_upsert_normalizes_key_and_round_trips() {
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "gpt-4o-mini-2024-08-06",
         "openai",
         LocalBindingAction::Rebind,
@@ -28,9 +26,7 @@ async fn binding_upsert_normalizes_key_and_round_trips() {
     .await
     .expect("upsert same norm");
 
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
-        .await
-        .expect("load");
+    let bindings = load_local_model_bindings_sqlx(&pool).await.expect("load");
     assert_eq!(
         bindings.len(),
         1,
@@ -45,7 +41,6 @@ async fn binding_upsert_normalizes_key_and_round_trips() {
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "GPT-4o-Mini-2024-08-06",
         "openai",
         LocalBindingAction::Ignore,
@@ -54,19 +49,17 @@ async fn binding_upsert_normalizes_key_and_round_trips() {
     .await
     .expect("switch to ignore");
 
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
-        .await
-        .expect("load");
+    let bindings = load_local_model_bindings_sqlx(&pool).await.expect("load");
     assert_eq!(bindings.len(), 1);
     assert_eq!(bindings[0].action, LocalBindingAction::Ignore);
     assert_eq!(bindings[0].target_base_model_id, None);
 
     assert!(
-        delete_local_model_binding_sqlx(&pool, tenant, " gpt-4O-mini-2024-08-06 ")
+        delete_local_model_binding_sqlx(&pool, " gpt-4O-mini-2024-08-06 ")
             .await
             .expect("delete")
     );
-    assert!(load_local_model_bindings_sqlx(&pool, tenant)
+    assert!(load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load")
         .is_empty());
@@ -75,11 +68,10 @@ async fn binding_upsert_normalizes_key_and_round_trips() {
 #[tokio::test(flavor = "multi_thread")]
 async fn auto_binding_allows_null_target_and_round_trips() {
     let pool = create_test_pool().await;
-    let tenant = "t7";
+    let _tenant = "t7";
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         " dirty-unmerged-model ",
         "openai",
         LocalBindingAction::Auto,
@@ -89,7 +81,6 @@ async fn auto_binding_allows_null_target_and_round_trips() {
     .expect("insert auto");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "auto-with-target",
         "openai",
         LocalBindingAction::Auto,
@@ -98,9 +89,7 @@ async fn auto_binding_allows_null_target_and_round_trips() {
     .await
     .expect("insert auto with target");
 
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
-        .await
-        .expect("load");
+    let bindings = load_local_model_bindings_sqlx(&pool).await.expect("load");
     let unmerged = bindings
         .iter()
         .find(|b| b.raw_model_norm == "dirty-unmerged-model")
@@ -120,11 +109,10 @@ async fn auto_binding_allows_null_target_and_round_trips() {
 #[tokio::test(flavor = "multi_thread")]
 async fn insert_missing_only_never_overwrites_manual_rows() {
     let pool = create_test_pool().await;
-    let tenant = "t8";
+    let _tenant = "t8";
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "manual-rebind",
         "openai",
         LocalBindingAction::Rebind,
@@ -134,7 +122,6 @@ async fn insert_missing_only_never_overwrites_manual_rows() {
     .expect("seed rebind");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "manual-ignore",
         "private",
         LocalBindingAction::Ignore,
@@ -145,7 +132,6 @@ async fn insert_missing_only_never_overwrites_manual_rows() {
 
     let written = upsert_auto_bindings_sqlx(
         &pool,
-        tenant,
         &[
             AutoBindingInput {
                 raw_model: " MANUAL-REBIND ".to_string(),
@@ -180,9 +166,7 @@ async fn insert_missing_only_never_overwrites_manual_rows() {
 
     assert_eq!(written, 2, "only the two missing rows may be inserted");
 
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
-        .await
-        .expect("load");
+    let bindings = load_local_model_bindings_sqlx(&pool).await.expect("load");
 
     let rebind = bindings
         .iter()
@@ -225,11 +209,10 @@ async fn insert_missing_only_never_overwrites_manual_rows() {
 #[tokio::test(flavor = "multi_thread")]
 async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
     let pool = create_test_pool().await;
-    let tenant = "t9";
+    let _tenant = "t9";
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "auto-raw",
         "openai",
         LocalBindingAction::Auto,
@@ -239,7 +222,6 @@ async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
     .expect("seed auto");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "manual-rebind",
         "openai",
         LocalBindingAction::Rebind,
@@ -249,7 +231,6 @@ async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
     .expect("seed rebind");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "manual-ignore",
         "private",
         LocalBindingAction::Ignore,
@@ -260,7 +241,6 @@ async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
 
     let written = upsert_auto_bindings_sqlx(
         &pool,
-        tenant,
         &[
             AutoBindingInput {
                 raw_model: "auto-raw".to_string(),
@@ -293,9 +273,7 @@ async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
         "one auto row updated plus one missing row inserted"
     );
 
-    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
-        .await
-        .expect("load");
+    let bindings = load_local_model_bindings_sqlx(&pool).await.expect("load");
 
     let auto = bindings
         .iter()
@@ -340,11 +318,10 @@ async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
 #[tokio::test(flavor = "multi_thread")]
 async fn revert_to_auto_overwrites_manual_rows_and_keeps_created_at() {
     let pool = create_test_pool().await;
-    let tenant = "t10";
+    let _tenant = "t10";
 
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "rebound-model",
         "openai",
         LocalBindingAction::Rebind,
@@ -354,7 +331,6 @@ async fn revert_to_auto_overwrites_manual_rows_and_keeps_created_at() {
     .expect("seed rebind");
     upsert_local_model_binding_sqlx(
         &pool,
-        tenant,
         "ignored-model",
         "private",
         LocalBindingAction::Ignore,
@@ -363,7 +339,7 @@ async fn revert_to_auto_overwrites_manual_rows_and_keeps_created_at() {
     .await
     .expect("seed ignore");
 
-    let before = load_local_model_bindings_sqlx(&pool, tenant)
+    let before = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load before");
     let rebind_created_at = before
@@ -379,20 +355,14 @@ async fn revert_to_auto_overwrites_manual_rows_and_keeps_created_at() {
         .created_at
         .clone();
 
-    revert_local_model_binding_to_auto_sqlx(
-        &pool,
-        tenant,
-        "rebound-model",
-        "openai",
-        Some("gpt-4o-mini"),
-    )
-    .await
-    .expect("revert rebind to auto");
-    revert_local_model_binding_to_auto_sqlx(&pool, tenant, "ignored-model", "private", None)
+    revert_local_model_binding_to_auto_sqlx(&pool, "rebound-model", "openai", Some("gpt-4o-mini"))
+        .await
+        .expect("revert rebind to auto");
+    revert_local_model_binding_to_auto_sqlx(&pool, "ignored-model", "private", None)
         .await
         .expect("revert ignore to auto");
 
-    let after = load_local_model_bindings_sqlx(&pool, tenant)
+    let after = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load after");
 
@@ -416,7 +386,7 @@ async fn revert_to_auto_overwrites_manual_rows_and_keeps_created_at() {
     assert_eq!(unignored.created_at, ignore_created_at);
 
     assert!(
-        revert_local_model_binding_to_auto_sqlx(&pool, tenant, "  ", "openai", None)
+        revert_local_model_binding_to_auto_sqlx(&pool, "  ", "openai", None)
             .await
             .is_err()
     );
@@ -443,7 +413,6 @@ async fn binding_rebind_requires_target_and_rejects_empty_raw_model() {
 
     assert!(upsert_local_model_binding_sqlx(
         &pool,
-        "t6",
         "raw",
         "openai",
         LocalBindingAction::Rebind,
@@ -453,7 +422,6 @@ async fn binding_rebind_requires_target_and_rejects_empty_raw_model() {
     .is_err());
     assert!(upsert_local_model_binding_sqlx(
         &pool,
-        "t6",
         "   ",
         "openai",
         LocalBindingAction::Ignore,

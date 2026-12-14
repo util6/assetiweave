@@ -206,14 +206,11 @@ async fn unregistering_a_builtin_adapter_disables_its_plugin_enablement() {
 
     // Promote the registered adapter to the built-in trust state so unregister
     // flips `plugin_enablements` to disabled without deleting the built-in row.
-    sqlx::query(
-        "UPDATE conversation_adapters SET trust_state = 'built_in' WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(service.tenant_id())
-    .bind(ADAPTER_ID)
-    .execute(service.pool())
-    .await
-    .expect("promote adapter to built-in");
+    sqlx::query("UPDATE conversation_adapters SET trust_state = 'built_in' WHERE id = ?1")
+        .bind(ADAPTER_ID)
+        .execute(service.pool())
+        .await
+        .expect("promote adapter to built-in");
 
     let result = service
         .unregister_conversation_adapter(ConversationAdapterUnregisterParams {

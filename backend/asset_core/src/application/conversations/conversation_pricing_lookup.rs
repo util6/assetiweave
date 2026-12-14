@@ -76,15 +76,14 @@ impl AppService {
             return Ok(0);
         }
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let rate = load_usd_to_cny_rate_sqlx(pool, tenant_id)
+        let rate = load_usd_to_cny_rate_sqlx(pool)
             .await
             .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
 
-        let local_rows = load_local_model_pricing_sqlx(pool, tenant_id)
+        let local_rows = load_local_model_pricing_sqlx(pool)
             .await
             .unwrap_or_default();
-        let bindings = load_local_model_bindings_sqlx(pool, tenant_id)
+        let bindings = load_local_model_bindings_sqlx(pool)
             .await
             .unwrap_or_default();
         let ignore_set: HashSet<String> = bindings
@@ -244,7 +243,7 @@ impl AppService {
                 output_per_million: Some(entry.raw_output_per_million),
                 synced_at: Some(synced_at.clone()),
             };
-            upsert_local_ref_price_sqlx(pool, tenant_id, &base, &price).await?;
+            upsert_local_ref_price_sqlx(pool, &base, &price).await?;
             count += 1;
         }
 
@@ -258,14 +257,9 @@ impl AppService {
                     continue;
                 }
                 count += usize::from(
-                    upsert_local_ref_price_sqlx(
-                        pool,
-                        tenant_id,
-                        &base,
-                        &LocalReferencePrice::default(),
-                    )
-                    .await
-                    .is_ok(),
+                    upsert_local_ref_price_sqlx(pool, &base, &LocalReferencePrice::default())
+                        .await
+                        .is_ok(),
                 );
             }
         }

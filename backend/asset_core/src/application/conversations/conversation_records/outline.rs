@@ -22,11 +22,9 @@ impl AppService {
         params: ConversationOutlineParams,
     ) -> AppResult<ConversationOutline> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
-        let target =
-            crate::backend::store::resolve_outline_target_sqlx(pool, tenant_id, &params.id)
-                .await
-                .map_err(AppError::from)?;
+        let target = crate::backend::store::resolve_outline_target_sqlx(pool, &params.id)
+            .await
+            .map_err(AppError::from)?;
 
         let (record_kind, session_id) = match &target {
             ResolvedOutlineTarget::Session {
@@ -44,7 +42,7 @@ impl AppService {
                 ..
             } => (*record_kind, session_id.as_str()),
         };
-        let detail = load_session_detail_by_kind(pool, tenant_id, record_kind, session_id).await?;
+        let detail = load_session_detail_by_kind(pool, record_kind, session_id).await?;
 
         match target {
             ResolvedOutlineTarget::Session { .. } => {
@@ -155,20 +153,17 @@ impl AppService {
 
 async fn load_session_detail_by_kind(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: ConversationRecordKind,
     session_id: &str,
 ) -> AppResult<ConversationSessionDetail> {
     match record_kind {
         ConversationRecordKind::Session => {
-            crate::backend::store::load_conversation_session_detail_sqlx(
-                pool, tenant_id, session_id,
-            )
-            .await
-            .map_err(AppError::external)
+            crate::backend::store::load_conversation_session_detail_sqlx(pool, session_id)
+                .await
+                .map_err(AppError::external)
         }
         ConversationRecordKind::Web => {
-            crate::backend::store::load_web_record_session_detail_sqlx(pool, tenant_id, session_id)
+            crate::backend::store::load_web_record_session_detail_sqlx(pool, session_id)
                 .await
                 .map_err(AppError::external)
         }

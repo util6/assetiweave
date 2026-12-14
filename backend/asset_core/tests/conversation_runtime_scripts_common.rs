@@ -276,9 +276,8 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
     );
 
     let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 's-1'",
+        "SELECT id FROM conversation_sessions WHERE source_id = ?1 AND external_id = 's-1'",
     )
-    .bind(service.tenant_id())
     .bind(source_a)
     .fetch_one(service.pool())
     .await

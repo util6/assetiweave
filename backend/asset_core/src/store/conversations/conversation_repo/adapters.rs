@@ -13,26 +13,25 @@ use super::*;
 /// 路径指向不可变快照，不能被可变工作区目录覆盖。
 pub async fn seed_discovered_conversation_adapters_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapters: Vec<ConversationAdapter>,
 ) -> StoreResult<()> {
     for adapter in adapters {
-        match load_conversation_adapter_sqlx(pool, tenant_id, &adapter.id).await? {
+        match load_conversation_adapter_sqlx(pool, &adapter.id).await? {
             Some(existing)
                 if existing.trust_state != ConversationAdapterTrustState::BuiltIn
                     && existing.trust_state != ConversationAdapterTrustState::Untrusted => {}
             Some(existing) => {
                 let observation = refresh_managed_adapter_observation(existing, adapter);
-                upsert_conversation_adapter_sqlx(pool, tenant_id, &observation).await?;
+                upsert_conversation_adapter_sqlx(pool, &observation).await?;
             }
-            None => upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter).await?,
+            None => upsert_conversation_adapter_sqlx(pool, &adapter).await?,
         }
     }
-    seed_builtin_conversation_streams_sqlx(pool, tenant_id).await?;
+    seed_builtin_conversation_streams_sqlx(pool).await?;
     Ok(())
 }
 
-/// 只给「当前租户已投影存在适配器」的内置数据流落库。
+/// 只给「已投影存在适配器」的内置数据流落库。
 ///
 /// #196 之后二进制不再内嵌官方适配器包，全新安装的受管目录可以是空目录，
 /// 此时一条适配器行都没有。指向不存在适配器的数据流永远无法同步，所以数据流
@@ -40,24 +39,21 @@ pub async fn seed_discovered_conversation_adapters_sqlx(
 ///
 /// 幂等：已存在的数据流行永不重写，用户的自定义配置在每次引导、重复注册后
 /// 都保持原样。返回本次新插入的行数。
-pub async fn seed_builtin_conversation_streams_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<usize> {
+pub async fn seed_builtin_conversation_streams_sqlx(pool: &SqlitePool) -> StoreResult<usize> {
     let now = Utc::now().to_rfc3339();
     let mut inserted = 0;
     for stream in builtin_sources(&now) {
-        if load_conversation_adapter_sqlx(pool, tenant_id, &stream.adapter_id)
+        if load_conversation_adapter_sqlx(pool, &stream.adapter_id)
             .await?
             .is_none()
         {
             continue;
         }
-        if load_conversation_stream_sqlx(pool, tenant_id, &stream.id)
+        if load_conversation_stream_sqlx(pool, &stream.id)
             .await?
             .is_none()
         {
-            upsert_conversation_stream_sqlx(pool, tenant_id, &stream).await?;
+            upsert_conversation_stream_sqlx(pool, &stream).await?;
             inserted += 1;
         }
     }
@@ -89,10 +85,8 @@ fn refresh_managed_adapter_observation(
 
 pub async fn list_conversation_adapters_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<ConversationAdapter>> {
     let rows = sqlx::query(LIST_CONVERSATION_ADAPTERS_SQL)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
@@ -101,7 +95,6 @@ pub async fn list_conversation_adapters_sqlx(
 
 pub async fn upsert_conversation_adapter_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
     // #345: registration / enable-disable / install / version change all funnel
@@ -110,7 +103,6 @@ pub async fn upsert_conversation_adapter_sqlx(
     // idempotent startup seeds and path normalization do not ring the bell.
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let existing = sqlx::query(LOAD_CONVERSATION_ADAPTER_SQL)
-        .bind(tenant_id)
         .bind(&adapter.id)
         .fetch_optional(&mut *tx)
         .await
@@ -118,11 +110,11 @@ pub async fn upsert_conversation_adapter_sqlx(
         .as_ref()
         .map(map_sqlx_conversation_adapter)
         .transpose()?;
-    upsert_conversation_adapter_with_executor(&mut *tx, tenant_id, adapter).await?;
+    upsert_conversation_adapter_with_executor(&mut *tx, adapter).await?;
     if adapter_business_state_changed(existing.as_ref(), adapter) {
         crate::backend::store::bump_state_revision_sqlx(
             &mut tx,
-            tenant_id,
+            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Adapters,
         )
         .await
@@ -153,14 +145,12 @@ fn adapter_business_state_changed(
 
 pub(super) async fn upsert_conversation_adapter_with_executor<'e, E>(
     executor: E,
-    tenant_id: &str,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()>
 where
     E: Executor<'e, Database = Sqlite>,
 {
     sqlx::query(UPSERT_CONVERSATION_ADAPTER_SQL)
-        .bind(tenant_id)
         .bind(&adapter.id)
         .bind(&adapter.name)
         .bind(encode_enum(adapter.kind)?)
@@ -190,48 +180,35 @@ pub(super) async fn upsert_conversation_adapter_for_all_tenants(
     tx: &mut Transaction<'_, Sqlite>,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
-    let tenant_ids = sqlx::query_scalar::<_, String>("SELECT id FROM tenants ORDER BY id")
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(StoreError::external)?;
-    for tenant_id in tenant_ids {
-        upsert_conversation_adapter_with_executor(&mut **tx, &tenant_id, adapter).await?;
-        // #345: package install / version change is an `adapters` write for
-        // every tenant that carries the projection.
-        crate::backend::store::bump_state_revision_sqlx(
-            &mut *tx,
-            &tenant_id,
-            crate::backend::domain::StateDomain::Adapters,
-        )
-        .await
-        .map_err(StoreError::external)?;
-    }
+    upsert_conversation_adapter_with_executor(&mut **tx, adapter).await?;
+    crate::backend::store::bump_state_revision_all_tenants_sqlx(
+        tx,
+        crate::backend::domain::StateDomain::Adapters,
+    )
+    .await
+    .map_err(StoreError::external)?;
     Ok(())
 }
 
 pub async fn set_app_conversation_adapter_projection_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_id: &str,
     adapter: Option<&ConversationAdapter>,
 ) -> StoreResult<()> {
     if let Some(adapter) = adapter {
-        return upsert_conversation_adapter_sqlx(pool, tenant_id, adapter).await;
+        return upsert_conversation_adapter_sqlx(pool, adapter).await;
     }
 
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
-    sqlx::query(
-        "DELETE FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2 AND trust_state != 'built_in'",
-    )
-    .bind(tenant_id)
-    .bind(adapter_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(StoreError::external)?;
+    sqlx::query("DELETE FROM conversation_adapters WHERE id = ?1 AND trust_state != 'built_in'")
+        .bind(adapter_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::external)?;
     // #345: dropping an adapter projection is an `adapters` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
-        tenant_id,
+        crate::backend::store::DEFAULT_TENANT_ID,
         crate::backend::domain::StateDomain::Adapters,
     )
     .await
@@ -241,11 +218,10 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
 
 pub async fn delete_conversation_adapter_registration_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_id: &str,
     package_id: Option<&str>,
 ) -> StoreResult<Option<ConversationAdapter>> {
-    let adapter = load_conversation_adapter_sqlx(pool, tenant_id, adapter_id).await?;
+    let adapter = load_conversation_adapter_sqlx(pool, adapter_id).await?;
     if let Some(adapter) = adapter.as_ref() {
         if adapter.kind != ConversationAdapterKind::External
             || adapter.trust_state == ConversationAdapterTrustState::BuiltIn
@@ -261,20 +237,11 @@ pub async fn delete_conversation_adapter_registration_sqlx(
     }
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     if adapter.is_some() {
-        if package_id.is_some() {
-            sqlx::query("DELETE FROM conversation_adapters WHERE id = ?1")
-                .bind(adapter_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(StoreError::external)?;
-        } else {
-            sqlx::query(DELETE_CONVERSATION_ADAPTER_SQL)
-                .bind(tenant_id)
-                .bind(adapter_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(StoreError::external)?;
-        }
+        sqlx::query(DELETE_CONVERSATION_ADAPTER_SQL)
+            .bind(adapter_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(StoreError::external)?;
     }
     if let Some(package_id) = package_id {
         sqlx::query(DELETE_CONVERSATION_ADAPTER_PACKAGE_SQL)
@@ -286,7 +253,7 @@ pub async fn delete_conversation_adapter_registration_sqlx(
     // #345: unregister / uninstall is an `adapters` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
-        tenant_id,
+        crate::backend::store::DEFAULT_TENANT_ID,
         crate::backend::domain::StateDomain::Adapters,
     )
     .await
@@ -297,11 +264,9 @@ pub async fn delete_conversation_adapter_registration_sqlx(
 
 pub async fn load_conversation_adapter_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapter_id: &str,
 ) -> StoreResult<Option<ConversationAdapter>> {
     sqlx::query(LOAD_CONVERSATION_ADAPTER_SQL)
-        .bind(tenant_id)
         .bind(adapter_id)
         .fetch_optional(pool)
         .await

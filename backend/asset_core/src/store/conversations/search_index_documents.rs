@@ -51,9 +51,8 @@ struct SearchIndexSessionRow {
 /// 整库装载（受控整代重建使用）。
 pub async fn load_conversation_search_index_documents_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<ConversationSearchIndexDocumentRow>> {
-    load_conversation_search_index_documents_inner(pool, tenant_id, None).await
+    load_conversation_search_index_documents_inner(pool, None).await
 }
 
 /// 只装载指定会话的文档（事实提交后的增量推进使用）。
@@ -61,28 +60,25 @@ pub async fn load_conversation_search_index_documents_sqlx(
 /// 未列出的会话完全不被读取，因此日常同步的索引成本只与实际变化的会话数成正比。
 pub async fn load_conversation_search_index_documents_for_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_ids: &[String],
 ) -> StoreResult<Vec<ConversationSearchIndexDocumentRow>> {
-    load_conversation_search_index_documents_inner(pool, tenant_id, Some(session_ids)).await
+    load_conversation_search_index_documents_inner(pool, Some(session_ids)).await
 }
 
 async fn load_conversation_search_index_documents_inner(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_ids: Option<&[String]>,
 ) -> StoreResult<Vec<ConversationSearchIndexDocumentRow>> {
     let session_filter = session_ids.map(session_ids_json);
     let mut documents = Vec::new();
     for tables in [SearchDocumentTables::session(), SearchDocumentTables::web()] {
-        let session_rows =
-            load_sessions_sqlx(pool, tenant_id, tables, session_filter.as_deref()).await?;
+        let session_rows = load_sessions_sqlx(pool, tables, session_filter.as_deref()).await?;
         if session_rows.is_empty() {
             continue;
         }
-        let turn_rows = load_turns_sqlx(pool, tenant_id, tables, session_filter.as_deref()).await?;
+        let turn_rows = load_turns_sqlx(pool, tables, session_filter.as_deref()).await?;
         let mut parts_by_turn =
-            load_parts_by_turn_sqlx(pool, tenant_id, tables, session_filter.as_deref()).await?;
+            load_parts_by_turn_sqlx(pool, tables, session_filter.as_deref()).await?;
 
         let mut turns_by_session = BTreeMap::<String, Vec<SearchIndexTurnRow>>::new();
         for turn in turn_rows {
@@ -231,7 +227,6 @@ fn truncate_on_char_boundary(text: &mut String, max_bytes: usize) {
 
 async fn load_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: SearchDocumentTables,
     session_filter: Option<&str>,
 ) -> StoreResult<Vec<SearchIndexSessionRow>> {
@@ -242,8 +237,8 @@ async fn load_sessions_sqlx(
                {project_path} AS project_path,
                {parent_session_id} AS parent_session_id
         FROM {sessions} s
-        WHERE s.tenant_id = ?1 AND s.missing = 0
-          AND (?2 IS NULL OR s.id IN (SELECT value FROM json_each(?2)))
+        WHERE s.missing = 0
+          AND (?1 IS NULL OR s.id IN (SELECT value FROM json_each(?1)))
         ORDER BY s.id ASC
         "#,
         sessions = tables.sessions,
@@ -252,7 +247,6 @@ async fn load_sessions_sqlx(
     );
     Ok(
         sqlx::query_as::<_, SearchIndexSessionRow>(AssertSqlSafe(sql))
-            .bind(tenant_id)
             .bind(session_filter)
             .fetch_all(pool)
             .await?,
@@ -261,7 +255,6 @@ async fn load_sessions_sqlx(
 
 async fn load_turns_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: SearchDocumentTables,
     session_filter: Option<&str>,
 ) -> StoreResult<Vec<SearchIndexTurnRow>> {
@@ -272,9 +265,9 @@ async fn load_turns_sqlx(
                s.adapter_id AS adapter_id, s.source_id AS source_id,
                {project_path} AS project_path
         FROM {sessions} s
-        JOIN {turns} t ON t.tenant_id = s.tenant_id AND t.session_id = s.id
-        WHERE s.tenant_id = ?1 AND s.missing = 0
-          AND (?2 IS NULL OR s.id IN (SELECT value FROM json_each(?2)))
+        JOIN {turns} t ON t.session_id = s.id
+        WHERE s.missing = 0
+          AND (?1 IS NULL OR s.id IN (SELECT value FROM json_each(?1)))
         ORDER BY s.id ASC, t.turn_index ASC, t.id ASC
         "#,
         sessions = tables.sessions,
@@ -282,7 +275,6 @@ async fn load_turns_sqlx(
         project_path = tables.project_path,
     );
     Ok(sqlx::query_as::<_, SearchIndexTurnRow>(AssertSqlSafe(sql))
-        .bind(tenant_id)
         .bind(session_filter)
         .fetch_all(pool)
         .await?)
@@ -299,19 +291,18 @@ type RawPartRow = (
 
 async fn load_parts_by_turn_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: SearchDocumentTables,
     session_filter: Option<&str>,
 ) -> StoreResult<BTreeMap<String, Vec<crate::backend::domain::conversations::triad::TriadPart>>> {
-    // 轮次驱动 + CROSS JOIN 固定连接顺序：零件驱动会退化成"扫描本租户全部零件"。
+    // 轮次驱动 + CROSS JOIN 固定连接顺序：零件驱动会退化成"扫描全部零件"。
     let sql = format!(
         r#"
         SELECT p.turn_id, p.part_index, p.kind, p.content, {attrs_expr} AS attrs_json, p.translated_text
         FROM {sessions} s
-        CROSS JOIN {turns} t ON t.tenant_id = s.tenant_id AND t.session_id = s.id
-        CROSS JOIN {parts} p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
-        WHERE s.tenant_id = ?1 AND s.missing = 0
-          AND (?2 IS NULL OR s.id IN (SELECT value FROM json_each(?2)))
+        CROSS JOIN {turns} t ON t.session_id = s.id
+        CROSS JOIN {parts} p ON p.turn_id = t.id
+        WHERE s.missing = 0
+          AND (?1 IS NULL OR s.id IN (SELECT value FROM json_each(?1)))
         ORDER BY p.turn_id, p.part_index
         "#,
         parts = tables.parts,
@@ -320,7 +311,6 @@ async fn load_parts_by_turn_sqlx(
         attrs_expr = tables.attrs_expr,
     );
     let raw_part_rows = sqlx::query_as::<_, RawPartRow>(AssertSqlSafe(sql))
-        .bind(tenant_id)
         .bind(session_filter)
         .fetch_all(pool)
         .await?;
@@ -347,7 +337,6 @@ async fn load_parts_by_turn_sqlx(
 /// 因此回退的命中口径与索引完全一致，不会退化成"仅标题匹配"。
 pub async fn search_session_ids_by_corpus_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: crate::backend::domain::ConversationRecordKind,
     needle: &str,
     aggregate_to_parent: bool,
@@ -360,14 +349,12 @@ pub async fn search_session_ids_by_corpus_sqlx(
         crate::backend::domain::ConversationRecordKind::Session => SearchDocumentTables::session(),
         crate::backend::domain::ConversationRecordKind::Web => SearchDocumentTables::web(),
     };
-    let candidates =
-        load_corpus_candidate_session_ids_sqlx(pool, tenant_id, tables, &needle).await?;
+    let candidates = load_corpus_candidate_session_ids_sqlx(pool, tables, &needle).await?;
     if candidates.is_empty() {
         return Ok(Vec::new());
     }
     let documents =
-        load_conversation_search_index_documents_for_sessions_sqlx(pool, tenant_id, &candidates)
-            .await?;
+        load_conversation_search_index_documents_for_sessions_sqlx(pool, &candidates).await?;
     let mut matched = std::collections::BTreeSet::new();
     for document in documents {
         if document.record_kind == tables.record_kind
@@ -389,13 +376,11 @@ pub async fn search_session_ids_by_corpus_sqlx(
             r#"
             SELECT json_extract(execution_purpose, '$.parent_session_id')
             FROM conversation_sessions
-            WHERE tenant_id = ?1
-              AND id IN (SELECT value FROM json_each(?2))
+            WHERE id IN (SELECT value FROM json_each(?1))
               AND execution_origin = 'subagent'
               AND json_extract(execution_purpose, '$.parent_session_id') IS NOT NULL
             "#,
         )
-        .bind(tenant_id)
         .bind(child_ids)
         .fetch_all(pool)
         .await?;
@@ -407,7 +392,6 @@ pub async fn search_session_ids_by_corpus_sqlx(
 /// 事实侧候选：任何语料文档的正文都只能由这些列派生，因此这里是安全超集。
 async fn load_corpus_candidate_session_ids_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     tables: SearchDocumentTables,
     needle: &str,
 ) -> StoreResult<Vec<String>> {
@@ -415,7 +399,7 @@ async fn load_corpus_candidate_session_ids_sqlx(
         "0".to_string()
     } else {
         format!(
-            "instr(lower(COALESCE({attrs}, '')), ?2) > 0",
+            "instr(lower(COALESCE({attrs}, '')), ?1) > 0",
             attrs = tables.attrs_expr
         )
     };
@@ -423,23 +407,18 @@ async fn load_corpus_candidate_session_ids_sqlx(
         r#"
         SELECT DISTINCT t.session_id
         FROM {turns} t
-        WHERE t.tenant_id = ?1
-          AND (
-              instr(lower(t.prompt), ?2) > 0
-              OR instr(lower(COALESCE(t.response, '')), ?2) > 0
-          )
+        WHERE instr(lower(t.prompt), ?1) > 0
+           OR instr(lower(COALESCE(t.response, '')), ?1) > 0
         UNION
         SELECT DISTINCT t.session_id
         FROM {turns} t
-        CROSS JOIN {parts} p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
-        WHERE t.tenant_id = ?1
-          AND (instr(lower(COALESCE(p.content, '')), ?2) > 0 OR {attrs_match})
+        CROSS JOIN {parts} p ON p.turn_id = t.id
+        WHERE instr(lower(COALESCE(p.content, '')), ?1) > 0 OR {attrs_match}
         "#,
         turns = tables.turns,
         parts = tables.parts,
     );
     Ok(sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-        .bind(tenant_id)
         .bind(needle)
         .fetch_all(pool)
         .await?)

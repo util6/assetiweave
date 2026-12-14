@@ -7,7 +7,6 @@ use crate::backend::store::conversations::snapshot::{
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn import_single_session_sqlx_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    tenant_id: &str,
     source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     session: &ConversationSession,
@@ -21,25 +20,17 @@ pub(super) async fn import_single_session_sqlx_tx(
         return Ok(None);
     }
     // 人工清理过的会话不再复活：墓碑与删除同事务落库，这里只读判定。
-    if conversation_cleanup_tombstone_exists_sqlx_tx(
-        &mut *tx,
-        tenant_id,
-        &source.id,
-        &normalized.external_id,
-    )
-    .await?
+    if conversation_cleanup_tombstone_exists_sqlx_tx(&mut *tx, &source.id, &normalized.external_id)
+        .await?
     {
         return Ok(None);
     }
-    if !force_reparse
-        && conversation_session_is_unchanged_sqlx_tx(&mut *tx, tenant_id, session).await?
-    {
+    if !force_reparse && conversation_session_is_unchanged_sqlx_tx(&mut *tx, session).await? {
         return Ok(None);
     }
 
     let (existing_source_fp, existing_turns) = load_existing_session_snapshot_sqlx_tx(
         &mut *tx,
-        tenant_id,
         ConversationRecordKind::Session,
         &session.id,
     )
@@ -64,10 +55,9 @@ pub(super) async fn import_single_session_sqlx_tx(
         &mut prepared,
     );
 
-    upsert_conversation_session_sqlx_tx(&mut *tx, tenant_id, session).await?;
+    upsert_conversation_session_sqlx_tx(&mut *tx, session).await?;
     replace_session_snapshot_sqlx_tx(
         &mut *tx,
-        tenant_id,
         ConversationRecordKind::Session,
         session,
         &prepared,
@@ -75,13 +65,8 @@ pub(super) async fn import_single_session_sqlx_tx(
     .await?;
 
     let last_cwd = derive_session_last_cwd(&normalized.turns);
-    update_conversation_session_last_cwd_sqlx_tx(
-        &mut *tx,
-        tenant_id,
-        &session.id,
-        last_cwd.as_deref(),
-    )
-    .await?;
+    update_conversation_session_last_cwd_sqlx_tx(&mut *tx, &session.id, last_cwd.as_deref())
+        .await?;
 
     Ok(Some(session.id.clone()))
 }

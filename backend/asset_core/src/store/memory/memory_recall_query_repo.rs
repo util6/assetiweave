@@ -18,8 +18,8 @@ const RECALL_UNITS_SQL: &str = r#"
                strftime('%Y-%m-%dT%H:%M:%SZ', t.imported_at)
            ) AS turn_time
     FROM conversation_turns t
-    JOIN conversation_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id
-    WHERE t.tenant_id=?1 AND s.adapter_id <> 'assetiweave-memory-recall'
+    JOIN conversation_sessions s ON s.id=t.session_id
+    WHERE s.adapter_id <> 'assetiweave-memory-recall'
       AND t.id <> ''
       AND s.user_visible = 1 AND s.execution_origin != 'internal_memory'
       AND (?2 IS NULL OR s.adapter_id=?2)
@@ -33,8 +33,8 @@ const RECALL_UNITS_SQL: &str = r#"
                strftime('%Y-%m-%dT%H:%M:%SZ', t.imported_at)
            )
     FROM web_record_turns t
-    JOIN web_record_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id
-    WHERE t.tenant_id=?1 AND s.adapter_id <> 'assetiweave-memory-recall'
+    JOIN web_record_sessions s ON s.id=t.session_id
+    WHERE s.adapter_id <> 'assetiweave-memory-recall'
       AND t.id <> ''
       AND (?2 IS NULL OR s.adapter_id=?2)
       AND (?3 IS NULL OR s.source_id=?3) AND ?4 IS NULL
@@ -146,7 +146,7 @@ fn map_memory_recall_turn_ref(row: &SqliteRow) -> StoreResult<MemoryRecallTurnRe
 
 pub async fn filter_valid_recall_sessions_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     record_kind: MemoryRecordKind,
     session_ids: &[String],
 ) -> StoreResult<std::collections::BTreeSet<String>> {
@@ -165,15 +165,13 @@ pub async fn filter_valid_recall_sessions_sqlx(
         r#"
         SELECT s.id
         FROM {sessions_table} s
-        WHERE s.tenant_id = ?1
-          AND s.missing = 0
+        WHERE s.missing = 0
           AND s.adapter_id <> 'assetiweave-memory-recall'
           {extra_filter}
-          AND s.id IN (SELECT value FROM json_each(?2))
+          AND s.id IN (SELECT value FROM json_each(?1))
         "#
     );
     let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(tenant_id)
         .bind(session_ids_json)
         .fetch_all(pool)
         .await
@@ -239,9 +237,8 @@ pub async fn load_recall_parts_for_turns_sqlx(
                    json_extract(p.attrs_json, '$.tool_name') AS tool_name,
                    json_extract(p.attrs_json, '$.file_path') AS file_path
             FROM conversation_parts p
-            JOIN conversation_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-            WHERE p.tenant_id = ?1
-              AND t.id IN (SELECT value FROM json_each(?2))
+            JOIN conversation_turns t ON t.id = p.turn_id
+            WHERE t.id IN (SELECT value FROM json_each(?2))
             "#
         }
         MemoryRecordKind::Web => {
@@ -259,9 +256,8 @@ pub async fn load_recall_parts_for_turns_sqlx(
                    NULL AS tool_name,
                    NULL AS file_path
             FROM web_record_parts p
-            JOIN web_record_turns t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-            WHERE p.tenant_id = ?1
-              AND t.id IN (SELECT value FROM json_each(?2))
+            JOIN web_record_turns t ON t.id = p.turn_id
+            WHERE t.id IN (SELECT value FROM json_each(?2))
             "#
         }
     };

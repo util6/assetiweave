@@ -44,7 +44,7 @@ pub async fn load_memory_recall_turn_sqlx(
                r.last_error, r.created_at, r.updated_at, COALESCE(t.prompt, '') AS user_text
         FROM memory_recall_turns r
         LEFT JOIN conversation_turns t
-          ON t.tenant_id = r.tenant_id AND t.id = r.conversation_turn_id
+          ON t.id = r.conversation_turn_id
         WHERE r.tenant_id = ?1 AND r.id = ?2
         "#,
     )
@@ -71,7 +71,7 @@ pub async fn load_memory_recall_turns_sqlx(
                r.last_error, r.created_at, r.updated_at, COALESCE(t.prompt, '') AS user_text
         FROM memory_recall_turns r
         LEFT JOIN conversation_turns t
-          ON t.tenant_id = r.tenant_id AND t.id = r.conversation_turn_id
+          ON t.id = r.conversation_turn_id
         WHERE r.tenant_id = ?1 AND r.session_id = ?2
         ORDER BY r.sequence ASC
         "#,

@@ -44,7 +44,7 @@ impl AppService {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
         if crate::backend::application::conversations::conversation_storage::load_adapter(
-            pool, tenant_id, &site_id,
+            pool, &site_id,
         )
         .await?
         .is_none()
@@ -73,7 +73,7 @@ impl AppService {
                 let source_id = source_id.trim();
                 let source =
                     crate::backend::application::conversations::conversation_streams::load_source(
-                        pool, tenant_id, source_id,
+                        pool, source_id,
                     )
                     .await?
                     .ok_or_else(|| {

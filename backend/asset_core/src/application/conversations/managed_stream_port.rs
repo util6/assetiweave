@@ -58,29 +58,18 @@ pub fn managed_stream_id(instance_id: &ProviderInstanceId) -> String {
 #[derive(Clone, Debug)]
 pub struct MainDbManagedStreamPort {
     pool: SqlitePool,
-    tenant_id: String,
 }
 
 impl MainDbManagedStreamPort {
-    /// Builds a port over `pool`, writing stream rows for `tenant_id`.
-    ///
-    /// The `conversations` revision is advanced for **every** tenant regardless of `tenant_id`,
-    /// because a managed provider instance is a machine-level fact that any resident window may
-    /// be rendering.
-    pub fn new(pool: SqlitePool, tenant_id: impl Into<String>) -> Self {
-        Self {
-            pool,
-            tenant_id: tenant_id.into(),
-        }
+    /// Builds a port over `pool`.
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
     }
 
     /// Builds a port bound to an [`AppService`](crate::backend::application::AppService)'s main
-    /// database and active tenant.
-    ///
-    /// This is the constructor a host composition root uses: it keeps `sqlx` out of the host
-    /// crate's dependency list while still wiring the real main-database pool.
+    /// database.
     pub fn from_app_service(service: &crate::backend::application::AppService) -> Self {
-        Self::new(service.pool().clone(), service.tenant_id().to_string())
+        Self::new(service.pool().clone())
     }
 
     fn stream_row(
@@ -112,13 +101,10 @@ impl MainDbManagedStreamPort {
     }
 
     async fn existing_created_at(&self, id: &str) -> Result<Option<String>, sqlx::Error> {
-        sqlx::query_scalar::<_, String>(
-            "SELECT created_at FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
-        )
-        .bind(&self.tenant_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await
+        sqlx::query_scalar::<_, String>("SELECT created_at FROM conversation_streams WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
     }
 }
 
@@ -142,7 +128,7 @@ impl ManagedConversationStreamPort for MainDbManagedStreamPort {
         let row = self.stream_row(&stream, created_at);
 
         let mut tx = begin_immediate(&self.pool).await.map_err(port_error)?;
-        upsert_conversation_stream_sqlx_tx(&mut tx, &self.tenant_id, &row)
+        upsert_conversation_stream_sqlx_tx(&mut tx, &row)
             .await
             .map_err(port_error)?;
         bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Conversations)
@@ -159,7 +145,7 @@ impl ManagedConversationStreamPort for MainDbManagedStreamPort {
         let id = managed_stream_id(instance_id);
         let mut tx = begin_immediate(&self.pool).await.map_err(port_error)?;
         // Deleting an absent row is a successful no-op, so a retried delete stays idempotent.
-        delete_conversation_stream_sqlx_tx(&mut tx, &self.tenant_id, &id)
+        delete_conversation_stream_sqlx_tx(&mut tx, &id)
             .await
             .map_err(port_error)?;
         bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Conversations)

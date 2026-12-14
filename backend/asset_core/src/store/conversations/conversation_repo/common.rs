@@ -406,13 +406,11 @@ pub(super) fn derive_session_last_cwd(
 
 pub(crate) async fn update_conversation_session_last_cwd_sqlx_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    tenant_id: &str,
     session_id: &str,
     last_cwd: Option<&str>,
 ) -> StoreResult<()> {
-    sqlx::query("UPDATE conversation_sessions SET last_cwd = ?1 WHERE tenant_id = ?2 AND id = ?3")
+    sqlx::query("UPDATE conversation_sessions SET last_cwd = ?1 WHERE id = ?2")
         .bind(last_cwd)
-        .bind(tenant_id)
         .bind(session_id)
         .execute(&mut **tx)
         .await

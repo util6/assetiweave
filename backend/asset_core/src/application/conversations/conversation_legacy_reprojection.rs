@@ -20,7 +20,6 @@ impl AppService {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         let origins = crate::backend::store::load_sessions_for_reprojection_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             source_id,
             adapter_id,
             exclude_session_ids,
@@ -72,7 +71,6 @@ impl AppService {
             })?;
             let report = crate::backend::store::apply_reprojected_sessions_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 chunk,
                 &parsed.sessions,
             )

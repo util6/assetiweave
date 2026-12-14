@@ -39,7 +39,6 @@ impl AppService {
             })?;
         Ok(crate::backend::store::load_conversation_block_detail_sqlx(
             self.db.pool(),
-            tenant_id,
             record_kind,
             &locator.block_id,
         )
@@ -48,7 +47,7 @@ impl AppService {
 
     async fn find_matching_recall_locator(
         &self,
-        tenant_id: &str,
+        _tenant_id: &str,
         record_kind: crate::backend::domain::conversations::ConversationRecordKind,
         reference: &MemoryRecallContentReference,
     ) -> AppResult<Option<crate::backend::domain::conversations::ConversationBlockLocator>> {
@@ -58,7 +57,6 @@ impl AppService {
             crate::backend::domain::memory::normalize_legacy_recall_block_id(&reference.block_id);
         let locators = crate::backend::store::list_conversation_block_locators_sqlx(
             self.db.pool(),
-            tenant_id,
             record_kind,
             &normalized_turn_id,
         )
@@ -250,7 +248,7 @@ impl AppService {
 impl AppService {
     pub async fn recall_session_reference_exists_for_scope(
         &self,
-        tenant_id: &str,
+        _tenant_id: &str,
         scope: &MemoryScope,
         reference: &MemoryRecallSessionReference,
     ) -> AppResult<bool> {
@@ -265,9 +263,8 @@ impl AppService {
         let session_exists = match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s WHERE s.tenant_id=?1 AND s.id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.project_path=?5) AND (?6 IS NULL OR s.id=?6))",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s WHERE s.id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.project_path=?4) AND (?5 IS NULL OR s.id=?5))",
                 )
-                .bind(tenant_id)
                 .bind(&reference.session_id)
                 .bind(&scope.app_id)
                 .bind(&scope.source_id)
@@ -279,9 +276,8 @@ impl AppService {
             }
             crate::backend::domain::conversations::ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s WHERE s.tenant_id=?1 AND s.id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.id=?5))",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s WHERE s.id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.id=?4))",
                 )
-                .bind(tenant_id)
                 .bind(&reference.session_id)
                 .bind(&scope.app_id)
                 .bind(&scope.source_id)
@@ -300,16 +296,15 @@ impl AppService {
         let exists = match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE tenant_id=?1 AND (id=?2 OR (?2 LIKE 'conversation-question-%' AND id='conversation-turn-' || substr(?2, 23))) AND session_id=?3)",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE (id=?1 OR (?1 LIKE 'conversation-question-%' AND id='conversation-turn-' || substr(?1, 23))) AND session_id=?2)",
                 )
             }
             crate::backend::domain::conversations::ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_turns WHERE tenant_id=?1 AND (id=?2 OR (?2 LIKE 'web-record-question-%' AND id='web-record-turn-' || substr(?2, 21))) AND session_id=?3)",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_turns WHERE (id=?1 OR (?1 LIKE 'web-record-question-%' AND id='web-record-turn-' || substr(?1, 21))) AND session_id=?2)",
                 )
             }
         }
-        .bind(tenant_id)
         .bind(turn_id)
         .bind(&reference.session_id)
         .fetch_one(self.db.pool())
@@ -335,16 +330,15 @@ impl AppService {
         let parent_exists = match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_turns t JOIN conversation_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id WHERE t.tenant_id=?1 AND (t.id=?2 OR (?2 LIKE 'conversation-question-%' AND t.id='conversation-turn-' || substr(?2, 23))) AND t.session_id=?3 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?4 IS NULL OR s.adapter_id=?4) AND (?5 IS NULL OR s.source_id=?5) AND (?6 IS NULL OR s.project_path=?6) AND (?7 IS NULL OR s.id=?7))",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_turns t JOIN conversation_sessions s ON s.id=t.session_id WHERE (t.id=?1 OR (?1 LIKE 'conversation-question-%' AND t.id='conversation-turn-' || substr(?1, 23))) AND t.session_id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.project_path=?5) AND (?6 IS NULL OR s.id=?6))",
                 )
             }
             crate::backend::domain::conversations::ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_turns t JOIN web_record_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id WHERE t.tenant_id=?1 AND (t.id=?2 OR (?2 LIKE 'web-record-question-%' AND t.id='web-record-turn-' || substr(?2, 21))) AND t.session_id=?3 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?4 IS NULL OR s.adapter_id=?4) AND (?5 IS NULL OR s.source_id=?5) AND (?7 IS NULL OR s.id=?7))",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_turns t JOIN web_record_sessions s ON s.id=t.session_id WHERE (t.id=?1 OR (?1 LIKE 'web-record-question-%' AND t.id='web-record-turn-' || substr(?1, 21))) AND t.session_id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?6 IS NULL OR s.id=?6))",
                 )
             }
         }
-        .bind(tenant_id)
         .bind(&reference.turn_id)
         .bind(&reference.session_id)
         .bind(&scope.app_id)

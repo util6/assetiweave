@@ -51,7 +51,6 @@ async fn cli_search_conversations_forwards_semantic_roles_kinds_union_and_includ
             .expect("bootstrap isolated runtime");
         let service = AppService::from_runtime(&runtime);
         let pool = service.pool();
-        let tenant_id = service.tenant_id();
 
         let now = "2026-01-01T00:00:00Z".to_string();
         let adapter = ConversationAdapter {
@@ -144,13 +143,13 @@ async fn cli_search_conversations_forwards_semantic_roles_kinds_union_and_includ
             ..Default::default()
         };
 
-        upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        upsert_conversation_adapter_sqlx(pool, &adapter)
             .await
             .expect("upsert adapter");
-        upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+        upsert_conversation_stream_sqlx(pool, &source)
             .await
             .expect("upsert source");
-        import_conversation_sessions_sqlx(pool, tenant_id, &source, &[session], false)
+        import_conversation_sessions_sqlx(pool, &source, &[session], false)
             .await
             .expect("import session");
     }

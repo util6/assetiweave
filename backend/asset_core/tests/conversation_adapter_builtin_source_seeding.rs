@@ -333,7 +333,6 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
         .expect("codex-live source");
     asset_core::store::import_conversation_sessions_sqlx(
         service.pool(),
-        service.tenant_id(),
         &source,
         &[make_session("codex-session-1")],
         false,

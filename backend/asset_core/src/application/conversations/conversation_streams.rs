@@ -11,11 +11,8 @@ use sqlx::SqlitePool;
 /// plugin participates in sync is decided by SQLite `plugin_enablements` (#346), and history
 /// lookups never filter on stream state, so disabling a plugin can never hide
 /// already-imported sessions.
-pub async fn list_sources(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> AppResult<Vec<ConversationStream>> {
-    crate::backend::store::list_conversation_streams_sqlx(pool, tenant_id)
+pub async fn list_sources(pool: &SqlitePool) -> AppResult<Vec<ConversationStream>> {
+    crate::backend::store::list_conversation_streams_sqlx(pool)
         .await?
         .into_iter()
         .map(normalize_source)
@@ -24,22 +21,17 @@ pub async fn list_sources(
 
 pub async fn load_source(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: &str,
 ) -> AppResult<Option<ConversationStream>> {
-    crate::backend::store::load_conversation_stream_sqlx(pool, tenant_id, source_id)
+    crate::backend::store::load_conversation_stream_sqlx(pool, source_id)
         .await?
         .map(normalize_source)
         .transpose()
 }
 
-pub async fn save_source(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    source: &ConversationStream,
-) -> AppResult<()> {
+pub async fn save_source(pool: &SqlitePool, source: &ConversationStream) -> AppResult<()> {
     let source = normalize_source(source.clone())?;
-    Ok(crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source).await?)
+    Ok(crate::backend::store::upsert_conversation_stream_sqlx(pool, &source).await?)
 }
 
 fn normalize_source(mut source: ConversationStream) -> AppResult<ConversationStream> {
@@ -55,9 +47,9 @@ fn normalize_source(mut source: ConversationStream) -> AppResult<ConversationStr
 /// still stores `/Users/<name>/...` looks healthy in the UI while the stored
 /// truth stays non-portable. This pass repairs those rows once (startup) and is
 /// a no-op afterwards; it never touches URI-style locations or sync watermarks.
-pub async fn normalize_persisted_streams(pool: &SqlitePool, tenant_id: &str) -> AppResult<usize> {
+pub async fn normalize_persisted_streams(pool: &SqlitePool) -> AppResult<usize> {
     let mut repaired = 0;
-    let streams = crate::backend::store::list_conversation_streams_sqlx(pool, tenant_id).await?;
+    let streams = crate::backend::store::list_conversation_streams_sqlx(pool).await?;
     for mut stream in streams {
         if stream.location.contains("://") {
             continue;
@@ -67,7 +59,7 @@ pub async fn normalize_persisted_streams(pool: &SqlitePool, tenant_id: &str) -> 
             continue;
         }
         stream.location = portable;
-        crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &stream).await?;
+        crate::backend::store::upsert_conversation_stream_sqlx(pool, &stream).await?;
         repaired += 1;
     }
     Ok(repaired)

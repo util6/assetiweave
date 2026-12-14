@@ -183,20 +183,19 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
     assert_eq!(output.follow_up_suggestions, vec!["继续缩小时间范围"]);
 
     let source_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM conversation_streams WHERE tenant_id='default' AND id='assetiweave-memory-recall'",
-        )
-        .fetch_one(service.db.pool())
-        .await
-        .map_err(AppError::external)
-        .expect("count sources");
-    let turn_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_turns WHERE tenant_id='default' AND session_id=?1",
+        "SELECT COUNT(*) FROM conversation_streams WHERE id='assetiweave-memory-recall'",
     )
-    .bind(&turn.conversation_session_id)
     .fetch_one(service.db.pool())
     .await
     .map_err(AppError::external)
-    .expect("count turns");
+    .expect("count sources");
+    let turn_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id=?1")
+            .bind(&turn.conversation_session_id)
+            .fetch_one(service.db.pool())
+            .await
+            .map_err(AppError::external)
+            .expect("count turns");
     assert_eq!((source_count, turn_count), (1, 1));
     assert_eq!(completed.status, MemoryRecallSessionStatus::Active);
 
@@ -431,16 +430,16 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
 
     let project_path = root.to_string_lossy().into_owned();
     sqlx::query(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
-         VALUES ('default', 'src-legacy', 'codex', 'Legacy Source', 'directory', '/tmp/legacy', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+        "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('src-legacy', 'codex', 'Legacy Source', 'directory', '/tmp/legacy', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
     )
     .execute(service.db.pool())
     .await
     .expect("seed conversation source");
 
     sqlx::query(
-        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, project_path, missing, created_at, imported_at) \
-         VALUES ('default', 'conversation-session-legacy1', 'src-legacy', 'codex', 'ext-legacy-1', 'Legacy Session', ?1, 0, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, project_path, missing, created_at, imported_at) \
+         VALUES ('conversation-session-legacy1', 'src-legacy', 'codex', 'ext-legacy-1', 'Legacy Session', ?1, 0, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
     )
     .bind(&project_path)
     .execute(service.db.pool())
@@ -448,8 +447,8 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
     .expect("seed conversation session");
 
     sqlx::query(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) \
-         VALUES ('default', 'conversation-turn-abc123', 'conversation-session-legacy1', 0, 'Legacy prompt body', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, imported_at) \
+         VALUES ('conversation-turn-abc123', 'conversation-session-legacy1', 0, 'Legacy prompt body', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
     )
     .execute(service.db.pool())
     .await

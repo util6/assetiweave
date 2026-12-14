@@ -32,9 +32,7 @@ impl AppService {
         let tenant_id = self.tenant_id();
         let enablement = self.load_plugin_enablement().await?;
         let adapters =
-            crate::backend::application::conversations::conversation_storage::list_adapters(
-                pool, tenant_id,
-            )
+            crate::backend::application::conversations::conversation_storage::list_adapters(pool)
             .await
             .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
 
@@ -97,7 +95,6 @@ impl AppService {
             let source =
                 crate::backend::application::conversations::conversation_streams::load_source(
                     pool,
-                    tenant_id,
                     &config.source_id,
                 )
                 .await?;

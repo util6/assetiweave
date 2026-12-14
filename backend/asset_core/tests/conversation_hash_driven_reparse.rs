@@ -259,9 +259,8 @@ async fn sync(service: &AppService, source_id: &str, mode: ConversationSyncMode)
 
 async fn synced_adapter_hash(service: &AppService, source_id: &str) -> Option<String> {
     sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE stream_key = ?1",
     )
-    .bind(service.tenant_id())
     .bind(source_id)
     .fetch_one(service.pool())
     .await
@@ -293,12 +292,11 @@ async fn session_turns(
         SELECT turns.prompt, COALESCE(turns.response, '')
         FROM conversation_turns turns
         JOIN conversation_sessions sessions
-          ON sessions.tenant_id = turns.tenant_id AND sessions.id = turns.session_id
-        WHERE turns.tenant_id = ?1 AND sessions.source_id = ?2 AND sessions.external_id = ?3
+          ON sessions.id = turns.session_id
+        WHERE sessions.source_id = ?1 AND sessions.external_id = ?2
         ORDER BY turns.turn_index
         "#,
     )
-    .bind(service.tenant_id())
     .bind(source_id)
     .bind(external_id)
     .fetch_all(service.pool())
@@ -312,11 +310,10 @@ async fn turn_count(service: &AppService, source_id: &str, external_id: &str) ->
         SELECT COUNT(*)
         FROM conversation_turns turns
         JOIN conversation_sessions sessions
-          ON sessions.tenant_id = turns.tenant_id AND sessions.id = turns.session_id
-        WHERE turns.tenant_id = ?1 AND sessions.source_id = ?2 AND sessions.external_id = ?3
+          ON sessions.id = turns.session_id
+        WHERE sessions.source_id = ?1 AND sessions.external_id = ?2
         "#,
     )
-    .bind(service.tenant_id())
     .bind(source_id)
     .bind(external_id)
     .fetch_one(service.pool())
@@ -605,10 +602,9 @@ async fn missing_source_session_keeps_all_turns_and_qa_through_reparse_and_full_
     let missing: i64 = sqlx::query_scalar(
         r#"
         SELECT missing FROM conversation_sessions
-        WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 's-2'
+        WHERE source_id = ?1 AND external_id = 's-2'
         "#,
     )
-    .bind(service.tenant_id())
     .bind(source_id)
     .fetch_one(service.pool())
     .await

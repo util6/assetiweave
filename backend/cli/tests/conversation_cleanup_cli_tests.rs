@@ -69,7 +69,6 @@ async fn seed(home: &Path) -> Seeded {
         .await
         .expect("bootstrap isolated runtime");
     let service = AppService::from_runtime(&runtime);
-    let tenant_id = service.tenant_id().to_string();
     let now = "2026-11-30T00:00:00Z".to_string();
     let source = ConversationStream {
         id: SOURCE_ID.to_string(),
@@ -81,7 +80,7 @@ async fn seed(home: &Path) -> Seeded {
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    upsert_conversation_stream_sqlx(service.pool(), &tenant_id, &source)
+    upsert_conversation_stream_sqlx(service.pool(), &source)
         .await
         .expect("seed source");
 
@@ -111,7 +110,6 @@ async fn seed(home: &Path) -> Seeded {
         .collect();
     import_conversation_sessions_advanced_sqlx(
         service.pool(),
-        &tenant_id,
         &source,
         &first,
         Some(&discovered_all),
@@ -136,7 +134,6 @@ async fn seed(home: &Path) -> Seeded {
         .collect();
     import_conversation_sessions_advanced_sqlx(
         service.pool(),
-        &tenant_id,
         &source,
         &sessions,
         Some(&discovered_visible),

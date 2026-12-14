@@ -39,13 +39,11 @@ impl AppService {
             params.source_id.as_deref(),
         )?;
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let include_resolved = params.include_resolved;
         let record_kind = params.record_kind.clone();
         let source_id = params.source_id.clone();
         audit_conversation_data_sqlx(
             pool,
-            tenant_id,
             record_kind.as_deref(),
             source_id.as_deref(),
             include_resolved,
@@ -160,12 +158,10 @@ impl AppService {
         on_progress(5, AUDIT_STAGE_COUNT, Some("apply".to_string()));
         ensure_maintenance_not_cancelled(cancellation)?;
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
         let repair_record_kind = params.record_kind.clone();
         let repair_source_id = params.source_id.clone();
         let applied = apply_safe_conversation_repairs_sqlx(
             pool,
-            tenant_id,
             repair_record_kind.as_deref(),
             repair_source_id.as_deref(),
             cancellation,
@@ -222,7 +218,6 @@ impl AppService {
         let resolution_source_id = verification_source_id.clone();
         let resolved = resolve_safe_conversation_audit_issues_sqlx(
             pool,
-            tenant_id,
             verification_record_kind.as_deref(),
             resolution_source_id.as_deref(),
             &active_fingerprints,
