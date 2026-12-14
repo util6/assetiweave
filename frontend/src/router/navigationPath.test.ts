@@ -54,6 +54,25 @@ describe("navigationPath", () => {
     expect(navigationPath(model, "workspace")).toBe("/agent/workspace");
   });
 
+  it("maps the flattened runtime and accounts sub pages to their route paths", () => {
+    const runtimeModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "runtime",
+    };
+    expect(navigationPath(runtimeModel, "installed")).toBe(
+      "/runtime/installed",
+    );
+    expect(navigationPath(runtimeModel, "market")).toBe("/runtime/market");
+    expect(navigationPath(runtimeModel, "bindings")).toBe("/runtime/bindings");
+
+    const accountsModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "accounts",
+    };
+    expect(navigationPath(accountsModel, "agent")).toBe("/accounts/agent");
+    expect(navigationPath(accountsModel, "web")).toBe("/accounts/web");
+  });
+
   it("routes retired conversation tabs and unimplemented tabs to /under-construction", () => {
     const model = {
       ...fallbackNavigationModel,

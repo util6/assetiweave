@@ -88,6 +88,10 @@ const subNavLabelKeys: Partial<Record<string, TranslationKey>> = {
   "memory.recent": "nav.sub.memory.recent",
   "memory.recall": "nav.sub.memory.recall",
   "runtime.installed": "nav.sub.runtime.installed",
+  "runtime.market": "nav.sub.runtime.market",
+  "runtime.bindings": "nav.sub.runtime.bindings",
+  "accounts.agent": "nav.sub.accounts.agent",
+  "accounts.web": "nav.sub.accounts.web",
 };
 
 const subNavDefaultLabels: Partial<Record<string, string[]>> = {
@@ -113,6 +117,10 @@ const subNavDefaultLabels: Partial<Record<string, string[]>> = {
   "memory.recent": ["Recent", "近期"],
   "memory.recall": ["Recall", "深度回忆"],
   "runtime.installed": ["Installed Runtimes & Models", "已装运行时与模型"],
+  "runtime.market": ["ACP Market", "ACP 市场"],
+  "runtime.bindings": ["AI Business Bindings", "AI 业务绑定"],
+  "accounts.agent": ["Agent Accounts & Credentials", "Agent 账号与凭证"],
+  "accounts.web": ["Web Sync Accounts", "网页同步账号"],
 };
 
 export function railLabel(item: RailMenuItem, t: Translator, locale: Locale) {

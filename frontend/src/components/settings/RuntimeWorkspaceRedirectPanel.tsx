@@ -37,7 +37,7 @@ export function RuntimeWorkspaceRedirectPanel({
   onOpenRuntimeWorkspace,
   onOpenAiBusinessBindings,
 }: {
-  onOpenRuntimeWorkspace: (tab: "installed" | "market") => void;
+  onOpenRuntimeWorkspace: (tab: "installed" | "market" | "bindings") => void;
   onOpenAiBusinessBindings: (slotId: AiBusinessSlotId) => void;
 }) {
   const { t } = useI18n();

@@ -119,7 +119,10 @@ export function AiBusinessBindingsView({
   }
 
   return (
-    <RenderSafeScrollSurface className="h-full overflow-y-auto pr-1">
+    <RenderSafeScrollSurface
+      className="h-full overflow-y-auto pr-1"
+      scrollRole="primary"
+    >
       <div className="flex flex-col gap-5 pb-6">
         <Panel padding="md" variant="muted">
           <p className="text-body-sm text-on-surface-variant">

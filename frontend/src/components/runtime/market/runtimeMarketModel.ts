@@ -130,6 +130,31 @@ export function isMarketEntryUpdatable(entry: AcpMarketEntryView): boolean {
   return entry.update?.state === "updateAvailable";
 }
 
+/**
+ * 核心原生引擎分区：五大主力引擎恒定存在，其余全部归「官方 ACP 注册表」。
+ *
+ * 兼容旧投影：缺省 `catalogTier` 时按注册表条目处理，避免后端未升级时
+ * 五大主力被悄悄塞进长尾分区。
+ */
+export function isCoreEngineEntry(entry: AcpMarketEntryView): boolean {
+  return entry.catalogTier === "first_class";
+}
+
+export function partitionMarketEntries(entries: AcpMarketEntryView[]): {
+  core: AcpMarketEntryView[];
+  registry: AcpMarketEntryView[];
+} {
+  return {
+    core: entries.filter(isCoreEngineEntry),
+    registry: entries.filter((entry) => !isCoreEngineEntry(entry)),
+  };
+}
+
+/** 核心引擎是否由应用受管交付（安装 / 升级 / 安全卸载）。 */
+export function supportsManagedInstall(entry: AcpMarketEntryView): boolean {
+  return entry.managedInstallSupported !== false;
+}
+
 export function filterMarketEntries(
   entries: AcpMarketEntryView[],
   filter: {

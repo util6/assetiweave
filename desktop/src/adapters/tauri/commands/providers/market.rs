@@ -104,6 +104,14 @@ pub(crate) struct AcpMarketEntryView {
     /// Already filtered to the official CDN host by `agent_providers`.
     pub(crate) icon_url: Option<String>,
     pub(crate) distributions: Vec<AcpDistributionView>,
+    /// `first_class` | `registry`.
+    pub(crate) catalog_tier: String,
+    /// Whether the app can install / upgrade / uninstall this entry itself.
+    pub(crate) managed_install_supported: bool,
+    /// Built-in driver slug owning a first-class engine (`None` for registry cards).
+    pub(crate) builtin_driver: Option<String>,
+    /// Official installation guide for engines the app never installs itself.
+    pub(crate) install_guide_url: Option<String>,
     pub(crate) installed: bool,
     pub(crate) managed: bool,
     pub(crate) local_version: Option<String>,
@@ -138,7 +146,12 @@ impl AcpMarketCatalogView {
             .entries
             .into_iter()
             .map(|entry| {
-                let driver = runtime_driver_for_agent(&entry.id);
+                // A first-class entry carries its built-in driver; a registry
+                // card falls back to the per-agent custom ledger family.
+                let driver = entry
+                    .builtin_driver
+                    .clone()
+                    .unwrap_or_else(|| runtime_driver_for_agent(&entry.id));
                 let installed_form = forms_by_driver
                     .get(&driver)
                     .and_then(|form| *form)
@@ -180,6 +193,13 @@ impl AcpMarketEntryView {
                 .iter()
                 .map(AcpDistributionView::from_availability)
                 .collect(),
+            catalog_tier: entry.catalog_tier.as_str().to_string(),
+            managed_install_supported: entry.managed_install_supported,
+            builtin_driver: entry
+                .builtin_driver
+                .as_ref()
+                .map(|driver| driver.as_str().to_string()),
+            install_guide_url: entry.install_guide_url,
             installed: entry.installed,
             managed: entry.managed,
             local_version: entry.local_version,

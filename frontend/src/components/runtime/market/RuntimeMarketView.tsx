@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpCircle, Filter, Loader2, RefreshCw, Store } from "lucide-react";
-import { acpMarketCatalogQueryOptions } from "../../../app/query/providerQueries";
+import {
+  acpMarketCatalogQueryOptions,
+  providerInstancesQueryOptions,
+} from "../../../app/query/providerQueries";
 import { notify } from "../../../store/notifications/notificationStore";
 import {
   checkAcpMarketUpdates,
+  checkProviderRuntime,
   installAcpMarketRuntime,
   refreshAcpMarketCatalog,
   uninstallProviderRuntime,
@@ -24,6 +28,7 @@ import {
 } from "../../common/DataToolbar";
 import { PageMetrics } from "../../common/PageMetrics";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
+import { RenderSafeScrollSurface } from "../../common/rendering/RenderSafeScrollSurface";
 import { Badge } from "../../foundation/Badge";
 import { EmptyState } from "../../foundation/EmptyState";
 import { AppSkeleton } from "../../foundation/skeleton";
@@ -43,6 +48,8 @@ import {
   formatRuntimeDiagnostic,
   isMarketEntryUpdatable,
   marketSourceLabel,
+  partitionMarketEntries,
+  supportsManagedInstall,
   type MarketDistributionFilter,
 } from "./runtimeMarketModel";
 
@@ -61,8 +68,20 @@ const DISTRIBUTION_TABS: PillTabItem<MarketDistributionFilter>[] = [
  * 专职管理官方 ACP 注册表目录与受管 ACP 运行时包交付；对话 Adapter 市场与
  * 网页同步市场保持各自独立自治，绝不混入同一面板。
  */
-export function RuntimeMarketView() {
+export function RuntimeMarketView({
+  onOpenAccounts,
+  onOpenInstalledRuntimes,
+}: {
+  /** 核心原生引擎 → 一级「账号」工作区。 */
+  onOpenAccounts?: (target: {
+    brand?: string | null;
+    instanceId?: string | null;
+  }) => void;
+  /** 核心原生引擎 → 「已装运行时」引擎台账。 */
+  onOpenInstalledRuntimes?: () => void;
+} = {}) {
   const marketQuery = useQuery(acpMarketCatalogQueryOptions());
+  const instancesQuery = useQuery(providerInstancesQueryOptions());
   const {
     activeMarketTask,
     activeTaskForTarget,
@@ -95,10 +114,28 @@ export function RuntimeMarketView() {
     [distribution, entries, query, updatesOnly],
   );
 
+  // 搜索 / 分发形态 / 仅看可更新先作用于全集，再按 catalog_tier 分上下两区。
+  const { core: coreEntries, registry: registryEntries } = useMemo(
+    () => partitionMarketEntries(filteredEntries),
+    [filteredEntries],
+  );
+
   const activeEntry =
     filteredEntries.find((item) => item.id === selectedId) ??
     filteredEntries[0] ??
     null;
+
+  /** 核心引擎的系统环境重新探测：复用该引擎下首个已启用账号的探活流水线。 */
+  const probeTarget = useMemo(() => {
+    if (!activeEntry?.builtinDriver) return null;
+    return (
+      (instancesQuery.data ?? []).find(
+        (instance) =>
+          instance.enabled &&
+          instance.runtimeDriver === activeEntry.builtinDriver,
+      ) ?? null
+    );
+  }, [activeEntry?.builtinDriver, instancesQuery.data]);
 
   const runTargetTask = useCallback(
     async (
@@ -158,18 +195,22 @@ export function RuntimeMarketView() {
   );
 
   const handleInstall = useCallback(
-    (entry: AcpMarketEntryView, form: AcpDistributionKind) =>
-      runTargetTask(entry.id, `maint:${entry.id}`, () =>
+    (entry: AcpMarketEntryView, form: AcpDistributionKind) => {
+      if (!supportsManagedInstall(entry)) return;
+      return runTargetTask(entry.id, `maint:${entry.id}`, () =>
         installAcpMarketRuntime(entry.id, form),
-      ),
+      );
+    },
     [runTargetTask],
   );
 
   const handleUpgrade = useCallback(
-    (entry: AcpMarketEntryView, form: AcpDistributionKind) =>
-      runTargetTask(entry.id, `maint:${entry.id}`, () =>
+    (entry: AcpMarketEntryView, form: AcpDistributionKind) => {
+      if (!supportsManagedInstall(entry)) return;
+      return runTargetTask(entry.id, `maint:${entry.id}`, () =>
         upgradeAcpMarketRuntime(entry.id, form),
-      ),
+      );
+    },
     [runTargetTask],
   );
 
@@ -177,10 +218,27 @@ export function RuntimeMarketView() {
     if (!uninstallTarget) return;
     const target = uninstallTarget;
     setUninstallTarget(null);
+    const driver = target.builtinDriver ?? target.id;
     await runTargetTask(target.id, `maint:${target.id}`, () =>
-      uninstallProviderRuntime(target.id, target.enabledInstances > 0),
+      uninstallProviderRuntime(driver, target.enabledInstances > 0),
     );
   }, [runTargetTask, uninstallTarget]);
+
+  const [reprobing, setReprobing] = useState(false);
+  const handleReprobeCoreEngine = useCallback(async () => {
+    if (!probeTarget || !activeEntry) return;
+    setReprobing(true);
+    try {
+      const task = await checkProviderRuntime(probeTarget.instanceId);
+      trackSubmittedTask(`probe:${probeTarget.instanceId}`, task);
+    } catch (cause) {
+      notify.error(formatRuntimeDiagnostic(cause), {
+        dedupeKey: `runtime:market:reprobe:${activeEntry.id}:error`,
+      });
+    } finally {
+      setReprobing(false);
+    }
+  }, [activeEntry, probeTarget, trackSubmittedTask]);
 
   const offlineTooltip = catalog ? formatOfflineSourceTooltip(catalog) : null;
   const degradedNotice = catalog ? formatDegradedCatalogNotice(catalog) : null;
@@ -337,17 +395,49 @@ export function RuntimeMarketView() {
           minimumWidth={720}
           storageKey="runtime.market.columns"
         >
-          <div className="flex h-full min-h-0 flex-col gap-1.5 overflow-y-auto pr-1">
-            {filteredEntries.map((entry) => (
-              <RuntimeMarketRow
-                active={entry.id === activeEntry?.id}
-                activeTask={activeTaskForTarget(entry.id)}
-                entry={entry}
-                key={entry.id}
-                onSelect={() => setSelectedId(entry.id)}
-              />
-            ))}
-          </div>
+          <RenderSafeScrollSurface
+            className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1"
+            scrollRole="local"
+          >
+            {coreEntries.length > 0 ? (
+              <section className="flex flex-col gap-1.5">
+                <header className="flex items-center gap-2 px-1">
+                  <h3 className="text-label-caps uppercase text-on-surface-variant">
+                    核心原生引擎（五大主力）
+                  </h3>
+                  <Badge tone="neutral">{coreEntries.length}</Badge>
+                </header>
+                {coreEntries.map((entry) => (
+                  <RuntimeMarketRow
+                    active={entry.id === activeEntry?.id}
+                    activeTask={activeTaskForTarget(entry.id)}
+                    entry={entry}
+                    key={entry.id}
+                    onSelect={() => setSelectedId(entry.id)}
+                  />
+                ))}
+              </section>
+            ) : null}
+            {registryEntries.length > 0 ? (
+              <section className="flex flex-col gap-1.5">
+                <header className="flex items-center gap-2 px-1">
+                  <h3 className="text-label-caps uppercase text-on-surface-variant">
+                    官方 ACP 注册表（CDN）
+                  </h3>
+                  <Badge tone="neutral">{registryEntries.length}</Badge>
+                </header>
+                {registryEntries.map((entry) => (
+                  <RuntimeMarketRow
+                    active={entry.id === activeEntry?.id}
+                    activeTask={activeTaskForTarget(entry.id)}
+                    entry={entry}
+                    key={entry.id}
+                    onSelect={() => setSelectedId(entry.id)}
+                  />
+                ))}
+              </section>
+            ) : null}
+          </RenderSafeScrollSurface>
 
           {activeEntry ? (
             <RuntimeMarketDetailPanel
@@ -376,8 +466,21 @@ export function RuntimeMarketView() {
               key={activeEntry.id}
               onCheckUpdate={() => void handleCheckEntryUpdate(activeEntry)}
               onInstall={(form) => void handleInstall(activeEntry, form)}
+              onOpenAccounts={
+                onOpenAccounts
+                  ? () =>
+                      onOpenAccounts({
+                        brand: activeEntry.builtinDriver,
+                        instanceId: probeTarget?.instanceId ?? null,
+                      })
+                  : undefined
+              }
+              onOpenInstalledRuntimes={onOpenInstalledRuntimes}
+              onReprobe={() => void handleReprobeCoreEngine()}
               onRequestUninstall={() => setUninstallTarget(activeEntry)}
               onUpgrade={(form) => void handleUpgrade(activeEntry, form)}
+              probeTargetLabel={probeTarget?.displayName ?? null}
+              reprobing={reprobing}
             />
           ) : (
             <EmptyState title="选择一个 ACP 代理查看详情" />

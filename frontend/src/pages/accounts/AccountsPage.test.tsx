@@ -183,14 +183,19 @@ function createTestQueryClient() {
   return queryClient;
 }
 
-function renderPage() {
+const onNavigateSubNav = vi.fn();
+
+function renderPage(subNavId: "agent" | "web" = "agent") {
   const i18n = createAppI18nSync("zh");
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
       <I18nProvider i18n={i18n}>
         <TooltipProvider delayDuration={0}>
           <div data-testid="accounts-page-host">
-            <AccountsPage />
+            <AccountsPage
+              activeSubNavId={subNavId}
+              onNavigateSubNav={onNavigateSubNav}
+            />
           </div>
         </TooltipProvider>
       </I18nProvider>
@@ -203,6 +208,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   useNotificationStore.getState().clear();
   useAppUiStore.getState().clearAccountsRequestedTab();
+  onNavigateSubNav.mockClear();
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
   listProviderInstances.mockResolvedValue([CLAUDE_NATIVE, CLAUDE_WORK]);
   listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME]);
@@ -433,11 +439,31 @@ describe("accounts workspace", () => {
     ).toBe("Claude 工作号");
   });
 
-  it("switches to the same-source web accounts segment", async () => {
-    renderPage();
-    await screen.findByText("Claude 工作号");
-    fireEvent.click(screen.getByRole("button", { name: /网页同步账号/ }));
+  it("renders the web accounts sub page selected by the top sub navigation", async () => {
+    renderPage("web");
     expect(await screen.findByText(/网页同步账号属于主库账号域/)).toBeTruthy();
+    // 顶部 SubNavigation 接管两视图后，页面内不得再出现第二排视图切换栏。
+    const pageHost = screen.getByTestId("accounts-page-host");
+    expect(
+      within(pageHost).queryByRole("button", { name: /网页同步账号/ }),
+    ).toBeNull();
+    expect(
+      within(pageHost).queryByRole("button", { name: /Agent 账号与凭证/ }),
+    ).toBeNull();
+  });
+
+  it("routes a requested deep-link segment to the matching sub page", async () => {
+    renderPage("agent");
+    await screen.findByText("Claude 工作号");
+
+    act(() => {
+      useAppUiStore.getState().requestAccountsTab("web");
+    });
+
+    await waitFor(() => {
+      expect(onNavigateSubNav).toHaveBeenCalledWith("web");
+    });
+    expect(useAppUiStore.getState().accountsRequestedTab).toBeNull();
   });
 
   it("previews an external import read-only and applies the selected accounts", async () => {

@@ -236,7 +236,7 @@ function ConversationsWebRecordsView() {
         useAppUiStore.getState().requestAccountsTab("web");
         navigateToWorkspaceRoute({
           headerTabId: "accounts",
-          subNavId: "agent",
+          subNavId: "web",
         });
       }}
       onOpenSettings={onOpenSettings}
@@ -286,10 +286,17 @@ function AgentWorkspaceView() {
   return <AgentWorkspacePage />;
 }
 
-function RuntimeManagementView() {
+function RuntimeManagementView({ subNavId }: { subNavId: string }) {
   const { navigateToWorkspaceRoute } = useWorkspaceContext();
   return (
     <RuntimeManagementPage
+      activeSubNavId={subNavId}
+      onNavigateSubNav={(nextSubNavId) =>
+        navigateToWorkspaceRoute({
+          headerTabId: "runtime",
+          subNavId: nextSubNavId,
+        })
+      }
       onOpenAccounts={(target) => {
         useAppUiStore.getState().requestAccountsTab("agent", target);
         navigateToWorkspaceRoute({
@@ -301,10 +308,17 @@ function RuntimeManagementView() {
   );
 }
 
-function AccountsView() {
+function AccountsView({ subNavId }: { subNavId: string }) {
   const { navigateToWorkspaceRoute } = useWorkspaceContext();
   return (
     <AccountsPage
+      activeSubNavId={subNavId}
+      onNavigateSubNav={(nextSubNavId) =>
+        navigateToWorkspaceRoute({
+          headerTabId: "accounts",
+          subNavId: nextSubNavId,
+        })
+      }
       onOpenEngineLedger={() => {
         useAppUiStore.getState().requestRuntimeTab("installed");
         navigateToWorkspaceRoute({
@@ -473,17 +487,38 @@ export const agentWorkspaceRoute = createRoute({
   pendingComponent: ColumnsPending,
 });
 
-export const runtimeRoute = createRoute({
+export const runtimeInstalledRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/runtime/installed",
-  component: RuntimeManagementView,
+  component: () => <RuntimeManagementView subNavId="installed" />,
   pendingComponent: ColumnsPending,
 });
 
-export const accountsRoute = createRoute({
+export const runtimeMarketRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/runtime/market",
+  component: () => <RuntimeManagementView subNavId="market" />,
+  pendingComponent: ColumnsPending,
+});
+
+export const runtimeBindingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/runtime/bindings",
+  component: () => <RuntimeManagementView subNavId="bindings" />,
+  pendingComponent: ColumnsPending,
+});
+
+export const accountsAgentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/accounts/agent",
-  component: AccountsView,
+  component: () => <AccountsView subNavId="agent" />,
+  pendingComponent: ColumnsPending,
+});
+
+export const accountsWebRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/web",
+  component: () => <AccountsView subNavId="web" />,
   pendingComponent: ColumnsPending,
 });
 
@@ -513,8 +548,11 @@ export const routeTree = rootRoute.addChildren([
   memoryRecentRoute,
   memoryRecallRoute,
   agentWorkspaceRoute,
-  runtimeRoute,
-  accountsRoute,
+  runtimeInstalledRoute,
+  runtimeMarketRoute,
+  runtimeBindingsRoute,
+  accountsAgentRoute,
+  accountsWebRoute,
   underConstructionRoute,
   wildcardRoute,
 ]);

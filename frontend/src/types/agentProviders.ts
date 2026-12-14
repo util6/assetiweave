@@ -333,6 +333,9 @@ export type AcpMarketSourceState =
 
 export type AcpDistributionKind = "binary_archive" | "npx" | "uvx";
 
+/** ACP 市场分区：五大核心原生引擎 / 官方 ACP 注册表（CDN）长尾。 */
+export type AcpCatalogTier = "first_class" | "registry";
+
 export type AcpMarketUpdateStatus =
   | { state: "upToDate" }
   | { state: "updateAvailable"; latest: string }
@@ -364,6 +367,14 @@ export interface AcpMarketEntryView {
   /** Official-CDN icon, already host-filtered by the backend. */
   iconUrl: string | null;
   distributions: AcpDistributionView[];
+  /** `first_class` = one of the five core native engines, `registry` = CDN long tail. */
+  catalogTier: AcpCatalogTier;
+  /** Whether the app itself can install / upgrade / uninstall this entry. */
+  managedInstallSupported: boolean;
+  /** Built-in driver slug owning a first-class engine, `null` for registry cards. */
+  builtinDriver: string | null;
+  /** Official installation guide for engines the app never installs itself. */
+  installGuideUrl: string | null;
   installed: boolean;
   managed: boolean;
   localVersion: string | null;

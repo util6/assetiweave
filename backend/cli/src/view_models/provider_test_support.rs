@@ -5,8 +5,9 @@ use agent_contracts::{
     ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 use agent_providers::{
-    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpMarketSourceState,
-    ProviderInstanceRecord, ProviderRuntimeRecord, RuntimeForm, RuntimeSource,
+    AcpCatalogTier, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
+    AcpMarketSourceState, ProviderInstanceRecord, ProviderRuntimeRecord, RuntimeForm,
+    RuntimeSource,
 };
 use chrono::Utc;
 
@@ -117,6 +118,10 @@ pub fn market_entry(id: &str, forms: Vec<AcpDistributionAvailability>) -> AcpMar
         license_url: None,
         icon_url: None,
         distributions: forms,
+        catalog_tier: AcpCatalogTier::Registry,
+        managed_install_supported: true,
+        builtin_driver: None,
+        install_guide_url: None,
         installed: false,
         managed: false,
         local_version: None,
