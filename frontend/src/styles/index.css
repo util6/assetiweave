@@ -86,6 +86,15 @@
     display: none;
   }
 
+  .ui-scrollbar-none {
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ui-scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
   .ui-pill-tab {
     z-index: 1;
   }

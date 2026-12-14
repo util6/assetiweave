@@ -3,10 +3,8 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
-  Archive,
   ArrowLeft,
   Ban,
-  Brain,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -16,11 +14,8 @@ import {
   Layers,
   ListTodo,
   Loader2,
-  MessageSquare,
   Minus,
-  RefreshCw,
   RotateCcw,
-  Search,
   Sparkles,
   Trash2,
   XCircle,
@@ -50,12 +45,15 @@ import {
   type AgentSessionGetResult,
   type AgentSessionRef,
 } from "../../types/agentSession";
-import type {
-  TaskActivityView,
-  TaskStageView,
-  TaskState,
-  TaskView,
-} from "../../types/taskCenter";
+import type { TaskStageView, TaskView } from "../../types/taskCenter";
+import { TaskDetailSummaryHeader } from "./TaskDetailSummaryHeader";
+import {
+  TaskKindIcon,
+  TaskStateBadge,
+  formatDuration,
+  formatTaskCategoryLabel,
+  formatTimeShort,
+} from "./taskPresentation";
 
 export interface TaskCenterModalProps {
   open: boolean;
@@ -63,62 +61,6 @@ export interface TaskCenterModalProps {
 }
 
 type FilterStatus = "all" | "running" | "completed" | "failed";
-
-function normalizeTaskKindKey(kind?: string): string {
-  return (kind ?? "").toLowerCase().replace(/[_-]/g, "");
-}
-
-const TASK_KIND_LABELS: Record<string, string> = {
-  conversationsync: "全量会话同步",
-  conversationcontentsearch: "搜索对话内容",
-  conversationdatamaintenance: "会话数据维护",
-  searchindexrebuild: "搜索索引重建",
-  scriptinstall: "脚本安装",
-  extensionlifecycle: "扩展生命周期",
-  aiexecution: "AI 执行",
-  agentmarketrefresh: "市场刷新",
-  memory: "记忆生成",
-  remoteskillacquire: "远程技能获取",
-  scan: "数据源扫描",
-  backup: "备份维护",
-  batchmount: "批量挂载",
-  gitsourcepull: "Git 技能源更新",
-  modelpricingsync: "模型价格同步与重算",
-  other: "后台任务",
-};
-
-function formatTaskCategoryLabel(
-  category?: string | null,
-  kind?: string,
-): string {
-  if (!category && !kind) return "";
-  const cat = (category ?? "").toLowerCase();
-  if (cat === "conversation/session_sync") return "会话同步";
-  if (cat === "conversation/web_sync") return "网页记录同步";
-  if (cat === "conversation/sync") return "全量会话同步";
-  if (cat === "conversation/search") return "搜索对话内容";
-  if (cat === "conversation/pricing_sync") return "模型价格同步与重算";
-  if (category) return category;
-  const normalizedKind = normalizeTaskKindKey(kind);
-  if (normalizedKind && TASK_KIND_LABELS[normalizedKind]) {
-    return TASK_KIND_LABELS[normalizedKind];
-  }
-  return kind || "";
-}
-
-const RESOURCE_POOL_LABELS: Record<string, string> = {
-  sqlite_write: "数据库写入",
-  disk_io: "磁盘扫描",
-  network: "网络同步",
-  agent_llm: "AI 推理",
-};
-
-function formatResourcePoolLabel(pool?: string | null): string | null {
-  if (!pool) return null;
-  const normalized = pool.toLowerCase();
-  if (normalized === "unbounded") return null;
-  return RESOURCE_POOL_LABELS[normalized] ?? pool;
-}
 
 export function TaskCenterModal({ open, onClose }: TaskCenterModalProps) {
   if (!open) return null;
@@ -248,6 +190,11 @@ function TaskCenterModalContent({
     }
     return filteredTasks[0] ?? null;
   }, [selectedTaskId, filteredTasks]);
+
+  const selectedErrorSummary =
+    selectedTask?.errorSummary ?? selectedTask?.error_summary;
+  const selectedStages = selectedTask?.stages ?? [];
+  const selectedFailures = selectedTask?.failures ?? [];
 
   const handleCancel = async (task: TaskView) => {
     if (actionBusy || !task.capabilities?.cancellable) return;
@@ -519,320 +466,89 @@ function TaskCenterModalContent({
                 className="ui-view-transition flex min-h-0 flex-1 flex-col gap-5"
                 key={selectedTask.id}
               >
-                {/* 头部摘要与操作 */}
-                {(() => {
-                  const tenantId =
-                    selectedTask.tenantId ?? selectedTask.tenant_id;
-                  const resourcePool =
-                    selectedTask.resourcePool ?? selectedTask.resource_pool;
-                  const resourcePoolLabel =
-                    formatResourcePoolLabel(resourcePool);
-                  const startedAt =
-                    selectedTask.startedAt ?? selectedTask.started_at;
-                  const finishedAt =
-                    selectedTask.finishedAt ?? selectedTask.finished_at;
-                  const errorSummary =
-                    selectedTask.errorSummary ?? selectedTask.error_summary;
-                  const resultSummary =
-                    selectedTask.resultSummary ?? selectedTask.result_summary;
-                  const metrics = selectedTask.metrics ?? [];
-                  const stages = selectedTask.stages ?? [];
-                  const failures = selectedTask.failures ?? [];
-                  const capabilities = selectedTask.capabilities ?? {
-                    cancellable: false,
-                    retryable: false,
-                  };
-                  const isTaskActive =
-                    selectedTask.state === "running" ||
-                    selectedTask.state === "pending" ||
-                    selectedTask.state === "cancelling";
+                <TaskDetailSummaryHeader
+                  actionBusy={actionBusy}
+                  cancelLabel={t("tasks.action.cancel")}
+                  onCancel={(task) => void handleCancel(task)}
+                  onRetry={(task) => void handleRetry(task)}
+                  retryLabel={t("tasks.action.retry")}
+                  task={selectedTask}
+                />
 
-                  return (
-                    <>
-                      <div
-                        className="flex shrink-0 flex-col gap-3 rounded-2xl border border-theme-control-border bg-surface-elevated/60 p-5 backdrop-blur"
-                        data-testid="task-detail-summary-header"
-                      >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex min-w-0 flex-1 flex-col gap-1">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <TaskKindIcon
-                                className="size-5 shrink-0 text-primary"
-                                kind={selectedTask.kind}
-                              />
-                              <TruncatedText
-                                as="h2"
-                                className="text-title-lg font-semibold text-on-surface"
-                              >
-                                {selectedTask.title}
-                              </TruncatedText>
-                              <TaskStateBadge
-                                outcome={selectedTask.outcome}
-                                state={selectedTask.state}
-                              />
-                            </div>
-                            <div
-                              className="flex items-center gap-2.5 overflow-x-auto whitespace-nowrap text-caption text-on-surface-variant"
-                              data-testid="task-detail-meta-row"
-                            >
-                              <span className="shrink-0">
-                                ID:{" "}
-                                <code className="font-mono">
-                                  {selectedTask.id}
-                                </code>
-                              </span>
-                              {selectedTask.category ? (
-                                <span className="shrink-0">
-                                  分类:{" "}
-                                  <code className="rounded-full bg-theme-control/50 px-2 py-0.5 font-mono text-[11px] text-primary">
-                                    {formatTaskCategoryLabel(
-                                      selectedTask.category,
-                                      selectedTask.kind,
-                                    )}
-                                  </code>
-                                </span>
-                              ) : null}
-                              {resourcePoolLabel ? (
-                                <span className="shrink-0">
-                                  资源域:{" "}
-                                  <code className="rounded-full bg-theme-control/50 px-2 py-0.5 font-mono text-[11px] text-on-surface-variant">
-                                    {resourcePoolLabel}
-                                  </code>
-                                </span>
-                              ) : null}
-                              {tenantId ? (
-                                <span className="shrink-0">
-                                  租户:{" "}
-                                  <strong className="text-on-surface">
-                                    {tenantId}
-                                  </strong>
-                                </span>
-                              ) : null}
-                              {startedAt ? (
-                                <span className="shrink-0">
-                                  开始于:{" "}
-                                  <span
-                                    className="font-mono tabular-nums"
-                                    title={new Date(startedAt).toLocaleString()}
-                                  >
-                                    {formatTimeShort(startedAt)}
-                                  </span>
-                                </span>
-                              ) : null}
-                              {finishedAt ? (
-                                <span className="shrink-0">
-                                  结束于:{" "}
-                                  <span
-                                    className="font-mono tabular-nums"
-                                    title={new Date(
-                                      finishedAt,
-                                    ).toLocaleString()}
-                                  >
-                                    {formatTimeShort(finishedAt)}
-                                  </span>
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
+                {/* 独立阶段时间线与审计滚动区 */}
+                <div
+                  className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1 [overflow-anchor:auto]"
+                  data-testid="task-detail-timeline-scroll"
+                >
+                  {/* 阶段流水线 (Stages) */}
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-center gap-2 text-title-sm font-semibold text-on-surface">
+                      <Layers className="size-4 text-primary" />
+                      <span>{t("tasks.section.stages")}</span>
+                      <span className="tabular-nums text-caption text-on-surface-variant">
+                        ({selectedStages.length})
+                      </span>
+                    </div>
 
-                          {/* 任务控制操作 */}
-                          <div className="flex shrink-0 items-center gap-2">
-                            {capabilities.cancellable &&
-                            (selectedTask.state === "running" ||
-                              selectedTask.state === "pending") ? (
-                              <Button
-                                disabled={actionBusy}
-                                onClick={() => void handleCancel(selectedTask)}
-                                size="sm"
-                                type="button"
-                                variant="destructive"
-                              >
-                                <Ban className="mr-1.5 size-3.5" />
-                                {t("tasks.action.cancel")}
-                              </Button>
-                            ) : null}
-
-                            {capabilities.retryable &&
-                            (selectedTask.state === "failed" ||
-                              selectedTask.outcome === "failure") ? (
-                              <Button
-                                disabled={actionBusy}
-                                onClick={() => void handleRetry(selectedTask)}
-                                size="sm"
-                                type="button"
-                                variant="outline"
-                              >
-                                <RotateCcw className="mr-1.5 size-3.5" />
-                                {t("tasks.action.retry")}
-                              </Button>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        {/* 终态结果/错误摘要（紧凑单行防撑高槽位） */}
-                        {errorSummary ? (
-                          <TaskSummaryBanner
-                            label="异常信息"
-                            message={errorSummary}
-                            tone="error"
+                    {selectedStages.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-theme-control-border p-6 text-center text-caption text-on-surface-variant">
+                        该任务尚未上报阶段划分
+                      </div>
+                    ) : (
+                      <div className="flex flex-col">
+                        {selectedStages.map((stage, idx) => (
+                          <StageCard
+                            index={idx + 1}
+                            isLast={idx === selectedStages.length - 1}
+                            key={stage.id || `stage-${idx}`}
+                            onViewSession={(ref) => setViewingSessionRef(ref)}
+                            stage={stage}
+                            taskErrorSummary={selectedErrorSummary}
                           />
-                        ) : null}
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-                        {resultSummary && selectedTask.state !== "failed" ? (
-                          <TaskSummaryBanner
-                            label="执行结果"
-                            message={resultSummary}
-                            tone="success"
-                          />
-                        ) : null}
+                  {/* 失败与审计留痕 */}
+                  {selectedFailures.length > 0 ? (
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center gap-2 text-title-sm font-semibold text-status-conflict">
+                        <AlertTriangle className="size-4" />
+                        <span>{t("tasks.section.failures")}</span>
+                        <span className="tabular-nums text-caption">
+                          ({selectedFailures.length})
+                        </span>
+                      </div>
 
-                        {/* 总体指标展示（单行紧凑横向滚动条带，运行期无指标时预留等高 h-7 槽位） */}
-                        {metrics.length > 0 || isTaskActive ? (
+                      <div className="flex flex-col gap-2">
+                        {selectedFailures.map((failure, idx) => (
                           <div
-                            className="flex h-7 flex-nowrap items-center gap-2 overflow-x-auto"
-                            data-testid="task-detail-metrics-strip"
+                            className="flex flex-col gap-1.5 rounded-xl border border-status-conflict/30 bg-surface-elevated p-3"
+                            key={idx}
                           >
-                            {metrics.length > 0 ? (
-                              metrics.map((metric) => (
-                                <div
-                                  className="flex h-full shrink-0 items-center gap-2 rounded-xl border border-theme-control-border/60 bg-theme-control/20 px-2.5"
-                                  key={metric.code}
-                                >
-                                  <span className="text-caption text-on-surface-variant">
-                                    {metric.code}
-                                  </span>
-                                  <span className="font-mono text-body-sm font-semibold tabular-nums text-on-surface">
-                                    {metric.value}
-                                  </span>
-                                </div>
-                              ))
-                            ) : (
-                              <span className="text-code-xs italic text-on-surface-muted">
-                                等待阶段指标上报...
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-caption font-semibold text-status-conflict">
+                                [{failure.code}]
                               </span>
-                            )}
-                          </div>
-                        ) : null}
-
-                        {/* 全局执行进度条 */}
-                        {(() => {
-                          const totalStages = stages.length;
-                          const completedStages = stages.filter(
-                            (s) => s.status === "succeeded",
-                          ).length;
-                          const percent =
-                            totalStages > 0
-                              ? Math.round(
-                                  (completedStages / totalStages) * 100,
-                                )
-                              : selectedTask.state === "succeeded"
-                                ? 100
-                                : 0;
-                          return (
-                            <div className="flex flex-col gap-1.5 pt-2 border-t border-theme-control-border/40">
-                              <div className="flex items-center justify-between text-caption font-medium text-on-surface-variant">
-                                <span>执行进度</span>
-                                <span className="font-mono tabular-nums">
-                                  {percent}%
-                                </span>
-                              </div>
-                              <div className="h-2 w-full overflow-hidden rounded-full bg-theme-control/60">
-                                <div
-                                  className={clsx(
-                                    "h-full rounded-full transition-all duration-500",
-                                    selectedTask.state === "succeeded"
-                                      ? "bg-status-create"
-                                      : selectedTask.state === "failed"
-                                        ? "bg-status-conflict"
-                                        : "bg-primary",
-                                  )}
-                                  style={{ width: `${percent}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-
-                      {/* 独立阶段时间线与审计滚动区 */}
-                      <div
-                        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1 [overflow-anchor:auto]"
-                        data-testid="task-detail-timeline-scroll"
-                      >
-                        {/* 阶段流水线 (Stages) */}
-                        <div className="flex flex-col gap-3">
-                          <div className="flex items-center gap-2 text-title-sm font-semibold text-on-surface">
-                            <Layers className="size-4 text-primary" />
-                            <span>{t("tasks.section.stages")}</span>
-                            <span className="tabular-nums text-caption text-on-surface-variant">
-                              ({stages.length})
-                            </span>
-                          </div>
-
-                          {stages.length === 0 ? (
-                            <div className="rounded-2xl border border-dashed border-theme-control-border p-6 text-center text-caption text-on-surface-variant">
-                              该任务尚未上报阶段划分
-                            </div>
-                          ) : (
-                            <div className="flex flex-col">
-                              {stages.map((stage, idx) => (
-                                <StageCard
-                                  index={idx + 1}
-                                  isLast={idx === stages.length - 1}
-                                  key={stage.id || `stage-${idx}`}
-                                  onViewSession={(ref) =>
-                                    setViewingSessionRef(ref)
-                                  }
-                                  stage={stage}
-                                  taskErrorSummary={errorSummary}
-                                />
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* 失败与审计留痕 */}
-                        {failures.length > 0 ? (
-                          <div className="flex flex-col gap-3">
-                            <div className="flex items-center gap-2 text-title-sm font-semibold text-status-conflict">
-                              <AlertTriangle className="size-4" />
-                              <span>{t("tasks.section.failures")}</span>
-                              <span className="tabular-nums text-caption">
-                                ({failures.length})
+                              <span className="text-caption text-on-surface-variant">
+                                阶段: {failure.stage}
                               </span>
                             </div>
-
-                            <div className="flex flex-col gap-2">
-                              {failures.map((failure, idx) => (
-                                <div
-                                  className="flex flex-col gap-1.5 rounded-xl border border-status-conflict/30 bg-surface-elevated p-3"
-                                  key={idx}
-                                >
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-mono text-caption font-semibold text-status-conflict">
-                                      [{failure.code}]
-                                    </span>
-                                    <span className="text-caption text-on-surface-variant">
-                                      阶段: {failure.stage}
-                                    </span>
-                                  </div>
-                                  <p className="text-body-sm text-on-surface">
-                                    {failure.message}
-                                  </p>
-                                  {failure.path ? (
-                                    <span className="font-mono text-caption text-on-surface-variant">
-                                      路径: {failure.path}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ))}
-                            </div>
+                            <p className="text-body-sm text-on-surface">
+                              {failure.message}
+                            </p>
+                            {failure.path ? (
+                              <span className="font-mono text-caption text-on-surface-variant">
+                                路径: {failure.path}
+                              </span>
+                            ) : null}
                           </div>
-                        ) : null}
+                        ))}
                       </div>
-                    </>
-                  );
-                })()}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             )
           ) : (
@@ -1479,66 +1195,6 @@ function StageStatusBadge({ status }: { status: string }) {
   }
 }
 
-function TaskStateBadge({
-  state,
-  outcome,
-}: {
-  state: TaskState;
-  outcome?: string | null;
-}) {
-  if (state === "pending") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-theme-control-border bg-theme-control/40 px-2.5 py-0.5 text-caption font-medium text-on-surface-variant">
-        <Clock className="size-3" />
-        排队中
-      </span>
-    );
-  }
-
-  if (state === "running" || state === "cancelling") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-caption font-medium text-primary">
-        <Loader2 className="size-3 animate-spin" />
-        {state === "cancelling" ? "取消中" : "运行中"}
-      </span>
-    );
-  }
-
-  if (outcome === "partial_success") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-status-conflict/30 bg-status-conflict/10 px-2.5 py-0.5 text-caption font-medium text-status-conflict">
-        <AlertTriangle className="size-3" />
-        部分成功
-      </span>
-    );
-  }
-
-  if (state === "succeeded" || outcome === "success") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-status-create/30 bg-status-create/10 px-2.5 py-0.5 text-caption font-medium text-status-create">
-        <Check className="size-3" />
-        成功
-      </span>
-    );
-  }
-
-  if (state === "canceled" || outcome === "canceled") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-theme-control-border bg-theme-control/40 px-2.5 py-0.5 text-caption text-on-surface-variant">
-        <Ban className="size-3" />
-        已取消
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-status-remove/30 bg-status-remove/10 px-2.5 py-0.5 text-caption font-medium text-status-remove">
-      <AlertCircle className="size-3" />
-      失败
-    </span>
-  );
-}
-
 function calculateProgressPercent(
   progress?: {
     current?: number | null;
@@ -1570,83 +1226,6 @@ function ProgressTrackFill({ percent }: { percent: number | null }) {
       data-indeterminate="true"
     />
   );
-}
-
-function TaskSummaryBanner({
-  tone,
-  label,
-  message,
-}: {
-  tone: "error" | "success";
-  label: string;
-  message: string;
-}) {
-  const isError = tone === "error";
-  return (
-    <div
-      className={clsx(
-        "flex items-center gap-2 rounded-xl border px-3 py-2 text-body-sm",
-        isError
-          ? "border-status-conflict/30 bg-status-conflict/10 text-status-conflict"
-          : "border-status-create/30 bg-status-create/10 text-status-create",
-      )}
-    >
-      {isError ? (
-        <AlertCircle className="size-4 shrink-0" />
-      ) : (
-        <Check className="size-4 shrink-0" />
-      )}
-      <span className="shrink-0 font-medium">{label}</span>
-      <TruncatedText className="min-w-0 flex-1 text-caption text-on-surface-variant">
-        {message}
-      </TruncatedText>
-    </div>
-  );
-}
-
-function TaskKindIcon({
-  kind,
-  className = "size-3.5",
-}: {
-  kind: string;
-  className?: string;
-}) {
-  switch (normalizeTaskKindKey(kind)) {
-    case "conversationsync":
-    case "conversationdatamaintenance":
-      return <MessageSquare className={className} />;
-    case "memory":
-      return <Brain className={className} />;
-    case "backup":
-      return <Archive className={className} />;
-    case "scan":
-    case "searchindexrebuild":
-    case "gitsourcepull":
-    case "modelpricingsync":
-    case "agentmarketrefresh":
-      return <RefreshCw className={className} />;
-    case "aiexecution":
-    case "remoteskillacquire":
-      return <Sparkles className={className} />;
-    default:
-      return <Layers className={className} />;
-  }
-}
-
-function formatDuration(ms: number) {
-  if (ms < 1000) return `${ms}ms`;
-  const secs = (ms / 1000).toFixed(1);
-  return `${secs}s`;
-}
-
-function formatTimeShort(dateStr?: string | null) {
-  if (!dateStr) return "-";
-  try {
-    const d = new Date(dateStr);
-    return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}:${d.getSeconds().toString().padStart(2, "0")}`;
-  } catch {
-    return dateStr;
-  }
 }
 
 interface TaskAgentSessionObserverProps {

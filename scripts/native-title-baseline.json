@@ -31,7 +31,7 @@
     "frontend/src/components/sources/SourceBulkMountControls.tsx": 1,
     "frontend/src/components/sources/SourceColumnView.tsx": 4,
     "frontend/src/components/sources/SourceRow.tsx": 2,
-    "frontend/src/components/tasks/TaskCenterModal.tsx": 5,
+    "frontend/src/components/tasks/TaskCenterModal.tsx": 3,
     "frontend/src/components/tasks/TaskNotificationBubble.tsx": 1,
     "frontend/src/layouts/app/TenantSwitcher.tsx": 1,
     "frontend/src/layouts/app/WindowTitleBar.tsx": 1,

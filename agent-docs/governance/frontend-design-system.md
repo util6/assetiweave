@@ -200,7 +200,7 @@ AssetIWeave 前端采用职责严格分离的**双轨通知体系**，禁止混�
 
 以下退化模式由 [architectureBoundaries.test.ts](file:///Users/util6/code-space/assetiweave/frontend/src/architectureBoundaries.test.ts) 与 `pnpm knip` 自动拦截：
 - 生产代码中出现未定义状态色类名（`*-destructive`、`status-danger`、`status-add`、`status-warning`、`status-success`）；
-- 已退役局部通知/横幅组件与私有错误条样式回流（`PricingPanelNotice`、`UnmatchedBindingsBanner`、`MemoryRecentBanners`、`MemoryLastSyncBar`、`WebAccountReauthBanner`、`.log-viewer-error`）；
+- 已退役局部通知/横幅组件与私有错误条样式回流（`PricingPanelNotice`、`UnmatchedBindingsBanner`、`MemoryRecentBanners`、`MemoryLastSyncBar`、`WebAccountReauthBanner`、`TaskSummaryBanner`、`.log-viewer-error`）；
 - 旧通知状态、受控 `NotificationBanner` props 及 `onNotify` / `onNotifyError` / `onNotifySuccess` / `onDismissNotification` 逐层透传。
 
 ---

@@ -846,18 +846,41 @@ describe("TaskCenterModal", () => {
     // 阶段时间线位于独立滚动区内，而非顶部摘要卡内
     expect(within(timelineScroll).getByText("阶段一")).toBeTruthy();
 
-    // 顶部元信息单行防换行且时间携带完整 tooltip
+    // 顶部摘要卡内不再单独向下长出“执行结果”横幅，改在进度行单行内联展示
+    expect(within(summaryHeader).queryByText("执行结果")).toBeNull();
+    const outcomeSummary = within(summaryHeader).getByTestId(
+      "task-detail-outcome-summary",
+    );
+    expect(outcomeSummary.textContent).toBe(
+      "已完成全部 120 个会话的同步与索引写入，无任何失败记录",
+    );
+
+    // 顶部元信息单行防溢出且不再使用原生滚动条；紧凑时间段悬停/聚焦展示完整起止时间
     const metaRow = screen.getByTestId("task-detail-meta-row");
     expect(metaRow.className).toContain("whitespace-nowrap");
-    const startTimeEl = within(metaRow).getByTitle(
-      new Date("2026-09-10T03:00:00Z").toLocaleString(),
-    );
-    expect(startTimeEl.className).toContain("tabular-nums");
+    expect(metaRow.className).toContain("overflow-hidden");
+    expect(metaRow.className).not.toContain("overflow-x-auto");
 
-    // 指标条带为单行横向滚动容器且数字等宽
+    const timeRangeEl = within(metaRow).getByTestId("task-detail-time-range");
+    expect(timeRangeEl.className).toContain("tabular-nums");
+    expect(timeRangeEl.getAttribute("title")).toBeNull();
+    fireEvent.focus(timeRangeEl);
+    await waitFor(() => {
+      const tooltipText = screen.getByRole("tooltip").textContent ?? "";
+      expect(tooltipText).toContain(
+        new Date("2026-09-10T03:00:00Z").toLocaleString(),
+      );
+      expect(tooltipText).toContain(
+        new Date("2026-09-10T03:05:30Z").toLocaleString(),
+      );
+    });
+    fireEvent.blur(timeRangeEl);
+
+    // 指标条带为单行横向滚动容器，隐藏原生滚动条且数字等宽
     const metricsStrip = screen.getByTestId("task-detail-metrics-strip");
     expect(metricsStrip.className).toContain("flex-nowrap");
     expect(metricsStrip.className).toContain("overflow-x-auto");
+    expect(metricsStrip.className).toContain("ui-scrollbar-none");
     expect(within(metricsStrip).getByText("70").className).toContain(
       "tabular-nums",
     );
@@ -1820,5 +1843,185 @@ describe("TaskCenterModal", () => {
       ),
     );
     fireEvent.mouseLeave(failPathEl);
+  });
+
+  it("部分成功任务顶部不渲染异常/结果横幅，支持短 ID 一键复制、默认租户折叠与徽章 Tooltip 完整摘要", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      language: "zh-CN",
+      clipboard: { writeText },
+    });
+
+    const partialTask: TaskView = {
+      id: "b0718fce-9b5d-4e70-9e42-aad005f42cfa",
+      kind: "ConversationSync",
+      title: "会话记录同步",
+      category: "conversation/session_sync",
+      resourcePool: "sqlite_write",
+      tenantId: "default",
+      state: "succeeded",
+      outcome: "partial_success",
+      startedAt: "2026-09-10T07:27:04Z",
+      finishedAt: "2026-09-10T07:27:19Z",
+      errorSummary: "同步过程中出现异常: 1 个数据源异常",
+      resultSummary: "部分成功: 5 个数据源处理完成, 1 个数据源异常",
+      stages: [
+        {
+          id: "sync-sources",
+          name: "扫描并同步会话",
+          status: "succeeded",
+          steps: [],
+          metrics: [],
+          failures: [],
+          skipped: [],
+        },
+        {
+          id: "finalize",
+          name: "收尾与校验",
+          status: "failed",
+          steps: [],
+          metrics: [],
+          failures: [],
+          skipped: [],
+        },
+      ],
+      metrics: [],
+      failures: [],
+      capabilities: { cancellable: false, retryable: false, clearable: true },
+      revision: 3,
+    };
+
+    mockSelectedTaskId = partialTask.id;
+    mockTasks = [partialTask];
+
+    const { rerender } = render(
+      <I18nProvider>
+        <TaskCenterModal onClose={mockOnClose} open={true} />
+      </I18nProvider>,
+    );
+
+    const summaryHeader = await screen.findByTestId(
+      "task-detail-summary-header",
+    );
+
+    // 1. 顶部摘要卡不渲染独立“异常信息”/“执行结果”横幅块
+    expect(within(summaryHeader).queryByText("异常信息")).toBeNull();
+    expect(within(summaryHeader).queryByText("执行结果")).toBeNull();
+
+    // 2. 结果摘要内联收口进进度标题行并带单行截断与警告语义色，进度条同步使用 status-conflict
+    const outcomeSummary = within(summaryHeader).getByTestId(
+      "task-detail-outcome-summary",
+    );
+    expect(outcomeSummary.textContent).toBe(
+      "部分成功: 5 个数据源处理完成, 1 个数据源异常",
+    );
+    expect(outcomeSummary.className).toContain("text-status-conflict");
+    expect(outcomeSummary.className).toContain("truncate");
+
+    const progressFill = within(summaryHeader).getByTestId(
+      "task-detail-progress-fill",
+    );
+    expect(progressFill.className).toContain("bg-status-conflict");
+    expect(progressFill.className).not.toContain("bg-status-create");
+
+    // 3. 聚焦状态徽章时 Tooltip 完整展示异常信息与执行结果原文
+    const partialBadge = within(summaryHeader).getByText("部分成功");
+    fireEvent.focus(partialBadge);
+    await waitFor(() => {
+      const tooltipText = screen.getByRole("tooltip").textContent ?? "";
+      expect(tooltipText).toContain("异常信息");
+      expect(tooltipText).toContain("同步过程中出现异常: 1 个数据源异常");
+      expect(tooltipText).toContain("执行结果");
+      expect(tooltipText).toContain(
+        "部分成功: 5 个数据源处理完成, 1 个数据源异常",
+      );
+    });
+    fireEvent.blur(partialBadge);
+
+    // 4. 元信息行展示短 ID、隐藏 default 租户，支持点击复制完整 UUID 且悬停显示完整 ID 与租户
+    const metaRow = within(summaryHeader).getByTestId("task-detail-meta-row");
+    expect(metaRow.textContent).toContain("#b0718fce");
+    expect(metaRow.textContent).not.toContain(
+      "b0718fce-9b5d-4e70-9e42-aad005f42cfa",
+    );
+    expect(metaRow.textContent).not.toContain("default");
+
+    const idChip = within(metaRow).getByTestId("task-detail-id-chip");
+    fireEvent.click(idChip);
+    expect(writeText).toHaveBeenCalledWith(
+      "b0718fce-9b5d-4e70-9e42-aad005f42cfa",
+    );
+
+    fireEvent.focus(idChip);
+    await waitFor(() => {
+      const tooltipText = screen.getByRole("tooltip").textContent ?? "";
+      expect(tooltipText).toContain("b0718fce-9b5d-4e70-9e42-aad005f42cfa");
+      expect(tooltipText).toContain("租户: default");
+    });
+    fireEvent.blur(idChip);
+
+    // 5. 非默认租户在元信息行以紧凑胶囊呈现
+    mockTasks = [{ ...partialTask, tenantId: "workspace-pro" }];
+    rerender(
+      <I18nProvider>
+        <TaskCenterModal onClose={mockOnClose} open={true} />
+      </I18nProvider>,
+    );
+    expect(
+      within(screen.getByTestId("task-detail-meta-row")).getByText(
+        "workspace-pro",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("失败任务无阶段时仍在进度行以 status-remove 语义呈现异常摘要并屏蔽结果摘要", async () => {
+    mockSelectedTaskId = "task-failed-no-stages";
+    mockTasks = [
+      {
+        id: "task-failed-no-stages",
+        kind: "ConversationSync",
+        title: "无阶段失败同步任务",
+        state: "failed",
+        outcome: "failure",
+        errorSummary: "无法连接同步引擎",
+        resultSummary: "已跳过",
+        stages: [],
+        metrics: [],
+        failures: [],
+        capabilities: { cancellable: false, retryable: true, clearable: true },
+        revision: 1,
+      },
+    ];
+
+    render(
+      <I18nProvider>
+        <TaskCenterModal onClose={mockOnClose} open={true} />
+      </I18nProvider>,
+    );
+
+    const summaryHeader = await screen.findByTestId(
+      "task-detail-summary-header",
+    );
+    const outcomeSummary = within(summaryHeader).getByTestId(
+      "task-detail-outcome-summary",
+    );
+    expect(outcomeSummary.textContent).toBe("无法连接同步引擎");
+    expect(outcomeSummary.className).toContain("text-status-remove");
+    expect(within(summaryHeader).queryByText("已跳过")).toBeNull();
+
+    const progressFill = within(summaryHeader).getByTestId(
+      "task-detail-progress-fill",
+    );
+    expect(progressFill.className).toContain("bg-status-remove");
+
+    const failedBadge = within(summaryHeader).getByText("失败");
+    fireEvent.focus(failedBadge);
+    await waitFor(() => {
+      const tooltipText = screen.getByRole("tooltip").textContent ?? "";
+      expect(tooltipText).toContain("异常信息");
+      expect(tooltipText).toContain("无法连接同步引擎");
+      expect(tooltipText).not.toContain("执行结果");
+      expect(tooltipText).not.toContain("已跳过");
+    });
   });
 });
