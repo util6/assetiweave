@@ -66,6 +66,16 @@ vi.mock("../services/agentProviders", () => ({
   updateProviderInstanceRuntimeParams: vi.fn(),
   updateProviderInstanceEnvVars: vi.fn(),
   updateProviderInstanceModelPreferences: vi.fn(),
+  verifyProviderInstanceModel: vi.fn(),
+  listAccountUsageSources: async () => [],
+  refreshAccountUsageSources: async () => ({ id: "task-quota-auto" }),
+  refreshAccountUsageSource: vi.fn(),
+  listAccountImportAdapters: async () => [],
+  previewAccountImport: vi.fn(),
+  applyAccountImport: vi.fn(),
+  listGatewayTemplates: async () => [],
+  createGatewayInstance: vi.fn(),
+  startOfficialOAuthLogin: vi.fn(),
   registerCustomProviderRuntime: vi.fn(),
   getAcpMarketCatalog: vi.fn(),
   refreshAcpMarketCatalog: vi.fn(),
@@ -483,7 +493,7 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  a
     expect(header?.getAttribute("data-collapsed")).toBe("true");
   });
 
-  it("AccountsPage 使用有界壳层，左栏账号列表为 local、右栏账号详情为唯一 primary", async () => {
+  it("AccountsPage 使用有界壳层，全宽账号画布是唯一 primary 滚动面", async () => {
     const { container } = renderWithShellProviders(<AccountsPage />);
 
     await screen.findByLabelText("账号列表");
@@ -497,14 +507,9 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  a
     const locals = container.querySelectorAll<HTMLElement>(
       '[data-scroll-role="local"]',
     );
+    // 工单 431 取消左右分栏：全宽画布是唯一滚动面，不再有 local 侧栏。
     expect(primaries).toHaveLength(1);
-    expect(locals).toHaveLength(1);
-    expect(header?.getAttribute("data-collapsed")).toBe("false");
-
-    act(() => {
-      locals[0]!.scrollTop = 300;
-      fireEvent.scroll(locals[0]!, { target: { scrollTop: 300 } });
-    });
+    expect(locals).toHaveLength(0);
     expect(header?.getAttribute("data-collapsed")).toBe("false");
 
     act(() => {

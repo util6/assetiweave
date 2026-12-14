@@ -32,12 +32,14 @@ const listProviderInstances = vi.fn();
 const listProviderRuntimes = vi.fn();
 const checkProviderRuntime = vi.fn();
 const setProviderInstanceEnabled = vi.fn();
+const setDriverDefaultInstance = vi.fn();
 const updateProviderInstance = vi.fn();
 const deleteProviderInstance = vi.fn();
 const updateProviderInstanceModels = vi.fn();
 const updateProviderInstanceRuntimeParams = vi.fn();
 const updateProviderInstanceEnvVars = vi.fn();
 const updateProviderInstanceModelPreferences = vi.fn();
+const verifyProviderInstanceModel = vi.fn();
 const previewAccountImport = vi.fn();
 const listAccountImportAdapters = vi.fn();
 const applyAccountImport = vi.fn();
@@ -47,6 +49,7 @@ const startOfficialOAuthLogin = vi.fn();
 const listAccountUsageSources = vi.fn();
 const refreshAccountUsageSources = vi.fn();
 const refreshAccountUsageSource = vi.fn();
+const listAiBusinessBindings = vi.fn();
 
 vi.mock("../../services/agentProviders", () => ({
   listProviderStatuses: () => listProviderStatuses(),
@@ -55,6 +58,8 @@ vi.mock("../../services/agentProviders", () => ({
   checkProviderRuntime: (id: string) => checkProviderRuntime(id),
   setProviderInstanceEnabled: (id: string, enabled: boolean) =>
     setProviderInstanceEnabled(id, enabled),
+  setDriverDefaultInstance: (driver: string, id: string) =>
+    setDriverDefaultInstance(driver, id),
   updateProviderInstance: (input: unknown) => updateProviderInstance(input),
   deleteProviderInstance: (id: string) => deleteProviderInstance(id),
   updateProviderInstanceModels: (id: string, models: unknown) =>
@@ -65,6 +70,8 @@ vi.mock("../../services/agentProviders", () => ({
     updateProviderInstanceEnvVars(id, vars),
   updateProviderInstanceModelPreferences: (id: string, prefs: unknown) =>
     updateProviderInstanceModelPreferences(id, prefs),
+  verifyProviderInstanceModel: (id: string, model: string) =>
+    verifyProviderInstanceModel(id, model),
   listAccountImportAdapters: () => listAccountImportAdapters(),
   previewAccountImport: (adapterId: string, path?: string | null) =>
     previewAccountImport(adapterId, path),
@@ -87,6 +94,10 @@ vi.mock("../../services/agentProviders", () => ({
   installAcpMarketRuntime: vi.fn(),
   upgradeAcpMarketRuntime: vi.fn(),
   uninstallProviderRuntime: vi.fn(),
+}));
+
+vi.mock("../../services/aiBindings", () => ({
+  listAiBusinessBindings: () => listAiBusinessBindings(),
 }));
 
 const CLAUDE_STATUS: ProviderStatusSnapshot = {
@@ -130,6 +141,8 @@ const CLAUDE_WORK: ProviderInstanceView = {
   accountIdentifier: "work@example.com",
   accentColor: "#123456",
   roleNotes: "只跑重构",
+  planLabel: "Team Plus 2026",
+  planLabelSource: "manual",
   envVars: [{ name: "ANTHROPIC_API_KEY", value: "", sensitive: true, hasSecret: true }],
   modelPreferences: [],
 };
@@ -208,12 +221,14 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   useNotificationStore.getState().clear();
   useAppUiStore.getState().clearAccountsRequestedTab();
+  useAppUiStore.getState().clearRuntimeRequestedTab();
   onNavigateSubNav.mockClear();
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
   listProviderInstances.mockResolvedValue([CLAUDE_NATIVE, CLAUDE_WORK]);
   listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME]);
   checkProviderRuntime.mockResolvedValue({ id: "task-1" });
   setProviderInstanceEnabled.mockResolvedValue(CLAUDE_STATUS);
+  setDriverDefaultInstance.mockResolvedValue(undefined);
   updateProviderInstance.mockResolvedValue(CLAUDE_WORK);
   deleteProviderInstance.mockResolvedValue(undefined);
   updateProviderInstanceModels.mockResolvedValue(CLAUDE_STATUS);
@@ -223,6 +238,7 @@ beforeEach(() => {
   });
   updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_WORK);
   updateProviderInstanceModelPreferences.mockResolvedValue([]);
+  verifyProviderInstanceModel.mockResolvedValue({ id: "task-verify" });
   listAccountImportAdapters.mockResolvedValue([
     {
       adapterId: "cockpit_tools",
@@ -287,6 +303,7 @@ beforeEach(() => {
   listAccountUsageSources.mockResolvedValue([CLAUDE_WORK_USAGE]);
   refreshAccountUsageSources.mockResolvedValue({ id: "task-quota-auto" });
   refreshAccountUsageSource.mockResolvedValue({ id: "task-quota-manual" });
+  listAiBusinessBindings.mockResolvedValue({ slots: [] });
 });
 
 afterEach(() => {
@@ -297,25 +314,83 @@ afterEach(() => {
 });
 
 describe("accounts workspace", () => {
-  it("groups accounts by engine, pins the native slot first and renders the compact quota indicator", async () => {
+  it("renders a full-width atomic canvas grouped by brand with compact quota", async () => {
     renderPage();
     await screen.findByText("Claude 工作号");
 
-    const list = screen.getByLabelText("账号列表");
-    const rows = within(list).getAllByRole("button");
-    expect(rows[0]?.textContent).toContain("Claude Code");
-    expect(rows[0]?.textContent).toContain("本机默认");
-    expect(rows[1]?.textContent).toContain("Claude 工作号");
+    const canvas = screen.getByLabelText("账号列表");
+    const cards = canvas.querySelectorAll("[data-account-card]");
+    expect(cards).toHaveLength(2);
+    // 本机槽位永远置顶。
+    expect(cards[0]?.textContent).toContain("Claude Code");
+    expect(cards[0]?.textContent).toContain("本机槽位");
+    expect(cards[1]?.textContent).toContain("Claude 工作号");
 
-    // 账号邮箱/端点标识 + 认证类型徽章 + 强调色点 + 紧凑配额指示（工单 419 接入）。
-    expect(within(list).getByText("work@example.com")).toBeTruthy();
-    expect(within(list).getAllByText("oauth").length).toBeGreaterThanOrEqual(1);
+    expect(within(canvas).getByText("work@example.com")).toBeTruthy();
+    expect(within(canvas).getByText("Team Plus 2026")).toBeTruthy();
     await waitFor(() => {
-      expect(list.querySelectorAll("[data-account-quota=\"window\"]").length).toBe(1);
+      expect(
+        canvas.querySelectorAll('[data-account-quota="window"]').length,
+      ).toBe(1);
     });
     // 没有配额快照的账号如实显示「按量计费」，绝不渲染占位假数字。
-    expect(list.querySelectorAll("[data-account-quota=\"none\"]").length).toBe(1);
-    expect(within(list).getByText("20%")).toBeTruthy();
+    expect(canvas.querySelectorAll('[data-account-quota="none"]').length).toBe(1);
+    expect(within(canvas).getByText("20%")).toBeTruthy();
+
+    // 取消左右分栏后不再存在 local 侧栏滚动面。
+    expect(document.querySelectorAll('[data-scroll-role="local"]')).toHaveLength(
+      0,
+    );
+  });
+
+  it("switches between the card grid and the compact list", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(screen.getByRole("button", { name: "紧凑列表" }));
+    const canvas = screen.getByLabelText("账号列表");
+    expect(canvas.querySelectorAll("[data-account-row]")).toHaveLength(2);
+    expect(canvas.querySelectorAll("[data-account-card]")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "卡片网格" }));
+    expect(
+      screen.getByLabelText("账号列表").querySelectorAll("[data-account-card]"),
+    ).toHaveLength(2);
+  });
+
+  it("collapses a brand group from its header", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    const group = document.querySelector('[data-account-group="claude"]')!;
+    expect(group.querySelectorAll("[data-account-card]")).toHaveLength(2);
+
+    fireEvent.click(
+      group.querySelector<HTMLElement>('header button[aria-expanded]')!,
+    );
+    expect(group.querySelectorAll("[data-account-card]")).toHaveLength(0);
+  });
+
+  it("searches by display name, account identifier and the free-text plan label", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+    const search = screen.getByLabelText("搜索账号");
+    const canvas = screen.getByLabelText("账号列表");
+
+    fireEvent.change(search, { target: { value: "work@example" } });
+    await waitFor(() => {
+      expect(canvas.querySelectorAll("[data-account-card]")).toHaveLength(1);
+    });
+    expect(screen.getByText("Claude 工作号")).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: "team plus" } });
+    await waitFor(() => {
+      expect(canvas.querySelectorAll("[data-account-card]")).toHaveLength(1);
+    });
+    expect(screen.getByText("Claude 工作号")).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: "不存在的账号" } });
+    expect(await screen.findByText("没有匹配的账号")).toBeTruthy();
   });
 
   it("filters accounts down to a single flagship brand", async () => {
@@ -329,10 +404,116 @@ describe("accounts workspace", () => {
     expect(await screen.findByText("Claude 工作号")).toBeTruthy();
   });
 
+  it("filters by probe truth instead of guessing from the driver name", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(screen.getByRole("button", { name: "已探活" }));
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText("账号列表").querySelectorAll("[data-account-card]"),
+      ).toHaveLength(1);
+    });
+    expect(screen.queryByText("Claude 工作号")).toBeNull();
+  });
+
+  it("probes a single account in place through the instance-scoped command", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "单账号探活 Claude 工作号" }),
+    );
+    await waitFor(() => {
+      expect(checkProviderRuntime).toHaveBeenCalledWith("claude-work");
+    });
+  });
+
+  it("refreshes quota and toggles an account in place", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "刷新配额 Claude 工作号" }),
+    );
+    await waitFor(() => {
+      expect(refreshAccountUsageSource).toHaveBeenCalledWith("claude-work");
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "停用账号 Claude 工作号" }),
+    );
+    await waitFor(() => {
+      expect(setProviderInstanceEnabled).toHaveBeenCalledWith(
+        "claude-work",
+        false,
+      );
+    });
+  });
+
+  it("sets the engine default account in place", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "设为默认账号 Claude 工作号" }),
+    );
+    await waitFor(() => {
+      expect(setDriverDefaultInstance).toHaveBeenCalledWith(
+        "claude",
+        "claude-work",
+      );
+    });
+  });
+
+  it("opens the model dialog from the clickable default-model pill", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "当前默认模型 Claude 工作号" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "模型管理与验证" }),
+    ).toBeTruthy();
+    // 未探活账号绝不预置静态猜测模型。
+    expect(
+      screen.getByText(/尚未探活：未探测账号不预置静态猜测模型/),
+    ).toBeTruthy();
+  });
+
+  it("shows probe-truth models and one-click default model in the model dialog", async () => {
+    renderPage();
+    await screen.findByText("Claude 工作号");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "模型管理与验证 Claude Code" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "模型管理与验证" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Sonnet")).toBeTruthy();
+    expect(screen.getByText("Opus")).toBeTruthy();
+
+    const setDefaultButtons = screen.getAllByRole("button", { name: "设为默认" });
+    expect(setDefaultButtons).toHaveLength(2);
+    fireEvent.click(setDefaultButtons[1]!);
+    await waitFor(() => {
+      expect(updateProviderInstanceRuntimeParams).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instanceId: "claude",
+          defaultModel: "opus",
+        }),
+      );
+    });
+  });
+
   it("edits display name, accent colour and role notes through the account-asset patch", async () => {
     renderPage();
     await screen.findByText("Claude 工作号");
-    fireEvent.click(screen.getByRole("button", { name: /Claude 工作号/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "账号信息与绑定 Claude 工作号" }),
+    );
 
     fireEvent.change(screen.getByLabelText("账号显示名"), {
       target: { value: "Claude 重构号" },
@@ -357,21 +538,13 @@ describe("accounts workspace", () => {
     ).toBe(true);
   });
 
-  it("probes a single account through the instance-scoped command", async () => {
-    renderPage();
-    await screen.findByText("Claude 工作号");
-    fireEvent.click(screen.getByRole("button", { name: /Claude 工作号/ }));
-    fireEvent.click(screen.getByRole("button", { name: /单账号探活/ }));
-
-    await waitFor(() => {
-      expect(checkProviderRuntime).toHaveBeenCalledWith("claude-work");
-    });
-  });
-
   it("saves sensitive env vars without ever sending the stored plaintext", async () => {
     renderPage();
     await screen.findByText("Claude 工作号");
-    fireEvent.click(screen.getByRole("button", { name: /Claude 工作号/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "运行参数与环境变量 Claude 工作号" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "环境变量" }));
 
     fireEvent.click(screen.getByRole("button", { name: /保存环境变量/ }));
     await waitFor(() => {
@@ -384,18 +557,19 @@ describe("accounts workspace", () => {
   it("refuses to delete the native slot and deletes a managed account after confirmation", async () => {
     renderPage();
     await screen.findByText("Claude 工作号");
-    const list = screen.getByLabelText("账号列表");
-
-    fireEvent.click(within(list).getByRole("button", { name: /Claude Code/ }));
-    expect(
-      (screen.getByRole("button", { name: /删除受管账号/ }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
 
     fireEvent.click(
-      within(list).getByRole("button", { name: /Claude 工作号/ }),
+      screen.getByRole("button", { name: "账号信息与绑定 Claude Code" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: /删除受管账号/ }));
+    expect(
+      (await screen.findByRole("button", { name: /删除受管账号/ })) as HTMLButtonElement,
+    ).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "账号信息与绑定 Claude 工作号" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /删除受管账号/ }));
     fireEvent.click(await screen.findByRole("button", { name: /确认删除/ }));
 
     await waitFor(() => {
@@ -403,11 +577,58 @@ describe("accounts workspace", () => {
     });
   });
 
+  it("lists the AI business slots carried by the account and jumps to the matching slot", async () => {
+    listAiBusinessBindings.mockResolvedValue({
+      slots: [
+        {
+          slot: "translation.card",
+          workloadClass: "stateless_ephemeral",
+          requiredCapabilities: ["ephemeral_session"],
+          providerInstanceId: "claude-work",
+          modelId: null,
+          repairReason: null,
+          missingCapabilities: [],
+          message: null,
+          candidates: [],
+        },
+        {
+          slot: "memory.recall",
+          workloadClass: "stateful_tool_session",
+          requiredCapabilities: ["native_resume"],
+          providerInstanceId: "claude",
+          modelId: null,
+          repairReason: null,
+          missingCapabilities: [],
+          message: null,
+          candidates: [],
+        },
+      ],
+    });
+    renderPage();
+    await screen.findByText("Claude 工作号");
+    fireEvent.click(
+      screen.getByRole("button", { name: "账号信息与绑定 Claude 工作号" }),
+    );
+
+    expect(await screen.findByText("对话卡片翻译")).toBeTruthy();
+    expect(screen.queryByText("记忆深度召回")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "前往 AI 业务绑定 对话卡片翻译" }),
+    );
+    expect(useAppUiStore.getState().runtimeRequestedTab).toBe("bindings");
+    expect(useAppUiStore.getState().runtimeBindingFocusSlot).toBe(
+      "translation.card",
+    );
+  });
+
   it("routes failures to the global notification station instead of an inline banner", async () => {
     updateProviderInstance.mockRejectedValueOnce(new Error("控制面写入失败"));
     renderPage();
     await screen.findByText("Claude 工作号");
-    fireEvent.click(screen.getByRole("button", { name: /Claude 工作号/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "账号信息与绑定 Claude 工作号" }),
+    );
 
     fireEvent.change(screen.getByLabelText("账号显示名"), {
       target: { value: "改名失败" },
@@ -427,7 +648,7 @@ describe("accounts workspace", () => {
     expect(within(pageHost).queryByText("控制面写入失败")).toBeNull();
   });
 
-  it("honours a deep link that filters to a brand and focuses an instance", async () => {
+  it("honours a deep link that filters to a brand and opens the focused account", async () => {
     useAppUiStore
       .getState()
       .requestAccountsTab("agent", { brand: "claude", instanceId: "claude-work" });
@@ -435,8 +656,8 @@ describe("accounts workspace", () => {
 
     await screen.findAllByText("Claude 工作号");
     expect(
-      (screen.getByLabelText("账号显示名") as HTMLInputElement).value,
-    ).toBe("Claude 工作号");
+      (await screen.findByLabelText("账号显示名")) as HTMLInputElement,
+    ).toHaveProperty("value", "Claude 工作号");
   });
 
   it("renders the web accounts sub page selected by the top sub navigation", async () => {
@@ -560,36 +781,5 @@ describe("accounts workspace", () => {
         .getState()
         .notifications.some((item) => item.tone === "success"),
     ).toBe(true);
-  });
-
-  it("isolates the local list scroll from the primary detail scroll that drives header collapse", async () => {
-    const { container } = renderPage();
-    await screen.findByText("Claude 工作号");
-
-    expect(container.querySelector(".app-bounded-route")).toBeTruthy();
-    expect(container.querySelector("[data-workspace-toolbar]")).toBeTruthy();
-
-    const header = container.querySelector<HTMLElement>("[data-collapsed]");
-    const primaries = container.querySelectorAll<HTMLElement>(
-      '[data-scroll-role="primary"]',
-    );
-    const locals = container.querySelectorAll<HTMLElement>(
-      '[data-scroll-role="local"]',
-    );
-    expect(primaries).toHaveLength(1);
-    expect(locals).toHaveLength(1);
-    expect(header?.getAttribute("data-collapsed")).toBe("false");
-
-    act(() => {
-      locals[0]!.scrollTop = 300;
-      fireEvent.scroll(locals[0]!, { target: { scrollTop: 300 } });
-    });
-    expect(header?.getAttribute("data-collapsed")).toBe("false");
-
-    act(() => {
-      primaries[0]!.scrollTop = 400;
-      fireEvent.scroll(primaries[0]!, { target: { scrollTop: 400 } });
-    });
-    expect(header?.getAttribute("data-collapsed")).toBe("true");
   });
 });

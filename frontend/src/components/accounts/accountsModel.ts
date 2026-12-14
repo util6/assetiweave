@@ -197,3 +197,60 @@ export function storageLayoutLabel(layout: ProviderStorageLayout): string {
       return layout;
   }
 }
+
+/** 全宽画布的状态筛选：全部 / 已启用 / 已探活。 */
+export type AccountStatusFilter = "all" | "enabled" | "probed";
+
+export function accountStatusFilters(): {
+  id: AccountStatusFilter;
+  label: string;
+}[] {
+  return [
+    { id: "all", label: "全部" },
+    { id: "enabled", label: "已启用" },
+    { id: "probed", label: "已探活" },
+  ];
+}
+
+/** 账号画布的两种密度：卡片网格 / 紧凑列表。 */
+export type AccountViewMode = "grid" | "list";
+
+/**
+ * 是否已探活：只看控制面能力快照的 `probe_state`，绝不按驱动名猜。
+ *
+ * 缺字段一律按「未探活」处理 —— 宁可显示空态引导探活，也不把声明当成实测。
+ */
+export function isAccountProbed(row: Pick<AccountRow, "capabilities">): boolean {
+  return (row.capabilities.probe_state ?? "unprobed") !== "unprobed";
+}
+
+/**
+ * 关键词匹配：显示名 / 账号标识（邮箱）/ 自由文本 `planLabel`，大小写不敏感。
+ *
+ * 空白查询等于不筛选，避免工具栏空串触发无意义的全量重排。
+ */
+export function matchesAccountQuery(row: AccountRow, query: string): boolean {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return [row.displayName, row.accountIdentifier ?? "", row.planLabel ?? ""].some(
+    (field) => field.toLowerCase().includes(normalized),
+  );
+}
+
+export interface AccountListFilter {
+  query: string;
+  status: AccountStatusFilter;
+}
+
+/** 全宽画布的关键词 + 状态过滤；品牌维度仍交给 `groupAccountsByBrand`。 */
+export function filterAccountRows(
+  rows: AccountRow[],
+  filter: AccountListFilter,
+): AccountRow[] {
+  return rows.filter((row) => {
+    if (!matchesAccountQuery(row, filter.query)) return false;
+    if (filter.status === "enabled") return row.enabled;
+    if (filter.status === "probed") return isAccountProbed(row);
+    return true;
+  });
+}
