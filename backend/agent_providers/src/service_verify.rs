@@ -90,18 +90,16 @@ fn truncate_preview(raw: &str, max_chars: usize) -> Option<String> {
 impl ProviderService {
     /// Stage 1: validates the enabled instance, registered adapter, requested model slug, and
     /// driver cleanup capabilities before opening an isolated session.
+    ///
+    /// A blank `requested_model` means「follow the instance default model」: the instance's
+    /// configured default wins, then the default the last probe observed, then the first
+    /// observed model. The resolved slug is echoed back verbatim on
+    /// [`ModelVerificationResult::requested_model`].
     pub async fn prepare_model_verification(
         &self,
         instance_id: &ProviderInstanceId,
         requested_model: &str,
     ) -> Result<PreparedModelVerification, ProviderServiceError> {
-        let model = requested_model.trim();
-        if model.is_empty() {
-            return Err(ProviderServiceError::invalid(
-                "verification requires a non-empty model slug",
-            ));
-        }
-
         let record = self.get_instance(instance_id).await?;
         if !record.config.enabled {
             return Err(ProviderServiceError::invalid(format!(
@@ -109,6 +107,19 @@ impl ProviderService {
                 instance_id
             )));
         }
+
+        let model = match requested_model.trim() {
+            "" => self
+                .resolve_default_model_for_verification(&record)
+                .await
+                .ok_or_else(|| {
+                    ProviderServiceError::invalid(format!(
+                        "instance '{}' has no default model to verify; pass an explicit model slug",
+                        instance_id
+                    ))
+                })?,
+            explicit => explicit.to_string(),
+        };
 
         let adapter = self.registry.get(&record.config.driver).ok_or_else(|| {
             ProviderServiceError::Invalid {
@@ -124,11 +135,41 @@ impl ProviderService {
         Ok(PreparedModelVerification {
             instance_id: record.config.instance_id.clone(),
             driver: record.config.driver.clone(),
-            requested_model: model.to_string(),
+            requested_model: model,
             supports_ephemeral_session: caps.supports_ephemeral_session,
             supports_native_session_delete: caps.supports_native_session_delete,
             record,
         })
+    }
+
+    /// Resolves the model a「跟随实例默认模型」verification must use.
+    ///
+    /// Pure control-plane read: the persisted default first, then the default the last probe
+    /// observed, then the first observed model. Returns `None` when nothing is known.
+    async fn resolve_default_model_for_verification(
+        &self,
+        record: &ProviderInstanceRecord,
+    ) -> Option<String> {
+        if let Some(configured) = record
+            .config
+            .default_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+        {
+            return Some(configured.to_string());
+        }
+        let snapshot = self
+            .status_snapshot(&record.config.instance_id)
+            .await
+            .ok()?;
+        snapshot
+            .models
+            .iter()
+            .find(|model| model.is_default)
+            .or_else(|| snapshot.models.first())
+            .map(|model| model.slug.clone())
+            .filter(|slug| !slug.trim().is_empty())
     }
 
     /// Stage 2: runs one isolated `OneShot` verification turn with strict no-tool safety locking

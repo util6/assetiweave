@@ -20,7 +20,9 @@ use super::{check::task_view_from_handle, parse_instance_id};
 #[serde(rename_all = "camelCase")]
 pub(crate) struct VerifyProviderInstanceModelParams {
     pub(crate) instance_id: String,
-    pub(crate) model: String,
+    /// `null` / blank means「follow the instance default model」; the service resolves it.
+    #[serde(default)]
+    pub(crate) model: Option<String>,
 }
 
 async fn run_model_verification(
@@ -102,16 +104,17 @@ async fn run_model_verification(
 
 /// Runs a manual, isolated one-shot smoke test against one `(instanceId, model)` pair
 /// via the two-stage ADR-0017 task pipeline.
+///
+/// A missing or blank `model` means「follow the instance default model」and is resolved by the
+/// service during the prepare stage. This command never runs on its own: it is only reached
+/// when the user clicks「测试当前绑定」.
 #[tauri::command]
 pub(crate) fn verify_provider_instance_model(
     state: State<'_, AppState>,
     params: VerifyProviderInstanceModelParams,
 ) -> RuntimeAppResult<TaskView> {
     let instance_id = parse_instance_id(&params.instance_id)?;
-    let model = params.model.trim().to_string();
-    if model.is_empty() {
-        return Err(AppError::Validation("验证模型标识不能为空".to_string()));
-    }
+    let model = params.model.unwrap_or_default().trim().to_string();
     let provider = state.provider_service.clone();
     let service = AppService::from_runtime(&state.runtime);
 
@@ -121,7 +124,11 @@ pub(crate) fn verify_provider_instance_model(
         .build();
     let spec = TaskSpec::new(
         TaskKind::ProviderOps,
-        Some(format!("provider_verify:{}:{}", instance_id, model)),
+        Some(format!(
+            "provider_verify:{}:{}",
+            instance_id,
+            if model.is_empty() { "default" } else { &model }
+        )),
     )
     .with_title("验证模型可用性")
     .with_pipeline(pipeline);
