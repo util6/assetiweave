@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.8.7",
+      "channel": "stable",
+      "released_at": "2026-12-10T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.7-universal.zip",
+      "artifact_size": 226457,
+      "artifact_sha256": "cbc5a8e8c3ef73181b813d752b9f2225329948f15cd8001c86340940f4c409ea",
+      "changelog_markdown": "## 1.8.7\n\n- Deduplicate migrated WorkBuddy/CodeBuddy session and subagent files across project directories by external_id, align T3 Code subagent descriptor version_token with read_session source_fingerprint, and classify <teammate-message> agent-team callbacks as system turns with attribute-derived summary titles (card schema v3).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.8.4",
       "channel": "stable",
       "released_at": "2026-12-10T00:00:00Z",

@@ -14,8 +14,8 @@ import { parseJsonl } from "../../raw/jsonl-parser.mjs";
 import { findSubagentsForSession, readInternalSessionId } from "../../raw/subagent-files.mjs";
 import {
   detectClientFlavor,
+  discoverCanonicalSessionEntries,
   listSessions,
-  resolveAllJsonlFiles,
   resolveCandidateRoots,
 } from "./discovery.mjs";
 import { queryWorkbuddyDbTitles } from "./workbuddy-db.mjs";
@@ -52,11 +52,13 @@ export function buildSessionsFromFile(filePath, {
   if (isInternalExecutionPath(resolvedProjectPath)) return [];
   const isChild = isSubagentSessionPath(filePath);
   const parentId = parentExternalId ?? parentExternalIdForChild(filePath);
-  const internalChildId = readInternalSessionId(filePath) || sid;
+  const rawInternalChildId = readInternalSessionId(filePath);
+  const safeInternalChildId = rawInternalChildId && rawInternalChildId !== parentId ? rawInternalChildId : null;
+  const internalChildId = safeInternalChildId || sid;
   const externalId = isChild
     ? (childExternalIdForParent
         ? childExternalIdForParent(internalChildId)
-        : (readInternalSessionId(filePath) || subagentExternalId(parentId, sid)))
+        : (safeInternalChildId || subagentExternalId(parentId, sid)))
     : (mainExternalId ?? parsed.sessionId ?? sid);
   const origin = isChild ? "subagent" : (originOverride ?? detectClientFlavor(filePath));
   const title = isChild
@@ -148,17 +150,21 @@ export function readSession({ sourceLocation = null, sessionId = null, sourceLoc
     }
   }
 
-  // 4. 全量扫描：父子会话都产出，按 external_id 去重
-  const allFiles = resolveAllJsonlFiles(resolvedSourceLocation, { excludeInternalDirs: true });
+  // 4. 全量扫描（或按规范去重集定位）：父子会话都产出，按 external_id 去重
+  const entries = discoverCanonicalSessionEntries(resolvedSourceLocation, { dbTitles });
   const sessions = [];
   const seen = new Set();
-  for (const filePath of allFiles) {
-    if (requestedSessionId && path.basename(filePath, ".jsonl") !== String(requestedSessionId)) {
+  for (const entry of entries) {
+    if (
+      requestedSessionId
+      && entry.externalId !== String(requestedSessionId)
+      && path.basename(entry.filePath, ".jsonl") !== String(requestedSessionId)
+    ) {
       continue;
     }
-    for (const session of buildSessionsFromFile(filePath, {
+    for (const session of buildSessionsFromFile(entry.filePath, {
       dbTitles,
-      includeChildren: !isSubagentSessionPath(filePath),
+      includeChildren: !entry.isSubagent,
     })) {
       if (seen.has(session.external_id)) continue;
       seen.add(session.external_id);

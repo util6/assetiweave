@@ -24,6 +24,7 @@ const SYSTEM_ROOT_TAGS = new Set([
   "system-reminder",
   "task-notification",
   "subagent_notification",
+  "teammate-message",
   "command-message",
   "command-name",
   "local-command-stdout",
@@ -35,8 +36,8 @@ const SYSTEM_ROOT_TAGS = new Set([
 ]);
 
 const REQUEST_TAGS = ["user_request", "user_query"];
-const OPEN_AT_START = /^<([A-Za-z][A-Za-z0-9_.:-]*)(?:\s[^>]*?)?(\/?)>/;
-const ANY_TAG = /<\/?([A-Za-z][A-Za-z0-9_.:-]*)(?:\s[^>]*?)?\/?>/g;
+const OPEN_AT_START = /^<([A-Za-z][A-Za-z0-9_.:-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*?)?(\/?)>/;
+const ANY_TAG = /<\/?([A-Za-z][A-Za-z0-9_.:-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*?)?\/?>/g;
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -50,7 +51,7 @@ function collapse(text) {
 }
 
 function findClosingEnd(text, tagName, afterOpenPos) {
-  const sameTag = new RegExp(`<(\\/?)${escapeRegExp(tagName)}(?:\\s[^>]*?)?(\\/?)>`, "gi");
+  const sameTag = new RegExp(`<(\\/?)${escapeRegExp(tagName)}(?:\\s+(?:"[^"]*"|'[^']*'|[^>"'])*?)?(\\/?)>`, "gi");
   sameTag.lastIndex = afterOpenPos;
   let depth = 1;
   let match;
@@ -146,11 +147,35 @@ function pureSystemRootTag(raw) {
   return rootTag;
 }
 
+function readTagAttr(tagText, attrName) {
+  const match = tagText.match(new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+  return (match?.[1] ?? match?.[2] ?? "").replace(/\s+/g, " ").trim();
+}
+
+function truncateSystemTitle(text, fallback) {
+  const cleaned = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!cleaned) return fallback;
+  return cleaned.length <= 80 ? cleaned : `${cleaned.slice(0, 77).trim()}...`;
+}
+
 function systemTitle(raw, tag) {
   const preferred = raw.match(/<(summary|title|message)>([\s\S]*?)<\/\1>/i);
-  const body = (preferred ? preferred[2] : raw.replace(ANY_TAG, " ")).replace(/\s+/g, " ").trim();
-  if (!body) return tag || "system";
-  return body.length <= 80 ? body : `${body.slice(0, 77).trim()}...`;
+  if (preferred?.[2]?.trim()) {
+    return truncateSystemTitle(preferred[2], tag || "system");
+  }
+  const openMatch = raw.trim().match(OPEN_AT_START);
+  if (openMatch) {
+    const summaryText = readTagAttr(openMatch[0], "summary");
+    if (summaryText) {
+      const teammateId = readTagAttr(openMatch[0], "teammate_id");
+      const combined = teammateId && teammateId !== "system"
+        ? `${teammateId}: ${summaryText}`
+        : summaryText;
+      return truncateSystemTitle(combined, tag || "system");
+    }
+  }
+  const body = raw.replace(ANY_TAG, " ");
+  return truncateSystemTitle(body, tag || "system");
 }
 
 /**

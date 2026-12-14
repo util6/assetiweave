@@ -5,6 +5,7 @@ import { expandPath, isInternalExecutionDirName, isInternalExecutionPath } from 
 import { fileVersionToken } from "../../lib/protocol.mjs";
 import { isSubagentSessionPath, parentExternalIdForChild, subagentExternalId } from "../../domain/subagents.mjs";
 import { extractUserContentText, extractUserPrompt } from "../../raw/message-extractors.mjs";
+import { queryWorkbuddyDbTitles } from "./workbuddy-db.mjs";
 
 export const LIST_HEAD_READ_BYTES = 65536;
 
@@ -176,9 +177,57 @@ export function readSessionHeaderMeta(filePath, fileSize, maxBytes = LIST_HEAD_R
   return { cwd, internalSessionId, hasVisibleUserTurn };
 }
 
-export function listSessions(sourceLocation = null) {
+export function encodeProjectDirSlug(cwd) {
+  if (typeof cwd !== "string" || !cwd.trim()) return null;
+  const trimmed = cwd.trim().replace(/^[/\\]+|[/\\]+$/g, "");
+  if (!trimmed) return null;
+  return trimmed.replace(/[/\\:]+/g, "-") || null;
+}
+
+export function projectDirForSessionFile(filePath, isSubagent) {
+  if (!isSubagent) return path.dirname(filePath);
+  if (path.basename(path.dirname(filePath)).toLowerCase() === "subagents") {
+    return path.dirname(path.dirname(path.dirname(filePath)));
+  }
+  return path.dirname(filePath);
+}
+
+export function matchesDbProjectDir(projectDirPath, dbProjectPath) {
+  const slug = encodeProjectDirSlug(dbProjectPath);
+  return Boolean(slug && path.basename(projectDirPath) === slug);
+}
+
+function isBetterCandidate(candidate, existing) {
+  if (candidate.matchesDbProject !== existing.matchesDbProject) {
+    return candidate.matchesDbProject;
+  }
+  if (candidate.size !== existing.size) {
+    return candidate.size > existing.size;
+  }
+  if (candidate.mtimeMs !== existing.mtimeMs) {
+    return candidate.mtimeMs > existing.mtimeMs;
+  }
+  return candidate.filePath.localeCompare(existing.filePath) < 0;
+}
+
+function isBetterSubagentCandidate(candidate, existing) {
+  if (candidate.matchesWinningParentDir !== existing.matchesWinningParentDir) {
+    return candidate.matchesWinningParentDir;
+  }
+  return isBetterCandidate(candidate, existing);
+}
+
+/**
+ * 发现并按 `externalId` 收口为唯一规范文件集合，避免 WorkBuddy 会话迁移后
+ * 在旧/新项目目录下残留多份副本时产出冲突的 session_descriptor。
+ */
+export function discoverCanonicalSessionEntries(sourceLocation = null, { dbTitles = null } = {}) {
+  const roots = resolveCandidateRoots(sourceLocation);
+  const resolvedDbTitles = dbTitles ?? queryWorkbuddyDbTitles(roots);
   const allFiles = resolveAllJsonlFiles(sourceLocation, { excludeInternalDirs: true });
-  const descriptors = [];
+
+  const parentCandidates = [];
+  const subagentCandidates = [];
 
   for (const filePath of allFiles) {
     try {
@@ -190,18 +239,82 @@ export function listSessions(sourceLocation = null) {
 
       const isSubagent = isSubagentSessionPath(filePath);
       const sid = path.basename(filePath, ".jsonl");
-      // 子代理描述符也必须出现：增量同步靠这份集合给缺失会话打 missing 标记，
-      // 漏掉它们会让隐藏子会话每轮都被误判为源已消失。
-      const externalId = isSubagent
-        ? (head.internalSessionId || subagentExternalId(parentExternalIdForChild(filePath), sid))
-        : sid;
-      descriptors.push({
-        external_id: externalId,
-        updated_at: stat.mtime.toISOString(),
-        source_locator: filePath,
-        version_token: fileVersionToken(filePath),
-      });
+      const projectDirPath = projectDirForSessionFile(filePath, isSubagent);
+
+      if (!isSubagent) {
+        const externalId = sid;
+        const dbInfo = resolvedDbTitles.get(externalId) ?? null;
+        parentCandidates.push({
+          externalId,
+          filePath,
+          isSubagent: false,
+          parentId: null,
+          projectDirPath,
+          matchesDbProject: matchesDbProjectDir(projectDirPath, dbInfo?.projectPath),
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+          updatedAt: stat.mtime.toISOString(),
+        });
+      } else {
+        const parentId = parentExternalIdForChild(filePath);
+        const safeInternalId = head.internalSessionId && head.internalSessionId !== parentId
+          ? head.internalSessionId
+          : null;
+        const externalId = safeInternalId || subagentExternalId(parentId, sid);
+        const parentDbInfo = resolvedDbTitles.get(parentId) ?? null;
+        subagentCandidates.push({
+          externalId,
+          filePath,
+          isSubagent: true,
+          parentId,
+          projectDirPath,
+          matchesDbProject: matchesDbProjectDir(projectDirPath, parentDbInfo?.projectPath),
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+          updatedAt: stat.mtime.toISOString(),
+        });
+      }
     } catch {}
   }
-  return descriptors;
+
+  const parentById = new Map();
+  for (const candidate of parentCandidates) {
+    const existing = parentById.get(candidate.externalId);
+    if (!existing || isBetterCandidate(candidate, existing)) {
+      parentById.set(candidate.externalId, candidate);
+    }
+  }
+
+  const winningParentProjectDir = new Map();
+  for (const [parentId, winner] of parentById) {
+    winningParentProjectDir.set(parentId, winner.projectDirPath);
+  }
+
+  // 子代理描述符也必须出现：增量同步靠这份集合给缺失会话打 missing 标记，
+  // 漏掉它们会让隐藏子会话每轮都被误判为源已消失。
+  const subagentById = new Map();
+  for (const candidate of subagentCandidates) {
+    if (parentById.has(candidate.externalId)) continue;
+    const enriched = {
+      ...candidate,
+      matchesWinningParentDir: Boolean(
+        candidate.parentId && winningParentProjectDir.get(candidate.parentId) === candidate.projectDirPath,
+      ),
+    };
+    const existing = subagentById.get(enriched.externalId);
+    if (!existing || isBetterSubagentCandidate(enriched, existing)) {
+      subagentById.set(enriched.externalId, enriched);
+    }
+  }
+
+  return [...parentById.values(), ...subagentById.values()];
+}
+
+export function listSessions(sourceLocation = null) {
+  return discoverCanonicalSessionEntries(sourceLocation).map((entry) => ({
+    external_id: entry.externalId,
+    updated_at: entry.updatedAt,
+    source_locator: entry.filePath,
+    version_token: fileVersionToken(entry.filePath),
+  }));
 }

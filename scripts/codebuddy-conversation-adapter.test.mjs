@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -1577,6 +1577,87 @@ test("CodeBuddy classifies system prompts, strips host envelopes, and keeps suba
   }
 });
 
+test("CodeBuddy classifies teammate-message callbacks as system turns with attribute titles and keeps subagents neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-teammate-"));
+  try {
+    const parentSessionId = "session-teammate-parent";
+    const mainSessionFile = path.join(fixtureRoot, `${parentSessionId}.jsonl`);
+    const subagentsDir = path.join(fixtureRoot, parentSessionId, "subagents");
+    mkdirSync(subagentsDir, { recursive: true });
+
+    const userEntry = (id, text, timestamp) => JSON.stringify({
+      id,
+      timestamp,
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text }],
+      cwd: "/project",
+    });
+    const assistantEntry = (id, text, timestamp) => JSON.stringify({
+      id,
+      timestamp,
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text }],
+      cwd: "/project",
+    });
+
+    writeFileSync(mainSessionFile, [
+      userEntry("u-1", "@skill:implement-spec issue #389", 1791000000000),
+      assistantEntry("a-1", "Dispatching team.", 1791000001000),
+      userEntry(
+        "u-2",
+        '<teammate-message teammate_id="explorer-389" summary="Code map -> notes.md">\nReport body\n</teammate-message>',
+        1791000002000,
+      ),
+      assistantEntry("a-2", "Got code map.", 1791000003000),
+      userEntry(
+        "u-3",
+        '<teammate-message teammate_id="system" summary="impl-t4 completed: T4 contract">\n[Framework Auto-Notification]\n</teammate-message>',
+        1791000004000,
+      ),
+      assistantEntry("a-3", "Acknowledged.", 1791000005000),
+      userEntry(
+        "u-4",
+        '<teammate-message teammate_id="impl-1" summary="First update">\nBody 1\n</teammate-message>\n<system-reminder>Internal note</system-reminder>',
+        1791000006000,
+      ),
+      assistantEntry("a-4", "Done.", 1791000007000),
+    ].join("\n"));
+
+    writeFileSync(path.join(subagentsDir, "agent-teammate.jsonl"), [
+      userEntry("sub-1", '<teammate-message teammate_id="lead" summary="brief">delegation brief</teammate-message>', 1791000008000),
+      assistantEntry("sub-2", "Child completed.", 1791000009000),
+    ].join("\n"));
+
+    const sessions = readFixtureSessions(mainSessionFile);
+    const parent = sessions.find((entry) => entry.external_id === parentSessionId);
+    assert.ok(parent);
+    assert.equal(parent.turns.length, 4);
+
+    assert.equal(parent.turns[0].prompt_kind, undefined);
+
+    assert.equal(parent.turns[1].prompt_kind, "system");
+    assert.equal(parent.turns[1].prompt_tag, "teammate-message");
+    assert.equal(parent.turns[1].title, "explorer-389: Code map -> notes.md");
+
+    assert.equal(parent.turns[2].prompt_kind, "system");
+    assert.equal(parent.turns[2].prompt_tag, "teammate-message");
+    assert.equal(parent.turns[2].title, "impl-t4 completed: T4 contract");
+
+    assert.equal(parent.turns[3].prompt_kind, "system");
+    assert.equal(parent.turns[3].prompt_tag, "teammate-message");
+    assert.equal(parent.turns[3].title, "impl-1: First update");
+
+    const child = sessions.find((entry) => entry.execution_origin === "subagent");
+    assert.ok(child);
+    assert.equal(child.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
+    assert.equal(child.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
 test("CodeBuddy compacts consecutive Read, Grep, and safe piped Bash into one ambient part while isolating failures", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-ambient-batch-"));
   try {
@@ -1867,6 +1948,227 @@ test("CodeBuddy supports file_path on Write/Edit, reverts optimistic diff on fai
     assert.equal(failedEditResult.content_card?.kind, "codebuddy.result");
     assert.equal(failedEditResult.status, "failed");
     assert.match(failedEditResult.text, /old_string not found/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("WorkBuddy deduplicates migrated duplicate session and subagent copies by workbuddy.db cwd", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-workbuddy-dedup-"));
+  try {
+    const workbuddyRoot = path.join(fixtureRoot, ".workbuddy");
+    const oldProjDir = path.join(workbuddyRoot, "projects", "Users-test-WorkBuddy-2026-10-02-19-26-33");
+    const newProjDir = path.join(workbuddyRoot, "projects", "Users-test-Documents-blog-article");
+    const sessionId = "925b4acb-2ffa-43d1-8757-38c2d707e495";
+    const subagentFileStem = "agent-195bad77-601d-4a89-a416-bd48911b9cf5";
+    const subagentInternalId = "01a1cdbf-e45e-71e2-b6b5-49e70de50549";
+
+    for (const projDir of [oldProjDir, newProjDir]) {
+      mkdirSync(path.join(projDir, sessionId, "subagents"), { recursive: true });
+    }
+
+    const parentLines = [
+      JSON.stringify({
+        type: "session-meta",
+        sessionId,
+        timestamp: 1790940395187,
+      }),
+      JSON.stringify({
+        id: "u1",
+        sessionId,
+        timestamp: 1790940396000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Check migrated session" }],
+        cwd: "/Users/test/WorkBuddy/2026-10-02-19-26-33",
+      }),
+      JSON.stringify({
+        id: "fc1",
+        sessionId,
+        timestamp: 1790940396500,
+        type: "function_call",
+        name: "Agent",
+        callId: "call_agent_1",
+        arguments: { description: "Inspect child", prompt: "Inspect child details", subagent_type: "researcher" },
+      }),
+      JSON.stringify({
+        id: "fr1",
+        sessionId,
+        timestamp: 1790940397000,
+        type: "function_call_result",
+        name: "Agent",
+        callId: "call_agent_1",
+        status: "completed",
+        output: { type: "text", text: "Child done" },
+      }),
+      JSON.stringify({
+        id: "a1",
+        sessionId,
+        timestamp: 1790940398000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Parent done" }],
+      }),
+    ].join("\n");
+
+    const subagentLines = [
+      JSON.stringify({
+        id: "su1",
+        sessionId: subagentInternalId,
+        timestamp: 1790940396600,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Inspect child details" }],
+      }),
+      JSON.stringify({
+        id: "sa1",
+        sessionId: subagentInternalId,
+        timestamp: 1790940396900,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Child done" }],
+      }),
+    ].join("\n");
+
+    const oldParentFile = path.join(oldProjDir, `${sessionId}.jsonl`);
+    const newParentFile = path.join(newProjDir, `${sessionId}.jsonl`);
+    const oldSubFile = path.join(oldProjDir, sessionId, "subagents", `${subagentFileStem}.jsonl`);
+    const newSubFile = path.join(newProjDir, sessionId, "subagents", `${subagentFileStem}.jsonl`);
+
+    writeFileSync(oldParentFile, parentLines);
+    writeFileSync(newParentFile, parentLines);
+    writeFileSync(oldSubFile, subagentLines);
+    writeFileSync(newSubFile, subagentLines);
+
+    // Intentionally give the old copies a newer mtime to verify workbuddy.db cwd match takes precedence.
+    const olderTime = new Date("2026-10-03T14:18:00Z");
+    const newerTime = new Date("2026-12-09T09:32:00Z");
+    utimesSync(newParentFile, olderTime, olderTime);
+    utimesSync(newSubFile, olderTime, olderTime);
+    utimesSync(oldParentFile, newerTime, newerTime);
+    utimesSync(oldSubFile, newerTime, newerTime);
+
+    const db = new DatabaseSync(path.join(workbuddyRoot, "workbuddy.db"));
+    try {
+      db.exec("CREATE TABLE sessions (id TEXT, title TEXT, custom_title TEXT, cwd TEXT, deleted_at TEXT);");
+      db.prepare("INSERT INTO sessions VALUES (?, ?, ?, ?, NULL)")
+        .run(sessionId, "Migrated WorkBuddy Session", null, "/Users/test/Documents/blog-article");
+    } finally {
+      db.close();
+    }
+
+    const runAdapter = (payload) => {
+      const result = spawnSync(process.execPath, [adapterPath], {
+        encoding: "utf8",
+        input: JSON.stringify(payload),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    };
+
+    const listEvents = runAdapter({ method: "list_sessions", source: { location: workbuddyRoot }, params: {} });
+    const descriptors = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item);
+
+    assert.equal(descriptors.length, 2);
+    const parentDesc = descriptors.find((d) => d.external_id === sessionId);
+    const subDesc = descriptors.find((d) => d.external_id === subagentInternalId);
+    assert.ok(parentDesc, "parent descriptor must be present once");
+    assert.ok(subDesc, "subagent descriptor must be present once");
+    assert.equal(parentDesc.source_locator, newParentFile);
+    assert.equal(subDesc.source_locator, newSubFile);
+
+    // read_session by session_id without source_locator must pick the same canonical copy
+    const readByIdEvents = runAdapter({
+      method: "read_session",
+      source: { location: workbuddyRoot },
+      params: { session_id: sessionId },
+    });
+    const readByIdSessions = readByIdEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    const readByIdParent = readByIdSessions.find((s) => s.external_id === sessionId);
+    const readByIdSub = readByIdSessions.find((s) => s.external_id === subagentInternalId);
+    assert.equal(readByIdParent?.source_locator, newParentFile);
+    assert.equal(readByIdParent?.source_fingerprint, parentDesc.version_token);
+    assert.equal(readByIdSub?.source_locator, newSubFile);
+    assert.equal(readByIdSub?.source_fingerprint, subDesc.version_token);
+
+    // Full-scan read_session without source_locator or session_id must also align
+    const readAllEvents = runAdapter({
+      method: "read_session",
+      source: { location: workbuddyRoot },
+      params: {},
+    });
+    const readAllSessions = readAllEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    assert.equal(readAllSessions.length, 2);
+    assert.equal(readAllSessions.find((s) => s.external_id === sessionId)?.source_locator, newParentFile);
+    assert.equal(readAllSessions.find((s) => s.external_id === subagentInternalId)?.source_locator, newSubFile);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy duplicate sessions without workbuddy.db prefer larger size then newer mtimeMs", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-dedup-fallback-"));
+  try {
+    const workbuddyRoot = path.join(fixtureRoot, ".workbuddy");
+    const projA = path.join(workbuddyRoot, "projects", "Users-test-proj-a");
+    const projB = path.join(workbuddyRoot, "projects", "Users-test-proj-b");
+    mkdirSync(projA, { recursive: true });
+    mkdirSync(projB, { recursive: true });
+
+    const sizeSessionId = "size-winner-session";
+    const smallContent = [
+      JSON.stringify({ id: "u1", sessionId: sizeSessionId, timestamp: 1791000000000, type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] }),
+      JSON.stringify({ id: "a1", sessionId: sizeSessionId, timestamp: 1791000001000, type: "message", role: "assistant", content: [{ type: "output_text", text: "Ok" }] }),
+    ].join("\n");
+    const largeContent = [
+      smallContent,
+      JSON.stringify({ id: "u2", sessionId: sizeSessionId, timestamp: 1791000002000, type: "message", role: "user", content: [{ type: "input_text", text: "Follow up with much more detail" }] }),
+      JSON.stringify({ id: "a2", sessionId: sizeSessionId, timestamp: 1791000003000, type: "message", role: "assistant", content: [{ type: "output_text", text: "Detailed response" }] }),
+    ].join("\n");
+
+    const smallFile = path.join(projA, `${sizeSessionId}.jsonl`);
+    const largeFile = path.join(projB, `${sizeSessionId}.jsonl`);
+    writeFileSync(smallFile, smallContent);
+    writeFileSync(largeFile, largeContent);
+    const oldTime = new Date("2026-10-01T00:00:00Z");
+    const newTime = new Date("2026-12-01T00:00:00Z");
+    utimesSync(largeFile, oldTime, oldTime);
+    utimesSync(smallFile, newTime, newTime);
+
+    const mtimeSessionId = "mtime-winner-session";
+    const sameContent = [
+      JSON.stringify({ id: "mu1", sessionId: mtimeSessionId, timestamp: 1791000010000, type: "message", role: "user", content: [{ type: "input_text", text: "Same size" }] }),
+      JSON.stringify({ id: "ma1", sessionId: mtimeSessionId, timestamp: 1791000011000, type: "message", role: "assistant", content: [{ type: "output_text", text: "Same answer" }] }),
+    ].join("\n");
+    const olderSameFile = path.join(projA, `${mtimeSessionId}.jsonl`);
+    const newerSameFile = path.join(projB, `${mtimeSessionId}.jsonl`);
+    writeFileSync(olderSameFile, sameContent);
+    writeFileSync(newerSameFile, sameContent);
+    utimesSync(olderSameFile, oldTime, oldTime);
+    utimesSync(newerSameFile, newTime, newTime);
+
+    const result = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "list_sessions", source: { location: workbuddyRoot }, params: {} }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const descriptors = result.stdout
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item);
+
+    assert.equal(descriptors.length, 2);
+    assert.equal(descriptors.find((d) => d.external_id === sizeSessionId)?.source_locator, largeFile);
+    assert.equal(descriptors.find((d) => d.external_id === mtimeSessionId)?.source_locator, newerSameFile);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

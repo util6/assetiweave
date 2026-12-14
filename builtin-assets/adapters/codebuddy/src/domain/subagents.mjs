@@ -83,10 +83,10 @@ export function updateSubagentAnchor(part, patch) {
   if (metadata.status) part.status = metadata.status;
 }
 
-/** 子代理文件的确定性 external_id：优先子文件内部 sessionId，缺失时回退到父会话派生。 */
+/** 子代理文件的确定性 external_id：优先子文件内部 sessionId（且不与父 ID 碰撞），缺失时回退到父会话派生。 */
 export function childExternalIdForFile(subFile, parentExternalId) {
   const fromInside = typeof subFile?.sessionId === "string" ? subFile.sessionId.trim() : "";
-  if (fromInside) return fromInside;
+  if (fromInside && fromInside !== parentExternalId) return fromInside;
   return subagentExternalId(parentExternalId, subFile?.id ?? path.basename(subFile?.path ?? "", ".jsonl"));
 }
 

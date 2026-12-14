@@ -5,14 +5,14 @@ import { querySqliteRows } from "../../lib/sqlite.mjs";
 
 export function queryWorkbuddyDbTitles(candidateRoots = []) {
   const dbPaths = new Set();
+  for (const root of candidateRoots) {
+    const candidate = path.join(root, "workbuddy.db");
+    if (existsSync(candidate)) dbPaths.add(candidate);
+  }
   const defaultDb = path.join(homedir(), ".workbuddy", "workbuddy.db");
   const hasEcological = candidateRoots.some((r) => r.includes(".workbuddy") || r.includes(".codebuddy"));
   if (hasEcological && existsSync(defaultDb)) {
     dbPaths.add(defaultDb);
-  }
-  for (const root of candidateRoots) {
-    const candidate = path.join(root, "workbuddy.db");
-    if (existsSync(candidate)) dbPaths.add(candidate);
   }
 
   const map = new Map();

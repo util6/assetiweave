@@ -178,7 +178,7 @@
     {
       "id": "com.assetiweave.codebuddy-session",
       "name": "CodeBuddy Session Parser",
-      "version": "1.8.4",
+      "version": "1.8.7",
       "record_kind": "session",
       "provider": "codebuddy",
       "adapter_id": "codebuddy",
@@ -190,8 +190,8 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "6af984214b07c8865a7d3515266ab34a6773cc9006c95bb9494376c3fc4afd63",
-      "expected_content_hash": "272e55e8dff6b4b87ebff6e9f38f5cbfaf10e369fe09237965bb224b5defaf06",
+      "expected_package_hash": "704318577dfd3560ecc8ea97f5d907f8089749e89ea12b51e8c8e8b8618781af",
+      "expected_content_hash": "4875586667e0f9e07ffdb3dc6c1cbb0f2744b1a85e66781a0430c46023675ae8",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"

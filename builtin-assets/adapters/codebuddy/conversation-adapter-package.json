@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codebuddy-session",
   "name": "CodeBuddy Session Parser",
-  "version": "1.8.4",
+  "version": "1.8.7",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.8.7",
+      "date": "2026-12-10",
+      "notes": [
+        "Deduplicate migrated WorkBuddy/CodeBuddy session and subagent files across project directories by external_id, align T3 Code subagent descriptor version_token with read_session source_fingerprint, and classify <teammate-message> agent-team callbacks as system turns with attribute-derived summary titles (card schema v3)."
+      ]
+    },
     {
       "version": "1.8.4",
       "date": "2026-12-10",

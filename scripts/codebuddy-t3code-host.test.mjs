@@ -574,6 +574,18 @@ test("codebuddy T3 host folds native subagents, filters mirror rows, and keeps d
     assert.ok(anchor);
     assert.equal(JSON.parse(anchor.metadata_json).child_external_id, `t3code:${tid}:subagent:${childId}`);
 
+    const childDesc = descriptors.find((d) => d.external_id === `t3code:${tid}:subagent:${childId}`);
+    assert.ok(childDesc);
+    assert.equal(childDesc.version_token, child.source_fingerprint);
+    const standaloneChildSessions = sessionsOf(runAdapter({
+      method: "read_session",
+      source: { kind: "live", location: "" },
+      params: { session_id: childDesc.external_id, source_locator: childDesc.source_locator },
+    }, { homeDir: sandbox }));
+    assert.equal(standaloneChildSessions.length, 1);
+    assert.equal(standaloneChildSessions[0].external_id, childDesc.external_id);
+    assert.equal(standaloneChildSessions[0].source_fingerprint, childDesc.version_token);
+
     const delegatedDesc = descriptors.find((d) => d.external_id === `t3code:${delegatedTid}`);
     const delegatedRead = sessionsOf(runAdapter({
       method: "read_session",
