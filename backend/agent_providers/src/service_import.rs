@@ -123,27 +123,21 @@ impl ProviderService {
     /// Reads one adapter's account store and classifies what an apply would do.
     ///
     /// Strictly read-only: no file under a source root is opened for writing.
+    ///
+    /// The root this pass **actually** discovered through is returned beside the preview. A
+    /// caller that probed separately to render the root would be showing a directory the
+    /// discovery may never have read — two probes are two chances for the filesystem to move
+    /// in between — so the preview is the single source of truth for both.
     pub async fn preview_account_import(
         &self,
         adapter_id: &str,
         path: Option<&Path>,
-    ) -> Result<AccountImportPreview, ProviderServiceError> {
+    ) -> Result<(AccountImportRoot, AccountImportPreview), ProviderServiceError> {
         let service = AccountImportService::new(self.anchors.clone());
         let root = service.probe(adapter_id, path)?;
         let discovery = service.discover(adapter_id, &root)?;
         let existing = self.repository.list_instances().await?;
-        Ok(service.preview(discovery, &existing))
-    }
-
-    /// Applies an import using the environment-resolved source roots of the first adapter.
-    pub async fn apply_account_import(&self) -> Result<AccountImportReport, ProviderServiceError> {
-        let adapter_id = crate::account_import::default_registry()
-            .descriptors()
-            .first()
-            .map(|descriptor| descriptor.adapter_id)
-            .unwrap_or_default();
-        self.apply_account_import_with_progress(adapter_id, None, None, false, None)
-            .await
+        Ok((root, service.preview(discovery, &existing)))
     }
 
     /// Applies an import from one adapter.

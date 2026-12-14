@@ -1811,23 +1811,24 @@ export const manualDocuments = [
       title: "AI 业务绑定使用手册",
       subtitle: "把四个业务槽位绑定到具体运行时实例与目标模型",
       overview:
-        "AI 业务绑定把全系统调用 AI 能力的业务收敛为四个槽位，每个槽位绑定到具体的运行时实例与目标模型；不满足必需能力或尚未探活确认能力的实例保持可见但置灰并注明原因，绑定失效时系统绝不会在后台偷换到其他实例。",
+        "AI 业务绑定把全系统调用 AI 能力的业务收敛为四个槽位，每个槽位绑定到具体的运行时实例与目标模型；账号下拉是硬过滤的净列表，被过滤的账号（已停用 / 未安装或未就绪 / 未连通 / 未探活 / 能力不满足）一律不进入下拉，只在控件下方给出准确的隐藏数量与直达「账号」工作区探活的深链；已绑定账号失活时槽位保持显式「绑定需修复」告警，系统绝不会在后台自动改绑到其他实例。",
       sections: [
         {
           heading: "槽位与候选",
           body: "槽位按无状态瞬时与有状态工具会话两类分组展示，候选实例来自控制面已登记的账号实例。",
           outcomes: [
             "看清每个槽位当前绑定了哪个实例、哪个模型。",
-            "理解候选被置灰的具体原因：停用、不可用、未探活或实测不支持。",
+            "读懂控件下方的隐藏提示：数量与归因（已停用 / 未安装或未就绪 / 未连通 / 未探活 / 能力不满足）都由后端按实际分桶给出。",
             "在绑定需修复时知道该补哪个能力或该去账号侧探活。",
           ],
           items: [
             "在槽位卡片里选择运行时实例与目标模型。",
             "点击「重新探活」为该实例刷新能力与模型真值。",
-            "点击「在「账号」中查看」跳到账号工作区定位该实例。",
+            "点击「前往「账号」探活」或「在「账号」中查看」跳到账号工作区。",
           ],
           cautions: [
-            "未探活确认的实例不会被自动选入，绑定需修复时会明确提示缺失能力。",
+            "未探活确认的实例不会进入下拉，被过滤的账号一律不塞灰项。",
+            "已绑定账号失活时槽位只呈现「绑定需修复」，绝不自动改绑到别的实例。",
             "换实例后旧的模型覆盖不再成立，会回到跟随实例默认模型。",
           ],
           keywords: ["业务绑定", "槽位", "探活", "能力门控", "模型"],
@@ -1838,23 +1839,24 @@ export const manualDocuments = [
       title: "AI Business Bindings Manual",
       subtitle: "Bind the four business slots to concrete runtime instances and models",
       overview:
-        "AI Business Bindings collapses every AI-consuming feature into four slots, each bound to one runtime instance and one target model; candidates that miss a required capability or have not been probe-confirmed stay visible but greyed out with an explicit reason, and a broken binding is never silently swapped to another instance.",
+        "AI Business Bindings collapses every AI-consuming feature into four slots, each bound to one runtime instance and one target model; the account dropdown is a hard-filtered net list, so a filtered account (disabled / not installed or not ready / disconnected / unprobed / capability missing) never enters the dropdown and is only reported under the control as an accurate hidden count with a deep link into the Accounts workspace to probe it, and a bound account that went inactive keeps an explicit binding-needs-repair alert that is never silently re-bound to another instance.",
       sections: [
         {
           heading: "Slots and candidates",
           body: "Slots are grouped into stateless-ephemeral and stateful tool-session classes, and candidates come from the accounts registered in the control plane.",
           outcomes: [
             "See which instance and model each slot is currently bound to.",
-            "Understand the exact reason a candidate is greyed out: disabled, unavailable, unprobed or unsupported by probe.",
+            "Read the helper line under the control: both the count and the reasons (disabled / not installed or not ready / disconnected / unprobed / capability missing) come from the backend's actual buckets.",
             "Know which capability to add or which account to re-probe when a binding needs repair.",
           ],
           items: [
             "Pick the runtime instance and target model inside a slot card.",
             "Click Re-probe to refresh capability and model truth for that instance.",
-            "Click View in Accounts to jump to the accounts workspace for that instance.",
+            "Click Go to Accounts to probe, or View in Accounts to jump to the accounts workspace.",
           ],
           cautions: [
-            "Unconfirmed instances are never auto-selected, and a binding needing repair names the missing capabilities.",
+            "Unconfirmed instances never enter the dropdown, and a filtered account is never rendered as a greyed-out row.",
+            "A bound account that went inactive only surfaces as a binding-needs-repair alert and is never silently re-bound.",
             "Switching instance invalidates the old model override and falls back to the instance default model.",
           ],
           keywords: ["binding", "slot", "probe", "capability gate", "model"],

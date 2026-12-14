@@ -66,6 +66,7 @@ pub struct FakeAdapter {
     last_discover_config: Mutex<Option<ProviderInstanceConfig>>,
     declared_capabilities: Mutex<ProviderCapabilities>,
     probe_state: Mutex<agent_contracts::CapabilityProbeState>,
+    auth_status: Mutex<agent_contracts::ProviderAuthStatus>,
     teardown_order: Arc<Mutex<Vec<&'static str>>>,
     delete_supported: std::sync::atomic::AtomicBool,
     close_wedges: std::sync::atomic::AtomicBool,
@@ -101,6 +102,7 @@ impl FakeAdapter {
             last_discover_config: Mutex::new(None),
             declared_capabilities: Mutex::new(capabilities()),
             probe_state: Mutex::new(agent_contracts::CapabilityProbeState::Confirmed),
+            auth_status: Mutex::new(agent_contracts::ProviderAuthStatus::Authenticated),
             teardown_order: Arc::new(Mutex::new(Vec::new())),
             delete_supported: std::sync::atomic::AtomicBool::new(true),
             close_wedges: std::sync::atomic::AtomicBool::new(false),
@@ -220,6 +222,15 @@ impl FakeAdapter {
         *self.ready.lock().expect("lock") = ProbeBehavior::Ready;
     }
 
+    /// Makes `probe_status` report a given connectivity verdict.
+    ///
+    /// The ACP-family drivers never assign an auth status at all, so their snapshot keeps the
+    /// control plane's `Unknown` default; a double that could only ever answer
+    /// `Authenticated` could not express that state.
+    pub fn set_auth_status(&self, status: agent_contracts::ProviderAuthStatus) {
+        *self.auth_status.lock().expect("lock") = status;
+    }
+
     pub fn set_snapshot_messages(&self, messages: Vec<serde_json::Value>) {
         *self.snapshot_messages.lock().expect("lock") = messages;
     }
@@ -317,7 +328,7 @@ impl ProviderAdapter for FakeAdapter {
                 installed: true,
                 available: true,
                 state: ProviderHealthState::Ready,
-                auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
+                auth_status: *self.auth_status.lock().expect("lock"),
                 account_identifier: config.account_identifier.clone(),
                 version: Some("1.0.0".to_string()),
                 probed_version: None,

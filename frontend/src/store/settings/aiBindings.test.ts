@@ -3,7 +3,6 @@ import { CAPABILITY_LABELS as SHARED_CAPABILITY_LABELS } from "../../types/agent
 import {
   AI_BUSINESS_SLOT_IDS,
   CAPABILITY_LABELS,
-  candidateDisabledReason,
   capabilityLabel,
   defaultAiBusinessBindings,
   normalizeAiBusinessBindings,
@@ -160,51 +159,25 @@ describe("aiBindings", () => {
     });
   });
 
-  it("separates 尚未探活确认能力 from 实测不支持", () => {
-    expect(
-      candidateDisabledReason(
-        candidate({
-          selectable: false,
-          unconfirmed: true,
-          missingCapabilities: [],
-        }),
-      ),
-    ).toBe("尚未探活确认能力");
-
-    expect(
-      candidateDisabledReason(
-        candidate({
-          selectable: false,
-          missingCapabilities: ["ephemeral_session", "text_generation"],
-        }),
-      ),
-    ).toBe("实测不支持：无痕单次执行、文本生成");
-  });
-
-  it("names disabled and unavailable instances without reading a driver name", () => {
-    expect(
-      candidateDisabledReason(candidate({ selectable: false, enabled: false })),
-    ).toBe("实例已停用");
-    expect(
-      candidateDisabledReason(
-        candidate({ selectable: false, available: false }),
-      ),
-    ).toBe("实例当前不可用（未安装或未就绪）");
-    expect(
-      candidateDisabledReason(
-        candidate({ selectable: false, connected: false }),
-      ),
-    ).toBe("账号已退出登录或未登录");
-    expect(candidateDisabledReason(candidate())).toBeNull();
-  });
-
   it("hard-filters the net list down to selectable accounts only", () => {
     const view = slot({
       candidates: [
         candidate({ instanceId: "opencode" }),
-        candidate({ instanceId: "codex", selectable: false, unconfirmed: true }),
-        candidate({ instanceId: "claude", selectable: false, connected: false }),
-        candidate({ instanceId: "antigravity", selectable: false, enabled: false }),
+        candidate({
+          instanceId: "codex",
+          selectable: false,
+          unconfirmed: true,
+        }),
+        candidate({
+          instanceId: "claude",
+          selectable: false,
+          connected: false,
+        }),
+        candidate({
+          instanceId: "antigravity",
+          selectable: false,
+          enabled: false,
+        }),
       ],
       hiddenCandidates: {
         total: 3,

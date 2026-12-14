@@ -11,88 +11,13 @@ import { useOptionalTaskCenter } from "../../../app/backgroundTasks/TaskCenterPr
 import { notify } from "../../../store/notifications/notificationStore";
 import { verifyProviderInstanceModel } from "../../../services/agentProviders";
 import type { ModelVerificationResult } from "../../../types/agentProviders";
-import type { TaskView } from "../../../types/taskCenter";
+import {
+  parseVerificationResult,
+  readVerifyTaskMeta,
+  toMessage,
+  verifyKey,
+} from "../../common/verificationTask";
 import { useProviderTaskProgress } from "../useProviderTaskProgress";
-
-function toMessage(cause: unknown): string {
-  if (typeof cause === "string") return cause;
-  if (cause instanceof Error) return cause.message;
-  return "操作失败，请稍后重试。";
-}
-
-export function verifyKey(instanceId: string): string {
-  return `verify:${instanceId}`;
-}
-
-function readVerifyTaskMeta(task: TaskView): {
-  action?: string;
-  instanceId?: string;
-  model?: string;
-} {
-  const fromRoot = task.metadata as Record<string, unknown> | undefined;
-  const fromStage = task.stages?.find((stage) => stage.metadata)?.metadata as
-    | Record<string, unknown>
-    | undefined;
-  const raw = fromRoot ?? fromStage ?? {};
-  return {
-    action: typeof raw.action === "string" ? raw.action : undefined,
-    instanceId: typeof raw.instanceId === "string" ? raw.instanceId : undefined,
-    model: typeof raw.model === "string" ? raw.model : undefined,
-  };
-}
-
-function parseVerificationResult(
-  task: TaskView,
-  instanceId: string,
-): ModelVerificationResult | null {
-  const result = task.result as Record<string, unknown> | undefined;
-  if (
-    result &&
-    typeof result.verified === "boolean" &&
-    result.instanceId === instanceId &&
-    typeof result.requestedModel === "string"
-  ) {
-    return {
-      verified: result.verified,
-      instanceId: result.instanceId,
-      requestedModel: result.requestedModel,
-      elapsedMs: typeof result.elapsedMs === "number" ? result.elapsedMs : 0,
-      responsePreview:
-        typeof result.responsePreview === "string"
-          ? result.responsePreview
-          : null,
-      sessionDeleted:
-        typeof result.sessionDeleted === "boolean"
-          ? result.sessionDeleted
-          : null,
-      errorCode: typeof result.errorCode === "string" ? result.errorCode : null,
-      diagnostic:
-        typeof result.diagnostic === "string" ? result.diagnostic : null,
-    };
-  }
-  const meta = readVerifyTaskMeta(task);
-  if (
-    meta.action === "verify_model" &&
-    meta.instanceId === instanceId &&
-    task.state === "failed"
-  ) {
-    return {
-      verified: false,
-      instanceId,
-      requestedModel: meta.model ?? "",
-      elapsedMs: 0,
-      responsePreview: null,
-      sessionDeleted: null,
-      errorCode: task.failures?.[0]?.code ?? "verification_failed",
-      diagnostic:
-        task.errorSummary ??
-        task.error_summary ??
-        task.failures?.[0]?.message ??
-        "模型实测失败。",
-    };
-  }
-  return null;
-}
 
 export interface SlotVerificationState {
   /** 某个槽位当前是否有实测任务在飞。 */

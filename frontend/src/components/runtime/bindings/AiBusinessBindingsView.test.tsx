@@ -273,8 +273,9 @@ describe("AiBusinessBindingsView", () => {
     const onOpenAccount = vi.fn();
     renderView({ onOpenAccount });
 
+    // 归因必须按后端实际分桶渲染：这里只有「未探活」与「能力不满足」两桶非空。
     expect(
-      await screen.findByText(/已隐藏 2 个账号（未探活 \/ 未连通 \/ 已停用 \/ 能力不满足）/),
+      await screen.findByText(/已隐藏 2 个账号（未探活 \/ 能力不满足）/),
     ).toBeTruthy();
 
     const link = screen.getByRole("button", { name: "前往「账号」探活" });
@@ -282,6 +283,28 @@ describe("AiBusinessBindingsView", () => {
 
     // 深链不带实例定位：目标是「账号」工作区的探活入口。
     expect(onOpenAccount).toHaveBeenCalledWith(null);
+  });
+
+  it("attributes a hidden unavailable account instead of dropping the bucket", async () => {
+    const data = view();
+    data.slots[0].hiddenCandidates = {
+      total: 2,
+      disabled: 0,
+      unavailable: 1,
+      disconnected: 0,
+      unconfirmed: 0,
+      capabilityMissing: 1,
+    };
+    renderView({}, data);
+
+    // 「未安装或未就绪」是后端 `unavailable` 桶的归因，绝不能从提示里消失。
+    expect(
+      await screen.findByText(
+        /已隐藏 2 个账号（未安装或未就绪 \/ 能力不满足）/,
+      ),
+    ).toBeTruthy();
+    // 数量为空桶不得凭空虚报归因。
+    expect(screen.queryByText(/已隐藏 2 个账号（未探活/)).toBeNull();
   });
 
   it("triggers a verification only when the user clicks 测试当前绑定", async () => {

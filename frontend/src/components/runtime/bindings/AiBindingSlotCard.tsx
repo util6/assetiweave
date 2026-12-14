@@ -28,6 +28,7 @@ import {
   selectableCandidates,
   slotNeedsRepair,
   type AiBindingCandidateView,
+  type AiBindingHiddenCandidates,
   type AiBindingSlotView,
   type AiBusinessSlotId,
 } from "../../../store/settings/aiBindings";
@@ -54,6 +55,29 @@ export interface AiBindingSlotCardProps {
 
 function slotMeta(slotId: string) {
   return AI_BUSINESS_SLOTS.find((meta) => meta.id === slotId);
+}
+
+/**
+ * 后端 `count_hidden` 的分桶顺序：停用 → 不可用（未安装/未就绪）→ 未连通 → 未探活 →
+ * 能力不满足。归因文案必须按后端**实际**分桶渲染，绝不写死一份固定清单 —— 写死就会漏桶，
+ * 让「准确的数量」配上「不准确的原因」。
+ */
+const HIDDEN_REASON_LABELS: ReadonlyArray<
+  readonly [Exclude<keyof AiBindingHiddenCandidates, "total">, string]
+> = [
+  ["disabled", "已停用"],
+  ["unavailable", "未安装或未就绪"],
+  ["disconnected", "未连通"],
+  ["unconfirmed", "未探活"],
+  ["capabilityMissing", "能力不满足"],
+];
+
+function hiddenReasons(hidden: AiBindingHiddenCandidates): string {
+  const reasons = HIDDEN_REASON_LABELS.filter(
+    ([bucket]) => hidden[bucket] > 0,
+  ).map(([, label]) => label);
+  // 数量以 `total` 为准；分桶之和理论上恒等于它，兜底只为不渲染出空括号。
+  return reasons.length > 0 ? reasons.join(" / ") : "原因未知";
 }
 
 function modelOptions(candidate: AiBindingCandidateView | undefined) {
@@ -220,7 +244,7 @@ export function AiBindingSlotCard({
         {hidden.total > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-label-caps text-on-surface-variant">
-              {`已隐藏 ${hidden.total} 个账号（未探活 / 未连通 / 已停用 / 能力不满足），它们不会出现在下拉中。`}
+              {`已隐藏 ${hidden.total} 个账号（${hiddenReasons(hidden)}），它们不会出现在下拉中。`}
             </span>
             {onOpenAccount ? (
               <Button
