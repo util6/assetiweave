@@ -47,7 +47,7 @@ export function AccountRuntimeDialog({
       closeLabel="关闭弹窗"
       description={`${row.displayName} · 实例级启动参数与 0600 敏感环境变量`}
       footer={
-        <Button onClick={onClose} type="button" variant="outline">
+        <Button onClick={onClose} type="button" variant="default">
           关闭
         </Button>
       }

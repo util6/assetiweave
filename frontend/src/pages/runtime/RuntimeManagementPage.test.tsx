@@ -1099,8 +1099,11 @@ describe("runtime management workspace", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    // Codex 不受管安装：只给系统环境探测、官方指引与深链，绝不给安装入口。
-    fireEvent.click(screen.getByRole("button", { name: /Codex/ }));
+    // Codex 不受管安装：只给系统环境探测、官方指引与深链，绝不给安装入口，也不误标「无可用分发包」。
+    const codexRow = screen.getByRole("button", { name: /Codex/ });
+    expect(within(codexRow).getByText("原生核心驱动")).toBeTruthy();
+    expect(within(codexRow).queryByText("无可用分发包")).toBeNull();
+    fireEvent.click(codexRow);
     expect(await screen.findByText("已探测到系统环境")).toBeTruthy();
     const guide = screen.getByRole("link", { name: /官方安装指引/ });
     expect(guide.getAttribute("href")).toBe(

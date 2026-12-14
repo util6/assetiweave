@@ -178,13 +178,19 @@ export function AiBusinessBindingsView({
                     commit(slotId, { modelId })
                   }
                   onVerify={(instanceId, modelId) =>
-                    void verification.verify(instanceId, modelId)
+                    void verification.verify(slot.slot, instanceId, modelId)
                   }
                   slot={slot}
                   verificationResult={verification.resultFor(
+                    slot.slot,
                     slot.providerInstanceId,
+                    slot.modelId ?? null,
                   )}
-                  verifying={verification.isVerifying(slot.providerInstanceId)}
+                  verifying={verification.isVerifying(
+                    slot.slot,
+                    slot.providerInstanceId,
+                    slot.modelId ?? null,
+                  )}
                 />
               ))}
             </section>

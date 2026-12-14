@@ -467,3 +467,91 @@ async fn an_import_leaves_the_source_directory_byte_identical() {
     let after = std::fs::read(root.join("accounts/acc_one.json")).expect("after");
     assert_eq!(before, after, "an apply must never write to the source");
 }
+
+#[tokio::test]
+async fn refresh_prefers_identity_over_colliding_instance_id() {
+    let harness = TestService::new().await;
+    let root = two_account_root(harness.dir.path());
+    let colliding_id = ProviderInstanceId::parse("acc_one").expect("id");
+    let renamed_id = ProviderInstanceId::parse("codex-renamed").expect("id");
+
+    // Seed an unrelated Claude account occupying `acc_one`.
+    harness
+        .service
+        .create_instance(
+            {
+                let mut config = agent_contracts::ProviderInstanceConfig::new(
+                    colliding_id.clone(),
+                    DriverKind::Claude,
+                );
+                config.account_identifier = Some("other@example.com".to_string());
+                config.auth_method = Some("oauth".to_string());
+                config
+            },
+            None,
+        )
+        .await
+        .expect("seed claude");
+
+    // Seed the renamed Codex account matching `acc_one`'s credential identity, with legacy
+    // two-segment provenance so preview classifies it as Refreshable.
+    harness
+        .service
+        .create_instance(
+            {
+                let mut config = agent_contracts::ProviderInstanceConfig::new(
+                    renamed_id.clone(),
+                    DriverKind::Codex,
+                );
+                config.account_identifier = Some("one@example.com".to_string());
+                config.auth_method = Some("oauth".to_string());
+                config.import_source = Some("codex:legacy".to_string());
+                config.isolated_dir = Some(
+                    agent_contracts::PortablePath::parse(
+                        "~/.assetiweave/runtime-overlays/codex/codex-renamed",
+                    )
+                    .expect("overlay"),
+                );
+                config
+            },
+            None,
+        )
+        .await
+        .expect("seed renamed codex");
+
+    let selected = [colliding_id.clone()];
+    let report = harness
+        .service
+        .apply_account_import_with_progress(ADAPTER_ID, Some(&root), Some(&selected), false, None)
+        .await
+        .expect("apply refresh");
+    assert!(report.failed.is_empty(), "failures: {:?}", report.failed);
+    assert!(report.imported.is_empty());
+    assert_eq!(report.refreshed, vec![renamed_id.clone()]);
+
+    let refreshed = harness
+        .service
+        .get_instance(&renamed_id)
+        .await
+        .expect("renamed instance");
+    let parsed = crate::account_import::parse_import_source(
+        refreshed
+            .config
+            .import_source
+            .as_deref()
+            .expect("provenance"),
+    )
+    .expect("parses");
+    assert_eq!(parsed.adapter_id, Some(ADAPTER_ID));
+
+    let untouched = harness
+        .service
+        .get_instance(&colliding_id)
+        .await
+        .expect("claude instance");
+    assert_eq!(untouched.config.driver, DriverKind::Claude);
+    assert_eq!(
+        untouched.config.account_identifier.as_deref(),
+        Some("other@example.com")
+    );
+}

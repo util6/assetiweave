@@ -48,7 +48,7 @@ export function AccountModelsDialog({
       closeLabel="关闭弹窗"
       description={`${row.displayName} · 探活真值模型清单、默认模型与手动实测`}
       footer={
-        <Button onClick={onClose} type="button" variant="outline">
+        <Button onClick={onClose} type="button" variant="default">
           关闭
         </Button>
       }

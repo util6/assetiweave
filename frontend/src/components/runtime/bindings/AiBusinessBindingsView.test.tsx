@@ -325,6 +325,51 @@ describe("AiBusinessBindingsView", () => {
     );
   });
 
+  it("isolates verification busy state per slot when two slots share an account", async () => {
+    let resolveVerify!: (value: {
+      id: string;
+      kind: string;
+      state: string;
+    }) => void;
+    verifyProviderInstanceModelMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveVerify = resolve;
+        }),
+    );
+    const shared = view();
+    shared.slots[3].candidates = [candidate({ instanceId: "opencode" })];
+    renderView({}, shared);
+
+    const buttons = await screen.findAllByRole("button", {
+      name: /测试当前绑定/,
+    });
+    expect(buttons).toHaveLength(2);
+    buttons[0].click();
+
+    await waitFor(() => {
+      expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getAllByText("后台实测进行中…")).toHaveLength(1);
+    });
+    expect((buttons[1] as HTMLButtonElement).disabled).toBe(false);
+
+    resolveVerify({
+      id: "verify-shared-1",
+      kind: "providerops",
+      state: "running",
+    });
+
+    await waitFor(() => {
+      expect(verifyProviderInstanceModelMock).toHaveBeenCalledWith(
+        "opencode",
+        null,
+      );
+      expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getAllByText("后台实测进行中…")).toHaveLength(1);
+    });
+    expect((buttons[1] as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("warns up front when the engine leaves a native trace", async () => {
     const traceless = view();
     traceless.slots[0].candidates[0] = candidate({

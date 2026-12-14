@@ -442,14 +442,7 @@ impl AccountImportService {
                 .iter()
                 .find(|record| record.config.instance_id == id);
             // Identity, not mailbox: a row only matches when it is the same engine holding the
-            // same credential. A row of another engine, or of the same engine with a different
-            // credential shape, is deliberately invisible here.
-            let existing_by_identity = candidate.credential_fingerprint().and_then(|fingerprint| {
-                let key = identity::identity_key(&candidate.driver, &fingerprint);
-                existing
-                    .iter()
-                    .find(|record| record_identity_key(record) == Some(key.clone()))
-            });
+            let existing_by_identity = find_existing_by_identity(existing, &candidate);
 
             let (status, message) = if let Some(record) = existing_by_identity {
                 if let Some(conflict) = cross_source_conflict(record, &candidate) {
@@ -529,6 +522,32 @@ fn record_identity_key(record: &ProviderInstanceRecord) -> Option<String> {
         None,
     )
     .map(|fingerprint| identity::identity_key(&record.config.driver, &fingerprint))
+}
+
+fn find_existing_by_identity<'a>(
+    existing: &'a [ProviderInstanceRecord],
+    candidate: &ExternalAccountCandidate,
+) -> Option<&'a ProviderInstanceRecord> {
+    let fingerprint = candidate.credential_fingerprint()?;
+    let key = identity::identity_key(&candidate.driver, &fingerprint);
+    existing
+        .iter()
+        .find(|record| record_identity_key(record).as_deref() == Some(key.as_str()))
+}
+
+/// Locates the persisted instance record matching `candidate`, preferring the
+/// engine+credential identity anchor before falling back to `instance_id`
+/// (only when [`same_driver_and_account`] holds).
+pub(crate) fn find_matching_existing<'a>(
+    existing: &'a [ProviderInstanceRecord],
+    candidate: &ExternalAccountCandidate,
+) -> Option<&'a ProviderInstanceRecord> {
+    find_existing_by_identity(existing, candidate).or_else(|| {
+        existing.iter().find(|record| {
+            record.config.instance_id == candidate.instance_id
+                && same_driver_and_account(record, candidate)
+        })
+    })
 }
 
 /// True when `record` already describes exactly this candidate's engine and credential.

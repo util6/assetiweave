@@ -77,7 +77,11 @@ export function RuntimeMarketRow({
             </Badge>
           ))}
           {usable.length === 0 ? (
-            <Badge tone="update">无可用分发包</Badge>
+            entry.builtinDriver ? (
+              <Badge tone="neutral">原生核心驱动</Badge>
+            ) : (
+              <Badge tone="update">无可用分发包</Badge>
+            )
           ) : null}
         </span>
       </span>

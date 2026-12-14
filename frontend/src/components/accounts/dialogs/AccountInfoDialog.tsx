@@ -58,7 +58,7 @@ export function AccountInfoDialog({
             <Trash2 aria-hidden className="mr-1.5 size-4" />
             删除受管账号
           </Button>
-          <Button onClick={onClose} type="button" variant="outline">
+          <Button onClick={onClose} type="button" variant="default">
             关闭
           </Button>
         </>

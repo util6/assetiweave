@@ -19,63 +19,104 @@ import {
 } from "../../common/verificationTask";
 import { useProviderTaskProgress } from "../useProviderTaskProgress";
 
+interface RecordedSlotVerification {
+  taskId: string;
+  instanceId: string;
+  model: string | null;
+}
+
 export interface SlotVerificationState {
   /** 某个槽位当前是否有实测任务在飞。 */
-  isVerifying: (instanceId: string | null) => boolean;
+  isVerifying: (
+    slotKey: string,
+    instanceId: string | null,
+    model: string | null,
+  ) => boolean;
   /** 某个槽位最近一次终态实测结果。 */
-  resultFor: (instanceId: string | null) => ModelVerificationResult | null;
+  resultFor: (
+    slotKey: string,
+    instanceId: string | null,
+    model: string | null,
+  ) => ModelVerificationResult | null;
   /** 用户点击「测试当前绑定」时调用。 */
-  verify: (instanceId: string, model: string | null) => Promise<void>;
+  verify: (
+    slotKey: string,
+    instanceId: string,
+    model: string | null,
+  ) => Promise<void>;
 }
 
 /**
  * `model` 为 `null` 表示「跟随实例默认模型」，由后端在准备阶段解析并如实回填。
+ * 状态严格按 `slotKey` + `(instanceId, model)` 隔离：多个槽位绑定到同一个
+ * 账号实例时，在一个槽位发起实测绝不能把正在运行态或结果串到另一个槽位上。
  */
 export function useSlotVerification(): SlotVerificationState {
   const taskCenter = useOptionalTaskCenter();
   const { activeProviderTasks, trackSubmittedTask } = useProviderTaskProgress();
-  const [submitting, setSubmitting] = useState<string | null>(null);
+  const [submittingSlot, setSubmittingSlot] = useState<string | null>(null);
+  const [lastTaskBySlot, setLastTaskBySlot] = useState<
+    Record<string, RecordedSlotVerification>
+  >({});
 
   const verify = useCallback(
-    async (instanceId: string, model: string | null) => {
-      setSubmitting(instanceId);
+    async (slotKey: string, instanceId: string, model: string | null) => {
+      setSubmittingSlot(slotKey);
       try {
         const task = await verifyProviderInstanceModel(instanceId, model);
-        trackSubmittedTask(verifyKey(instanceId), task);
+        setLastTaskBySlot((prev) => ({
+          ...prev,
+          [slotKey]: { taskId: task.id, instanceId, model: model ?? null },
+        }));
+        trackSubmittedTask(`${slotKey}:${verifyKey(instanceId)}`, task);
       } catch (cause) {
         notify.error(toMessage(cause), {
-          dedupeKey: `ai-bindings:verify:${instanceId}:error`,
+          dedupeKey: `ai-bindings:verify:${slotKey}:${instanceId}:error`,
         });
       } finally {
-        setSubmitting(null);
+        setSubmittingSlot((current) => (current === slotKey ? null : current));
       }
     },
     [trackSubmittedTask],
   );
 
   const isVerifying = useCallback(
-    (instanceId: string | null) => {
+    (slotKey: string, instanceId: string | null, model: string | null) => {
       if (!instanceId) return false;
-      if (submitting === instanceId) return true;
+      if (submittingSlot === slotKey) return true;
+      const recorded = lastTaskBySlot[slotKey];
+      if (
+        !recorded ||
+        recorded.instanceId !== instanceId ||
+        recorded.model !== (model ?? null)
+      ) {
+        return false;
+      }
       return activeProviderTasks.some((task) => {
+        if (task.id !== recorded.taskId) return false;
         const meta = readVerifyTaskMeta(task);
-        return meta.action === "verify_model" && meta.instanceId === instanceId;
+        return !meta.action || meta.action === "verify_model";
       });
     },
-    [activeProviderTasks, submitting],
+    [activeProviderTasks, lastTaskBySlot, submittingSlot],
   );
 
   const terminalTasks = taskCenter?.terminalTasks;
   const resultFor = useCallback(
-    (instanceId: string | null) => {
+    (slotKey: string, instanceId: string | null, model: string | null) => {
       if (!instanceId || !terminalTasks) return null;
-      for (const task of terminalTasks) {
-        const parsed = parseVerificationResult(task, instanceId);
-        if (parsed) return parsed;
+      const recorded = lastTaskBySlot[slotKey];
+      if (
+        !recorded ||
+        recorded.instanceId !== instanceId ||
+        recorded.model !== (model ?? null)
+      ) {
+        return null;
       }
-      return null;
+      const task = terminalTasks.find((item) => item.id === recorded.taskId);
+      return task ? parseVerificationResult(task, instanceId) : null;
     },
-    [terminalTasks],
+    [lastTaskBySlot, terminalTasks],
   );
 
   return useMemo(

@@ -245,20 +245,16 @@ pub fn candidate_view(
 fn count_hidden(candidates: &[AiBindingCandidateView]) -> AiBindingHiddenCandidates {
     let mut hidden = AiBindingHiddenCandidates::default();
     for candidate in candidates {
-        if candidate.selectable {
+        let Some(reason) = candidate_disabled_reason(candidate) else {
             continue;
-        }
+        };
         hidden.total += 1;
-        if !candidate.enabled {
-            hidden.disabled += 1;
-        } else if !candidate.available {
-            hidden.unavailable += 1;
-        } else if !candidate.connected {
-            hidden.disconnected += 1;
-        } else if candidate.unconfirmed {
-            hidden.unconfirmed += 1;
-        } else {
-            hidden.capability_missing += 1;
+        match reason {
+            "disabled" => hidden.disabled += 1,
+            "unavailable" => hidden.unavailable += 1,
+            "disconnected" => hidden.disconnected += 1,
+            "unconfirmed" => hidden.unconfirmed += 1,
+            _ => hidden.capability_missing += 1,
         }
     }
     hidden

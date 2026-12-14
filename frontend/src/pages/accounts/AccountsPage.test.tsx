@@ -674,7 +674,7 @@ describe("accounts workspace", () => {
   });
 
   it("routes a requested deep-link segment to the matching sub page", async () => {
-    renderPage("agent");
+    const view = renderPage("agent");
     await screen.findByText("Claude 工作号");
 
     act(() => {
@@ -684,7 +684,53 @@ describe("accounts workspace", () => {
     await waitFor(() => {
       expect(onNavigateSubNav).toHaveBeenCalledWith("web");
     });
-    expect(useAppUiStore.getState().accountsRequestedTab).toBeNull();
+    // 路由切换尚未完成前不提前清空请求，保证跨视图重挂载时深链不丢失。
+    expect(useAppUiStore.getState().accountsRequestedTab).toBe("web");
+
+    const i18n = createAppI18nSync("zh");
+    view.rerender(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <I18nProvider i18n={i18n}>
+          <TooltipProvider delayDuration={0}>
+            <div data-testid="accounts-page-host">
+              <AccountsPage
+                activeSubNavId="web"
+                onNavigateSubNav={onNavigateSubNav}
+              />
+            </div>
+          </TooltipProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(useAppUiStore.getState().accountsRequestedTab).toBeNull();
+    });
+  });
+
+  it("preserves brand and instance deep-link filters across unmount when routing to agent", async () => {
+    const first = renderPage("web");
+    await screen.findByText(/网页同步账号属于主库账号域/);
+
+    act(() => {
+      useAppUiStore
+        .getState()
+        .requestAccountsTab("agent", { brand: "claude", instanceId: "claude-work" });
+    });
+
+    await waitFor(() => {
+      expect(onNavigateSubNav).toHaveBeenCalledWith("agent");
+    });
+    expect(useAppUiStore.getState().accountsRequestedTab).toBe("agent");
+
+    first.unmount();
+    renderPage("agent");
+
+    expect(
+      ((await screen.findByLabelText("账号显示名")) as HTMLInputElement).value,
+    ).toBe("Claude 工作号");
+    await waitFor(() => {
+      expect(useAppUiStore.getState().accountsRequestedTab).toBeNull();
+    });
   });
 
   it("previews an external import read-only and applies the selected accounts", async () => {

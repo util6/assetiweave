@@ -54,10 +54,11 @@ export function AccountsPage({
       brand: brandFilter,
       instanceId: focusInstanceId,
     });
-    clearRequestedTab();
     if (requestedTab !== activeView) {
       onNavigateSubNav?.(requestedTab);
+      return;
     }
+    clearRequestedTab();
   }, [
     activeView,
     brandFilter,

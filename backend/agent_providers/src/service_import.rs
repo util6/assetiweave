@@ -426,29 +426,7 @@ impl ProviderService {
         credential: Option<ProviderCredentialWrite>,
     ) -> Result<ProviderInstanceId, ProviderServiceError> {
         let existing = self.list_instances().await?;
-        let identity = candidate.credential_fingerprint().map(|fingerprint| {
-            crate::account_import::identity::identity_key(&candidate.driver, &fingerprint)
-        });
-        let target = existing
-            .iter()
-            .find(|record| record.config.instance_id == candidate.instance_id)
-            .or_else(|| {
-                let key = identity.as_ref()?;
-                existing.iter().find(|record| {
-                    crate::account_import::identity::credential_fingerprint(
-                        record.config.account_identifier.as_deref(),
-                        record.config.auth_method.as_deref(),
-                        None,
-                    )
-                    .map(|fingerprint| {
-                        &crate::account_import::identity::identity_key(
-                            &record.config.driver,
-                            &fingerprint,
-                        ) == key
-                    })
-                    .unwrap_or(false)
-                })
-            })
+        let target = crate::account_import::find_matching_existing(&existing, candidate)
             .cloned()
             .ok_or_else(|| ProviderServiceError::NotFound {
                 entity: "provider instance",

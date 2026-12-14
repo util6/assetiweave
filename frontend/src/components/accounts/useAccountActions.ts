@@ -142,7 +142,7 @@ export function useAccountActions() {
   );
 
   const saveRuntimeParams = useCallback(
-    async (input: ProviderRuntimeParamsInput) => {
+    async (input: ProviderRuntimeParamsInput): Promise<boolean> => {
       setBusyAction(`params:${input.instanceId}`);
       try {
         const result = await updateProviderInstanceRuntimeParams(input);
@@ -157,10 +157,12 @@ export function useAccountActions() {
             { dedupeKey: `accounts:params:${input.instanceId}` },
           );
         }
+        return true;
       } catch (cause) {
         notify.error(toMessage(cause), {
           dedupeKey: `accounts:params:${input.instanceId}:error`,
         });
+        return false;
       } finally {
         setBusyAction(null);
       }
@@ -170,18 +172,11 @@ export function useAccountActions() {
 
   const saveAndProbe = useCallback(
     async (input: ProviderRuntimeParamsInput) => {
-      await saveRuntimeParams(input);
-      setBusyAction(probeKey(input.instanceId));
-      try {
-        await checkProviderRuntime(input.instanceId);
-      } catch (cause) {
-        setBusyAction(null);
-        notify.error(toMessage(cause), {
-          dedupeKey: `accounts:probe:${input.instanceId}:error`,
-        });
-      }
+      const saved = await saveRuntimeParams(input);
+      if (!saved) return;
+      await probe(input.instanceId);
     },
-    [saveRuntimeParams],
+    [probe, saveRuntimeParams],
   );
 
   const setDefault = useCallback(
@@ -308,14 +303,20 @@ export function useAccountActions() {
       isRefreshingQuota: (instanceId: string) =>
         busyAction === `quota:${instanceId}`,
       isDeleting: (instanceId: string) => busyAction === `delete:${instanceId}`,
-      /** 写操作忙锁：探活 / 实测 / 配额刷新是后台任务，不锁编辑表单。 */
-      isMutating: (instanceId: string) =>
-        busyAction !== null &&
-        !busyAction.startsWith("probe:") &&
-        !busyAction.startsWith("verify:") &&
-        !busyAction.startsWith("quota:") &&
-        !busyAction.startsWith("delete:") &&
-        busyAction !== `params:${instanceId}`,
+      /** 写操作忙锁：探活 / 实测 / 配额刷新是后台任务，不锁编辑表单；仅锁定当前正在保存的实例。 */
+      isMutating: (instanceId: string) => {
+        if (!busyAction) return false;
+        if (
+          busyAction.startsWith("probe:") ||
+          busyAction.startsWith("verify:") ||
+          busyAction.startsWith("quota:") ||
+          busyAction.startsWith("delete:")
+        ) {
+          return false;
+        }
+        const sep = busyAction.indexOf(":");
+        return sep !== -1 && busyAction.slice(sep + 1) === instanceId;
+      },
     }),
     [busyAction],
   );
