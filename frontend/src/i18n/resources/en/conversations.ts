@@ -592,7 +592,8 @@ export const conversationsEn = {
   "conversation.content.filterTooltip": "Filter content by card type",
   "conversation.content.filterHiddenTooltip": "{{count}} card types hidden",
   "conversation.content.filterFoldedHiddenTooltip":
-    "{{count}} folded card types are hidden",
+    "{{count}} folded card types hidden: {{types}}",
+  "conversation.content.filterListSeparator": ", ",
   "conversation.content.filterPopoverAria": "Content card filter",
   "conversation.content.filterTitle": "Filter content cards",
   "conversation.content.filterVisibleCount": "{{visible}}/{{total}} visible",

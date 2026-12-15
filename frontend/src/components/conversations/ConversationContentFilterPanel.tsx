@@ -1,5 +1,5 @@
 import { ChevronRight, RotateCcw, Search, Settings2 } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useState } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
   DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
@@ -64,6 +64,7 @@ export function ConversationContentFilterPanel({
   layout = "list",
   onOpenCardSettings,
   onReset,
+  onVisibleRowCountChange,
   onVisibilityChange,
   options,
   t,
@@ -77,6 +78,7 @@ export function ConversationContentFilterPanel({
   layout?: "list" | "grid";
   onOpenCardSettings?: () => void;
   onReset: () => void;
+  onVisibleRowCountChange?: (count: number) => void;
   onVisibilityChange: (type: ConversationContentType, checked: boolean) => void;
   options: readonly ConversationContentToolbarOption[];
   t: Translator;
@@ -109,6 +111,10 @@ export function ConversationContentFilterPanel({
     ? rows.findIndex((row) => row.index >= limit)
     : -1;
   const separatorPosition = firstFoldedPosition > 0 ? firstFoldedPosition : -1;
+
+  useLayoutEffect(() => {
+    onVisibleRowCountChange?.(rows.length);
+  }, [onVisibleRowCountChange, rows.length]);
 
   function runAction(action: ConversationContentFilterAction) {
     const changes = resolveConversationContentFilterChanges(action, {

@@ -4,7 +4,10 @@ import {
   type ConversationCardDefaultVisibility,
 } from "../../store/settings/contentCardPreferences";
 import type { ConversationContentVisibility } from "../../types";
-import type { ConversationCardGroup } from "./ConversationCardKindRegistry";
+import {
+  ANSWER_CONVERSATION_CARD,
+  type ConversationCardGroup,
+} from "./ConversationCardKindRegistry";
 
 /** Available card types needed to run filter actions and render rows. */
 export interface ConversationContentFilterOption {
@@ -16,6 +19,7 @@ export interface ConversationContentFilterOption {
 
 export interface ConversationContentFilterSummary {
   foldedHiddenCount: number;
+  foldedHiddenLabels: string[];
   hasFoldedHidden: boolean;
   hasHidden: boolean;
   hiddenCount: number;
@@ -43,8 +47,6 @@ export interface ConversationContentScopeKeywords {
 
 /** Search box appears only once the available type list grows past six. */
 export const CONVERSATION_CONTENT_FILTER_SEARCH_THRESHOLD = 6;
-
-const ANSWER_FILTER_KEY = "answer";
 
 export function conversationContentScopeKeywords(
   t: Translator,
@@ -77,11 +79,13 @@ export function summarizeConversationContentFilter({
     if (isConversationContentVisible(visibility, option.key)) visibleCount += 1;
   }
   const totalCount = options.length;
-  const foldedHiddenCount = foldedOptions.filter(
+  const foldedHiddenOptions = foldedOptions.filter(
     (option) => !isConversationContentVisible(visibility, option.key),
-  ).length;
+  );
+  const foldedHiddenCount = foldedHiddenOptions.length;
   return {
     foldedHiddenCount,
+    foldedHiddenLabels: foldedHiddenOptions.map((option) => option.label),
     hasFoldedHidden: foldedHiddenCount > 0,
     hasHidden: visibleCount < totalCount,
     hiddenCount: totalCount - visibleCount,
@@ -110,7 +114,7 @@ export function shouldShowConversationContentFoldedSeparator(
 export function conversationContentOptionScope(
   option: ConversationContentFilterOption,
 ): "answer" | "shared" | "scoped" | null {
-  if (option.key === ANSWER_FILTER_KEY) return "answer";
+  if (option.key === ANSWER_CONVERSATION_CARD.groupKey) return "answer";
   return option.group?.kind ?? null;
 }
 
@@ -140,6 +144,7 @@ function optionSearchHaystack(
     group?.groupKey,
     group?.label,
     group?.kind,
+    ...(group?.adapterIds ?? []),
     scope ? scopeKeywords[scope] : "",
   ]
     .filter((part): part is string => Boolean(part))
@@ -184,7 +189,7 @@ export function resolveConversationContentFilterAction(
         next[key] = true;
         break;
       case "answerOnly":
-        next[key] = key === ANSWER_FILTER_KEY;
+        next[key] = key === ANSWER_CONVERSATION_CARD.groupKey;
         break;
       case "invert":
         next[key] = !isConversationContentVisible(visibility, key);

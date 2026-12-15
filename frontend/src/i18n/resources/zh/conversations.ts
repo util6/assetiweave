@@ -559,7 +559,8 @@ export const conversationsZh = {
   "conversation.content.filterTooltip": "按卡片类型筛选内容",
   "conversation.content.filterHiddenTooltip": "已隐藏 {{count}} 类卡片",
   "conversation.content.filterFoldedHiddenTooltip":
-    "折叠区有 {{count}} 类卡片已隐藏",
+    "折叠区已隐藏 {{count}} 类：{{types}}",
+  "conversation.content.filterListSeparator": "、",
   "conversation.content.filterPopoverAria": "内容卡片筛选",
   "conversation.content.filterTitle": "筛选内容卡片",
   "conversation.content.filterVisibleCount": "{{visible}}/{{total}} 显示中",

@@ -11,7 +11,11 @@ import type {
   ConversationSearchCardType,
   ConversationSearchHit,
 } from "../../types";
-import { orderConversationCardGroups } from "../../store/settings/contentCardPreferences";
+import {
+  normalizeContentCardOrder,
+  normalizeConversationCardGroupKey,
+  orderConversationCardGroups,
+} from "../../store/settings/contentCardPreferences";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import { conversationCardLabel } from "./ConversationContentCards";
 import {
@@ -161,8 +165,8 @@ export function buildConversationSearchFilterChips({
     else rawIdsByKey.set(key, [kind]);
   }
 
-  const shared: ConversationSearchFilterChip[] = [];
-  const scoped: ConversationSearchFilterChip[] = [];
+  const registeredChips: ConversationSearchFilterChip[] = [answerChip];
+  const undeclaredChips: ConversationSearchFilterChip[] = [];
   for (const [key, rawIds] of rawIdsByKey) {
     const group =
       groups.find((candidate) => candidate.groupKey === key) ?? null;
@@ -188,28 +192,50 @@ export function buildConversationSearchFilterChips({
       renderer:
         group?.primaryRenderer ?? definition?.default_renderer ?? "plain",
     };
-    if (kind === "shared") shared.push(chip);
-    else scoped.push(chip);
+    if (group) registeredChips.push(chip);
+    else undeclaredChips.push(chip);
   }
 
-  const byKey = (
-    left: ConversationSearchFilterChip,
-    right: ConversationSearchFilterChip,
-  ) => left.key.localeCompare(right.key);
-  const sortableChips = [
-    answerChip,
-    ...shared.sort(byKey),
-    ...scoped.sort(byKey),
-  ];
-  const orderedSortable = orderConversationCardGroups(
-    sortableChips.map((chip) => ({
-      chip,
-      groupKey: chip.key,
-      kind: chip.kind === "shared" ? ("shared" as const) : ("scoped" as const),
-    })),
-    contentCardOrder,
+  const allSortable = [...registeredChips, ...undeclaredChips];
+  const byNormalizedKey = new Map<string, ConversationSearchFilterChip>();
+  for (const chip of allSortable) {
+    const normalizedKey = normalizeConversationCardGroupKey(chip.key);
+    if (!byNormalizedKey.has(normalizedKey)) {
+      byNormalizedKey.set(normalizedKey, chip);
+    }
+  }
+
+  const customOrdered: ConversationSearchFilterChip[] = [];
+  const used = new Set<string>();
+  for (const key of normalizeContentCardOrder(contentCardOrder ?? [])) {
+    const chip = byNormalizedKey.get(key);
+    if (!chip || used.has(key)) continue;
+    customOrdered.push(chip);
+    used.add(key);
+  }
+
+  const remainingRegistered = orderConversationCardGroups(
+    registeredChips
+      .filter((chip) => !used.has(normalizeConversationCardGroupKey(chip.key)))
+      .map((chip) => ({
+        chip,
+        groupKey: chip.key,
+        kind:
+          chip.kind === "shared" ? ("shared" as const) : ("scoped" as const),
+      })),
+    [],
   ).map((entry) => entry.chip);
-  return [promptChip, ...orderedSortable];
+
+  const remainingUndeclared = undeclaredChips
+    .filter((chip) => !used.has(normalizeConversationCardGroupKey(chip.key)))
+    .sort((left, right) => left.key.localeCompare(right.key));
+
+  return [
+    promptChip,
+    ...customOrdered,
+    ...remainingRegistered,
+    ...remainingUndeclared,
+  ];
 }
 
 /**

@@ -107,6 +107,7 @@ describe("summarizeConversationContentFilter", () => {
 
     expect(summary).toEqual({
       foldedHiddenCount: 0,
+      foldedHiddenLabels: [],
       hasFoldedHidden: false,
       hasHidden: false,
       hiddenCount: 0,
@@ -145,6 +146,7 @@ describe("summarizeConversationContentFilter", () => {
     expect(summary.visibleCount).toBe(4);
     expect(summary.hasHidden).toBe(true);
     expect(summary.foldedHiddenCount).toBe(1);
+    expect(summary.foldedHiddenLabels).toEqual(["Codex · Skill"]);
     expect(summary.hasFoldedHidden).toBe(true);
   });
 });
@@ -196,7 +198,14 @@ describe("filterConversationContentOptions", () => {
       filterConversationContentOptions(options, "codex", zhScopeKeywords).map(
         (item) => item.key,
       ),
-    ).toEqual(["skill"]);
+    ).toEqual(["file-change", "tool", "skill"]);
+    expect(
+      filterConversationContentOptions(
+        options,
+        "antigravity",
+        zhScopeKeywords,
+      ).map((item) => item.key),
+    ).toEqual(["file-change", "tool", "mcp"]);
     expect(
       filterConversationContentOptions(
         options,
@@ -215,7 +224,14 @@ describe("filterConversationContentOptions", () => {
       ).map((item) => item.key),
     ).toEqual(["skill"]);
     expect(
-      filterConversationContentOptions(options, "codex 文件", zhScopeKeywords),
+      filterConversationContentOptions(
+        options,
+        "codex 文件",
+        zhScopeKeywords,
+      ).map((item) => item.key),
+    ).toEqual(["file-change"]);
+    expect(
+      filterConversationContentOptions(options, "codex mcp", zhScopeKeywords),
     ).toEqual([]);
   });
 

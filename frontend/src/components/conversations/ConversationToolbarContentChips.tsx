@@ -20,13 +20,14 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import {
   resolveConversationCardColor,
-  useConversationCardKindRegistry,
   type ConversationCardGroup,
 } from "./ConversationCardKindRegistry";
 import {
   conversationCardLabel,
   conversationContentVisibilityKey,
 } from "./conversationContentCardHelpers";
+import { isConversationContentVisible } from "./conversationContentFilterModel";
+import { useConversationContentToolbarOptions } from "./useConversationContentToolbarOptions";
 
 /** One chip/row of the detail toolbar or filter popover. */
 export interface ConversationContentToolbarOption {
@@ -313,15 +314,12 @@ export function ConversationToolbarContentChips({
   t: Translator;
   visibility: ConversationContentVisibility;
 }) {
-  const { answerCard, groups } = useConversationCardKindRegistry();
-  const options = conversationContentToolbarOptions({
-    answerLabel: conversationCardLabel(answerCard.groupKey, t),
+  const { hasOptions, options } = useConversationContentToolbarOptions({
     contentCardOrder,
     contentTypeCounts,
-    groups,
     t,
   });
-  if (options.length === 0) return null;
+  if (!hasOptions) return null;
 
   const { inlineOptions } = truncateConversationContentOptions(
     options,
@@ -336,7 +334,7 @@ export function ConversationToolbarContentChips({
     >
       {inlineOptions.map((option) => (
         <ConversationContentChip
-          checked={visibility[option.key] ?? true}
+          checked={isConversationContentVisible(visibility, option.key)}
           colors={contentCardColors}
           count={option.count}
           group={option.group}

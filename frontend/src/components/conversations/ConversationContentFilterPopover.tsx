@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ListFilter } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
@@ -55,15 +55,18 @@ export function ConversationContentFilterPopover({
   t: Translator;
   visibility: ConversationContentVisibility;
 }) {
-  const { open, position, popoverRef, setOpen, toggle, triggerRef } =
-    useAnchoredPopover({
-      width: POPOVER_WIDTH,
-    });
   const { hasOptions, options } = useConversationContentToolbarOptions({
     contentCardOrder,
     contentTypeCounts,
     t,
   });
+  const [visibleRowCount, setVisibleRowCount] = useState(options.length);
+  const { open, position, popoverRef, setOpen, toggle, triggerRef } =
+    useAnchoredPopover({
+      ignoreScrollInsidePopover: true,
+      repositionKey: `${options.length}:${visibleRowCount}`,
+      width: POPOVER_WIDTH,
+    });
   const popoverId = useId();
 
   const limit = normalizeContentCardToolbarLimit(contentCardToolbarLimit);
@@ -79,6 +82,9 @@ export function ConversationContentFilterPopover({
   const tooltipText = summary.hasFoldedHidden
     ? t("conversation.content.filterFoldedHiddenTooltip", {
         count: summary.foldedHiddenCount,
+        types: summary.foldedHiddenLabels.join(
+          t("conversation.content.filterListSeparator"),
+        ),
       })
     : summary.hasHidden
       ? t("conversation.content.filterHiddenTooltip", {
@@ -158,6 +164,7 @@ export function ConversationContentFilterPopover({
                   onOpenCardSettings ? handleOpenCardSettings : undefined
                 }
                 onReset={onReset}
+                onVisibleRowCountChange={setVisibleRowCount}
                 onVisibilityChange={onChange}
                 options={options}
                 t={t}

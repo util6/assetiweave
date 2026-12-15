@@ -266,7 +266,7 @@ describe("ConversationContentFilterPopover trigger", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getByRole("tooltip").textContent).toContain(
-      "折叠区有 1 类卡片已隐藏",
+      "折叠区已隐藏 1 类：Tool",
     );
   });
 });
@@ -292,6 +292,25 @@ describe("ConversationContentFilterPopover open/close", () => {
     openPopover();
     fireEvent.click(triggerButton());
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("ignores internal list scrolls and repositions when filtered rows change", async () => {
+    await renderManyPopover();
+    const trigger = triggerButton();
+    const rectSpy = vi.spyOn(trigger, "getBoundingClientRect");
+
+    openPopover();
+    const callsAfterOpen = rectSpy.mock.calls.length;
+
+    const list = screen.getByRole("list", { name: "当前可用的内容卡片类型" });
+    fireEvent.scroll(list);
+    expect(rectSpy).toHaveBeenCalledTimes(callsAfterOpen);
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: "按名称或作用域搜索卡片类型",
+    });
+    fireEvent.change(searchInput, { target: { value: "MCP" } });
+    expect(rectSpy.mock.calls.length).toBeGreaterThan(callsAfterOpen);
   });
 });
 
@@ -384,6 +403,14 @@ describe("ConversationContentFilterPopover content", () => {
     ]);
 
     fireEvent.change(search, { target: { value: "codex" } });
+    expect(rowLabels()).toEqual([
+      "文件更改",
+      "Tool",
+      "Codex · 计划",
+      "Codex · Skill",
+    ]);
+
+    fireEvent.change(search, { target: { value: "codex 宿主专属" } });
     expect(rowLabels()).toEqual(["Codex · 计划", "Codex · Skill"]);
 
     fireEvent.change(search, { target: { value: "没有这种类型" } });
