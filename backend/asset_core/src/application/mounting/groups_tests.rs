@@ -131,7 +131,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
             allow_overwrite: true,
         },
     };
-    crate::backend::store::upsert_profile_sqlx(database.pool(), "default", &profile)
+    crate::backend::store::upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("upsert profile");
 
@@ -154,7 +154,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
         last_scanned_at: None,
         last_scan_status: None,
     };
-    crate::backend::store::upsert_source_sqlx(database.pool(), "default", &source)
+    crate::backend::store::upsert_source_sqlx(database.pool(), &source)
         .await
         .expect("upsert source");
 
@@ -181,7 +181,6 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
 
     crate::backend::store::replace_source_assets_sqlx(
         database.pool(),
-        "default",
         &source.id,
         &[asset_a.clone(), asset_b.clone(), asset_c.clone()],
     )
@@ -206,13 +205,12 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
-    crate::backend::store::upsert_asset_group_sqlx(database.pool(), "default", &group)
+    crate::backend::store::upsert_asset_group_sqlx(database.pool(), &group)
         .await
         .expect("upsert asset group");
 
     crate::backend::store::replace_asset_group_members_sqlx(
         database.pool(),
-        "default",
         &group.id,
         std::slice::from_ref(&asset_a.id),
         &[asset_a.clone(), asset_b.clone(), asset_c.clone()],
@@ -298,7 +296,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
     );
 
     // Verify database asset_mounts:
-    let mounts = crate::backend::store::load_asset_mounts_sqlx(database.pool(), "default", None)
+    let mounts = crate::backend::store::load_asset_mounts_sqlx(database.pool(), None)
         .await
         .expect("load asset mounts");
     let mount_a = mounts

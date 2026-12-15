@@ -1,9 +1,9 @@
-//! Per-tenant domain revision identity (#345 / T13, Spec 02 #331).
+//! Global domain revision identity (#345 / T13, #438 / T05).
 //!
 //! Cross-process "did state change?" checks read a single fixed-size table
-//! (`state_revisions`, one row per tenant + domain). The domain set is a
+//! (`state_revisions`, one row per domain). The domain set is a
 //! compile-time enum so no write path can drift into a bare string typo, and
-//! the six identifiers are the only legal persisted values.
+//! the five identifiers are the only legal persisted values.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 /// The bounded set of synchronized state domains.
 ///
 /// Every domain maps to exactly one persisted identifier ([`StateDomain::as_str`])
-/// and one row per tenant in `state_revisions`.
+/// and one row in `state_revisions`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -28,22 +28,19 @@ pub enum StateDomain {
     AssetSources,
     /// Application settings saves.
     Settings,
-    /// Tenant creation, rename and activation switches.
-    Tenants,
 }
 
 impl StateDomain {
     /// Every domain, in a stable order (persisted read order and JSON order).
-    pub const ALL: [StateDomain; 6] = [
+    pub const ALL: [StateDomain; 5] = [
         StateDomain::Conversations,
         StateDomain::Adapters,
         StateDomain::Accounts,
         StateDomain::AssetSources,
         StateDomain::Settings,
-        StateDomain::Tenants,
     ];
 
-    /// Number of domains; a tenant never holds more rows than this.
+    /// Number of domains; `state_revisions` never holds more rows than this.
     pub const COUNT: usize = Self::ALL.len();
 
     /// The persisted identifier. This is the single source of truth for the
@@ -55,7 +52,6 @@ impl StateDomain {
             StateDomain::Accounts => "accounts",
             StateDomain::AssetSources => "asset_sources",
             StateDomain::Settings => "settings",
-            StateDomain::Tenants => "tenants",
         }
     }
 

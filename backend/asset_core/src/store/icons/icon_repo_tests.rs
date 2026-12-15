@@ -21,7 +21,6 @@ fn catalog_entry(key: &str, source: BrandIconSource, svg: &str) -> BrandIconCata
 
 fn override_row(key: &str, svg: Option<&str>, accent: Option<&str>) -> BrandIconOverride {
     BrandIconOverride {
-        tenant_id: TENANT.to_string(),
         brand_key: key.to_string(),
         display_icon: None,
         svg_content: svg.map(str::to_string),
@@ -30,15 +29,12 @@ fn override_row(key: &str, svg: Option<&str>, accent: Option<&str>) -> BrandIcon
     }
 }
 
-async fn settings_revision(pool: &sqlx::SqlitePool, tenant_id: &str) -> i64 {
-    sqlx::query_scalar(
-        "SELECT COALESCE(MAX(revision), 0) FROM state_revisions WHERE tenant_id = ?1 AND domain = ?2",
-    )
-    .bind(tenant_id)
-    .bind(StateDomain::Settings.as_str())
-    .fetch_one(pool)
-    .await
-    .expect("read settings revision")
+async fn settings_revision(pool: &sqlx::SqlitePool, _tenant_id: &str) -> i64 {
+    sqlx::query_scalar("SELECT COALESCE(MAX(revision), 0) FROM state_revisions WHERE domain = ?1")
+        .bind(StateDomain::Settings.as_str())
+        .fetch_one(pool)
+        .await
+        .expect("read settings revision")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -146,7 +142,7 @@ async fn rewriting_identical_catalog_content_never_bumps_the_revision() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn overrides_are_tenant_scoped_and_win_over_the_catalog() {
+async fn overrides_win_over_the_catalog() {
     let pool = create_test_pool().await;
     upsert_brand_icon_catalog_sqlx(
         &pool,
@@ -162,9 +158,7 @@ async fn overrides_are_tenant_scoped_and_win_over_the_catalog() {
     .await
     .expect("write override");
 
-    let default_view = load_brand_icon_registry_sqlx(&pool, TENANT)
-        .await
-        .expect("view");
+    let default_view = load_brand_icon_registry_sqlx(&pool).await.expect("view");
     let claude = default_view
         .icons
         .iter()
@@ -174,18 +168,6 @@ async fn overrides_are_tenant_scoped_and_win_over_the_catalog() {
     assert_eq!(claude.accent_color.as_deref(), Some("#abcdef"));
     assert_eq!(claude.source, BrandIconSource::User);
     assert!(claude.customized);
-
-    let other_view = load_brand_icon_registry_sqlx(&pool, "tenant-b")
-        .await
-        .expect("other tenant view");
-    let other_claude = other_view
-        .icons
-        .iter()
-        .find(|icon| icon.brand_key == "claude")
-        .expect("claude entry for tenant b");
-    assert_eq!(other_claude.svg_content, "<svg id=\"builtin\"/>");
-    assert!(!other_claude.customized);
-    assert_eq!(other_claude.source, BrandIconSource::Builtin);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -210,9 +192,7 @@ async fn override_only_keys_appear_and_reset_falls_back_to_the_next_layer() {
     .await
     .expect("write override");
 
-    let view = load_brand_icon_registry_sqlx(&pool, TENANT)
-        .await
-        .expect("view");
+    let view = load_brand_icon_registry_sqlx(&pool).await.expect("view");
     let keys = view
         .icons
         .iter()
@@ -229,15 +209,13 @@ async fn override_only_keys_appear_and_reset_falls_back_to_the_next_layer() {
     assert!(custom.customized);
 
     let before = settings_revision(&pool, TENANT).await;
-    let deleted = delete_brand_icon_override_sqlx(&pool, TENANT, "claude")
+    let deleted = delete_brand_icon_override_sqlx(&pool, "claude")
         .await
         .expect("delete override");
     assert!(deleted);
     assert_eq!(settings_revision(&pool, TENANT).await, before + 1);
 
-    let view = load_brand_icon_registry_sqlx(&pool, TENANT)
-        .await
-        .expect("view");
+    let view = load_brand_icon_registry_sqlx(&pool).await.expect("view");
     let claude = view
         .icons
         .iter()
@@ -263,7 +241,7 @@ async fn no_op_override_writes_and_deletes_never_bump_the_revision() {
     assert!(!written);
     assert_eq!(settings_revision(&pool, TENANT).await, before);
 
-    let deleted = delete_brand_icon_override_sqlx(&pool, TENANT, "never-existed")
+    let deleted = delete_brand_icon_override_sqlx(&pool, "never-existed")
         .await
         .expect("delete missing override");
     assert!(!deleted);

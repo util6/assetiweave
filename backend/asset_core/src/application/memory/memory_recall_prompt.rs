@@ -30,7 +30,6 @@ pub fn build_recall_prompt(session: &MemoryRecallSession, turn: &MemoryRecallTur
 
 pub async fn parse_and_validate_recall_output(
     service: &AppService,
-    tenant_id: &str,
     scope: &MemoryScope,
     raw: &str,
 ) -> AppResult<MemoryRecallStructuredOutput> {
@@ -67,7 +66,7 @@ pub async fn parse_and_validate_recall_output(
             continue;
         }
         if !service
-            .recall_session_reference_exists_for_scope(tenant_id, scope, &reference)
+            .recall_session_reference_exists_for_scope(scope, &reference)
             .await?
         {
             return Err(AppError::Validation(
@@ -90,7 +89,7 @@ pub async fn parse_and_validate_recall_output(
             continue;
         }
         if !service
-            .recall_content_reference_exists_for_scope(tenant_id, scope, &reference)
+            .recall_content_reference_exists_for_scope(scope, &reference)
             .await?
         {
             return Err(AppError::Validation(

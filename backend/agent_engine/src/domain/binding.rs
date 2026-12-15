@@ -2,7 +2,6 @@ use std::fmt;
 
 #[derive(Clone, Eq, PartialEq)]
 pub struct PersistentExecutionBinding {
-    pub tenant_id: String,
     pub execution_context_key: String,
     pub provider_session_id: String,
     pub agent_id: String,
@@ -17,7 +16,6 @@ impl fmt::Debug for PersistentExecutionBinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PersistentExecutionBinding")
-            .field("tenant_id", &self.tenant_id)
             .field("execution_context_key", &self.execution_context_key)
             .field("provider_session_id", &"<redacted>")
             .field("agent_id", &self.agent_id)
@@ -34,7 +32,6 @@ impl fmt::Debug for PersistentExecutionBinding {
 pub trait PersistentBindingStorage: Send + Sync {
     async fn load(
         &self,
-        tenant_id: &str,
         execution_context_key: &str,
     ) -> Result<Option<PersistentExecutionBinding>, String>;
 

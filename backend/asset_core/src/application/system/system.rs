@@ -2,29 +2,6 @@ use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
 impl AppService {
-    pub async fn for_tenant(&self, tenant_id: &str) -> AppResult<Self> {
-        let tenant = crate::backend::store::load_tenant_sqlx(self.db.pool(), tenant_id)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("tenant not found: {tenant_id}")))?;
-        let membership = crate::backend::store::load_tenant_membership_sqlx(
-            self.db.pool(),
-            tenant_id,
-            &self.request_context().principal.id,
-        )
-        .await?
-        .ok_or_else(|| AppError::Conflict(format!("tenant membership not found: {tenant_id}")))?;
-        let mut context = self.context.clone();
-        context.tenant = tenant;
-        context.membership = membership;
-        Ok(Self {
-            runtime: self.runtime.clone(),
-            db: self.db.clone(),
-            db_path: self.db_path.clone(),
-            context,
-            agent_execution_port: self.agent_execution_port.clone(),
-        })
-    }
-
     pub async fn open_for_engine() -> AppResult<Self> {
         if let Some(runtime) = crate::backend::infrastructure::runtime::current_process_runtime() {
             return Ok(Self::from_runtime(&runtime));
@@ -43,13 +20,11 @@ impl AppService {
     pub fn from_runtime(
         runtime: &std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
     ) -> Self {
-        let snapshot = runtime.context();
         Self {
             runtime: runtime.clone(),
             db: runtime.db().clone(),
             db_path: runtime.db_path().to_path_buf(),
-            context: snapshot.request_context.clone(),
-            agent_execution_port: snapshot.agent_execution_port.clone(),
+            agent_execution_port: runtime.agent_execution_port(),
         }
     }
 
@@ -94,7 +69,6 @@ impl AppService {
             crate::backend::infrastructure::runtime::AppRuntime::for_test_with_execution_port(
                 service.db_path.clone(),
                 service.db.clone(),
-                service.context.clone(),
                 agent_execution_port.clone(),
             )
             .await;
@@ -102,17 +76,8 @@ impl AppService {
             runtime: runtime.clone(),
             db: service.db,
             db_path: service.db_path,
-            context: service.context,
             agent_execution_port,
         })
-    }
-
-    pub fn request_context(&self) -> &RequestContext {
-        &self.context
-    }
-
-    pub fn tenant_id(&self) -> &str {
-        &self.context.tenant.id
     }
 
     pub fn pool(&self) -> &sqlx::SqlitePool {
@@ -121,18 +86,17 @@ impl AppService {
 
     pub async fn overview(&self) -> AppResult<AppOverview> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
         Ok(AppOverview {
-            source_count: crate::backend::store::count_rows_sqlx(pool, tenant_id, "sources")
+            source_count: crate::backend::store::count_rows_sqlx(pool, "sources")
                 .await
                 .map_err(AppError::external)?,
-            asset_count: crate::backend::store::count_rows_sqlx(pool, tenant_id, "assets")
+            asset_count: crate::backend::store::count_rows_sqlx(pool, "assets")
                 .await
                 .map_err(AppError::external)?,
-            profile_count: crate::backend::store::count_rows_sqlx(pool, tenant_id, "profiles")
+            profile_count: crate::backend::store::count_rows_sqlx(pool, "profiles")
                 .await
                 .map_err(AppError::external)?,
-            last_scan_status: crate::backend::store::latest_scan_status_sqlx(pool, tenant_id)
+            last_scan_status: crate::backend::store::latest_scan_status_sqlx(pool)
                 .await
                 .map_err(AppError::external)?,
         })
@@ -162,7 +126,11 @@ impl AppService {
             crate::backend::infrastructure::target_catalog::TargetCatalog::load_with_overrides(
                 self.runtime.target_catalog_dir(),
             )?;
-        self.reconcile_tenants_with_target_catalog(&catalog).await?;
+        crate::backend::application::system::defaults::seed_defaults_with_catalog(
+            self.pool(),
+            &catalog,
+        )
+        .await?;
         Ok(self.runtime.publish_target_catalog(catalog))
     }
 
@@ -176,27 +144,12 @@ impl AppService {
             crate::backend::infrastructure::target_catalog::TargetCatalog::from_descriptors(
                 descriptors,
             )?;
-        self.reconcile_tenants_with_target_catalog(&catalog).await?;
+        crate::backend::application::system::defaults::seed_defaults_with_catalog(
+            self.pool(),
+            &catalog,
+        )
+        .await?;
         Ok(self.runtime.publish_target_catalog(catalog))
-    }
-
-    async fn reconcile_tenants_with_target_catalog(
-        &self,
-        catalog: &crate::backend::infrastructure::target_catalog::TargetCatalog,
-    ) -> AppResult<()> {
-        let principal_id = self.request_context().principal.id.clone();
-        let tenants =
-            crate::backend::store::list_tenants_for_principal_sqlx(self.pool(), &principal_id)
-                .await?;
-        for tenant in tenants {
-            crate::backend::application::system::defaults::seed_tenant_defaults_with_catalog(
-                self.pool(),
-                &tenant.id,
-                catalog,
-            )
-            .await?;
-        }
-        Ok(())
     }
 
     pub fn logs_get_snapshot(
@@ -250,11 +203,10 @@ impl AppService {
         self.validate_ai_business_bindings(&settings)?;
         self.validate_memory_settings(&settings).await?;
         let home = self.runtime.config().home_dir.clone();
-        // #345: a settings save bumps this tenant's `settings` revision in the
+        // #345: a settings save bumps the `settings` revision in the
         // same transaction as the persisted document.
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_for_tenant_with_home_sqlx(
+        let file = crate::backend::infrastructure::app_settings::save_app_settings_with_revision_and_home_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             settings,
             Some(&home),
         )
@@ -340,7 +292,7 @@ impl AppService {
         let backup_root =
             crate::backend::application::catalog::catalog_ops::skill_backup_root_with_home_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
+                "default",
                 Some(&home),
             )
             .await?;
@@ -348,8 +300,7 @@ impl AppService {
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let source_count = crate::backend::store::count_rows_sqlx(pool, tenant_id, "sources")
+        let source_count = crate::backend::store::count_rows_sqlx(pool, "sources")
             .await
             .map_err(AppError::external)?;
         Ok(json!({
@@ -364,11 +315,6 @@ impl AppService {
                     "name": "sources",
                     "status": "pass",
                     "message": format!("{source_count} sources")
-                },
-                {
-                    "name": "tenant",
-                    "status": "pass",
-                    "message": self.tenant_id()
                 },
                 {
                     "name": "conversation_adapter_runtimes",

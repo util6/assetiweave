@@ -504,7 +504,7 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         created_at: "2026-07-15T00:00:00Z".to_string(),
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
-    let tenant_id = service.tenant_id().to_string();
+    let tenant_id = "default".to_string();
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .map_err(AppError::external)
@@ -556,7 +556,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    let _current_tenant_id = service.tenant_id().to_string();
+    let _current_tenant_id = "default".to_string();
     let adapter = adapter("cross-tenant-preflight", "1.0.0");
     let source = ConversationStream {
         id: "cross-tenant-preflight-source".to_string(),
@@ -569,28 +569,16 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
     let pool = service.db.pool();
-    let other_tenant = service
-        .create_tenant(TenantCreateParams {
-            name: "Other tenant".to_string(),
-            slug: Some("other-tenant".to_string()),
-            set_active: false,
-        })
-        .await
-        .expect("create tenant");
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
-        .expect("seed current tenant adapter");
-    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
-        .await
-        .expect("seed other tenant adapter");
+        .expect("seed adapter");
     crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
-        .expect("seed other tenant source");
+        .expect("seed source");
     let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
         crate::backend::infrastructure::tasks::TaskKind::ConversationSync,
         None,
-    )
-    .with_tenant_id(other_tenant.id.clone());
+    );
     let _ = service
         .runtime
         .task_runtime()
@@ -625,7 +613,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
         .expect("open service");
     let mut builtin = adapter("builtin-preflight", "1.0.0");
     builtin.trust_state = crate::backend::domain::ConversationAdapterTrustState::BuiltIn;
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &builtin)
         .await
         .expect("seed built-in adapter");

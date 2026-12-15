@@ -207,7 +207,7 @@ async fn backfill_consumer_cannot_fall_back_to_a_zero_offset() {
     );
 
     let error = dispatcher
-        .initialize_tenant("default")
+        .initialize()
         .await
         .expect_err("backfill registration must require an explicit migration");
     assert!(error.to_string().contains("backfill-and-cutoff"));
@@ -263,15 +263,13 @@ async fn resident_dispatcher_initializes_offsets_for_all_tenants() {
         ],
     );
     dispatcher
-        .initialize_all_tenants()
+        .initialize()
         .await
         .expect("initialize consumer offsets");
-    let count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM domain_event_consumer_offsets WHERE tenant_id = 'default'",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("count consumer offsets");
+    let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM domain_event_consumer_offsets")
+        .fetch_one(&pool)
+        .await
+        .expect("count consumer offsets");
     assert_eq!(count, 2);
     drop(pool);
     let _ = std::fs::remove_file(&path);
@@ -305,11 +303,10 @@ async fn consumer_failure_is_isolated_and_does_not_block_later_consumers() {
         ],
     );
     dispatcher
-        .initialize_all_tenants()
+        .initialize()
         .await
         .expect("initialize test offsets");
     let event = DomainEvent::conversation_source_committed(
-        "default",
         "sync-isolation",
         "source-isolation",
         1,
@@ -317,17 +314,11 @@ async fn consumer_failure_is_isolated_and_does_not_block_later_consumers() {
     );
     append_test_event_sqlx(&pool, &event).await;
 
-    assert_eq!(
-        dispatcher
-            .dispatch_once("default")
-            .await
-            .expect("dispatch cycle"),
-        1
-    );
+    assert_eq!(dispatcher.dispatch_once().await.expect("dispatch cycle"), 1);
     assert_eq!(failed_calls.load(Ordering::SeqCst), 1);
     assert_eq!(successful_calls.load(Ordering::SeqCst), 1);
     let successful_offset = sqlx::query_scalar::<_, i64>(
-        "SELECT last_seq FROM domain_event_consumer_offsets WHERE consumer_id = 'test.successful' AND tenant_id = 'default'",
+        "SELECT last_seq FROM domain_event_consumer_offsets WHERE consumer_id = 'test.successful'",
     )
     .fetch_one(&pool)
     .await
@@ -337,7 +328,7 @@ async fn consumer_failure_is_isolated_and_does_not_block_later_consumers() {
     // The failed consumer is backed off independently; an immediate cycle does
     // not hot-loop it and still leaves the successful consumer healthy.
     dispatcher
-        .dispatch_once("default")
+        .dispatch_once()
         .await
         .expect("second dispatch cycle");
     assert_eq!(failed_calls.load(Ordering::SeqCst), 1);
@@ -366,11 +357,10 @@ async fn dispatcher_shutdown_is_bounded_when_a_consumer_does_not_cooperate() {
         })],
     ));
     dispatcher
-        .initialize_all_tenants()
+        .initialize()
         .await
         .expect("initialize shutdown offsets");
     let event = DomainEvent::conversation_source_committed(
-        "default",
         "sync-shutdown",
         "source-shutdown",
         1,
@@ -410,16 +400,12 @@ async fn notify_interrupts_idle_wait() {
             delay: Duration::ZERO,
         })],
     ));
-    dispatcher
-        .initialize_all_tenants()
-        .await
-        .expect("initialize offsets");
+    dispatcher.initialize().await.expect("initialize offsets");
 
     let mut handle = dispatcher.start(&tokio::runtime::Handle::current());
 
     // Append event and immediately notify
     let event = DomainEvent::conversation_source_committed(
-        "default",
         "sync-notify",
         "source-notify",
         1,
@@ -469,13 +455,9 @@ async fn cancellation_interrupts_retry_sleep() {
             delay: Duration::ZERO,
         })],
     ));
-    dispatcher
-        .initialize_all_tenants()
-        .await
-        .expect("initialize offsets");
+    dispatcher.initialize().await.expect("initialize offsets");
 
     let event = DomainEvent::conversation_source_committed(
-        "default",
         "sync-cancel-retry",
         "source-cancel-retry",
         1,
@@ -526,13 +508,9 @@ async fn stop_waits_for_tracked_worker_without_dropping_handle() {
             delay: Duration::from_millis(80),
         })],
     ));
-    dispatcher
-        .initialize_all_tenants()
-        .await
-        .expect("initialize offsets");
+    dispatcher.initialize().await.expect("initialize offsets");
 
     let event = DomainEvent::conversation_source_committed(
-        "default",
         "sync-stop-wait",
         "source-stop-wait",
         1,

@@ -4,7 +4,7 @@ use crate::backend;
 use crate::backend::infrastructure::path_utils::app_db_path;
 use crate::init_app_logging;
 
-/// Runs the tenant/session-scoped read-only MCP bridge for Recall Agents.
+/// Runs the session-scoped read-only MCP bridge for Recall Agents.
 /// The bridge intentionally exposes search and locator reads only; mutation
 /// commands are not part of this protocol surface.
 pub fn run_memory_recall_mcp_stdio() {
@@ -42,13 +42,6 @@ pub fn run_memory_recall_mcp_stdio() {
         }
     };
     let service = backend::application::AppService::from_runtime(&runtime);
-    if let Ok(tenant_id) = std::env::var("ASSETIWEAVE_MEMORY_RECALL_TENANT_ID") {
-        if let Err(error) = tokio_runtime.block_on(service.activate_tenant(&tenant_id)) {
-            eprintln!("failed to activate Memory Recall MCP tenant: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    }
     let session_id = std::env::var("ASSETIWEAVE_MEMORY_RECALL_SESSION_ID").unwrap_or_default();
     if session_id.trim().is_empty() {
         eprintln!("Memory Recall MCP session is missing");
@@ -134,7 +127,7 @@ pub(crate) fn memory_recall_mcp_tools_result() -> serde_json::Value {
         "tools": [
             {
                 "name": "memory_recall_search",
-                "description": "Search current tenant Conversation facts with the Recall scope. This tool is read-only.",
+                "description": "Search Conversation facts with the Recall scope. This tool is read-only.",
                 "inputSchema": object(serde_json::json!({
                     "query": { "type": "string" },
                     "since": { "type": ["string", "null"] },

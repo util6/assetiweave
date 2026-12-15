@@ -15,11 +15,10 @@ use super::{
 
 pub async fn load_skill_group_details_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     assets: &[Asset],
 ) -> StoreResult<Vec<AssetGroupDetail>> {
-    let groups = load_asset_groups_by_kind_sqlx(pool, tenant_id, AssetKind::Skill).await?;
-    let manual_members = load_group_members_sqlx(pool, tenant_id).await?;
+    let groups = load_asset_groups_by_kind_sqlx(pool, AssetKind::Skill).await?;
+    let manual_members = load_group_members_sqlx(pool).await?;
     groups
         .into_iter()
         .map(|group| build_group_detail(group, assets, &manual_members))
@@ -28,16 +27,15 @@ pub async fn load_skill_group_details_sqlx(
 
 pub async fn load_skill_group_details_by_ids_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     group_ids: &BTreeSet<String>,
     assets: &[Asset],
 ) -> StoreResult<Vec<AssetGroupDetail>> {
-    let groups = load_asset_groups_by_kind_sqlx(pool, tenant_id, AssetKind::Skill)
+    let groups = load_asset_groups_by_kind_sqlx(pool, AssetKind::Skill)
         .await?
         .into_iter()
         .filter(|group| group_ids.contains(&group.id))
         .collect::<Vec<_>>();
-    let manual_members = load_group_members_sqlx(pool, tenant_id).await?;
+    let manual_members = load_group_members_sqlx(pool).await?;
     groups
         .into_iter()
         .map(|group| build_group_detail(group, assets, &manual_members))
@@ -46,11 +44,10 @@ pub async fn load_skill_group_details_by_ids_sqlx(
 
 pub async fn load_skill_group_detail_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     group_id: &str,
     assets: &[Asset],
 ) -> StoreResult<AssetGroupDetail> {
-    let group = load_asset_group_sqlx(pool, tenant_id, group_id)
+    let group = load_asset_group_sqlx(pool, group_id)
         .await?
         .ok_or_else(|| StoreError::NotFound(format!("asset group not found: {group_id}")))?;
     if group.asset_kind != AssetKind::Skill {
@@ -58,19 +55,14 @@ pub async fn load_skill_group_detail_sqlx(
             "only skill groups are supported".to_string(),
         ));
     }
-    let manual_members = load_group_members_sqlx(pool, tenant_id).await?;
+    let manual_members = load_group_members_sqlx(pool).await?;
     build_group_detail(group, assets, &manual_members)
 }
 
-pub async fn upsert_asset_group_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    group: &AssetGroup,
-) -> StoreResult<()> {
+pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> StoreResult<()> {
     validate_asset_group(group)?;
     let icon_svg = group.icon_svg.as_ref().map(encode_json_app).transpose()?;
     sqlx::query(sql::UPSERT_ASSET_GROUP)
-        .bind(tenant_id)
         .bind(&group.id)
         .bind(group.name.trim())
         .bind(
@@ -100,19 +92,13 @@ pub async fn upsert_asset_group_sqlx(
     Ok(())
 }
 
-pub async fn delete_asset_group_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    group_id: &str,
-) -> StoreResult<()> {
+pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
     sqlx::query(sql::DELETE_ASSET_GROUP_MEMBERS)
-        .bind(tenant_id)
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
     sqlx::query(sql::DELETE_ASSET_GROUP)
-        .bind(tenant_id)
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
@@ -122,12 +108,11 @@ pub async fn delete_asset_group_sqlx(
 
 pub async fn replace_asset_group_members_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     group_id: &str,
     asset_ids: &[String],
     assets: &[Asset],
 ) -> StoreResult<()> {
-    let group = load_asset_group_sqlx(pool, tenant_id, group_id)
+    let group = load_asset_group_sqlx(pool, group_id)
         .await?
         .ok_or_else(|| StoreError::NotFound(format!("asset group not found: {group_id}")))?;
     if group.asset_kind != AssetKind::Skill {
@@ -159,13 +144,11 @@ pub async fn replace_asset_group_members_sqlx(
     let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await?;
     sqlx::query(sql::DELETE_ASSET_GROUP_MEMBERS)
-        .bind(tenant_id)
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
     for asset_id in deduped {
         sqlx::query(sql::INSERT_ASSET_GROUP_MEMBER)
-            .bind(tenant_id)
             .bind(group_id)
             .bind(asset_id)
             .bind(&now)
@@ -176,12 +159,8 @@ pub async fn replace_asset_group_members_sqlx(
     Ok(())
 }
 
-pub async fn delete_orphan_asset_group_members_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<()> {
+pub async fn delete_orphan_asset_group_members_sqlx(pool: &SqlitePool) -> StoreResult<()> {
     sqlx::query(sql::DELETE_ORPHAN_ASSET_GROUP_MEMBERS)
-        .bind(tenant_id)
         .execute(pool)
         .await?;
     Ok(())
@@ -255,11 +234,9 @@ pub fn build_group_detail(
 
 async fn load_asset_groups_by_kind_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     kind: AssetKind,
 ) -> StoreResult<Vec<AssetGroup>> {
     let rows = sqlx::query(sql::LIST_ASSET_GROUPS_BY_KIND)
-        .bind(tenant_id)
         .bind(encode_enum_app(kind)?)
         .fetch_all(pool)
         .await?;
@@ -268,11 +245,9 @@ async fn load_asset_groups_by_kind_sqlx(
 
 async fn load_asset_group_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     group_id: &str,
 ) -> StoreResult<Option<AssetGroup>> {
     let row = sqlx::query(sql::GET_ASSET_GROUP)
-        .bind(tenant_id)
         .bind(group_id)
         .fetch_optional(pool)
         .await?;
@@ -281,10 +256,8 @@ async fn load_asset_group_sqlx(
 
 async fn load_group_members_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<BTreeMap<String, BTreeSet<String>>> {
     let rows = sqlx::query(sql::LIST_ASSET_GROUP_MEMBERS)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await?;
     let mut grouped = BTreeMap::new();

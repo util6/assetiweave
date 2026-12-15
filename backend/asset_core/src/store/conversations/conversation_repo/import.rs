@@ -167,7 +167,6 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         if !batch_changed_session_ids.is_empty() {
             crate::backend::store::bump_state_revision_sqlx(
                 &mut tx,
-                crate::backend::store::DEFAULT_TENANT_ID,
                 crate::backend::domain::StateDomain::Conversations,
             )
             .await?;
@@ -176,7 +175,6 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         crate::backend::store::append_outbox_event_sqlx_tx(
             &mut tx,
             &DomainEvent::conversation_source_committed(
-                crate::backend::store::DEFAULT_TENANT_ID,
                 &sync_run_id,
                 &source.id,
                 revision,
@@ -209,7 +207,6 @@ pub async fn import_conversation_sessions_with_control_sqlx(
     if !missing_or_restored_session_ids.is_empty() {
         crate::backend::store::bump_state_revision_sqlx(
             &mut tx,
-            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Conversations,
         )
         .await?;
@@ -218,7 +215,6 @@ pub async fn import_conversation_sessions_with_control_sqlx(
     crate::backend::store::append_outbox_event_sqlx_tx(
         &mut tx,
         &DomainEvent::conversation_source_committed(
-            crate::backend::store::DEFAULT_TENANT_ID,
             &sync_run_id,
             &source.id,
             revision,

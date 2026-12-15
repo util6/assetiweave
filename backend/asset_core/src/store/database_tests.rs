@@ -858,12 +858,6 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     migrate_database(&db_path).await.expect("migrate database");
 
     let conn = Connection::open(&db_path).expect("open database");
-    let tenant_id = "default";
-
-    conn.execute(
-        "INSERT OR IGNORE INTO tenants (id, name, created_at, updated_at) VALUES (?1, ?1, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-        [tenant_id],
-    ).expect("insert tenant");
 
     conn.execute(
         "INSERT INTO conversation_adapters (id, name, kind, version, enabled, trust_state, capabilities, input_kinds, created_at, updated_at) 
@@ -970,18 +964,7 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
 
     let conn = Connection::open(&db_path).expect("open database");
 
-    // 1. 设置活跃租户为 default，并插入遗留租户 util6
-    conn.execute(
-        "INSERT OR REPLACE INTO tenant_state (principal_id, active_tenant_id, updated_at) VALUES ('local', 'default', '2026-10-24T00:00:00Z')",
-        [],
-    ).expect("insert tenant state");
-
-    conn.execute(
-        "INSERT OR IGNORE INTO tenants (id, name, created_at, updated_at) VALUES ('util6', 'util6', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-        [],
-    ).expect("insert util6 tenant");
-
-    // 2. 插入 default 的会话、轮次、零件（T01 去租户化后不再携带 tenant_id）
+    // 1. 插入会话、轮次、零件（去租户化后不再携带 tenant_id 与 tenants 表）
     conn.execute(
         "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)
          VALUES ('sess-default-1', 'src-1', 'adp-1', 'ext-1', 'Default Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
@@ -1107,11 +1090,6 @@ async fn acceptance_spec_119_last_cwd_materialization_and_redundant_index_remova
         "#,
     )
     .expect("recreate parts with cwd");
-
-    conn.execute(
-        "INSERT OR IGNORE INTO tenants (id, name, created_at, updated_at) VALUES ('default', 'default', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
-        [],
-    ).expect("insert default tenant");
 
     conn.execute(
         "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at)

@@ -40,12 +40,10 @@ pub async fn apply_skill_group_mount_record_with_progress<BeforeItem>(
 where
     BeforeItem: FnMut(usize, usize, &str) -> AppResult<()>,
 {
-    let assets =
-        crate::backend::store::load_assets_sqlx(pool, tenant_id, Some(AssetKind::Skill)).await?;
+    let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
     let detail =
-        crate::backend::store::load_skill_group_detail_sqlx(pool, tenant_id, group_id, &assets)
-            .await?;
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+        crate::backend::store::load_skill_group_detail_sqlx(pool, group_id, &assets).await?;
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
         pool, tenant_id, profile_id,
     )
@@ -138,9 +136,8 @@ where
 {
     let preview = build_skill_group_exclusive_mount_preview_sqlx(pool, tenant_id, input).await?;
     let profile_id = &preview.profile_id;
-    let assets =
-        crate::backend::store::load_assets_sqlx(pool, tenant_id, Some(AssetKind::Skill)).await?;
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+    let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
         pool, tenant_id, profile_id,
     )

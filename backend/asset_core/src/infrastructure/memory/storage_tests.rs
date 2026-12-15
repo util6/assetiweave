@@ -6,7 +6,7 @@ use uuid::Uuid;
 fn test_memory_storage_paths_and_atomic_write_with_redaction() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-storage-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&tmp).expect("create tempdir");
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     assert!(storage.recent_dir().ends_with("recent"));
     assert!(storage.projects_dir().ends_with("projects"));
@@ -47,7 +47,7 @@ fn test_memory_storage_paths_and_atomic_write_with_redaction() {
 #[test]
 fn test_memory_storage_state_atomic_read_write() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-state-test-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     // 1. Initially missing returns None
     assert!(storage.read_project_state("test-slug").unwrap().is_none());
@@ -108,7 +108,7 @@ fn test_memory_storage_state_atomic_read_write() {
 #[test]
 fn test_memory_storage_init_dirs_keeps_cumulative_state_and_no_sessions_dir() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-clear-test-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     // Initialize dirs
     storage.init_dirs().expect("init_dirs");
@@ -149,7 +149,7 @@ fn test_memory_storage_init_dirs_keeps_cumulative_state_and_no_sessions_dir() {
 fn test_read_project_state_merged_absorbs_legacy_unfolded_slug() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-merge-test-{}", Uuid::new_v4()));
     // 生产路径下前缀由宿主机主目录确定性推导，这里显式注入等价前缀。
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default")
+    let storage = MemoryStorage::new_with_root(tmp.clone())
         .with_legacy_slug_prefix(Some("users-fixture".to_string()));
     let canonical = "code-space-foo";
     let legacy = "users-fixture-code-space-foo";
@@ -223,7 +223,7 @@ fn test_read_project_state_merged_absorbs_legacy_unfolded_slug() {
 #[test]
 fn test_read_project_state_merged_readonly_merges_without_side_effects() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-ro-merge-test-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default")
+    let storage = MemoryStorage::new_with_root(tmp.clone())
         .with_legacy_slug_prefix(Some("users-fixture".to_string()));
     let canonical = "code-space-bar";
     let legacy = "users-fixture-code-space-bar";
@@ -296,7 +296,7 @@ fn test_read_project_state_merged_readonly_merges_without_side_effects() {
 #[test]
 fn test_write_project_state_atomic_with_subpath_slug() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-subpath-test-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     let slug = "nested/sub/module-project";
     let state = ProjectMemoryState::new(slug);
@@ -319,7 +319,7 @@ fn test_write_project_state_atomic_with_subpath_slug() {
 #[test]
 fn test_read_project_state_merged_ignores_unrelated_prefixed_state() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-merge-scope-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default")
+    let storage = MemoryStorage::new_with_root(tmp.clone())
         .with_legacy_slug_prefix(Some("users-fixture".to_string()));
 
     // 一个恰好以 `-code-space-foo` 结尾、但不是由 home 前缀推导出来的其它项目
@@ -349,7 +349,7 @@ fn test_read_project_state_merged_ignores_unrelated_prefixed_state() {
 #[test]
 fn test_watermarks_atomic_read_write_and_auto_migration() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-wm-test-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     // 1. Initially missing returns None
     assert!(storage.read_watermarks_raw().unwrap().is_none());
@@ -418,7 +418,7 @@ fn test_watermarks_atomic_read_write_and_auto_migration() {
 #[test]
 fn test_watermarks_migration_preserves_distinct_colliding_full_session_ids() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-wm-collision-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     let sess_a = format!("conversation-session-deadbeef{}", "a".repeat(56));
     let sess_b = format!("conversation-session-deadbeef{}", "b".repeat(56));
@@ -441,6 +441,80 @@ fn test_watermarks_migration_preserves_distinct_colliding_full_session_ids() {
     assert!(migrated.sessions.contains_key(&sess_b));
     assert_eq!(migrated.get_watermark(&sess_a), Some(3));
     assert_eq!(migrated.get_watermark(&sess_b), Some(8));
+
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[test]
+fn test_migrate_legacy_default_dir_flattens_idempotently() {
+    let tmp = std::env::temp_dir().join(format!("assetiweave-mem-flatten-{}", Uuid::new_v4()));
+    let legacy_default = tmp.join("default");
+    std::fs::create_dir_all(legacy_default.join("projects")).unwrap();
+    std::fs::create_dir_all(legacy_default.join("recent")).unwrap();
+    std::fs::create_dir_all(legacy_default.join(".state/projects")).unwrap();
+    std::fs::write(legacy_default.join("MEMORY.md"), "# Global\n").unwrap();
+    std::fs::write(legacy_default.join("projects/alpha.md"), "# Alpha\n").unwrap();
+    std::fs::write(legacy_default.join("recent/2026-12-14.md"), "# Recent\n").unwrap();
+    std::fs::write(legacy_default.join(".state/recent.json"), "{}").unwrap();
+
+    let storage = MemoryStorage::new_with_root(tmp.clone());
+    assert!(storage.global_file().is_file());
+    assert!(storage.projects_dir().join("alpha.md").is_file());
+    assert!(storage.recent_dir().join("2026-12-14.md").is_file());
+    assert!(storage.state_recent_file().is_file());
+    assert!(!legacy_default.exists());
+
+    // Second construction is an idempotent no-op
+    let storage_again = MemoryStorage::new_with_root(tmp.clone());
+    assert_eq!(
+        std::fs::read_to_string(storage_again.global_file()).unwrap(),
+        "# Global\n"
+    );
+
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[test]
+fn test_migrate_legacy_default_dir_merges_existing_subdirs_without_overwriting() {
+    let tmp = std::env::temp_dir().join(format!("assetiweave-mem-merge-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(tmp.join(".state/projects")).unwrap();
+    std::fs::create_dir_all(tmp.join("projects")).unwrap();
+    std::fs::write(tmp.join("projects/existing.md"), "# Existing New\n").unwrap();
+
+    let legacy_default = tmp.join("default");
+    std::fs::create_dir_all(legacy_default.join(".state/projects")).unwrap();
+    std::fs::create_dir_all(legacy_default.join("projects")).unwrap();
+    std::fs::write(legacy_default.join(".state/recent.json"), "{\"ok\":true}").unwrap();
+    std::fs::write(legacy_default.join(".state/projects/a.json"), "{}").unwrap();
+    std::fs::write(legacy_default.join("projects/old.md"), "# Old\n").unwrap();
+
+    let storage = MemoryStorage::new_with_root(tmp.clone());
+    assert!(storage.state_recent_file().is_file());
+    assert!(storage.state_project_file("a").is_file());
+    assert!(storage.projects_dir().join("old.md").is_file());
+    assert_eq!(
+        std::fs::read_to_string(storage.projects_dir().join("existing.md")).unwrap(),
+        "# Existing New\n"
+    );
+    assert!(!legacy_default.exists());
+
+    // Now verify collision keeps destination file intact without overwriting
+    let legacy_collision = tmp.join("default");
+    std::fs::create_dir_all(legacy_collision.join("projects")).unwrap();
+    std::fs::write(
+        legacy_collision.join("projects/existing.md"),
+        "# Legacy Stale\n",
+    )
+    .unwrap();
+    std::fs::write(legacy_collision.join("projects/extra.md"), "# Extra\n").unwrap();
+
+    let _storage2 = MemoryStorage::new_with_root(tmp.clone());
+    assert_eq!(
+        std::fs::read_to_string(tmp.join("projects/existing.md")).unwrap(),
+        "# Existing New\n"
+    );
+    assert!(tmp.join("projects/extra.md").is_file());
+    assert!(legacy_collision.join("projects/existing.md").is_file());
 
     std::fs::remove_dir_all(tmp).ok();
 }

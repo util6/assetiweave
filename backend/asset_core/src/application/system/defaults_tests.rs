@@ -144,129 +144,6 @@ async fn converged_restart_never_writes_existing_profiles() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// #389：真实 `sqlx::migrate!` + `bootstrap_runtime_isolated` + `list_profiles()`
-/// 多租户升级回归：存量库中仍为错误 `@config/...` 默认值的 `opencode` / `cursor`
-/// 在所有租户下均被一次性修正，同时自定义路径（及自定义 Profile）原样保留。
-#[tokio::test]
-async fn migration_and_bootstrap_runtime_fix_bad_defaults_across_tenants_and_keep_custom() {
-    let root = isolated_root("migration-bootstrap-multi-tenant");
-    let db_path = root.join("app.db");
-
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
-        .await
-        .expect("seed initial runtime");
-    let service = AppService::from_runtime(&runtime);
-    let tenant_b = service
-        .create_tenant(crate::backend::application::TenantCreateParams {
-            name: "Tenant B".to_string(),
-            slug: Some("tenant-b".to_string()),
-            set_active: false,
-        })
-        .await
-        .expect("create second tenant");
-    drop(service);
-    drop(runtime);
-
-    let raw_pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&db_path))
-        .await
-        .expect("open raw sqlite pool before replay");
-    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 20261208000001")
-        .execute(&raw_pool)
-        .await
-        .expect("clear 20261208000001 migration ledger");
-
-    for (tenant_id, custom_path) in [
-        ("default", "@config/CustomApp/skills"),
-        (tenant_b.id.as_str(), "~/custom-tenant-b/skills"),
-    ] {
-        for (profile_id, bad_path) in [
-            ("opencode", "@config/opencode/skills"),
-            ("cursor", "@config/Cursor/skills"),
-            ("codex", custom_path),
-        ] {
-            sqlx::query(
-                "UPDATE profiles SET payload = json_set(payload, '$.target_paths', json_array(?1)) WHERE tenant_id = ?2 AND id = ?3",
-            )
-            .bind(bad_path)
-            .bind(tenant_id)
-            .bind(profile_id)
-            .execute(&raw_pool)
-            .await
-            .expect("seed pre-migration profile target_paths");
-        }
-    }
-    raw_pool.close().await;
-
-    let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::Cli)
-        .await
-        .expect("re-run real MIGRATOR + bootstrap_runtime");
-    let service = AppService::from_runtime(&runtime);
-
-    let default_profiles = service
-        .list_profiles()
-        .await
-        .expect("list default profiles");
-    let default_opencode = default_profiles
-        .iter()
-        .find(|profile| profile.id == "opencode")
-        .expect("default opencode");
-    let default_cursor = default_profiles
-        .iter()
-        .find(|profile| profile.id == "cursor")
-        .expect("default cursor");
-    let default_custom = default_profiles
-        .iter()
-        .find(|profile| profile.id == "codex")
-        .expect("default codex");
-    assert_eq!(
-        default_opencode.target_paths,
-        vec!["~/.config/opencode/skills"]
-    );
-    assert_eq!(default_cursor.target_paths, vec!["~/.cursor/skills"]);
-    assert_eq!(
-        default_custom.target_paths,
-        vec!["@config/CustomApp/skills"]
-    );
-
-    service
-        .activate_tenant(&tenant_b.id)
-        .await
-        .expect("activate tenant-b");
-    let tenant_b_service = AppService::from_runtime(&runtime);
-    let tenant_b_profiles = tenant_b_service
-        .list_profiles()
-        .await
-        .expect("list tenant-b profiles");
-    let tenant_b_opencode = tenant_b_profiles
-        .iter()
-        .find(|profile| profile.id == "opencode")
-        .expect("tenant-b opencode");
-    let tenant_b_cursor = tenant_b_profiles
-        .iter()
-        .find(|profile| profile.id == "cursor")
-        .expect("tenant-b cursor");
-    let tenant_b_custom = tenant_b_profiles
-        .iter()
-        .find(|profile| profile.id == "codex")
-        .expect("tenant-b codex");
-    assert_eq!(
-        tenant_b_opencode.target_paths,
-        vec!["~/.config/opencode/skills"]
-    );
-    assert_eq!(tenant_b_cursor.target_paths, vec!["~/.cursor/skills"]);
-    assert_eq!(
-        tenant_b_custom.target_paths,
-        vec!["~/custom-tenant-b/skills"]
-    );
-
-    drop(tenant_b_service);
-    drop(service);
-    drop(runtime);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 /// #389：空库启动仍然补种内置目标 Profile —— 每个内置描述符恰好一条，
 /// 路径取描述符默认值（`ensure_default_profiles_sqlx` 的补种能力保留）。
 #[tokio::test]
@@ -395,18 +272,17 @@ async fn normalize_existing_profiles_migrates_home_paths_before_store_upsert() {
             allow_overwrite: false,
         },
     };
-    crate::backend::store::upsert_profile_sqlx(database.pool(), "default", &profile)
+    crate::backend::store::upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("seed profile with an absolute path");
 
-    normalize_existing_profiles_sqlx(database.pool(), "default")
+    normalize_existing_profiles_sqlx(database.pool())
         .await
         .expect("normalize existing profile paths");
-    let persisted =
-        crate::backend::store::load_profile_sqlx(database.pool(), "default", &profile.id)
-            .await
-            .expect("load normalized profile")
-            .expect("profile exists");
+    let persisted = crate::backend::store::load_profile_sqlx(database.pool(), &profile.id)
+        .await
+        .expect("load normalized profile")
+        .expect("profile exists");
 
     assert_eq!(persisted.target_paths, vec!["~/.codex/skills"]);
     drop(database);

@@ -114,7 +114,6 @@ pub async fn upsert_conversation_adapter_sqlx(
     if adapter_business_state_changed(existing.as_ref(), adapter) {
         crate::backend::store::bump_state_revision_sqlx(
             &mut tx,
-            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Adapters,
         )
         .await
@@ -176,12 +175,12 @@ where
     Ok(())
 }
 
-pub(super) async fn upsert_conversation_adapter_for_all_tenants(
+pub(super) async fn upsert_conversation_adapter_tx(
     tx: &mut Transaction<'_, Sqlite>,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
     upsert_conversation_adapter_with_executor(&mut **tx, adapter).await?;
-    crate::backend::store::bump_state_revision_all_tenants_sqlx(
+    crate::backend::store::bump_state_revision_sqlx(
         tx,
         crate::backend::domain::StateDomain::Adapters,
     )
@@ -208,7 +207,6 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
     // #345: dropping an adapter projection is an `adapters` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
-        crate::backend::store::DEFAULT_TENANT_ID,
         crate::backend::domain::StateDomain::Adapters,
     )
     .await
@@ -253,7 +251,6 @@ pub async fn delete_conversation_adapter_registration_sqlx(
     // #345: unregister / uninstall is an `adapters` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
-        crate::backend::store::DEFAULT_TENANT_ID,
         crate::backend::domain::StateDomain::Adapters,
     )
     .await

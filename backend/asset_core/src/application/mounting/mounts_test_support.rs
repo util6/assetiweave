@@ -101,7 +101,7 @@ impl TestMountContext {
             last_scanned_at: None,
             last_scan_status: None,
         };
-        crate::backend::store::upsert_source_sqlx(service.db.pool(), service.tenant_id(), &source)
+        crate::backend::store::upsert_source_sqlx(service.db.pool(), &source)
             .await
             .unwrap();
 
@@ -109,7 +109,6 @@ impl TestMountContext {
         let asset_b = fixture_asset("skill-b", &source.id, &skill_b_dir);
         crate::backend::store::replace_source_assets_sqlx(
             service.db.pool(),
-            service.tenant_id(),
             &source.id,
             &[asset_a.clone(), asset_b.clone()],
         )
@@ -168,8 +167,7 @@ impl TestMountContext {
             updated_at: now,
         };
         let pool = self.service.db.pool();
-        let tenant = self.service.tenant_id();
-        crate::backend::store::upsert_asset_group_sqlx(pool, tenant, &group)
+        crate::backend::store::upsert_asset_group_sqlx(pool, &group)
             .await
             .unwrap();
         let member_ids = member_asset_ids
@@ -178,7 +176,6 @@ impl TestMountContext {
             .collect::<Vec<_>>();
         crate::backend::store::replace_asset_group_members_sqlx(
             pool,
-            tenant,
             &group.id,
             &member_ids,
             &[self.asset_a.clone(), self.asset_b.clone()],

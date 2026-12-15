@@ -630,7 +630,7 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
     let temp = TempHome::new("migration");
     let bridge = boot(&temp).await;
     let pool = bridge.service.pool();
-    let tenant = bridge.service.tenant_id().to_string();
+    let _tenant = "default".to_string();
     let now = "2026-12-01T00:00:00Z".to_string();
 
     // 造两条存量网页账号：一条有邮箱，一条是空壳；两者都带历史会话。
@@ -643,13 +643,12 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
         ("legacy-empty", None, "legacy-src-b"),
     ] {
         sqlx::query(
-            "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, \
+            "INSERT INTO accounts (id, domain, provider, auth_type, display_name, \
              account_identifier, avatar_url, status, last_verified_at, expires_at, last_error_code, \
              last_error_message, metadata_json, created_at, updated_at) \
-             VALUES (?1, ?2, 'web', 'google', 'browser_profile', 'legacy', ?3, NULL, 'needs_reauth', \
-             NULL, NULL, 'session_expired', 'boom', NULL, ?4, ?4)",
+             VALUES (?1, 'web', 'google', 'browser_profile', 'legacy', ?2, NULL, 'needs_reauth', \
+             NULL, NULL, 'session_expired', 'boom', NULL, ?3, ?3)",
         )
-        .bind(&tenant)
         .bind(id)
         .bind(identifier)
         .bind(&now)
@@ -657,12 +656,11 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
         .await
         .expect("insert legacy account");
         sqlx::query(
-            "INSERT INTO web_sync_account_configs (tenant_id, account_id, site_id, browser_engine, \
+            "INSERT INTO web_sync_account_configs (account_id, site_id, browser_engine, \
              browser_binary_stored_path, profile_stored_path, source_id, keep_alive_enabled, \
              keep_alive_interval_hours, last_synced_at) \
-             VALUES (?1, ?2, 'gemini-web', NULL, NULL, ?3, ?4, 0, 24, NULL)",
+             VALUES (?1, 'gemini-web', NULL, NULL, ?2, ?3, 0, 24, NULL)",
         )
-        .bind(&tenant)
         .bind(id)
         .bind(format!("{id}-profile"))
         .bind(source_id)
@@ -772,28 +770,25 @@ async fn poll_discovery_bumps_account_revision_and_recovers_needs_reauth() {
     let temp = TempHome::new("poll-recovery");
     let bridge = boot(&temp).await;
     let pool = bridge.service.pool();
-    let tenant = bridge.service.tenant_id().to_string();
     let now = "2026-12-01T00:00:00Z".to_string();
 
     sqlx::query(
-        "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, \
+        "INSERT INTO accounts (id, domain, provider, auth_type, display_name, \
          account_identifier, avatar_url, status, last_verified_at, expires_at, last_error_code, \
          last_error_message, metadata_json, created_at, updated_at) \
-         VALUES (?1, 'reauth-acc', 'web', 'google', 'companion_bridge', 'reauth', 'reauth@example.com', \
-         NULL, 'needs_reauth', NULL, NULL, 'stale', 'old error', NULL, ?2, ?2)",
+         VALUES ('reauth-acc', 'web', 'google', 'companion_bridge', 'reauth', 'reauth@example.com', \
+         NULL, 'needs_reauth', NULL, NULL, 'stale', 'old error', NULL, ?1, ?1)",
     )
-    .bind(&tenant)
     .bind(&now)
     .execute(pool)
     .await
     .expect("insert needs_reauth account");
     sqlx::query(
-        "INSERT INTO web_sync_account_configs (tenant_id, account_id, site_id, browser_engine, \
+        "INSERT INTO web_sync_account_configs (account_id, site_id, browser_engine, \
          browser_binary_stored_path, profile_stored_path, source_id, keep_alive_enabled, \
          keep_alive_interval_hours, last_synced_at) \
-         VALUES (?1, 'reauth-acc', 'gemini-web', NULL, NULL, 'reauth-profile', 'reauth-src', 0, 24, NULL)",
+         VALUES ('reauth-acc', 'gemini-web', NULL, NULL, 'reauth-profile', 'reauth-src', 0, 24, NULL)",
     )
-    .bind(&tenant)
     .execute(pool)
     .await
     .expect("insert config");
@@ -913,29 +908,26 @@ async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells()
     {
         let bridge = boot(&temp).await;
         let pool = bridge.service.pool();
-        let tenant = bridge.service.tenant_id().to_string();
         let now = "2026-12-01T00:00:00Z".to_string();
 
         sqlx::query(
-            "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, \
+            "INSERT INTO accounts (id, domain, provider, auth_type, display_name, \
              account_identifier, avatar_url, status, last_verified_at, expires_at, last_error_code, \
              last_error_message, metadata_json, created_at, updated_at) \
-             VALUES (?1, 'zombie-empty', 'web', 'google', 'cookie_jar', 'zombie', NULL, NULL, \
-             'needs_reauth', NULL, NULL, NULL, NULL, NULL, ?2, ?2)",
+             VALUES ('zombie-empty', 'web', 'google', 'cookie_jar', 'zombie', NULL, NULL, \
+             'needs_reauth', NULL, NULL, NULL, NULL, NULL, ?1, ?1)",
         )
-        .bind(&tenant)
         .bind(&now)
         .execute(pool)
         .await
         .expect("insert zombie account");
         sqlx::query(
-            "INSERT INTO web_sync_account_configs (tenant_id, account_id, site_id, browser_engine, \
+            "INSERT INTO web_sync_account_configs (account_id, site_id, browser_engine, \
              browser_binary_stored_path, profile_stored_path, source_id, keep_alive_enabled, \
              keep_alive_interval_hours, last_synced_at) \
-             VALUES (?1, 'zombie-empty', 'gemini-web', NULL, NULL, 'zombie-profile', \
+             VALUES ('zombie-empty', 'gemini-web', NULL, NULL, 'zombie-profile', \
              'zombie-stream', 0, 24, NULL)",
         )
-        .bind(&tenant)
         .execute(pool)
         .await
         .expect("insert zombie config");

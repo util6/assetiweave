@@ -19,7 +19,7 @@ fn start_conversation_data_maintenance_background(
     audit_params: ConversationDataAuditParams,
     repair_params: Option<ConversationDataRepairParams>,
 ) -> RuntimeAppResult<ConversationDataMaintenanceTaskSnapshot> {
-    let tenant_id = runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let dry_run = repair_params
         .as_ref()
         .map(|params| params.dry_run)
@@ -167,7 +167,7 @@ pub(crate) fn repair_conversation_data(
 pub(crate) fn get_conversation_data_maintenance_task(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Option<ConversationDataMaintenanceTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .conversation_data_maintenance_snapshot_for_tenant(&tenant_id)
@@ -177,7 +177,7 @@ pub(crate) fn get_conversation_data_maintenance_task(
 pub(crate) fn list_conversation_data_maintenance_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<ConversationDataMaintenanceTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .conversation_data_maintenance_snapshots_for_tenant(&tenant_id)
@@ -188,7 +188,7 @@ pub(crate) fn cancel_conversation_data_maintenance(
     state: State<'_, AppState>,
     params: BackgroundTaskGetParams,
 ) -> RuntimeAppResult<ConversationDataMaintenanceTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .cancel_conversation_data_maintenance_for_tenant(&tenant_id, &params.task_id)

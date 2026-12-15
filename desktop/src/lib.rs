@@ -109,7 +109,7 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
         // plane wiring as the resident host so a broken control plane fails fast.
         let providers = providers_bootstrap::bootstrap_provider_service(
             runtime.pool().clone(),
-            backend::backend::store::DEFAULT_TENANT_ID,
+            "default",
         )
         .await
         .map_err(|error| format!("Provider 控制面初始化失败: {error}"))?;
@@ -224,21 +224,19 @@ pub fn run() {
     // bridge the single `AgentExecutionPort` the runtime hands to every
     // AppService, so translation / prompt-optimization / Memory stop reading the
     // legacy agent market tables.
-    let providers =
-        match tauri::async_runtime::block_on(providers_bootstrap::bootstrap_provider_service(
-            runtime.pool().clone(),
-            backend::backend::store::DEFAULT_TENANT_ID,
-        )) {
-            Ok(providers) => providers,
-            Err(error) => {
-                tracing::error!(
-                    action = "app.startup.providers",
-                    error = %error,
-                    "failed to initialize the provider control plane"
-                );
-                panic!("failed to initialize the provider control plane: {error}");
-            }
-        };
+    let providers = match tauri::async_runtime::block_on(
+        providers_bootstrap::bootstrap_provider_service(runtime.pool().clone(), "default"),
+    ) {
+        Ok(providers) => providers,
+        Err(error) => {
+            tracing::error!(
+                action = "app.startup.providers",
+                error = %error,
+                "failed to initialize the provider control plane"
+            );
+            panic!("failed to initialize the provider control plane: {error}");
+        }
+    };
     runtime.replace_execution_port(providers.execution_bridge.clone());
     let conversation_full_sync_on_startup_enabled = match runtime.backend_settings() {
         Ok(settings) => settings.auto_full_sync_on_startup(),
@@ -698,11 +696,9 @@ pub fn run_engine_stdio() {
             let runtime = AppService::bootstrap_runtime(path, RuntimeRole::Cli)
                 .await
                 .map_err(|error| error.to_string())?;
-            let providers = providers_bootstrap::bootstrap_provider_service(
-                runtime.pool().clone(),
-                backend::backend::store::DEFAULT_TENANT_ID,
-            )
-            .await?;
+            let providers =
+                providers_bootstrap::bootstrap_provider_service(runtime.pool().clone(), "default")
+                    .await?;
             runtime.replace_execution_port(providers.execution_bridge.clone());
             Ok::<_, String>(runtime)
         }) {

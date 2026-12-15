@@ -18,7 +18,7 @@ fn built_in_consumers_declare_their_initial_position() {
 #[tokio::test]
 async fn session_commit_creates_one_durable_phase1_job() {
     let pool = crate::backend::store::test_support::create_test_pool().await;
-    let tenant_id = "default";
+    let _tenant_id = "default";
     let sync_run_id = "sync_1";
     let source_id = "src_1";
     let session_id = "sess_1";
@@ -36,7 +36,6 @@ async fn session_commit_creates_one_durable_phase1_job() {
     .expect("insert session");
 
     let event = DomainEvent::conversation_source_committed(
-        tenant_id,
         sync_run_id,
         source_id,
         1,
@@ -48,7 +47,6 @@ async fn session_commit_creates_one_durable_phase1_job() {
         pool: pool.clone(),
         db_path: std::path::PathBuf::from("/tmp/test_db"),
         consumer_id: consumer.id().to_string(),
-        tenant_id: tenant_id.to_string(),
         batch_last_seq: 1,
     };
 

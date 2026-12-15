@@ -62,11 +62,10 @@ pub struct BrandIconCatalogEntry {
     pub updated_at: String,
 }
 
-/// Tenant scoped user override row (`brand_icon_overrides`).
+/// User override row (`brand_icon_overrides`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BrandIconOverride {
-    pub tenant_id: String,
     pub brand_key: String,
     pub display_icon: Option<String>,
     pub svg_content: Option<String>,
@@ -91,11 +90,10 @@ pub struct BrandIconEntry {
     pub customized: bool,
 }
 
-/// Merged registry view handed to the frontend for one tenant.
+/// Merged registry view handed to the frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BrandIconRegistryView {
-    pub tenant_id: String,
     pub icons: Vec<BrandIconEntry>,
 }
 

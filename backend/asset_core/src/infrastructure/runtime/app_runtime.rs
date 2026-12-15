@@ -14,11 +14,11 @@ use std::{
 
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::{
-    domain::{ConversationAdapter, RequestContext, Tenant},
+    domain::ConversationAdapter,
     infrastructure::agent_execution::unconfigured_execution_port,
     infrastructure::events::{EventDispatcher, EventDispatcherHandle},
     infrastructure::extensions::RegistrySnapshot,
-    store::{self, Database},
+    store::Database,
 };
 use agent_contracts::AgentExecutionPort;
 
@@ -34,14 +34,6 @@ use crate::backend::domain::ConversationAdapterTrustState;
 pub enum RuntimeRole {
     ResidentHost,
     Cli,
-}
-
-/// 绑定到一次请求的不可变上下文快照。
-#[derive(Clone)]
-pub struct RequestContextSnapshot {
-    pub tenant: Tenant,
-    pub request_context: RequestContext,
-    pub agent_execution_port: Arc<dyn AgentExecutionPort>,
 }
 
 const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 20;
@@ -83,9 +75,8 @@ impl ConversationSearchResultCache {
 pub struct AppRuntime {
     pub(super) db_path: PathBuf,
     pub(super) db: Database,
-    pub(super) context: ArcSwap<RequestContextSnapshot>,
+    pub(super) agent_execution_port: ArcSwap<Arc<dyn AgentExecutionPort>>,
     pub(super) task_runtime: TaskRuntime,
-    pub(super) context_update_gate: tokio::sync::Mutex<()>,
     pub(super) conversation_import_gate: tokio::sync::Mutex<()>,
     pub(super) shutdown: ShutdownState,
     pub(super) shutdown_gate: tokio::sync::Mutex<()>,
@@ -135,25 +126,18 @@ impl AppRuntime {
         builtin_conversation_adapters: Vec<ConversationAdapter>,
         config: Arc<super::config::RuntimeConfig>,
     ) -> InfraResult<Arc<Self>> {
-        let context = store::load_local_request_context_sqlx(&pool).await?;
         let initial_settings =
             crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(&pool)
                 .await
                 .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
         let db = Database::from_pool(pool);
-        let snapshot = RequestContextSnapshot {
-            tenant: context.tenant.clone(),
-            request_context: context,
-            agent_execution_port: unconfigured_execution_port(),
-        };
 
         let app_runtime = Arc::new(Self {
             db_path,
             db,
-            context: ArcSwap::from_pointee(snapshot),
+            agent_execution_port: ArcSwap::from_pointee(unconfigured_execution_port()),
             task_runtime,
-            context_update_gate: tokio::sync::Mutex::new(()),
             conversation_import_gate: tokio::sync::Mutex::new(()),
             shutdown: ShutdownState::new(),
             shutdown_gate: tokio::sync::Mutex::new(()),
@@ -182,13 +166,11 @@ impl AppRuntime {
     pub async fn for_test(
         db_path: PathBuf,
         db: Database,
-        context: RequestContext,
         agent_execution_port: Arc<dyn AgentExecutionPort>,
     ) -> Arc<Self> {
         Self::for_test_with_target_catalog(
             db_path,
             db,
-            context,
             agent_execution_port,
             TargetCatalog::builtin().expect("test target catalog must be valid"),
         )
@@ -199,7 +181,6 @@ impl AppRuntime {
     pub async fn for_test_with_target_catalog(
         db_path: PathBuf,
         db: Database,
-        context: RequestContext,
         agent_execution_port: Arc<dyn AgentExecutionPort>,
         target_catalog: TargetCatalog,
     ) -> Arc<Self> {
@@ -232,13 +213,8 @@ impl AppRuntime {
         Arc::new(Self {
             db_path,
             db,
-            context: ArcSwap::from_pointee(RequestContextSnapshot {
-                tenant: context.tenant.clone(),
-                request_context: context,
-                agent_execution_port,
-            }),
+            agent_execution_port: ArcSwap::from_pointee(agent_execution_port),
             task_runtime: TaskRuntime::new(),
-            context_update_gate: tokio::sync::Mutex::new(()),
             conversation_import_gate: tokio::sync::Mutex::new(()),
             shutdown: ShutdownState::new(),
             shutdown_gate: tokio::sync::Mutex::new(()),
@@ -268,7 +244,7 @@ impl AppRuntime {
             self.db_path.clone(),
             Vec::new(),
         ));
-        if let Err(error) = dispatcher.initialize_all_tenants().await {
+        if let Err(error) = dispatcher.initialize().await {
             tracing::warn!(
                 action = "app.startup.event_dispatcher",
                 error = %error,
@@ -297,7 +273,7 @@ impl AppRuntime {
             self.db_path.clone(),
             consumers,
         ));
-        dispatcher.initialize_all_tenants().await?;
+        dispatcher.initialize().await?;
         if let Some(runtime_handle) = self.task_runtime.runtime_handle() {
             let handle = dispatcher.start(&runtime_handle);
             if let Ok(mut slot) = self.dispatcher.lock() {
@@ -316,24 +292,9 @@ impl AppRuntime {
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }
-    pub fn context(&self) -> Arc<RequestContextSnapshot> {
-        self.context.load_full()
-    }
-
-    pub fn context_update_gate(&self) -> &tokio::sync::Mutex<()> {
-        &self.context_update_gate
-    }
 
     pub fn conversation_import_gate(&self) -> &tokio::sync::Mutex<()> {
         &self.conversation_import_gate
-    }
-
-    /// Commit an already prepared tenant context snapshot into runtime.
-    /// Returns the active tenant.
-    pub fn commit_tenant_snapshot(&self, snapshot: RequestContextSnapshot) -> Tenant {
-        let tenant = snapshot.tenant.clone();
-        self.context.store(Arc::new(snapshot));
-        tenant
     }
 
     pub fn app_settings_value(&self) -> serde_json::Value {
@@ -365,32 +326,21 @@ impl AppRuntime {
     }
 
     pub fn agent_execution_port(&self) -> Arc<dyn AgentExecutionPort> {
-        self.context().agent_execution_port.clone()
+        (**self.agent_execution_port.load()).clone()
     }
 
-    /// Replaces the execution port bound in the runtime context snapshot.
-    ///
-    /// This is the production seam the composition roots use to install the
-    /// provider control-plane execution bridge in place of the default
-    /// [`crate::backend::infrastructure::agent_execution::UnconfiguredExecutionPort`]
-    /// at startup. Existing `AppService` views clone the snapshot on construction,
-    /// so any service built with [`crate::backend::application::AppService::from_runtime`]
-    /// *after* this call picks up the new port; the active tenant context is
-    /// preserved across the swap.
+    /// Replaces the execution port bound in the runtime.
     pub fn replace_execution_port(&self, port: Arc<dyn AgentExecutionPort>) {
-        let mut snapshot = (*self.context.load_full()).clone();
-        snapshot.agent_execution_port = port;
-        self.context.store(Arc::new(snapshot));
+        self.agent_execution_port.store(Arc::new(port));
     }
 
     #[cfg(test)]
     pub async fn for_test_with_execution_port(
         db_path: PathBuf,
         db: Database,
-        context: RequestContext,
         agent_execution_port: Arc<dyn AgentExecutionPort>,
     ) -> Arc<Self> {
-        Self::for_test(db_path, db, context, agent_execution_port).await
+        Self::for_test(db_path, db, agent_execution_port).await
     }
     pub fn task_runtime(&self) -> &TaskRuntime {
         &self.task_runtime

@@ -88,7 +88,7 @@ pub use system::icons_acp_cache::AcpMarketIconCandidate;
 pub use system::icons_registry::{IconRegistrySourceView, SetIconRegistrySourceParams};
 pub use system::params::{
     BackgroundTaskGetParams, InitializeAppLocaleParams, LogsGetSnapshotParams,
-    LogsWriteOperationParams, SaveAppSettingsParams, TenantCreateParams, UpdateAppShortcutsParams,
+    LogsWriteOperationParams, SaveAppSettingsParams, UpdateAppShortcutsParams,
     UpdateNavigationModelParams,
 };
 pub use system::state_revisions::StateRevisionsView;

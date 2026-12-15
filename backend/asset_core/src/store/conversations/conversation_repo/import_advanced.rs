@@ -166,7 +166,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                 && !chunk_changed.is_empty()
                 && crate::backend::store::bump_state_revision_sqlx(
                     &mut batch_tx,
-                    crate::backend::store::DEFAULT_TENANT_ID,
                     crate::backend::domain::StateDomain::Conversations,
                 )
                 .await
@@ -241,7 +240,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                         let bump_res = if changed_opt.is_some() {
                             crate::backend::store::bump_state_revision_sqlx(
                                 &mut tx,
-                                crate::backend::store::DEFAULT_TENANT_ID,
                                 crate::backend::domain::StateDomain::Conversations,
                             )
                             .await
@@ -317,7 +315,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
             if !missing_ids.is_empty() {
                 crate::backend::store::bump_state_revision_sqlx(
                     &mut tx,
-                    crate::backend::store::DEFAULT_TENANT_ID,
                     crate::backend::domain::StateDomain::Conversations,
                 )
                 .await?;
@@ -380,7 +377,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
         crate::backend::store::append_outbox_event_sqlx_tx(
             &mut final_tx,
             &DomainEvent::conversation_source_committed(
-                crate::backend::store::DEFAULT_TENANT_ID,
                 &sync_run_id,
                 &source.id,
                 revision,

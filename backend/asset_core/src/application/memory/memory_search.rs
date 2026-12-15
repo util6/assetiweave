@@ -86,7 +86,6 @@ impl AppService {
 
             let valid_session_ids = crate::backend::store::filter_valid_recall_sessions_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 record_kind,
                 &session_ids,
             )
@@ -115,7 +114,6 @@ impl AppService {
                     .collect::<Vec<_>>();
                 let parts = crate::backend::store::load_recall_parts_for_turns_sqlx(
                     self.db.pool(),
-                    self.tenant_id(),
                     record_kind,
                     &candidate_turn_ids,
                 )

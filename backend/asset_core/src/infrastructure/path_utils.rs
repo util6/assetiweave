@@ -55,22 +55,12 @@ pub fn app_home_dir() -> InfraResult<PathBuf> {
 }
 
 pub fn default_skill_backup_root() -> InfraResult<PathBuf> {
-    default_skill_backup_root_for_tenant("default")
-}
-
-pub fn default_skill_backup_root_at(home: &Path, tenant_id: &str) -> PathBuf {
-    if tenant_id == "default" {
-        home.join("skills")
-    } else {
-        home.join("tenants")
-            .join(safe_tenant_path_segment(tenant_id))
-            .join("skills")
-    }
-}
-
-pub fn default_skill_backup_root_for_tenant(tenant_id: &str) -> InfraResult<PathBuf> {
     let home = app_home_dir()?;
-    Ok(default_skill_backup_root_at(&home, tenant_id))
+    Ok(default_skill_backup_root_at(&home))
+}
+
+pub fn default_skill_backup_root_at(home: &Path) -> PathBuf {
+    home.join("skills")
 }
 
 pub fn legacy_skill_backup_root() -> InfraResult<PathBuf> {
@@ -461,29 +451,6 @@ pub fn normalize_relative_path(path: &Path) -> String {
             .join("/");
     }
     path.display().to_string().replace('\\', "/")
-}
-
-fn safe_tenant_path_segment(tenant_id: &str) -> String {
-    let mut segment = tenant_id
-        .trim()
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>();
-    while segment.contains("--") {
-        segment = segment.replace("--", "-");
-    }
-    let segment = segment.trim_matches('-');
-    if segment.is_empty() {
-        "default".to_string()
-    } else {
-        segment.to_string()
-    }
 }
 
 pub fn hash_file(path: &Path) -> InfraResult<String> {

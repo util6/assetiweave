@@ -34,17 +34,15 @@ impl AppService {
 
     pub async fn list_accounts(&self, params: AccountListParams) -> AppResult<Vec<AccountView>> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let accounts = list_accounts_sqlx(pool, tenant_id, &params.into_filter())
+        let accounts = list_accounts_sqlx(pool, &params.into_filter())
             .await
             .map_err(AppError::Store)?;
-        let mut configs: HashMap<String, WebSyncAccountConfig> =
-            list_web_sync_configs_sqlx(pool, tenant_id)
-                .await
-                .map_err(AppError::Store)?
-                .into_iter()
-                .map(|config| (config.account_id.clone(), config))
-                .collect();
+        let mut configs: HashMap<String, WebSyncAccountConfig> = list_web_sync_configs_sqlx(pool)
+            .await
+            .map_err(AppError::Store)?
+            .into_iter()
+            .map(|config| (config.account_id.clone(), config))
+            .collect();
         let synced_session_counts = count_web_record_sessions_by_source_sqlx(pool)
             .await
             .map_err(AppError::Store)?;
@@ -127,12 +125,11 @@ impl AppService {
                 .map_err(AppError::Infra)?;
         }
 
-        let tenant_id = self.tenant_id();
         let written = async {
             let mut tx = begin_immediate(self.db.pool())
                 .await
                 .map_err(AppError::Store)?;
-            insert_account_sqlx_tx(&mut tx, tenant_id, &account)
+            insert_account_sqlx_tx(&mut tx, &account)
                 .await
                 .map_err(AppError::Store)?;
             if let Some(plan) = &plan {
@@ -141,7 +138,7 @@ impl AppService {
                         .await
                         .map_err(AppError::Store)?;
                 }
-                insert_web_sync_config_sqlx_tx(&mut tx, tenant_id, &plan.config)
+                insert_web_sync_config_sqlx_tx(&mut tx, &plan.config)
                     .await
                     .map_err(AppError::Store)?;
             }
@@ -178,7 +175,7 @@ impl AppService {
         let mut tx = begin_immediate(self.db.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, self.tenant_id(), &account)
+        update_account_sqlx_tx(&mut tx, &account)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -201,12 +198,11 @@ impl AppService {
         account.last_error_message = None;
         account.updated_at = now.clone();
 
-        let tenant_id = self.tenant_id();
         let web_sync = self.load_web_sync_optional(&account).await?;
         let mut tx = begin_immediate(self.db.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, tenant_id, &account)
+        update_account_sqlx_tx(&mut tx, &account)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -227,7 +223,7 @@ impl AppService {
         let mut tx = begin_immediate(self.db.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, self.tenant_id(), &account)
+        update_account_sqlx_tx(&mut tx, &account)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -284,7 +280,7 @@ impl AppService {
         let mut tx = begin_immediate(self.db.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, self.tenant_id(), &account)
+        update_account_sqlx_tx(&mut tx, &account)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -337,7 +333,7 @@ impl AppService {
         params: AccountDeleteParams,
     ) -> AppResult<AccountDeleteResult> {
         let account = self.require_account(&params.account_id).await?;
-        let tenant_id = self.tenant_id().to_string();
+        let _tenant_id = "default".to_string();
         let web_sync = self.load_web_sync_optional(&account).await?;
 
         let mut tx = begin_immediate(self.db.pool())
@@ -365,14 +361,13 @@ impl AppService {
                 .map_err(AppError::Store)?;
                 crate::backend::store::bump_state_revision_sqlx(
                     &mut tx,
-                    &tenant_id,
                     crate::backend::domain::StateDomain::Conversations,
                 )
                 .await
                 .map_err(AppError::Store)?;
             }
         }
-        delete_account_sqlx_tx(&mut tx, &tenant_id, &account.id)
+        delete_account_sqlx_tx(&mut tx, &account.id)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -450,13 +445,13 @@ impl AppService {
         if !account.is_web() {
             return Ok(None);
         }
-        load_web_sync_config_sqlx(self.db.pool(), self.tenant_id(), &account.id)
+        load_web_sync_config_sqlx(self.db.pool(), &account.id)
             .await
             .map_err(AppError::Store)
     }
 
     pub(super) async fn require_account(&self, account_id: &str) -> AppResult<Account> {
-        load_account_sqlx(self.db.pool(), self.tenant_id(), account_id)
+        load_account_sqlx(self.db.pool(), account_id)
             .await
             .map_err(AppError::Store)?
             .ok_or_else(|| AppError::NotFound(format!("account not found: {account_id}")))

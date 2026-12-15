@@ -3,15 +3,8 @@ use crate::backend::store::load_state_revisions_sqlx;
 use crate::backend::store::test_support::create_test_pool;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn setting_and_toggling_plugin_enablement_persists_and_bumps_all_tenants() {
+async fn setting_and_toggling_plugin_enablement_persists_and_bumps_adapters() {
     let pool = create_test_pool().await;
-    sqlx::query(
-        "INSERT OR IGNORE INTO tenants (id, slug, name, kind, status, created_at, updated_at)
-         VALUES ('tenant-b', 'tenant-b', 'Tenant B', 'local_workspace', 'active', '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z')",
-    )
-    .execute(&pool)
-    .await
-    .expect("seed second tenant");
 
     assert!(!has_any_plugin_enablements_sqlx(&pool).await.unwrap());
     assert!(list_enabled_plugin_ids_sqlx(&pool)
@@ -19,11 +12,7 @@ async fn setting_and_toggling_plugin_enablement_persists_and_bumps_all_tenants()
         .unwrap()
         .is_empty());
 
-    let default_before = load_state_revisions_sqlx(&pool, "default")
-        .await
-        .unwrap()
-        .revision(StateDomain::Adapters);
-    let tenant_b_before = load_state_revisions_sqlx(&pool, "tenant-b")
+    let before = load_state_revisions_sqlx(&pool)
         .await
         .unwrap()
         .revision(StateDomain::Adapters);
@@ -38,18 +27,11 @@ async fn setting_and_toggling_plugin_enablement_persists_and_bumps_all_tenants()
         BTreeSet::from(["com.assetiweave.codex-session".to_string()])
     );
     assert_eq!(
-        load_state_revisions_sqlx(&pool, "default")
+        load_state_revisions_sqlx(&pool)
             .await
             .unwrap()
             .revision(StateDomain::Adapters),
-        default_before + 1
-    );
-    assert_eq!(
-        load_state_revisions_sqlx(&pool, "tenant-b")
-            .await
-            .unwrap()
-            .revision(StateDomain::Adapters),
-        tenant_b_before + 1
+        before + 1
     );
 
     set_plugin_enabled_and_bump_adapters_sqlx(&pool, "com.assetiweave.codex-session", false)
@@ -62,18 +44,18 @@ async fn setting_and_toggling_plugin_enablement_persists_and_bumps_all_tenants()
         .unwrap()
         .is_empty());
     assert_eq!(
-        load_state_revisions_sqlx(&pool, "default")
+        load_state_revisions_sqlx(&pool)
             .await
             .unwrap()
             .revision(StateDomain::Adapters),
-        default_before + 2
+        before + 2
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rolled_back_enablement_transaction_does_not_persist_or_bump() {
     let pool = create_test_pool().await;
-    let baseline = load_state_revisions_sqlx(&pool, "default")
+    let baseline = load_state_revisions_sqlx(&pool)
         .await
         .unwrap()
         .revision(StateDomain::Adapters);
@@ -82,14 +64,14 @@ async fn rolled_back_enablement_transaction_does_not_persist_or_bump() {
     set_plugin_enabled_sqlx_tx(&mut tx, "com.assetiweave.codex-session", true)
         .await
         .expect("write inside tx");
-    bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Adapters)
+    crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Adapters)
         .await
         .expect("bump inside tx");
     tx.rollback().await.expect("rollback");
 
     assert!(!has_any_plugin_enablements_sqlx(&pool).await.unwrap());
     assert_eq!(
-        load_state_revisions_sqlx(&pool, "default")
+        load_state_revisions_sqlx(&pool)
             .await
             .unwrap()
             .revision(StateDomain::Adapters),
@@ -103,7 +85,7 @@ async fn disabling_canonical_id_clearing_bare_alias_leaves_neither_enabled_and_b
     set_plugin_enabled_and_bump_adapters_sqlx(&pool, "claude-code", true)
         .await
         .expect("seed bare alias row");
-    let before = load_state_revisions_sqlx(&pool, "default")
+    let before = load_state_revisions_sqlx(&pool)
         .await
         .unwrap()
         .revision(StateDomain::Adapters);
@@ -127,7 +109,7 @@ async fn disabling_canonical_id_clearing_bare_alias_leaves_neither_enabled_and_b
         "canonical id must be disabled"
     );
     assert_eq!(
-        load_state_revisions_sqlx(&pool, "default")
+        load_state_revisions_sqlx(&pool)
             .await
             .unwrap()
             .revision(StateDomain::Adapters),

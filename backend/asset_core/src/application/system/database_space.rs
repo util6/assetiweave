@@ -60,7 +60,7 @@ impl AppService {
             .build();
         let spec = tasks::TaskSpec::new(
             tasks::TaskKind::DatabaseSpaceReclaim,
-            Some(format!("database-space:{}", self.tenant_id())),
+            Some("database-space".to_string()),
         )
         .with_pipeline(pipeline)
         .with_title("整理数据库空间");

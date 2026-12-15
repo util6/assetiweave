@@ -165,7 +165,7 @@ pub async fn activate_conversation_adapter_package_sqlx(
         }
     }
 
-    upsert_conversation_adapter_for_all_tenants(&mut tx, adapter).await?;
+    upsert_conversation_adapter_tx(&mut tx, adapter).await?;
     upsert_conversation_adapter_package_with_executor(&mut *tx, package).await?;
     sqlx::query(
         r#"
@@ -197,7 +197,7 @@ pub async fn activate_conversation_adapter_workspace_sqlx(
     package: &ConversationAdapterPackage,
 ) -> StoreResult<()> {
     let mut tx = begin_immediate_with_retry(pool, 8).await?;
-    upsert_conversation_adapter_for_all_tenants(&mut tx, adapter).await?;
+    upsert_conversation_adapter_tx(&mut tx, adapter).await?;
     upsert_conversation_adapter_package_with_executor(&mut *tx, package).await?;
     sqlx::query("DELETE FROM app_extension_versions WHERE extension_id = ?1")
         .bind(&package.package_id)
@@ -245,8 +245,8 @@ pub async fn deactivate_conversation_adapter_package_sqlx(
     package.updated_at = now;
 
     upsert_conversation_adapter_package_with_executor(&mut *tx, &package).await?;
-    // #345: uninstall removes the adapter projection across every tenant.
-    crate::backend::store::bump_state_revision_all_tenants_sqlx(
+    // #345: uninstall removes the adapter projection.
+    crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
         crate::backend::domain::StateDomain::Adapters,
     )
@@ -425,7 +425,7 @@ pub async fn delete_conversation_adapter_package_version_sqlx(
             .map_err(StoreError::external)?;
     }
     // #345: package version removal is a package change → `adapters` bump.
-    crate::backend::store::bump_state_revision_all_tenants_sqlx(
+    crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
         crate::backend::domain::StateDomain::Adapters,
     )

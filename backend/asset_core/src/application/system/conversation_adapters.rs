@@ -101,11 +101,8 @@ pub async fn initialize_plugin_enablements_once(
     }
     write_plugin_enablements_marker_tx(&mut tx, seeded).await?;
     if seeded > 0 {
-        store::bump_state_revision_all_tenants_sqlx(
-            &mut tx,
-            crate::backend::domain::StateDomain::Adapters,
-        )
-        .await?;
+        store::bump_state_revision_sqlx(&mut tx, crate::backend::domain::StateDomain::Adapters)
+            .await?;
     }
     tx.commit().await.map_err(AppError::Db)?;
     Ok(seeded)
@@ -220,7 +217,6 @@ pub async fn migrate_legacy_dev_override_packages_on_startup(pool: &SqlitePool) 
 /// explicit promotion/install/registration writes a trusted hash.
 pub async fn seed_discovered_conversation_adapters(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapters: &[ConversationAdapter],
 ) -> AppResult<()> {
     let mut discovered_adapters = adapters.to_vec();
@@ -231,8 +227,8 @@ pub async fn seed_discovered_conversation_adapters(
     store::seed_discovered_conversation_adapters_sqlx(pool, discovered_adapters)
         .await
         .map_err(AppError::external)?;
-    normalize_conversation_paths(pool, tenant_id).await?;
-    reconcile_app_conversation_adapters(pool, tenant_id).await?;
+    normalize_conversation_paths(pool, "default").await?;
+    reconcile_app_conversation_adapters(pool, "default").await?;
     // 对账过程可能投影出市场包适配器（例如从旧版本升级上来的库），其来源行
     // 可能从未播种过。再补一次：只插入缺失行，不触碰用户改动。补播种是尽力
     // 而为，失败不应阻断启动。
@@ -240,7 +236,6 @@ pub async fn seed_discovered_conversation_adapters(
         tracing::warn!(
             target: "assetiweave.operation",
             operation = "app.conversation_adapter.builtin_source_seed",
-            tenant_id = %tenant_id,
             error = %error,
             "builtin conversation source backfill was skipped"
         );

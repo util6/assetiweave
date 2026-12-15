@@ -12,20 +12,20 @@ async fn sqlx_skill_remote_source_round_trips_and_updates_check_result() {
         .expect("open database");
     let mut source = test_remote_source();
 
-    upsert_skill_remote_source_sqlx(database.pool(), "default", &source)
+    upsert_skill_remote_source_sqlx(database.pool(), &source)
         .await
         .expect("upsert skill remote source");
     source.last_checked_at = Some("2026-01-02T00:00:00Z".to_string());
     source.latest_tree_sha = Some("new-tree".to_string());
     source.status = "changed".to_string();
     source.message = Some("Remote Skill changed since import".to_string());
-    update_skill_remote_check_result_sqlx(database.pool(), "default", &source)
+    update_skill_remote_check_result_sqlx(database.pool(), &source)
         .await
         .expect("update check result");
-    let loaded = load_skill_remote_source_sqlx(database.pool(), "default", "asset-a")
+    let loaded = load_skill_remote_source_sqlx(database.pool(), "asset-a")
         .await
         .expect("load remote source");
-    let listed = list_skill_remote_sources_sqlx(database.pool(), "default")
+    let listed = list_skill_remote_sources_sqlx(database.pool())
         .await
         .expect("list remote sources");
 
@@ -54,22 +54,21 @@ async fn sqlx_deletes_orphan_skill_remote_sources() {
 
     crate::backend::store::replace_source_assets_sqlx(
         database.pool(),
-        "default",
         &asset.source_id,
         std::slice::from_ref(&asset),
     )
     .await
     .expect("replace source assets");
-    upsert_skill_remote_source_sqlx(database.pool(), "default", &retained)
+    upsert_skill_remote_source_sqlx(database.pool(), &retained)
         .await
         .expect("upsert retained");
-    upsert_skill_remote_source_sqlx(database.pool(), "default", &orphan)
+    upsert_skill_remote_source_sqlx(database.pool(), &orphan)
         .await
         .expect("upsert orphan");
-    delete_orphan_skill_remote_sources_sqlx(database.pool(), "default")
+    delete_orphan_skill_remote_sources_sqlx(database.pool())
         .await
         .expect("delete orphan remote sources");
-    let listed = list_skill_remote_sources_sqlx(database.pool(), "default")
+    let listed = list_skill_remote_sources_sqlx(database.pool())
         .await
         .expect("list remaining remote sources");
 

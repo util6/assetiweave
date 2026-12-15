@@ -171,9 +171,8 @@ async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color(
     let (service, root) = open_service("legacy-migration").await;
     let pool = service.db.pool();
 
-    // Simulate a tenant that has not migrated yet and has customized shortcut appearance.
-    sqlx::query("DELETE FROM brand_icon_migrations WHERE tenant_id = ?1")
-        .bind(service.tenant_id())
+    // Simulate a database that has not migrated yet and has customized shortcut appearance.
+    sqlx::query("DELETE FROM brand_icon_migrations WHERE id = 'default'")
         .execute(pool)
         .await
         .expect("clear migration marker");
@@ -195,11 +194,11 @@ async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color(
         }],
         view_box: Some("0 0 24 24".to_string()),
     });
-    store::save_app_shortcuts_sqlx(pool, service.tenant_id(), &shortcuts)
+    store::save_app_shortcuts_sqlx(pool, &shortcuts)
         .await
         .expect("save custom shortcut");
 
-    migrate_legacy_shortcut_icons_once(pool, service.tenant_id())
+    migrate_legacy_shortcut_icons_once(pool)
         .await
         .expect("run legacy migration");
 
@@ -222,7 +221,7 @@ async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color(
         .reset_brand_icon_override("codex")
         .await
         .expect("reset codex");
-    migrate_legacy_shortcut_icons_once(pool, service.tenant_id())
+    migrate_legacy_shortcut_icons_once(pool)
         .await
         .expect("re-run startup migration");
     let after_rebootstrap = service.list_brand_icons().await.expect("list after reboot");

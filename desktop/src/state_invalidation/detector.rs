@@ -15,12 +15,9 @@ pub(crate) enum Observation {
     Unchanged,
     /// First observation ever: the baseline was adopted silently.
     Initialized,
-    /// The active tenant moved to a different tenant; the baseline was rebuilt
-    /// from that tenant's rows and nothing is reported.
-    TenantChanged,
-    /// The stored history diverged *backwards* (database restored from a backup,
-    /// tenant recreated). The baseline was rebuilt silently because a monotonic
-    /// "greater than" test can never converge against a lower counter.
+    /// The stored history diverged *backwards* (database restored from a backup).
+    /// The baseline was rebuilt silently because a monotonic "greater than"
+    /// test can never converge against a lower counter.
     BaselineReset,
     /// These domains advanced strictly past the baseline. Baseline updated.
     Advanced(Vec<StateDomain>),
@@ -37,27 +34,16 @@ impl Observation {
     }
 }
 
-/// Per-tenant baseline of the six domain revisions.
-///
-/// One instance is owned by the resident host loop. It is bound to a single
-/// tenant at a time: observing a different tenant discards the baseline instead
-/// of diffing across tenants, which is what keeps a tenant switch from producing
-/// phantom invalidations for every domain.
+/// Baseline of the five domain revisions.
 #[derive(Debug, Default)]
 pub(crate) struct RevisionDetector {
-    tenant_id: Option<String>,
+    initialized: bool,
     baseline: StateRevisions,
 }
 
 impl RevisionDetector {
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    /// Tenant the current baseline belongs to, if any.
-    #[cfg(test)]
-    pub(crate) fn tenant_id(&self) -> Option<&str> {
-        self.tenant_id.as_deref()
     }
 
     #[cfg(test)]
@@ -69,25 +55,17 @@ impl RevisionDetector {
     ///
     /// Rules, in order:
     ///
-    /// 1. A different tenant (or no baseline yet) replaces the baseline wholesale
-    ///    and never reports anything — the host must not treat "I am looking at a
-    ///    tenant for the first time" as "everything changed".
+    /// 1. First observation replaces the baseline wholesale and never reports anything.
     /// 2. Any domain that moved *backwards* is treated as a divergent history and
     ///    also replaces the baseline wholesale, silently.
     /// 3. Otherwise a domain is reported only when its revision is strictly
     ///    greater than the baseline. Equal revisions repeat the previous answer:
     ///    `Unchanged`, so the same revision can never be reported twice.
-    pub(crate) fn observe(&mut self, tenant_id: &str, observed: &StateRevisions) -> Observation {
-        let tenant_changed = self.tenant_id.as_deref() != Some(tenant_id);
-        if tenant_changed {
-            let initialized = self.tenant_id.is_none();
-            self.tenant_id = Some(tenant_id.to_string());
+    pub(crate) fn observe(&mut self, observed: &StateRevisions) -> Observation {
+        if !self.initialized {
+            self.initialized = true;
             self.baseline = observed.clone();
-            return if initialized {
-                Observation::Initialized
-            } else {
-                Observation::TenantChanged
-            };
+            return Observation::Initialized;
         }
 
         let mut advanced: Vec<StateDomain> = Vec::new();

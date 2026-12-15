@@ -153,7 +153,6 @@ async fn every_locally_installed_engine_reaches_ready_with_models() {
             purpose,
             mode: AgentExecutionMode::OneShot,
             prompt: prompt.to_string(),
-            tenant_id: None,
             limits: AgentExecutionLimits::default(),
             recall_tools: None,
             cancellation: ExecutionCancellation::new(),

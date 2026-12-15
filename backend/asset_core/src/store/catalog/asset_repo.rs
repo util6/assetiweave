@@ -9,31 +9,21 @@ use super::{
 
 pub async fn load_assets_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     kind: Option<AssetKind>,
 ) -> StoreResult<Vec<Asset>> {
     let rows = if let Some(kind) = kind {
         sqlx::query(sql::LIST_ASSETS_BY_KIND)
-            .bind(tenant_id)
             .bind(encode_enum_app(kind)?)
             .fetch_all(pool)
             .await?
     } else {
-        sqlx::query(sql::LIST_ASSETS)
-            .bind(tenant_id)
-            .fetch_all(pool)
-            .await?
+        sqlx::query(sql::LIST_ASSETS).fetch_all(pool).await?
     };
     rows.iter().map(map_sqlx_asset_row).collect()
 }
 
-pub async fn load_asset_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    asset_id: &str,
-) -> StoreResult<Option<Asset>> {
+pub async fn load_asset_sqlx(pool: &SqlitePool, asset_id: &str) -> StoreResult<Option<Asset>> {
     sqlx::query(sql::LOAD_ASSET)
-        .bind(tenant_id)
         .bind(asset_id)
         .fetch_optional(pool)
         .await?
@@ -63,19 +53,16 @@ fn map_sqlx_asset_row(row: &SqliteRow) -> StoreResult<Asset> {
 
 pub async fn replace_source_assets_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     assets: &[Asset],
 ) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
     sqlx::query(sql::DELETE_ASSETS_BY_SOURCE)
-        .bind(tenant_id)
         .bind(source_id)
         .execute(&mut *tx)
         .await?;
     for asset in assets {
         sqlx::query(sql::INSERT_ASSET)
-            .bind(tenant_id)
             .bind(&asset.id)
             .bind(&asset.source_id)
             .bind(&asset.name)
@@ -97,15 +84,10 @@ pub async fn replace_source_assets_sqlx(
     Ok(())
 }
 
-pub async fn update_asset_description_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    asset: &Asset,
-) -> StoreResult<()> {
+pub async fn update_asset_description_sqlx(pool: &SqlitePool, asset: &Asset) -> StoreResult<()> {
     let result = sqlx::query(sql::UPDATE_ASSET_DESCRIPTION)
         .bind(&asset.description)
         .bind(&asset.updated_at)
-        .bind(tenant_id)
         .bind(&asset.id)
         .execute(pool)
         .await?;

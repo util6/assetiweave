@@ -17,7 +17,6 @@ fn catalog_row() -> BrandIconCatalogEntry {
 
 fn override_row() -> BrandIconOverride {
     BrandIconOverride {
-        tenant_id: "default".to_string(),
         brand_key: "claude".to_string(),
         display_icon: Some("CC".to_string()),
         svg_content: Some("<svg id=\"custom\"/>".to_string()),

@@ -31,19 +31,17 @@ pub(super) struct SessionGateRow {
 
 pub async fn create_memory_recall_session_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session: &MemoryRecallSession,
 ) -> StoreResult<()> {
     let scope_json = serde_json::to_string(&session.scope).map_err(StoreError::external)?;
     sqlx::query(
         r#"
         INSERT INTO memory_recall_sessions (
-            tenant_id, id, status, scope_json, execution_context_key, agent_id, model,
+            id, status, scope_json, execution_context_key, agent_id, model,
             turn_count, active_turn_id, last_error, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
         "#,
     )
-    .bind(tenant_id)
     .bind(&session.id)
     .bind(session.status.as_str())
     .bind(scope_json)
@@ -62,7 +60,6 @@ pub async fn create_memory_recall_session_sqlx(
 
 pub async fn load_memory_recall_session_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
 ) -> StoreResult<Option<MemoryRecallSession>> {
     let Some(row) = sqlx::query_as::<_, MemoryRecallSessionRow>(
@@ -70,10 +67,9 @@ pub async fn load_memory_recall_session_sqlx(
         SELECT id, status, scope_json, execution_context_key, agent_id, model,
                turn_count, active_turn_id, last_error, created_at, updated_at
         FROM memory_recall_sessions
-        WHERE tenant_id = ?1 AND id = ?2
+        WHERE id = ?1
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_optional(pool)
     .await
@@ -82,7 +78,7 @@ pub async fn load_memory_recall_session_sqlx(
         return Ok(None);
     };
 
-    let turns = load_memory_recall_turns_sqlx(pool, tenant_id, session_id).await?;
+    let turns = load_memory_recall_turns_sqlx(pool, session_id).await?;
     let status = decode_session_status(&row.status)?;
     let scope = serde_json::from_str(&row.scope_json).map_err(StoreError::external)?;
     Ok(Some(MemoryRecallSession {

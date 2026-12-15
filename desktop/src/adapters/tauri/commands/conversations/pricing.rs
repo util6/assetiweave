@@ -65,7 +65,7 @@ pub(crate) async fn get_model_pricing_catalog(
 pub(crate) fn get_model_pricing_sync_task(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Option<crate::backend::application::system::TaskView>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let task_runtime = state
         .background_tasks
         .task_runtime()

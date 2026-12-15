@@ -142,7 +142,6 @@ pub enum AgentExecutionMode {
 #[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct AgentRecallToolScope {
-    pub tenant_id: String,
     pub recall_session_id: String,
     pub database_path: String,
 }
@@ -150,7 +149,6 @@ pub struct AgentRecallToolScope {
 impl fmt::Debug for AgentRecallToolScope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AgentRecallToolScope")
-            .field("tenant_id", &self.tenant_id)
             .field("recall_session_id", &self.recall_session_id)
             .field("database_path", &"<redacted>")
             .finish()
@@ -291,7 +289,6 @@ pub struct AgentExecutionRequest {
     pub purpose: AgentExecutionPurpose,
     pub mode: AgentExecutionMode,
     pub prompt: String,
-    pub tenant_id: Option<String>,
     pub limits: AgentExecutionLimits,
     pub recall_tools: Option<AgentRecallToolScope>,
     pub cancellation: ExecutionCancellation,
@@ -371,7 +368,6 @@ impl fmt::Debug for AgentExecutionRequest {
             .field("purpose", &self.purpose)
             .field("mode", &self.mode)
             .field("prompt", &"<redacted>")
-            .field("tenant_id", &self.tenant_id)
             .field("limits", &self.limits)
             .field("recall_tools", &self.recall_tools)
             .field("cancellation", &self.cancellation)

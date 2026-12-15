@@ -21,11 +21,11 @@ async fn sqlx_app_shortcuts_round_trip_settings_and_enabled_list() {
             .collect::<Vec<_>>();
 
     for profile in &profiles {
-        crate::backend::store::upsert_profile_sqlx(database.pool(), "default", profile)
+        crate::backend::store::upsert_profile_sqlx(database.pool(), profile)
             .await
             .expect("upsert profile");
     }
-    let mut settings = load_app_shortcut_settings_sqlx(database.pool(), "default")
+    let mut settings = load_app_shortcut_settings_sqlx(database.pool())
         .await
         .expect("load settings");
     settings[0].display_icon = "X".to_string();
@@ -39,13 +39,13 @@ async fn sqlx_app_shortcuts_round_trip_settings_and_enabled_list() {
         }],
         view_box: Some("0 0 1 1".to_string()),
     });
-    save_app_shortcuts_sqlx(database.pool(), "default", &settings)
+    save_app_shortcuts_sqlx(database.pool(), &settings)
         .await
         .expect("save shortcuts");
-    let settings = load_app_shortcut_settings_sqlx(database.pool(), "default")
+    let settings = load_app_shortcut_settings_sqlx(database.pool())
         .await
         .expect("reload settings");
-    let enabled = load_app_shortcuts_sqlx(database.pool(), "default")
+    let enabled = load_app_shortcuts_sqlx(database.pool())
         .await
         .expect("reload enabled shortcuts");
 

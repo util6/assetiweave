@@ -11,33 +11,30 @@ fn event_name_never_collides_with_the_task_track() {
 }
 
 #[test]
-fn payload_serializes_with_camel_case_tenant_id() {
-    let payload = StateInvalidatedPayload::from_state_domains(
-        "tenant-a",
-        &[StateDomain::Conversations, StateDomain::Settings],
-    )
+fn payload_serializes_with_camel_case_domains() {
+    let payload = StateInvalidatedPayload::from_state_domains(&[
+        StateDomain::Conversations,
+        StateDomain::Settings,
+    ])
     .expect("non-empty domains");
 
     assert_eq!(
         serde_json::to_string(&payload).expect("serialize"),
-        r#"{"tenantId":"tenant-a","domains":["conversations","settings"]}"#
+        r#"{"domains":["conversations","settings"]}"#
     );
 }
 
 #[test]
 fn empty_domain_lists_never_produce_a_payload() {
-    assert_eq!(
-        StateInvalidatedPayload::from_state_domains("tenant-a", &[]),
-        None
-    );
+    assert_eq!(StateInvalidatedPayload::from_state_domains(&[]), None);
 }
 
 #[test]
 fn duplicate_domains_collapse_to_one_token() {
-    let payload = StateInvalidatedPayload::from_state_domains(
-        "tenant-a",
-        &[StateDomain::Adapters, StateDomain::Adapters],
-    )
+    let payload = StateInvalidatedPayload::from_state_domains(&[
+        StateDomain::Adapters,
+        StateDomain::Adapters,
+    ])
     .expect("non-empty domains");
 
     assert_eq!(payload.domains, vec!["adapters".to_string()]);

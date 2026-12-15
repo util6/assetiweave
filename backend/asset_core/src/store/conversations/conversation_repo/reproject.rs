@@ -314,7 +314,6 @@ pub async fn apply_reprojected_sessions_sqlx(
             crate::backend::store::append_outbox_event_sqlx_tx(
                 &mut final_tx,
                 &DomainEvent::conversation_source_committed(
-                    crate::backend::store::DEFAULT_TENANT_ID,
                     &sync_run_id,
                     &source_id,
                     revision,

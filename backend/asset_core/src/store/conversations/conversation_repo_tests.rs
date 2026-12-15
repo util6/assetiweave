@@ -424,13 +424,6 @@ async fn managed_package_uninstall_disables_runtime_but_preserves_package_versio
         missing_adapter,
         missing_adapter_after_switch,
     ) = async {
-        crate::backend::store::create_local_tenant_sqlx(
-            database.pool(),
-            "local",
-            "Tenant B",
-            Some("tenant-b"),
-        )
-        .await?;
         activate_conversation_adapter_package_sqlx(database.pool(), &adapter, &package, &version)
             .await?;
         let projected_adapter_after_switch =

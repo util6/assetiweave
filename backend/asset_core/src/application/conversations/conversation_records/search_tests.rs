@@ -225,7 +225,7 @@ async fn seed_search_contract_fixture(service: &AppService, root: &std::path::Pa
     };
 
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert contract adapter");

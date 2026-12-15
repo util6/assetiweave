@@ -22,9 +22,9 @@ const RECALL_UNITS_SQL: &str = r#"
     WHERE s.adapter_id <> 'assetiweave-memory-recall'
       AND t.id <> ''
       AND s.user_visible = 1 AND s.execution_origin != 'internal_memory'
-      AND (?2 IS NULL OR s.adapter_id=?2)
-      AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.project_path=?4)
-      AND (?5 IS NULL OR s.id=?5) AND (?6=1 OR s.missing=0)
+      AND (?1 IS NULL OR s.adapter_id=?1)
+      AND (?2 IS NULL OR s.source_id=?2) AND (?3 IS NULL OR s.project_path=?3)
+      AND (?4 IS NULL OR s.id=?4) AND (?5=1 OR s.missing=0)
     UNION ALL
     SELECT 'web', s.source_id, s.id, s.title, NULL, t.id AS turn_id,
            t.turn_index,
@@ -36,9 +36,9 @@ const RECALL_UNITS_SQL: &str = r#"
     JOIN web_record_sessions s ON s.id=t.session_id
     WHERE s.adapter_id <> 'assetiweave-memory-recall'
       AND t.id <> ''
-      AND (?2 IS NULL OR s.adapter_id=?2)
-      AND (?3 IS NULL OR s.source_id=?3) AND ?4 IS NULL
-      AND (?5 IS NULL OR s.id=?5) AND (?6=1 OR s.missing=0)
+      AND (?1 IS NULL OR s.adapter_id=?1)
+      AND (?2 IS NULL OR s.source_id=?2) AND ?3 IS NULL
+      AND (?4 IS NULL OR s.id=?4) AND (?5=1 OR s.missing=0)
   ),
   ranked_turns AS (
     SELECT *,
@@ -61,14 +61,13 @@ const RECALL_UNITS_SQL: &str = r#"
 "#;
 
 const RECALL_UNITS_TIME_FILTER: &str = r#"
-    WHERE (?7 IS NULL OR located_at >= COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ?7), ?7))
-      AND (?8 IS NULL OR located_at <= COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ?8), ?8))
+    WHERE (?6 IS NULL OR located_at >= COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ?6), ?6))
+      AND (?7 IS NULL OR located_at <= COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ?7), ?7))
 "#;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn list_memory_recall_turn_refs_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     scope: &MemoryScope,
     since: Option<&str>,
     until: Option<&str>,
@@ -79,7 +78,6 @@ pub async fn list_memory_recall_turn_refs_sqlx(
     let count_sql =
         format!("{RECALL_UNITS_SQL} SELECT COUNT(*) FROM recall_units{RECALL_UNITS_TIME_FILTER}");
     let total_count: i64 = sqlx::query(AssertSqlSafe(count_sql))
-        .bind(tenant_id)
         .bind(&scope.app_id)
         .bind(&scope.source_id)
         .bind(&scope.project_path)
@@ -95,10 +93,9 @@ pub async fn list_memory_recall_turn_refs_sqlx(
          SELECT record_kind,source_id,session_id,session_title,project_path,turn_id,turn_index
          FROM recall_units{RECALL_UNITS_TIME_FILTER}
          ORDER BY located_at DESC,record_kind,session_id,turn_index,turn_id
-         LIMIT ?9 OFFSET ?10"
+         LIMIT ?8 OFFSET ?9"
     );
     let rows = sqlx::query(AssertSqlSafe(page_sql))
-        .bind(tenant_id)
         .bind(&scope.app_id)
         .bind(&scope.source_id)
         .bind(&scope.project_path)
@@ -146,7 +143,6 @@ fn map_memory_recall_turn_ref(row: &SqliteRow) -> StoreResult<MemoryRecallTurnRe
 
 pub async fn filter_valid_recall_sessions_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     record_kind: MemoryRecordKind,
     session_ids: &[String],
 ) -> StoreResult<std::collections::BTreeSet<String>> {
@@ -200,7 +196,6 @@ pub struct RecallPartFacts {
 
 pub async fn load_recall_parts_for_turns_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     record_kind: MemoryRecordKind,
     turn_ids: &[String],
 ) -> StoreResult<Vec<RecallPartFacts>> {
@@ -238,7 +233,7 @@ pub async fn load_recall_parts_for_turns_sqlx(
                    json_extract(p.attrs_json, '$.file_path') AS file_path
             FROM conversation_parts p
             JOIN conversation_turns t ON t.id = p.turn_id
-            WHERE t.id IN (SELECT value FROM json_each(?2))
+            WHERE t.id IN (SELECT value FROM json_each(?1))
             "#
         }
         MemoryRecordKind::Web => {
@@ -257,12 +252,11 @@ pub async fn load_recall_parts_for_turns_sqlx(
                    NULL AS file_path
             FROM web_record_parts p
             JOIN web_record_turns t ON t.id = p.turn_id
-            WHERE t.id IN (SELECT value FROM json_each(?2))
+            WHERE t.id IN (SELECT value FROM json_each(?1))
             "#
         }
     };
     let rows: Vec<RecallPartFacts> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
-        .bind(tenant_id)
         .bind(turn_ids_json)
         .fetch_all(pool)
         .await

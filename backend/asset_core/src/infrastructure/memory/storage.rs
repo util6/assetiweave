@@ -7,7 +7,6 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub struct MemoryStorage {
     root_dir: PathBuf,
-    tenant: String,
     /// 未折叠便携锚点时的历史 slug 前缀（如 `users-util6`）。
     ///
     /// 由调用方（`AppService::memory_storage`）从宿主机主目录确定性推导后注入。
@@ -22,11 +21,16 @@ impl MemoryStorage {
     /// 应用层唯一入口是 `AppService::memory_storage()`：根目录由运行时配置决定
     /// （生产指向用户主目录，测试/临时库指向数据库同级的隔离目录），
     /// 严禁在业务代码里自行猜测路径。
-    pub fn new_with_root(base_dir: PathBuf, tenant: &str) -> Self {
-        let root_dir = base_dir.join(tenant);
+    pub fn new_with_root(root_dir: PathBuf) -> Self {
+        if let Err(err) = Self::migrate_legacy_default_dir_if_needed(&root_dir) {
+            tracing::warn!(
+                root = %root_dir.display(),
+                error = %err,
+                "failed to migrate legacy default memory directory"
+            );
+        }
         Self {
             root_dir,
-            tenant: tenant.to_string(),
             legacy_slug_prefix: None,
         }
     }
@@ -37,8 +41,37 @@ impl MemoryStorage {
         self
     }
 
-    pub fn tenant(&self) -> &str {
-        &self.tenant
+    /// 若存在历史默认租户子目录 `<root_dir>/default`，以幂等同盘原子重命名将其内容提升至顶层并清理空目录。
+    pub fn migrate_legacy_default_dir_if_needed(root_dir: &Path) -> std::io::Result<bool> {
+        let legacy_dir = root_dir.join("default");
+        if !legacy_dir.is_dir() {
+            return Ok(false);
+        }
+        Self::merge_legacy_dir(&legacy_dir, root_dir)
+    }
+
+    fn merge_legacy_dir(src_dir: &Path, dst_dir: &Path) -> std::io::Result<bool> {
+        let mut moved_any = false;
+        for entry in fs::read_dir(src_dir)? {
+            let entry = entry?;
+            let entry_path = entry.path();
+            let target = dst_dir.join(entry.file_name());
+            if !target.exists() {
+                match fs::rename(&entry_path, &target) {
+                    Ok(()) => moved_any = true,
+                    Err(_) if target.exists() => {}
+                    Err(err) => return Err(err),
+                }
+            } else if entry_path.is_dir() && target.is_dir() {
+                moved_any |= Self::merge_legacy_dir(&entry_path, &target)?;
+            }
+        }
+        if let Ok(mut remaining) = fs::read_dir(src_dir) {
+            if remaining.next().is_none() {
+                let _ = fs::remove_dir(src_dir);
+            }
+        }
+        Ok(moved_any)
     }
 
     pub fn root_dir(&self) -> &Path {
@@ -87,6 +120,7 @@ impl MemoryStorage {
 
     /// Initialize directories without sessions/ directory layer.
     pub fn init_dirs(&self) -> std::io::Result<()> {
+        Self::migrate_legacy_default_dir_if_needed(&self.root_dir)?;
         fs::create_dir_all(self.state_dir())?;
         fs::create_dir_all(self.state_projects_dir())?;
         fs::create_dir_all(self.recent_dir())?;

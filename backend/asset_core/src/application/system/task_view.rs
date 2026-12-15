@@ -16,7 +16,6 @@ pub struct TaskView {
     /// 任务分类命名空间（如 `conversation/sync`）。
     #[serde(default)]
     pub category: String,
-    pub tenant_id: Option<String>,
     pub state: String,
     pub outcome: Option<String>,
     pub started_at: String,
@@ -131,10 +130,6 @@ pub struct TaskCapabilitiesView {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct TaskListParams {
-    #[serde(default, alias = "tenantId")]
-    pub tenant_id: Option<String>,
-    #[serde(default, alias = "allTenants")]
-    pub all_tenants: Option<bool>,
     #[serde(default, alias = "activeOnly")]
     pub active_only: Option<bool>,
 }
@@ -159,8 +154,6 @@ pub struct TaskRetryParams {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct TaskClearParams {
-    #[serde(default, alias = "tenantId")]
-    pub tenant_id: Option<String>,
     #[serde(default, alias = "taskId")]
     pub task_id: Option<String>,
 }
@@ -285,7 +278,6 @@ impl TaskView {
             kind: format!("{:?}", snapshot.kind).to_ascii_lowercase(),
             resource_pool: snapshot.resource_pool.as_str().to_string(),
             title,
-            tenant_id: snapshot.tenant_id.clone(),
             state: state_str.to_string(),
             outcome: outcome_str.map(str::to_string),
             started_at: snapshot.started_at.clone(),

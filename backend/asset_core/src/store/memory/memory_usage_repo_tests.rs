@@ -3,14 +3,12 @@ use sqlx::Row;
 
 async fn count_memory_usage_events_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     memory_kind: &str,
     memory_id: &str,
 ) -> StoreResult<i64> {
     let count = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM memory_usage_events WHERE tenant_id = ?1 AND memory_kind = ?2 AND memory_id = ?3",
+        "SELECT COUNT(*) FROM memory_usage_events WHERE memory_kind = ?1 AND memory_id = ?2",
     )
-    .bind(tenant_id)
     .bind(memory_kind)
     .bind(memory_id)
     .fetch_one(pool)
@@ -20,14 +18,12 @@ async fn count_memory_usage_events_sqlx(
 
 async fn list_memory_usage_events_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     memory_kind: &str,
     memory_id: &str,
 ) -> StoreResult<Vec<(String, String, String)>> {
     let rows = sqlx::query(
-        "SELECT use_kind, use_id, used_at FROM memory_usage_events WHERE tenant_id = ?1 AND memory_kind = ?2 AND memory_id = ?3 ORDER BY used_at, use_kind, use_id",
+        "SELECT use_kind, use_id, used_at FROM memory_usage_events WHERE memory_kind = ?1 AND memory_id = ?2 ORDER BY used_at, use_kind, use_id",
     )
-    .bind(tenant_id)
     .bind(memory_kind)
     .bind(memory_id)
     .fetch_all(pool)
@@ -55,7 +51,7 @@ async fn test_memory_usage_events_record_count_and_list() {
     let pool = database.pool();
 
     // 1. Initial count is 0
-    let count = count_memory_usage_events_sqlx(pool, "default", "recall_session", "session-1")
+    let count = count_memory_usage_events_sqlx(pool, "recall_session", "session-1")
         .await
         .expect("count");
     assert_eq!(count, 0);
@@ -63,7 +59,6 @@ async fn test_memory_usage_events_record_count_and_list() {
     // 2. Record first event
     let recorded = record_memory_usage_event_sqlx(
         pool,
-        "default",
         "recall_session",
         "session-1",
         "recall_turn",
@@ -77,7 +72,6 @@ async fn test_memory_usage_events_record_count_and_list() {
     // 3. Record duplicate event with same primary key
     let duplicate = record_memory_usage_event_sqlx(
         pool,
-        "default",
         "recall_session",
         "session-1",
         "recall_turn",
@@ -91,7 +85,6 @@ async fn test_memory_usage_events_record_count_and_list() {
     // 4. Record second event for different turn
     let second = record_memory_usage_event_sqlx(
         pool,
-        "default",
         "recall_session",
         "session-1",
         "recall_turn",
@@ -102,14 +95,14 @@ async fn test_memory_usage_events_record_count_and_list() {
     .expect("record second event");
     assert!(second);
 
-    // 5. Check count for default tenant
-    let count = count_memory_usage_events_sqlx(pool, "default", "recall_session", "session-1")
+    // 5. Check count
+    let count = count_memory_usage_events_sqlx(pool, "recall_session", "session-1")
         .await
         .expect("count");
     assert_eq!(count, 2);
 
-    // 6. Check list for default tenant
-    let list = list_memory_usage_events_sqlx(pool, "default", "recall_session", "session-1")
+    // 6. Check list
+    let list = list_memory_usage_events_sqlx(pool, "recall_session", "session-1")
         .await
         .expect("list");
     assert_eq!(
@@ -127,24 +120,6 @@ async fn test_memory_usage_events_record_count_and_list() {
             ),
         ]
     );
-
-    // 7. Insert second tenant to test tenant isolation
-    sqlx::query(
-        "INSERT INTO tenants (id, slug, name, kind, status, created_at, updated_at) VALUES ('tenant-b', 'tenant-b', 'Tenant B', 'local_workspace', 'active', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z')",
-    )
-    .execute(pool)
-    .await
-    .expect("insert tenant-b");
-
-    let count_b = count_memory_usage_events_sqlx(pool, "tenant-b", "recall_session", "session-1")
-        .await
-        .expect("count tenant b");
-    assert_eq!(count_b, 0);
-
-    let list_b = list_memory_usage_events_sqlx(pool, "tenant-b", "recall_session", "session-1")
-        .await
-        .expect("list tenant b");
-    assert!(list_b.is_empty());
 
     drop(database);
     std::fs::remove_file(path).ok();

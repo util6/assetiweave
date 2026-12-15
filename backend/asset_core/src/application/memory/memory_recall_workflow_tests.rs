@@ -128,7 +128,6 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
 
     let invalid = parse_and_validate_recall_output(
         &service,
-        "default",
         &MemoryScope::default(),
         r#"{
                 "answer": "引用不存在的记录",
@@ -481,7 +480,7 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
     };
 
     assert!(service
-        .recall_content_reference_exists_for_scope("default", &scope, &legacy_ref)
+        .recall_content_reference_exists_for_scope(&scope, &legacy_ref)
         .await
         .expect("check legacy content reference"));
 

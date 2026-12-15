@@ -14,7 +14,7 @@ pub(crate) fn start_conversation_sync_background(
     >,
     params: ConversationSyncParams,
 ) -> RuntimeAppResult<ConversationSyncTaskSnapshot> {
-    let tenant_id = runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let (snapshot, should_start) =
         background_tasks.begin_conversation_sync_for_tenant(&tenant_id, &params)?;
     if !should_start {
@@ -149,7 +149,7 @@ pub(crate) fn sync_conversations(
 pub(crate) fn get_conversation_sync_task(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Option<ConversationSyncTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .conversation_sync_snapshot_for_tenant(&tenant_id)
@@ -159,7 +159,7 @@ pub(crate) fn get_conversation_sync_task(
 pub(crate) fn list_conversation_sync_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<ConversationSyncTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .conversation_sync_snapshots_for_tenant(&tenant_id)
@@ -170,7 +170,7 @@ pub(crate) fn cancel_conversation_sync(
     state: State<'_, AppState>,
     params: BackgroundTaskGetParams,
 ) -> RuntimeAppResult<ConversationSyncTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .cancel_conversation_sync_for_tenant(&tenant_id, &params.task_id)

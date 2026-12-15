@@ -11,8 +11,6 @@ pub(crate) mod settings;
 #[macro_use]
 pub(crate) mod tasks;
 #[macro_use]
-pub(crate) mod tenants;
-#[macro_use]
 pub(crate) mod tools;
 
 pub(crate) use icons::{
@@ -31,7 +29,6 @@ pub(crate) use settings::{
 pub(crate) use tasks::{
     cancel_public_task, clear_terminal_tasks, get_public_task, list_public_tasks, retry_public_task,
 };
-pub(crate) use tenants::{create_tenant, get_active_tenant, list_tenants, switch_tenant};
 pub(crate) use tools::{
     copy_prompt_card_to_clipboard, get_cli_tools_status, install_cli_tools, logs_get_snapshot,
     logs_open_log_directory, logs_write_operation, reveal_path,

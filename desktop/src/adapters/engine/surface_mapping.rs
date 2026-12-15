@@ -801,26 +801,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "tenant.active",
-        tauri_command: Some("get_active_tenant"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "tenant.create",
-        tauri_command: Some("create_tenant"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "tenant.list",
-        tauri_command: Some("list_tenants"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "tenant.switch",
-        tauri_command: Some("switch_tenant"),
-        note: None,
-    },
-    SurfaceMapping {
         canonical_method: "toggle_asset_mount",
         tauri_command: Some("toggle_asset_mount"),
         note: None,

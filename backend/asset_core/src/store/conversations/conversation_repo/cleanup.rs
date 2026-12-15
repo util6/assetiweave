@@ -383,7 +383,6 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     if sessions_deleted > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             &mut *tx,
-            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Conversations,
         )
         .await

@@ -16,8 +16,7 @@ async fn open_isolated_service(label: &str) -> (AppService, PathBuf) {
 }
 
 async fn revision_row_count(service: &AppService) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions WHERE tenant_id = ?1")
-        .bind(service.tenant_id())
+    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions")
         .fetch_one(service.db.pool())
         .await
         .expect("count revision rows")
@@ -46,7 +45,6 @@ async fn internal_task_and_outbox_writes_never_bump_any_domain() {
     crate::backend::store::append_outbox_event_sqlx_tx(
         &mut tx,
         &crate::backend::domain::conversations::DomainEvent::conversation_source_committed(
-            service.tenant_id(),
             "sync-run-internal-only",
             "source-internal-only",
             1,
@@ -77,7 +75,7 @@ async fn internal_task_and_outbox_writes_never_bump_any_domain() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn reading_revisions_exposes_all_six_domains_without_writing_anything() {
+async fn reading_revisions_exposes_all_five_domains_without_writing_anything() {
     let (service, root) = open_isolated_service("fresh").await;
     let rows_after_bootstrap = revision_row_count(&service).await;
 
@@ -87,7 +85,6 @@ async fn reading_revisions_exposes_all_six_domains_without_writing_anything() {
         .await
         .expect("read revisions again");
 
-    assert_eq!(first.tenant_id, service.tenant_id());
     assert_eq!(
         first.revisions.len(),
         StateDomain::COUNT,
@@ -132,7 +129,6 @@ async fn saving_settings_bumps_only_the_settings_domain() {
         StateDomain::Adapters,
         StateDomain::Accounts,
         StateDomain::AssetSources,
-        StateDomain::Tenants,
     ] {
         assert_eq!(
             view.revision(domain),
@@ -140,36 +136,6 @@ async fn saving_settings_bumps_only_the_settings_domain() {
             "domain {domain} must not move"
         );
     }
-
-    drop(service);
-    fs::remove_dir_all(root).ok();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn creating_a_tenant_bumps_tenants_domain_for_new_and_existing_tenants() {
-    use crate::backend::application::system::params::TenantCreateParams;
-
-    let (service, root) = open_isolated_service("tenant-create").await;
-
-    let tenant = service
-        .create_tenant(TenantCreateParams {
-            name: "Revision Tenant".to_string(),
-            slug: Some("revision-tenant".to_string()),
-            set_active: false,
-        })
-        .await
-        .expect("create tenant");
-
-    let created = crate::backend::store::load_state_revisions_sqlx(service.db.pool(), &tenant.id)
-        .await
-        .expect("read new tenant revisions");
-    assert_eq!(created.revision(StateDomain::Tenants), 1);
-    assert_eq!(created.revision(StateDomain::Conversations), 0);
-
-    // Pre-existing tenant also receives the `tenants` revision bump so a
-    // resident window viewing it wakes up on cross-process tenant creation.
-    let current = service.state_revisions().await.expect("read revisions");
-    assert_eq!(current.revision(StateDomain::Tenants), 1);
 
     drop(service);
     fs::remove_dir_all(root).ok();

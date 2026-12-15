@@ -106,7 +106,7 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         created_at: now.clone(),
         updated_at: now,
     };
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .map_err(AppError::external)
@@ -181,7 +181,6 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
         StateDomain::Accounts,
         StateDomain::AssetSources,
         StateDomain::Settings,
-        StateDomain::Tenants,
     ] {
         assert_eq!(
             view.revision(domain),

@@ -7,8 +7,6 @@ use crate::backend::infrastructure::tasks::{CancelOutcome, TaskFilter};
 impl AppService {
     pub fn list_public_tasks(&self, params: TaskListParams) -> AppResult<Vec<TaskView>> {
         let task_runtime = self.runtime.task_runtime();
-        let current_tenant = self.tenant_id();
-        let all_tenants = params.all_tenants.unwrap_or(false);
         let active_only = params.active_only.unwrap_or(false);
 
         let filter = TaskFilter {
@@ -17,20 +15,13 @@ impl AppService {
             user_visible_only: true,
         };
 
-        let mut snapshots = if all_tenants {
-            task_runtime.list(filter)
-        } else {
-            let target_tenant = params.tenant_id.as_deref().unwrap_or(current_tenant);
-            task_runtime.list_for_tenant(target_tenant, filter)
-        };
+        let mut snapshots = task_runtime.list(filter);
 
-        // Sort: current tenant first, then active tasks first, then by started_at descending (most recent first)
+        // Sort: active tasks first, then by started_at descending (most recent first)
         snapshots.sort_by(|a, b| {
-            let a_is_current = a.tenant_id.as_deref() == Some(current_tenant);
-            let b_is_current = b.tenant_id.as_deref() == Some(current_tenant);
-            b_is_current
-                .cmp(&a_is_current)
-                .then_with(|| b.state.is_active().cmp(&a.state.is_active()))
+            b.state
+                .is_active()
+                .cmp(&a.state.is_active())
                 .then_with(|| b.started_at.cmp(&a.started_at))
         });
 
@@ -109,12 +100,6 @@ impl AppService {
             return Ok(0);
         }
 
-        let tenant_id = if params.tenant_id.as_deref() == Some("*") {
-            None
-        } else {
-            params.tenant_id.as_deref().or(Some(self.tenant_id()))
-        };
-
-        Ok(task_runtime.clear_terminal(tenant_id))
+        Ok(task_runtime.clear_terminal(None))
     }
 }

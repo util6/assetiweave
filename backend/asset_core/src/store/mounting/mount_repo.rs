@@ -10,11 +10,9 @@ use super::{
 
 pub async fn load_asset_mounts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: Option<&str>,
 ) -> StoreResult<Vec<AssetMount>> {
     let rows = sqlx::query(sql::LIST_ASSET_MOUNTS)
-        .bind(tenant_id)
         .bind(asset_id)
         .fetch_all(pool)
         .await?;
@@ -24,11 +22,9 @@ pub async fn load_asset_mounts_sqlx(
 
 pub async fn load_enabled_asset_mounts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     profile_id: Option<&str>,
 ) -> StoreResult<Vec<AssetMount>> {
     let rows = sqlx::query(sql::LIST_ENABLED_ASSET_MOUNTS)
-        .bind(tenant_id)
         .bind(profile_id)
         .fetch_all(pool)
         .await?;
@@ -36,12 +32,8 @@ pub async fn load_enabled_asset_mounts_sqlx(
     rows.iter().map(map_sqlx_mount).collect()
 }
 
-pub async fn delete_orphan_asset_mounts_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<()> {
+pub async fn delete_orphan_asset_mounts_sqlx(pool: &SqlitePool) -> StoreResult<()> {
     sqlx::query(sql::DELETE_ORPHAN_ASSET_MOUNTS)
-        .bind(tenant_id)
         .execute(pool)
         .await?;
     Ok(())
@@ -49,7 +41,6 @@ pub async fn delete_orphan_asset_mounts_sqlx(
 
 pub async fn set_asset_mount_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: &str,
     profile_id: &str,
     enabled: bool,
@@ -58,48 +49,41 @@ pub async fn set_asset_mount_sqlx(
     // #345: mount intent changes are `asset_sources` writes; the bump shares
     // this transaction so a failed write cannot advance the revision.
     let mut tx = pool.begin().await?;
-    let mount =
-        set_asset_mount_tx(&mut tx, tenant_id, asset_id, profile_id, enabled, strategy).await?;
+    let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, enabled, strategy).await?;
     tx.commit().await?;
     Ok(mount)
 }
 
 pub async fn persist_verified_mount_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: &str,
     profile_id: &str,
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let mut tx = pool.begin().await?;
-    let mount =
-        set_asset_mount_tx(&mut tx, tenant_id, asset_id, profile_id, true, strategy).await?;
+    let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, true, strategy).await?;
     tx.commit().await?;
     Ok(mount)
 }
 
 pub async fn persist_verified_unmount_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: &str,
     profile_id: &str,
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let mut tx = pool.begin().await?;
-    let mount =
-        set_asset_mount_tx(&mut tx, tenant_id, asset_id, profile_id, false, strategy).await?;
+    let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, false, strategy).await?;
     tx.commit().await?;
     Ok(mount)
 }
 
 async fn load_asset_mount_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     asset_id: &str,
     profile_id: &str,
 ) -> StoreResult<Option<AssetMount>> {
     sqlx::query(sql::GET_ASSET_MOUNT)
-        .bind(tenant_id)
         .bind(asset_id)
         .bind(profile_id)
         .fetch_optional(&mut **tx)
@@ -110,14 +94,13 @@ async fn load_asset_mount_tx(
 
 async fn set_asset_mount_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     asset_id: &str,
     profile_id: &str,
     enabled: bool,
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let now = Utc::now().to_rfc3339();
-    let created_at = load_asset_mount_tx(tx, tenant_id, asset_id, profile_id)
+    let created_at = load_asset_mount_tx(tx, asset_id, profile_id)
         .await?
         .map(|mount| mount.created_at)
         .unwrap_or_else(|| now.clone());
@@ -129,10 +112,9 @@ async fn set_asset_mount_tx(
         created_at,
         updated_at: now,
     };
-    upsert_asset_mount_tx(tx, tenant_id, &mount).await?;
+    upsert_asset_mount_tx(tx, &mount).await?;
     crate::backend::store::bump_state_revision_sqlx(
         tx,
-        tenant_id,
         crate::backend::domain::StateDomain::AssetSources,
     )
     .await?;
@@ -141,11 +123,9 @@ async fn set_asset_mount_tx(
 
 async fn upsert_asset_mount_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     mount: &AssetMount,
 ) -> StoreResult<()> {
     sqlx::query(sql::UPSERT_ASSET_MOUNT)
-        .bind(tenant_id)
         .bind(&mount.asset_id)
         .bind(&mount.profile_id)
         .bind(if mount.enabled { 1_i64 } else { 0_i64 })

@@ -29,7 +29,7 @@ impl AppService {
         supported_sites: Option<&[String]>,
     ) -> AppResult<SyncConfig> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
+        let _tenant_id = "default";
         let enablement = self.load_plugin_enablement().await?;
         let adapters =
             crate::backend::application::conversations::conversation_storage::list_adapters(pool)
@@ -61,7 +61,6 @@ impl AppService {
 
         let accounts = crate::backend::store::list_accounts_sqlx(
             pool,
-            tenant_id,
             &AccountListFilter {
                 domain: Some(AccountDomain::Web),
                 ..Default::default()
@@ -69,7 +68,7 @@ impl AppService {
         )
         .await
         .map_err(AppError::Store)?;
-        let configs = crate::backend::store::list_web_sync_configs_sqlx(pool, tenant_id)
+        let configs = crate::backend::store::list_web_sync_configs_sqlx(pool)
             .await
             .map_err(AppError::Store)?;
 

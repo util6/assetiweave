@@ -93,7 +93,7 @@ pub(crate) fn backup_skills(
     state: State<'_, AppState>,
     asset_ids: Vec<String>,
 ) -> RuntimeAppResult<SkillBackupTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let (snapshot, should_start) = state
         .background_tasks
         .begin_skill_backup_for_tenant(&tenant_id, asset_ids)?;
@@ -158,7 +158,7 @@ pub(crate) fn backup_skills(
 pub(crate) fn get_skill_backup_task(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Option<SkillBackupTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .skill_backup_snapshot_for_tenant(&tenant_id)
@@ -195,7 +195,7 @@ pub(crate) fn start_skill_acquire(
     state: State<'_, AppState>,
     params: SkillAcquireParams,
 ) -> RuntimeAppResult<RemoteSkillAcquireTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let (snapshot, should_start) = state
         .background_tasks
         .begin_remote_skill_acquire_for_tenant(&tenant_id, &params)?;
@@ -256,7 +256,7 @@ pub(crate) fn get_skill_acquire_task(
     state: State<'_, AppState>,
     task_id: Option<String>,
 ) -> RuntimeAppResult<Option<RemoteSkillAcquireTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     if let Some(task_id) = task_id {
         return Ok(Some(
             state
@@ -275,7 +275,7 @@ pub(crate) fn get_skill_acquire_task(
 pub(crate) fn list_skill_acquire_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<RemoteSkillAcquireTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .remote_skill_acquire_snapshots_for_tenant(&tenant_id)
@@ -287,7 +287,7 @@ pub(crate) fn cancel_skill_acquire_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> RuntimeAppResult<RemoteSkillAcquireTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let snapshot = state
         .background_tasks
         .cancel_remote_skill_acquire_for_tenant(&tenant_id, &task_id)?;

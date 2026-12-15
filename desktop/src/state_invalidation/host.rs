@@ -52,7 +52,7 @@ pub(crate) fn focus_signal() -> (FocusSignal, UnboundedReceiver<()>) {
 pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: UnboundedReceiver<()>) {
     let db_path = runtime.db_path().to_path_buf();
 
-    spawn_revision_pump(&app, &db_path, runtime, focused);
+    spawn_revision_pump(&app, &db_path, focused);
 }
 
 /// Start the control-plane doorbell pump (#378).
@@ -63,7 +63,7 @@ pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: Unbounded
 /// Never blocks startup: an unopenable doorbell disables the channel and logs once.
 pub(crate) fn spawn_provider(
     app: AppHandle,
-    runtime: Arc<AppRuntime>,
+    _runtime: Arc<AppRuntime>,
     control_plane_db_path: PathBuf,
     execution_bridge: Arc<AssetCoreExecutionBridge>,
     focused: UnboundedReceiver<()>,
@@ -81,7 +81,6 @@ pub(crate) fn spawn_provider(
         }
     };
 
-    let tenant_runtime = runtime.clone();
     let visible_app = app.clone();
     let emit_app = app.clone();
     let on_change: ProviderChangeHook = Box::new(move || {
@@ -98,7 +97,6 @@ pub(crate) fn spawn_provider(
     });
     let pump = match ProviderPump::new(
         bell,
-        Box::new(move || tenant_runtime.context().tenant.id.clone()),
         Box::new(move || is_main_window_visible(&visible_app)),
         Some(on_change),
         Box::new(move |payload| emit_invalidated(&emit_app, payload)),
@@ -122,7 +120,6 @@ fn emit_invalidated(app: &AppHandle, payload: StateInvalidatedPayload) {
     if let Err(error) = app.emit(STATE_INVALIDATED_EVENT, &payload) {
         tracing::warn!(
             action = "state_invalidation.emit",
-            tenant_id = %payload.tenant_id,
             domains = %payload.domains.join(","),
             error = %error,
             "failed to emit state-invalidated"
@@ -130,12 +127,7 @@ fn emit_invalidated(app: &AppHandle, payload: StateInvalidatedPayload) {
     }
 }
 
-fn spawn_revision_pump(
-    app: &AppHandle,
-    db_path: &Path,
-    runtime: Arc<AppRuntime>,
-    focused: UnboundedReceiver<()>,
-) {
+fn spawn_revision_pump(app: &AppHandle, db_path: &Path, focused: UnboundedReceiver<()>) {
     let bell = match RevisionBell::open_read_only(db_path) {
         Ok(bell) => bell,
         Err(error) => {
@@ -149,12 +141,10 @@ fn spawn_revision_pump(
         }
     };
 
-    let tenant_runtime = runtime.clone();
     let visible_app = app.clone();
     let emit_app = app.clone();
     let pump = RevisionPump::new(
         bell,
-        Box::new(move || tenant_runtime.context().tenant.id.clone()),
         Box::new(move || is_main_window_visible(&visible_app)),
         Box::new(move |payload| emit_invalidated(&emit_app, payload)),
     );

@@ -20,58 +20,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Some("aiwc overview")
     ),
     command!(
-        "tenant.list",
-        "tenant.list",
-        "List tenants visible to the current local principal",
-        Read,
-        Friendly,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.list_tenants().await,
-        &[],
-        Some("aiwc tenant list")
-    ),
-    command!(
-        "tenant.active",
-        "tenant.active",
-        "Get the active tenant for the current local principal",
-        Read,
-        Friendly,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.active_tenant().await,
-        &[],
-        Some("aiwc tenant active")
-    ),
-    command!(
-        "tenant.create",
-        "tenant.create",
-        "Create a local workspace tenant for the current principal",
-        Write,
-        Friendly,
-        false,
-        crate::backend::application::TenantCreateParams,
-        ServiceAsync => |service, params| service.create_tenant(params).await,
-        &[
-            param!("name", "Tenant display name"),
-            param!("slug", "Tenant stable slug"),
-            param!("set_active", "Switch to the created tenant", ["setActive"]),
-        ],
-        Some("aiwc tenant create <name>")
-    ),
-    command!(
-        "tenant.switch",
-        "tenant.switch",
-        "Switch the active tenant for subsequent local calls",
-        Write,
-        Friendly,
-        false,
-        crate::backend::application::IdParams,
-        ServiceAsync => |service, params| service.switch_tenant(params.id).await,
-        &[param!("id", "Tenant identifier")],
-        Some("aiwc tenant switch <tenant-id>")
-    ),
-    command!(
         "doctor.run",
         "doctor.run",
         "Run local AssetIWeave diagnostics",
@@ -129,58 +77,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.overview().await,
         &[],
-        None
-    ),
-    command!(
-        "list_tenants",
-        "tenant.list",
-        "List tenants visible to the current local principal",
-        Read,
-        App,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.list_tenants().await,
-        &[],
-        None
-    ),
-    command!(
-        "get_active_tenant",
-        "tenant.active",
-        "Get the active tenant for the current local principal",
-        Read,
-        App,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.active_tenant().await,
-        &[],
-        None
-    ),
-    command!(
-        "create_tenant",
-        "tenant.create",
-        "Create a local workspace tenant for the current principal",
-        Write,
-        App,
-        false,
-        crate::backend::application::TenantCreateParams,
-        ServiceAsync => |service, params| service.create_tenant(params).await,
-        &[
-            param!("name", "Tenant display name"),
-            param!("slug", "Tenant stable slug"),
-            param!("set_active", "Switch to the created tenant", ["setActive"]),
-        ],
-        None
-    ),
-    command!(
-        "switch_tenant",
-        "tenant.switch",
-        "Switch the active tenant for subsequent local calls",
-        Write,
-        App,
-        false,
-        crate::backend::application::IdParams,
-        ServiceAsync => |service, params| service.switch_tenant(params.id).await,
-        &[param!("id", "Tenant identifier")],
         None
     ),
     command!(
@@ -433,11 +329,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         crate::backend::application::system::TaskListParams,
         Service => |service, params| service.list_public_tasks(params),
-        &[
-            param!("tenant_id", "Tenant identifier", ["tenantId"]),
-            param!("all_tenants", "Include all tenants", ["allTenants"]),
-            param!("active_only", "Only active tasks", ["activeOnly"]),
-        ],
+        &[param!("active_only", "Only active tasks", ["activeOnly"])],
         None
     ),
     command!(
@@ -485,10 +377,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         crate::backend::application::system::TaskClearParams,
         Service => |service, params| service.clear_terminal_tasks(params),
-        &[
-            param!("tenant_id", "Tenant identifier", ["tenantId"]),
-            param!("task_id", "Task identifier", ["taskId"]),
-        ],
+        &[param!("task_id", "Task identifier", ["taskId"])],
         None
     ),
 ];

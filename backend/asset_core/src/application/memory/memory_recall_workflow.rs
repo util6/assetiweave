@@ -14,9 +14,8 @@ impl AppService {
         scope: &MemoryScope,
         reference: &MemoryRecallContentReference,
     ) -> AppResult<crate::backend::domain::conversations::ConversationBlockDetail> {
-        let tenant_id = self.tenant_id();
         if !self
-            .recall_content_reference_exists_for_scope(tenant_id, scope, reference)
+            .recall_content_reference_exists_for_scope(scope, reference)
             .await?
         {
             return Err(AppError::Validation(
@@ -32,11 +31,9 @@ impl AppService {
             }
         };
         let locator = self
-            .find_matching_recall_locator(tenant_id, record_kind, reference)
+            .find_matching_recall_locator(record_kind, reference)
             .await?
-            .ok_or_else(|| {
-                AppError::NotFound("Recall locator is not readable in this tenant".to_string())
-            })?;
+            .ok_or_else(|| AppError::NotFound("Recall locator is not readable".to_string()))?;
         Ok(crate::backend::store::load_conversation_block_detail_sqlx(
             self.db.pool(),
             record_kind,
@@ -47,7 +44,6 @@ impl AppService {
 
     async fn find_matching_recall_locator(
         &self,
-        _tenant_id: &str,
         record_kind: crate::backend::domain::conversations::ConversationRecordKind,
         reference: &MemoryRecallContentReference,
     ) -> AppResult<Option<crate::backend::domain::conversations::ConversationBlockLocator>> {
@@ -93,12 +89,7 @@ impl AppService {
             updated_at: now,
             turns: Vec::new(),
         };
-        crate::backend::store::create_memory_recall_session_sqlx(
-            self.db.pool(),
-            self.tenant_id(),
-            &session,
-        )
-        .await?;
+        crate::backend::store::create_memory_recall_session_sqlx(self.db.pool(), &session).await?;
         Ok(session)
     }
 
@@ -107,13 +98,9 @@ impl AppService {
         params: MemoryRecallSessionGetParams,
     ) -> AppResult<MemoryRecallSession> {
         let session_id = normalize_recall_id(&params.session_id, "session")?;
-        crate::backend::store::load_memory_recall_session_sqlx(
-            self.db.pool(),
-            self.tenant_id(),
-            &session_id,
-        )
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Recall session not found: {session_id}")))
+        crate::backend::store::load_memory_recall_session_sqlx(self.db.pool(), &session_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Recall session not found: {session_id}")))
     }
 
     pub async fn send_memory_recall_turn(
@@ -157,22 +144,13 @@ impl AppService {
             created_at: now.clone(),
             updated_at: now,
         };
-        crate::backend::store::create_memory_recall_turn_sqlx(
-            self.db.pool(),
-            self.tenant_id(),
-            &turn,
-        )
-        .await?;
+        crate::backend::store::create_memory_recall_turn_sqlx(self.db.pool(), &turn).await?;
 
         let mut history = session.turns.clone();
         history.push(turn.clone());
-        if let Err(error) = self
-            .persist_recall_conversation(self.tenant_id(), &session, &history)
-            .await
-        {
+        if let Err(error) = self.persist_recall_conversation(&session, &history).await {
             let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
                 self.db.pool(),
-                self.tenant_id(),
                 &turn.id,
                 MemoryRecallTurnStatus::Failed,
                 &error.to_string(),
@@ -181,8 +159,7 @@ impl AppService {
             return Err(error);
         }
 
-        self.schedule_memory_recall_turn_for_tenant(self.tenant_id(), &turn.id)
-            .await?;
+        self.schedule_memory_recall_turn(&turn.id).await?;
         self.get_memory_recall_session(MemoryRecallSessionGetParams { session_id })
             .await
     }
@@ -192,17 +169,12 @@ impl AppService {
         params: MemoryRecallTurnCancelParams,
     ) -> AppResult<MemoryRecallSession> {
         let turn_id = normalize_recall_id(&params.turn_id, "turn")?;
-        let turn = crate::backend::store::load_memory_recall_turn_sqlx(
-            self.db.pool(),
-            self.tenant_id(),
-            &turn_id,
-        )
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Recall turn not found: {turn_id}")))?;
+        let turn = crate::backend::store::load_memory_recall_turn_sqlx(self.db.pool(), &turn_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Recall turn not found: {turn_id}")))?;
         let task_id = format!("memory-recall:{turn_id}");
         crate::backend::store::fail_memory_recall_turn_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             &turn.id,
             MemoryRecallTurnStatus::Cancelled,
             "Recall turn cancelled by user",
@@ -215,21 +187,15 @@ impl AppService {
         .await
     }
 
-    pub async fn recover_memory_recall_turns_for_tenant(
-        &self,
-        tenant_id: &str,
-    ) -> AppResult<usize> {
-        let turns = crate::backend::store::list_memory_recall_turns_for_recovery_sqlx(
-            self.db.pool(),
-            tenant_id,
-        )
-        .await?;
+    pub async fn recover_memory_recall_turns(&self) -> AppResult<usize> {
+        let turns =
+            crate::backend::store::list_memory_recall_turns_for_recovery_sqlx(self.db.pool())
+                .await?;
         let mut scheduled = 0;
         for (turn_id, status) in turns {
             if status == MemoryRecallTurnStatus::Running {
                 crate::backend::store::fail_memory_recall_turn_sqlx(
                     self.db.pool(),
-                    tenant_id,
                     &turn_id,
                     MemoryRecallTurnStatus::ResumeUnavailable,
                     "Recall provider execution was interrupted before restart",
@@ -237,8 +203,7 @@ impl AppService {
                 .await?;
                 continue;
             }
-            self.schedule_memory_recall_turn_for_tenant(tenant_id, &turn_id)
-                .await?;
+            self.schedule_memory_recall_turn(&turn_id).await?;
             scheduled += 1;
         }
         Ok(scheduled)
@@ -248,7 +213,6 @@ impl AppService {
 impl AppService {
     pub async fn recall_session_reference_exists_for_scope(
         &self,
-        _tenant_id: &str,
         scope: &MemoryScope,
         reference: &MemoryRecallSessionReference,
     ) -> AppResult<bool> {
@@ -315,7 +279,6 @@ impl AppService {
 
     pub async fn recall_content_reference_exists_for_scope(
         &self,
-        tenant_id: &str,
         scope: &MemoryScope,
         reference: &MemoryRecallContentReference,
     ) -> AppResult<bool> {
@@ -352,7 +315,7 @@ impl AppService {
             return Ok(false);
         }
         Ok(self
-            .find_matching_recall_locator(tenant_id, record_kind, reference)
+            .find_matching_recall_locator(record_kind, reference)
             .await?
             .is_some())
     }

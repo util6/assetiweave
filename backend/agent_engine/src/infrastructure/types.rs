@@ -161,7 +161,6 @@ impl AiExecutionPurpose {
 
 #[derive(Clone)]
 pub struct AiRecallTools {
-    pub tenant_id: String,
     pub recall_session_id: String,
     pub database_path: String,
 }
@@ -170,7 +169,6 @@ impl fmt::Debug for AiRecallTools {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("AiRecallTools")
-            .field("tenant_id", &self.tenant_id)
             .field("recall_session_id", &self.recall_session_id)
             .field("database_path", &"<redacted>")
             .finish()
@@ -217,7 +215,6 @@ pub struct AiExecutionRequest {
     pub limits: AiExecutionLimits,
     pub cancellation: AiExecutionCancellation,
     pub progress: Option<Arc<dyn AiExecutionProgressSink>>,
-    pub tenant_id: Option<String>,
     pub execution_context_key: Option<String>,
     pub binding: Option<crate::domain::PersistentExecutionBinding>,
     pub replay: bool,
@@ -290,7 +287,6 @@ impl fmt::Debug for AiExecutionRequest {
             .field("model", &self.model.as_ref().map(|_| "<redacted>"))
             .field("limits", &self.limits)
             .field("cancellation", &self.cancellation)
-            .field("tenant_id", &self.tenant_id)
             .field("execution_context_key", &self.execution_context_key)
             .field("binding", &self.binding)
             .field("replay", &self.replay)

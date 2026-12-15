@@ -33,8 +33,8 @@ pub use crate::backend::{
         MemoryRecallContentReference, MemoryRecallSearchHit, MemoryRecallSearchResult,
         MemoryRecallSession, MemoryRecallSessionReference, MemoryRecallSessionStatus,
         MemoryRecallStructuredOutput, MemoryRecallTurn, MemoryRecallTurnRef,
-        MemoryRecallTurnStatus, MemoryRecordKind, MemoryScope, RequestContext, Source,
-        SourceOrigin, SourceScannerKind, TargetProfile, Tenant,
+        MemoryRecallTurnStatus, MemoryRecordKind, MemoryScope, Source, SourceOrigin,
+        SourceScannerKind, TargetProfile,
     },
 };
 pub use chrono::Utc;

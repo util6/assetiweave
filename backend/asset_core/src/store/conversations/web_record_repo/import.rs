@@ -43,7 +43,6 @@ pub async fn import_web_record_sessions_sqlx(
         if batch_changed > 0 {
             crate::backend::store::bump_state_revision_sqlx(
                 &mut tx,
-                crate::backend::store::DEFAULT_TENANT_ID,
                 crate::backend::domain::StateDomain::Conversations,
             )
             .await?;
@@ -96,7 +95,6 @@ pub async fn import_web_record_sessions_sqlx_tx(
     if batch_changed > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             tx,
-            crate::backend::store::DEFAULT_TENANT_ID,
             crate::backend::domain::StateDomain::Conversations,
         )
         .await?;

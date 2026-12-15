@@ -111,7 +111,6 @@ fn request(prompt: &str, model: Option<&str>) -> AiExecutionRequest {
         limits: AiExecutionLimits::default(),
         cancellation: AiExecutionCancellation::default(),
         progress: None,
-        tenant_id: None,
         execution_context_key: None,
         binding: None,
         replay: false,

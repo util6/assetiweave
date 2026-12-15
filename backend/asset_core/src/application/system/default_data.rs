@@ -10,22 +10,16 @@ pub fn is_default_app_profile_id(profile_id: &str) -> bool {
     crate::backend::infrastructure::app_registry::is_default_profile_id(profile_id)
 }
 
-pub fn default_sources_for_tenant(tenant_id: &str) -> Vec<Source> {
+pub fn default_sources() -> Vec<Source> {
     let mut sources = vec![crate::backend::domain::system_skill_source(
         "~/.assetiweave/skills/.system".to_string(),
     )];
     let default_skill_root =
-        crate::backend::infrastructure::path_utils::default_skill_backup_root_for_tenant(tenant_id)
+        crate::backend::infrastructure::path_utils::default_skill_backup_root()
             .and_then(|path| {
                 crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(&path)
             })
-            .unwrap_or_else(|_| {
-                if tenant_id == "default" {
-                    "~/.assetiweave/skills".to_string()
-                } else {
-                    format!("~/.assetiweave/tenants/{tenant_id}/skills")
-                }
-            });
+            .unwrap_or_else(|_| "~/.assetiweave/skills".to_string());
     let candidates = [
         (
             "assetiweave-library-skills",
@@ -107,8 +101,8 @@ pub fn default_sources_for_tenant(tenant_id: &str) -> Vec<Source> {
     sources
 }
 
-pub fn active_default_sources_for_tenant(tenant_id: &str) -> Vec<Source> {
-    default_sources_for_tenant(tenant_id)
+pub fn active_default_sources() -> Vec<Source> {
+    default_sources()
         .into_iter()
         .filter(|source| {
             if source.id == "assetiweave-system-skills" || source.id == "assetiweave-library-skills"

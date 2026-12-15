@@ -104,7 +104,6 @@ fn request(model: Option<&str>) -> AiExecutionRequest {
         },
         cancellation: AiExecutionCancellation::default(),
         progress: None,
-        tenant_id: None,
         execution_context_key: None,
         binding: None,
         replay: false,
@@ -146,7 +145,6 @@ async fn t03_fake_acp_events_reach_the_typed_session_sink() {
     let mut execution_request = request(None);
     execution_request.purpose = AiExecutionPurpose::Recall;
     execution_request.recall_tools = Some(AiRecallTools {
-        tenant_id: "tenant-fixture".to_string(),
         recall_session_id: "recall-fixture".to_string(),
         database_path: root.join("fixture.db").to_string_lossy().into_owned(),
     });
@@ -280,7 +278,6 @@ async fn t03_replay_events_are_marked_replay_and_do_not_prompt_again() {
     let backend = AcpExecutionBackend::new(root.join("workspaces"));
     let context_key = "member-replay-fixture";
     let recall_tools = || AiRecallTools {
-        tenant_id: "tenant-fixture".to_string(),
         recall_session_id: "recall-fixture".to_string(),
         database_path: root.join("fixture.db").to_string_lossy().into_owned(),
     };
@@ -679,7 +676,6 @@ async fn persistent_mode_creates_a_stable_binding_and_reuses_resume() {
     let definition = definition("happy", &record);
     let mut first_request = request(None);
     first_request.session_mode = AgentSessionMode::Persistent;
-    first_request.tenant_id = Some("tenant-fixture".to_string());
     first_request.execution_context_key = Some("persistent-context-fixture".to_string());
     let first = backend
         .execute(&definition, first_request)
@@ -693,7 +689,6 @@ async fn persistent_mode_creates_a_stable_binding_and_reuses_resume() {
 
     let mut second_request = request(None);
     second_request.session_mode = AgentSessionMode::Persistent;
-    second_request.tenant_id = Some("tenant-fixture".to_string());
     second_request.execution_context_key = Some("persistent-context-fixture".to_string());
     second_request.binding = Some(binding.clone());
     backend
@@ -703,7 +698,6 @@ async fn persistent_mode_creates_a_stable_binding_and_reuses_resume() {
 
     let mut replay_request = request(None);
     replay_request.session_mode = AgentSessionMode::Persistent;
-    replay_request.tenant_id = Some("tenant-fixture".to_string());
     replay_request.execution_context_key = Some("persistent-context-fixture".to_string());
     replay_request.binding = Some(binding);
     replay_request.replay = true;

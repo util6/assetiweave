@@ -10,7 +10,6 @@ use super::{codec::encode_enum_app, sql};
 
 pub async fn persist_asset_mount_snapshot_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     assets: &[Asset],
     profiles: &[TargetProfile],
     statuses: &[AssetMountStatus],
@@ -38,13 +37,11 @@ pub async fn persist_asset_mount_snapshot_sqlx(
         let now = Utc::now().to_rfc3339();
         if matches!(status.state, PhysicalMountStateDto::Mounted) {
             let created_at: Option<String> = sqlx::query_scalar(sql::GET_ASSET_MOUNT_CREATED_AT)
-                .bind(tenant_id)
                 .bind(&asset.id)
                 .bind(&profile.id)
                 .fetch_optional(&mut *tx)
                 .await?;
             sqlx::query(sql::UPSERT_ASSET_MOUNT)
-                .bind(tenant_id)
                 .bind(&asset.id)
                 .bind(&profile.id)
                 .bind(true)
@@ -55,7 +52,6 @@ pub async fn persist_asset_mount_snapshot_sqlx(
                 .await?;
         } else {
             sqlx::query(sql::DISABLE_ASSET_MOUNT_IF_ENABLED)
-                .bind(tenant_id)
                 .bind(&asset.id)
                 .bind(&profile.id)
                 .bind(now)

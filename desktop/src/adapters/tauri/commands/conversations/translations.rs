@@ -220,7 +220,7 @@ pub(crate) async fn start_conversation_card_translation(
 ) -> RuntimeAppResult<AiExecutionTaskSnapshot> {
     let emitter: Arc<dyn AiExecutionTaskEmitter> = Arc::new(TauriAiExecutionTaskEmitter { app });
     let tasks = state.background_tasks.clone();
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let prepared = AppService::from_runtime(&state.runtime)
         .prepare_conversation_card_translation(params)
         .await?;

@@ -7,7 +7,7 @@ use asset_core::application::{
     SourceScanParams,
 };
 use asset_core::domain::{
-    AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
+    AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor,
 };
 use std::sync::Arc;
 
@@ -353,29 +353,6 @@ impl CliService {
             .await
             .context("failed to scan sources")?;
         Ok(serde_json::to_value(result)?)
-    }
-
-    // --- Tenants ---
-
-    pub async fn list_tenants(&self) -> Result<Vec<Tenant>> {
-        self.app_service
-            .list_tenants()
-            .await
-            .context("failed to list tenants")
-    }
-
-    pub async fn active_tenant(&self) -> Result<Tenant> {
-        self.app_service
-            .active_tenant()
-            .await
-            .context("failed to get active tenant")
-    }
-
-    pub async fn switch_tenant(&self, tenant_id: String) -> Result<Tenant> {
-        self.app_service
-            .switch_tenant(tenant_id)
-            .await
-            .context("failed to switch tenant")
     }
 
     // --- Profiles ---

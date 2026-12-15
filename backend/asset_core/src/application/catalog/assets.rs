@@ -3,7 +3,7 @@ use crate::backend::application::{AppError, AppResult};
 
 impl AppService {
     pub async fn list_assets(&self, params: ListAssetsParams) -> AppResult<Vec<CatalogAsset>> {
-        super::catalog_ops::catalog_assets_sqlx(self.db.pool(), self.tenant_id(), params.kind).await
+        super::catalog_ops::catalog_assets_sqlx(self.db.pool(), "default", params.kind).await
     }
 
     pub async fn update_asset_description(
@@ -12,8 +12,8 @@ impl AppService {
         description: Option<String>,
     ) -> AppResult<Asset> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let mut asset = crate::backend::store::load_assets_sqlx(pool, tenant_id, None)
+        let _tenant_id = "default";
+        let mut asset = crate::backend::store::load_assets_sqlx(pool, None)
             .await?
             .into_iter()
             .find(|asset| asset.id == asset_id)
@@ -42,14 +42,14 @@ impl AppService {
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
         asset.updated_at = Utc::now().to_rfc3339();
-        crate::backend::store::update_asset_description_sqlx(pool, tenant_id, &asset).await?;
+        crate::backend::store::update_asset_description_sqlx(pool, &asset).await?;
         Ok(asset)
     }
 
     pub async fn delete_asset(&self, asset_id: String, unmount: bool) -> AppResult<Asset> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let asset = crate::backend::store::load_assets_sqlx(pool, tenant_id, None)
+        let _tenant_id = "default";
+        let asset = crate::backend::store::load_assets_sqlx(pool, None)
             .await?
             .into_iter()
             .find(|asset| asset.id == asset_id)
@@ -71,12 +71,7 @@ impl AppService {
     }
 
     pub async fn list_asset_mounts(&self, asset_id: Option<&str>) -> AppResult<Vec<AssetMount>> {
-        Ok(crate::backend::store::load_asset_mounts_sqlx(
-            self.db.pool(),
-            self.tenant_id(),
-            asset_id,
-        )
-        .await?)
+        Ok(crate::backend::store::load_asset_mounts_sqlx(self.db.pool(), asset_id).await?)
     }
 
     pub async fn list_asset_mount_statuses(
@@ -85,7 +80,7 @@ impl AppService {
     ) -> AppResult<Vec<AssetMountStatus>> {
         crate::backend::application::mounting::mount_ops::scan_asset_mount_statuses_sqlx(
             self.db.pool(),
-            self.tenant_id(),
+            "default",
             asset_id,
         )
         .await
@@ -97,7 +92,7 @@ impl AppService {
     ) -> AppResult<Vec<AssetMountStatus>> {
         crate::backend::application::mounting::mount_ops::sync_asset_mount_observations(
             self.db.pool(),
-            self.tenant_id(),
+            "default",
             asset_id,
         )
         .await
@@ -110,7 +105,7 @@ impl AppService {
     ) -> AppResult<AssetMountUpdateResult> {
         crate::backend::application::mounting::mount_ops::mount_asset_mount_record(
             self.db.pool(),
-            self.tenant_id(),
+            "default",
             asset_id,
             profile_id,
         )
@@ -124,7 +119,7 @@ impl AppService {
     ) -> AppResult<AssetMountUpdateResult> {
         crate::backend::application::mounting::mount_ops::unmount_asset_mount_record(
             self.db.pool(),
-            self.tenant_id(),
+            "default",
             asset_id,
             profile_id,
         )
@@ -139,7 +134,7 @@ impl AppService {
         let (asset, profile) =
             crate::backend::application::mounting::mounts::load_mount_asset_and_profile(
                 self.db.pool(),
-                self.tenant_id(),
+                "default",
                 asset_id,
                 profile_id,
             )
@@ -148,7 +143,7 @@ impl AppService {
             crate::backend::application::mounting::targeting::inspect_mount(&profile, &asset)?;
         crate::backend::application::mounting::mount_ops::set_asset_mount_record(
             self.db.pool(),
-            self.tenant_id(),
+            "default",
             asset_id,
             profile_id,
             !matches!(
@@ -169,7 +164,7 @@ impl AppService {
     ) -> AppResult<AssetMount> {
         crate::backend::application::mounting::mount_ops::set_asset_mount_record(
             self.db.pool(),
-            self.tenant_id(),
+            "default",
             asset_id,
             profile_id,
             enabled,

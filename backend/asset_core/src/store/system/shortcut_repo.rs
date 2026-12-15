@@ -13,14 +13,12 @@ use super::{
 
 pub async fn seed_app_shortcuts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     shortcuts: &[(&str, &str, &str, bool)],
 ) -> StoreResult<()> {
     for (sort_order, (profile_id, display_icon, accent_color, enabled)) in
         shortcuts.iter().enumerate()
     {
         sqlx::query(sql::UPSERT_APP_SHORTCUT)
-            .bind(tenant_id)
             .bind(profile_id)
             .bind(display_icon)
             .bind(Option::<String>::None)
@@ -36,34 +34,27 @@ pub async fn seed_app_shortcuts_sqlx(
 
 pub async fn ensure_default_app_shortcuts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     shortcuts: &[(&str, &str, &str, bool)],
 ) -> StoreResult<()> {
-    let existing_ids = sqlx::query_scalar::<_, String>(
-        "SELECT profile_id FROM app_shortcut_items WHERE tenant_id = ?1",
-    )
-    .bind(tenant_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| StoreError::External(error.to_string()))?
-    .into_iter()
-    .collect::<HashSet<_>>();
-    let mut next_sort_order = sqlx::query_scalar::<_, Option<i32>>(
-        "SELECT MAX(sort_order) FROM app_shortcut_items WHERE tenant_id = ?1",
-    )
-    .bind(tenant_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|error| StoreError::External(error.to_string()))?
-    .unwrap_or(-1)
-        + 1;
+    let existing_ids = sqlx::query_scalar::<_, String>("SELECT profile_id FROM app_shortcut_items")
+        .fetch_all(pool)
+        .await
+        .map_err(|error| StoreError::External(error.to_string()))?
+        .into_iter()
+        .collect::<HashSet<_>>();
+    let mut next_sort_order =
+        sqlx::query_scalar::<_, Option<i32>>("SELECT MAX(sort_order) FROM app_shortcut_items")
+            .fetch_one(pool)
+            .await
+            .map_err(|error| StoreError::External(error.to_string()))?
+            .unwrap_or(-1)
+            + 1;
 
     for (profile_id, display_icon, accent_color, enabled) in shortcuts {
         if existing_ids.contains(*profile_id) {
             continue;
         }
         sqlx::query(sql::UPSERT_APP_SHORTCUT)
-            .bind(tenant_id)
             .bind(profile_id)
             .bind(display_icon)
             .bind(Option::<String>::None)
@@ -78,24 +69,16 @@ pub async fn ensure_default_app_shortcuts_sqlx(
     Ok(())
 }
 
-pub async fn load_app_shortcuts_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<Vec<AppShortcut>> {
+pub async fn load_app_shortcuts_sqlx(pool: &SqlitePool) -> StoreResult<Vec<AppShortcut>> {
     let rows = sqlx::query(sql::LIST_APP_SHORTCUTS)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(|error| StoreError::External(error.to_string()))?;
     rows.iter().map(map_sqlx_app_shortcut).collect()
 }
 
-pub async fn load_app_shortcut_settings_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<Vec<AppShortcut>> {
+pub async fn load_app_shortcut_settings_sqlx(pool: &SqlitePool) -> StoreResult<Vec<AppShortcut>> {
     let rows = sqlx::query(sql::LIST_APP_SHORTCUT_SETTINGS)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(|error| StoreError::External(error.to_string()))?;
@@ -104,7 +87,6 @@ pub async fn load_app_shortcut_settings_sqlx(
 
 pub async fn save_app_shortcuts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     shortcuts: &[AppShortcut],
 ) -> StoreResult<()> {
     let mut tx = pool
@@ -118,7 +100,6 @@ pub async fn save_app_shortcuts_sqlx(
             .map(encode_json_app)
             .transpose()?;
         sqlx::query(sql::UPSERT_APP_SHORTCUT)
-            .bind(tenant_id)
             .bind(&shortcut.profile_id)
             .bind(&shortcut.display_icon)
             .bind(icon_svg)

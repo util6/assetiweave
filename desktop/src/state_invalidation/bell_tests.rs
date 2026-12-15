@@ -4,8 +4,6 @@ use crate::backend::store::{bump_state_revision_sqlx, open_migrated_pool};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
-const TENANT: &str = "tenant-bell";
-
 async fn temp_database() -> (TempDir, SqlitePool) {
     let directory = tempfile::tempdir().expect("temp dir");
     let pool = open_migrated_pool(&directory.path().join("app.db"))
@@ -19,21 +17,21 @@ async fn bump(pool: &SqlitePool, domain: StateDomain) {
     let mut transaction = sqlx::Connection::begin(&mut *connection)
         .await
         .expect("transaction");
-    bump_state_revision_sqlx(&mut transaction, TENANT, domain)
+    bump_state_revision_sqlx(&mut transaction, domain)
         .await
         .expect("bump");
     transaction.commit().await.expect("commit");
 }
 
 #[tokio::test]
-async fn missing_tenant_reads_as_all_zeroes() {
+async fn empty_revisions_reads_as_all_zeroes() {
     let (directory, pool) = temp_database().await;
     let bell = RevisionBell::open_read_only(&directory.path().join("app.db")).expect("bell");
 
-    let revisions = bell.read_revisions("never-written").expect("read");
+    let revisions = bell.read_revisions().expect("read");
 
     for (domain, revision) in revisions.entries() {
-        assert_eq!(revision, 0, "{domain} must read as 0 for an unknown tenant");
+        assert_eq!(revision, 0, "{domain} must read as 0 when unwritten");
     }
     pool.close().await;
 }
@@ -46,7 +44,7 @@ async fn reads_exactly_the_persisted_domains() {
     bump(&pool, StateDomain::Settings).await;
 
     let bell = RevisionBell::open_read_only(&directory.path().join("app.db")).expect("bell");
-    let revisions = bell.read_revisions(TENANT).expect("read");
+    let revisions = bell.read_revisions().expect("read");
 
     assert_eq!(revisions.revision(StateDomain::Conversations), 2);
     assert_eq!(revisions.revision(StateDomain::Settings), 1);
@@ -57,17 +55,14 @@ async fn reads_exactly_the_persisted_domains() {
 #[tokio::test]
 async fn unknown_persisted_domains_are_ignored_not_fatal() {
     let (directory, pool) = temp_database().await;
-    sqlx::query(
-        "INSERT INTO state_revisions (tenant_id, domain, revision, updated_at) VALUES (?1, ?2, 4, 'now')",
-    )
-    .bind(TENANT)
-    .bind("a_domain_from_a_newer_build")
-    .execute(&pool)
-    .await
-    .expect("insert");
+    sqlx::query("INSERT INTO state_revisions (domain, revision, updated_at) VALUES (?1, 4, 'now')")
+        .bind("a_domain_from_a_newer_build")
+        .execute(&pool)
+        .await
+        .expect("insert");
 
     let bell = RevisionBell::open_read_only(&directory.path().join("app.db")).expect("bell");
-    let revisions = bell.read_revisions(TENANT).expect("read");
+    let revisions = bell.read_revisions().expect("read");
 
     assert_eq!(revisions.revision(StateDomain::Conversations), 0);
     assert_eq!(revisions.entries().count(), StateDomain::COUNT);
@@ -82,8 +77,8 @@ async fn data_version_moves_only_when_another_connection_commits() {
     let baseline = bell.data_version().expect("data_version");
 
     // Own reads must never disturb the generation.
-    let _ = bell.read_revisions(TENANT).expect("read");
-    let _ = bell.read_revisions(TENANT).expect("read");
+    let _ = bell.read_revisions().expect("read");
+    let _ = bell.read_revisions().expect("read");
     assert_eq!(bell.data_version().expect("data_version"), baseline);
 
     bump(&pool, StateDomain::Conversations).await;
@@ -108,7 +103,7 @@ async fn the_doorbell_connection_is_read_only() {
     let (directory, pool) = temp_database().await;
     let bell = RevisionBell::open_read_only(&directory.path().join("app.db")).expect("bell");
 
-    let write = sqlx::query("INSERT INTO state_revisions (tenant_id, domain, revision, updated_at) VALUES ('x','conversations',1,'now')")
+    let write = sqlx::query("INSERT INTO state_revisions (domain, revision, updated_at) VALUES ('conversations',1,'now')")
         .execute(&pool)
         .await;
     assert!(write.is_ok(), "the writer pool still writes");
@@ -116,7 +111,7 @@ async fn the_doorbell_connection_is_read_only() {
     // The host must be structurally incapable of writing through this channel.
     let connection = bell.connection;
     let refused = connection.execute(
-        "INSERT INTO state_revisions (tenant_id, domain, revision, updated_at) VALUES ('y','conversations',1,'now')",
+        "INSERT INTO state_revisions (domain, revision, updated_at) VALUES ('settings',1,'now')",
         [],
     );
     assert!(refused.is_err(), "read-only connection must reject writes");

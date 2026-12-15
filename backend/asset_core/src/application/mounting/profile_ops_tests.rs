@@ -77,7 +77,7 @@ async fn application_profile_persistence_normalizes_paths_around_store_access() 
         },
     };
 
-    crate::backend::store::upsert_profile_sqlx(database.pool(), "default", &profile)
+    crate::backend::store::upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("seed an existing profile with an absolute path");
     let loaded = load_target_profile_sqlx(database.pool(), "default", &profile.id)
@@ -90,11 +90,10 @@ async fn application_profile_persistence_normalizes_paths_around_store_access() 
     upsert_target_profile_sqlx(database.pool(), "default", &profile)
         .await
         .expect("upsert profile through application");
-    let persisted =
-        crate::backend::store::load_profile_sqlx(database.pool(), "default", &profile.id)
-            .await
-            .expect("load raw persisted profile")
-            .expect("profile exists");
+    let persisted = crate::backend::store::load_profile_sqlx(database.pool(), &profile.id)
+        .await
+        .expect("load raw persisted profile")
+        .expect("profile exists");
     assert_eq!(persisted.target_paths, vec!["~/.codex/skills"]);
 
     drop(database);
@@ -371,7 +370,6 @@ async fn profile_create_update_delete_each_bump_asset_sources_once() {
         StateDomain::Adapters,
         StateDomain::Accounts,
         StateDomain::Settings,
-        StateDomain::Tenants,
     ] {
         assert_eq!(
             after_delete.revision(domain),

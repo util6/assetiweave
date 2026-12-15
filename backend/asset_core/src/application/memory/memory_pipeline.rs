@@ -12,10 +12,10 @@ pub use super::params::MemoryPipelineParams;
 impl AppService {
     /// 检查当前租户的单一 Memory 知识流水线是否处于活跃运行状态
     pub fn is_memory_pipeline_active(&self) -> bool {
-        let task_id = format!("memory-pipeline:{}", self.tenant_id());
+        let task_id = format!("memory-pipeline:{}", "default");
         self.runtime
             .task_runtime()
-            .get_for_tenant(self.tenant_id(), &task_id)
+            .get_for_tenant("default", &task_id)
             .map(|s| s.state.is_active())
             .unwrap_or(false)
     }
@@ -38,15 +38,15 @@ impl AppService {
             .stage(stages::GLOBAL_CONSOLIDATION, "全局长期记忆维护")
             .build();
 
-        let task_id = format!("memory-pipeline:{}", self.tenant_id());
+        let task_id = format!("memory-pipeline:{}", "default");
         let _ = self.runtime.task_runtime().remove_terminal(&task_id);
 
         let mut spec = TaskSpec::new(
             TaskKind::Memory,
-            Some(format!("memory-pipeline-task:{}", self.tenant_id())),
+            Some(format!("memory-pipeline-task:{}", "default")),
         )
         .with_task_id(task_id.clone())
-        .with_tenant_id(self.tenant_id().to_string())
+        .with_tenant_id("default".to_string())
         .with_title("Memory 知识流水线")
         .with_admission(TaskAdmission::Managed)
         .with_user_visible(true)
@@ -55,13 +55,13 @@ impl AppService {
             retryable: true,
             clearable: true,
         })
-        .with_conflict_key(format!("memory:{}", self.tenant_id()))
+        .with_conflict_key(format!("memory:{}", "default"))
         .with_conflict_policy(ConflictPolicy::Reject)
         .with_pipeline(pipeline);
 
         spec.detail = json!({
             "domain": "memory_pipeline",
-            "tenant_id": self.tenant_id(),
+            "tenant_id": "default",
             "force_rebuild": params.force_rebuild,
             "target": params.target.as_ref().map(|t| format!("{:?}", t)),
             "reason": params.reason.as_ref().map(|r| format!("{:?}", r)),
@@ -69,7 +69,7 @@ impl AppService {
 
         let service = self.clone();
         self.spawn_pipeline_task(spec, move |cx| async move {
-            let tenant_id = service.tenant_id().to_string();
+            let tenant_id = "default".to_string();
             let storage = service.memory_storage();
 
             // 强制重建 = 从累计状态树重新投影视图（ADR-0018 分层不变）。

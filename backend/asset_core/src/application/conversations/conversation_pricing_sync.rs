@@ -77,7 +77,7 @@ impl AppService {
     where
         Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
-        let tenant_id = self.tenant_id().to_string();
+        let tenant_id = "default".to_string();
         let mut spec = TaskSpec::new(
             TaskKind::ModelPricingSync,
             Some(format!("{tenant_id}:model_pricing_sync")),

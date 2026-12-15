@@ -41,8 +41,8 @@ impl TestHarness {
         AppService::from_runtime(&runtime)
     }
 
-    fn storage(&self, tenant: &str) -> MemoryStorage {
-        MemoryStorage::new_with_root(self.mem_dir.clone(), tenant)
+    fn storage(&self, _tenant: &str) -> MemoryStorage {
+        MemoryStorage::new_with_root(self.mem_dir.clone())
     }
 }
 
@@ -61,7 +61,7 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("sib-preserve");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let project_slug = "preserve-project";
@@ -308,7 +308,7 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("stale-sib");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let project_slug = "stale-protect-proj";
@@ -445,7 +445,7 @@ async fn test_adv_multi_topic_evolution_coexistence() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("multi-topic");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let project_slug = "multi-topic-hub";
@@ -578,7 +578,7 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("sessionless");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     storage.init_dirs().unwrap();
@@ -689,7 +689,7 @@ async fn test_adv_utf8_multibyte_safety_stress_all_patterns() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("utf8-stress");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let test_cases = vec![

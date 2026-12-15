@@ -6,7 +6,6 @@ pub struct AppService {
     pub(super) runtime: std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
     pub(super) db: crate::backend::store::Database,
     pub(super) db_path: PathBuf,
-    pub(super) context: RequestContext,
     pub(super) agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
 }
 
@@ -20,7 +19,6 @@ impl AppService {
     pub fn memory_storage(&self) -> crate::backend::infrastructure::memory::storage::MemoryStorage {
         crate::backend::infrastructure::memory::storage::MemoryStorage::new_with_root(
             self.runtime.config().memory_root.clone(),
-            self.tenant_id(),
         )
         .with_legacy_slug_prefix(crate::backend::application::memory::legacy_project_slug_prefix())
     }
@@ -45,21 +43,6 @@ impl AppService {
             .session_streams()
             .get_by_ref(&session_ref.value)
         {
-            let requested_tenant = self.tenant_id();
-            if let Some(meta_tenant) = &snapshot.metadata.tenant_id {
-                if meta_tenant != requested_tenant {
-                    return Ok(
-                        crate::backend::application::agents::AgentSessionGetResult::Unavailable(
-                            crate::backend::application::agents::AgentSessionUnavailableView {
-                                schema_version: 1,
-                                session_ref,
-                                state: "unavailable".to_string(),
-                                reason: "notFoundOrExpired".to_string(),
-                            },
-                        ),
-                    );
-                }
-            }
             Ok(
                 crate::backend::application::agents::AgentSessionGetResult::Available(Box::new(
                     crate::backend::application::agents::AgentSessionView::from_entry_snapshot(

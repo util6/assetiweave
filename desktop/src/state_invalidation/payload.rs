@@ -8,7 +8,7 @@
 //! Payload:
 //!
 //! ```json
-//! { "tenantId": "default", "domains": ["conversations"] }
+//! { "domains": ["conversations"] }
 //! ```
 //!
 //! `domains` is an open list of domain tokens. Consumers must tolerate unknown
@@ -22,13 +22,10 @@ use serde::Serialize;
 /// The single cross-process invalidation event.
 pub(crate) const STATE_INVALIDATED_EVENT: &str = "state-invalidated";
 
-/// Aggregated invalidation notice for one tenant.
+/// Aggregated invalidation notice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StateInvalidatedPayload {
-    /// Tenant the change belongs to. Consumers drop events for a tenant they are
-    /// not showing instead of refetching another tenant's caches.
-    pub(crate) tenant_id: String,
     /// Domain tokens that actually advanced, in stable order. Never empty.
     pub(crate) domains: Vec<String>,
 }
@@ -37,10 +34,7 @@ impl StateInvalidatedPayload {
     /// Build a payload from revision domains, preserving [`StateDomain::ALL`]
     /// order. Returns `None` for an empty list so callers can never emit an
     /// event that says "nothing changed".
-    pub(crate) fn from_state_domains(
-        tenant_id: impl Into<String>,
-        domains: &[StateDomain],
-    ) -> Option<Self> {
+    pub(crate) fn from_state_domains(domains: &[StateDomain]) -> Option<Self> {
         if domains.is_empty() {
             return None;
         }
@@ -49,22 +43,16 @@ impl StateInvalidatedPayload {
             .map(|domain| domain.as_str().to_string())
             .collect();
         tokens.dedup();
-        Some(Self {
-            tenant_id: tenant_id.into(),
-            domains: tokens,
-        })
+        Some(Self { domains: tokens })
     }
 
     /// Build a payload from arbitrary open domain tokens (for example `providers`).
     ///
     /// This deliberately bypasses [`StateDomain`]: control-plane domains are not
     /// rows in the app.db `state_revisions` table, so they must never be added to
-    /// the [`StateDomain`] enum (which would pollute the six-domain revision
+    /// the [`StateDomain`] enum (which would pollute the five-domain revision
     /// diffing). Trimmed empty tokens are dropped; order is preserved.
-    pub(crate) fn from_domain_tokens(
-        tenant_id: impl Into<String>,
-        tokens: &[&str],
-    ) -> Option<Self> {
+    pub(crate) fn from_domain_tokens(tokens: &[&str]) -> Option<Self> {
         let mut domains: Vec<String> = tokens
             .iter()
             .map(|token| token.trim())
@@ -75,10 +63,7 @@ impl StateInvalidatedPayload {
             return None;
         }
         domains.dedup();
-        Some(Self {
-            tenant_id: tenant_id.into(),
-            domains,
-        })
+        Some(Self { domains })
     }
 }
 

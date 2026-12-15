@@ -40,8 +40,8 @@ impl TestHarness {
         AppService::from_runtime(&runtime)
     }
 
-    fn storage(&self, tenant: &str) -> MemoryStorage {
-        MemoryStorage::new_with_root(self.mem_dir.clone(), tenant)
+    fn storage(&self, _tenant: &str) -> MemoryStorage {
+        MemoryStorage::new_with_root(self.mem_dir.clone())
     }
 }
 
@@ -60,7 +60,7 @@ async fn test_adv_deeply_nested_tree_generations() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("deep-tree");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let project_slug = "deep-nested-project";
@@ -227,7 +227,7 @@ async fn test_adv_orthogonal_sibling_branching_and_subsequent_continuation() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("sibling-branch");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let project_slug = "branching-project";
@@ -705,7 +705,7 @@ async fn test_adv_chinese_characters_and_markdown_special_chars() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("chinese-chars");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     let project_slug = "智能资产编织-项目";
@@ -806,7 +806,7 @@ async fn test_adv_malformed_project_state_json_returns_error_not_panic() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("malformed-proj");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     storage.init_dirs().unwrap();
@@ -861,7 +861,7 @@ async fn test_adv_corrupted_watermarks_json_returns_error_not_panic() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("malformed-watermarks");
     let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     storage.init_dirs().unwrap();
@@ -891,8 +891,8 @@ async fn test_adv_corrupted_watermarks_json_returns_error_not_panic() {
 async fn test_adv_empty_file_project_state_returns_error_not_panic() {
     let _guard = TEST_MUTEX.lock().await;
     let harness = TestHarness::new("empty-proj");
-    let service = harness.create_service().await;
-    let tenant = service.tenant_id().to_string();
+    let _service = harness.create_service().await;
+    let tenant = "default".to_string();
     let storage = harness.storage(&tenant);
 
     storage.init_dirs().unwrap();

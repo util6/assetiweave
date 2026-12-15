@@ -59,7 +59,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
     // 3. 构建 Work Order 并验证绑定
     let work_order = MemoryWorkOrder::new(
         "wo-001".to_string(),
-        service.tenant_id().to_string(),
+        "default".to_string(),
         MemoryJobPurpose::RecentSnapshot,
         "2026-09-15T14:00:00Z".to_string(),
         MemoryWindow {

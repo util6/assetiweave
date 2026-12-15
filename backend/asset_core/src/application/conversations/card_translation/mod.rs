@@ -62,7 +62,6 @@ impl AppService {
                 limits: AiExecutionLimits::default(),
                 cancellation,
                 progress,
-                tenant_id: None,
                 execution_context_key: None,
                 binding: None,
                 replay: false,

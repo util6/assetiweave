@@ -17,7 +17,7 @@ impl SourceScanWorkflow {
         if params.dry_run {
             return super::catalog_ops::catalog_assets_sqlx(
                 service.db.pool(),
-                service.tenant_id(),
+                "default",
                 params.kind,
             )
             .await;
@@ -27,14 +27,9 @@ impl SourceScanWorkflow {
         let sources = {
             let mut guard = cx.enter_stage(crate::backend::infrastructure::tasks::stages::DISCOVER);
             let raw_sources = if skill_sources_only {
-                crate::backend::store::load_skill_sources_sqlx(
-                    service.db.pool(),
-                    service.tenant_id(),
-                )
-                .await?
+                crate::backend::store::load_skill_sources_sqlx(service.db.pool()).await?
             } else {
-                crate::backend::store::load_sources_sqlx(service.db.pool(), service.tenant_id())
-                    .await?
+                crate::backend::store::load_sources_sqlx(service.db.pool()).await?
             };
             guard.record_metric("total_sources", raw_sources.len() as u64);
             raw_sources
@@ -53,7 +48,7 @@ impl SourceScanWorkflow {
             let mut scanned_count = 0u64;
             super::source_scanner::scan_selected_sources_with_progress(
                 service.db.pool(),
-                service.tenant_id(),
+                "default",
                 sources,
                 scan,
                 |index, total, source| {
@@ -83,7 +78,7 @@ impl SourceScanWorkflow {
                 cx.enter_stage(crate::backend::infrastructure::tasks::stages::PERSIST_INDEX);
             let result = super::catalog_ops::catalog_assets_sqlx(
                 service.db.pool(),
-                service.tenant_id(),
+                "default",
                 if skill_sources_only {
                     Some(AssetKind::Skill)
                 } else {
@@ -109,32 +104,28 @@ pub struct SourceScanSummary {
 
 impl AppService {
     pub async fn refresh_recorded_assets(&self) -> AppResult<Vec<Asset>> {
-        super::source_scanner::refresh_recorded_assets(self.db.pool(), self.tenant_id()).await
+        super::source_scanner::refresh_recorded_assets(self.db.pool(), "default").await
     }
 
     pub async fn list_sources(&self) -> AppResult<Vec<Source>> {
-        Ok(crate::backend::store::load_sources_sqlx(self.db.pool(), self.tenant_id()).await?)
+        Ok(crate::backend::store::load_sources_sqlx(self.db.pool()).await?)
     }
 
     pub async fn list_skill_sources(&self) -> AppResult<Vec<Source>> {
-        Ok(
-            crate::backend::store::load_skill_sources_sqlx(self.db.pool(), self.tenant_id())
-                .await?,
-        )
+        Ok(crate::backend::store::load_skill_sources_sqlx(self.db.pool()).await?)
     }
 
     pub async fn list_source_assets(
         &self,
         kind: Option<AssetKind>,
     ) -> AppResult<Vec<CatalogAsset>> {
-        super::catalog_ops::source_assets_sqlx(self.db.pool(), self.tenant_id(), kind).await
+        super::catalog_ops::source_assets_sqlx(self.db.pool(), "default", kind).await
     }
 
     pub async fn add_source(&self, source: SourceInput) -> AppResult<Source> {
         let catalog = self.runtime.target_catalog();
         let source = source_from_input(source, catalog.as_ref());
-        crate::backend::store::upsert_source_sqlx(self.db.pool(), self.tenant_id(), &source)
-            .await?;
+        crate::backend::store::upsert_source_sqlx(self.db.pool(), &source).await?;
         Ok(source)
     }
 
@@ -157,8 +148,7 @@ impl AppService {
                 source.id
             )));
         }
-        crate::backend::store::upsert_source_sqlx(self.db.pool(), self.tenant_id(), &source)
-            .await?;
+        crate::backend::store::upsert_source_sqlx(self.db.pool(), &source).await?;
         Ok(source)
     }
 
@@ -178,8 +168,7 @@ impl AppService {
         if params.dry_run {
             return Ok(json!({ "dry_run": true, "source": source }));
         }
-        crate::backend::store::upsert_source_sqlx(self.db.pool(), self.tenant_id(), &source)
-            .await?;
+        crate::backend::store::upsert_source_sqlx(self.db.pool(), &source).await?;
         Ok(json!({ "dry_run": false, "source": source }))
     }
 
@@ -202,10 +191,8 @@ impl AppService {
         if params.dry_run {
             return Ok(json!({ "removed": false, "dry_run": true, "source": source }));
         }
-        crate::backend::store::delete_source_sqlx(self.db.pool(), self.tenant_id(), &source.id)
-            .await?;
-        super::source_scanner::cleanup_orphan_asset_records(self.db.pool(), self.tenant_id())
-            .await?;
+        crate::backend::store::delete_source_sqlx(self.db.pool(), &source.id).await?;
+        super::source_scanner::cleanup_orphan_asset_records(self.db.pool(), "default").await?;
         Ok(json!({ "removed": true, "source_id": source.id }))
     }
 
@@ -245,7 +232,7 @@ impl AppService {
             .build();
         let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
             crate::backend::infrastructure::tasks::TaskKind::Scan,
-            Some(format!("scan_sources:{}", self.tenant_id())),
+            Some(format!("scan_sources:{}", "default")),
         )
         .with_pipeline(pipeline)
         .with_title(if skill_sources_only {
@@ -303,7 +290,7 @@ impl AppService {
             .build();
         let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
             crate::backend::infrastructure::tasks::TaskKind::Scan,
-            Some(format!("scan_sources:{}", self.tenant_id())),
+            Some(format!("scan_sources:{}", "default")),
         )
         .with_pipeline(pipeline)
         .with_title(if skill_sources_only {

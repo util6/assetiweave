@@ -1,6 +1,5 @@
 use super::{
-    default_app_shortcuts, default_navigation_model, default_profiles_from_catalog,
-    default_sources_for_tenant,
+    default_app_shortcuts, default_navigation_model, default_profiles_from_catalog, default_sources,
 };
 use crate::backend::domain::TargetProfile;
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
@@ -114,84 +113,40 @@ fn web_only_brands_never_enter_the_default_guide() {
 }
 
 #[test]
-fn skill_sources_scope_only_assetiweave_library_path_by_tenant() {
-    let tenant_a_sources = default_sources_for_tenant("tenant-a");
-    let tenant_b_sources = default_sources_for_tenant("tenant-b");
-
-    let tenant_a_library = tenant_a_sources
-        .iter()
-        .find(|source| source.id == "assetiweave-library-skills")
-        .expect("tenant a skill library source");
-    let tenant_b_library = tenant_b_sources
-        .iter()
-        .find(|source| source.id == "assetiweave-library-skills")
-        .expect("tenant b skill library source");
-    assert_eq!(
-        tenant_a_library.root_path,
-        "~/.assetiweave/tenants/tenant-a/skills"
-    );
-    assert_eq!(
-        tenant_b_library.root_path,
-        "~/.assetiweave/tenants/tenant-b/skills"
-    );
-    assert!(tenant_a_library
-        .root_path
-        .ends_with(".assetiweave/tenants/tenant-a/skills"));
-    assert!(tenant_b_library
-        .root_path
-        .ends_with(".assetiweave/tenants/tenant-b/skills"));
-    assert_ne!(tenant_a_library.root_path, tenant_b_library.root_path);
-    assert!(tenant_a_library
-        .exclude_globs
-        .contains(&"**/.system/**".to_string()));
-
-    let default_sources = default_sources_for_tenant("default");
-    let default_library = default_sources
+fn default_sources_include_library_and_agents() {
+    let sources = default_sources();
+    let library = sources
         .iter()
         .find(|source| source.id == "assetiweave-library-skills")
         .expect("default skill library source");
-    assert_eq!(default_library.root_path, "~/.assetiweave/skills");
+    assert_eq!(library.root_path, "~/.assetiweave/skills");
+    assert!(library.exclude_globs.contains(&"**/.system/**".to_string()));
 
-    let tenant_a_codex = tenant_a_sources
+    let codex = sources
         .iter()
         .find(|source| source.id == "codex-skills")
-        .expect("tenant a codex source");
-    let tenant_b_codex = tenant_b_sources
-        .iter()
-        .find(|source| source.id == "codex-skills")
-        .expect("tenant b codex source");
-    assert_eq!(tenant_a_codex.root_path, "~/.codex/skills");
-    assert_eq!(tenant_a_codex.root_path, tenant_b_codex.root_path);
+        .expect("codex source");
+    assert_eq!(codex.root_path, "~/.codex/skills");
 
-    let tenant_a_agents = tenant_a_sources
-        .iter()
+    let agents = default_sources()
+        .into_iter()
         .find(|source| source.id == "agents-skills")
-        .expect("tenant a agents source");
-    let tenant_b_agents = tenant_b_sources
-        .iter()
-        .find(|source| source.id == "agents-skills")
-        .expect("tenant b agents source");
-    assert_eq!(tenant_a_agents.root_path, tenant_b_agents.root_path);
+        .expect("agents source");
+    assert!(!agents.root_path.is_empty());
 }
 
 #[test]
-fn system_skill_source_is_shared_across_tenants() {
-    let tenant_a = default_sources_for_tenant("tenant-a")
+fn system_skill_source_is_present() {
+    let system_source = default_sources()
         .into_iter()
         .find(|source| source.id == "assetiweave-system-skills")
-        .expect("tenant a system Skill source");
-    let tenant_b = default_sources_for_tenant("tenant-b")
-        .into_iter()
-        .find(|source| source.id == "assetiweave-system-skills")
-        .expect("tenant b system Skill source");
-
-    assert_eq!(tenant_a.root_path, "~/.assetiweave/skills/.system");
-    assert_eq!(tenant_a, tenant_b);
+        .expect("system Skill source");
+    assert_eq!(system_source.root_path, "~/.assetiweave/skills/.system");
 }
 
 #[test]
 fn active_default_sources_retains_library_and_system_sources() {
-    let active = super::active_default_sources_for_tenant("test-tenant");
+    let active = super::active_default_sources();
     assert!(active.iter().any(|s| s.id == "assetiweave-system-skills"));
     assert!(active.iter().any(|s| s.id == "assetiweave-library-skills"));
 }

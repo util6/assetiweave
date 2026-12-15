@@ -34,10 +34,6 @@ pub(crate) fn command_handler(
     ::tauri::generate_handler![
         get_app_overview,
         set_app_window_icon,
-        list_tenants,
-        get_active_tenant,
-        create_tenant,
-        switch_tenant,
         get_app_settings,
         save_app_settings,
         initialize_app_locale_if_unset,

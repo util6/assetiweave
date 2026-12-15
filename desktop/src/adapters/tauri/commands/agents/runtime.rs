@@ -56,7 +56,7 @@ pub(crate) fn get_ai_execution_task(
     state: State<'_, AppState>,
     params: AiExecutionTaskGetParams,
 ) -> RuntimeAppResult<Option<AiExecutionTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .ai_execution_snapshot_for_tenant(&tenant_id, &params.task_id)
@@ -66,7 +66,7 @@ pub(crate) fn get_ai_execution_task(
 pub(crate) fn list_ai_execution_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<AiExecutionTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .ai_execution_snapshots_for_tenant(&tenant_id)
@@ -78,7 +78,7 @@ pub(crate) fn cancel_ai_execution_task(
     state: State<'_, AppState>,
     params: AiExecutionTaskGetParams,
 ) -> RuntimeAppResult<AiExecutionTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let snapshot = state
         .background_tasks
         .cancel_ai_execution_for_tenant(&tenant_id, &params.task_id)?;

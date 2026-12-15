@@ -202,7 +202,6 @@ impl ProviderService {
             purpose: AgentExecutionPurpose::ConnectionTest,
             mode: AgentExecutionMode::OneShot,
             prompt: VERIFY_PROMPT.to_string(),
-            tenant_id: None,
             limits: AgentExecutionLimits {
                 total_timeout_ms: VERIFY_TIMEOUT_MS,
                 text_bytes: VERIFY_MAX_TEXT_BYTES,

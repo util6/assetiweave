@@ -152,7 +152,7 @@ pub(crate) fn get_source_scan_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> RuntimeAppResult<TaskView> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let snapshot = state
         .runtime
         .task_runtime()
@@ -165,7 +165,7 @@ pub(crate) fn get_source_scan_task(
 pub(crate) fn list_source_scan_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<TaskView>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let snapshots = state.runtime.task_runtime().list_for_tenant(
         &tenant_id,
         TaskFilter {
@@ -219,7 +219,7 @@ pub(crate) fn start_git_source_pull(
     state: State<'_, AppState>,
     source_ids: Vec<String>,
 ) -> RuntimeAppResult<crate::adapters::tauri::background_tasks::GitSourcePullTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let (snapshot, started) = state
         .background_tasks
         .begin_git_source_pull(&tenant_id, source_ids.clone())?;
@@ -337,7 +337,7 @@ pub(crate) fn get_git_source_pull_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> RuntimeAppResult<crate::adapters::tauri::background_tasks::GitSourcePullTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .git_source_pull_snapshot_for_tenant(&tenant_id, &task_id)
@@ -347,7 +347,7 @@ pub(crate) fn get_git_source_pull_task(
 pub(crate) fn list_git_source_pull_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<crate::adapters::tauri::background_tasks::GitSourcePullTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .git_source_pull_snapshots_for_tenant(&tenant_id)
@@ -359,7 +359,7 @@ pub(crate) fn cancel_git_source_pull(
     state: State<'_, AppState>,
     task_id: String,
 ) -> RuntimeAppResult<crate::adapters::tauri::background_tasks::GitSourcePullTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let snapshot = state
         .background_tasks
         .cancel_git_source_pull_for_tenant(&tenant_id, &task_id)?;

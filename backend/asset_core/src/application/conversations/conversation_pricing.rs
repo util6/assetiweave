@@ -244,7 +244,7 @@ impl AppService {
     where
         Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
-        let tenant_id = self.tenant_id().to_string();
+        let tenant_id = "default".to_string();
         let dedup_key = format!("{tenant_id}:model_pricing_rebind:{target_id}");
         // Deliberately not `ModelPricingSync`: this is a single-model on-demand lookup,
         // and the settings panel treats every ModelPricingSync task as a full catalog

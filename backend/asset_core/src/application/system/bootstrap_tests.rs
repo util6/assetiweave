@@ -51,7 +51,6 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
         )
         .await
         .unwrap_or_else(|error| panic!("bootstrap pass {pass} failed: {error}"));
-        let _tenant_id = runtime.context().tenant.id.clone();
         let adapter = store::list_conversation_adapters_sqlx(runtime.db().pool())
             .await
             .expect("list adapters")
@@ -100,7 +99,6 @@ async fn bootstrap_projects_no_built_in_adapters_for_an_empty_managed_directory(
     .await
     .expect("bootstrap fresh installation");
 
-    let _tenant_id = runtime.context().tenant.id.clone();
     let adapters = store::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters");
@@ -138,7 +136,6 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     )
     .await
     .expect("bootstrap with a dropped package");
-    let _tenant_id = runtime.context().tenant.id.clone();
     let first = store::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters")
@@ -178,7 +175,6 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     )
     .await
     .expect("second bootstrap");
-    let _tenant_id = runtime.context().tenant.id.clone();
     let second = store::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters")
@@ -258,12 +254,8 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
         updated_at: "now".to_string(),
     };
 
-    let seed_result = super::seed_discovered_conversation_adapters(
-        &pool,
-        "default",
-        std::slice::from_ref(&prepared),
-    )
-    .await;
+    let seed_result =
+        super::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&prepared)).await;
 
     restore_writable_directory(&read_only_dir);
     seed_result.expect("store seed should only persist prepared data");
@@ -330,12 +322,8 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
         updated_at: "now".to_string(),
     };
 
-    let result = super::seed_discovered_conversation_adapters(
-        &pool,
-        "default",
-        std::slice::from_ref(&invalid),
-    )
-    .await;
+    let result =
+        super::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&invalid)).await;
 
     assert!(result.is_err(), "invalid adapter paths should be rejected");
     assert!(
@@ -389,10 +377,10 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
     let now = chrono::Utc::now().to_rfc3339();
 
     sqlx::query(
-        "INSERT INTO accounts (tenant_id, id, domain, provider, auth_type, display_name, account_identifier, status, created_at, updated_at) \
+        "INSERT INTO accounts (id, domain, provider, auth_type, display_name, account_identifier, status, created_at, updated_at) \
          VALUES \
-         ('default', 'web-acc-1', 'web', 'google', 'companion_bridge', 'Gemini', 'alice@gmail.com', 'active', ?1, ?1), \
-         ('default', 'acp-acc-1', 'acp', 'claude', 'api_key', 'Claude', 'team@example.com', 'active', ?1, ?1)",
+         ('web-acc-1', 'web', 'google', 'companion_bridge', 'Gemini', 'alice@gmail.com', 'active', ?1, ?1), \
+         ('acp-acc-1', 'acp', 'claude', 'api_key', 'Claude', 'team@example.com', 'active', ?1, ?1)",
     )
     .bind(&now)
     .execute(&pool)

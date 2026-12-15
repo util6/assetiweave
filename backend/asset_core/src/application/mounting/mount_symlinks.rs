@@ -229,15 +229,17 @@ pub async fn persist_asset_mount_observation_snapshot(
     tenant_id: &str,
     statuses: &[AssetMountStatus],
 ) -> AppResult<()> {
-    let assets = crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?;
+    let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
     let profiles = crate::backend::application::mounting::profile_ops::load_target_profiles_sqlx(
         pool, tenant_id,
     )
     .await?;
-    Ok(crate::backend::store::persist_asset_mount_snapshot_sqlx(
-        pool, tenant_id, &assets, &profiles, statuses,
+    Ok(
+        crate::backend::store::persist_asset_mount_snapshot_sqlx(
+            pool, &assets, &profiles, statuses,
+        )
+        .await?,
     )
-    .await?)
 }
 
 fn inspect_asset_mount_statuses(

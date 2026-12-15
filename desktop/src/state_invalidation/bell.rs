@@ -23,8 +23,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use std::time::Duration;
 
-const SELECT_STATE_REVISIONS: &str =
-    "SELECT domain, revision FROM state_revisions WHERE tenant_id = ?1";
+const SELECT_STATE_REVISIONS: &str = "SELECT domain, revision FROM state_revisions";
 
 /// How long a single doorbell read may wait on a writer's lock.
 ///
@@ -61,13 +60,13 @@ impl RevisionBell {
             .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
     }
 
-    /// Read one tenant's ~6 domain revisions.
+    /// Read all ~5 domain revisions.
     ///
     /// Missing domains read as `0`; identifiers this build does not know are
     /// ignored instead of erroring, so a newer writer cannot break an older host.
-    pub(crate) fn read_revisions(&self, tenant_id: &str) -> rusqlite::Result<StateRevisions> {
+    pub(crate) fn read_revisions(&self) -> rusqlite::Result<StateRevisions> {
         let mut statement = self.connection.prepare_cached(SELECT_STATE_REVISIONS)?;
-        let mut rows = statement.query([tenant_id])?;
+        let mut rows = statement.query([])?;
         let mut revisions = StateRevisions::new();
         while let Some(row) = rows.next()? {
             let domain: String = row.get(0)?;

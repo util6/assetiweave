@@ -40,7 +40,7 @@ impl Fixture {
         let service = AppService::open_with_db_path(db_path.clone())
             .await
             .expect("open app service");
-        let tenant_id = service.tenant_id().to_string();
+        let tenant_id = "default".to_string();
         let source = build_source();
         let mut fixture = Self {
             service,

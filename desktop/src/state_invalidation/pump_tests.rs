@@ -23,9 +23,6 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 struct Harness {
     _directory: TempDir,
     writer: Arc<AppRuntime>,
-    resident_tenant: String,
-    /// Tenant the window currently shows; flipped to simulate a tenant switch.
-    active_tenant: Arc<Mutex<String>>,
     /// Whether the window is currently visible; drives the 2 s tick gate.
     window_visible: Arc<AtomicBool>,
     emitted: Arc<Mutex<Vec<StateInvalidatedPayload>>>,
@@ -38,23 +35,17 @@ impl Harness {
         let directory = tempfile::tempdir().expect("temp dir");
         let db_path = directory.path().join("app.db");
 
-        // Two bootstraps = two independent pools and request contexts over one file.
+        // Two bootstraps = two independent pools over one file.
         let writer = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli)
             .await
             .expect("writer runtime");
-        let resident = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli)
+        let _resident = AppService::bootstrap_runtime(db_path.clone(), RuntimeRole::Cli)
             .await
             .expect("resident runtime");
-        let resident_tenant = resident.context().tenant.id.clone();
 
-        let active_tenant = Arc::new(Mutex::new(resident_tenant.clone()));
         let emitted: Arc<Mutex<Vec<StateInvalidatedPayload>>> = Arc::new(Mutex::new(Vec::new()));
 
         let bell = RevisionBell::open_read_only(&db_path).expect("doorbell");
-        let resolve_tenant = {
-            let active_tenant = active_tenant.clone();
-            Box::new(move || active_tenant.lock().expect("tenant lock").clone())
-        };
         let emit = {
             let emitted = emitted.clone();
             Box::new(move |payload: StateInvalidatedPayload| {
@@ -65,7 +56,6 @@ impl Harness {
         let visibility = window_visible.clone();
         let pump = RevisionPump::new(
             bell,
-            resolve_tenant,
             Box::new(move || visibility.load(Ordering::SeqCst)),
             emit,
         )
@@ -74,8 +64,6 @@ impl Harness {
         Self {
             _directory: directory,
             writer,
-            resident_tenant,
-            active_tenant,
             window_visible,
             emitted,
             pump: Some(pump),
@@ -117,17 +105,13 @@ impl Harness {
         self.writer.db().pool()
     }
 
-    fn resident_tenant(&self) -> &str {
-        &self.resident_tenant
-    }
-
-    async fn bump(&self, tenant_id: &str, domain: StateDomain) {
+    async fn bump(&self, domain: StateDomain) {
         let pool = self.writer_pool();
         let mut connection = pool.acquire().await.expect("writer connection");
         let mut transaction = sqlx::Connection::begin(&mut *connection)
             .await
             .expect("transaction");
-        bump_state_revision_sqlx(&mut transaction, tenant_id, domain)
+        bump_state_revision_sqlx(&mut transaction, domain)
             .await
             .expect("bump revision");
         transaction.commit().await.expect("commit");
@@ -144,10 +128,6 @@ impl Harness {
 
     fn drain_emitted(&self) -> Vec<StateInvalidatedPayload> {
         std::mem::take(&mut *self.emitted.lock().expect("emit lock"))
-    }
-
-    fn switch_active_tenant(&self, tenant_id: &str) {
-        *self.active_tenant.lock().expect("tenant lock") = tenant_id.to_string();
     }
 
     async fn count_outbox_rows(&self) -> i64 {
@@ -167,9 +147,7 @@ async fn conversation_sync_from_another_process_reports_only_conversations() {
     let mut harness = Harness::new().await;
     harness.adopt_baseline();
 
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Conversations)
-        .await;
+    harness.bump(StateDomain::Conversations).await;
 
     // The 2 s doorbell tick is what the resident loop would run next.
     let payload = harness
@@ -177,7 +155,6 @@ async fn conversation_sync_from_another_process_reports_only_conversations() {
         .check(Trigger::Tick)
         .expect("a conversation sync by the other process must be announced");
 
-    assert_eq!(payload.tenant_id, harness.resident_tenant());
     assert_eq!(domains(&payload), vec!["conversations"]);
 }
 
@@ -188,9 +165,7 @@ async fn a_change_committed_right_after_build_is_still_reported() {
     // tick would be swallowed as "initial adoption".
     let mut harness = Harness::new().await;
 
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Conversations)
-        .await;
+    harness.bump(StateDomain::Conversations).await;
 
     let payload = harness
         .pump_mut()
@@ -204,9 +179,7 @@ async fn window_focus_reads_the_revisions_without_waiting_for_the_tick() {
     let mut harness = Harness::new().await;
     harness.adopt_baseline();
 
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Conversations)
-        .await;
+    harness.bump(StateDomain::Conversations).await;
 
     let payload = harness
         .pump_mut()
@@ -224,18 +197,16 @@ async fn task_center_and_event_log_writes_report_nothing() {
     // runtime tables only, no `state_revisions` row.
     sqlx::query(
         "INSERT INTO domain_event_consumer_offsets \
-         (consumer_id, tenant_id, last_seq, updated_at) \
-         VALUES ('test-consumer', ?1, 42, '2026-01-01T00:00:00Z')",
+         (consumer_id, last_seq, updated_at) \
+         VALUES ('test-consumer', 42, '2026-01-01T00:00:00Z')",
     )
-    .bind(harness.resident_tenant())
     .execute(harness.writer_pool())
     .await
     .expect("consumer offset insert");
     sqlx::query(
-        "INSERT INTO domain_event_outbox (event_id, tenant_id, event_type, payload, created_at) \
-         VALUES ('event-1', ?1, 'conversation.synced', '{}', '2026-01-01T00:00:00Z')",
+        "INSERT INTO domain_event_outbox (event_id, event_type, payload, created_at) \
+         VALUES ('event-1', 'conversation.synced', '{}', '2026-01-01T00:00:00Z')",
     )
-    .bind(harness.resident_tenant())
     .execute(harness.writer_pool())
     .await
     .expect("event log insert");
@@ -255,9 +226,7 @@ async fn task_center_and_event_log_writes_report_nothing() {
 async fn the_same_revision_is_announced_exactly_once() {
     let mut harness = Harness::new().await;
     harness.adopt_baseline();
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Conversations)
-        .await;
+    harness.bump(StateDomain::Conversations).await;
 
     assert!(harness.pump_mut().check(Trigger::Tick).is_some());
     assert!(
@@ -275,10 +244,9 @@ async fn the_same_revision_is_announced_exactly_once() {
 async fn several_domains_advance_as_one_aggregated_event() {
     let mut harness = Harness::new().await;
     harness.adopt_baseline();
-    let tenant = harness.resident_tenant().to_string();
 
-    harness.bump(&tenant, StateDomain::Adapters).await;
-    harness.bump(&tenant, StateDomain::Accounts).await;
+    harness.bump(StateDomain::Adapters).await;
+    harness.bump(StateDomain::Accounts).await;
 
     let payload = harness
         .pump_mut()
@@ -289,53 +257,11 @@ async fn several_domains_advance_as_one_aggregated_event() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_tenant_switch_rebinds_the_baseline_without_a_spurious_event() {
+async fn settings_bumps_are_tracked_across_processes() {
     let mut harness = Harness::new().await;
     harness.adopt_baseline();
 
-    // Another tenant already has a long revision history. Switching to it must not
-    // look like "everything just changed".
-    let other_tenant = "tenant-other".to_string();
-    harness
-        .bump(&other_tenant, StateDomain::Conversations)
-        .await;
-    harness
-        .bump(&other_tenant, StateDomain::Conversations)
-        .await;
-    harness.bump(&other_tenant, StateDomain::Settings).await;
-
-    harness.switch_active_tenant(&other_tenant);
-    assert!(
-        harness.pump_mut().check(Trigger::Focus).is_none(),
-        "first observation after a tenant switch must adopt the baseline silently"
-    );
-    assert!(harness.drain_emitted().is_empty());
-
-    // After the rebind only real changes of the new tenant are reported.
-    harness
-        .bump(&other_tenant, StateDomain::Conversations)
-        .await;
-    let payload = harness
-        .pump_mut()
-        .check(Trigger::Tick)
-        .expect("real change");
-    assert_eq!(payload.tenant_id, other_tenant);
-    assert_eq!(domains(&payload), vec!["conversations"]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn settings_bumps_are_tracked_for_the_active_tenant_only() {
-    let mut harness = Harness::new().await;
-    harness.adopt_baseline();
-
-    // Documented limitation: `app_settings` is global, but revisions are per tenant
-    // (#345). A settings save recorded against another tenant is invisible here.
-    harness.bump("tenant-other", StateDomain::Settings).await;
-    assert!(harness.pump_mut().check(Trigger::Tick).is_none());
-
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Settings)
-        .await;
+    harness.bump(StateDomain::Settings).await;
     let payload = harness
         .pump_mut()
         .check(Trigger::Tick)
@@ -381,9 +307,7 @@ async fn the_run_loop_reports_on_a_focus_notification() {
     tokio::time::sleep(Duration::from_millis(5)).await;
     assert_eq!(harness.emitted_count(), 0, "no change yet");
 
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Conversations)
-        .await;
+    harness.bump(StateDomain::Conversations).await;
     focus.send(()).expect("focus signal");
 
     let payload = harness.await_report(Duration::from_secs(2)).await;
@@ -397,9 +321,7 @@ async fn a_hidden_window_does_not_tick() {
     harness.set_window_visible(false);
     let _focus = harness.start_loop();
 
-    harness
-        .bump(harness.resident_tenant(), StateDomain::Conversations)
-        .await;
+    harness.bump(StateDomain::Conversations).await;
 
     // Longer than one tick: a hidden window must spend nothing while minimised.
     tokio::time::sleep(Duration::from_millis(2_500)).await;
@@ -426,6 +348,5 @@ async fn cross_process_adapter_toggle_emits_adapters_invalidation() {
         .pump_mut()
         .check(Trigger::Tick)
         .expect("tick must announce adapters invalidation after enablement write");
-    assert_eq!(payload.tenant_id, harness.resident_tenant());
     assert_eq!(domains(&payload), vec!["adapters"]);
 }

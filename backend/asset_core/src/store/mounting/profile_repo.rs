@@ -7,12 +7,8 @@ use super::{
     sql,
 };
 
-pub async fn load_profiles_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<Vec<TargetProfile>> {
+pub async fn load_profiles_sqlx(pool: &SqlitePool) -> StoreResult<Vec<TargetProfile>> {
     let payloads = sqlx::query_scalar::<_, String>(sql::LIST_PROFILES)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await?;
     payloads
@@ -26,11 +22,9 @@ pub async fn load_profiles_sqlx(
 
 pub async fn load_profile_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     profile_id: &str,
 ) -> StoreResult<Option<TargetProfile>> {
     sqlx::query_scalar::<_, String>(sql::LOAD_PROFILE)
-        .bind(tenant_id)
         .bind(profile_id)
         .fetch_optional(pool)
         .await?
@@ -41,11 +35,7 @@ pub async fn load_profile_sqlx(
         .transpose()
 }
 
-pub async fn upsert_profile_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    profile: &TargetProfile,
-) -> StoreResult<()> {
+pub async fn upsert_profile_sqlx(pool: &SqlitePool, profile: &TargetProfile) -> StoreResult<()> {
     let mut profile = normalize_legacy_profile_provider_id(profile.clone());
     // #389 / ADR-0020: `display_target_paths` is a read-only projection resolved
     // at read boundaries. Never let a round-tripped host path reach
@@ -57,7 +47,6 @@ pub async fn upsert_profile_sqlx(
     // writes SQLite nor bumps `asset_sources`.
     let mut tx = pool.begin().await?;
     let existing = match sqlx::query_scalar::<_, String>(sql::LOAD_PROFILE)
-        .bind(tenant_id)
         .bind(&profile.id)
         .fetch_optional(&mut *tx)
         .await?
@@ -74,14 +63,12 @@ pub async fn upsert_profile_sqlx(
         return Ok(());
     }
     sqlx::query(sql::UPSERT_PROFILE)
-        .bind(tenant_id)
         .bind(&profile.id)
         .bind(encode_json_app(&profile)?)
         .execute(&mut *tx)
         .await?;
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
-        tenant_id,
         crate::backend::domain::StateDomain::AssetSources,
     )
     .await?;
@@ -99,24 +86,17 @@ fn normalize_legacy_profile_provider_id(mut profile: TargetProfile) -> TargetPro
     profile
 }
 
-pub async fn delete_profile_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    profile_id: &str,
-) -> StoreResult<()> {
+pub async fn delete_profile_sqlx(pool: &SqlitePool, profile_id: &str) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
     sqlx::query(sql::DELETE_APP_SHORTCUT_BY_PROFILE)
-        .bind(tenant_id)
         .bind(profile_id)
         .execute(&mut *tx)
         .await?;
     sqlx::query(sql::DELETE_ASSET_MOUNTS_BY_PROFILE)
-        .bind(tenant_id)
         .bind(profile_id)
         .execute(&mut *tx)
         .await?;
     let deleted = sqlx::query(sql::DELETE_PROFILE)
-        .bind(tenant_id)
         .bind(profile_id)
         .execute(&mut *tx)
         .await?
@@ -128,7 +108,6 @@ pub async fn delete_profile_sqlx(
     if deleted > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             &mut tx,
-            tenant_id,
             crate::backend::domain::StateDomain::AssetSources,
         )
         .await?;

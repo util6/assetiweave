@@ -57,34 +57,24 @@ impl TryFrom<SourceRow> for Source {
     }
 }
 
-pub async fn load_sources_sqlx(pool: &SqlitePool, tenant_id: &str) -> StoreResult<Vec<Source>> {
+pub async fn load_sources_sqlx(pool: &SqlitePool) -> StoreResult<Vec<Source>> {
     let rows = sqlx::query_as::<_, SourceRow>(sql::LIST_SOURCES)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
     rows.into_iter().map(Source::try_from).collect()
 }
 
-pub async fn load_skill_sources_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<Vec<Source>> {
+pub async fn load_skill_sources_sqlx(pool: &SqlitePool) -> StoreResult<Vec<Source>> {
     let rows = sqlx::query_as::<_, SourceRow>(sql::LIST_SKILL_SOURCES)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
     rows.into_iter().map(Source::try_from).collect()
 }
 
-pub async fn load_source_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    source_id: &str,
-) -> StoreResult<Option<Source>> {
+pub async fn load_source_sqlx(pool: &SqlitePool, source_id: &str) -> StoreResult<Option<Source>> {
     sqlx::query_as::<_, SourceRow>(sql::LOAD_SOURCE)
-        .bind(tenant_id)
         .bind(source_id)
         .fetch_optional(pool)
         .await
@@ -93,17 +83,12 @@ pub async fn load_source_sqlx(
         .transpose()
 }
 
-pub async fn upsert_source_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    source: &Source,
-) -> StoreResult<()> {
+pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResult<()> {
     // #345: adding / updating / scanning an asset source is an `asset_sources`
     // write; bump once, in the same transaction, and only when the row actually
     // changed so idempotent startup normalization does not ring the doorbell.
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let existing = sqlx::query_as::<_, SourceRow>(sql::LOAD_SOURCE)
-        .bind(tenant_id)
         .bind(&source.id)
         .fetch_optional(&mut *tx)
         .await
@@ -111,7 +96,6 @@ pub async fn upsert_source_sqlx(
         .map(Source::try_from)
         .transpose()?;
     sqlx::query(sql::UPSERT_SOURCE)
-        .bind(tenant_id)
         .bind(&source.id)
         .bind(&source.name)
         .bind(encode_enum_app(source.kind)?)
@@ -135,7 +119,6 @@ pub async fn upsert_source_sqlx(
     if existing.as_ref() != Some(source) {
         crate::backend::store::bump_state_revision_sqlx(
             &mut tx,
-            tenant_id,
             crate::backend::domain::StateDomain::AssetSources,
         )
         .await
@@ -144,16 +127,14 @@ pub async fn upsert_source_sqlx(
     tx.commit().await.map_err(StoreError::external)
 }
 
-pub async fn delete_source_sqlx(pool: &SqlitePool, tenant_id: &str, id: &str) -> StoreResult<()> {
+pub async fn delete_source_sqlx(pool: &SqlitePool, id: &str) -> StoreResult<()> {
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     sqlx::query(sql::DELETE_ASSETS_BY_SOURCE)
-        .bind(tenant_id)
         .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
     sqlx::query(sql::DELETE_SOURCE)
-        .bind(tenant_id)
         .bind(id)
         .execute(&mut *tx)
         .await
@@ -161,7 +142,6 @@ pub async fn delete_source_sqlx(pool: &SqlitePool, tenant_id: &str, id: &str) ->
     // #345: removing an asset source is an `asset_sources` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
-        tenant_id,
         crate::backend::domain::StateDomain::AssetSources,
     )
     .await

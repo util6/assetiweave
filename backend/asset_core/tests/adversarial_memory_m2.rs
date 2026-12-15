@@ -62,8 +62,8 @@ impl TestHarness {
         service
     }
 
-    fn storage(&self, tenant: &str) -> MemoryStorage {
-        MemoryStorage::new_with_root(self.mem_dir.clone(), tenant)
+    fn storage(&self, _tenant: &str) -> MemoryStorage {
+        MemoryStorage::new_with_root(self.mem_dir.clone())
     }
 }
 
@@ -583,7 +583,7 @@ async fn insert_adapter_source(
     source_id: &str,
 ) -> ConversationStream {
     let pool = service.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
 
     let adapter = ConversationAdapter {
         id: adapter_id.to_string(),
@@ -631,7 +631,7 @@ async fn test_adv_out_of_order_sessions_processed_chronologically() {
     let harness = TestHarness::new("adv-order");
     let service = harness.create_service().await;
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let tenant_id = "default";
     let storage = harness.storage(tenant_id);
     let source = insert_adapter_source(&service, "ad-adv-order", "src-adv-order").await;
 
@@ -730,7 +730,7 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
     let harness = TestHarness::new("adv-wm");
     let service = harness.create_service().await;
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let tenant_id = "default";
     let storage = harness.storage(tenant_id);
     let source = insert_adapter_source(&service, "ad-adv-wm", "src-adv-wm").await;
 

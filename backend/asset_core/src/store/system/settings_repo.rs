@@ -28,25 +28,24 @@ pub async fn save_app_settings_sqlx(
     schema_version: u32,
     settings: &Value,
 ) -> StoreResult<()> {
-    save_app_settings_inner(pool, None, schema_version, settings).await
+    save_app_settings_inner(pool, false, schema_version, settings).await
 }
 
-/// Settings save that also bumps the tenant's `settings` revision (#345).
+/// Settings save that also bumps the `settings` state revision (#345 / ADR-0027).
 ///
-/// Settings are stored globally, but the revision is per tenant: the caller
-/// that owns the tenant context (AppService) decides whose doorbell rings.
-pub async fn save_app_settings_for_tenant_sqlx(
+/// The caller at the business boundary (`AppService::save_app_settings`)
+/// triggers the cross-process doorbell revision bump in the same transaction.
+pub async fn save_app_settings_with_revision_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     schema_version: u32,
     settings: &Value,
 ) -> StoreResult<()> {
-    save_app_settings_inner(pool, Some(tenant_id), schema_version, settings).await
+    save_app_settings_inner(pool, true, schema_version, settings).await
 }
 
 async fn save_app_settings_inner(
     pool: &SqlitePool,
-    tenant_id: Option<&str>,
+    bump_revision: bool,
     schema_version: u32,
     settings: &Value,
 ) -> StoreResult<()> {
@@ -74,10 +73,9 @@ async fn save_app_settings_inner(
     );
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     query.build().execute(&mut *tx).await?;
-    if let Some(tenant_id) = tenant_id {
+    if bump_revision {
         crate::backend::store::bump_state_revision_sqlx(
             &mut tx,
-            tenant_id,
             crate::backend::domain::StateDomain::Settings,
         )
         .await

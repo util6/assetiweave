@@ -60,7 +60,7 @@ async fn sqlx_profile_repo_round_trips_and_deletes_related_rows() {
     let database = Database::open_async(&db_path).await.expect("open database");
     let profile = test_profile("profile-a");
 
-    upsert_profile_sqlx(database.pool(), "default", &profile)
+    upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("upsert profile");
     sqlx::query(
@@ -72,19 +72,19 @@ async fn sqlx_profile_repo_round_trips_and_deletes_related_rows() {
     .execute(database.pool())
     .await
     .expect("insert shortcut");
-    let profiles = load_profiles_sqlx(database.pool(), "default")
+    let profiles = load_profiles_sqlx(database.pool())
         .await
         .expect("load profiles");
-    let loaded_profile = load_profile_sqlx(database.pool(), "default", &profile.id)
+    let loaded_profile = load_profile_sqlx(database.pool(), &profile.id)
         .await
         .expect("load profile");
-    let missing_profile = load_profile_sqlx(database.pool(), "default", "missing")
+    let missing_profile = load_profile_sqlx(database.pool(), "missing")
         .await
         .expect("load missing profile");
-    delete_profile_sqlx(database.pool(), "default", &profile.id)
+    delete_profile_sqlx(database.pool(), &profile.id)
         .await
         .expect("delete profile");
-    let remaining_profiles = load_profiles_sqlx(database.pool(), "default")
+    let remaining_profiles = load_profiles_sqlx(database.pool())
         .await
         .expect("load remaining profiles");
     let shortcut_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_shortcut_items")
@@ -98,43 +98,6 @@ async fn sqlx_profile_repo_round_trips_and_deletes_related_rows() {
     assert!(missing_profile.is_none());
     assert!(remaining_profiles.is_empty());
     assert_eq!(shortcut_count, 0);
-    drop(database);
-    cleanup_database(&db_path);
-}
-
-#[tokio::test]
-async fn sqlx_profile_repo_isolates_same_id_by_tenant() {
-    let db_path = std::env::temp_dir().join(format!(
-        "assetiweave-profile-tenant-sqlx-{}.sqlite",
-        Uuid::new_v4()
-    ));
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let mut default_profile = test_profile("profile-a");
-    default_profile.name = "Default profile".to_string();
-    let mut tenant_profile = test_profile("profile-a");
-    tenant_profile.name = "Tenant profile".to_string();
-
-    upsert_profile_sqlx(database.pool(), "default", &default_profile)
-        .await
-        .expect("upsert default profile");
-    upsert_profile_sqlx(database.pool(), "tenant-a", &tenant_profile)
-        .await
-        .expect("upsert tenant profile");
-    let default_loaded = load_profile_sqlx(database.pool(), "default", "profile-a")
-        .await
-        .expect("load default profile");
-    let tenant_loaded = load_profile_sqlx(database.pool(), "tenant-a", "profile-a")
-        .await
-        .expect("load tenant profile");
-
-    assert_eq!(
-        default_loaded.expect("load default profile").name,
-        "Default profile"
-    );
-    assert_eq!(
-        tenant_loaded.expect("load tenant profile").name,
-        "Tenant profile"
-    );
     drop(database);
     cleanup_database(&db_path);
 }
@@ -154,10 +117,10 @@ async fn sqlx_profile_repo_preserves_target_paths_without_host_normalization() {
         .to_string_lossy()
         .to_string()];
 
-    upsert_profile_sqlx(database.pool(), "default", &profile)
+    upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("upsert profile");
-    let loaded = load_profile_sqlx(database.pool(), "default", &profile.id)
+    let loaded = load_profile_sqlx(database.pool(), &profile.id)
         .await
         .expect("round trip profile")
         .expect("stored profile");
@@ -201,16 +164,16 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
     .await
     .expect("create update trigger");
 
-    let baseline = load_state_revisions_sqlx(database.pool(), "default")
+    let baseline = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read baseline");
     let asset_baseline = baseline.revision(StateDomain::AssetSources);
     let profile = test_profile("profile-store-bump");
 
-    upsert_profile_sqlx(database.pool(), "default", &profile)
+    upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("insert profile");
-    let after_insert = load_state_revisions_sqlx(database.pool(), "default")
+    let after_insert = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read revisions after insert");
     let writes_after_insert: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
@@ -225,10 +188,10 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
 
     let mut round_tripped = profile.clone();
     round_tripped.display_target_paths = vec!["~/Library/Application Support/test".to_string()];
-    upsert_profile_sqlx(database.pool(), "default", &round_tripped)
+    upsert_profile_sqlx(database.pool(), &round_tripped)
         .await
         .expect("unchanged upsert with display paths");
-    let after_noop = load_state_revisions_sqlx(database.pool(), "default")
+    let after_noop = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read revisions after unchanged upsert");
     let writes_after_noop: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
@@ -246,10 +209,10 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
 
     let mut renamed = profile.clone();
     renamed.name = "Renamed store profile".to_string();
-    upsert_profile_sqlx(database.pool(), "default", &renamed)
+    upsert_profile_sqlx(database.pool(), &renamed)
         .await
         .expect("update profile name");
-    let after_update = load_state_revisions_sqlx(database.pool(), "default")
+    let after_update = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read revisions after update");
     let writes_after_update: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
@@ -262,10 +225,10 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         asset_baseline + 2
     );
 
-    delete_profile_sqlx(database.pool(), "default", "non-existent-profile")
+    delete_profile_sqlx(database.pool(), "non-existent-profile")
         .await
         .expect("delete missing profile");
-    let after_noop_delete = load_state_revisions_sqlx(database.pool(), "default")
+    let after_noop_delete = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read revisions after noop delete");
     assert_eq!(
@@ -273,10 +236,10 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         asset_baseline + 2
     );
 
-    delete_profile_sqlx(database.pool(), "default", &profile.id)
+    delete_profile_sqlx(database.pool(), &profile.id)
         .await
         .expect("delete existing profile");
-    let after_delete = load_state_revisions_sqlx(database.pool(), "default")
+    let after_delete = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read revisions after delete");
     assert_eq!(

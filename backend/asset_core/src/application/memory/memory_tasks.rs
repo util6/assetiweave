@@ -11,7 +11,7 @@ impl AppService {
         params: MemoryTaskListParams,
     ) -> AppResult<Vec<MemoryTaskView>> {
         let snapshots = self.runtime.task_runtime().list_for_tenant(
-            self.tenant_id(),
+            "default",
             TaskFilter {
                 kind: Some(TaskKind::Memory),
                 active_only: params.active_only,
@@ -28,7 +28,7 @@ impl AppService {
         let snapshot = self
             .runtime
             .task_runtime()
-            .get_for_tenant(self.tenant_id(), &params.task_id);
+            .get_for_tenant("default", &params.task_id);
         snapshot.map(memory_task_view).transpose()
     }
 
@@ -39,7 +39,7 @@ impl AppService {
         match self
             .runtime
             .task_runtime()
-            .cancel_for_tenant(self.tenant_id(), &params.task_id)
+            .cancel_for_tenant("default", &params.task_id)
         {
             CancelOutcome::Requested(snapshot) | CancelOutcome::AlreadyFinished(snapshot) => {
                 memory_task_view(snapshot)
@@ -58,7 +58,7 @@ impl AppService {
         let snapshot = self
             .runtime
             .task_runtime()
-            .get_for_tenant(self.tenant_id(), &params.task_id)
+            .get_for_tenant("default", &params.task_id)
             .ok_or_else(|| {
                 AppError::NotFound(format!("Memory task not found: {}", params.task_id))
             })?;
@@ -74,7 +74,7 @@ impl AppService {
             .ok_or_else(|| {
                 AppError::Validation("Memory task has no retryable domain".to_string())
             })?;
-        let tenant_id = self.tenant_id().to_string();
+        let tenant_id = "default".to_string();
         if domain == "memory_pipeline" || params.task_id.starts_with("memory-pipeline:") {
             let _ = self.runtime.task_runtime().remove_terminal(&params.task_id);
             let _ = self
@@ -98,16 +98,14 @@ impl AppService {
                 .ok_or_else(|| {
                     AppError::Validation("Memory recall task has no durable job id".to_string())
                 })?;
-            let changed =
-                store::retry_memory_recall_turn_sqlx(self.db.pool(), &tenant_id, job_id).await?;
+            let changed = store::retry_memory_recall_turn_sqlx(self.db.pool(), job_id).await?;
             if !changed {
                 return Err(AppError::Conflict(
                     "Memory recall task is not in a retryable durable state".to_string(),
                 ));
             }
             let _ = self.runtime.task_runtime().remove_terminal(&params.task_id);
-            self.schedule_memory_recall_turn_for_tenant(&tenant_id, job_id)
-                .await?;
+            self.schedule_memory_recall_turn(job_id).await?;
             return self
                 .find_memory_task_by_durable_job(&tenant_id, domain, job_id)
                 .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()));
@@ -121,7 +119,7 @@ impl AppService {
     pub async fn wait_for_memory_task(&self, task_id: &str) -> AppResult<Option<MemoryTaskView>> {
         let task_runtime = self.runtime.task_runtime();
         let mut rx = task_runtime.subscribe();
-        if let Some(snap) = task_runtime.get_for_tenant(self.tenant_id(), task_id) {
+        if let Some(snap) = task_runtime.get_for_tenant("default", task_id) {
             if snap.state.is_terminal() {
                 return Ok(Some(memory_task_view(snap)?));
             }

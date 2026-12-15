@@ -22,7 +22,6 @@ pub struct ConsumerCx {
     pub pool: sqlx::SqlitePool,
     pub db_path: PathBuf,
     pub consumer_id: String,
-    pub tenant_id: String,
     pub batch_last_seq: i64,
 }
 

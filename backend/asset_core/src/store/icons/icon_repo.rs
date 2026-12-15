@@ -8,9 +8,7 @@ use crate::backend::domain::{
     merge_brand_icon, normalize_brand_key, BrandIconCatalogEntry, BrandIconOverride,
     BrandIconRegistryView, BrandIconSource, StateDomain,
 };
-use crate::backend::store::{
-    bump_state_revision_all_tenants_sqlx, bump_state_revision_sqlx, StoreError, StoreResult,
-};
+use crate::backend::store::{bump_state_revision_sqlx, StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row, SqlitePool};
 
@@ -46,31 +44,29 @@ ON CONFLICT(brand_key) DO UPDATE SET
 "#;
 
 const SELECT_OVERRIDES: &str = r#"
-SELECT tenant_id, brand_key, display_icon, svg_content, accent_color, updated_at
+SELECT brand_key, display_icon, svg_content, accent_color, updated_at
 FROM brand_icon_overrides
-WHERE tenant_id = ?1
 ORDER BY brand_key
 "#;
 
 const SELECT_OVERRIDE_ONE: &str = r#"
-SELECT tenant_id, brand_key, display_icon, svg_content, accent_color, updated_at
+SELECT brand_key, display_icon, svg_content, accent_color, updated_at
 FROM brand_icon_overrides
-WHERE tenant_id = ?1 AND brand_key = ?2
+WHERE brand_key = ?1
 "#;
 
 const UPSERT_OVERRIDE: &str = r#"
 INSERT INTO brand_icon_overrides (
-    tenant_id, brand_key, display_icon, svg_content, accent_color, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-ON CONFLICT(tenant_id, brand_key) DO UPDATE SET
+    brand_key, display_icon, svg_content, accent_color, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT(brand_key) DO UPDATE SET
     display_icon = excluded.display_icon,
     svg_content = excluded.svg_content,
     accent_color = excluded.accent_color,
     updated_at = excluded.updated_at
 "#;
 
-const DELETE_OVERRIDE: &str =
-    "DELETE FROM brand_icon_overrides WHERE tenant_id = ?1 AND brand_key = ?2";
+const DELETE_OVERRIDE: &str = "DELETE FROM brand_icon_overrides WHERE brand_key = ?1";
 
 pub async fn load_brand_icon_catalog_sqlx(
     pool: &SqlitePool,
@@ -84,10 +80,8 @@ pub async fn load_brand_icon_catalog_sqlx(
 
 pub async fn load_brand_icon_overrides_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<BrandIconOverride>> {
     let rows = sqlx::query(SELECT_OVERRIDES)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
@@ -96,12 +90,10 @@ pub async fn load_brand_icon_overrides_sqlx(
 
 pub async fn load_brand_icon_override_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     brand_key: &str,
 ) -> StoreResult<Option<BrandIconOverride>> {
     let normalized = normalize_brand_key(brand_key);
     let row = sqlx::query(SELECT_OVERRIDE_ONE)
-        .bind(tenant_id)
         .bind(normalized)
         .fetch_optional(pool)
         .await
@@ -109,15 +101,13 @@ pub async fn load_brand_icon_override_sqlx(
     row.as_ref().map(map_override_row).transpose()
 }
 
-/// Merged registry view: every catalog key plus every override-only key of the
-/// tenant, resolved through the fixed `user > remote > builtin > acp_market`
-/// priority.
+/// Merged registry view: every catalog key plus every override-only key,
+/// resolved through the fixed `user > remote > builtin > acp_market` priority.
 pub async fn load_brand_icon_registry_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<BrandIconRegistryView> {
     let catalog = load_brand_icon_catalog_sqlx(pool).await?;
-    let overrides = load_brand_icon_overrides_sqlx(pool, tenant_id).await?;
+    let overrides = load_brand_icon_overrides_sqlx(pool).await?;
 
     let mut keys: Vec<String> = Vec::with_capacity(catalog.len() + overrides.len());
     for row in &catalog {
@@ -142,10 +132,7 @@ pub async fn load_brand_icon_registry_sqlx(
         })
         .collect();
 
-    Ok(BrandIconRegistryView {
-        tenant_id: tenant_id.to_string(),
-        icons,
-    })
+    Ok(BrandIconRegistryView { icons })
 }
 
 /// Insert or update one catalog row.
@@ -168,7 +155,6 @@ pub async fn upsert_brand_icon_override_sqlx(
     let brand_key = normalize_brand_key(&row.brand_key);
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let existing = sqlx::query(SELECT_OVERRIDE_ONE)
-        .bind(&row.tenant_id)
         .bind(&brand_key)
         .fetch_optional(&mut *tx)
         .await
@@ -184,7 +170,6 @@ pub async fn upsert_brand_icon_override_sqlx(
     }
 
     sqlx::query(UPSERT_OVERRIDE)
-        .bind(&row.tenant_id)
         .bind(&brand_key)
         .bind(blank_to_none(&row.display_icon))
         .bind(blank_to_none(&row.svg_content))
@@ -193,22 +178,20 @@ pub async fn upsert_brand_icon_override_sqlx(
         .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
-    bump_state_revision_sqlx(&mut tx, &row.tenant_id, StateDomain::Settings).await?;
+    bump_state_revision_sqlx(&mut tx, StateDomain::Settings).await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(true)
 }
 
-/// Delete one tenant override row. Returns `false` (and no bump) when the row
+/// Delete one override row. Returns `false` (and no bump) when the row
 /// does not exist.
 pub async fn delete_brand_icon_override_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     brand_key: &str,
 ) -> StoreResult<bool> {
     let brand_key = normalize_brand_key(brand_key);
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let result = sqlx::query(DELETE_OVERRIDE)
-        .bind(tenant_id)
         .bind(&brand_key)
         .execute(&mut *tx)
         .await
@@ -216,7 +199,7 @@ pub async fn delete_brand_icon_override_sqlx(
     if result.rows_affected() == 0 {
         return Ok(false);
     }
-    bump_state_revision_sqlx(&mut tx, tenant_id, StateDomain::Settings).await?;
+    bump_state_revision_sqlx(&mut tx, StateDomain::Settings).await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(true)
 }
@@ -274,40 +257,34 @@ pub async fn upsert_brand_icon_catalog_batch_sqlx(
         written += 1;
     }
     if written > 0 && bump_revisions {
-        bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Settings).await?;
+        bump_state_revision_sqlx(&mut tx, StateDomain::Settings).await?;
     }
     tx.commit().await.map_err(StoreError::external)?;
     Ok(written)
 }
 
-pub async fn has_brand_icon_migration_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<bool> {
+pub async fn has_brand_icon_migration_sqlx(pool: &SqlitePool) -> StoreResult<bool> {
     let exists = sqlx::query_scalar::<_, i64>(
-        "SELECT 1 FROM brand_icon_migrations WHERE tenant_id = ?1 LIMIT 1",
+        "SELECT 1 FROM brand_icon_migrations WHERE id = 'default' LIMIT 1",
     )
-    .bind(tenant_id)
     .fetch_optional(pool)
     .await
     .map_err(StoreError::external)?;
     Ok(exists.is_some())
 }
 
-/// Apply the one-time shortcut custom-appearance migration for one tenant.
+/// Apply the one-time shortcut custom-appearance migration.
 ///
 /// Inserts missing overrides (`ON CONFLICT DO NOTHING` so existing user
 /// overrides win) and records completion in `brand_icon_migrations`.
 pub async fn apply_brand_icon_legacy_migration_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     overrides: &[BrandIconOverride],
 ) -> StoreResult<usize> {
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let already_done = sqlx::query_scalar::<_, i64>(
-        "SELECT 1 FROM brand_icon_migrations WHERE tenant_id = ?1 LIMIT 1",
+        "SELECT 1 FROM brand_icon_migrations WHERE id = 'default' LIMIT 1",
     )
-    .bind(tenant_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(StoreError::external)?
@@ -322,11 +299,10 @@ pub async fn apply_brand_icon_legacy_migration_sqlx(
         let brand_key = normalize_brand_key(&row.brand_key);
         let result = sqlx::query(
             "INSERT INTO brand_icon_overrides (
-                tenant_id, brand_key, display_icon, svg_content, accent_color, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-            ON CONFLICT(tenant_id, brand_key) DO NOTHING",
+                brand_key, display_icon, svg_content, accent_color, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(brand_key) DO NOTHING",
         )
-        .bind(tenant_id)
         .bind(&brand_key)
         .bind(blank_to_none(&row.display_icon))
         .bind(blank_to_none(&row.svg_content))
@@ -341,11 +317,10 @@ pub async fn apply_brand_icon_legacy_migration_sqlx(
     }
 
     sqlx::query(
-        "INSERT INTO brand_icon_migrations (tenant_id, migrated_at)
-         VALUES (?1, ?2)
-         ON CONFLICT(tenant_id) DO NOTHING",
+        "INSERT INTO brand_icon_migrations (id, migrated_at)
+         VALUES ('default', ?1)
+         ON CONFLICT(id) DO NOTHING",
     )
-    .bind(tenant_id)
     .bind(&now)
     .execute(&mut *tx)
     .await
@@ -400,7 +375,6 @@ fn map_catalog_row(row: &sqlx::sqlite::SqliteRow) -> StoreResult<BrandIconCatalo
 
 fn map_override_row(row: &sqlx::sqlite::SqliteRow) -> StoreResult<BrandIconOverride> {
     Ok(BrandIconOverride {
-        tenant_id: row.try_get("tenant_id").map_err(StoreError::external)?,
         brand_key: row.try_get("brand_key").map_err(StoreError::external)?,
         display_icon: row.try_get("display_icon").map_err(StoreError::external)?,
         svg_content: row.try_get("svg_content").map_err(StoreError::external)?,

@@ -36,13 +36,12 @@ pub(crate) async fn resolve_or_create_companion_account(
         ));
     }
     let pool = service.pool();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = "default";
 
-    if let Some(existing) = crate::backend::store::find_web_account_by_identifier_sqlx(
-        pool, tenant_id, site_id, identifier,
-    )
-    .await
-    .map_err(AppError::Store)?
+    if let Some(existing) =
+        crate::backend::store::find_web_account_by_identifier_sqlx(pool, site_id, identifier)
+            .await
+            .map_err(AppError::Store)?
     {
         return refresh_identity(service, existing, display_name, avatar_url).await;
     }
@@ -91,16 +90,16 @@ pub(crate) async fn resolve_or_create_companion_account(
     let mut tx = crate::backend::store::begin_immediate(pool)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::insert_account_sqlx_tx(&mut tx, tenant_id, &account)
+    crate::backend::store::insert_account_sqlx_tx(&mut tx, &account)
         .await
         .map_err(AppError::Store)?;
     crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, &plan.source)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::insert_web_sync_config_sqlx_tx(&mut tx, tenant_id, &plan.config)
+    crate::backend::store::insert_web_sync_config_sqlx_tx(&mut tx, &plan.config)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::bump_state_revision_sqlx(&mut tx, tenant_id, StateDomain::Accounts)
+    crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
@@ -156,16 +155,12 @@ async fn refresh_identity(
     let mut tx = crate::backend::store::begin_immediate(service.pool())
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::update_account_sqlx_tx(&mut tx, service.tenant_id(), &account)
+    crate::backend::store::update_account_sqlx_tx(&mut tx, &account)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::bump_state_revision_sqlx(
-        &mut tx,
-        service.tenant_id(),
-        StateDomain::Accounts,
-    )
-    .await
-    .map_err(AppError::Store)?;
+    crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+        .await
+        .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
     service.runtime.notify_domain_events();
     Ok(account)

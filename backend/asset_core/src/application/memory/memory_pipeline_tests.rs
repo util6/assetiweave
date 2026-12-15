@@ -16,10 +16,7 @@ async fn test_start_memory_pipeline_creates_single_task_with_three_stages() {
         .await
         .unwrap();
 
-    assert_eq!(
-        handle.task_id(),
-        format!("memory-pipeline:{}", service.tenant_id())
-    );
+    assert_eq!(handle.task_id(), format!("memory-pipeline:{}", "default"));
 
     let snapshot = handle
         .wait_until_finished(service.runtime.task_runtime())
@@ -44,15 +41,15 @@ async fn test_concurrency_rejection_returns_conflict() {
     ));
     let service = AppService::open_with_db_path(db_path).await.unwrap();
 
-    let task_id = format!("memory-pipeline:{}", service.tenant_id());
+    let task_id = format!("memory-pipeline:{}", "default");
     // 手动注册一个活跃任务模拟并发
     let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
         crate::backend::infrastructure::tasks::TaskKind::Memory,
         Some(task_id.clone()),
     )
     .with_task_id(task_id.clone())
-    .with_tenant_id(service.tenant_id().to_string())
-    .with_conflict_key(format!("memory:{}", service.tenant_id()))
+    .with_tenant_id("default".to_string())
+    .with_conflict_key(format!("memory:{}", "default"))
     .with_conflict_policy(crate::backend::infrastructure::tasks::ConflictPolicy::Reject);
 
     let _h = service
@@ -172,7 +169,7 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let storage = service.memory_storage();
 
     // 0. 哨兵：旧版默认记忆根目录（<tmp>/memories）里的资产绝不能被触碰
@@ -385,7 +382,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     let db_path = temp_dir.join("pending.sqlite");
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
 
     let adapter = crate::backend::domain::ConversationAdapter {
         id: "adapter-pending".to_string(),
@@ -585,7 +582,7 @@ async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window
     std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let storage = service.memory_storage();
 
     let adapter = crate::backend::domain::ConversationAdapter {
@@ -769,7 +766,7 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let storage = service.memory_storage();
 
     let adapter = crate::backend::domain::ConversationAdapter {
@@ -924,7 +921,7 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.pool();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let storage = service.memory_storage();
 
     let adapter = crate::backend::domain::ConversationAdapter {

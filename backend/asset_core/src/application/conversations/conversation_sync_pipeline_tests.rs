@@ -128,7 +128,7 @@ esac
     };
 
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
+    let tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();

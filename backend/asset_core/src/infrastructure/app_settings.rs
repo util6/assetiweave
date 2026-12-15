@@ -361,25 +361,24 @@ pub async fn save_app_settings_with_home_sqlx(
     settings: Value,
     explicit_home: Option<&std::path::Path>,
 ) -> InfraResult<AppSettingsFile> {
-    save_app_settings_inner(pool, None, settings, explicit_home).await
+    save_app_settings_inner(pool, false, settings, explicit_home).await
 }
 
-/// Settings save that also bumps `tenant_id`'s `settings` revision (#345).
+/// Settings save that also bumps the `settings` state revision (#345 / ADR-0027).
 ///
 /// Used by the business boundary (`AppService::save_app_settings`); internal
 /// startup/agent-market writes keep the plain variant and bump nothing.
-pub async fn save_app_settings_for_tenant_with_home_sqlx(
+pub async fn save_app_settings_with_revision_and_home_sqlx(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     settings: Value,
     explicit_home: Option<&std::path::Path>,
 ) -> InfraResult<AppSettingsFile> {
-    save_app_settings_inner(pool, Some(tenant_id), settings, explicit_home).await
+    save_app_settings_inner(pool, true, settings, explicit_home).await
 }
 
 async fn save_app_settings_inner(
     pool: &sqlx::SqlitePool,
-    tenant_id: Option<&str>,
+    bump_revision: bool,
     settings: Value,
     explicit_home: Option<&std::path::Path>,
 ) -> InfraResult<AppSettingsFile> {
@@ -395,19 +394,15 @@ async fn save_app_settings_inner(
     let document = AppSettingsDocument::new(settings);
     let merged = typed.merge_into_document(document)?;
 
-    match tenant_id {
-        Some(tenant_id) => {
-            store::save_app_settings_for_tenant_sqlx(
-                pool,
-                tenant_id,
-                SETTINGS_SCHEMA_VERSION,
-                &merged.settings,
-            )
-            .await?
-        }
-        None => {
-            store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?
-        }
+    if bump_revision {
+        store::save_app_settings_with_revision_sqlx(
+            pool,
+            SETTINGS_SCHEMA_VERSION,
+            &merged.settings,
+        )
+        .await?;
+    } else {
+        store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?;
     }
     let persisted = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     let canonical = canonicalize_settings(persisted)?;

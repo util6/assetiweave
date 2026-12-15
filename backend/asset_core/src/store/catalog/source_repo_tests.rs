@@ -11,22 +11,22 @@ async fn sqlx_source_repo_upserts_lists_and_filters_skill_sources() {
     let regular_source = test_source("regular", SourceScannerKind::Mixed);
     let skill_source = test_source("skill", SourceScannerKind::Skill);
 
-    upsert_source_sqlx(database.pool(), "default", &regular_source)
+    upsert_source_sqlx(database.pool(), &regular_source)
         .await
         .expect("upsert regular source");
-    upsert_source_sqlx(database.pool(), "default", &skill_source)
+    upsert_source_sqlx(database.pool(), &skill_source)
         .await
         .expect("upsert skill source");
-    let all_sources = load_sources_sqlx(database.pool(), "default")
+    let all_sources = load_sources_sqlx(database.pool())
         .await
         .expect("load all sources");
-    let skill_sources = load_skill_sources_sqlx(database.pool(), "default")
+    let skill_sources = load_skill_sources_sqlx(database.pool())
         .await
         .expect("load skill sources");
-    let loaded_skill_source = load_source_sqlx(database.pool(), "default", &skill_source.id)
+    let loaded_skill_source = load_source_sqlx(database.pool(), &skill_source.id)
         .await
         .expect("load source");
-    let missing_source = load_source_sqlx(database.pool(), "default", "missing")
+    let missing_source = load_source_sqlx(database.pool(), "missing")
         .await
         .expect("load missing source");
 
@@ -43,51 +43,6 @@ async fn sqlx_source_repo_upserts_lists_and_filters_skill_sources() {
 }
 
 #[tokio::test]
-async fn sqlx_source_repo_isolates_same_id_by_tenant() {
-    let db_path = std::env::temp_dir().join(format!(
-        "assetiweave-source-tenant-sqlx-{}.sqlite",
-        Uuid::new_v4()
-    ));
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let mut default_source = test_source("shared", SourceScannerKind::Mixed);
-    default_source.name = "Default source".to_string();
-    let mut tenant_source = test_source("shared", SourceScannerKind::Skill);
-    tenant_source.name = "Tenant source".to_string();
-
-    upsert_source_sqlx(database.pool(), "default", &default_source)
-        .await
-        .expect("upsert default source");
-    upsert_source_sqlx(database.pool(), "tenant-a", &tenant_source)
-        .await
-        .expect("upsert tenant source");
-    let default_sources = load_sources_sqlx(database.pool(), "default")
-        .await
-        .expect("load default sources");
-    let tenant_sources = load_sources_sqlx(database.pool(), "tenant-a")
-        .await
-        .expect("load tenant sources");
-    let default_loaded = load_source_sqlx(database.pool(), "default", "shared")
-        .await
-        .expect("load default source");
-    let tenant_loaded = load_source_sqlx(database.pool(), "tenant-a", "shared")
-        .await
-        .expect("load tenant source");
-
-    assert_eq!(default_sources.len(), 1);
-    assert_eq!(tenant_sources.len(), 1);
-    assert_eq!(
-        default_loaded.expect("load default source").name,
-        "Default source"
-    );
-    assert_eq!(
-        tenant_loaded.expect("load tenant source").name,
-        "Tenant source"
-    );
-    drop(database);
-    cleanup_database(&db_path);
-}
-
-#[tokio::test]
 async fn sqlx_source_repo_stores_and_loads_home_paths() {
     let db_path =
         std::env::temp_dir().join(format!("assetiweave-source-home-{}.sqlite", Uuid::new_v4()));
@@ -96,10 +51,10 @@ async fn sqlx_source_repo_stores_and_loads_home_paths() {
     source.root_path = "~/portable-source-test".to_string();
     source.repo_root = Some("~/code-space".to_string());
 
-    upsert_source_sqlx(database.pool(), "default", &source)
+    upsert_source_sqlx(database.pool(), &source)
         .await
         .expect("upsert source");
-    let loaded = load_source_sqlx(database.pool(), "default", &source.id)
+    let loaded = load_source_sqlx(database.pool(), &source.id)
         .await
         .expect("round trip source")
         .expect("stored source");
@@ -121,10 +76,10 @@ async fn sqlx_source_repo_decodes_source_row_and_detects_invalid_json() {
     source.include_globs = vec!["*.md".to_string(), "*.txt".to_string()];
     source.exclude_globs = vec!["node_modules/**".to_string()];
 
-    upsert_source_sqlx(database.pool(), "default", &source)
+    upsert_source_sqlx(database.pool(), &source)
         .await
         .expect("upsert source");
-    let loaded = load_source_sqlx(database.pool(), "default", &source.id)
+    let loaded = load_source_sqlx(database.pool(), &source.id)
         .await
         .expect("load source")
         .expect("source exists");
@@ -133,17 +88,14 @@ async fn sqlx_source_repo_decodes_source_row_and_detects_invalid_json() {
     assert_eq!(loaded.repo_root, None);
 
     // Now corrupt include_globs with invalid JSON
-    sqlx::query(
-        "UPDATE sources SET include_globs = '{not_valid_json' WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind("default")
-    .bind(&source.id)
-    .execute(database.pool())
-    .await
-    .expect("corrupt row");
+    sqlx::query("UPDATE sources SET include_globs = '{not_valid_json' WHERE id = ?1")
+        .bind(&source.id)
+        .execute(database.pool())
+        .await
+        .expect("corrupt row");
 
     // Loading should return an error and NOT swallow it into an empty vec
-    let err = load_source_sqlx(database.pool(), "default", &source.id)
+    let err = load_source_sqlx(database.pool(), &source.id)
         .await
         .expect_err("should fail on invalid JSON");
     assert_eq!(err.code(), "storage_error");

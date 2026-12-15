@@ -124,7 +124,7 @@ async fn test_recent_and_project_workflow_projects_state_files() {
     let service = AppService::open_with_db_path(db_dir.join("app.db"))
         .await
         .unwrap();
-    let storage = MemoryStorage::new_with_root(mem_dir.clone(), "default");
+    let storage = MemoryStorage::new_with_root(mem_dir.clone());
 
     let now = chrono::Utc::now();
     let now_str = now.to_rfc3339();

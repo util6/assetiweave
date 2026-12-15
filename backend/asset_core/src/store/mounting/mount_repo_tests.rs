@@ -14,7 +14,6 @@ async fn sqlx_mount_repo_sets_lists_filters_and_cleans_orphans() {
         .expect("insert asset");
     let initial = set_asset_mount_sqlx(
         database.pool(),
-        "default",
         "asset-a",
         "profile-a",
         true,
@@ -24,7 +23,6 @@ async fn sqlx_mount_repo_sets_lists_filters_and_cleans_orphans() {
     .expect("set asset mount");
     let updated = set_asset_mount_sqlx(
         database.pool(),
-        "default",
         "asset-a",
         "profile-a",
         false,
@@ -34,7 +32,6 @@ async fn sqlx_mount_repo_sets_lists_filters_and_cleans_orphans() {
     .expect("update asset mount");
     set_asset_mount_sqlx(
         database.pool(),
-        "default",
         "asset-b",
         "profile-a",
         true,
@@ -43,16 +40,16 @@ async fn sqlx_mount_repo_sets_lists_filters_and_cleans_orphans() {
     .await
     .expect("set second asset mount");
 
-    let scoped = load_asset_mounts_sqlx(database.pool(), "default", Some("asset-a"))
+    let scoped = load_asset_mounts_sqlx(database.pool(), Some("asset-a"))
         .await
         .expect("load scoped mounts");
-    let enabled = load_enabled_asset_mounts_sqlx(database.pool(), "default", Some("profile-a"))
+    let enabled = load_enabled_asset_mounts_sqlx(database.pool(), Some("profile-a"))
         .await
         .expect("load enabled mounts");
-    delete_orphan_asset_mounts_sqlx(database.pool(), "default")
+    delete_orphan_asset_mounts_sqlx(database.pool())
         .await
         .expect("delete orphan mounts");
-    let all_after_cleanup = load_asset_mounts_sqlx(database.pool(), "default", None)
+    let all_after_cleanup = load_asset_mounts_sqlx(database.pool(), None)
         .await
         .expect("load all mounts after cleanup");
 
@@ -85,7 +82,6 @@ async fn sqlx_verified_mount_persistence_updates_mount_atomically() {
 
     let mounted = persist_verified_mount_sqlx(
         database.pool(),
-        "default",
         "asset-a",
         "profile-a",
         DeploymentStrategy::SymlinkToSource,
@@ -94,14 +90,13 @@ async fn sqlx_verified_mount_persistence_updates_mount_atomically() {
     .expect("persist verified mount");
     let unmounted = persist_verified_unmount_sqlx(
         database.pool(),
-        "default",
         "asset-a",
         "profile-a",
         DeploymentStrategy::CopyToTarget,
     )
     .await
     .expect("persist verified unmount");
-    let stored_mounts = load_asset_mounts_sqlx(database.pool(), "default", Some("asset-a"))
+    let stored_mounts = load_asset_mounts_sqlx(database.pool(), Some("asset-a"))
         .await
         .expect("load stored mounts");
 

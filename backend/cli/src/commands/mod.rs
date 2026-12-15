@@ -5,7 +5,6 @@ mod provider;
 mod skill;
 mod source;
 mod system;
-mod tenant;
 
 use crate::args::{CliArgs, Commands};
 use crate::render::OutputRenderer;
@@ -20,7 +19,6 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
         Some(Commands::Skill(args)) => skill::handle_skill(args, format).await?,
         Some(Commands::Asset(args)) => skill::handle_asset(args, format).await?,
         Some(Commands::Source(args)) => source::handle_source(args, format).await?,
-        Some(Commands::Tenant(args)) => tenant::handle_tenant(args, format).await?,
         Some(Commands::Profile(args)) => system::handle_profile(args, format).await?,
         Some(Commands::Conversation(args)) => {
             conversation::handle_conversation(args, renderer).await?

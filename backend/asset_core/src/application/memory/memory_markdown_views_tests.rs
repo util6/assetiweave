@@ -13,8 +13,7 @@ async fn test_get_recent_and_project_markdown_views() {
     let service = AppService::open_with_db_path(db_dir.join("app.db"))
         .await
         .unwrap();
-    let tenant_id = service.tenant_id();
-    let storage = MemoryStorage::new_with_root(mem_dir.clone(), tenant_id);
+    let storage = MemoryStorage::new_with_root(mem_dir.clone());
 
     // Write a sample recent/latest.md and projects/sample-proj.md
     storage

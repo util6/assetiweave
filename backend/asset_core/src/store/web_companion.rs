@@ -4,8 +4,7 @@
 //! 明文令牌只在 `/v1/pair` 响应里出现一次，永不落盘、永不进日志。
 //!
 //! 该表是本机全局表（与 `plugin_enablements` 同类），因此每一次结构性写操作都必须在
-//! 同一 SQLite 事务内用 `bump_state_revision_all_tenants_sqlx` 推进全部租户的
-//! `settings` 域修订（ADR-0025）。
+//! 同一 SQLite 事务内用 `bump_state_revision_sqlx` 推进 `settings` 域修订（ADR-0025 / ADR-0027）。
 
 use crate::backend::domain::StateDomain;
 use crate::backend::store::{StoreError, StoreResult};
@@ -148,7 +147,9 @@ pub async fn touch_web_companion_pairing_sqlx(
 }
 
 async fn bump_settings_revision(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> StoreResult<()> {
-    crate::backend::store::bump_state_revision_all_tenants_sqlx(tx, StateDomain::Settings).await
+    crate::backend::store::bump_state_revision_sqlx(tx, StateDomain::Settings)
+        .await
+        .map(|_| ())
 }
 
 #[cfg(test)]

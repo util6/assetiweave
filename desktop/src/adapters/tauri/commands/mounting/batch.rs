@@ -79,7 +79,7 @@ pub(crate) fn start_batch_mount(
         _ => unreachable!("batch mode was validated"),
     };
 
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let dedup_suffix = if mode == "explicit" {
         asset_ids.join(",")
     } else if mode == "group" {
@@ -224,7 +224,7 @@ pub(crate) fn get_batch_mount_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> RuntimeAppResult<BatchMountTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .batch_mount_snapshot_for_tenant(&tenant_id, &task_id)
@@ -234,7 +234,7 @@ pub(crate) fn get_batch_mount_task(
 pub(crate) fn list_batch_mount_tasks(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<BatchMountTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .batch_mount_snapshots_for_tenant(&tenant_id)
@@ -246,7 +246,7 @@ pub(crate) fn cancel_batch_mount(
     state: State<'_, AppState>,
     task_id: String,
 ) -> RuntimeAppResult<BatchMountTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let snapshot = state
         .background_tasks
         .cancel_batch_mount_for_tenant(&tenant_id, &task_id)?;

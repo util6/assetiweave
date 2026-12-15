@@ -13,7 +13,6 @@ impl AppService {
             .resolve_context_project_path(params.project_path.as_deref())
             .await?
             .or(params.project_path);
-        let tenant_id = self.tenant_id().to_string();
         let storage = self.memory_storage();
 
         let mut sections = Vec::new();
@@ -123,7 +122,6 @@ impl AppService {
             for reference in &compiled.references {
                 store::record_memory_usage_event_sqlx(
                     self.db.pool(),
-                    &tenant_id,
                     &reference.kind,
                     &reference.id,
                     "context",
@@ -143,7 +141,7 @@ impl AppService {
         let Some(raw_path) = raw_path.filter(|path| !path.trim().is_empty()) else {
             return Ok(None);
         };
-        let roots = crate::backend::store::load_sources_sqlx(self.db.pool(), self.tenant_id())
+        let roots = crate::backend::store::load_sources_sqlx(self.db.pool())
             .await?
             .into_iter()
             .filter_map(|source| source.repo_root)
@@ -209,7 +207,6 @@ pub fn estimate_context_tokens(text: &str) -> usize {
 }
 
 pub fn context_revision(
-    tenant_id: &str,
     project_path: Option<&str>,
     query: &str,
     token_budget: usize,
@@ -217,7 +214,6 @@ pub fn context_revision(
 ) -> String {
     let mut hasher = Sha256::new();
     for value in [
-        tenant_id,
         project_path.unwrap_or_default(),
         query,
         &token_budget.to_string(),

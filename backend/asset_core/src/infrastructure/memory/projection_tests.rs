@@ -72,7 +72,7 @@ fn test_project_state_to_markdown_populated_and_deterministic() {
 #[test]
 fn test_recent_state_to_markdown_and_one_way_sync() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-proj-test-{}", Uuid::new_v4()));
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     let mut state = ProjectMemoryState::new("proj-x");
     let node = MemoryTreeNode {

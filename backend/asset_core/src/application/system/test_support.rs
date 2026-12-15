@@ -1,18 +1,12 @@
 use crate::backend::{
     application::{AppError, AppResult},
     infrastructure::target_catalog::TargetCatalog,
-    store,
 };
 use sqlx::SqlitePool;
 
 pub async fn seed_defaults_sqlx(pool: &SqlitePool) -> AppResult<()> {
     let catalog = TargetCatalog::builtin()?;
     super::defaults::seed_defaults_with_catalog(pool, &catalog).await
-}
-
-pub async fn seed_tenant_defaults_sqlx(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
-    let catalog = TargetCatalog::builtin()?;
-    super::defaults::seed_tenant_defaults_with_catalog(pool, tenant_id, &catalog).await
 }
 
 pub async fn init_test_database_at(pool: &SqlitePool, db_path: &std::path::Path) -> AppResult<()> {
@@ -49,12 +43,7 @@ pub async fn init_test_database_at(pool: &SqlitePool, db_path: &std::path::Path)
         crate::backend::infrastructure::conversations::discover_managed_conversation_adapters_at(
             &managed_root,
         )?;
-    super::conversation_adapters::seed_discovered_conversation_adapters(
-        pool,
-        store::DEFAULT_TENANT_ID,
-        &adapters,
-    )
-    .await?;
+    super::conversation_adapters::seed_discovered_conversation_adapters(pool, &adapters).await?;
     if let Some(temp_home) = temp_home {
         let _ = std::fs::remove_dir_all(temp_home);
     }

@@ -278,22 +278,6 @@ fn test_source_list() {
 }
 
 #[test]
-fn test_tenant_list() {
-    let mut cmd = aiwc_command();
-    cmd.args(["tenant", "list"]).assert().success();
-
-    let mut cmd_json = aiwc_command();
-    let assert = cmd_json
-        .args(["tenant", "list", "--format", "json"])
-        .assert()
-        .success();
-    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-    let json: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(json["ok"], true);
-    assert!(json["data"].is_array());
-}
-
-#[test]
 fn test_profile_list() {
     let mut cmd = aiwc_command();
     cmd.args(["profile", "list"]).assert().success();
@@ -783,25 +767,16 @@ fn test_memory_cli_minimal_commit_and_batch() {
     assert_eq!(json["data"]["commits"][0]["committed_node_id"], "s9999#T2");
 
     // 3. Check projects/my-app.md markdown projection
-    let proj_md_path = memory_root
-        .join("default")
-        .join("projects")
-        .join("my-app.md");
+    let proj_md_path = memory_root.join("projects").join("my-app.md");
     let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
     // Must contain timestamp and ancestry
     assert!(proj_md.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
     assert!(proj_md.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
 
     // 4. Verify .state/recent.json and recent/latest.md are NOT written, while .state/last_sync.json IS written
-    let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
-    let recent_json_path = memory_root
-        .join("default")
-        .join(".state")
-        .join("recent.json");
-    let last_sync_path = memory_root
-        .join("default")
-        .join(".state")
-        .join("last_sync.json");
+    let recent_md_path = memory_root.join("recent").join("latest.md");
+    let recent_json_path = memory_root.join(".state").join("recent.json");
+    let last_sync_path = memory_root.join(".state").join("last_sync.json");
     assert!(
         !recent_md_path.exists(),
         "memory commit must not write recent/latest.md"
@@ -886,14 +861,11 @@ fn test_memory_cli_status_dismissed_tombstone() {
     assert_eq!(json["data"]["unexplored_node_ids"][0], "s88#T1.1");
 
     // Verify s88#T1.1 is in project markdown and dynamic recent get, and recent/latest.md is NOT created
-    let proj_md_path = memory_root
-        .join("default")
-        .join("projects")
-        .join("tombstone-proj.md");
+    let proj_md_path = memory_root.join("projects").join("tombstone-proj.md");
     let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
     assert!(proj_md.contains("s88#T1.1"));
 
-    let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
+    let recent_md_path = memory_root.join("recent").join("latest.md");
     assert!(!recent_md_path.exists());
     let recent_before = aiwc_command()
         .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
@@ -927,7 +899,6 @@ fn test_memory_cli_status_dismissed_tombstone() {
 
     // 3. Check .state/projects/tombstone-proj.json: node has status dismissed
     let state_file = memory_root
-        .join("default")
         .join(".state")
         .join("projects")
         .join("tombstone-proj.json");
@@ -2592,7 +2563,6 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
     // Write watermarks to .state/projects/<slug>.json in mem_dir
     let storage = asset_core::infrastructure::memory::MemoryStorage::new_with_root(
         mem_dir.path().to_path_buf(),
-        "default",
     );
     storage.init_dirs().unwrap();
     let mut proj_state = asset_core::domain::memory::ProjectMemoryState::new(&project_slug);

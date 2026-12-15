@@ -42,13 +42,12 @@ pub struct ResetBrandIconOverrideParams {
 }
 
 impl AppService {
-    /// Return the merged brand icon registry for the active tenant
-    /// (`user > remote > builtin > acp_market`).
+    /// Return the merged brand icon registry (`user > remote > builtin > acp_market`).
     pub async fn list_brand_icons(&self) -> AppResult<BrandIconRegistryView> {
-        Ok(load_brand_icon_registry_sqlx(self.db.pool(), self.tenant_id()).await?)
+        Ok(load_brand_icon_registry_sqlx(self.db.pool()).await?)
     }
 
-    /// Create or update one tenant-scoped brand icon override.
+    /// Create or update one brand icon override.
     ///
     /// Omitted (`None`) fields preserve any existing override value; empty
     /// strings explicitly clear that field. Clearing all fields removes the
@@ -64,9 +63,8 @@ impl AppService {
                 "brandKey must not be empty".to_string(),
             ));
         }
-        let tenant_id = self.tenant_id();
         let pool = self.db.pool();
-        let existing = load_brand_icon_override_sqlx(pool, tenant_id, &brand_key).await?;
+        let existing = load_brand_icon_override_sqlx(pool, &brand_key).await?;
 
         let svg_content = match params.svg_content {
             None => existing.as_ref().and_then(|row| row.svg_content.clone()),
@@ -107,10 +105,9 @@ impl AppService {
         };
 
         if svg_content.is_none() && display_icon.is_none() && accent_color.is_none() {
-            delete_brand_icon_override_sqlx(pool, tenant_id, &brand_key).await?;
+            delete_brand_icon_override_sqlx(pool, &brand_key).await?;
         } else {
             let row = BrandIconOverride {
-                tenant_id: tenant_id.to_string(),
                 brand_key,
                 display_icon,
                 svg_content,
@@ -120,10 +117,10 @@ impl AppService {
             upsert_brand_icon_override_sqlx(pool, &row).await?;
         }
 
-        Ok(load_brand_icon_registry_sqlx(pool, tenant_id).await?)
+        Ok(load_brand_icon_registry_sqlx(pool).await?)
     }
 
-    /// Remove the tenant override for `brand_key` so resolution falls back to
+    /// Remove the override for `brand_key` so resolution falls back to
     /// `remote > builtin > acp_market`.
     pub async fn reset_brand_icon_override(
         &self,
@@ -135,10 +132,9 @@ impl AppService {
                 "brandKey must not be empty".to_string(),
             ));
         }
-        let tenant_id = self.tenant_id();
         let pool = self.db.pool();
-        delete_brand_icon_override_sqlx(pool, tenant_id, &normalized).await?;
-        Ok(load_brand_icon_registry_sqlx(pool, tenant_id).await?)
+        delete_brand_icon_override_sqlx(pool, &normalized).await?;
+        Ok(load_brand_icon_registry_sqlx(pool).await?)
     }
 }
 
@@ -182,14 +178,11 @@ pub async fn seed_builtin_brand_icons_on_startup(pool: &SqlitePool) -> AppResult
 
 /// One-time migration of legacy custom SVG / non-default accent color from
 /// `app_shortcut_items` into `brand_icon_overrides`.
-pub async fn migrate_legacy_shortcut_icons_once(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> AppResult<()> {
-    if has_brand_icon_migration_sqlx(pool, tenant_id).await? {
+pub async fn migrate_legacy_shortcut_icons_once(pool: &SqlitePool) -> AppResult<()> {
+    if has_brand_icon_migration_sqlx(pool).await? {
         return Ok(());
     }
-    let shortcuts = store::load_app_shortcut_settings_sqlx(pool, tenant_id).await?;
+    let shortcuts = store::load_app_shortcut_settings_sqlx(pool).await?;
     let now = Utc::now().to_rfc3339();
     let mut overrides = Vec::new();
     for shortcut in shortcuts {
@@ -206,7 +199,6 @@ pub async fn migrate_legacy_shortcut_icons_once(
 
         if svg_content.is_some() || custom_accent.is_some() || custom_display_icon.is_some() {
             overrides.push(BrandIconOverride {
-                tenant_id: tenant_id.to_string(),
                 brand_key,
                 display_icon: custom_display_icon,
                 svg_content,
@@ -215,7 +207,7 @@ pub async fn migrate_legacy_shortcut_icons_once(
             });
         }
     }
-    apply_brand_icon_legacy_migration_sqlx(pool, tenant_id, &overrides).await?;
+    apply_brand_icon_legacy_migration_sqlx(pool, &overrides).await?;
     Ok(())
 }
 

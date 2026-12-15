@@ -71,7 +71,7 @@ pub(crate) fn start_conversation_search_index_rebuild(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<ConversationSearchIndexTaskSnapshot> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     let (snapshot, should_start) = state
         .background_tasks
         .begin_conversation_search_index_rebuild_for_tenant(&tenant_id)?;
@@ -157,7 +157,7 @@ pub(crate) fn start_conversation_search_index_rebuild(
 pub(crate) fn get_conversation_search_index_task(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Option<ConversationSearchIndexTaskSnapshot>> {
-    let tenant_id = state.runtime.context().tenant.id.clone();
+    let tenant_id = "default".to_string();
     state
         .background_tasks
         .conversation_search_index_snapshot_for_tenant(&tenant_id)

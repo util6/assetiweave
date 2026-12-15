@@ -1,7 +1,5 @@
 use crate::backend::domain::StateDomain;
-use crate::backend::store::{
-    begin_immediate, bump_state_revision_all_tenants_sqlx, StoreError, StoreResult,
-};
+use crate::backend::store::{begin_immediate, bump_state_revision_sqlx, StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{SqliteConnection, SqlitePool};
 use std::collections::BTreeSet;
@@ -81,7 +79,7 @@ pub async fn set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
         }
     }
     set_plugin_enabled_sqlx_tx(&mut tx, plugin_id, enabled).await?;
-    bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Adapters).await?;
+    bump_state_revision_sqlx(&mut tx, StateDomain::Adapters).await?;
     tx.commit().await.map_err(StoreError::external)
 }
 

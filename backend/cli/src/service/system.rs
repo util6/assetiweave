@@ -131,14 +131,6 @@ impl<'a> SystemOperations<'a> {
                 Ok(serde_json::to_value(ov)?)
             }
             "settings.get" => self.get_settings().await,
-            "tenant.list" => {
-                let tenants = self.app_service.list_tenants().await?;
-                Ok(serde_json::to_value(tenants)?)
-            }
-            "tenant.active" => {
-                let active = self.app_service.active_tenant().await?;
-                Ok(serde_json::to_value(active)?)
-            }
             "profile.list" => {
                 let profiles = self.app_service.list_target_profile_descriptors()?;
                 Ok(serde_json::to_value(profiles)?)

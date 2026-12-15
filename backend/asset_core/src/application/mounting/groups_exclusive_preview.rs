@@ -28,14 +28,12 @@ pub async fn build_skill_group_exclusive_mount_preview_sqlx(
     .await?
     .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
     let skill_assets =
-        crate::backend::store::load_assets_sqlx(pool, tenant_id, Some(AssetKind::Skill)).await?;
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+        crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let enabled_mounts =
-        crate::backend::store::load_enabled_asset_mounts_sqlx(pool, tenant_id, Some(profile_id))
-            .await?;
+        crate::backend::store::load_enabled_asset_mounts_sqlx(pool, Some(profile_id)).await?;
     let group_details = crate::backend::store::load_skill_group_details_by_ids_sqlx(
         pool,
-        tenant_id,
         &requested_group_ids,
         &skill_assets,
     )

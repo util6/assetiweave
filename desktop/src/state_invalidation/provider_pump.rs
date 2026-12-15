@@ -26,7 +26,6 @@ pub(crate) type ProviderChangeHook =
 pub(crate) struct ProviderPump {
     bell: RevisionBell,
     last_data_version: i64,
-    resolve_tenant: Box<dyn Fn() -> String + Send>,
     is_window_visible: Box<dyn Fn() -> bool + Send>,
     on_change: Option<ProviderChangeHook>,
     emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
@@ -37,7 +36,6 @@ impl ProviderPump {
     /// for a change.
     pub(crate) fn new(
         bell: RevisionBell,
-        resolve_tenant: Box<dyn Fn() -> String + Send>,
         is_window_visible: Box<dyn Fn() -> bool + Send>,
         on_change: Option<ProviderChangeHook>,
         emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
@@ -46,7 +44,6 @@ impl ProviderPump {
         Ok(Self {
             bell,
             last_data_version,
-            resolve_tenant,
             is_window_visible,
             on_change,
             emit,
@@ -79,9 +76,7 @@ impl ProviderPump {
         if let Some(on_change) = &self.on_change {
             on_change().await;
         }
-        let tenant_id = (self.resolve_tenant)();
-        let payload =
-            StateInvalidatedPayload::from_domain_tokens(tenant_id, &[PROVIDERS_DOMAIN_TOKEN])?;
+        let payload = StateInvalidatedPayload::from_domain_tokens(&[PROVIDERS_DOMAIN_TOKEN])?;
         (self.emit)(payload.clone());
         Some(payload)
     }

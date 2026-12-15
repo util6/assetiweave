@@ -20,15 +20,13 @@ fn changed_session_ids_are_capped_and_stable() {
 #[test]
 fn conversation_source_committed_construction_and_metadata() {
     let event = DomainEvent::conversation_source_committed(
-        "tenant_1",
         "sync_1",
         "source_1",
         42,
         vec!["s2".to_string(), "s1".to_string()],
     );
 
-    let (tenant, event_type, source, rev_start, rev_end) = event.metadata();
-    assert_eq!(tenant, "tenant_1");
+    let (event_type, source, rev_start, rev_end) = event.metadata();
     assert_eq!(event_type, "conversation_source_committed");
     assert_eq!(source, Some("source_1"));
     assert_eq!(rev_start, Some(42));

@@ -63,7 +63,7 @@ impl AppService {
         now: DateTime<Utc>,
     ) -> AppResult<Vec<RecentConversationSession>> {
         let pool = self.db.pool().clone();
-        let tenant_id = self.tenant_id().to_string();
+        let _tenant_id = "default".to_string();
         let settings = self.backend_settings()?;
         // `window_hours == Some(0)` 表示不限窗口（回溯全部历史会话）。
         let unbounded = params.window_hours == Some(0);
@@ -100,7 +100,7 @@ impl AppService {
             record.recent_events = Vec::new();
         }
         // Source.repo_root is the current app-owned registry of project roots.
-        let registered_roots = crate::backend::store::load_sources_sqlx(&pool, &tenant_id)
+        let registered_roots = crate::backend::store::load_sources_sqlx(&pool)
             .await?
             .into_iter()
             .filter_map(|source| source.repo_root)

@@ -135,7 +135,6 @@ pub async fn execute_bound_via_port(
         purpose: map_ai_purpose(request.purpose),
         mode,
         prompt: request.prompt,
-        tenant_id: request.tenant_id,
         limits: AgentExecutionLimits {
             total_timeout_ms: request
                 .limits
@@ -145,7 +144,6 @@ pub async fn execute_bound_via_port(
             text_bytes: request.limits.text_bytes,
         },
         recall_tools: request.recall_tools.map(|scope| AgentRecallToolScope {
-            tenant_id: scope.tenant_id,
             recall_session_id: scope.recall_session_id,
             database_path: scope.database_path,
         }),

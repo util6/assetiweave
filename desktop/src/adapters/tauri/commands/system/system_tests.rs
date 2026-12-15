@@ -5,10 +5,6 @@ fn test_system_module_exports_expected_commands() {
     // 验证各系统命令符号在此模块作用域内均有效定义或重导出
     let _ = get_app_overview;
     let _ = set_app_window_icon;
-    let _ = list_tenants;
-    let _ = get_active_tenant;
-    let _ = create_tenant;
-    let _ = switch_tenant;
     let _ = get_app_settings;
     let _ = save_app_settings;
     let _ = initialize_app_locale_if_unset;

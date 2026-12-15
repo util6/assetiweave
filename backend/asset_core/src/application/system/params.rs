@@ -13,14 +13,6 @@ pub struct BackgroundTaskGetParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct TenantCreateParams {
-    pub name: String,
-    pub slug: Option<String>,
-    #[serde(default, alias = "setActive")]
-    pub set_active: bool,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpdateNavigationModelParams {
     pub model: NavigationModel,
 }

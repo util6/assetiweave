@@ -39,7 +39,6 @@ pub async fn set_asset_mount_record(
     let strategy_to_save = strategy.unwrap_or(default_strategy);
     let result = crate::backend::store::set_asset_mount_sqlx(
         pool,
-        tenant_id,
         asset_id,
         profile_id,
         enabled,
@@ -301,7 +300,7 @@ pub async fn load_mount_asset_and_profile_sqlx(
     asset_id: &str,
     profile_id: &str,
 ) -> AppResult<(Asset, TargetProfile)> {
-    let asset = crate::backend::store::load_asset_sqlx(pool, tenant_id, asset_id)
+    let asset = crate::backend::store::load_asset_sqlx(pool, asset_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
@@ -317,8 +316,8 @@ pub async fn load_batch_mount_inputs_sqlx(
     tenant_id: &str,
     profile_id: &str,
 ) -> AppResult<(Vec<Asset>, Vec<Source>, TargetProfile)> {
-    let assets = crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?;
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+    let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
         pool, tenant_id, profile_id,
     )
@@ -333,10 +332,10 @@ async fn load_mount_target_sqlx(
     asset_id: &str,
     profile_id: &str,
 ) -> AppResult<(Asset, Source, TargetProfile)> {
-    let asset = crate::backend::store::load_asset_sqlx(pool, tenant_id, asset_id)
+    let asset = crate::backend::store::load_asset_sqlx(pool, asset_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
-    let source = crate::backend::store::load_source_sqlx(pool, tenant_id, &asset.source_id)
+    let source = crate::backend::store::load_source_sqlx(pool, &asset.source_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("source not found: {}", asset.source_id)))?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
@@ -369,30 +368,25 @@ fn validate_immediate_mount_support(asset: &Asset, profile: &TargetProfile) -> A
 
 async fn persist_verified_mount(
     pool: &SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     asset: &Asset,
     profile: &TargetProfile,
     strategy: DeploymentStrategy,
 ) -> AppResult<AssetMount> {
-    Ok(crate::backend::store::persist_verified_mount_sqlx(
-        pool,
-        tenant_id,
-        &asset.id,
-        &profile.id,
-        strategy,
+    Ok(
+        crate::backend::store::persist_verified_mount_sqlx(pool, &asset.id, &profile.id, strategy)
+            .await?,
     )
-    .await?)
 }
 
 async fn persist_verified_unmount(
     pool: &SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     asset: &Asset,
     profile: &TargetProfile,
 ) -> AppResult<AssetMount> {
     Ok(crate::backend::store::persist_verified_unmount_sqlx(
         pool,
-        tenant_id,
         &asset.id,
         &profile.id,
         profile.deployment_strategy,

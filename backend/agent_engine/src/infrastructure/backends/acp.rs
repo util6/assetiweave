@@ -361,7 +361,6 @@ async fn run_execution(
             && request.binding.is_none()
         {
             Some(PersistentExecutionBinding {
-                tenant_id: request.tenant_id.clone().unwrap_or_default(),
                 execution_context_key: request.execution_context_key.clone().unwrap_or_default(),
                 provider_session_id: session.to_string(),
                 agent_id: definition.id.to_string(),
@@ -393,10 +392,6 @@ fn recall_mcp_servers(
             .args(vec!["--memory-recall-mcp-stdio".to_string()])
             .env(vec![
                 EnvVariable::new("ASSETIWEAVE_DB_PATH", recall_tools.database_path.clone()),
-                EnvVariable::new(
-                    "ASSETIWEAVE_MEMORY_RECALL_TENANT_ID",
-                    recall_tools.tenant_id.clone(),
-                ),
                 EnvVariable::new(
                     "ASSETIWEAVE_MEMORY_RECALL_SESSION_ID",
                     recall_tools.recall_session_id.clone(),

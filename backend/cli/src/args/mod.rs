@@ -13,7 +13,6 @@ pub mod schema;
 pub mod settings;
 pub mod skill;
 pub mod source;
-pub mod tenant;
 pub mod time_filter;
 pub mod update;
 
@@ -81,13 +80,6 @@ pub enum Commands {
         about = "Manage registered asset sources and trigger scans"
     )]
     Source(source::SourceArgs),
-
-    #[command(
-        alias = "t",
-        alias = "tn",
-        about = "Manage tenants and tenant switching"
-    )]
-    Tenant(tenant::TenantArgs),
 
     #[command(
         alias = "p",

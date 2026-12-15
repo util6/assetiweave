@@ -14,16 +14,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         .await
         .unwrap();
     let pool = database.pool();
-    let tenant_id = "test-tenant-reproject";
     let now = Utc::now().to_rfc3339();
-
-    // Ensure tenant exists
-    sqlx::query("INSERT OR IGNORE INTO tenants (id, created_at, updated_at) VALUES (?1, ?2, ?2)")
-        .bind(tenant_id)
-        .bind(&now)
-        .execute(pool)
-        .await
-        .unwrap();
 
     let source = ConversationStream {
         id: "source-reproject".to_string(),
@@ -256,15 +247,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         .await
         .unwrap();
     let pool = database.pool();
-    let tenant_id = "test-tenant-legacy-reproject";
     let now = Utc::now().to_rfc3339();
-
-    sqlx::query("INSERT OR IGNORE INTO tenants (id, created_at, updated_at) VALUES (?1, ?2, ?2)")
-        .bind(tenant_id)
-        .bind(&now)
-        .execute(pool)
-        .await
-        .unwrap();
 
     let source = ConversationStream {
         id: "source-legacy-reproject".to_string(),

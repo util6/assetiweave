@@ -32,7 +32,7 @@ async fn test_state_service_commit_evolution_and_watermarks() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
 
     // 1. Watermark initially None
@@ -177,7 +177,7 @@ async fn test_auto_fill_turn_started_at_from_sqlite() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
 
     sqlx::query(
@@ -246,7 +246,7 @@ async fn test_windowing_recent_slice_and_cutoff_behavior() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
 
     let now = chrono::Utc::now();
@@ -457,7 +457,7 @@ async fn test_update_memory_node_status_explicit_and_scan() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
 
     let mut proj = ProjectMemoryState::new("proj-target");
@@ -683,7 +683,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
 
     // 1. 准备测试适配器与数据源，并导入一个 3 轮会话
     let adapter = crate::backend::domain::ConversationAdapter {

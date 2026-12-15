@@ -17,17 +17,17 @@ async fn sqlx_navigation_model_round_trips_updates_and_localized_labels() {
         en: Some("Assets".to_string()),
     });
 
-    save_navigation_model_sqlx(database.pool(), "default", &model)
+    save_navigation_model_sqlx(database.pool(), &model)
         .await
         .expect("save model");
-    let mut loaded = load_navigation_model_sqlx(database.pool(), "default")
+    let mut loaded = load_navigation_model_sqlx(database.pool())
         .await
         .expect("load model");
     loaded.active_sub_nav_id = "updated-sub-nav".to_string();
-    save_navigation_model_sqlx(database.pool(), "default", &loaded)
+    save_navigation_model_sqlx(database.pool(), &loaded)
         .await
         .expect("save updated model");
-    let loaded = load_navigation_model_sqlx(database.pool(), "default")
+    let loaded = load_navigation_model_sqlx(database.pool())
         .await
         .expect("load updated model");
 
@@ -68,13 +68,13 @@ async fn existing_navigation_gains_memory_without_overwriting_custom_labels() {
         en: Some("My Skills".to_string()),
     });
 
-    save_navigation_model_sqlx(database.pool(), "default", &legacy)
+    save_navigation_model_sqlx(database.pool(), &legacy)
         .await
         .expect("save legacy navigation");
-    ensure_navigation_model_items_sqlx(database.pool(), "default", &defaults)
+    ensure_navigation_model_items_sqlx(database.pool(), &defaults)
         .await
         .expect("ensure navigation model items");
-    let loaded = load_navigation_model_sqlx(database.pool(), "default")
+    let loaded = load_navigation_model_sqlx(database.pool())
         .await
         .expect("load upgraded navigation");
 
@@ -131,13 +131,13 @@ async fn existing_memory_navigation_is_replaced_by_the_two_public_workspaces() {
     library.route_key = "memory.library".to_string();
     *memory_items = vec![overview, dreams, memory_items[1].clone(), library];
 
-    save_navigation_model_sqlx(database.pool(), "default", &legacy)
+    save_navigation_model_sqlx(database.pool(), &legacy)
         .await
         .expect("save legacy navigation");
-    ensure_navigation_model_items_sqlx(database.pool(), "default", &defaults)
+    ensure_navigation_model_items_sqlx(database.pool(), &defaults)
         .await
         .expect("ensure defaults");
-    let loaded = load_navigation_model_sqlx(database.pool(), "default")
+    let loaded = load_navigation_model_sqlx(database.pool())
         .await
         .expect("load cutover navigation");
 

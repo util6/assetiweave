@@ -42,7 +42,6 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
         if crate::backend::application::conversations::conversation_storage::load_adapter(
             pool, &site_id,
         )
@@ -85,10 +84,9 @@ impl AppService {
                         source.id, source.adapter_id, site_id
                     )));
                 }
-                let bound = crate::backend::store::find_web_sync_config_by_source_sqlx(
-                    pool, tenant_id, source_id,
-                )
-                .await?;
+                let bound =
+                    crate::backend::store::find_web_sync_config_by_source_sqlx(pool, source_id)
+                        .await?;
                 if bound.is_some() {
                     return Err(AppError::Conflict(format!(
                         "conversation source already bound to an account: {source_id}"

@@ -6,7 +6,6 @@ use uuid::Uuid;
 pub enum DomainEvent {
     ConversationSourceCommitted {
         event_id: String,
-        tenant_id: String,
         sync_run_id: String,
         source_id: String,
         revision_start: i64,
@@ -17,7 +16,6 @@ pub enum DomainEvent {
 
 impl DomainEvent {
     pub fn conversation_source_committed(
-        tenant_id: &str,
         sync_run_id: &str,
         source_id: &str,
         revision: i64,
@@ -25,7 +23,6 @@ impl DomainEvent {
     ) -> Self {
         Self::ConversationSourceCommitted {
             event_id: format!("evt-{}", Uuid::new_v4().simple()),
-            tenant_id: tenant_id.to_string(),
             sync_run_id: sync_run_id.to_string(),
             source_id: source_id.to_string(),
             revision_start: revision,
@@ -34,16 +31,14 @@ impl DomainEvent {
         }
     }
 
-    pub fn metadata(&self) -> (&str, &str, Option<&str>, Option<i64>, Option<i64>) {
+    pub fn metadata(&self) -> (&str, Option<&str>, Option<i64>, Option<i64>) {
         match self {
             Self::ConversationSourceCommitted {
-                tenant_id,
                 source_id,
                 revision_start,
                 revision_end,
                 ..
             } => (
-                tenant_id,
                 "conversation_source_committed",
                 Some(source_id),
                 Some(*revision_start),

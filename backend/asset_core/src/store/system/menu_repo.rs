@@ -11,18 +11,16 @@ use crate::backend::store::sql;
 
 pub async fn seed_navigation_model_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     model: &NavigationModel,
 ) -> StoreResult<()> {
-    save_navigation_model_sqlx(pool, tenant_id, model).await
+    save_navigation_model_sqlx(pool, model).await
 }
 
 pub async fn ensure_navigation_model_items_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     defaults: &NavigationModel,
 ) -> StoreResult<()> {
-    let mut current = load_navigation_model_sqlx(pool, tenant_id).await?;
+    let mut current = load_navigation_model_sqlx(pool).await?;
     for item in &defaults.rail_items {
         if !current
             .rail_items
@@ -71,17 +69,15 @@ pub async fn ensure_navigation_model_items_sqlx(
             .map(|item| item.id.clone())
             .unwrap_or_default();
     }
-    save_navigation_model_sqlx(pool, tenant_id, &current).await
+    save_navigation_model_sqlx(pool, &current).await
 }
 
 pub async fn save_navigation_model_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     model: &NavigationModel,
 ) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
     sqlx::query(sql::UPSERT_NAVIGATION_STATE)
-        .bind(tenant_id)
         .bind(&model.active_rail_id)
         .bind(&model.active_header_tab_id)
         .bind(&model.active_sub_nav_id)
@@ -180,12 +176,8 @@ struct SubNavItemRow {
     enabled: i64,
 }
 
-pub async fn load_navigation_model_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<NavigationModel> {
+pub async fn load_navigation_model_sqlx(pool: &SqlitePool) -> StoreResult<NavigationModel> {
     let state = sqlx::query_as::<_, NavigationStateRow>(sql::GET_NAVIGATION_STATE)
-        .bind(tenant_id)
         .fetch_one(pool)
         .await?;
     let rail_rows = sqlx::query_as::<_, RailMenuItemRow>(sql::LIST_RAIL_MENU_ITEMS)

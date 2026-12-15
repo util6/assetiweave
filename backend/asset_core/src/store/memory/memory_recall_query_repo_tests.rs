@@ -2,7 +2,6 @@ use super::*;
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::AssertSqlSafe;
 
-const TENANT: &str = "default";
 const ADAPTER: &str = "adp-1";
 const SOURCE: &str = "src-1";
 
@@ -83,7 +82,7 @@ async fn recall(
     limit: usize,
     offset: usize,
 ) -> (usize, Vec<MemoryRecallTurnRef>) {
-    list_memory_recall_turn_refs_sqlx(pool, TENANT, scope, since, until, true, limit, offset)
+    list_memory_recall_turn_refs_sqlx(pool, scope, since, until, true, limit, offset)
         .await
         .expect("list recall refs")
 }
@@ -408,7 +407,6 @@ async fn load_recall_parts_matches_turn_ids_for_both_session_and_web() {
     // 1. Session parts lookup by turn id
     let parts = load_recall_parts_for_turns_sqlx(
         &pool,
-        TENANT,
         MemoryRecordKind::Session,
         &["conversation-turn-part-001".to_string()],
     )
@@ -421,7 +419,6 @@ async fn load_recall_parts_matches_turn_ids_for_both_session_and_web() {
     // 2. Web parts lookup by turn id
     let web_parts = load_recall_parts_for_turns_sqlx(
         &pool,
-        TENANT,
         MemoryRecordKind::Web,
         &["web-record-turn-part-001".to_string()],
     )

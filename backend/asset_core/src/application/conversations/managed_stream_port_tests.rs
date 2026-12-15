@@ -3,7 +3,6 @@ use agent_contracts::{
 };
 
 use super::*;
-use crate::backend::store::DEFAULT_TENANT_ID;
 
 async fn pool() -> sqlx::SqlitePool {
     crate::backend::store::test_support::create_test_pool().await
@@ -24,15 +23,12 @@ fn stream(id: &str, location: &str) -> ManagedConversationStream {
 
 async fn revision(pool: &sqlx::SqlitePool, domain: &str) -> i64 {
     // A domain that has never been written has no row at all; treat that as revision 0.
-    sqlx::query_scalar::<_, i64>(
-        "SELECT revision FROM state_revisions WHERE tenant_id = ?1 AND domain = ?2",
-    )
-    .bind(DEFAULT_TENANT_ID)
-    .bind(domain)
-    .fetch_optional(pool)
-    .await
-    .expect("revision query")
-    .unwrap_or(0)
+    sqlx::query_scalar::<_, i64>("SELECT revision FROM state_revisions WHERE domain = ?1")
+        .bind(domain)
+        .fetch_optional(pool)
+        .await
+        .expect("revision query")
+        .unwrap_or(0)
 }
 
 async fn stream_rows(pool: &sqlx::SqlitePool) -> Vec<(String, String, String, String)> {

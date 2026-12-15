@@ -1,19 +1,15 @@
 use super::*;
 use crate::backend::store::test_support::create_test_pool;
 
-const TENANT: &str = "default";
-
-async fn count_rows(pool: &sqlx::SqlitePool, tenant_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions WHERE tenant_id = ?1")
-        .bind(tenant_id)
+async fn count_rows(pool: &sqlx::SqlitePool) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions")
         .fetch_one(pool)
         .await
         .expect("count revision rows")
 }
 
-async fn count_domain_rows(pool: &sqlx::SqlitePool, tenant_id: &str, domain: StateDomain) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions WHERE tenant_id = ?1 AND domain = ?2")
-        .bind(tenant_id)
+async fn count_domain_rows(pool: &sqlx::SqlitePool, domain: StateDomain) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions WHERE domain = ?1")
         .bind(domain.as_str())
         .fetch_one(pool)
         .await
@@ -21,19 +17,17 @@ async fn count_domain_rows(pool: &sqlx::SqlitePool, tenant_id: &str, domain: Sta
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn bumping_a_domain_creates_one_row_per_tenant_and_domain() {
+async fn bumping_a_domain_creates_one_row_per_domain() {
     let pool = create_test_pool().await;
 
     let first = bump_state_revision_sqlx(
         &mut pool.acquire().await.unwrap(),
-        TENANT,
         StateDomain::Conversations,
     )
     .await
     .expect("bump conversations");
     let second = bump_state_revision_sqlx(
         &mut pool.acquire().await.unwrap(),
-        TENANT,
         StateDomain::Conversations,
     )
     .await
@@ -42,74 +36,48 @@ async fn bumping_a_domain_creates_one_row_per_tenant_and_domain() {
     assert_eq!(first, 1, "first bump moves the revision from 0 to 1");
     assert_eq!(second, 2, "second bump increments the existing row");
     assert_eq!(
-        count_domain_rows(&pool, TENANT, StateDomain::Conversations).await,
+        count_domain_rows(&pool, StateDomain::Conversations).await,
         1,
-        "one row per tenant and domain"
+        "one row per domain"
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn reading_a_tenant_without_rows_reports_zero_for_every_domain() {
+async fn reading_unwritten_domains_reports_zero_for_every_domain() {
     let pool = create_test_pool().await;
-
-    let revisions = load_state_revisions_sqlx(&pool, "tenant-never-written")
+    sqlx::query("DELETE FROM state_revisions")
+        .execute(&pool)
         .await
-        .expect("a tenant without revisions must not be an error");
+        .expect("clear seeded state revisions");
+
+    let revisions = load_state_revisions_sqlx(&pool)
+        .await
+        .expect("empty revisions must not be an error");
 
     assert_eq!(revisions.revision(StateDomain::Conversations), 0);
     assert_eq!(revisions.revision(StateDomain::Adapters), 0);
     assert_eq!(revisions.revision(StateDomain::Accounts), 0);
     assert_eq!(revisions.revision(StateDomain::AssetSources), 0);
     assert_eq!(revisions.revision(StateDomain::Settings), 0);
-    assert_eq!(revisions.revision(StateDomain::Tenants), 0);
-    assert_eq!(revisions.entries().count(), 6);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn reading_returns_every_domain_and_only_the_requested_tenant() {
-    let pool = create_test_pool().await;
-
-    bump_state_revision_sqlx(
-        &mut pool.acquire().await.unwrap(),
-        TENANT,
-        StateDomain::Settings,
-    )
-    .await
-    .expect("bump settings");
-    bump_state_revision_sqlx(
-        &mut pool.acquire().await.unwrap(),
-        "tenant-b",
-        StateDomain::Adapters,
-    )
-    .await
-    .expect("bump adapters for another tenant");
-
-    let revisions = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
-    assert_eq!(revisions.revision(StateDomain::Settings), 1);
-    assert_eq!(revisions.revision(StateDomain::Adapters), 0);
-    assert_eq!(revisions.entries().count(), 6);
-
-    let other = load_state_revisions_sqlx(&pool, "tenant-b").await.unwrap();
-    assert_eq!(other.revision(StateDomain::Adapters), 1);
-    assert_eq!(other.revision(StateDomain::Settings), 0);
+    assert_eq!(revisions.entries().count(), 5);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn repeated_operations_never_grow_the_table_past_one_row_per_domain() {
     let pool = create_test_pool().await;
-    let baseline = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let baseline = load_state_revisions_sqlx(&pool).await.unwrap();
 
     for _ in 0..25 {
         for domain in StateDomain::ALL {
-            bump_state_revision_sqlx(&mut pool.acquire().await.unwrap(), TENANT, domain)
+            bump_state_revision_sqlx(&mut pool.acquire().await.unwrap(), domain)
                 .await
                 .expect("bump domain");
         }
     }
 
-    let domain_rows = count_rows(&pool, TENANT).await;
-    assert!(domain_rows <= 6, "fixed-size table, got {domain_rows} rows");
-    let revisions = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let domain_rows = count_rows(&pool).await;
+    assert!(domain_rows <= 5, "fixed-size table, got {domain_rows} rows");
+    let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     for domain in StateDomain::ALL {
         assert_eq!(revisions.revision(domain), baseline.revision(domain) + 25);
     }
@@ -118,23 +86,19 @@ async fn repeated_operations_never_grow_the_table_past_one_row_per_domain() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rolled_back_bump_never_advances_the_revision() {
     let pool = create_test_pool().await;
-    bump_state_revision_sqlx(
-        &mut pool.acquire().await.unwrap(),
-        TENANT,
-        StateDomain::Accounts,
-    )
-    .await
-    .expect("seed bump");
+    bump_state_revision_sqlx(&mut pool.acquire().await.unwrap(), StateDomain::Accounts)
+        .await
+        .expect("seed bump");
 
     let mut tx = crate::backend::store::begin_immediate(&pool)
         .await
         .expect("begin tx");
-    bump_state_revision_sqlx(&mut tx, TENANT, StateDomain::Accounts)
+    bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
         .await
         .expect("bump inside tx");
     tx.rollback().await.expect("rollback");
 
-    let revisions = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     assert_eq!(
         revisions.revision(StateDomain::Accounts),
         1,
@@ -168,21 +132,20 @@ fn sample_account(id: &str) -> crate::backend::domain::accounts::Account {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rolled_back_business_write_never_advances_the_revision() {
     let pool = create_test_pool().await;
-    let baseline = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let baseline = load_state_revisions_sqlx(&pool).await.unwrap();
 
     let mut tx = crate::backend::store::begin_immediate(&pool)
         .await
         .expect("begin tx");
     crate::backend::store::accounts::insert_account_sqlx_tx(
         &mut tx,
-        TENANT,
         &sample_account("account-rollback"),
     )
     .await
     .expect("insert account inside tx");
     tx.rollback().await.expect("rollback business write");
 
-    let revisions = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     assert_eq!(
         revisions.revision(StateDomain::Accounts),
         baseline.revision(StateDomain::Accounts),
@@ -195,14 +158,13 @@ async fn a_rolled_back_business_write_never_advances_the_revision() {
         .expect("begin tx");
     crate::backend::store::accounts::insert_account_sqlx_tx(
         &mut tx,
-        TENANT,
         &sample_account("account-committed"),
     )
     .await
     .expect("insert account inside tx");
     tx.commit().await.expect("commit business write");
 
-    let revisions = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     assert_eq!(
         revisions.revision(StateDomain::Accounts),
         baseline.revision(StateDomain::Accounts) + 1
@@ -218,10 +180,9 @@ async fn mount_intent_writes_bump_only_asset_sources() {
     use crate::backend::domain::DeploymentStrategy;
 
     let pool = create_test_pool().await;
-    let baseline = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let baseline = load_state_revisions_sqlx(&pool).await.unwrap();
     crate::backend::store::set_asset_mount_sqlx(
         &pool,
-        TENANT,
         "asset-a",
         "profile-a",
         true,
@@ -230,7 +191,7 @@ async fn mount_intent_writes_bump_only_asset_sources() {
     .await
     .expect("set asset mount");
 
-    let revisions = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     assert_eq!(
         revisions.revision(StateDomain::AssetSources),
         baseline.revision(StateDomain::AssetSources) + 1
@@ -240,46 +201,7 @@ async fn mount_intent_writes_bump_only_asset_sources() {
         StateDomain::Adapters,
         StateDomain::Accounts,
         StateDomain::Settings,
-        StateDomain::Tenants,
     ] {
         assert_eq!(revisions.revision(domain), baseline.revision(domain));
     }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn bump_state_revision_all_tenants_advances_every_tenant_in_same_tx() {
-    let pool = create_test_pool().await;
-    sqlx::query(
-        "INSERT OR IGNORE INTO tenants (id, slug, name, kind, status, created_at, updated_at)
-         VALUES ('tenant-b', 'tenant-b', 'Tenant B', 'local_workspace', 'active', '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z')",
-    )
-    .execute(&pool)
-    .await
-    .expect("seed second tenant");
-
-    let default_before = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
-    let other_before = load_state_revisions_sqlx(&pool, "tenant-b").await.unwrap();
-
-    let mut tx = crate::backend::store::begin_immediate(&pool)
-        .await
-        .expect("begin tx");
-    bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Adapters)
-        .await
-        .expect("bump all tenants");
-    tx.commit().await.expect("commit");
-
-    let default_after = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
-    let other_after = load_state_revisions_sqlx(&pool, "tenant-b").await.unwrap();
-    assert_eq!(
-        default_after.revision(StateDomain::Adapters),
-        default_before.revision(StateDomain::Adapters) + 1
-    );
-    assert_eq!(
-        other_after.revision(StateDomain::Adapters),
-        other_before.revision(StateDomain::Adapters) + 1
-    );
-    assert_eq!(
-        default_after.revision(StateDomain::Conversations),
-        default_before.revision(StateDomain::Conversations)
-    );
 }

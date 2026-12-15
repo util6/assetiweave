@@ -11,7 +11,7 @@ mod views;
 pub use core::{CommandOutput, OutputRenderer};
 
 use crate::args::OutputFormat;
-use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor, Tenant};
+use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 use legacy::{LegacyJsonOutput, LegacyMode};
 use serde::Serialize;
@@ -173,34 +173,6 @@ pub fn render_sources(sources: &[Source], format: OutputFormat) {
             }
             println!("{table}");
             println!("\nTotal: {} sources", sources.len());
-        }
-    }
-}
-
-pub fn render_tenants(tenants: &[Tenant], active_id: Option<&str>, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(tenants);
-        }
-        OutputFormat::Table => {
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Active").fg(Color::Cyan),
-                Cell::new("ID").fg(Color::Cyan),
-                Cell::new("Name").fg(Color::Cyan),
-            ]);
-            for t in tenants {
-                let is_active = active_id.map(|id| id == t.id).unwrap_or(false);
-                let mark = if is_active {
-                    Cell::new("✓").fg(Color::Green)
-                } else {
-                    Cell::new(" ")
-                };
-                table.add_row(vec![mark, Cell::new(&t.id), Cell::new(&t.name)]);
-            }
-            println!("{table}");
         }
     }
 }

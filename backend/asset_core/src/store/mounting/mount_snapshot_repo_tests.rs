@@ -29,7 +29,6 @@ async fn sqlx_mount_snapshot_persists_mounts_directly() {
 
     persist_asset_mount_snapshot_sqlx(
         database.pool(),
-        "default",
         std::slice::from_ref(&asset),
         std::slice::from_ref(&profile),
         std::slice::from_ref(&status),
@@ -37,10 +36,9 @@ async fn sqlx_mount_snapshot_persists_mounts_directly() {
     .await
     .expect("persist snapshot directly");
 
-    let mounts =
-        crate::backend::store::load_asset_mounts_sqlx(database.pool(), "default", Some("asset-a"))
-            .await
-            .expect("load mounts");
+    let mounts = crate::backend::store::load_asset_mounts_sqlx(database.pool(), Some("asset-a"))
+        .await
+        .expect("load mounts");
     assert_eq!(mounts.len(), 1);
     assert!(mounts[0].enabled);
     assert_eq!(mounts[0].asset_id, "asset-a");
@@ -52,7 +50,6 @@ async fn sqlx_mount_snapshot_persists_mounts_directly() {
     };
     persist_asset_mount_snapshot_sqlx(
         database.pool(),
-        "default",
         std::slice::from_ref(&asset),
         std::slice::from_ref(&profile),
         std::slice::from_ref(&unmounted_status),
@@ -61,7 +58,7 @@ async fn sqlx_mount_snapshot_persists_mounts_directly() {
     .expect("persist unmounted snapshot directly");
 
     let mounts_after =
-        crate::backend::store::load_asset_mounts_sqlx(database.pool(), "default", Some("asset-a"))
+        crate::backend::store::load_asset_mounts_sqlx(database.pool(), Some("asset-a"))
             .await
             .expect("load mounts after unmount");
     assert_eq!(mounts_after.len(), 1);
@@ -96,7 +93,6 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
     // 未挂载资产扫描到 NotMounted 时，不应无脑插入 enabled = false，避免笛卡尔积膨胀
     persist_asset_mount_snapshot_sqlx(
         database.pool(),
-        "default",
         std::slice::from_ref(&asset),
         std::slice::from_ref(&profile),
         std::slice::from_ref(&unmounted_status),
@@ -104,13 +100,10 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
     .await
     .expect("persist unmounted snapshot");
 
-    let mounts = crate::backend::store::load_asset_mounts_sqlx(
-        database.pool(),
-        "default",
-        Some("asset-unmounted"),
-    )
-    .await
-    .expect("load mounts");
+    let mounts =
+        crate::backend::store::load_asset_mounts_sqlx(database.pool(), Some("asset-unmounted"))
+            .await
+            .expect("load mounts");
     assert!(
         mounts.is_empty(),
         "unmounted asset must not be inserted into asset_mounts if not previously mounted"
@@ -125,7 +118,6 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
     );
     persist_asset_mount_snapshot_sqlx(
         database.pool(),
-        "default",
         std::slice::from_ref(&asset),
         std::slice::from_ref(&profile),
         std::slice::from_ref(&mounted_status),
@@ -133,20 +125,16 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
     .await
     .expect("persist mounted snapshot");
 
-    let mounts_after_mount = crate::backend::store::load_asset_mounts_sqlx(
-        database.pool(),
-        "default",
-        Some("asset-unmounted"),
-    )
-    .await
-    .expect("load mounts");
+    let mounts_after_mount =
+        crate::backend::store::load_asset_mounts_sqlx(database.pool(), Some("asset-unmounted"))
+            .await
+            .expect("load mounts");
     assert_eq!(mounts_after_mount.len(), 1);
     assert!(mounts_after_mount[0].enabled);
 
     // 再次变更为 NotMounted 时，已存在的记录更新为 enabled = false
     persist_asset_mount_snapshot_sqlx(
         database.pool(),
-        "default",
         std::slice::from_ref(&asset),
         std::slice::from_ref(&profile),
         std::slice::from_ref(&unmounted_status),
@@ -154,13 +142,10 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
     .await
     .expect("persist unmounted snapshot after mounted");
 
-    let mounts_after_unmount = crate::backend::store::load_asset_mounts_sqlx(
-        database.pool(),
-        "default",
-        Some("asset-unmounted"),
-    )
-    .await
-    .expect("load mounts");
+    let mounts_after_unmount =
+        crate::backend::store::load_asset_mounts_sqlx(database.pool(), Some("asset-unmounted"))
+            .await
+            .expect("load mounts");
     assert_eq!(mounts_after_unmount.len(), 1);
     assert!(!mounts_after_unmount[0].enabled);
 
@@ -184,18 +169,13 @@ async fn sqlx_mount_snapshot_rolls_back_when_status_references_missing_asset() {
         Some("/source/a"),
     );
 
-    let error = persist_asset_mount_snapshot_sqlx(
-        database.pool(),
-        "default",
-        &[],
-        &[],
-        std::slice::from_ref(&status),
-    )
-    .await
-    .expect_err("missing asset must reject snapshot");
+    let error =
+        persist_asset_mount_snapshot_sqlx(database.pool(), &[], &[], std::slice::from_ref(&status))
+            .await
+            .expect_err("missing asset must reject snapshot");
 
     assert!(error.to_string().contains("asset not found: missing-asset"));
-    let mounts = crate::backend::store::load_asset_mounts_sqlx(database.pool(), "default", None)
+    let mounts = crate::backend::store::load_asset_mounts_sqlx(database.pool(), None)
         .await
         .expect("load mounts after rollback");
     assert!(mounts.is_empty());

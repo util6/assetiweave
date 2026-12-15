@@ -34,7 +34,6 @@ pub(super) struct RecoveryTurnRow {
 
 pub async fn load_memory_recall_turn_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn_id: &str,
 ) -> StoreResult<Option<MemoryRecallTurn>> {
     let Some(row) = sqlx::query_as::<_, MemoryRecallTurnRow>(
@@ -45,10 +44,9 @@ pub async fn load_memory_recall_turn_sqlx(
         FROM memory_recall_turns r
         LEFT JOIN conversation_turns t
           ON t.id = r.conversation_turn_id
-        WHERE r.tenant_id = ?1 AND r.id = ?2
+        WHERE r.id = ?1
         "#,
     )
-    .bind(tenant_id)
     .bind(turn_id)
     .fetch_optional(pool)
     .await
@@ -61,7 +59,6 @@ pub async fn load_memory_recall_turn_sqlx(
 
 pub async fn load_memory_recall_turns_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     session_id: &str,
 ) -> StoreResult<Vec<MemoryRecallTurn>> {
     let rows = sqlx::query_as::<_, MemoryRecallTurnRow>(
@@ -72,11 +69,10 @@ pub async fn load_memory_recall_turns_sqlx(
         FROM memory_recall_turns r
         LEFT JOIN conversation_turns t
           ON t.id = r.conversation_turn_id
-        WHERE r.tenant_id = ?1 AND r.session_id = ?2
+        WHERE r.session_id = ?1
         ORDER BY r.sequence ASC
         "#,
     )
-    .bind(tenant_id)
     .bind(session_id)
     .fetch_all(pool)
     .await
@@ -86,12 +82,10 @@ pub async fn load_memory_recall_turns_sqlx(
 
 pub async fn list_memory_recall_turns_for_recovery_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<(String, MemoryRecallTurnStatus)>> {
     let rows = sqlx::query_as::<_, RecoveryTurnRow>(
-        "SELECT id, status FROM memory_recall_turns WHERE tenant_id = ?1 AND status IN ('queued', 'running') ORDER BY created_at, id",
+        "SELECT id, status FROM memory_recall_turns WHERE status IN ('queued', 'running') ORDER BY created_at, id",
     )
-    .bind(tenant_id)
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;
@@ -105,20 +99,20 @@ pub async fn list_memory_recall_turns_for_recovery_sqlx(
 
 pub async fn create_memory_recall_turn_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn: &MemoryRecallTurn,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let session = sqlx::query_as::<_, SessionGateRow>(
-        "SELECT status, turn_count, active_turn_id FROM memory_recall_sessions WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT status, turn_count, active_turn_id FROM memory_recall_sessions WHERE id = ?1",
     )
-    .bind(tenant_id)
     .bind(&turn.session_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(StoreError::external)?
-    .ok_or_else(|| StoreError::NotFound(format!("Recall session not found: {}", turn.session_id)))?;
+    .ok_or_else(|| {
+        StoreError::NotFound(format!("Recall session not found: {}", turn.session_id))
+    })?;
     if session.status != MemoryRecallSessionStatus::Active.as_str() {
         return Err(StoreError::Conflict(format!(
             "Recall session is not active: {}",
@@ -138,13 +132,12 @@ pub async fn create_memory_recall_turn_sqlx(
     sqlx::query(
         r#"
         INSERT INTO memory_recall_turns (
-            tenant_id, id, session_id, sequence, conversation_session_id,
+            id, session_id, sequence, conversation_session_id,
             conversation_turn_id, status, structured_output_json, last_error,
             created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL, ?8, ?8)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?7)
         "#,
     )
-    .bind(tenant_id)
     .bind(&turn.id)
     .bind(&turn.session_id)
     .bind(turn.sequence)
@@ -156,11 +149,10 @@ pub async fn create_memory_recall_turn_sqlx(
     .await
     .map_err(StoreError::external)?;
     sqlx::query(
-        "UPDATE memory_recall_sessions SET turn_count = turn_count + 1, active_turn_id = ?1, updated_at = ?2 WHERE tenant_id = ?3 AND id = ?4",
+        "UPDATE memory_recall_sessions SET turn_count = turn_count + 1, active_turn_id = ?1, updated_at = ?2 WHERE id = ?3",
     )
     .bind(&turn.id)
     .bind(&now)
-    .bind(tenant_id)
     .bind(&turn.session_id)
     .execute(&mut *tx)
     .await
@@ -170,44 +162,32 @@ pub async fn create_memory_recall_turn_sqlx(
 
 pub async fn mark_memory_recall_turn_running_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn_id: &str,
 ) -> StoreResult<()> {
-    update_turn_status_sqlx(
-        pool,
-        tenant_id,
-        turn_id,
-        MemoryRecallTurnStatus::Running,
-        None,
-    )
-    .await
+    update_turn_status_sqlx(pool, turn_id, MemoryRecallTurnStatus::Running, None).await
 }
 
 pub async fn complete_memory_recall_turn_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn_id: &str,
     output: &MemoryRecallStructuredOutput,
 ) -> StoreResult<()> {
     let output_json = serde_json::to_string(output).map_err(StoreError::external)?;
     let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
-    let session_id: String = sqlx::query_scalar(
-        "SELECT session_id FROM memory_recall_turns WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(turn_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(StoreError::external)?
-    .ok_or_else(|| StoreError::NotFound(format!("Recall turn not found: {turn_id}")))?;
+    let session_id: String =
+        sqlx::query_scalar("SELECT session_id FROM memory_recall_turns WHERE id = ?1")
+            .bind(turn_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(StoreError::external)?
+            .ok_or_else(|| StoreError::NotFound(format!("Recall turn not found: {turn_id}")))?;
     let result = sqlx::query(
-        "UPDATE memory_recall_turns SET status = ?1, structured_output_json = ?2, last_error = NULL, updated_at = ?3 WHERE tenant_id = ?4 AND id = ?5 AND status IN ('queued', 'running')",
+        "UPDATE memory_recall_turns SET status = ?1, structured_output_json = ?2, last_error = NULL, updated_at = ?3 WHERE id = ?4 AND status IN ('queued', 'running')",
     )
     .bind(MemoryRecallTurnStatus::Completed.as_str())
     .bind(output_json)
     .bind(&now)
-    .bind(tenant_id)
     .bind(turn_id)
     .execute(&mut *tx)
     .await
@@ -218,10 +198,9 @@ pub async fn complete_memory_recall_turn_sqlx(
         ));
     }
     sqlx::query(
-        "UPDATE memory_recall_sessions SET status = 'active', active_turn_id = NULL, last_error = NULL, updated_at = ?1 WHERE tenant_id = ?2 AND id = ?3 AND active_turn_id = ?4",
+        "UPDATE memory_recall_sessions SET status = 'active', active_turn_id = NULL, last_error = NULL, updated_at = ?1 WHERE id = ?2 AND active_turn_id = ?3",
     )
     .bind(&now)
-    .bind(tenant_id)
     .bind(&session_id)
     .bind(turn_id)
     .execute(&mut *tx)
@@ -232,33 +211,29 @@ pub async fn complete_memory_recall_turn_sqlx(
 
 pub async fn fail_memory_recall_turn_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn_id: &str,
     status: MemoryRecallTurnStatus,
     error: &str,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
     let mut tx = crate::backend::store::begin_immediate(pool).await?;
-    let session_id: Option<String> = sqlx::query_scalar(
-        "SELECT session_id FROM memory_recall_turns WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(turn_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(StoreError::external)?;
+    let session_id: Option<String> =
+        sqlx::query_scalar("SELECT session_id FROM memory_recall_turns WHERE id = ?1")
+            .bind(turn_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(StoreError::external)?;
     let Some(session_id) = session_id else {
         return Err(StoreError::NotFound(format!(
             "Recall turn not found: {turn_id}"
         )));
     };
     let result = sqlx::query(
-        "UPDATE memory_recall_turns SET status = ?1, last_error = ?2, updated_at = ?3 WHERE tenant_id = ?4 AND id = ?5 AND status IN ('queued', 'running')",
+        "UPDATE memory_recall_turns SET status = ?1, last_error = ?2, updated_at = ?3 WHERE id = ?4 AND status IN ('queued', 'running')",
     )
     .bind(status.as_str())
     .bind(error)
     .bind(&now)
-    .bind(tenant_id)
     .bind(turn_id)
     .execute(&mut *tx)
     .await
@@ -268,11 +243,10 @@ pub async fn fail_memory_recall_turn_sqlx(
         return Ok(());
     }
     sqlx::query(
-        "UPDATE memory_recall_sessions SET status = 'active', active_turn_id = NULL, last_error = ?1, updated_at = ?2 WHERE tenant_id = ?3 AND id = ?4 AND active_turn_id = ?5",
+        "UPDATE memory_recall_sessions SET status = 'active', active_turn_id = NULL, last_error = ?1, updated_at = ?2 WHERE id = ?3 AND active_turn_id = ?4",
     )
     .bind(error)
     .bind(&now)
-    .bind(tenant_id)
     .bind(&session_id)
     .bind(turn_id)
     .execute(&mut *tx)
@@ -281,16 +255,11 @@ pub async fn fail_memory_recall_turn_sqlx(
     tx.commit().await.map_err(StoreError::external)
 }
 
-pub async fn retry_memory_recall_turn_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    turn_id: &str,
-) -> StoreResult<bool> {
+pub async fn retry_memory_recall_turn_sqlx(pool: &SqlitePool, turn_id: &str) -> StoreResult<bool> {
     let result = sqlx::query(
-        "UPDATE memory_recall_turns SET status = 'queued', structured_output_json = NULL, last_error = NULL, updated_at = ?1 WHERE tenant_id = ?2 AND id = ?3 AND status IN ('failed', 'resume_unavailable')",
+        "UPDATE memory_recall_turns SET status = 'queued', structured_output_json = NULL, last_error = NULL, updated_at = ?1 WHERE id = ?2 AND status IN ('failed', 'resume_unavailable')",
     )
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .bind(turn_id)
     .execute(pool)
     .await
@@ -299,11 +268,10 @@ pub async fn retry_memory_recall_turn_sqlx(
         return Ok(false);
     }
     sqlx::query(
-        "UPDATE memory_recall_sessions SET status = 'active', active_turn_id = ?1, last_error = NULL, updated_at = ?2 WHERE tenant_id = ?3 AND id = (SELECT session_id FROM memory_recall_turns WHERE tenant_id = ?3 AND id = ?1)",
+        "UPDATE memory_recall_sessions SET status = 'active', active_turn_id = ?1, last_error = NULL, updated_at = ?2 WHERE id = (SELECT session_id FROM memory_recall_turns WHERE id = ?1)",
     )
     .bind(turn_id)
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .execute(pool)
     .await
     .map_err(StoreError::external)?;
@@ -312,18 +280,16 @@ pub async fn retry_memory_recall_turn_sqlx(
 
 async fn update_turn_status_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     turn_id: &str,
     status: MemoryRecallTurnStatus,
     error: Option<&str>,
 ) -> StoreResult<()> {
     let result = sqlx::query(
-        "UPDATE memory_recall_turns SET status = ?1, last_error = ?2, updated_at = ?3 WHERE tenant_id = ?4 AND id = ?5 AND status = 'queued'",
+        "UPDATE memory_recall_turns SET status = ?1, last_error = ?2, updated_at = ?3 WHERE id = ?4 AND status = 'queued'",
     )
     .bind(status.as_str())
     .bind(error)
     .bind(Utc::now().to_rfc3339())
-    .bind(tenant_id)
     .bind(turn_id)
     .execute(pool)
     .await

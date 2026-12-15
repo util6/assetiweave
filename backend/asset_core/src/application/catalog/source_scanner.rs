@@ -99,12 +99,12 @@ where
                     );
                     source.last_scanned_at = Some(now);
                     source.last_scan_status = Some(format!("error: {error_message}"));
-                    upsert_source_sqlx(pool, tenant_id, &source).await?;
+                    upsert_source_sqlx(pool, &source).await?;
                     continue;
                 }
                 source.last_scanned_at = Some(now);
                 source.last_scan_status = Some(format!("error: {error_message}"));
-                upsert_source_sqlx(pool, tenant_id, &source).await?;
+                upsert_source_sqlx(pool, &source).await?;
                 tracing::error!(
                     action = "source.scan.error",
                     source_id = %source.id,
@@ -118,16 +118,16 @@ where
     }
 
     cleanup_orphan_asset_records(pool, tenant_id).await?;
-    Ok(crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?)
+    Ok(crate::backend::store::load_assets_sqlx(pool, None).await?)
 }
 
 pub async fn refresh_all_sources(pool: &SqlitePool, tenant_id: &str) -> AppResult<Vec<Asset>> {
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     scan_selected_sources(pool, tenant_id, sources, scan_source).await
 }
 
 pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppResult<Vec<Asset>> {
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let sources = prune_missing_sources(pool, tenant_id, sources).await?;
     let source_map: HashMap<&str, &Source> = sources
         .iter()
@@ -142,7 +142,7 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppR
     let mut orphan_source_ids = Vec::new();
     let now = Utc::now().to_rfc3339();
 
-    let assets = crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?;
+    let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
     for asset in assets {
         let Some(source) = source_map.get(asset.source_id.as_str()) else {
             orphan_source_ids.push(asset.source_id.clone());
@@ -191,24 +191,24 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppR
     orphan_source_ids.sort();
     orphan_source_ids.dedup();
     for source_id in orphan_source_ids {
-        replace_source_assets_sqlx(pool, tenant_id, &source_id, &[]).await?;
+        replace_source_assets_sqlx(pool, &source_id, &[]).await?;
     }
 
     cleanup_orphan_asset_records(pool, tenant_id).await?;
-    Ok(crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?)
+    Ok(crate::backend::store::load_assets_sqlx(pool, None).await?)
 }
 
-pub async fn cleanup_orphan_asset_records(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
-    crate::backend::store::delete_orphan_asset_mounts_sqlx(pool, tenant_id).await?;
-    crate::backend::store::delete_orphan_skill_remote_sources_sqlx(pool, tenant_id)
+pub async fn cleanup_orphan_asset_records(pool: &SqlitePool, _tenant_id: &str) -> AppResult<()> {
+    crate::backend::store::delete_orphan_asset_mounts_sqlx(pool).await?;
+    crate::backend::store::delete_orphan_skill_remote_sources_sqlx(pool)
         .await
         .map_err(AppError::external)?;
-    Ok(crate::backend::store::delete_orphan_asset_group_members_sqlx(pool, tenant_id).await?)
+    Ok(crate::backend::store::delete_orphan_asset_group_members_sqlx(pool).await?)
 }
 
 async fn prune_missing_sources(
     pool: &SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     sources: Vec<Source>,
 ) -> AppResult<Vec<Source>> {
     let mut retained_sources = Vec::new();
@@ -224,7 +224,7 @@ async fn prune_missing_sources(
             );
             source.last_scanned_at = Some(now.clone());
             source.last_scan_status = Some("error: source path does not exist".to_string());
-            upsert_source_sqlx(pool, tenant_id, &source).await?;
+            upsert_source_sqlx(pool, &source).await?;
         } else {
             retained_sources.push(source);
         }
@@ -234,33 +234,29 @@ async fn prune_missing_sources(
 
 async fn persist_source_scan_result_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
+    _tenant_id: &str,
     source: &Source,
     assets: &[Asset],
 ) -> AppResult<()> {
-    crate::backend::store::replace_source_assets_sqlx(pool, tenant_id, &source.id, assets).await?;
-    Ok(crate::backend::store::upsert_source_sqlx(pool, tenant_id, source).await?)
+    crate::backend::store::replace_source_assets_sqlx(pool, &source.id, assets).await?;
+    Ok(crate::backend::store::upsert_source_sqlx(pool, source).await?)
 }
 
 async fn replace_source_assets_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: &str,
     assets: &[Asset],
 ) -> AppResult<()> {
-    Ok(
-        crate::backend::store::replace_source_assets_sqlx(pool, tenant_id, source_id, assets)
-            .await?,
-    )
+    Ok(crate::backend::store::replace_source_assets_sqlx(pool, source_id, assets).await?)
 }
 
-async fn upsert_source_sqlx(pool: &SqlitePool, tenant_id: &str, source: &Source) -> AppResult<()> {
-    Ok(crate::backend::store::upsert_source_sqlx(pool, tenant_id, source).await?)
+async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> AppResult<()> {
+    Ok(crate::backend::store::upsert_source_sqlx(pool, source).await?)
 }
 
 #[allow(dead_code)]
-async fn delete_source_sqlx(pool: &SqlitePool, tenant_id: &str, source_id: &str) -> AppResult<()> {
-    Ok(crate::backend::store::delete_source_sqlx(pool, tenant_id, source_id).await?)
+async fn delete_source_sqlx(pool: &SqlitePool, source_id: &str) -> AppResult<()> {
+    Ok(crate::backend::store::delete_source_sqlx(pool, source_id).await?)
 }
 
 fn source_root_is_missing(source: &Source) -> bool {

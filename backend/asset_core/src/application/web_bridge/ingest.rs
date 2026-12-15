@@ -59,19 +59,15 @@ impl AppService {
                 account.id
             )));
         }
-        let web_sync = crate::backend::store::load_web_sync_config_sqlx(
-            self.pool(),
-            self.tenant_id(),
-            &account.id,
-        )
-        .await
-        .map_err(AppError::Store)?
-        .ok_or_else(|| {
-            AppError::NotFound(format!(
-                "web sync binding not found for account {}",
-                account.id
-            ))
-        })?;
+        let web_sync = crate::backend::store::load_web_sync_config_sqlx(self.pool(), &account.id)
+            .await
+            .map_err(AppError::Store)?
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "web sync binding not found for account {}",
+                    account.id
+                ))
+            })?;
         let source = crate::backend::application::conversations::conversation_streams::load_source(
             self.pool(),
             &web_sync.source_id,
@@ -153,7 +149,7 @@ impl AppService {
         cursor: Option<&Value>,
     ) -> AppResult<crate::backend::store::ConversationImportResult> {
         let pool = self.pool();
-        let tenant_id = self.tenant_id();
+        let _tenant_id = "default";
         let mut tx = crate::backend::store::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
@@ -179,19 +175,18 @@ impl AppService {
         }
         let now = Utc::now().to_rfc3339();
         if let Some(mut config) =
-            crate::backend::store::load_web_sync_config_sqlx_tx(&mut tx, tenant_id, account_id)
+            crate::backend::store::load_web_sync_config_sqlx_tx(&mut tx, account_id)
                 .await
                 .map_err(AppError::Store)?
         {
             config.last_synced_at = Some(now.clone());
-            crate::backend::store::update_web_sync_config_sqlx_tx(&mut tx, tenant_id, &config)
+            crate::backend::store::update_web_sync_config_sqlx_tx(&mut tx, &config)
                 .await
                 .map_err(AppError::Store)?;
         }
-        if let Some(mut account) =
-            crate::backend::store::load_account_sqlx_tx(&mut tx, tenant_id, account_id)
-                .await
-                .map_err(AppError::Store)?
+        if let Some(mut account) = crate::backend::store::load_account_sqlx_tx(&mut tx, account_id)
+            .await
+            .map_err(AppError::Store)?
         {
             if account.status != AccountStatus::Disabled {
                 account.status = AccountStatus::Active;
@@ -199,13 +194,13 @@ impl AppService {
                 account.last_error_message = None;
                 account.last_verified_at = Some(now.clone());
                 account.updated_at = now;
-                crate::backend::store::update_account_sqlx_tx(&mut tx, tenant_id, &account)
+                crate::backend::store::update_account_sqlx_tx(&mut tx, &account)
                     .await
                     .map_err(AppError::Store)?;
             }
         }
         // 一个逻辑写一次 bump：账号域与会话域在同一个事务里一起推进。
-        crate::backend::store::bump_state_revision_sqlx(&mut tx, tenant_id, StateDomain::Accounts)
+        crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;

@@ -120,15 +120,9 @@ impl AppService {
         .await
         .map_err(AppError::external)?
         .map_err(AppError::external)?;
-        let tenant_ids = store::load_all_tenant_ids_sqlx(&pool).await?;
-        for tenant_id in &tenant_ids {
-            seed_discovered_conversation_adapters(&pool, tenant_id, &managed_conversation_adapters)
-                .await?;
-            crate::backend::application::system::icons::migrate_legacy_shortcut_icons_once(
-                &pool, tenant_id,
-            )
+        seed_discovered_conversation_adapters(&pool, &managed_conversation_adapters).await?;
+        crate::backend::application::system::icons::migrate_legacy_shortcut_icons_once(&pool)
             .await?;
-        }
         // SQLite `plugin_enablements` is the single declarative enablement authority.
         // Import legacy `plugins.json` once if present, otherwise seed once from
         // valid enabled adapters and mark completion so empty states stay empty.
@@ -138,16 +132,14 @@ impl AppService {
         )
         .await;
         // #254：历史台账 / 定价底座的一次性收敛（auto 补齐 + 重算、脏文本定价行合并）。
-        // 由 `model_pricing_metadata` 标记短路，每个租户只真正执行一次；纯 SQLite 小表
+        // 由 `model_pricing_metadata` 标记短路，只真正执行一次；纯 SQLite 小表
         // 整理，不扫目录、不触网，故不属于 ADR-0017 关注的长耗时启动任务。失败只 warn，
         // 不阻断启动（下次启动会重试）。
-        if !tenant_ids.is_empty() {
-            if let Err(error) = crate::backend::application::conversations::
-                conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(&pool)
-                .await
-            {
-                tracing::warn!(%error, "pricing ledger calibration skipped");
-            }
+        if let Err(error) = crate::backend::application::conversations::
+            conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(&pool)
+            .await
+        {
+            tracing::warn!(%error, "pricing ledger calibration skipped");
         }
 
         let runtime = AppRuntime::bootstrap_with_config(
@@ -160,8 +152,7 @@ impl AppService {
         )
         .await?;
         runtime.refresh_app_settings().await;
-        let tenant_id = runtime.context().tenant.id.clone();
-        migrate_legacy_adapter_hashes(runtime.db().pool(), &tenant_id).await?;
+        migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
         // #410：14 位迁移已清理空邮箱的瘫痪网页账号壳（保留关联历史会话与数据流），
         // 启动阶段不再对未绑定的 web 数据流自动补建 `cookie_jar` 空壳账号，避免复活已清理壳。
         if role == RuntimeRole::ResidentHost {
@@ -174,20 +165,19 @@ impl AppService {
     }
 }
 
-/// Seed one tenant from the immutable built-in environment prepared by
-/// `AppRuntime`. This boundary performs no filesystem writes.
+/// Seed the immutable built-in environment prepared by `AppRuntime`.
+/// This boundary performs no filesystem writes.
 pub async fn seed_discovered_conversation_adapters(
     pool: &SqlitePool,
-    tenant_id: &str,
     adapters: &[ConversationAdapter],
 ) -> AppResult<()> {
     crate::backend::application::system::conversation_adapters::seed_discovered_conversation_adapters(
-        pool, tenant_id, adapters,
+        pool, adapters,
     )
     .await
 }
 
-pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool, _tenant_id: &str) -> AppResult<()> {
+pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool) -> AppResult<()> {
     for mut adapter in
         crate::backend::application::conversations::conversation_storage::list_adapters(pool)
             .await?

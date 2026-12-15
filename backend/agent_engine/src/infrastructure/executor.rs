@@ -132,12 +132,11 @@ impl AgentExecutor {
             if matches!(request.session_mode, super::AgentSessionMode::Persistent)
                 && request.binding.is_none()
             {
-                if let (Some(store), Some(tenant_id), Some(context_key)) = (
+                if let (Some(store), Some(context_key)) = (
                     self.persistent_bindings.as_ref(),
-                    request.tenant_id.as_deref(),
                     request.execution_context_key.as_deref(),
                 ) {
-                    request.binding = store.load(tenant_id, context_key).await.map_err(|_| {
+                    request.binding = store.load(context_key).await.map_err(|_| {
                         AiExecutionError::Protocol {
                             operation: "persistent_binding_load",
                         }

@@ -153,7 +153,7 @@ async fn install_fixture_with_script(
     };
 
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
@@ -211,7 +211,7 @@ async fn skip_price_lookup_option_omits_pricing_stage_and_ledger() {
     let fixture = install_fixture(&service, "presync-stage").await;
 
     let task_runtime = service.runtime.task_runtime();
-    let spec = TaskSpec::new(TaskKind::ConversationSync, None).with_tenant_id(service.tenant_id());
+    let spec = TaskSpec::new(TaskKind::ConversationSync, None).with_tenant_id("default");
     let task_id = match task_runtime.register_external(spec).unwrap() {
         ExternalRegistrationOutcome::Started(s)
         | ExternalRegistrationOutcome::Existing(s)

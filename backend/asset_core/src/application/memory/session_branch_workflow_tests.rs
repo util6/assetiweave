@@ -203,7 +203,7 @@ async fn insert_adapter_and_source(
     source_id: &str,
 ) -> ConversationStream {
     let pool = service.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
 
     let adapter = ConversationAdapter {
         id: adapter_id.to_string(),
@@ -250,7 +250,7 @@ async fn insert_adapter_and_source(
 async fn test_oldest_first_sorting_order_workflow() {
     let (service, root_base, _mem_dir) = setup_fixture_service("oldest-first").await;
     let pool = service.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-order", "src-order").await;
 
@@ -349,7 +349,7 @@ async fn test_oldest_first_sorting_order_workflow() {
 async fn test_watermark_match_zero_llm_calls_short_circuit() {
     let (service, root_base, _mem_dir) = setup_fixture_service("watermark-zero-llm").await;
     let pool = service.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-wm", "src-wm").await;
 
@@ -415,7 +415,7 @@ async fn test_watermark_match_zero_llm_calls_short_circuit() {
 async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
     let (service, root_base, _mem_dir) = setup_fixture_service("zero-sessions-md").await;
     let pool = service.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-zero", "src-zero").await;
 
@@ -516,7 +516,7 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
 async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     let (service, root_base, _mem_dir) = setup_fixture_service("empty-turns").await;
     let pool = service.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let storage = service.memory_storage();
     let source = insert_adapter_and_source(&service, "ad-empty", "src-empty").await;
 

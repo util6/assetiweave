@@ -35,7 +35,7 @@ use sqlx::SqlitePool;
 use crate::backend::{
     domain::{ConversationSourceKind, ConversationStream, StateDomain},
     store::{
-        begin_immediate, bump_state_revision_all_tenants_sqlx, delete_conversation_stream_sqlx_tx,
+        begin_immediate, bump_state_revision_sqlx, delete_conversation_stream_sqlx_tx,
         upsert_conversation_stream_sqlx_tx,
     },
 };
@@ -131,7 +131,7 @@ impl ManagedConversationStreamPort for MainDbManagedStreamPort {
         upsert_conversation_stream_sqlx_tx(&mut tx, &row)
             .await
             .map_err(port_error)?;
-        bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Conversations)
+        bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
             .await
             .map_err(port_error)?;
         tx.commit().await.map_err(port_error)?;
@@ -148,7 +148,7 @@ impl ManagedConversationStreamPort for MainDbManagedStreamPort {
         delete_conversation_stream_sqlx_tx(&mut tx, &id)
             .await
             .map_err(port_error)?;
-        bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Conversations)
+        bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
             .await
             .map_err(port_error)?;
         tx.commit().await.map_err(port_error)?;

@@ -36,7 +36,6 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
         purpose: AgentExecutionPurpose::Translation,
         mode: AgentExecutionMode::OneShot,
         prompt: "Translate this".to_string(),
-        tenant_id: None,
         limits: AgentExecutionLimits::default(),
         recall_tools: None,
         cancellation: ExecutionCancellation::new(),

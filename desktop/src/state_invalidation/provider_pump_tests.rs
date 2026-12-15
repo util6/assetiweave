@@ -38,7 +38,6 @@ async fn emits_providers_and_runs_refresh_hook_when_another_connection_commits()
     let emit_events = Arc::clone(&events);
     let mut pump = ProviderPump::new(
         bell,
-        Box::new(|| "tenant-a".to_string()),
         Box::new(|| true),
         Some(on_change),
         Box::new(move |payload| {
@@ -62,7 +61,6 @@ async fn emits_providers_and_runs_refresh_hook_when_another_connection_commits()
         .expect("write provider state");
 
     let payload = pump.check().await.expect("providers emitted");
-    assert_eq!(payload.tenant_id, "tenant-a");
     assert_eq!(payload.domains, vec![PROVIDERS_DOMAIN_TOKEN.to_string()]);
     assert_eq!(emitted.lock().expect("lock").len(), 1);
     assert_eq!(hook_calls.load(Ordering::SeqCst), 1);
@@ -80,7 +78,6 @@ async fn seeds_data_version_so_startup_is_not_a_change() {
     let bell = RevisionBell::open_read_only(&db_path).expect("open doorbell");
     let mut pump = ProviderPump::new(
         bell,
-        Box::new(|| "tenant-a".to_string()),
         Box::new(|| true),
         None,
         Box::new(|_payload| panic!("startup must not emit")),

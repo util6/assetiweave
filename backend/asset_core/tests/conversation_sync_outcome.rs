@@ -275,14 +275,11 @@ async fn cursor_rows(service: &AppService, stream_key: &str) -> i64 {
 
 /// Current `conversations` domain revision (#345). Missing reads as 0.
 async fn conversations_revision(service: &AppService) -> i64 {
-    sqlx::query_scalar(
-        "SELECT revision FROM state_revisions WHERE tenant_id = ?1 AND domain = 'conversations'",
-    )
-    .bind(service.tenant_id())
-    .fetch_optional(service.pool())
-    .await
-    .expect("read conversations revision")
-    .unwrap_or(0)
+    sqlx::query_scalar("SELECT revision FROM state_revisions WHERE domain = 'conversations'")
+        .fetch_optional(service.pool())
+        .await
+        .expect("read conversations revision")
+        .unwrap_or(0)
 }
 
 /// The managed directory the package was installed into (not the source dir).

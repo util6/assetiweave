@@ -12,29 +12,15 @@
 //!   doorbell connection. If the integer is unchanged the check returns
 //!   immediately: no business table is touched, so an idle desktop is invisible to
 //!   the application database.
-//! * `data_version` moved → one ~6-row primary-key read of `state_revisions`, then
+//! * `data_version` moved → one 5-row primary-key read of `state_revisions`, then
 //!   a per-domain diff.
 //! * Window **focus** (`WindowEvent::Focused(true)`) → the read-and-diff runs
 //!   immediately, skipping the doorbell, so an alt-tab back always shows the truth.
 //!
-//! ### The `settings` domain decision
+//! ### Single-machine `state_revisions` domains (ADR-0027)
 //!
-//! `app_settings` is a single global row, but `state_revisions` is per tenant
-//! (#345), so a settings save is recorded against **the tenant that performed the
-//! write** — the semantics #345 shipped. The host honours that as-is: it compares
-//! the `settings` revision of the **active tenant only**. Consequence, accepted
-//! and documented in the ticket report: a settings save performed by another
-//! process while a *different* tenant was active is not announced by this channel.
-//! Inventing a second global revision row would fork the per-tenant contract of
-//! #345 and desynchronise the CLI, so it is deliberately not done.
-//!
-//! ### Tenant switching
-//!
-//! The active tenant is resolved on every check instead of being captured once.
-//! [`RevisionDetector`] rebuilds its baseline whenever the tenant identity changes,
-//! which covers *every* way the active tenant can move — the `switch_tenant`
-//! command, a startup activation, or a future activation path — instead of just
-//! the one Tauri command we know about today.
+//! `app_settings` and all business tables operate in a single-machine model.
+//! This channel tracks the 5 `state_revisions` domains directly without tenant scoping.
 
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::detector::{Observation, RevisionDetector};
@@ -59,7 +45,6 @@ pub(crate) struct RevisionPump {
     bell: RevisionBell,
     detector: RevisionDetector,
     last_data_version: i64,
-    resolve_tenant: Box<dyn Fn() -> String + Send>,
     is_window_visible: Box<dyn Fn() -> bool + Send>,
     emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
 }
@@ -69,27 +54,24 @@ impl RevisionPump {
     ///
     /// * The doorbell generation is read from the live connection so the first tick
     ///   does not mistake startup for a change.
-    /// * The revision baseline is adopted from the active tenant immediately. If it
-    ///   were left for the first tick, everything committed between `build()` and
-    ///   that first tick would be diffed against "all zeroes" and silently swallowed
-    ///   as the initial adoption.
+    /// * The revision baseline is adopted immediately. If it were left for the
+    ///   first tick, everything committed between `build()` and that first tick
+    ///   would be diffed against "all zeroes" and silently swallowed as the
+    ///   initial adoption.
     pub(crate) fn new(
         bell: RevisionBell,
-        resolve_tenant: Box<dyn Fn() -> String + Send>,
         is_window_visible: Box<dyn Fn() -> bool + Send>,
         emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
     ) -> rusqlite::Result<Self> {
         let last_data_version = bell.data_version()?;
         let mut detector = RevisionDetector::new();
-        let tenant_id = resolve_tenant();
-        if let Ok(observed) = bell.read_revisions(&tenant_id) {
-            let _ = detector.observe(&tenant_id, &observed);
+        if let Ok(observed) = bell.read_revisions() {
+            let _ = detector.observe(&observed);
         }
         Ok(Self {
             bell,
             detector,
             last_data_version,
-            resolve_tenant,
             is_window_visible,
             emit,
         })
@@ -125,13 +107,11 @@ impl RevisionPump {
             }
         }
 
-        let tenant_id = (self.resolve_tenant)();
-        let observed = match self.bell.read_revisions(&tenant_id) {
+        let observed = match self.bell.read_revisions() {
             Ok(observed) => observed,
             Err(error) => {
                 tracing::warn!(
                     action = "state_invalidation.revisions",
-                    tenant_id = %tenant_id,
                     error = %error,
                     "state revision read failed; deferring to the next tick"
                 );
@@ -139,10 +119,10 @@ impl RevisionPump {
             }
         };
 
-        let Observation::Advanced(domains) = self.detector.observe(&tenant_id, &observed) else {
+        let Observation::Advanced(domains) = self.detector.observe(&observed) else {
             return None;
         };
-        let payload = StateInvalidatedPayload::from_state_domains(tenant_id, &domains)?;
+        let payload = StateInvalidatedPayload::from_state_domains(&domains)?;
         (self.emit)(payload.clone());
         Some(payload)
     }

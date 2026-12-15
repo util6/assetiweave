@@ -4,9 +4,8 @@ use super::{
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::{
     count_pending_outbox_events_sqlx, init_consumer_offset_if_missing_sqlx,
-    is_consumer_offset_initialized_sqlx, load_all_tenant_ids_sqlx, load_consumer_last_seq_sqlx,
-    load_max_outbox_seq_sqlx, load_pending_outbox_rows_sqlx, prune_retained_outbox_events_sqlx,
-    upsert_consumer_offset_sqlx,
+    is_consumer_offset_initialized_sqlx, load_consumer_last_seq_sqlx, load_max_outbox_seq_sqlx,
+    load_pending_outbox_rows_sqlx, prune_retained_outbox_events_sqlx, upsert_consumer_offset_sqlx,
 };
 use sqlx::SqlitePool;
 use std::{
@@ -49,7 +48,6 @@ struct DispatchCycleReport {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct RetryKey {
     consumer_id: String,
-    tenant_id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -81,14 +79,13 @@ impl EventDispatcher {
         }
     }
 
-    pub async fn initialize_tenant(&self, tenant_id: &str) -> Result<(), InfraError> {
-        let tenant = tenant_id.to_string();
+    pub async fn initialize(&self) -> Result<(), InfraError> {
         let consumers = self
             .consumers
             .iter()
             .map(|consumer| (consumer.id().to_string(), consumer.initial_position()))
             .collect::<Vec<_>>();
-        let cutoff_seq = load_max_outbox_seq_sqlx(&self.pool, &tenant).await?;
+        let cutoff_seq = load_max_outbox_seq_sqlx(&self.pool).await?;
 
         for consumer in &self.consumers {
             if consumer.initial_position() != InitialPosition::BackfillThenCutoff {
@@ -96,7 +93,7 @@ impl EventDispatcher {
             }
             let consumer_id = consumer.id().to_string();
             let already_initialized =
-                is_consumer_offset_initialized_sqlx(&self.pool, &consumer_id, &tenant).await?;
+                is_consumer_offset_initialized_sqlx(&self.pool, &consumer_id).await?;
             if already_initialized {
                 continue;
             }
@@ -104,7 +101,6 @@ impl EventDispatcher {
                 pool: self.pool.clone(),
                 db_path: self.db_path.clone(),
                 consumer_id,
-                tenant_id: tenant.clone(),
                 batch_last_seq: cutoff_seq,
             };
             consumer.backfill(&cx).await?;
@@ -115,27 +111,14 @@ impl EventDispatcher {
                 InitialPosition::GenesisZero => 0,
                 InitialPosition::BackfillThenCutoff => cutoff_seq,
             };
-            init_consumer_offset_if_missing_sqlx(&self.pool, &consumer_id, &tenant, initial_seq)
-                .await?;
+            init_consumer_offset_if_missing_sqlx(&self.pool, &consumer_id, initial_seq).await?;
         }
         Ok(())
     }
 
-    pub async fn initialize_all_tenants(&self) -> Result<(), InfraError> {
-        for tenant_id in self.tenant_ids().await? {
-            self.initialize_tenant(&tenant_id).await?;
-        }
-        Ok(())
-    }
-
-    async fn tenant_ids(&self) -> Result<Vec<String>, InfraError> {
-        Ok(load_all_tenant_ids_sqlx(&self.pool).await?)
-    }
-
-    fn retry_key(consumer_id: &str, tenant_id: &str) -> RetryKey {
+    fn retry_key(consumer_id: &str) -> RetryKey {
         RetryKey {
             consumer_id: consumer_id.to_string(),
-            tenant_id: tenant_id.to_string(),
         }
     }
 
@@ -183,12 +166,10 @@ impl EventDispatcher {
     async fn dispatch_one(
         &self,
         consumer: &Arc<dyn DomainEventConsumer>,
-        tenant: &str,
     ) -> Result<(usize, usize), InfraError> {
         let consumer_id = consumer.id().to_string();
         let rows =
-            load_pending_outbox_rows_sqlx(&self.pool, tenant, &consumer_id, Self::BATCH_SIZE)
-                .await?;
+            load_pending_outbox_rows_sqlx(&self.pool, &consumer_id, Self::BATCH_SIZE).await?;
 
         if rows.is_empty() {
             return Ok((0, 0));
@@ -213,26 +194,25 @@ impl EventDispatcher {
                 pool: self.pool.clone(),
                 db_path: self.db_path.clone(),
                 consumer_id: consumer_id.clone(),
-                tenant_id: tenant.to_string(),
                 batch_last_seq: batch.last().map(|item| item.seq).unwrap_or_default(),
             };
             consumer.handle(&interested, &cx).await?;
         }
         let last_seq = batch.last().map(|item| item.seq).unwrap_or_default();
-        upsert_consumer_offset_sqlx(&self.pool, &consumer_id, tenant, last_seq).await?;
+        upsert_consumer_offset_sqlx(&self.pool, &consumer_id, last_seq).await?;
         Ok((batch.len(), interested.len()))
     }
 
-    async fn dispatch_tenant(&self, tenant_id: &str) -> DispatchCycleReport {
-        let span = tracing::info_span!("domain_events.dispatch_tenant", tenant = %tenant_id);
+    async fn dispatch_cycle(&self) -> DispatchCycleReport {
+        let span = tracing::info_span!("domain_events.dispatch");
         let _enter = span.enter();
         let mut report = DispatchCycleReport::default();
         for consumer in &self.consumers {
-            let key = Self::retry_key(consumer.id(), tenant_id);
+            let key = Self::retry_key(consumer.id());
             if !self.can_attempt(&key) {
                 continue;
             }
-            match self.dispatch_one(consumer, tenant_id).await {
+            match self.dispatch_one(consumer).await {
                 Ok((advanced, _)) => {
                     self.record_success(&key);
                     report.advanced_rows += advanced;
@@ -242,7 +222,6 @@ impl EventDispatcher {
                     report.failures += 1;
                     tracing::warn!(
                         consumer_id = %consumer.id(),
-                        tenant = %tenant_id,
                         error = %error,
                         retry_in_secs = delay.as_secs(),
                         "consumer dispatch failed; backing off"
@@ -254,26 +233,8 @@ impl EventDispatcher {
     }
 
     #[cfg(test)]
-    pub async fn dispatch_once(&self, tenant_id: &str) -> Result<usize, InfraError> {
-        Ok(self.dispatch_tenant(tenant_id).await.advanced_rows)
-    }
-
-    async fn dispatch_all_tenants(&self) -> DispatchCycleReport {
-        let mut aggregated = DispatchCycleReport::default();
-        let tenant_ids = match self.tenant_ids().await {
-            Ok(ids) => ids,
-            Err(error) => {
-                tracing::warn!(error = %error, "failed to enumerate tenants for event dispatch");
-                aggregated.failures += 1;
-                return aggregated;
-            }
-        };
-        for tenant_id in tenant_ids {
-            let report = self.dispatch_tenant(&tenant_id).await;
-            aggregated.advanced_rows += report.advanced_rows;
-            aggregated.failures += report.failures;
-        }
-        aggregated
+    pub async fn dispatch_once(&self) -> Result<usize, InfraError> {
+        Ok(self.dispatch_cycle().await.advanced_rows)
     }
 
     async fn pending_event_count(&self) -> Result<usize, InfraError> {
@@ -297,7 +258,7 @@ impl EventDispatcher {
                     timed_out: true,
                 };
             }
-            let report = self.dispatch_all_tenants().await;
+            let report = self.dispatch_cycle().await;
             if report.failures > 0 {
                 return EventDispatcherShutdownReport {
                     drained: false,
@@ -316,27 +277,21 @@ impl EventDispatcher {
     }
 
     pub async fn cleanup_retained_events(&self) -> Result<usize, InfraError> {
-        let mut deleted = 0usize;
         let consumer_ids = self
             .consumers
             .iter()
             .map(|consumer| consumer.id().to_string())
             .collect::<Vec<_>>();
-        for tenant_id in self.tenant_ids().await? {
-            let mut safe_seq = i64::MAX;
-            for consumer_id in &consumer_ids {
-                let last_seq =
-                    load_consumer_last_seq_sqlx(&self.pool, consumer_id, &tenant_id).await?;
-                safe_seq = safe_seq.min(last_seq.unwrap_or(0));
-            }
-            if safe_seq == 0 || safe_seq == i64::MAX {
-                continue;
-            }
-            let removed =
-                prune_retained_outbox_events_sqlx(&self.pool, &tenant_id, safe_seq).await?;
-            deleted += removed as usize;
+        let mut safe_seq = i64::MAX;
+        for consumer_id in &consumer_ids {
+            let last_seq = load_consumer_last_seq_sqlx(&self.pool, consumer_id).await?;
+            safe_seq = safe_seq.min(last_seq.unwrap_or(0));
         }
-        Ok(deleted)
+        if safe_seq == 0 || safe_seq == i64::MAX {
+            return Ok(0);
+        }
+        let removed = prune_retained_outbox_events_sqlx(&self.pool, safe_seq).await?;
+        Ok(removed as usize)
     }
 
     fn next_retry_delay(&self) -> Option<Duration> {
@@ -385,7 +340,7 @@ impl EventDispatcher {
                     return worker_self.drain_until(deadline).await;
                 }
 
-                let cycle = worker_self.dispatch_all_tenants().await;
+                let cycle = worker_self.dispatch_cycle().await;
                 if cycle.advanced_rows > 0 {
                     idle_delay = IDLE_POLL_MIN;
                 } else {

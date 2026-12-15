@@ -42,9 +42,9 @@ impl AppService {
     /// 校验普通 Skill 是否满足 Memory Generation Skill 准入约束 (M35-SKILL-05/06)
     pub async fn validate_generation_skill_asset(&self, asset_id: &str) -> AppResult<Asset> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
+        let _tenant_id = "default";
 
-        let assets = crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?;
+        let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset = assets
             .into_iter()
             .find(|a| a.id == asset_id)
@@ -60,7 +60,7 @@ impl AppService {
             )));
         }
 
-        let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+        let sources = crate::backend::store::load_sources_sqlx(pool).await?;
         let source = sources
             .into_iter()
             .find(|s| s.id == asset.source_id)
@@ -205,7 +205,7 @@ impl AppService {
     /// 复制内置模板到用户 Skill Library，成为普通可编辑副本 (M35-SKILL-02)
     pub async fn duplicate_generation_skill_to_library(&self) -> AppResult<CatalogAsset> {
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
+        let tenant_id = "default";
 
         let library_root =
             crate::backend::application::catalog::catalog_ops::skill_backup_root_sqlx(
@@ -258,7 +258,7 @@ impl AppService {
             .await?;
 
         // 在资产目录中查找新入库的 Asset
-        let assets = crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?;
+        let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let new_asset = assets
             .into_iter()
             .find(|a| {

@@ -15,15 +15,14 @@ const LIST_ACCOUNTS_SQL: &str = r#"
            status, last_verified_at, expires_at, last_error_code, last_error_message,
            metadata_json, created_at, updated_at
     FROM accounts
-    WHERE tenant_id = ?1
-      AND (?2 IS NULL OR domain = ?2)
-      AND (?3 IS NULL OR provider = ?3)
-      AND (?4 IS NULL OR status = ?4)
+    WHERE (?1 IS NULL OR domain = ?1)
+      AND (?2 IS NULL OR provider = ?2)
+      AND (?3 IS NULL OR status = ?3)
       AND (
-        ?5 IS NULL
+        ?4 IS NULL
         OR id IN (
             SELECT account_id FROM web_sync_account_configs
-            WHERE tenant_id = ?1 AND site_id = ?5
+            WHERE site_id = ?4
         )
       )
     ORDER BY created_at ASC, id ASC
@@ -34,33 +33,33 @@ const LOAD_ACCOUNT_SQL: &str = r#"
            status, last_verified_at, expires_at, last_error_code, last_error_message,
            metadata_json, created_at, updated_at
     FROM accounts
-    WHERE tenant_id = ?1 AND id = ?2
+    WHERE id = ?1
 "#;
 
 const INSERT_ACCOUNT_SQL: &str = r#"
     INSERT INTO accounts (
-        tenant_id, id, domain, provider, auth_type, display_name, account_identifier,
+        id, domain, provider, auth_type, display_name, account_identifier,
         avatar_url, status, last_verified_at, expires_at, last_error_code,
         last_error_message, metadata_json, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 "#;
 
 const UPDATE_ACCOUNT_SQL: &str = r#"
     UPDATE accounts SET
-        provider = ?3,
-        auth_type = ?4,
-        display_name = ?5,
-        account_identifier = ?6,
-        avatar_url = ?7,
-        status = ?8,
-        last_verified_at = ?9,
-        expires_at = ?10,
-        last_error_code = ?11,
-        last_error_message = ?12,
-        metadata_json = ?13,
-        updated_at = ?14
-    WHERE tenant_id = ?1 AND id = ?2
+        provider = ?2,
+        auth_type = ?3,
+        display_name = ?4,
+        account_identifier = ?5,
+        avatar_url = ?6,
+        status = ?7,
+        last_verified_at = ?8,
+        expires_at = ?9,
+        last_error_code = ?10,
+        last_error_message = ?11,
+        metadata_json = ?12,
+        updated_at = ?13
+    WHERE id = ?1
 "#;
 
 const LIST_WEB_CONFIGS_SQL: &str = r#"
@@ -68,7 +67,6 @@ const LIST_WEB_CONFIGS_SQL: &str = r#"
            profile_stored_path, source_id, keep_alive_enabled,
            keep_alive_interval_hours, last_synced_at
     FROM web_sync_account_configs
-    WHERE tenant_id = ?1
     ORDER BY site_id ASC, account_id ASC
 "#;
 
@@ -77,7 +75,7 @@ const LOAD_WEB_CONFIG_SQL: &str = r#"
            profile_stored_path, source_id, keep_alive_enabled,
            keep_alive_interval_hours, last_synced_at
     FROM web_sync_account_configs
-    WHERE tenant_id = ?1 AND account_id = ?2
+    WHERE account_id = ?1
 "#;
 
 const LOAD_WEB_CONFIG_BY_SOURCE_SQL: &str = r#"
@@ -85,27 +83,27 @@ const LOAD_WEB_CONFIG_BY_SOURCE_SQL: &str = r#"
            profile_stored_path, source_id, keep_alive_enabled,
            keep_alive_interval_hours, last_synced_at
     FROM web_sync_account_configs
-    WHERE tenant_id = ?1 AND source_id = ?2
+    WHERE source_id = ?1
 "#;
 
 const INSERT_WEB_CONFIG_SQL: &str = r#"
     INSERT INTO web_sync_account_configs (
-        tenant_id, account_id, site_id, browser_engine, browser_binary_stored_path,
+        account_id, site_id, browser_engine, browser_binary_stored_path,
         profile_stored_path, source_id, keep_alive_enabled, keep_alive_interval_hours,
         last_synced_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
 "#;
 
 const UPDATE_WEB_CONFIG_SQL: &str = r#"
     UPDATE web_sync_account_configs SET
-        browser_engine = ?3,
-        browser_binary_stored_path = ?4,
-        profile_stored_path = ?5,
-        keep_alive_enabled = ?6,
-        keep_alive_interval_hours = ?7,
-        last_synced_at = ?8
-    WHERE tenant_id = ?1 AND account_id = ?2
+        browser_engine = ?2,
+        browser_binary_stored_path = ?3,
+        profile_stored_path = ?4,
+        keep_alive_enabled = ?5,
+        keep_alive_interval_hours = ?6,
+        last_synced_at = ?7
+    WHERE account_id = ?1
 "#;
 
 const FIND_WEB_ACCOUNT_BY_IDENTIFIER_SQL: &str = r#"
@@ -114,24 +112,21 @@ const FIND_WEB_ACCOUNT_BY_IDENTIFIER_SQL: &str = r#"
            a.last_error_message, a.metadata_json, a.created_at, a.updated_at
     FROM accounts a
     INNER JOIN web_sync_account_configs w
-        ON w.tenant_id = a.tenant_id AND w.account_id = a.id
-    WHERE a.tenant_id = ?1
-      AND a.domain = 'web'
-      AND w.site_id = ?2
-      AND LOWER(TRIM(a.account_identifier)) = LOWER(TRIM(?3))
+        ON w.account_id = a.id
+    WHERE a.domain = 'web'
+      AND w.site_id = ?1
+      AND LOWER(TRIM(a.account_identifier)) = LOWER(TRIM(?2))
     ORDER BY a.created_at ASC, a.id ASC
     LIMIT 1
 "#;
 
 pub async fn list_accounts_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     filter: &AccountListFilter,
 ) -> StoreResult<Vec<Account>> {
     let domain = filter.domain.map(|value| value.as_str().to_string());
     let status = filter.status.map(|value| value.as_str().to_string());
     let rows = sqlx::query(LIST_ACCOUNTS_SQL)
-        .bind(tenant_id)
         .bind(domain.as_deref())
         .bind(filter.provider.as_deref())
         .bind(status.as_deref())
@@ -144,11 +139,9 @@ pub async fn list_accounts_sqlx(
 
 pub async fn load_account_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     account_id: &str,
 ) -> StoreResult<Option<Account>> {
     sqlx::query(LOAD_ACCOUNT_SQL)
-        .bind(tenant_id)
         .bind(account_id)
         .fetch_optional(pool)
         .await
@@ -160,11 +153,9 @@ pub async fn load_account_sqlx(
 
 pub async fn load_account_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     account_id: &str,
 ) -> StoreResult<Option<Account>> {
     sqlx::query(LOAD_ACCOUNT_SQL)
-        .bind(tenant_id)
         .bind(account_id)
         .fetch_optional(&mut **tx)
         .await
@@ -176,11 +167,9 @@ pub async fn load_account_sqlx_tx(
 
 pub async fn insert_account_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     account: &Account,
 ) -> StoreResult<()> {
     sqlx::query(INSERT_ACCOUNT_SQL)
-        .bind(tenant_id)
         .bind(&account.id)
         .bind(account.domain.as_str())
         .bind(&account.provider)
@@ -202,7 +191,6 @@ pub async fn insert_account_sqlx_tx(
     // #345: one logical account write → one `accounts` bump, same transaction.
     crate::backend::store::bump_state_revision_sqlx(
         tx,
-        tenant_id,
         crate::backend::domain::StateDomain::Accounts,
     )
     .await
@@ -212,11 +200,9 @@ pub async fn insert_account_sqlx_tx(
 
 pub async fn update_account_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     account: &Account,
 ) -> StoreResult<()> {
     let result = sqlx::query(UPDATE_ACCOUNT_SQL)
-        .bind(tenant_id)
         .bind(&account.id)
         .bind(&account.provider)
         .bind(account.auth_type.as_str())
@@ -242,7 +228,6 @@ pub async fn update_account_sqlx_tx(
     // #345: status / login / logout changes are `accounts` writes.
     crate::backend::store::bump_state_revision_sqlx(
         tx,
-        tenant_id,
         crate::backend::domain::StateDomain::Accounts,
     )
     .await
@@ -252,12 +237,10 @@ pub async fn update_account_sqlx_tx(
 
 pub async fn delete_account_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     account_id: &str,
 ) -> StoreResult<()> {
     // 外键级联负责清理 `web_sync_account_configs`，这里不重复删除以保持单一入口。
-    let result = sqlx::query("DELETE FROM accounts WHERE tenant_id = ?1 AND id = ?2")
-        .bind(tenant_id)
+    let result = sqlx::query("DELETE FROM accounts WHERE id = ?1")
         .bind(account_id)
         .execute(&mut **tx)
         .await
@@ -265,7 +248,6 @@ pub async fn delete_account_sqlx_tx(
     if result.rows_affected() > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             &mut *tx,
-            tenant_id,
             crate::backend::domain::StateDomain::Accounts,
         )
         .await
@@ -276,10 +258,8 @@ pub async fn delete_account_sqlx_tx(
 
 pub async fn list_web_sync_configs_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<WebSyncAccountConfig>> {
     let rows = sqlx::query(LIST_WEB_CONFIGS_SQL)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
@@ -288,11 +268,9 @@ pub async fn list_web_sync_configs_sqlx(
 
 pub async fn load_web_sync_config_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     account_id: &str,
 ) -> StoreResult<Option<WebSyncAccountConfig>> {
     sqlx::query(LOAD_WEB_CONFIG_SQL)
-        .bind(tenant_id)
         .bind(account_id)
         .fetch_optional(pool)
         .await
@@ -304,11 +282,9 @@ pub async fn load_web_sync_config_sqlx(
 
 pub async fn load_web_sync_config_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     account_id: &str,
 ) -> StoreResult<Option<WebSyncAccountConfig>> {
     sqlx::query(LOAD_WEB_CONFIG_SQL)
-        .bind(tenant_id)
         .bind(account_id)
         .fetch_optional(&mut **tx)
         .await
@@ -321,11 +297,9 @@ pub async fn load_web_sync_config_sqlx_tx(
 /// 按对话来源反查绑定的网页账号配置，用于存量迁移的幂等判定。
 pub async fn find_web_sync_config_by_source_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source_id: &str,
 ) -> StoreResult<Option<WebSyncAccountConfig>> {
     sqlx::query(LOAD_WEB_CONFIG_BY_SOURCE_SQL)
-        .bind(tenant_id)
         .bind(source_id)
         .fetch_optional(pool)
         .await
@@ -337,11 +311,9 @@ pub async fn find_web_sync_config_by_source_sqlx(
 
 pub async fn insert_web_sync_config_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     config: &WebSyncAccountConfig,
 ) -> StoreResult<()> {
     sqlx::query(INSERT_WEB_CONFIG_SQL)
-        .bind(tenant_id)
         .bind(&config.account_id)
         .bind(&config.site_id)
         .bind(config.browser_engine.map(WebBrowserEngine::as_str))
@@ -359,11 +331,9 @@ pub async fn insert_web_sync_config_sqlx_tx(
 
 pub async fn update_web_sync_config_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
     config: &WebSyncAccountConfig,
 ) -> StoreResult<()> {
     let result = sqlx::query(UPDATE_WEB_CONFIG_SQL)
-        .bind(tenant_id)
         .bind(&config.account_id)
         .bind(config.browser_engine.map(WebBrowserEngine::as_str))
         .bind(&config.browser_binary_stored_path)
@@ -385,7 +355,6 @@ pub async fn update_web_sync_config_sqlx_tx(
 
 pub async fn find_web_account_by_identifier_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     site_id: &str,
     account_identifier: &str,
 ) -> StoreResult<Option<Account>> {
@@ -394,7 +363,6 @@ pub async fn find_web_account_by_identifier_sqlx(
         return Ok(None);
     }
     sqlx::query(FIND_WEB_ACCOUNT_BY_IDENTIFIER_SQL)
-        .bind(tenant_id)
         .bind(site_id)
         .bind(trimmed)
         .fetch_optional(pool)

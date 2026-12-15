@@ -19,11 +19,7 @@ use crate::backend::store::conversations::pricing_repo::{
 
 fn list_visible(service: &AppService) -> Vec<TaskView> {
     service
-        .list_public_tasks(TaskListParams {
-            tenant_id: None,
-            all_tenants: None,
-            active_only: None,
-        })
+        .list_public_tasks(TaskListParams { active_only: None })
         .expect("list public tasks")
 }
 
@@ -72,7 +68,7 @@ async fn online_sync_skips_dirty_and_ignored_targets() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     let dirty = "https://relay.example/v1/models/custom";
     let ignored = "private-relay-model";
@@ -146,7 +142,7 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     upsert_local_ref_price_sqlx(
         pool,
@@ -315,7 +311,7 @@ async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     upsert_local_ref_price_sqlx(
         pool,
@@ -403,7 +399,7 @@ async fn pricing_sync_preserves_manual_rebind_and_ignore_rows() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     let rebind_raw = "vendor-model-alias-high";
     let ignore_raw = "private-relay-model";
@@ -502,7 +498,7 @@ async fn pricing_sync_never_persists_remote_dated_key() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     seed_usage_turn(
         pool,
@@ -560,7 +556,7 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     let source_id = "ledger-source";
     let external_id = "ledger-session";
@@ -630,7 +626,7 @@ async fn conversation_sync_records_dirty_raw_models_with_null_target() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     let source_id = "dirty-source";
     let external_id = "dirty-session";
@@ -687,7 +683,7 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     let source_id = "rebind-source";
     let rebind_external_id = "rebind-session";
@@ -791,7 +787,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let tenant = service.tenant_id();
+    let tenant = "default";
 
     let cache = PricingCache::for_db_path(&service.db_path);
     cache

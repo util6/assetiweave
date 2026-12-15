@@ -11,8 +11,6 @@ use crate::backend::store::Database;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-const TENANT: &str = "cleanup-tenant";
-
 struct TestDb {
     database: Database,
     path: PathBuf,
@@ -23,17 +21,6 @@ impl TestDb {
         let path =
             std::env::temp_dir().join(format!("assetiweave-cleanup-{}.sqlite", Uuid::new_v4()));
         let database = Database::open_async(&path).await.expect("open database");
-        sqlx::query(
-            r#"
-            INSERT OR IGNORE INTO tenants (id, slug, name, kind, status, created_at, updated_at)
-            VALUES (?1, ?1, ?1, 'local_workspace', 'active', ?2, ?2)
-            "#,
-        )
-        .bind(TENANT)
-        .bind("2026-11-30T00:00:00Z")
-        .execute(database.pool())
-        .await
-        .expect("seed tenant");
         Self { database, path }
     }
 

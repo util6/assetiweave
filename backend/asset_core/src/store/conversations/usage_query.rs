@@ -337,13 +337,12 @@ pub async fn query_usage_dashboard_sqlx(
         adapter_meta_map.insert(id, (name, app_kind));
     }
 
-    let registered_roots =
-        crate::backend::store::load_sources_sqlx(pool, crate::backend::store::DEFAULT_TENANT_ID)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|source| source.repo_root)
-            .collect::<Vec<_>>();
+    let registered_roots = crate::backend::store::load_sources_sqlx(pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|source| source.repo_root)
+        .collect::<Vec<_>>();
 
     let target_project_filter = filter
         .project_path

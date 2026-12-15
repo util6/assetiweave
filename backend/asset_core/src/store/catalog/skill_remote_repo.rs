@@ -5,10 +5,8 @@ use crate::backend::store::sql;
 
 pub async fn list_skill_remote_sources_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> StoreResult<Vec<SkillRemoteSource>> {
     let rows = sqlx::query(sql::LIST_SKILL_REMOTE_SOURCES)
-        .bind(tenant_id)
         .fetch_all(pool)
         .await?;
     rows.iter().map(map_sqlx_skill_remote_source).collect()
@@ -16,11 +14,9 @@ pub async fn list_skill_remote_sources_sqlx(
 
 pub async fn load_skill_remote_source_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: &str,
 ) -> StoreResult<Option<SkillRemoteSource>> {
     sqlx::query(sql::GET_SKILL_REMOTE_SOURCE)
-        .bind(tenant_id)
         .bind(asset_id)
         .fetch_optional(pool)
         .await?
@@ -31,11 +27,9 @@ pub async fn load_skill_remote_source_sqlx(
 
 pub async fn upsert_skill_remote_source_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source: &SkillRemoteSource,
 ) -> StoreResult<()> {
     sqlx::query(sql::UPSERT_SKILL_REMOTE_SOURCE)
-        .bind(tenant_id)
         .bind(&source.asset_id)
         .bind(&source.provider)
         .bind(&source.source_url)
@@ -56,11 +50,9 @@ pub async fn upsert_skill_remote_source_sqlx(
 
 pub async fn update_skill_remote_check_result_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     source: &SkillRemoteSource,
 ) -> StoreResult<()> {
     sqlx::query(sql::UPDATE_SKILL_REMOTE_CHECK)
-        .bind(tenant_id)
         .bind(&source.asset_id)
         .bind(&source.last_checked_at)
         .bind(&source.latest_tree_sha)
@@ -71,12 +63,8 @@ pub async fn update_skill_remote_check_result_sqlx(
     Ok(())
 }
 
-pub async fn delete_orphan_skill_remote_sources_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<()> {
+pub async fn delete_orphan_skill_remote_sources_sqlx(pool: &SqlitePool) -> StoreResult<()> {
     sqlx::query(sql::DELETE_ORPHAN_SKILL_REMOTE_SOURCES)
-        .bind(tenant_id)
         .execute(pool)
         .await?;
     Ok(())

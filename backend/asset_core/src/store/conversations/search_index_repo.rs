@@ -234,10 +234,9 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     if result.rows_affected() == 1 {
         if let Some((consumer_id, last_seq)) = consumer_offset {
             sqlx::query(
-                "INSERT INTO domain_event_consumer_offsets (consumer_id, tenant_id, last_seq, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (consumer_id, tenant_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
+                "INSERT INTO domain_event_consumer_offsets (consumer_id, last_seq, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (consumer_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
             )
             .bind(consumer_id)
-            .bind(crate::backend::store::DEFAULT_TENANT_ID)
             .bind(last_seq)
             .bind(&now)
             .execute(&mut *tx)
@@ -297,10 +296,9 @@ pub async fn complete_conversation_search_index_advance_sqlx(
     if result.rows_affected() == 1 {
         if let Some((consumer_id, last_seq)) = consumer_offset {
             sqlx::query(
-                "INSERT INTO domain_event_consumer_offsets (consumer_id, tenant_id, last_seq, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (consumer_id, tenant_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
+                "INSERT INTO domain_event_consumer_offsets (consumer_id, last_seq, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (consumer_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
             )
             .bind(consumer_id)
-            .bind(crate::backend::store::DEFAULT_TENANT_ID)
             .bind(last_seq)
             .bind(&now)
             .execute(&mut *tx)

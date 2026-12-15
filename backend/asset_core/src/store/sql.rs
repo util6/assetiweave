@@ -3,7 +3,6 @@ SELECT id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_r
        origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
        last_scanned_at, last_scan_status
 FROM sources
-WHERE tenant_id = ?1
 ORDER BY priority ASC, name ASC
 "#;
 
@@ -12,7 +11,7 @@ SELECT id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_r
        origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
        last_scanned_at, last_scan_status
 FROM sources
-WHERE tenant_id = ?1 AND scanner_kind = 'skill'
+WHERE scanner_kind = 'skill'
 ORDER BY priority ASC, name ASC
 "#;
 
@@ -21,7 +20,7 @@ SELECT id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_r
        origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
        last_scanned_at, last_scan_status
 FROM sources
-WHERE tenant_id = ?1 AND id = ?2
+WHERE id = ?1
 "#;
 
 pub const LIST_ASSETS: &str = r#"
@@ -29,7 +28,6 @@ SELECT id, source_id, name, kind, format, relative_path, stored_path,
        entry_file, description, content_hash, discovered_at, updated_at,
        detector_id, detector_version
 FROM assets
-WHERE tenant_id = ?1
 ORDER BY name ASC
 "#;
 
@@ -38,7 +36,7 @@ SELECT id, source_id, name, kind, format, relative_path, stored_path,
        entry_file, description, content_hash, discovered_at, updated_at,
        detector_id, detector_version
 FROM assets
-WHERE tenant_id = ?1 AND kind = ?2
+WHERE kind = ?1
 ORDER BY name ASC
 "#;
 
@@ -47,54 +45,53 @@ SELECT id, source_id, name, kind, format, relative_path, stored_path,
        entry_file, description, content_hash, discovered_at, updated_at,
        detector_id, detector_version
 FROM assets
-WHERE tenant_id = ?1 AND id = ?2
+WHERE id = ?1
 "#;
 
-pub const LIST_PROFILES: &str = "SELECT payload FROM profiles WHERE tenant_id = ?1 ORDER BY id ASC";
-pub const LOAD_PROFILE: &str = "SELECT payload FROM profiles WHERE tenant_id = ?1 AND id = ?2";
+pub const LIST_PROFILES: &str = "SELECT payload FROM profiles ORDER BY id ASC";
+pub const LOAD_PROFILE: &str = "SELECT payload FROM profiles WHERE id = ?1";
 
 pub use super::sql_system::*;
 
 pub const LIST_ASSET_MOUNTS: &str = r#"
 SELECT asset_id, profile_id, enabled, strategy, created_at, updated_at
 FROM asset_mounts
-WHERE tenant_id = ?1 AND (?2 IS NULL OR asset_id = ?2)
+WHERE (?1 IS NULL OR asset_id = ?1)
 ORDER BY asset_id ASC, profile_id ASC
 "#;
 
 pub const LIST_ENABLED_ASSET_MOUNTS: &str = r#"
 SELECT asset_id, profile_id, enabled, strategy, created_at, updated_at
 FROM asset_mounts
-WHERE tenant_id = ?1 AND enabled = 1 AND (?2 IS NULL OR profile_id = ?2)
+WHERE enabled = 1 AND (?1 IS NULL OR profile_id = ?1)
 ORDER BY profile_id ASC, asset_id ASC
 "#;
 
 pub const DELETE_ORPHAN_ASSET_MOUNTS: &str = r#"
 DELETE FROM asset_mounts
-WHERE tenant_id = ?1 AND NOT EXISTS (
+WHERE NOT EXISTS (
     SELECT 1 FROM assets
-    WHERE assets.tenant_id = asset_mounts.tenant_id
-    AND assets.id = asset_mounts.asset_id
+    WHERE assets.id = asset_mounts.asset_id
 )
 "#;
 
 pub const GET_ASSET_MOUNT: &str = r#"
 SELECT asset_id, profile_id, enabled, strategy, created_at, updated_at
 FROM asset_mounts
-WHERE tenant_id = ?1 AND asset_id = ?2 AND profile_id = ?3
+WHERE asset_id = ?1 AND profile_id = ?2
 "#;
 
 pub const GET_ASSET_MOUNT_CREATED_AT: &str = r#"
 SELECT created_at
 FROM asset_mounts
-WHERE tenant_id = ?1 AND asset_id = ?2 AND profile_id = ?3
+WHERE asset_id = ?1 AND profile_id = ?2
 "#;
 
 pub const UPSERT_ASSET_MOUNT: &str = r#"
 INSERT INTO asset_mounts (
-    tenant_id, asset_id, profile_id, enabled, strategy, created_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-ON CONFLICT(tenant_id, asset_id, profile_id) DO UPDATE SET
+    asset_id, profile_id, enabled, strategy, created_at, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT(asset_id, profile_id) DO UPDATE SET
     enabled = excluded.enabled,
     strategy = excluded.strategy,
     updated_at = excluded.updated_at
@@ -102,15 +99,15 @@ ON CONFLICT(tenant_id, asset_id, profile_id) DO UPDATE SET
 
 pub const DISABLE_ASSET_MOUNT_IF_ENABLED: &str = r#"
 UPDATE asset_mounts
-SET enabled = 0, updated_at = ?4
-WHERE tenant_id = ?1 AND asset_id = ?2 AND profile_id = ?3 AND enabled = 1
+SET enabled = 0, updated_at = ?3
+WHERE asset_id = ?1 AND profile_id = ?2 AND enabled = 1
 "#;
 
 pub const LIST_ASSET_GROUPS_BY_KIND: &str = r#"
 SELECT id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload,
        created_at, updated_at
 FROM asset_groups
-WHERE tenant_id = ?1 AND asset_kind = ?2
+WHERE asset_kind = ?1
 ORDER BY sort_order ASC, name ASC
 "#;
 
@@ -118,15 +115,15 @@ pub const GET_ASSET_GROUP: &str = r#"
 SELECT id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload,
        created_at, updated_at
 FROM asset_groups
-WHERE tenant_id = ?1 AND id = ?2
+WHERE id = ?1
 "#;
 
 pub const UPSERT_ASSET_GROUP: &str = r#"
 INSERT INTO asset_groups (
-    tenant_id, id, name, description, color, asset_kind, display_icon, icon_svg, enabled,
+    id, name, description, color, asset_kind, display_icon, icon_svg, enabled,
     sort_order, rules_payload, created_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-ON CONFLICT(tenant_id, id) DO UPDATE SET
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     description = excluded.description,
     color = excluded.color,
@@ -139,47 +136,40 @@ ON CONFLICT(tenant_id, id) DO UPDATE SET
     updated_at = excluded.updated_at
 "#;
 
-pub const DELETE_ASSET_GROUP: &str = "DELETE FROM asset_groups WHERE tenant_id = ?1 AND id = ?2";
+pub const DELETE_ASSET_GROUP: &str = "DELETE FROM asset_groups WHERE id = ?1";
 
-pub const DELETE_ASSET_GROUP_MEMBERS: &str =
-    "DELETE FROM asset_group_members WHERE tenant_id = ?1 AND group_id = ?2";
+pub const DELETE_ASSET_GROUP_MEMBERS: &str = "DELETE FROM asset_group_members WHERE group_id = ?1";
 
 pub const INSERT_ASSET_GROUP_MEMBER: &str = r#"
-INSERT INTO asset_group_members (tenant_id, group_id, asset_id, created_at)
-VALUES (?1, ?2, ?3, ?4)
-ON CONFLICT(tenant_id, group_id, asset_id) DO NOTHING
+INSERT INTO asset_group_members (group_id, asset_id, created_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT(group_id, asset_id) DO NOTHING
 "#;
 
 pub const LIST_ASSET_GROUP_MEMBERS: &str = r#"
 SELECT group_id, asset_id
 FROM asset_group_members
-WHERE tenant_id = ?1
 ORDER BY group_id ASC, asset_id ASC
 "#;
 
 pub const DELETE_ORPHAN_ASSET_GROUP_MEMBERS: &str = r#"
 DELETE FROM asset_group_members
-WHERE tenant_id = ?1
-AND (
-NOT EXISTS (
+WHERE NOT EXISTS (
     SELECT 1 FROM asset_groups
-    WHERE asset_groups.tenant_id = asset_group_members.tenant_id
-    AND asset_groups.id = asset_group_members.group_id
+    WHERE asset_groups.id = asset_group_members.group_id
 ) OR NOT EXISTS (
     SELECT 1 FROM assets
-    WHERE assets.tenant_id = asset_group_members.tenant_id
-    AND assets.id = asset_group_members.asset_id
-)
+    WHERE assets.id = asset_group_members.asset_id
 )
 "#;
 
 pub const UPSERT_SOURCE: &str = r#"
 INSERT INTO sources (
-    tenant_id, id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_root,
+    id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_root,
     origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
     last_scanned_at, last_scan_status
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
-ON CONFLICT(tenant_id, id) DO UPDATE SET
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     kind = excluded.kind,
     root_path = excluded.root_path,
@@ -198,31 +188,28 @@ ON CONFLICT(tenant_id, id) DO UPDATE SET
     last_scan_status = excluded.last_scan_status
 "#;
 
-pub const DELETE_SOURCE: &str = "DELETE FROM sources WHERE tenant_id = ?1 AND id = ?2";
+pub const DELETE_SOURCE: &str = "DELETE FROM sources WHERE id = ?1";
 
 pub const UPSERT_PROFILE: &str = r#"
-INSERT INTO profiles (tenant_id, id, payload)
-VALUES (?1, ?2, ?3)
-ON CONFLICT(tenant_id, id) DO UPDATE SET payload = excluded.payload
+INSERT INTO profiles (id, payload)
+VALUES (?1, ?2)
+ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
 "#;
 
-pub const DELETE_PROFILE: &str = "DELETE FROM profiles WHERE tenant_id = ?1 AND id = ?2";
+pub const DELETE_PROFILE: &str = "DELETE FROM profiles WHERE id = ?1";
 
 pub const DELETE_APP_SHORTCUT_BY_PROFILE: &str =
-    "DELETE FROM app_shortcut_items WHERE tenant_id = ?1 AND profile_id = ?2";
+    "DELETE FROM app_shortcut_items WHERE profile_id = ?1";
 
-pub const DELETE_ASSET_MOUNTS_BY_PROFILE: &str =
-    "DELETE FROM asset_mounts WHERE tenant_id = ?1 AND profile_id = ?2";
+pub const DELETE_ASSET_MOUNTS_BY_PROFILE: &str = "DELETE FROM asset_mounts WHERE profile_id = ?1";
 
-pub const DELETE_ASSETS_BY_SOURCE: &str =
-    "DELETE FROM assets WHERE tenant_id = ?1 AND source_id = ?2";
+pub const DELETE_ASSETS_BY_SOURCE: &str = "DELETE FROM assets WHERE source_id = ?1";
 
 pub const LIST_SKILL_REMOTE_SOURCES: &str = r#"
 SELECT asset_id, provider, source_url, repo_url, branch, path, acquired_at,
        acquired_tree_sha, local_content_hash, last_checked_at, latest_tree_sha,
        status, message
 FROM skill_remote_sources
-WHERE tenant_id = ?1
 ORDER BY acquired_at DESC, asset_id ASC
 "#;
 
@@ -231,16 +218,16 @@ SELECT asset_id, provider, source_url, repo_url, branch, path, acquired_at,
        acquired_tree_sha, local_content_hash, last_checked_at, latest_tree_sha,
        status, message
 FROM skill_remote_sources
-WHERE tenant_id = ?1 AND asset_id = ?2
+WHERE asset_id = ?1
 "#;
 
 pub const UPSERT_SKILL_REMOTE_SOURCE: &str = r#"
 INSERT INTO skill_remote_sources (
-    tenant_id, asset_id, provider, source_url, repo_url, branch, path, acquired_at,
+    asset_id, provider, source_url, repo_url, branch, path, acquired_at,
     acquired_tree_sha, local_content_hash, last_checked_at, latest_tree_sha,
     status, message
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-ON CONFLICT(tenant_id, asset_id) DO UPDATE SET
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+ON CONFLICT(asset_id) DO UPDATE SET
     provider = excluded.provider,
     source_url = excluded.source_url,
     repo_url = excluded.repo_url,
@@ -257,32 +244,31 @@ ON CONFLICT(tenant_id, asset_id) DO UPDATE SET
 
 pub const UPDATE_SKILL_REMOTE_CHECK: &str = r#"
 UPDATE skill_remote_sources
-SET last_checked_at = ?3,
-    latest_tree_sha = ?4,
-    status = ?5,
-    message = ?6
-WHERE tenant_id = ?1 AND asset_id = ?2
+SET last_checked_at = ?2,
+    latest_tree_sha = ?3,
+    status = ?4,
+    message = ?5
+WHERE asset_id = ?1
 "#;
 
 pub const DELETE_ORPHAN_SKILL_REMOTE_SOURCES: &str = r#"
 DELETE FROM skill_remote_sources
-WHERE tenant_id = ?1 AND NOT EXISTS (
+WHERE NOT EXISTS (
     SELECT 1 FROM assets
-    WHERE assets.tenant_id = skill_remote_sources.tenant_id
-    AND assets.id = skill_remote_sources.asset_id
+    WHERE assets.id = skill_remote_sources.asset_id
 )
 "#;
 
 pub const UPDATE_ASSET_DESCRIPTION: &str = r#"
 UPDATE assets
 SET description = ?1, updated_at = ?2
-WHERE tenant_id = ?3 AND id = ?4
+WHERE id = ?3
 "#;
 
 pub const INSERT_ASSET: &str = r#"
 INSERT INTO assets (
-    tenant_id, id, source_id, name, kind, format, relative_path, stored_path,
+    id, source_id, name, kind, format, relative_path, stored_path,
     entry_file, description, content_hash, discovered_at, updated_at,
     detector_id, detector_version
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 "#;

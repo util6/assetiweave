@@ -277,7 +277,7 @@ async fn corrupt_cache_degrades_and_still_prices() {
 async fn online_sync_never_overrides_user_intent() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     upsert_local_override_price_sqlx(
         pool,
@@ -345,7 +345,7 @@ async fn online_sync_never_overrides_user_intent() {
 async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     seed_usage_turn(&service, "rate-turn", "acme", "rate-model").await;
 
@@ -465,7 +465,7 @@ async fn pricing_catalog_payload_carries_local_models_only() {
 async fn settings_rows_merge_usage_and_local_pricing_on_the_same_raw_model() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     seed_usage_turn(&service, "dup-turn", "acme", "dup-model").await;
 
@@ -941,7 +941,7 @@ async fn locking_a_display_name_locks_the_canonical_base_only() {
         .await
         .expect("open app service");
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     // Legacy display-name row is the only carrier of a reference price.
     upsert_local_ref_price_sqlx(
@@ -989,7 +989,7 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
 
     let service = temp_service().await;
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     // 1. 标签 CRUD + 重排 + 重名校验
     let created = service
@@ -1399,7 +1399,7 @@ async fn dual_entity_views_separate_raw_bindings_from_deduped_bases_and_orphans(
 async fn rebound_raw_model_with_legacy_locked_pricing_does_not_resurrect_as_orphan_base() {
     let service = temp_service().await;
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     seed_usage_turn_at(&service, "turn-flash", 0, "google", "flash").await;
     seed_usage_turn_at(
@@ -1532,7 +1532,7 @@ async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_na
 
     let service = temp_service().await;
     let pool = service.db.pool();
-    let _tenant = service.tenant_id();
+    let _tenant = "default";
 
     seed_usage_turn_at(&service, "turn-4o-raw", 0, "openai", "gpt-4o").await;
     seed_usage_turn_at(

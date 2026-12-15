@@ -42,7 +42,6 @@ async fn unconfigured_execution_port_reports_unavailable_and_empty_targets() {
             purpose: AgentExecutionPurpose::Translation,
             mode: AgentExecutionMode::OneShot,
             prompt: "hi".to_string(),
-            tenant_id: None,
             limits: Default::default(),
             recall_tools: None,
             cancellation: ExecutionCancellation::new(),

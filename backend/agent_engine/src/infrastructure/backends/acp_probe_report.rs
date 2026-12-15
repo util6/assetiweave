@@ -298,7 +298,6 @@ pub fn connection_probe_request(definition: &AgentDefinition) -> AiExecutionRequ
         },
         cancellation: AiExecutionCancellation::default(),
         progress: None,
-        tenant_id: None,
         execution_context_key: None,
         binding: None,
         replay: false,

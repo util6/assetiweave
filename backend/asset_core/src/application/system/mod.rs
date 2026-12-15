@@ -14,8 +14,6 @@ pub mod state_revisions;
 pub mod system;
 pub mod task_view;
 pub mod tasks_public;
-pub mod tenant_activation;
-pub mod tenants;
 #[cfg(test)]
 pub mod test_support;
 pub mod utils;

@@ -66,7 +66,7 @@ impl AppService {
                 enabled,
             } => super::groups::apply_skill_group_mount_record_with_progress(
                 self.db.pool(),
-                self.tenant_id(),
+                "default",
                 &group_id,
                 &profile_id,
                 enabled,
@@ -79,7 +79,7 @@ impl AppService {
                 profile_id,
             } => super::groups::apply_skill_group_exclusive_mount_record_with_progress(
                 self.db.pool(),
-                self.tenant_id(),
+                "default",
                 &SkillGroupExclusiveMountInput {
                     group_ids,
                     profile_id,
@@ -115,20 +115,20 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
+        let tenant_id = "default";
         let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
             pool, tenant_id, profile_id,
         )
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
 
-        let all_assets = crate::backend::store::load_assets_sqlx(pool, tenant_id, None).await?;
+        let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
             .into_iter()
             .map(|asset| (asset.id.clone(), asset))
             .collect::<std::collections::HashMap<_, _>>();
 
-        let all_sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+        let all_sources = crate::backend::store::load_sources_sqlx(pool).await?;
         let source_by_id = all_sources
             .into_iter()
             .map(|source| (source.id.clone(), source))
@@ -143,7 +143,7 @@ impl AppService {
                     if !enabled {
                         super::mount_ops::unmount_preloaded_asset_mount_record(
                             self.db.pool(),
-                            self.tenant_id(),
+                            "default",
                             asset,
                             &profile,
                         )
@@ -153,7 +153,7 @@ impl AppService {
                             Some(source) => {
                                 super::mount_ops::mount_preloaded_asset_mount_record(
                                     self.db.pool(),
-                                    self.tenant_id(),
+                                    "default",
                                     asset,
                                     source,
                                     &profile,
@@ -194,7 +194,7 @@ pub async fn load_mount_asset_and_profile(
     asset_id: &str,
     profile_id: &str,
 ) -> AppResult<(Asset, TargetProfile)> {
-    let asset = crate::backend::store::load_asset_sqlx(pool, tenant_id, asset_id)
+    let asset = crate::backend::store::load_asset_sqlx(pool, asset_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(

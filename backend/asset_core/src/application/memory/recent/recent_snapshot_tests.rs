@@ -31,12 +31,8 @@ impl TestHarness {
             .unwrap()
     }
 
-    fn state_recent_file(&self, tenant_id: &str) -> std::path::PathBuf {
-        let path = self
-            .mem_dir
-            .join(tenant_id)
-            .join(".state")
-            .join("recent.json");
+    fn state_recent_file(&self, _tenant_id: &str) -> std::path::PathBuf {
+        let path = self.mem_dir.join(".state").join("recent.json");
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).unwrap();
         }
@@ -44,11 +40,10 @@ impl TestHarness {
     }
     fn storage(
         &self,
-        tenant_id: &str,
+        _tenant_id: &str,
     ) -> crate::backend::infrastructure::memory::storage::MemoryStorage {
         crate::backend::infrastructure::memory::storage::MemoryStorage::new_with_root(
             self.mem_dir.clone(),
-            tenant_id,
         )
     }
 }
@@ -63,7 +58,7 @@ impl Drop for TestHarness {
 async fn test_get_recent_memory_snapshot_missing_file() {
     let harness = TestHarness::new("missing");
     let service = harness.create_service().await;
-    let storage = harness.storage(service.tenant_id());
+    let storage = harness.storage("default");
 
     let res = service
         .get_recent_memory_snapshot_with_storage(&storage)
@@ -77,8 +72,8 @@ async fn test_get_recent_memory_snapshot_missing_file() {
 async fn test_get_recent_memory_snapshot_empty_file() {
     let harness = TestHarness::new("empty");
     let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
+    let path = harness.state_recent_file("default");
+    let storage = harness.storage("default");
 
     fs::write(&path, "   \n\t  ").unwrap();
 
@@ -94,8 +89,8 @@ async fn test_get_recent_memory_snapshot_empty_file() {
 async fn test_get_recent_memory_snapshot_malformed_json() {
     let harness = TestHarness::new("malformed");
     let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
+    let path = harness.state_recent_file("default");
+    let storage = harness.storage("default");
 
     fs::write(&path, "{\"invalid\": [not json").unwrap();
 
@@ -192,8 +187,8 @@ async fn test_get_recent_memory_snapshot_valid_json_recent_state_file() {
 async fn test_get_recent_memory_snapshot_trailing_comma() {
     let harness = TestHarness::new("trailing-comma");
     let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
+    let path = harness.state_recent_file("default");
+    let storage = harness.storage("default");
 
     fs::write(&path, r#"{"schema_version": 1, "projects": [],}"#).unwrap();
 
@@ -209,8 +204,8 @@ async fn test_get_recent_memory_snapshot_trailing_comma() {
 async fn test_get_recent_memory_snapshot_truncated_braces() {
     let harness = TestHarness::new("truncated-braces");
     let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
+    let path = harness.state_recent_file("default");
+    let storage = harness.storage("default");
 
     fs::write(
         &path,
@@ -230,8 +225,8 @@ async fn test_get_recent_memory_snapshot_truncated_braces() {
 async fn test_get_recent_memory_snapshot_non_utf8_bytes() {
     let harness = TestHarness::new("non-utf8");
     let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
+    let path = harness.state_recent_file("default");
+    let storage = harness.storage("default");
 
     // Write raw invalid UTF-8 byte sequence
     let invalid_bytes = [0xFF, 0xFE, 0xFD, 0x80, 0x81, 0xC0, 0xAF];
@@ -375,7 +370,7 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
 
     let harness = TestHarness::new("enrich");
     let service = harness.create_service().await;
-    let storage = harness.storage(service.tenant_id());
+    let storage = harness.storage("default");
 
     // Insert a conversation source + session into SQLite
     sqlx::query(
@@ -512,7 +507,7 @@ async fn test_pure_time_range_slicing_does_not_leak_old_unexplored_or_parent_tim
 
     let harness = TestHarness::new("pure-slice");
     let service = harness.create_service().await;
-    let storage = harness.storage(service.tenant_id());
+    let storage = harness.storage("default");
 
     let now = chrono::Utc::now();
     let ten_days_ago = (now - chrono::Duration::days(10)).to_rfc3339();
@@ -663,7 +658,7 @@ async fn test_last_sync_receipt_attached_and_reflects_manual_status_update() {
 
     let harness = TestHarness::new("last-sync-update");
     let service = harness.create_service().await;
-    let storage = harness.storage(service.tenant_id());
+    let storage = harness.storage("default");
 
     let now = chrono::Utc::now().to_rfc3339();
     let payload = TopicEvolutionCommitPayload {

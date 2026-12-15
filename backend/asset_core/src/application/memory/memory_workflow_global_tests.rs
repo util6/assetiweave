@@ -5,7 +5,7 @@ use uuid::Uuid;
 fn test_global_memory_generation_and_idempotency() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-global-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&tmp).expect("create tempdir");
-    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+    let storage = MemoryStorage::new_with_root(tmp.clone());
 
     let initial = "# Recent\n\n- Completed SQLite persistence\n";
     storage

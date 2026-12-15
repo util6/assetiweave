@@ -199,24 +199,24 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
 
 async fn upsert_test_source(service: &AppService, source: &Source) {
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::upsert_source_sqlx(pool, tenant_id, source)
+    let _tenant_id = "default";
+    crate::backend::store::upsert_source_sqlx(pool, source)
         .await
         .expect("save source");
 }
 
 async fn replace_test_source_assets(service: &AppService, source_id: &str, assets: &[Asset]) {
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::replace_source_assets_sqlx(pool, tenant_id, source_id, assets)
+    let _tenant_id = "default";
+    crate::backend::store::replace_source_assets_sqlx(pool, source_id, assets)
         .await
         .expect("save source assets");
 }
 
 async fn load_test_assets(service: &AppService) -> Vec<Asset> {
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::load_assets_sqlx(pool, tenant_id, None)
+    let _tenant_id = "default";
+    crate::backend::store::load_assets_sqlx(pool, None)
         .await
         .expect("load assets")
 }
@@ -463,7 +463,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     let unix_seconds = (now - ChronoDuration::minutes(90)).timestamp();
     let unix_milliseconds = (now - ChronoDuration::minutes(100)).timestamp_millis();
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
@@ -1031,234 +1031,6 @@ async fn conversation_data_rollback_previews_requires_confirmation_and_restores_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
-    let env_guard =
-        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
-    let root = std::env::temp_dir().join(format!("assetiweave-tenant-root-{}", Uuid::new_v4()));
-    fs::create_dir_all(&root).expect("create temp dir");
-    env_guard.set_var("HOME", &root);
-    env_guard.set_var("USERPROFILE", &root);
-    env_guard.set_assetiweave_home(&root.join(".assetiweave"));
-    crate::backend::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
-        "codex",
-        &root
-            .join(".assetiweave")
-            .join("conversation-adapters")
-            .join("codex"),
-    )
-    .expect("stage codex adapter fixture");
-    let db_path = root.join("app.db");
-
-    let runtime = AppService::bootstrap_runtime(
-        db_path.clone(),
-        crate::backend::infrastructure::runtime::RuntimeRole::Cli,
-    )
-    .await
-    .expect("bootstrap application runtime");
-    let service = AppService::from_runtime(&runtime);
-    let tenant = service
-        .create_tenant(TenantCreateParams {
-            name: "Client A".to_string(),
-            slug: Some("client-a".to_string()),
-            set_active: true,
-        })
-        .await
-        .expect("create tenant");
-    assert_eq!(tenant.id, "client-a");
-    assert_eq!(tenant.slug, "client-a");
-    assert_eq!(
-        AppService::from_runtime(&service.runtime).tenant_id(),
-        "client-a"
-    );
-    drop(service);
-    drop(runtime);
-
-    let tenant_runtime = AppService::bootstrap_runtime(
-        db_path,
-        crate::backend::infrastructure::runtime::RuntimeRole::Cli,
-    )
-    .await
-    .expect("bootstrap runtime for active tenant");
-    let tenant_service = AppService::from_runtime(&tenant_runtime);
-    assert_eq!(tenant_service.tenant_id(), "client-a");
-
-    let settings = tenant_service
-        .get_skill_backup_settings()
-        .await
-        .expect("load tenant skill backup settings");
-    assert!(
-        settings
-            .expanded_root_path
-            .replace('\\', "/")
-            .ends_with(".assetiweave/tenants/client-a/skills"),
-        "unexpected tenant skill root: {}",
-        settings.expanded_root_path
-    );
-    assert_eq!(
-        settings.default_root_path,
-        "~/.assetiweave/tenants/client-a/skills"
-    );
-    assert!(settings.is_default_root);
-
-    assert!(tenant_service
-        .list_sources()
-        .await
-        .expect("list tenant sources")
-        .iter()
-        .any(|source| source.id
-            == crate::backend::application::catalog::catalog_ops::SKILL_BACKUP_SOURCE_ID
-            && source.root_path == settings.root_path));
-    assert!(!tenant_service
-        .list_profiles()
-        .await
-        .expect("list tenant profiles")
-        .is_empty());
-    let seeded_adapters = tenant_service
-        .list_conversation_adapters()
-        .await
-        .expect("list tenant conversation adapters");
-    let seeded_adapter_ids = seeded_adapters
-        .iter()
-        .map(|adapter| adapter.id.clone())
-        .collect::<std::collections::BTreeSet<_>>();
-    let prepared_builtin_adapter_ids = tenant_service
-        .runtime
-        .builtin_conversation_adapters()
-        .iter()
-        .map(|adapter| adapter.id.clone())
-        .collect::<std::collections::BTreeSet<_>>();
-    assert!(!prepared_builtin_adapter_ids.is_empty());
-    assert_eq!(seeded_adapter_ids, prepared_builtin_adapter_ids);
-    // #195：新租户投影出来的只是受管目录里的磁盘观测，播种本身不授予信任；
-    // 只有显式注册 / 晋升才会写入 trusted_hash。
-    assert!(
-        seeded_adapters.iter().all(|adapter| {
-            adapter.trust_state == ConversationAdapterTrustState::Untrusted
-                && adapter.trusted_hash.is_none()
-        }),
-        "tenant seeding must not grant implicit trust to discovered adapters"
-    );
-
-    drop(tenant_service);
-    fs::remove_dir_all(root).ok();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn switching_tenant_rebinds_the_next_app_service_request() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-tenant-switch-request-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp dir");
-    let db_path = root.join("app.db");
-    let source_root = root.join("tenant-b-source");
-    fs::create_dir_all(&source_root).expect("create tenant B source root");
-
-    let service = AppService::open_with_db_path(db_path)
-        .await
-        .expect("open application service");
-    let tenant_b = service
-        .create_tenant(TenantCreateParams {
-            name: "Tenant B".to_string(),
-            slug: Some("tenant-b".to_string()),
-            set_active: false,
-        })
-        .await
-        .expect("create tenant B");
-    let runtime_before_switch = service.runtime.context();
-
-    service
-        .switch_tenant(tenant_b.id.clone())
-        .await
-        .expect("switch to tenant B");
-    let runtime_after_switch = service.runtime.context();
-    assert!(std::sync::Arc::ptr_eq(
-        &runtime_before_switch.agent_execution_port,
-        &runtime_after_switch.agent_execution_port,
-    ));
-
-    let next_request = AppService::from_runtime(&service.runtime);
-    assert_eq!(next_request.tenant_id(), "tenant-b");
-    next_request
-        .add_source(SourceInput {
-            id: Some("tenant-b-source".to_string()),
-            name: "Tenant B source".to_string(),
-            kind: SourceKind::Local,
-            root_path: source_root.to_string_lossy().to_string(),
-            scanner_kind: None,
-            source_origin: None,
-            repo_root: None,
-            scan_root: None,
-            origin_app_kind: None,
-            origin_provider_id: None,
-            include_globs: Vec::new(),
-            exclude_globs: Vec::new(),
-            default_kind: None,
-            enabled: true,
-            priority: 0,
-        })
-        .await
-        .expect("create source in tenant B");
-
-    let pool = service.db.pool();
-    let default_sources = crate::backend::store::load_sources_sqlx(pool, "default")
-        .await
-        .expect("load default sources");
-    let tenant_b_sources = crate::backend::store::load_sources_sqlx(pool, "tenant-b")
-        .await
-        .expect("load tenant-b sources");
-    assert!(!default_sources
-        .iter()
-        .any(|source| source.id == "tenant-b-source"));
-    assert!(tenant_b_sources
-        .iter()
-        .any(|source| source.id == "tenant-b-source"));
-
-    drop(service);
-    fs::remove_dir_all(root).ok();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn switching_tenant_rebinds_tenant_scoped_runtime_catalogs() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-tenant-switch-runtime-resources-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp dir");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open application service");
-    let tenant_b = service
-        .create_tenant(TenantCreateParams {
-            name: "Tenant B".to_string(),
-            slug: Some("tenant-b-runtime".to_string()),
-            set_active: false,
-        })
-        .await
-        .expect("create tenant B");
-    execute_test_sql(
-        &service,
-        "INSERT INTO conversation_adapters (id, name, kind, version, enabled, manifest_path, executable_path, content_hash, trusted_hash, trust_state, protocol_version, capabilities, input_kinds, card_contract_version, card_kinds_json, created_at, updated_at) VALUES ('tenant-b-only-adapter', 'Tenant B only adapter', 'external', '1.0.0', 1, NULL, NULL, NULL, NULL, 'trusted', 1, '[\"list\"]', '[\"directory\"]', NULL, '[]', '2026-08-23T00:00:00Z', '2026-08-23T00:00:00Z')",
-    ).await.expect("save global adapter");
-
-    service
-        .switch_tenant(tenant_b.id)
-        .await
-        .expect("switch to tenant B");
-
-    let next_request = AppService::from_runtime(&service.runtime);
-    assert!(next_request
-        .list_conversation_adapters()
-        .await
-        .expect("list tenant B adapters")
-        .iter()
-        .any(|adapter| adapter.id == "tenant-b-only-adapter"));
-
-    drop(service);
-    fs::remove_dir_all(root).ok();
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn system_skill_source_cannot_be_edited_or_removed() {
     let root = std::env::temp_dir().join(format!(
         "assetiweave-system-source-protection-{}",
@@ -1400,12 +1172,10 @@ async fn set_test_asset_mount(
     strategy: DeploymentStrategy,
 ) {
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    crate::backend::store::set_asset_mount_sqlx(
-        pool, tenant_id, asset_id, profile_id, enabled, strategy,
-    )
-    .await
-    .expect("persist mount preference");
+    let _tenant_id = "default";
+    crate::backend::store::set_asset_mount_sqlx(pool, asset_id, profile_id, enabled, strategy)
+        .await
+        .expect("persist mount preference");
 }
 
 async fn count_asset_rows(service: &AppService, table: &str, asset_id: &str) -> i64 {
@@ -1560,7 +1330,7 @@ async fn upsert_conversation_export_fixture(
         ..Default::default()
     };
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .map_err(AppError::external)
@@ -1615,7 +1385,7 @@ async fn load_export_fixture_adapter(
     session_id: &str,
 ) -> ConversationAdapter {
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     let detail = crate::backend::store::load_conversation_session_detail_sqlx(pool, session_id)
         .await
         .map_err(|error| error.to_string())
@@ -2030,7 +1800,7 @@ esac
         crate::backend::infrastructure::tasks::TaskKind::ConversationSync,
         None,
     )
-    .with_tenant_id(service.tenant_id());
+    .with_tenant_id("default");
     let outcome = task_runtime.register_external(spec).unwrap();
     let task_id = match outcome {
         crate::backend::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
@@ -2201,7 +1971,7 @@ esac
         updated_at: now,
     };
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
@@ -2405,7 +2175,7 @@ esac
         updated_at: now,
     };
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
@@ -2422,7 +2192,7 @@ esac
         crate::backend::infrastructure::tasks::TaskKind::ConversationSync,
         None,
     )
-    .with_tenant_id(service.tenant_id());
+    .with_tenant_id("default");
     let outcome = task_runtime.register_external(spec).unwrap();
     let task_id = match outcome {
         crate::backend::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
@@ -2562,7 +2332,7 @@ esac
         updated_at: now,
     };
     let pool = service.db.pool();
-    let _tenant_id = service.tenant_id();
+    let _tenant_id = "default";
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
@@ -2950,7 +2720,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     .await;
     let adapter = load_export_fixture_adapter(&service, &session_id).await;
     let pool = service.db.pool().clone();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     sqlx::query(
         "UPDATE conversation_adapters SET card_contract_version = 1, card_kinds_json = ?1 WHERE id = ?2",
     )
@@ -3039,7 +2809,7 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
     )
     .await;
     let pool = service.db.pool().clone();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let lookup_session_id = session_id.clone();
     let detail =
         crate::backend::store::load_web_record_session_detail_sqlx(&pool, &lookup_session_id)
@@ -3417,7 +3187,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
         .await
         .expect("open initialized service");
     let pool = service.db.pool().clone();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let migrated =
         crate::backend::store::load_conversation_adapter_sqlx(&pool, "legacy-hash-adapter")
             .await
@@ -3713,11 +3483,11 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
         },
     ];
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_source_sqlx(&pool, &tenant_id, &source)
+    let _tenant_id = "default".to_string();
+    crate::backend::store::upsert_source_sqlx(&pool, &source)
         .await
         .expect("seed source");
-    crate::backend::store::replace_source_assets_sqlx(&pool, &tenant_id, "source-a", &assets)
+    crate::backend::store::replace_source_assets_sqlx(&pool, "source-a", &assets)
         .await
         .expect("seed SQLx catalog");
 
@@ -3836,7 +3606,7 @@ async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
 
     crate::backend::application::catalog::source_scanner::cleanup_orphan_asset_records(
         service.db.pool(),
-        service.tenant_id(),
+        "default",
     )
     .await
     .expect("cleanup orphan records");
@@ -3880,8 +3650,8 @@ async fn list_skill_remote_sources_prunes_orphans_through_sqlx_path() {
         message: None,
     };
     let pool = service.db.pool().clone();
-    let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_skill_remote_source_sqlx(&pool, &tenant_id, &orphan)
+    let _tenant_id = "default".to_string();
+    crate::backend::store::upsert_skill_remote_source_sqlx(&pool, &orphan)
         .await
         .expect("save orphan remote source");
 
@@ -4728,15 +4498,6 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
         .await
         .expect("publish fixture target catalog");
 
-    service
-        .create_tenant(TenantCreateParams {
-            name: "Fixture tenant".to_string(),
-            slug: Some("fixture-tenant".to_string()),
-            set_active: true,
-        })
-        .await
-        .expect("seed fixture provider profile");
-    let service = AppService::from_runtime(&service.runtime);
     assert!(service
         .list_profiles()
         .await
@@ -4821,8 +4582,7 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
     execute_test_sql(
         &service,
         &format!(
-            "INSERT INTO asset_mounts (tenant_id, asset_id, profile_id, enabled, strategy, created_at, updated_at) VALUES ('{}', 'fixture-asset', '{}', 1, 'symlink_to_source', '2026-08-21T00:00:00Z', '2026-08-21T00:00:00Z')",
-            service.tenant_id(),
+            "INSERT INTO asset_mounts (asset_id, profile_id, enabled, strategy, created_at, updated_at) VALUES ('fixture-asset', '{}', 1, 'symlink_to_source', '2026-08-21T00:00:00Z', '2026-08-21T00:00:00Z')",
             profile.id,
         ),
     ).await.expect("record fixture mount intent");
@@ -5490,7 +5250,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
 
     let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let second_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
     let second_id_key =
         crate::backend::domain::derive_part_id_key(&second_part_id).unwrap_or([0u8; 8]);
@@ -5578,7 +5338,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         .expect("load Codex shell projection question");
     let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     let raw_command = "printf '%s\\n' '--- inspect ---'; rg 'quoted && value' ./src | sed 's/;/|/' && git status --short > /tmp/status.txt";
     let cmd_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
     let cmd_id_key = crate::backend::domain::derive_part_id_key(&cmd_part_id).unwrap_or([0u8; 8]);
@@ -5935,7 +5695,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         "Deep recall now prioritizes recent incremental sync evidence.",
     );
     let pool = service.db.pool().clone();
-    let _tenant_id = service.tenant_id().to_string();
+    let _tenant_id = "default".to_string();
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
         .await
         .map_err(AppError::external)

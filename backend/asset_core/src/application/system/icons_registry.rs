@@ -20,8 +20,8 @@ use crate::backend::{
     domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     infrastructure::{
         app_settings::{
-            get_app_settings_with_home_sqlx, save_app_settings_for_tenant_with_home_sqlx,
-            save_app_settings_with_home_sqlx, BackendSettings, IconRegistrySettings,
+            get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
+            save_app_settings_with_revision_and_home_sqlx, BackendSettings, IconRegistrySettings,
         },
         runtime::AppRuntime,
         svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
@@ -149,9 +149,8 @@ impl AppService {
         typed.icon_registry.last_error = None;
         apply_icon_registry_slice(&mut settings_value, &typed.icon_registry)?;
 
-        let saved = save_app_settings_for_tenant_with_home_sqlx(
+        let saved = save_app_settings_with_revision_and_home_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             settings_value,
             Some(&home),
         )
@@ -181,9 +180,8 @@ impl AppService {
         typed.icon_registry = IconRegistrySettings::default();
         apply_icon_registry_slice(&mut settings_value, &typed.icon_registry)?;
 
-        let saved = save_app_settings_for_tenant_with_home_sqlx(
+        let saved = save_app_settings_with_revision_and_home_sqlx(
             self.db.pool(),
-            self.tenant_id(),
             settings_value,
             Some(&home),
         )
