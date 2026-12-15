@@ -41,10 +41,10 @@ import {
   conversationCardDomId,
   conversationContentVisibilityKey,
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
-  type ConversationContentType,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
 import { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
+import { useConversationContentVisibility } from "./useConversationContentVisibility";
 import {
   buildConversationTurnPresentation,
   collectConversationTurnBlocks,
@@ -232,7 +232,8 @@ export function ConversationsPage({
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
-  const { definitions: cardDefinitions } = useConversationCardKindRegistry();
+  const { definitions: cardDefinitions, groups: cardGroups } =
+    useConversationCardKindRegistry();
   const currentRecordKind: ConversationRecordKind = recordKind;
   const {
     activeSearchTarget,
@@ -246,10 +247,9 @@ export function ConversationsPage({
     contentSearchLoading,
     contentSearchResult,
     contentSearchSemanticRoles,
-    contentVisibility,
+    contentVisibilityOverrides,
     conversationSync,
     detachedSessionId,
-    ensureContentVisibility,
     exportDialog,
     getBrowserScrollTop,
     exportVisibility,
@@ -509,15 +509,15 @@ export function ConversationsPage({
       ) ?? null,
     [selectedTurnId, sessionDetail],
   );
-  const availableContentTypes = useMemo(
-    () =>
-      conversationContentTypesForTurns(
-        selectedTurnDetail
-          ? [selectedTurnDetail]
-          : (sessionDetail?.turns ?? []),
-      ),
-    [selectedTurnDetail, sessionDetail],
-  );
+  const { contentVisibility, contentTypeCounts } =
+    useConversationContentVisibility({
+      defaultVisibility:
+        appSettings.conversations.contentCardDefaultVisibility,
+      groups: cardGroups,
+      overrides: contentVisibilityOverrides,
+      selectedTurnDetail,
+      sessionDetail,
+    });
   const visibleSessionTurns = useMemo(
     () => sortConversationTurns(sessionDetail?.turns ?? [], "index", "asc"),
     [sessionDetail],
@@ -571,17 +571,6 @@ export function ConversationsPage({
       onReady?.();
     }
   }, [onReady, sessionCatalogReady]);
-
-  useEffect(() => {
-    const kinds =
-      sessionDetail?.turns.flatMap((turnDetail) =>
-        turnDetail.projected_content_nodes.map((node) =>
-          conversationContentVisibilityKey(node.node_type, node.semantic_role),
-        ),
-      ) ?? [];
-    if (kinds.length === 0) return;
-    ensureContentVisibility(kinds);
-  }, [ensureContentVisibility, sessionDetail]);
 
   useEffect(() => {
     if (globalSearch?.lastError && globalSearch.dialogOpen) {
@@ -1512,10 +1501,14 @@ export function ConversationsPage({
       />
     ) : (
       <ConversationDetailToolbar
-        availableContentTypes={availableContentTypes}
         backLabel={t(backLabelKey)}
         backText={backText}
         contentCardColors={appSettings.conversations.contentCardColors}
+        contentCardOrder={appSettings.conversations.contentCardOrder}
+        contentCardToolbarLimit={
+          appSettings.conversations.contentCardToolbarLimit
+        }
+        contentTypeCounts={contentTypeCounts}
         contentVisibility={contentVisibility}
         onBack={handleNavigateBack}
         onContentVisibilityChange={updateContentVisibility}

@@ -1,6 +1,6 @@
 import { ArrowLeft, Download, LayoutList } from "lucide-react";
 
-import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
+import { ConversationToolbarContentChips } from "../../components/conversations/ConversationToolbarContentChips";
 import { ToolbarActionButton } from "../../components/common/DataToolbar";
 import type { Translator } from "../../i18n/I18nProvider";
 import type {
@@ -11,13 +11,15 @@ import type { ConversationContentCardColorSettings } from "../../store/settings/
 
 /**
  * 会话详情页顶栏工具栏：主返回按钮（文案随返回来源动态）+ 次级「会话列表」逃生口
- * + 内容类型筛选 + 导出。纯展示组件，所有状态与回跳逻辑由页面注入。
+ * + 内容类型 Top-N 紧凑胶囊 + 筛选触发入口 + 导出。纯展示组件，状态与回跳逻辑由页面注入。
  */
 export function ConversationDetailToolbar({
-  availableContentTypes,
   backLabel,
   backText,
   contentCardColors,
+  contentCardOrder,
+  contentCardToolbarLimit,
+  contentTypeCounts,
   contentVisibility,
   onBack,
   onContentVisibilityChange,
@@ -26,12 +28,16 @@ export function ConversationDetailToolbar({
   showBrowserShortcut,
   t,
 }: {
-  availableContentTypes: readonly ConversationContentType[];
   /** 已翻译的语义化返回文案，用于 aria-label / tooltip。 */
   backLabel: string;
   /** 可见的短返回文案。 */
   backText: string;
   contentCardColors: ConversationContentCardColorSettings;
+  contentCardOrder: readonly string[];
+  contentCardToolbarLimit: number;
+  /** 当前作用域（选中轮次或整会话）各聚合内容类型的卡片计数。 */
+  contentTypeCounts: Readonly<Record<string, number>>;
+  /** 有效可见性：全局默认 + 当前窗口显式覆写。 */
   contentVisibility: ConversationContentVisibility;
   onBack: () => void;
   onContentVisibilityChange: (
@@ -63,9 +69,11 @@ export function ConversationDetailToolbar({
             text={t("conversation.session.openBrowser")}
           />
         ) : null}
-        <ConversationContentFilter
-          availableTypes={availableContentTypes}
-          colors={contentCardColors}
+        <ConversationToolbarContentChips
+          contentCardColors={contentCardColors}
+          contentCardOrder={contentCardOrder}
+          contentCardToolbarLimit={contentCardToolbarLimit}
+          contentTypeCounts={contentTypeCounts}
           onChange={onContentVisibilityChange}
           t={t}
           visibility={contentVisibility}

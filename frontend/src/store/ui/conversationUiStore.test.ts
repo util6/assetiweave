@@ -159,7 +159,7 @@ describe("conversationUiStore", () => {
     expect(slices.session.selectedSessionId).toBeNull();
     expect(slices.session.sessionView).toBe("browser");
     expect(slices.session.browserScrollTop).toBe(0);
-    // 缺省集合只保留 `Answer` 骨架；未出现的键语义为「可见」。
-    expect(slices.session.contentVisibility).toEqual({ answer: true });
+    // 缺省集合为空：有效可见性由全局默认配置 + 当前窗口显式覆写叠加派生。
+    expect(slices.session.contentVisibility).toEqual({});
   });
 });
