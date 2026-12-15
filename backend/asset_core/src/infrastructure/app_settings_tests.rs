@@ -760,3 +760,59 @@ async fn conversations_frontend_fields_including_content_card_colors_survive_sav
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[tokio::test]
+async fn conversations_content_card_preferences_survive_save_and_reload() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
+    let temp_dir = std::env::temp_dir().join(format!(
+        "assetiweave-settings-card-preferences-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    env_guard.set_assetiweave_home(&temp_dir);
+    let db_path = temp_dir.join("card-preferences.db");
+    let db = crate::backend::store::Database::open_initialized_async(&db_path)
+        .await
+        .unwrap();
+
+    let payload = json!({
+        "theme": "sunlight",
+        "locale": "zh",
+        "conversations": {
+            "autoFullSyncOnStartup": false,
+            "contentCardOrder": ["answer", "command", "file-change", "legacy.adapter.tool"],
+            "contentCardToolbarLimit": 6,
+            "contentCardDefaultVisibility": {
+                "answer": true,
+                "command": false,
+                "claude-code.diff": true,
+                "legacy.adapter.tool": false
+            }
+        }
+    });
+
+    let saved = save_app_settings_sqlx(db.pool(), payload)
+        .await
+        .expect("save settings with content card preferences");
+    let reloaded = read_app_settings_value_sqlx(db.pool()).await.unwrap();
+
+    for doc in [&saved.settings, &reloaded] {
+        assert_eq!(
+            doc["conversations"]["contentCardOrder"],
+            json!(["answer", "command", "file-change", "legacy.adapter.tool"])
+        );
+        assert_eq!(doc["conversations"]["contentCardToolbarLimit"], 6);
+        assert_eq!(
+            doc["conversations"]["contentCardDefaultVisibility"],
+            json!({
+                "answer": true,
+                "command": false,
+                "claude-code.diff": true,
+                "legacy.adapter.tool": false
+            })
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
