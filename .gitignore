@@ -8,7 +8,7 @@ Desktop.ini
 
 # Local agent and IDE state
 **/.claude/settings.local.json
-.claude/
+.claude/*
 !.claude/settings.json
 .cursor/
 .windsurf/
@@ -120,3 +120,8 @@ agent-docs/feature-plans/memory-rewrite/recent-ui-prototype.html
 
 # Per-worktree Rust build cache (CARGO_TARGET_DIR override)
 .cargo-target/
+
+# Managed local worktrees and isolated worktree state
+.worktrees/
+.worktree-state/
+.worktree-env.*

@@ -1,23 +1,41 @@
 use assert_cmd::Command;
 use serde_json::Value;
 
-#[path = "account_cli_tests.rs"]
+#[path = "cli_tests/account_agent_cli_tests.rs"]
+mod account_agent_cli_tests;
+
+#[path = "cli_tests/account_cli_tests.rs"]
 mod account_cli_tests;
 
-#[path = "conversation_cleanup_cli_tests.rs"]
-mod conversation_cleanup_cli_tests;
+#[path = "cli_tests/adapter_upgrade_cli_tests.rs"]
+mod adapter_upgrade_cli_tests;
 
-#[path = "conversation_adapter_toggle_cli_tests.rs"]
+#[path = "cli_tests/adversarial_cli_m2.rs"]
+mod adversarial_cli_m2;
+
+#[path = "cli_tests/conversation_adapter_toggle_cli_tests.rs"]
 mod conversation_adapter_toggle_cli_tests;
 
-#[path = "conversation_list_presync_cli_tests.rs"]
+#[path = "cli_tests/conversation_cleanup_cli_tests.rs"]
+mod conversation_cleanup_cli_tests;
+
+#[path = "cli_tests/conversation_list_presync_cli_tests.rs"]
 mod conversation_list_presync_cli_tests;
 
-#[path = "help_all_cli_tests.rs"]
+#[path = "cli_tests/conversation_search_cli_tests.rs"]
+mod conversation_search_cli_tests;
+
+#[path = "cli_tests/conversation_sync_outcome_cli_tests.rs"]
+mod conversation_sync_outcome_cli_tests;
+
+#[path = "cli_tests/help_all_cli_tests.rs"]
 mod help_all_cli_tests;
 
-#[path = "json_gate_cli_tests.rs"]
+#[path = "cli_tests/json_gate_cli_tests.rs"]
 mod json_gate_cli_tests;
+
+#[path = "cli_tests/provider_cli_tests.rs"]
+mod provider_cli_tests;
 
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI

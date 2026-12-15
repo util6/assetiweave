@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "worktreeRoot": ".worktrees",
+  "copyFiles": [
+    ".env",
+    ".env.*",
+    ".claude/settings.local.json"
+  ],
+  "forbiddenPatterns": [
+    "target",
+    ".cargo-target",
+    "dist",
+    "build",
+    "out",
+    "node_modules"
+  ]
+}

@@ -1556,4 +1556,4 @@ process.exit(0);
     );
 }
 
-const MIGRATION_SQL: &str = include_str!("../migrations/20261210000001_local_web_bridge.sql");
+const MIGRATION_SQL: &str = include_str!("../../migrations/20261210000001_local_web_bridge.sql");

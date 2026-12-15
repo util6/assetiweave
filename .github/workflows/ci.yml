@@ -9,12 +9,88 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-22.04
+    outputs:
+      mode: ${{ steps.impact.outputs.mode }}
+      docs_only: ${{ steps.impact.outputs.docs_only }}
+      is_full: ${{ steps.impact.outputs.is_full }}
+      run_guards: ${{ steps.impact.outputs.run_guards }}
+      run_frontend: ${{ steps.impact.outputs.run_frontend }}
+      run_rust: ${{ steps.impact.outputs.run_rust }}
+      run_rust_full_workspace: ${{ steps.impact.outputs.run_rust_full_workspace }}
+      run_windows: ${{ steps.impact.outputs.run_windows }}
+      run_cli_e2e: ${{ steps.impact.outputs.run_cli_e2e }}
+      run_conversation_adapters: ${{ steps.impact.outputs.run_conversation_adapters }}
+      run_web_companion: ${{ steps.impact.outputs.run_web_companion }}
+      rust_has_desktop: ${{ steps.impact.outputs.rust_has_desktop }}
+      rust_has_cli: ${{ steps.impact.outputs.rust_has_cli }}
+      affected_crates: ${{ steps.impact.outputs.affected_crates }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compute change impact
+        id: impact
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/change-impact.mjs \
+              --base "${{ github.event.pull_request.base.sha }}" \
+              --head "${{ github.sha }}" \
+              --github-output "$GITHUB_OUTPUT" \
+              --format text
+          else
+            node scripts/change-impact.mjs \
+              --base "${{ github.event.before }}" \
+              --head "${{ github.sha }}" \
+              --github-output "$GITHUB_OUTPUT" \
+              --format text
+          fi
+
+  guards:
+    name: Guards
+    needs: [changes]
+    if: needs.changes.outputs.run_guards == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test guard self-checks
+        run: pnpm guards:test
+
   frontend:
     name: Frontend
+    needs: [changes]
+    if: needs.changes.outputs.run_frontend == 'true'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
@@ -41,17 +117,11 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Test guard self-checks
-        run: pnpm guards:test
-
       - name: Type check
         run: pnpm typecheck
 
       - name: Test
         run: pnpm test
-
-      - name: Test conversation adapters
-        run: pnpm conversation-adapters:test
 
       - name: Test build artifact budget tooling
         run: pnpm artifacts:test
@@ -59,8 +129,67 @@ jobs:
       - name: Build web app
         run: pnpm build
 
+  conversation-adapters:
+    name: Conversation Adapters
+    needs: [changes]
+    if: needs.changes.outputs.run_conversation_adapters == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check conversation adapter packages
+        run: pnpm conversation-adapters:check
+
+      - name: Test conversation adapters
+        run: pnpm conversation-adapters:test
+
+  web-companion:
+    name: Web Companion
+    needs: [changes]
+    if: needs.changes.outputs.run_web_companion == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check web companion
+        run: pnpm web-companion:typecheck
+
+      - name: Test web companion
+        run: pnpm web-companion:test
+
+      - name: Build web companion
+        run: pnpm web-companion:build
+
   rust:
     name: Rust
+    needs: [changes]
+    if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
@@ -101,31 +230,69 @@ jobs:
             desktop -> target
 
       - name: Check Rust formatting
+        if: needs.changes.outputs.run_rust == 'true'
         run: pnpm rust:fmt
 
       - name: Check module boundaries
+        if: needs.changes.outputs.run_rust == 'true'
         run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 pnpm check:boundaries
 
       - name: Check plugin architecture guards
+        if: needs.changes.outputs.run_rust == 'true'
         run: pnpm plugin-guards:check
 
       - name: Test module boundary guards
+        if: needs.changes.outputs.run_rust == 'true'
         run: pnpm test:boundaries
 
       - name: Check surface matrix
+        if: needs.changes.outputs.is_full == 'true' || needs.changes.outputs.rust_has_desktop == 'true'
         run: pnpm check:surface-matrix
 
       - name: Clippy
-        run: pnpm rust:clippy
+        if: needs.changes.outputs.run_rust == 'true'
+        env:
+          AFFECTED_CRATES: ${{ needs.changes.outputs.affected_crates }}
+          RUN_FULL_WORKSPACE: ${{ needs.changes.outputs.run_rust_full_workspace }}
+          IS_FULL: ${{ needs.changes.outputs.is_full }}
+        run: |
+          if [ "$IS_FULL" = "true" ] || [ "$RUN_FULL_WORKSPACE" = "true" ] || [ "$AFFECTED_CRATES" = "[]" ]; then
+            pnpm rust:clippy
+          else
+            flags=$(node -e "const cs = JSON.parse(process.env.AFFECTED_CRATES); console.log(cs.map(c => '-p ' + c).join(' '));")
+            cargo clippy $flags --all-targets -- -D warnings
+          fi
 
-      - name: Test Rust workspace
-        run: pnpm rust:test
+      - name: Test Rust crates
+        if: needs.changes.outputs.run_rust == 'true'
+        env:
+          AFFECTED_CRATES: ${{ needs.changes.outputs.affected_crates }}
+          RUN_FULL_WORKSPACE: ${{ needs.changes.outputs.run_rust_full_workspace }}
+          IS_FULL: ${{ needs.changes.outputs.is_full }}
+        run: |
+          if [ "$IS_FULL" = "true" ] || [ "$RUN_FULL_WORKSPACE" = "true" ] || [ "$AFFECTED_CRATES" = "[]" ]; then
+            cargo nextest run --profile ci --workspace
+          else
+            flags=$(node -e "const cs = JSON.parse(process.env.AFFECTED_CRATES); console.log(cs.map(c => '-p ' + c).join(' '));")
+            cargo nextest run --profile ci $flags
+          fi
 
       - name: Check dependency advisories and bans
+        if: needs.changes.outputs.run_rust == 'true'
         run: pnpm rust:deny
+
+      - name: Build CLI and Engine
+        if: needs.changes.outputs.run_cli_e2e == 'true'
+        run: pnpm cli:install
+
+      - name: Test real CLI binary
+        if: needs.changes.outputs.run_cli_e2e == 'true'
+        run: pnpm cli:test
 
   windows:
     name: Windows Rust / Frontend
+    needs: [changes]
+    if: needs.changes.outputs.run_windows == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -192,38 +359,51 @@ jobs:
       - name: Bundle Windows CLI and Engine
         run: pnpm bundle:cli
 
-  cli-e2e:
-    name: CLI E2E
+  ci-gate:
+    name: CI Gate
+    needs:
+      [
+        changes,
+        guards,
+        frontend,
+        conversation-adapters,
+        web-companion,
+        rust,
+        windows,
+      ]
+    if: always()
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Tauri Linux dependencies
+      - name: Evaluate required job results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          GUARDS_RESULT: ${{ needs.guards.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          ADAPTERS_RESULT: ${{ needs.conversation-adapters.result }}
+          WEB_COMPANION_RESULT: ${{ needs.web-companion.result }}
+          RUST_RESULT: ${{ needs.rust.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-            desktop -> target
-
-      - name: Build CLI and Engine
-        run: pnpm cli:install
-
-      - name: Test real CLI binary
-        run: pnpm cli:test
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "changes job failed ($CHANGES_RESULT)"
+            exit 1
+          fi
+          for pair in \
+            "guards:$GUARDS_RESULT" \
+            "frontend:$FRONTEND_RESULT" \
+            "conversation-adapters:$ADAPTERS_RESULT" \
+            "web-companion:$WEB_COMPANION_RESULT" \
+            "rust:$RUST_RESULT" \
+            "windows:$WINDOWS_RESULT"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            echo "  $job => $res"
+            case "$res" in
+              success|skipped) ;;
+              failure|cancelled|*)
+                echo "CI Gate failed: $job ended with $res"
+                exit 1
+                ;;
+            esac
+          done
+          echo "CI Gate passed: all active jobs succeeded and inactive jobs were skipped."

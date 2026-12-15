@@ -1,0 +1,666 @@
+#!/usr/bin/env node
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+/**
+ * 同源变更影响图引擎（#440 / #443）。
+ *
+ * 作为本地验证执行器与主 CI 流水线的单一事实源，零外部依赖。
+ * 遵循 fail-open 原则：未识别路径或基线探测失败一律升级为全量检查。
+ */
+
+export const ALL_WORKSPACE_CRATES = [
+  "agent_contracts",
+  "plugin_manager",
+  "agent_engine",
+  "agent_providers",
+  "asset_core",
+  "cli",
+  "assetiweave",
+];
+
+/**
+ * 工作区 crate 的直接依赖声明（含跨 crate 测试校验所需的 dev-dependencies）。
+ * 当底层 crate 发生变更时，所有直接及传递依赖它的上游 crate 均纳入检查集合。
+ */
+const CRATE_DIRECT_DEPS = {
+  agent_contracts: [],
+  plugin_manager: [],
+  agent_engine: ["agent_contracts"],
+  agent_providers: ["agent_contracts", "plugin_manager", "agent_engine"],
+  asset_core: ["agent_contracts", "agent_engine", "plugin_manager", "agent_providers"],
+  cli: ["asset_core", "agent_engine", "agent_providers", "agent_contracts", "plugin_manager"],
+  assetiweave: ["agent_engine", "agent_providers", "asset_core"],
+};
+
+const CRATE_ROOTS = [
+  { prefix: "backend/agent_contracts/", crate: "agent_contracts" },
+  { prefix: "backend/plugin_manager/", crate: "plugin_manager" },
+  { prefix: "backend/agent_engine/", crate: "agent_engine" },
+  { prefix: "backend/agent_providers/", crate: "agent_providers" },
+  { prefix: "backend/asset_core/", crate: "asset_core" },
+  { prefix: "backend/cli/", crate: "cli" },
+  { prefix: "desktop/", crate: "assetiweave" },
+];
+
+const FULL_TRIGGER_FILES = new Set([
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  ".config/nextest.toml",
+  "deny.toml",
+  ".github/workflows/ci.yml",
+  "scripts/change-impact.mjs",
+  "scripts/change-impact.test.mjs",
+  "scripts/verify-changed.mjs",
+  "scripts/verify-changed.test.mjs",
+  "scripts/check-module-boundaries.sh",
+  "scripts/check-module-boundaries.test.sh",
+  "scripts/check-rust-production-pattern.mjs",
+  "scripts/rust-test-files.mjs",
+]);
+
+const DOCS_ONLY_FILES = new Set([
+  "README.md",
+  "CHANGELOG.md",
+  "CONTEXT.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+]);
+
+const DOCS_ONLY_PREFIXES = [
+  "docs/",
+  "agent-docs/adr/",
+  "agent-docs/governance/",
+  "agent-docs/feature-plans/",
+  ".vscode/",
+  ".idea/",
+];
+
+const FRONTEND_CONFIG_FILES = new Set([
+  "eslint.config.mjs",
+  "knip.json",
+  ".prettierrc.json",
+  ".prettierignore",
+  "scripts/lint-architecture.mjs",
+  "scripts/check-frontend-line-limits.mjs",
+  "scripts/check-frontend-line-limits.test.mjs",
+  "scripts/frontend-line-limits.baseline.json",
+  "scripts/native-title-baseline.json",
+  "scripts/check-entry-chunk-budget.mjs",
+  "scripts/check-entry-chunk-budget.test.mjs",
+  "scripts/build-artifacts.mjs",
+  "scripts/build-artifacts.test.mjs",
+  "scripts/line-limits.mjs",
+  "scripts/line-limits.test.mjs",
+]);
+
+const GUARD_ONLY_FILES = new Set([
+  "scripts/check-no-tenants.mjs",
+  "scripts/check-no-tenants.test.mjs",
+  "scripts/check-no-conversation-sources.mjs",
+  "scripts/check-no-conversation-sources.test.mjs",
+  "scripts/check-plugin-architecture-guards.mjs",
+  "scripts/check-plugin-architecture-guards.test.mjs",
+  "scripts/check-rust-integration-entries.mjs",
+  "scripts/check-rust-integration-entries.test.mjs",
+  "scripts/verify-providers-live.mjs",
+  "scripts/verify-providers-live.test.mjs",
+  "scripts/worktree-runner.mjs",
+  "scripts/worktree-runner.test.mjs",
+  "scripts/verify-hook.mjs",
+  "scripts/verify-hook.test.mjs",
+  ".worktree-copy.json",
+  ".claude/settings.json",
+]);
+
+const RUST_GUARD_FILES = new Set([
+  "scripts/check-backend-layer-dependencies.mjs",
+  "scripts/backend-layer-dependencies.baseline.json",
+  "scripts/check-backend-line-limits.mjs",
+  "scripts/check-backend-line-limits.test.mjs",
+  "scripts/check-backend-root-layout.mjs",
+  "scripts/check-private-task-events.mjs",
+  "scripts/check-private-task-events.test.mjs",
+  "scripts/private-task-events-baseline.json",
+  "scripts/report-backend-legacy-modules.mjs",
+  "scripts/backend-legacy-modules.baseline.json",
+]);
+
+const CLI_SCRIPT_FILES = new Set([
+  "scripts/build-cli.js",
+  "scripts/bundle-cli.js",
+  "scripts/install.js",
+  "scripts/install.test.mjs",
+  "scripts/release-audit.js",
+  "scripts/release-audit.test.mjs",
+  "scripts/run.js",
+  "scripts/ensure-tauri-resources.mjs",
+]);
+
+const SURFACE_CONTRACT_FILES = new Set([
+  "cli/internal/schema/contract.json",
+  "agent-docs/generated/surface-matrix.md",
+  "scripts/surface-matrix-exemptions.txt",
+  "scripts/gen-surface-matrix.py",
+  "scripts/gen-surface-matrix.sh",
+  "scripts/generate-cli-contract.js",
+]);
+
+const ADAPTER_TEST_SCRIPTS = new Set([
+  "scripts/conversation-adapter-packages.mjs",
+  "scripts/conversation-adapter-packages.test.mjs",
+  "scripts/conversation-adapter-isolation.test.mjs",
+  "scripts/conversation-adapter-t3code-consistency.test.mjs",
+  "scripts/conversation-payload-policy.test.mjs",
+  "scripts/internal-execution-path-ignore.test.mjs",
+  "scripts/antigravity-aionui-overlay.test.mjs",
+  "scripts/antigravity-conversation-adapter.test.mjs",
+  "scripts/antigravity-t3code-host.test.mjs",
+  "scripts/claude-code-conversation-adapter.test.mjs",
+  "scripts/claude-code-t3code-host.test.mjs",
+  "scripts/codebuddy-conversation-adapter.test.mjs",
+  "scripts/codebuddy-t3code-host.test.mjs",
+  "scripts/codex-conversation-adapter.test.mjs",
+  "scripts/codex-t3code-host.test.mjs",
+  "scripts/opencode-conversation-adapter.test.mjs",
+  "scripts/opencode-t3code-host.test.mjs",
+  "scripts/web-conversation-adapter.test.mjs",
+  "scripts/zcode-conversation-adapter.test.mjs",
+  "scripts/verify-adapter-live.mjs",
+  "scripts/verify-adapter-live.test.mjs",
+  "scripts/export-plugins-repo.mjs",
+  "scripts/export-plugins-repo.test.mjs",
+]);
+
+export const GITHUB_OUTPUT_KEYS = [
+  "mode",
+  "docs_only",
+  "is_full",
+  "run_guards",
+  "run_frontend",
+  "run_rust",
+  "run_rust_full_workspace",
+  "run_windows",
+  "run_cli_e2e",
+  "run_conversation_adapters",
+  "run_web_companion",
+  "rust_has_desktop",
+  "rust_has_cli",
+  "affected_crates",
+  "changed_files",
+];
+
+export function normalizeRepoPath(filePath) {
+  let normalized = String(filePath ?? "").trim().replace(/\\/g, "/");
+  if (normalized.startsWith('"') && normalized.endsWith('"') && normalized.length >= 2) {
+    normalized = normalized.slice(1, -1);
+  }
+  while (normalized.startsWith("./")) {
+    normalized = normalized.slice(2);
+  }
+  return normalized;
+}
+
+export function expandReverseDependents(seedCrates) {
+  const affected = new Set();
+  const queue = [...seedCrates];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || affected.has(current)) continue;
+    affected.add(current);
+
+    for (const [candidate, deps] of Object.entries(CRATE_DIRECT_DEPS)) {
+      if (deps.includes(current) && !affected.has(candidate)) {
+        queue.push(candidate);
+      }
+    }
+  }
+
+  return ALL_WORKSPACE_CRATES.filter((crate) => affected.has(crate));
+}
+
+function classifySinglePath(rawPath) {
+  const filePath = normalizeRepoPath(rawPath);
+  if (!filePath) return null;
+
+  if (FULL_TRIGGER_FILES.has(filePath)) {
+    return { path: filePath, category: "full", rule: "shared-root-or-ci-config" };
+  }
+
+  if (DOCS_ONLY_FILES.has(filePath) || DOCS_ONLY_PREFIXES.some((p) => filePath.startsWith(p))) {
+    return { path: filePath, category: "docs", rule: "docs-or-editor-config" };
+  }
+
+  if (filePath.startsWith("cli/") && !SURFACE_CONTRACT_FILES.has(filePath)) {
+    return { path: filePath, category: "docs", rule: "archived-go-cli" };
+  }
+
+  if (filePath.startsWith("frontend/") || FRONTEND_CONFIG_FILES.has(filePath)) {
+    return { path: filePath, category: "frontend", rule: "frontend-surface" };
+  }
+
+  if (filePath.startsWith("extensions/web-companion/")) {
+    return { path: filePath, category: "web-companion", rule: "web-companion-extension" };
+  }
+
+  if (filePath.startsWith("assets/assetiweave/") || filePath === "scripts/app-icons.mjs" || filePath === "scripts/app-icons.test.mjs") {
+    return { path: filePath, category: "brand-assets", rule: "app-icons-and-frontend" };
+  }
+
+  if (GUARD_ONLY_FILES.has(filePath) || filePath.startsWith(".github/workflows/")) {
+    // ci.yml already caught by FULL_TRIGGER_FILES; other workflows only need static guards.
+    return { path: filePath, category: "guards", rule: "guard-or-auxiliary-workflow" };
+  }
+
+  if (RUST_GUARD_FILES.has(filePath)) {
+    return { path: filePath, category: "rust-guards", rule: "backend-boundary-guards" };
+  }
+
+  if (CLI_SCRIPT_FILES.has(filePath)) {
+    return { path: filePath, category: "cli-packaging", rule: "cli-build-and-packaging" };
+  }
+
+  if (SURFACE_CONTRACT_FILES.has(filePath)) {
+    return { path: filePath, category: "surface-contract", rule: "engine-cli-surface-contract" };
+  }
+
+  if (ADAPTER_TEST_SCRIPTS.has(filePath) || filePath.startsWith("scripts/fixtures/")) {
+    return { path: filePath, category: "adapters", rule: "conversation-adapter-scripts" };
+  }
+
+  if (filePath === "builtin-assets/app-registry.json") {
+    return {
+      path: filePath,
+      category: "crate",
+      crates: ["asset_core"],
+      extraDomains: ["guards", "frontend"],
+      rule: "embedded-app-registry",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/targets/")) {
+    return {
+      path: filePath,
+      category: "crate",
+      crates: ["assetiweave"],
+      extraDomains: ["guards"],
+      rule: "embedded-target-catalog",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/affordance/")) {
+    return {
+      path: filePath,
+      category: "crate",
+      crates: ["cli"],
+      extraDomains: ["guards"],
+      rule: "embedded-cli-affordance",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/adapters/common/")) {
+    const fileName = path.posix.basename(filePath);
+    const embeddedByAssetCore = [
+      "payload-policy.mjs",
+      "reproject-runner.mjs",
+      "shell-projector.cjs",
+      "projector-adapter.cjs",
+      "projector-manifest.json",
+    ].includes(fileName);
+    return {
+      path: filePath,
+      category: "adapters",
+      crates: embeddedByAssetCore ? ["asset_core"] : [],
+      rule: embeddedByAssetCore ? "embedded-adapter-common-runtime" : "adapter-common-script",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/adapters/")) {
+    const fileName = path.posix.basename(filePath);
+    const touchesCoreManifest =
+      fileName === "conversation-adapter.json" || fileName === "conversation-adapter-package.json";
+    return {
+      path: filePath,
+      category: "adapters",
+      crates: touchesCoreManifest ? ["asset_core"] : [],
+      rule: touchesCoreManifest ? "adapter-manifest-json" : "adapter-package-script",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/")) {
+    return { path: filePath, category: "adapters", rule: "builtin-assets-catalog" };
+  }
+
+  for (const entry of CRATE_ROOTS) {
+    if (filePath.startsWith(entry.prefix)) {
+      const extraDomains = [];
+      if (
+        filePath === "backend/agent_providers/src/acp_market_builtin.json" ||
+        filePath === "backend/asset_core/src/domain/mounting/mod.rs"
+      ) {
+        extraDomains.push("guards");
+      }
+      return {
+        path: filePath,
+        category: "crate",
+        crates: [entry.crate],
+        extraDomains,
+        rule: `crate:${entry.crate}`,
+      };
+    }
+  }
+
+  return { path: filePath, category: "unknown", rule: "fail-open-unknown-path" };
+}
+
+export function analyzeImpact(changedFiles = [], options = {}) {
+  const { forceFull = false } = options;
+  const normalizedFiles = [...new Set(changedFiles.map(normalizeRepoPath).filter(Boolean))].sort();
+
+  const state = {
+    mode: "none",
+    docs_only: false,
+    is_full: false,
+    run_guards: false,
+    run_frontend: false,
+    run_rust: false,
+    run_rust_full_workspace: false,
+    run_windows: false,
+    run_cli_e2e: false,
+    run_conversation_adapters: false,
+    run_web_companion: false,
+    rust_has_desktop: false,
+    rust_has_cli: false,
+    affected_crates: [],
+    changed_files: normalizedFiles,
+    reasons: [],
+  };
+
+  if (forceFull) {
+    return applyFullImpact(state, [{ path: "<forced>", category: "full", rule: "forced-full" }]);
+  }
+
+  if (normalizedFiles.length === 0) {
+    return state;
+  }
+
+  const seedCrates = new Set();
+  const reasons = [];
+  let hasNonDocs = false;
+
+  for (const filePath of normalizedFiles) {
+    const item = classifySinglePath(filePath);
+    if (!item) continue;
+    reasons.push(item);
+
+    if (item.category === "full" || item.category === "unknown") {
+      return applyFullImpact(state, reasons);
+    }
+
+    if (item.category === "docs") {
+      state.run_guards = true;
+      continue;
+    }
+
+    hasNonDocs = true;
+    state.run_guards = true;
+
+    if (item.category === "frontend") {
+      state.run_frontend = true;
+    } else if (item.category === "web-companion") {
+      state.run_web_companion = true;
+      state.run_conversation_adapters = true;
+    } else if (item.category === "brand-assets") {
+      state.run_frontend = true;
+    } else if (item.category === "rust-guards") {
+      state.run_rust = true;
+    } else if (item.category === "cli-packaging") {
+      state.run_cli_e2e = true;
+      state.run_windows = true;
+      seedCrates.add("cli");
+    } else if (item.category === "surface-contract") {
+      state.run_rust = true;
+      state.run_cli_e2e = true;
+      state.run_windows = true;
+      seedCrates.add("cli");
+      seedCrates.add("assetiweave");
+    } else if (item.category === "adapters") {
+      state.run_conversation_adapters = true;
+      if (item.crates) {
+        for (const crate of item.crates) seedCrates.add(crate);
+      }
+    } else if (item.category === "crate") {
+      for (const crate of item.crates ?? []) seedCrates.add(crate);
+      for (const extra of item.extraDomains ?? []) {
+        if (extra === "frontend") state.run_frontend = true;
+      }
+    }
+  }
+
+  const affectedCrates = expandReverseDependents(seedCrates);
+  state.affected_crates = affectedCrates;
+  state.reasons = reasons;
+
+  if (affectedCrates.length > 0) {
+    state.run_rust = true;
+    state.run_windows = true;
+    state.rust_has_desktop = affectedCrates.includes("assetiweave");
+    state.rust_has_cli = affectedCrates.includes("cli");
+    if (state.rust_has_cli || state.rust_has_desktop) {
+      state.run_cli_e2e = true;
+    }
+    if (affectedCrates.length === ALL_WORKSPACE_CRATES.length) {
+      state.run_rust_full_workspace = true;
+    }
+  }
+
+  if (!hasNonDocs) {
+    state.mode = "docs-only";
+    state.docs_only = true;
+  } else {
+    state.mode = "scoped";
+  }
+
+  return state;
+}
+
+function applyFullImpact(state, reasons) {
+  return {
+    ...state,
+    mode: "full",
+    docs_only: false,
+    is_full: true,
+    run_guards: true,
+    run_frontend: true,
+    run_rust: true,
+    run_rust_full_workspace: true,
+    run_windows: true,
+    run_cli_e2e: true,
+    run_conversation_adapters: true,
+    run_web_companion: true,
+    rust_has_desktop: true,
+    rust_has_cli: true,
+    affected_crates: [...ALL_WORKSPACE_CRATES],
+    reasons,
+  };
+}
+
+function gitLines(cwd, args) {
+  const output = execFileSync("git", ["-c", "core.quotePath=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function refExists(cwd, ref) {
+  try {
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+      cwd,
+      stdio: ["ignore", "ignore", "ignore"],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveDefaultBaseRef(cwd) {
+  for (const candidate of ["origin/main", "main", "HEAD"]) {
+    if (refExists(cwd, candidate)) return candidate;
+  }
+  return null;
+}
+
+export function collectGitChangedFiles({ cwd = process.cwd(), base, head } = {}) {
+  const zeroSha = /^0+$/;
+  if (head) {
+    if (!base || zeroSha.test(base) || !refExists(cwd, base) || !refExists(cwd, head)) {
+      return null;
+    }
+    return [...new Set(gitLines(cwd, ["diff", "--name-only", `${base}...${head}`]))].sort();
+  }
+
+  const effectiveBase = base ?? resolveDefaultBaseRef(cwd);
+  if (!effectiveBase || !refExists(cwd, effectiveBase)) {
+    return null;
+  }
+
+  const committed = refExists(cwd, "HEAD")
+    ? gitLines(cwd, ["diff", "--name-only", `${effectiveBase}...HEAD`])
+    : [];
+  const workingTree = refExists(cwd, "HEAD")
+    ? gitLines(cwd, ["diff", "--name-only", "HEAD"])
+    : gitLines(cwd, ["diff", "--name-only"]);
+  const untracked = gitLines(cwd, ["ls-files", "--others", "--exclude-standard"]);
+
+  return [...new Set([...committed, ...workingTree, ...untracked])].sort();
+}
+
+export function resolveImpactFromGit({ cwd = process.cwd(), base, head } = {}) {
+  try {
+    const files = collectGitChangedFiles({ cwd, base, head });
+    if (files === null) {
+      return analyzeImpact([], { forceFull: true });
+    }
+    return analyzeImpact(files);
+  } catch {
+    return analyzeImpact([], { forceFull: true });
+  }
+}
+
+export function formatGithubOutputs(impact) {
+  const entries = [
+    ["mode", impact.mode],
+    ["docs_only", String(Boolean(impact.docs_only))],
+    ["is_full", String(Boolean(impact.is_full))],
+    ["run_guards", String(Boolean(impact.run_guards))],
+    ["run_frontend", String(Boolean(impact.run_frontend))],
+    ["run_rust", String(Boolean(impact.run_rust))],
+    ["run_rust_full_workspace", String(Boolean(impact.run_rust_full_workspace))],
+    ["run_windows", String(Boolean(impact.run_windows))],
+    ["run_cli_e2e", String(Boolean(impact.run_cli_e2e))],
+    ["run_conversation_adapters", String(Boolean(impact.run_conversation_adapters))],
+    ["run_web_companion", String(Boolean(impact.run_web_companion))],
+    ["rust_has_desktop", String(Boolean(impact.rust_has_desktop))],
+    ["rust_has_cli", String(Boolean(impact.rust_has_cli))],
+    ["affected_crates", JSON.stringify(impact.affected_crates ?? [])],
+    ["changed_files", JSON.stringify(impact.changed_files ?? [])],
+  ];
+  return `${entries.map(([k, v]) => `${k}=${v}`).join("\n")}\n`;
+}
+
+function parseCliArgs(argv) {
+  const parsed = {
+    cwd: process.cwd(),
+    base: undefined,
+    head: undefined,
+    files: undefined,
+    format: "json",
+    githubOutput: undefined,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--") continue;
+    if (arg === "--cwd" && argv[i + 1]) {
+      parsed.cwd = path.resolve(argv[++i]);
+    } else if (arg === "--base" && argv[i + 1]) {
+      parsed.base = argv[++i];
+    } else if (arg === "--head" && argv[i + 1]) {
+      parsed.head = argv[++i];
+    } else if (arg === "--files" && argv[i + 1]) {
+      const raw = argv[++i];
+      parsed.files = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    } else if (arg === "--format" && argv[i + 1]) {
+      parsed.format = argv[++i];
+    } else if (arg === "--github-output" && argv[i + 1]) {
+      parsed.githubOutput = argv[++i];
+    } else if (arg === "--github-output-env") {
+      parsed.githubOutput = process.env.GITHUB_OUTPUT;
+    } else if (arg === "-h" || arg === "--help") {
+      parsed.help = true;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return parsed;
+}
+
+function main() {
+  const args = parseCliArgs(process.argv.slice(2));
+  if (args.help) {
+    console.log(
+      "Usage: node scripts/change-impact.mjs [--cwd <dir>] [--base <ref>] [--head <ref>] [--files <a,b>] [--format json|github|text] [--github-output <path>]",
+    );
+    return;
+  }
+
+  const impact =
+    args.files !== undefined
+      ? analyzeImpact(args.files)
+      : resolveImpactFromGit({ cwd: args.cwd, base: args.base, head: args.head });
+
+  if (args.githubOutput) {
+    fs.mkdirSync(path.dirname(path.resolve(args.githubOutput)), { recursive: true });
+    fs.appendFileSync(args.githubOutput, formatGithubOutputs(impact), "utf8");
+  }
+
+  if (args.format === "github") {
+    process.stdout.write(formatGithubOutputs(impact));
+  } else if (args.format === "text") {
+    console.log(
+      `mode=${impact.mode} files=${impact.changed_files.length} crates=[${impact.affected_crates.join(",")}]`,
+    );
+  } else {
+    console.log(JSON.stringify(impact, null, 2));
+  }
+}
+
+const isDirectExecution =
+  process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+
+if (isDirectExecution) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}

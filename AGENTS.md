@@ -26,13 +26,27 @@
 
 ## 3. 开发、契约与验证命令 (Commands & Baseline)
 
+- **分级验证矩阵 (Tiered Verification Matrix)**：
+  - **本地开发与子工作树循环（默认）**：统一优先使用 `pnpm verify:changed`（可选 `--compact` 紧凑诊断、`--dry-run` 预览路由、`--no-cache` 强制重跑），底层与 CI 共用 `scripts/change-impact.mjs`（可通过 `pnpm verify:impact` 查看受影响域与 crate 集合）：
+    - 纯文档改动：仅运行轻量规范守卫（`pnpm guards:test`），跳过前后端编译与测试。
+    - 纯前端改动：仅运行前端 lint / knip / format / typecheck / test / build 与守卫，**严禁**触发 Rust 或 Windows 检查。
+    - 后端 crate 改动：按依赖图自动推导受影响 crate 及其上游传递依赖，仅对受影响集合运行 `cargo clippy` 与 `cargo nextest run`。
+    - 对话适配器脚本改动：运行 `pnpm conversation-adapters:check && pnpm conversation-adapters:test` 与守卫（若修改 `builtin-assets/adapters/common/` 内嵌脚本或清单，同步推导 `asset_core` 上游）。
+    - 未知或共享根配置改动：按 fail-open 原则回退全量检查。
+  - **最终集成与全量兜底**：子工作树与常规开发循环**禁止**无条件运行全工作区重型检查（`.claude/settings.json` 中的 `scripts/verify-hook.mjs` 默认拦截纯前端改动下的 Cargo 命令及未带放行变量的全工作区检查）；仅在最终集成收口或跨仓全量验证时显式携带 `ASSETIWEAVE_ALLOW_FULL_CHECK=1` 放行。
+  - **Rust 集成测试入口白名单（防反弹守卫）**：全仓顶层集成测试二进制已物理收口为 `backend/asset_core/tests/{integration_tests.rs,providers_live_verify.rs}`、`backend/cli/tests/cli_tests.rs`、`backend/agent_providers/tests/real_host_probe.rs`（由 `scripts/check-rust-integration-entries.mjs` 纳入 `pnpm guards:test` 强校验）。新增集成测试必须下沉为对应聚合套件的子模块，严禁在 `tests/` 根目录新增散落入口。
+- **Worktree 本地 Runner 与多树隔离规范**：
+  - 统一使用 `pnpm worktree:create <name>`、`pnpm worktree:acquire`（固定池化复用）、`pnpm worktree:release <name>`、`pnpm worktree:clean`（`--remove` 彻底移除，默认重置跟踪态并保留热缓存）与 `pnpm worktree:list`，工作树统一位于 `.worktrees/`。
+  - 本地忽略文件复制由 `.worktree-copy.json` 声明；锁文件一致时通过写时复制秒级克隆 `node_modules`，不一致或不支持时自动降级为 `pnpm install --frozen-lockfile --offline`。**严禁**复制主树 `target/` 或 `.cargo-target/` 编译产物。
+  - 每棵工作树自动分配独立的 `.worktree-state/` 与 `.worktree-env.{sh,json}`（导出 `ASSETIWEAVE_HOME`、`ASSETIWEAVE_DB_PATH`、`ASSETIWEAVE_LOG_DIR`、`ASSETIWEAVE_MEMORY_ROOT`、`CARGO_TARGET_DIR`），并发测试前应先 `source <worktree>/.worktree-env.sh` 以彻底隔离 SQLite 状态。
 - **常用命令**：
+  - 同源变更验证与工作树：`pnpm verify:changed`、`pnpm verify:impact`、`pnpm worktree:create` / `acquire` / `release` / `clean` / `list`。
   - 前端开发/校验：`pnpm dev`（纯前端预览，1420 端口）、`pnpm typecheck && pnpm test && pnpm build`。
   - 桌面端联调：`pnpm tauri:dev`。
-  - Rust 校验：`pnpm rust:fmt && pnpm rust:clippy && pnpm rust:test`（nextest 并行运行，禁止再用 `--test-threads=1` 串行压制）。
+  - Rust 校验：`pnpm rust:fmt && pnpm rust:clippy && pnpm rust:test`（nextest 并行运行，禁止再用 `--test-threads=1` 串行压制；开发期配合 `ASSETIWEAVE_ALLOW_FULL_CHECK=1` 仅在最终集成使用）。
   - Rust 依赖门禁：`pnpm rust:deny`（cargo-deny advisories/bans）。
   - 前端无用代码门禁：`pnpm knip`。
-  - 守卫自测：`pnpm guards:test`（应用图标守卫与 Agent 目录发布检查自测）。
+  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、集成测试入口白名单与验证脚本自测）。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
   - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机开发态升级 `aiwc conversation adapter upgrade --developer`、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。
