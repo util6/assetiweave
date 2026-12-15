@@ -535,7 +535,6 @@ export function ConversationsPage({
         : sessionDetail.turns;
     return conversationContentTypeCountsForTurns(turnDetails);
   }, [exportDialog, sessionDetail]);
-  const exportAvailableContentTypes = Object.keys(exportContentTypeCounts);
   const conversationStyle = useMemo(
     () =>
       ({
@@ -1653,7 +1652,6 @@ export function ConversationsPage({
       />
       {exportDialog ? (
         <ConversationExportDialog
-          availableTypes={exportAvailableContentTypes}
           contentCardColors={appSettings.conversations.contentCardColors}
           contentCardOrder={appSettings.conversations.contentCardOrder}
           contentTypeCounts={exportContentTypeCounts}

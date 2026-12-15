@@ -391,6 +391,88 @@ describe("ConversationContentFilterPopover content", () => {
     expect(screen.getByText("没有匹配的卡片类型")).toBeTruthy();
   });
 
+  it("reads and writes aggregate group keys so the state survives a host switch", async () => {
+    listAdapters.mockResolvedValue(primaryAdapters);
+    const onChange = vi.fn();
+    const tree = (
+      counts: Record<string, number>,
+      visibility: Record<string, boolean> = { "file-change": false },
+    ) => (
+      <ConversationCardKindRegistryProvider>
+        <ConversationContentFilterPopover
+          colors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+          contentCardOrder={[]}
+          contentCardToolbarLimit={4}
+          contentTypeCounts={counts}
+          defaultVisibility={{}}
+          onChange={onChange}
+          onReset={vi.fn()}
+          t={t}
+          visibility={visibility}
+        />
+      </ConversationCardKindRegistryProvider>
+    );
+    const view = render(
+      tree({
+        answer: 1,
+        "antigravity.file-change": 1,
+        "antigravity.mcp": 1,
+      }),
+    );
+    await act(async () => undefined);
+    openPopover();
+
+    expect(
+      screen
+        .getByRole("checkbox", { name: "显示或隐藏文件更改（1 张卡片）" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(
+      screen.getByRole("checkbox", {
+        name: "显示或隐藏Antigravity · MCP（1 张卡片）",
+      }),
+    ).toBeTruthy();
+
+    // Same aggregate row, different host: the off state is re-read, not reset.
+    view.rerender(
+      tree({
+        answer: 1,
+        "codex.file-change": 1,
+        "codex.skill": 1,
+      }),
+    );
+    await act(async () => undefined);
+    expect(
+      screen
+        .getByRole("checkbox", { name: "显示或隐藏文件更改（1 张卡片）" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(
+      screen.getByRole("checkbox", {
+        name: "显示或隐藏Codex · Skill（1 张卡片）",
+      }),
+    ).toBeTruthy();
+
+    // A legacy host-prefixed key no longer controls the aggregated row.
+    view.rerender(
+      tree(
+        {
+          answer: 1,
+          "codex.file-change": 1,
+        },
+        { "codex.file-change": false },
+      ),
+    );
+    await act(async () => undefined);
+    const aggregateCheckbox = screen.getByRole("checkbox", {
+      name: "显示或隐藏文件更改（1 张卡片）",
+    });
+    expect(aggregateCheckbox.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(aggregateCheckbox);
+    expect(onChange).toHaveBeenCalledWith("file-change", false);
+  });
+
   it("keeps live visibility updates while the popover stays open", async () => {
     const { rerender } = await renderPopover();
     openPopover();

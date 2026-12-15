@@ -9,13 +9,10 @@ import { abbreviateHomePath } from "../../utils/path";
 import { ToolbarActionButton, ToolbarTextButton } from "../common/DataToolbar";
 import { PathPickerInput } from "../common/PathPickerInput";
 import { DialogFrame } from "../foundation/DialogFrame";
-import type { ConversationContentType } from "./ConversationContentCards";
 import { ConversationContentFilterPanelForm } from "./ConversationContentFilterPanelForm";
 
 export function ConversationExportDialog({
-  availableTypes = [],
   contentCardColors,
-  contentCardDefaultVisibility,
   contentCardOrder,
   contentTypeCounts,
   defaultVisibility,
@@ -31,11 +28,9 @@ export function ConversationExportDialog({
   t,
   visibility,
 }: {
-  availableTypes?: readonly ConversationContentType[];
   contentCardColors: ConversationContentCardColorSettings;
-  contentCardDefaultVisibility?: Readonly<ConversationCardDefaultVisibility> | null;
   contentCardOrder?: readonly string[] | null;
-  contentTypeCounts?: Readonly<Record<string, number>>;
+  contentTypeCounts: Readonly<Record<string, number>>;
   defaultVisibility?: Readonly<ConversationCardDefaultVisibility> | null;
   exporting: boolean;
   mode: ConversationExportMode;
@@ -53,11 +48,9 @@ export function ConversationExportDialog({
   visibility: ConversationContentVisibility;
 }) {
   const [pickingOutputRoot, setPickingOutputRoot] = useState(false);
-  const resolvedDefaultVisibility =
-    defaultVisibility ?? contentCardDefaultVisibility;
-  const hasContentTypes =
-    availableTypes.length > 0 ||
-    Object.values(contentTypeCounts ?? {}).some((count) => count > 0);
+  const hasContentTypes = Object.values(contentTypeCounts).some(
+    (count) => Number.isFinite(count) && count > 0,
+  );
   const scopeLabel =
     mode === "turns"
       ? t("conversation.export.scopeTurns", { count: turnCount })
@@ -138,11 +131,10 @@ export function ConversationExportDialog({
             className="grid gap-2 rounded-xl border border-theme-card-border/70 bg-theme-control/35 px-3 py-3"
           >
             <ConversationContentFilterPanelForm
-              availableTypes={availableTypes}
               colors={contentCardColors}
               contentCardOrder={contentCardOrder}
               contentTypeCounts={contentTypeCounts}
-              defaultVisibility={resolvedDefaultVisibility}
+              defaultVisibility={defaultVisibility}
               onVisibilityChange={onVisibilityChange}
               t={t}
               visibility={visibility}

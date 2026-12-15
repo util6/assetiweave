@@ -19,6 +19,7 @@ import { Button } from "../ui/button";
 import type { ConversationContentToolbarOption } from "./ConversationToolbarContentChips";
 import { ConversationContentFilterRow } from "./ConversationContentFilterRow";
 import {
+  conversationContentScopeKeywords,
   filterConversationContentOptions,
   resolveConversationContentFilterChanges,
   shouldShowConversationContentFoldedSeparator,
@@ -32,7 +33,7 @@ function FoldedSeparator({ count, t }: { count: number; t: Translator }) {
   return (
     <div
       aria-label={label}
-      className="flex items-center gap-2 px-2 py-1 text-caption text-on-surface-muted"
+      className="flex items-center gap-2 px-2 py-1 text-caption text-on-surface-variant"
       role="separator"
     >
       <span
@@ -56,7 +57,6 @@ function FoldedSeparator({ count, t }: { count: number; t: Translator }) {
  * Top-N folded separator).
  */
 export function ConversationContentFilterPanel({
-  answerKey = "answer",
   colors = DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
   contentCardToolbarLimit = DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   defaultVisibility,
@@ -69,7 +69,6 @@ export function ConversationContentFilterPanel({
   t,
   visibility,
 }: {
-  answerKey?: string;
   colors?: ConversationContentCardColorSettings;
   contentCardToolbarLimit?: number;
   defaultVisibility?: Readonly<ConversationCardDefaultVisibility> | null;
@@ -92,15 +91,19 @@ export function ConversationContentFilterPanel({
     foldedSeparator &&
     shouldShowConversationContentFoldedSeparator(limit, options.length);
 
+  const scopeKeywords = useMemo(() => conversationContentScopeKeywords(t), [t]);
+
   const rows = useMemo(() => {
     const indexByKey = new Map(
       options.map((option, index) => [option.key, index]),
     );
-    return filterConversationContentOptions(options, query).map((option) => ({
-      index: indexByKey.get(option.key) ?? 0,
-      option,
-    }));
-  }, [options, query]);
+    return filterConversationContentOptions(options, query, scopeKeywords).map(
+      (option) => ({
+        index: indexByKey.get(option.key) ?? 0,
+        option,
+      }),
+    );
+  }, [options, query, scopeKeywords]);
 
   const firstFoldedPosition = showFoldedSeparator
     ? rows.findIndex((row) => row.index >= limit)
@@ -109,7 +112,6 @@ export function ConversationContentFilterPanel({
 
   function runAction(action: ConversationContentFilterAction) {
     const changes = resolveConversationContentFilterChanges(action, {
-      answerKey,
       keys,
       visibility,
     });
@@ -139,7 +141,7 @@ export function ConversationContentFilterPanel({
 
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
-          className="h-7 rounded-full px-2.5 text-caption"
+          className="h-7 rounded-full px-2.5 text-caption transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:-translate-y-px active:translate-y-0"
           onClick={() => runAction({ type: "selectAll" })}
           size="sm"
           type="button"
@@ -148,7 +150,7 @@ export function ConversationContentFilterPanel({
           {t("conversation.content.filterSelectAll")}
         </Button>
         <Button
-          className="h-7 rounded-full px-2.5 text-caption"
+          className="h-7 rounded-full px-2.5 text-caption transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:-translate-y-px active:translate-y-0"
           onClick={() => runAction({ type: "answerOnly" })}
           size="sm"
           type="button"
@@ -157,7 +159,7 @@ export function ConversationContentFilterPanel({
           {t("conversation.content.filterAnswerOnly")}
         </Button>
         <Button
-          className="h-7 rounded-full px-2.5 text-caption"
+          className="h-7 rounded-full px-2.5 text-caption transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:-translate-y-px active:translate-y-0"
           onClick={() => runAction({ type: "invert" })}
           size="sm"
           type="button"
@@ -166,7 +168,7 @@ export function ConversationContentFilterPanel({
           {t("conversation.content.filterInvert")}
         </Button>
         <Button
-          className="h-7 rounded-full px-2.5 text-caption text-on-surface-variant"
+          className="h-7 rounded-full px-2.5 text-caption text-on-surface-variant transition-[transform,background-color,color] duration-200 hover:-translate-y-px active:translate-y-0"
           onClick={onReset}
           size="sm"
           type="button"
@@ -181,7 +183,7 @@ export function ConversationContentFilterPanel({
         <div className="relative">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-on-surface-muted"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-outline"
           />
           <Input
             aria-label={t("conversation.content.filterSearchAria")}
@@ -234,7 +236,7 @@ export function ConversationContentFilterPanel({
             className="h-px shrink-0 bg-theme-control-border/55"
           />
           <Button
-            className="h-9 w-full justify-between rounded-xl px-2.5 text-body-sm text-on-surface-variant"
+            className="h-9 w-full justify-between rounded-xl px-2.5 text-body-sm text-on-surface-variant transition-[transform,background-color,color] duration-200 hover:-translate-y-px active:translate-y-0"
             onClick={onOpenCardSettings}
             size="sm"
             type="button"

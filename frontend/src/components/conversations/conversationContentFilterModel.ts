@@ -1,3 +1,4 @@
+import type { Translator } from "../../i18n/I18nProvider";
 import {
   resolveConversationCardDefaultVisibility,
   type ConversationCardDefaultVisibility,
@@ -33,16 +34,27 @@ export interface ConversationContentVisibilityChange {
   key: string;
 }
 
+/** Localized scope keywords matched by the filter search box. */
+export interface ConversationContentScopeKeywords {
+  answer: string;
+  scoped: string;
+  shared: string;
+}
+
 /** Search box appears only once the available type list grows past six. */
 export const CONVERSATION_CONTENT_FILTER_SEARCH_THRESHOLD = 6;
 
 const ANSWER_FILTER_KEY = "answer";
 
-const SCOPE_KEYWORD_ALIASES: Record<"answer" | "shared" | "scoped", string> = {
-  answer: "answer skeleton fixed 固定骨架 回答",
-  shared: "shared common 共有过程 共有 过程",
-  scoped: "scoped host host-only 宿主专属 宿主 专属",
-};
+export function conversationContentScopeKeywords(
+  t: Translator,
+): ConversationContentScopeKeywords {
+  return {
+    answer: t("conversation.content.filterScopeKeywordAnswer"),
+    scoped: t("conversation.content.filterScopeKeywordScoped"),
+    shared: t("conversation.content.filterScopeKeywordShared"),
+  };
+}
 
 export function isConversationContentVisible(
   visibility: Readonly<ConversationContentVisibility> | null | undefined,
@@ -116,7 +128,10 @@ export function isConversationContentOptionDefaultHidden(
   );
 }
 
-function optionSearchHaystack(option: ConversationContentFilterOption): string {
+function optionSearchHaystack(
+  option: ConversationContentFilterOption,
+  scopeKeywords: ConversationContentScopeKeywords,
+): string {
   const scope = conversationContentOptionScope(option);
   const group = option.group;
   return [
@@ -125,7 +140,7 @@ function optionSearchHaystack(option: ConversationContentFilterOption): string {
     group?.groupKey,
     group?.label,
     group?.kind,
-    scope ? SCOPE_KEYWORD_ALIASES[scope] : "",
+    scope ? scopeKeywords[scope] : "",
   ]
     .filter((part): part is string => Boolean(part))
     .join(" ")
@@ -133,17 +148,21 @@ function optionSearchHaystack(option: ConversationContentFilterOption): string {
 }
 
 /**
- * Filters available card types by label or scope keywords. Every whitespace
- * separated keyword must match the label, aggregate key, host adapter id,
- * group key or scope alias (e.g. `scoped`, `Codex`, `宿主专属`).
+ * Filters available card types by label or localized scope keywords. Every
+ * whitespace separated keyword must match the label, aggregate key, host
+ * adapter id, group key or the caller-provided scope keywords.
  */
 export function filterConversationContentOptions<
   Option extends ConversationContentFilterOption,
->(options: readonly Option[], query: string): Option[] {
+>(
+  options: readonly Option[],
+  query: string,
+  scopeKeywords: ConversationContentScopeKeywords,
+): Option[] {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [...options];
   return options.filter((option) => {
-    const haystack = optionSearchHaystack(option);
+    const haystack = optionSearchHaystack(option, scopeKeywords);
     return tokens.every((token) => haystack.includes(token));
   });
 }
@@ -151,11 +170,9 @@ export function filterConversationContentOptions<
 export function resolveConversationContentFilterAction(
   action: ConversationContentFilterAction,
   {
-    answerKey = ANSWER_FILTER_KEY,
     keys,
     visibility,
   }: {
-    answerKey?: string;
     keys: readonly string[];
     visibility: Readonly<ConversationContentVisibility> | null | undefined;
   },
@@ -167,7 +184,7 @@ export function resolveConversationContentFilterAction(
         next[key] = true;
         break;
       case "answerOnly":
-        next[key] = key === answerKey;
+        next[key] = key === ANSWER_FILTER_KEY;
         break;
       case "invert":
         next[key] = !isConversationContentVisible(visibility, key);
@@ -205,7 +222,6 @@ export function diffConversationContentVisibility({
 export function resolveConversationContentFilterChanges(
   action: ConversationContentFilterAction,
   context: {
-    answerKey?: string;
     keys: readonly string[];
     visibility: Readonly<ConversationContentVisibility> | null | undefined;
   },

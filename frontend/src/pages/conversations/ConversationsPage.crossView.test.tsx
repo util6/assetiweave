@@ -341,8 +341,8 @@ describe("ConversationsPage cross-view content card integration", () => {
     expectNoRawTranslationKeys(popover);
     expect(
       Array.from(
-        popover.querySelectorAll<HTMLElement>("[data-content-filter-row]"),
-        (row) => row.getAttribute("data-content-filter-row"),
+        popover.querySelectorAll<HTMLElement>("[data-content-filter-key]"),
+        (row) => row.getAttribute("data-content-filter-key"),
       ),
     ).toEqual(expectedOrder);
     fireEvent.keyDown(document, { key: "Escape" });
@@ -534,7 +534,7 @@ describe("ConversationsPage cross-view content card integration", () => {
       name: "Content card filter",
     });
     const row = (key: string) =>
-      popover.querySelector<HTMLElement>(`[data-content-filter-row="${key}"]`)!;
+      popover.querySelector<HTMLElement>(`[data-content-filter-key="${key}"]`)!;
     const checkbox = (key: string) => within(row(key)).getByRole("checkbox");
     expect(checkbox("tool").getAttribute("aria-checked")).toBe("false");
     expect(row("tool").textContent).toContain("Hidden by default");
@@ -605,7 +605,7 @@ describe("ConversationsPage cross-view content card integration", () => {
     const popover = await screen.findByRole("dialog", {
       name: "Content card filter",
     });
-    expect(popover.querySelectorAll("[data-content-filter-row]")).toHaveLength(
+    expect(popover.querySelectorAll("[data-content-filter-key]")).toHaveLength(
       6,
     );
     expect(

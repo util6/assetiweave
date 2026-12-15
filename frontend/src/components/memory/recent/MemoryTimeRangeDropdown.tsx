@@ -1,17 +1,11 @@
 import clsx from "clsx";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { toolbarSurfaceRecipe } from "../../../theme/recipes";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
+import { useAnchoredPopover } from "../../common/useAnchoredPopover";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
 import type { MemoryTimeRangeSelection, TimeRangePreset } from "./recentModel";
@@ -32,8 +26,6 @@ interface CalendarDay {
 }
 
 const POPOVER_WIDTH = 320;
-const VIEWPORT_PADDING = 12;
-const SIDE_OFFSET = 8;
 
 function toDateString(d: Date): string {
   const year = d.getFullYear();
@@ -56,28 +48,12 @@ function parseDateString(str?: string | null): Date | null {
   return new Date(parts[0], parts[1] - 1, parts[2]);
 }
 
-function computePopoverPosition(
-  rect: DOMRect,
-  viewportWidth: number,
-  viewportHeight: number,
-  popoverHeight: number,
-): { left: number; top: number } {
-  const maxLeft = Math.max(
-    VIEWPORT_PADDING,
-    viewportWidth - POPOVER_WIDTH - VIEWPORT_PADDING,
+function initialCalendarDate(value: MemoryTimeRangeSelection): Date {
+  return (
+    parseDateString(value.endDate) ??
+    parseDateString(value.startDate) ??
+    new Date()
   );
-  const left = Math.min(Math.max(VIEWPORT_PADDING, rect.left), maxLeft);
-
-  let top = Math.max(VIEWPORT_PADDING, rect.bottom + SIDE_OFFSET);
-  if (
-    popoverHeight > 0 &&
-    top + popoverHeight > viewportHeight - VIEWPORT_PADDING &&
-    rect.top - SIDE_OFFSET - popoverHeight >= VIEWPORT_PADDING
-  ) {
-    top = rect.top - SIDE_OFFSET - popoverHeight;
-  }
-
-  return { left, top };
 }
 
 export function MemoryTimeRangeDropdown({
@@ -85,20 +61,17 @@ export function MemoryTimeRangeDropdown({
   t,
   value,
 }: MemoryTimeRangeDropdownProps) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = useState({
-    left: VIEWPORT_PADDING,
-    top: VIEWPORT_PADDING,
-  });
-
-  const initialDate =
-    parseDateString(value.endDate) ??
-    parseDateString(value.startDate) ??
-    new Date();
+  const initialDate = initialCalendarDate(value);
   const [viewYear, setViewYear] = useState<number>(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState<number>(initialDate.getMonth());
+  const { open, position, popoverRef, setOpen, triggerRef } =
+    useAnchoredPopover({
+      dismissOnTouchStart: false,
+      ignoreScrollInsidePopover: true,
+      repositionKey: `${viewYear}-${viewMonth}`,
+      width: POPOVER_WIDTH,
+    });
+
   const [pendingStart, setPendingStart] = useState<string | null>(null);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
 
@@ -118,23 +91,6 @@ export function MemoryTimeRangeDropdown({
     [t],
   );
 
-  const updatePosition = useCallback(() => {
-    if (!triggerRef.current || typeof window === "undefined") {
-      return;
-    }
-    const rect = triggerRef.current.getBoundingClientRect();
-    const popoverHeight =
-      popoverRef.current?.getBoundingClientRect().height ?? 0;
-    setPosition(
-      computePopoverPosition(
-        rect,
-        window.innerWidth,
-        window.innerHeight,
-        popoverHeight,
-      ),
-    );
-  }, []);
-
   useEffect(() => {
     if (!open) return;
     const active =
@@ -146,57 +102,6 @@ export function MemoryTimeRangeDropdown({
     setPendingStart(null);
     setHoverDate(null);
   }, [open, value.endDate, value.startDate]);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    updatePosition();
-  }, [open, updatePosition, viewMonth, viewYear]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (
-        (triggerRef.current && triggerRef.current.contains(target)) ||
-        (popoverRef.current && popoverRef.current.contains(target))
-      ) {
-        return;
-      }
-      setOpen(false);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    const handleViewportChange = (event: Event) => {
-      if (
-        event.type === "scroll" &&
-        popoverRef.current &&
-        event.target instanceof Node &&
-        popoverRef.current.contains(event.target)
-      ) {
-        return;
-      }
-      updatePosition();
-    };
-
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", handleViewportChange);
-    window.addEventListener("scroll", handleViewportChange, true);
-
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", handleViewportChange);
-      window.removeEventListener("scroll", handleViewportChange, true);
-    };
-  }, [open, updatePosition]);
 
   const days: CalendarDay[] = useMemo(() => {
     const result: CalendarDay[] = [];
@@ -349,11 +254,15 @@ export function MemoryTimeRangeDropdown({
   const popoverNode = open ? (
     <div
       aria-label={t("memory.recent.windowAria")}
-      className="ui-menu fixed z-[100] w-[320px] rounded-2xl border border-theme-card-border/80 bg-theme-card/95 p-3.5 text-theme-control-fg shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
+      className="ui-menu fixed z-[100] rounded-2xl border border-theme-card-border/80 bg-theme-card/95 p-3.5 text-theme-control-fg shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
       data-testid="memory-time-range-popover"
       ref={popoverRef}
       role="dialog"
-      style={{ left: position.left, top: position.top }}
+      style={{
+        left: position.left,
+        top: position.top,
+        width: position.width,
+      }}
     >
       <div className="mb-2 text-caption font-medium text-on-surface-variant">
         {t("memory.recent.windowLabel")}

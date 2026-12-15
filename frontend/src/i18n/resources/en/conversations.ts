@@ -603,6 +603,9 @@ export const conversationsEn = {
   "conversation.content.filterSearchAria": "Search card types by name or scope",
   "conversation.content.filterSearchPlaceholder": "Search type or scope…",
   "conversation.content.filterSearchEmpty": "No matching card types",
+  "conversation.content.filterScopeKeywordAnswer": "answer skeleton fixed",
+  "conversation.content.filterScopeKeywordShared": "shared common process",
+  "conversation.content.filterScopeKeywordScoped": "scoped host host-only",
   "conversation.content.filterListAria": "Available content card types",
   "conversation.content.filterFoldedSeparator":
     "Folded · only the first {{count}} show in the toolbar",
