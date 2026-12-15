@@ -13,7 +13,7 @@ import type { ConversationContentCardColorSettings } from "../../store/settings/
 
 /**
  * 会话详情页顶栏工具栏：主返回按钮（文案随返回来源动态）+ 次级「会话列表」逃生口
- * + 内容类型 Top-N 紧凑胶囊 + 筛选触发入口 + 导出。纯展示组件，状态与回跳逻辑由页面注入。
+ * + 筛选触发入口 + 内容类型 Top-N 紧凑胶囊 + 导出。纯展示组件，状态与回跳逻辑由页面注入。
  */
 export function ConversationDetailToolbar({
   backLabel,

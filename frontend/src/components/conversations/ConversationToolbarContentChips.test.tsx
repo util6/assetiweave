@@ -330,9 +330,9 @@ describe("ConversationToolbarContentChips", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders only the provided filterTrigger slot when the toolbar limit is zero", async () => {
+  it("renders only the provided filterTrigger slot without a separator when the toolbar limit is zero", async () => {
     listAdapters.mockResolvedValue([antigravity, codex]);
-    renderChips({
+    const { container } = renderChips({
       filterTrigger: (
         <button aria-label="打开内容卡片筛选器" type="button">
           筛选
@@ -346,11 +346,32 @@ describe("ConversationToolbarContentChips", () => {
     expect(
       screen.getByRole("button", { name: "打开内容卡片筛选器" }),
     ).toBeTruthy();
+    expect(container.querySelector(".w-px")).toBeNull();
+  });
+
+  it("places the filterTrigger on the left before all inline chips", async () => {
+    listAdapters.mockResolvedValue([antigravity, codex]);
+    renderChips({
+      filterTrigger: (
+        <button aria-label="打开内容卡片筛选器" type="button">
+          筛选
+        </button>
+      ),
+      limit: 2,
+    });
+    await act(async () => undefined);
+
+    const trigger = screen.getByRole("button", { name: "打开内容卡片筛选器" });
+    const firstSwitch = screen.getAllByRole("switch")[0]!;
+    expect(
+      trigger.compareDocumentPosition(firstSwitch) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
 
 describe("ConversationDetailToolbar", () => {
-  it("places compact chips before the export action without pushing it out", async () => {
+  it("places the filter trigger on the left of compact chips and before the export action", async () => {
     listAdapters.mockResolvedValue([antigravity, codex]);
     render(
       <ConversationCardKindRegistryProvider>
@@ -375,11 +396,14 @@ describe("ConversationDetailToolbar", () => {
     );
     await act(async () => undefined);
 
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "导出 Markdown" })).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: "筛选" });
+    const switches = screen.getAllByRole("switch");
+    expect(switches).toHaveLength(1);
     expect(
-      screen.queryByRole("button", { name: "打开内容卡片筛选器" }),
-    ).toBeNull();
+      trigger.compareDocumentPosition(switches[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "导出 Markdown" })).toBeTruthy();
   });
 });
 

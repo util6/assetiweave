@@ -332,6 +332,13 @@ export function ConversationToolbarContentChips({
       ariaLabel={t("conversation.content.filterAria")}
       className="justify-start"
     >
+      {filterTrigger ?? null}
+      {filterTrigger && inlineOptions.length > 0 ? (
+        <span
+          aria-hidden="true"
+          className="mx-0.5 h-5 w-px shrink-0 bg-theme-card-border/55"
+        />
+      ) : null}
       {inlineOptions.map((option) => (
         <ConversationContentChip
           checked={isConversationContentVisible(visibility, option.key)}
@@ -345,13 +352,6 @@ export function ConversationToolbarContentChips({
           t={t}
         />
       ))}
-      {inlineOptions.length > 0 && filterTrigger ? (
-        <span
-          aria-hidden="true"
-          className="mx-0.5 h-5 w-px shrink-0 bg-theme-card-border/55"
-        />
-      ) : null}
-      {filterTrigger ?? null}
     </ToolbarCluster>
   );
 }
