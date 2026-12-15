@@ -43,11 +43,13 @@ import {
   ConversationCardKindIcon,
   normalizeConversationCardGroupKey,
   resolveConversationCardColor,
-  stripConversationCardAdapterPrefix,
   useConversationCardKindRegistry,
   type ConversationCardGroup,
 } from "../conversations/ConversationCardKindRegistry";
-import { ConversationContentCardColorField } from "./ConversationContentCardColors";
+import {
+  ConversationContentCardColorField,
+  groupKeySet,
+} from "./ConversationContentCardColors";
 import {
   ConversationContentCardSettingsRow,
   type ConversationContentCardSettingItem,
@@ -60,14 +62,6 @@ export type ConversationContentCardSettingsValue = Pick<
   | "contentCardOrder"
   | "contentCardToolbarLimit"
 >;
-
-function groupKeySet(group: ConversationCardGroup): string[] {
-  const keys = [group.groupKey, ...group.memberIds];
-  for (const memberId of group.memberIds) {
-    keys.push(stripConversationCardAdapterPrefix(memberId));
-  }
-  return keys.map(normalizeConversationCardGroupKey);
-}
 
 function SettingsSection({
   children,
@@ -209,7 +203,6 @@ export function ConversationContentCardSettings({
     return orderConversationCardGroups(registered, value.contentCardOrder);
   }, [answerCard, groups, t, value.contentCardOrder]);
 
-  const registeredKeys = rows.map((row) => row.groupKey);
   const rowKeys = rows.map((row) => row.groupKey);
   const limit = value.contentCardToolbarLimit;
 
@@ -229,7 +222,7 @@ export function ConversationContentCardSettings({
       contentCardOrder: mergeConversationCardOrder(
         value.contentCardOrder,
         nextKnownOrder,
-        registeredKeys,
+        rowKeys,
       ),
     });
   }
@@ -255,43 +248,39 @@ export function ConversationContentCardSettings({
   }
 
   function restoreDefaultOrder() {
+    const preservedLegacy = mergeConversationCardOrder(
+      value.contentCardOrder,
+      [],
+      rowKeys,
+    );
+    if (preservedLegacy.length === 0) {
+      onChange({ ...value, contentCardOrder: [] });
+      return;
+    }
+    const defaultRegisteredKeys = orderConversationCardGroups(rows, []).map(
+      (row) => row.groupKey,
+    );
     onChange({
       ...value,
       contentCardOrder: mergeConversationCardOrder(
         value.contentCardOrder,
-        [],
-        registeredKeys,
+        defaultRegisteredKeys,
+        rowKeys,
       ),
     });
   }
 
-  function commitRowColor(
-    item: ConversationContentCardSettingItem,
+  function commitColor(
+    key: string,
     color: string,
+    group?: ConversationCardGroup,
   ) {
-    const nextColor = color.trim().toLowerCase();
-    if (!isHexColor(nextColor)) return;
-    const currentColor = resolveConversationCardColor(
-      item.groupKey,
-      value.contentCardColors,
-      item.group,
-    );
-    if (nextColor === currentColor) return;
-    onChange({
-      ...value,
-      contentCardColors: {
-        ...value.contentCardColors,
-        [item.groupKey]: nextColor,
-      },
-    });
-  }
-
-  function commitHistoricalColor(key: string, color: string) {
     const nextColor = color.trim().toLowerCase();
     if (!isHexColor(nextColor)) return;
     const currentColor = resolveConversationCardColor(
       key,
       value.contentCardColors,
+      group,
     );
     if (nextColor === currentColor) return;
     onChange({
@@ -398,7 +387,9 @@ export function ConversationContentCardSettings({
                     defaultVisibility={value.contentCardDefaultVisibility}
                     index={index}
                     item={item}
-                    onColorCommit={commitRowColor}
+                    onColorCommit={(target, color) =>
+                      commitColor(target.groupKey, color, target.group)
+                    }
                     onDefaultVisibilityChange={changeDefaultVisibility}
                     onMoveDown={() => moveRow(index, index + 1)}
                     onMoveTop={() => moveRow(index, 0)}
@@ -423,7 +414,7 @@ export function ConversationContentCardSettings({
               <ConversationContentCardColorField
                 key={kind}
                 label={conversationCardLabel(kind, t)}
-                onCommit={(color) => commitHistoricalColor(kind, color)}
+                onCommit={(color) => commitColor(kind, color)}
                 value={resolveConversationCardColor(
                   kind,
                   value.contentCardColors,

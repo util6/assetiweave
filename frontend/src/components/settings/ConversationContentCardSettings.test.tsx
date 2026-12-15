@@ -381,8 +381,51 @@ describe("ConversationContentCardSettings", () => {
 
     expect(onChange).toHaveBeenCalledWith({
       ...initial,
-      contentCardOrder: ["legacy-app.trace"],
+      contentCardOrder: [
+        "answer",
+        "file-change",
+        "reasoning",
+        "mcp",
+        "legacy-app.trace",
+      ],
     });
+  });
+
+  it("keeps Answer first when a previously preserved legacy key is re-registered after restoring default order", async () => {
+    const legacyTrace = {
+      id: "legacy-app",
+      name: "Legacy App",
+      card_kinds: [cardKind("legacy-app.trace", "legacy-app.trace", "Trace")],
+    };
+    listAdapters.mockResolvedValue([claudeCode, codex, antigravity]);
+    const initial = baseValue({ contentCardOrder: customOrder });
+    const { onChange } = await renderControl(initial);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.zh[
+          "settings.conversation.contentCardRestoreDefaultOrder"
+        ],
+      }),
+    );
+    const restoredOrder = (
+      onChange.mock.calls[0]?.[0] as ConversationContentCardSettingsValue
+    ).contentCardOrder;
+
+    cleanup();
+    listAdapters.mockResolvedValue([
+      claudeCode,
+      codex,
+      antigravity,
+      legacyTrace,
+    ]);
+    await renderControl(baseValue({ contentCardOrder: restoredOrder }));
+
+    const labels = screen
+      .getAllByRole("listitem")
+      .map((item) => item.getAttribute("aria-label"));
+    expect(labels[0]).toBe(answerLabel);
+    expect(labels).toContain("Legacy App · Trace");
   });
 
   it("clears contentCardOrder to the default when only registered keys were customized", async () => {

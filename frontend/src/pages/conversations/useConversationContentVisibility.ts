@@ -5,7 +5,7 @@ import {
 } from "../../components/conversations/conversationContentCardHelpers";
 import {
   buildEffectiveContentVisibility,
-  type ConversationContentVisibilityGroup,
+  type ConversationCardVisibilityGroup,
 } from "../../store/settings/conversationContentVisibility";
 import type {
   ConversationContentVisibility,
@@ -30,7 +30,7 @@ export function useConversationContentVisibility({
   sessionDetail,
 }: {
   defaultVisibility?: Readonly<Record<string, boolean>> | null;
-  groups: readonly ConversationContentVisibilityGroup[];
+  groups: readonly ConversationCardVisibilityGroup[];
   overrides: Readonly<Record<string, boolean>> | null | undefined;
   selectedTurnDetail: ConversationTurnDetail | null;
   sessionDetail: ConversationSessionDetail | null;

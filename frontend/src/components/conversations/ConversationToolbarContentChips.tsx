@@ -1,9 +1,10 @@
 import clsx from "clsx";
-import { ListFilter } from "lucide-react";
+import type { ReactNode } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
   DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   normalizeContentCardOrder,
+  normalizeConversationCardGroupKey,
   orderConversationCardGroups,
 } from "../../store/settings/contentCardPreferences";
 import {
@@ -14,6 +15,7 @@ import type {
   ConversationContentType,
   ConversationContentVisibility,
 } from "../../types";
+import { ToolbarCluster } from "../common/DataToolbar";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import {
@@ -90,12 +92,14 @@ export function conversationContentToolbarOptions({
     let count = countsByKey.get(group.groupKey) ?? 0;
     let inScope = countsByKey.has(group.groupKey);
 
+    const countedMemberKeys = new Set<string>([group.groupKey]);
     for (const memberId of group.memberIds) {
       const memberKey = conversationContentVisibilityKey(memberId);
-      if (memberKey === group.groupKey) continue;
+      if (countedMemberKeys.has(memberKey)) continue;
       if (rawTypes.has(memberId) || countsByKey.has(memberKey)) {
         inScope = true;
         count += countsByKey.get(memberKey) ?? 0;
+        countedMemberKeys.add(memberKey);
       }
     }
 
@@ -133,23 +137,26 @@ function orderToolbarOptionCandidates(
   candidates: readonly ToolbarOptionCandidate[],
   contentCardOrder: readonly string[] | null | undefined,
 ): ConversationContentToolbarOption[] {
-  const byKey = new Map<string, ToolbarOptionCandidate>();
+  const byNormalizedKey = new Map<string, ToolbarOptionCandidate>();
   for (const candidate of candidates) {
-    if (!byKey.has(candidate.key)) byKey.set(candidate.key, candidate);
+    const normalizedKey = normalizeConversationCardGroupKey(candidate.key);
+    if (!byNormalizedKey.has(normalizedKey)) {
+      byNormalizedKey.set(normalizedKey, candidate);
+    }
   }
 
   const ordered: ToolbarOptionCandidate[] = [];
   const used = new Set<string>();
   for (const key of normalizeContentCardOrder(contentCardOrder ?? [])) {
-    const candidate = byKey.get(key);
+    const candidate = byNormalizedKey.get(key);
     if (!candidate || used.has(key)) continue;
     ordered.push(candidate);
     used.add(key);
   }
 
-  const remaining = [...byKey.values()].filter(
-    (candidate) => !used.has(candidate.key),
-  );
+  const remaining = [...byNormalizedKey.entries()]
+    .filter(([normalizedKey]) => !used.has(normalizedKey))
+    .map(([, candidate]) => candidate);
   const registered = remaining.filter(
     (candidate) => candidate.kind !== "leftover",
   );
@@ -219,21 +226,22 @@ export function ConversationContentChip({
   const accentColor = resolveConversationCardColor(optionKey, colors, group);
 
   return (
-    <button
+    <Button
       aria-checked={checked}
       aria-label={t("conversation.content.chipToggleAria", {
         count,
         type: label,
       })}
       className={clsx(
-        "inline-flex h-8 max-w-[13rem] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-body-sm font-medium transition-[background-color,border-color,box-shadow,color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55",
+        "h-8 max-w-[13rem] shrink-0 gap-1.5 rounded-full border px-2.5 text-body-sm font-medium transition-[transform,background-color,border-color,box-shadow,color,opacity] duration-200 hover:-translate-y-px active:translate-y-0",
         checked
           ? "text-on-surface shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.24)]"
-          : "border-theme-card-border/55 bg-transparent text-on-surface-variant opacity-75 hover:opacity-100 hover:bg-theme-control/35",
+          : "border-theme-card-border/55 bg-transparent text-on-surface-variant opacity-75 hover:bg-theme-control/35 hover:opacity-100",
       )}
       data-content-chip-key={optionKey}
       onClick={() => onToggle(optionKey, !checked)}
       role="switch"
+      size="sm"
       style={
         checked
           ? {
@@ -243,6 +251,7 @@ export function ConversationContentChip({
           : undefined
       }
       type="button"
+      variant="ghost"
     >
       <span
         aria-hidden="true"
@@ -275,12 +284,12 @@ export function ConversationContentChip({
           "inline-flex min-w-4 shrink-0 items-center justify-center rounded-full px-1 font-mono text-[10px] leading-none tabular-nums",
           checked
             ? "bg-theme-control/70 text-on-surface"
-            : "bg-theme-control/45 text-on-surface-muted",
+            : "bg-theme-control/45 text-on-surface-variant",
         )}
       >
         {count}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -289,6 +298,7 @@ export function ConversationToolbarContentChips({
   contentCardOrder,
   contentCardToolbarLimit = DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   contentTypeCounts,
+  filterTrigger,
   onChange,
   t,
   visibility,
@@ -297,6 +307,8 @@ export function ConversationToolbarContentChips({
   contentCardOrder?: readonly string[] | null;
   contentCardToolbarLimit?: number;
   contentTypeCounts: Readonly<Record<string, number>>;
+  /** 可选筛选器触发入口插槽，由后续筛选器浮层挂载消费。 */
+  filterTrigger?: ReactNode;
   onChange: (type: ConversationContentType, checked: boolean) => void;
   t: Translator;
   visibility: ConversationContentVisibility;
@@ -315,12 +327,12 @@ export function ConversationToolbarContentChips({
     options,
     contentCardToolbarLimit,
   );
+  if (inlineOptions.length === 0 && !filterTrigger) return null;
 
   return (
-    <div
-      aria-label={t("conversation.content.filterAria")}
-      className="inline-flex min-h-10 min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1"
-      role="group"
+    <ToolbarCluster
+      ariaLabel={t("conversation.content.filterAria")}
+      className="justify-start"
     >
       {inlineOptions.map((option) => (
         <ConversationContentChip
@@ -335,22 +347,13 @@ export function ConversationToolbarContentChips({
           t={t}
         />
       ))}
-      {inlineOptions.length > 0 ? (
+      {inlineOptions.length > 0 && filterTrigger ? (
         <span
           aria-hidden="true"
           className="mx-0.5 h-5 w-px shrink-0 bg-theme-card-border/55"
         />
       ) : null}
-      <Button
-        aria-label={t("conversation.content.filterTriggerAria")}
-        className="h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-body-sm"
-        size="sm"
-        type="button"
-        variant="outline"
-      >
-        <ListFilter aria-hidden="true" size={15} />
-        <span>{t("conversation.content.filterTrigger")}</span>
-      </Button>
-    </div>
+      {filterTrigger ?? null}
+    </ToolbarCluster>
   );
 }

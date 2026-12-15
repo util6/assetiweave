@@ -262,8 +262,11 @@ export function effectiveConversationCardVisibility(
   defaultVisibility: Readonly<Record<string, boolean>> | null | undefined,
   group?: ConversationCardVisibilityGroup | null,
 ): boolean {
+  const overrideValue =
+    (group ? lookupBooleanSetting(overrides, group.groupKey) : undefined) ??
+    lookupBooleanSetting(overrides, key);
   return (
-    overrides?.[key] ??
+    overrideValue ??
     resolveConversationCardDefaultVisibility(key, defaultVisibility, group) ??
     true
   );

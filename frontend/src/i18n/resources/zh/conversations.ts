@@ -64,8 +64,7 @@ export const conversationsZh = {
   "conversation.webAccounts.action.keepaliveHint":
     "开启后每天静默刷新一次登录状态，避免同步被拦截。",
   "conversation.webAccounts.unbind.title": "解绑网页账号",
-  "conversation.webAccounts.unbind.description":
-    "解绑后该账号不再参与同步。",
+  "conversation.webAccounts.unbind.description": "解绑后该账号不再参与同步。",
   "conversation.webAccounts.unbind.keepHistoryDefault":
     "默认保留本地历史网页记录。",
   "conversation.webAccounts.unbind.purgeOption":
@@ -548,9 +547,8 @@ export const conversationsZh = {
   "conversation.part.role.tool": "工具",
   "conversation.part.role.system": "系统",
   "conversation.content.filterAria": "回答内容显示设置",
-  "conversation.content.filterTrigger": "筛选",
-  "conversation.content.filterTriggerAria": "打开内容卡片筛选器",
-  "conversation.content.chipToggleAria": "显示或隐藏{{type}}（{{count}} 张卡片）",
+  "conversation.content.chipToggleAria":
+    "显示或隐藏{{type}}（{{count}} 张卡片）",
   "conversation.content.chipTooltip": "{{type}} · {{count}} 张卡片",
   "conversation.content.visible": "显示板块",
   "conversation.content.toggle": "显示或隐藏{{type}}",

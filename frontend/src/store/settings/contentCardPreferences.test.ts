@@ -153,5 +153,21 @@ describe("conversation card default visibility resolution", () => {
     expect(
       effectiveConversationCardVisibility("unknown-kind", {}, {}, null),
     ).toBe(true);
+    expect(
+      effectiveConversationCardVisibility(
+        "prompt_envelope",
+        { "prompt-envelope": false },
+        {},
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      effectiveConversationCardVisibility(
+        "file-change",
+        { file_change: false },
+        { "file-change": true },
+        sharedFileChange,
+      ),
+    ).toBe(false);
   });
 });

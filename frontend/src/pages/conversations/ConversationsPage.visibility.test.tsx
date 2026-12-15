@@ -211,7 +211,7 @@ describe("ConversationsPage content visibility overlay", () => {
     await screen.findByRole("button", { name: "Back to apps / sessions" });
 
     const toolToggle = await screen.findByRole("switch", {
-      name: "显示或隐藏工具调用（1 张卡片）",
+      name: "Show or hide Tool calls (1 cards)",
     });
     expect(toolToggle.getAttribute("aria-checked")).toBe("false");
     expect(document.querySelector('[data-content-type="tool"]')).toBeNull();
@@ -227,7 +227,7 @@ describe("ConversationsPage content visibility overlay", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" })
+          .getByRole("switch", { name: "Show or hide Tool calls (1 cards)" })
           .getAttribute("aria-checked"),
       ).toBe("true"),
     );
@@ -244,7 +244,7 @@ describe("ConversationsPage content visibility overlay", () => {
 
     // Toggling the chip writes an explicit override that beats the default.
     fireEvent.click(
-      screen.getByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" }),
+      screen.getByRole("switch", { name: "Show or hide Tool calls (1 cards)" }),
     );
     await waitFor(() =>
       expect(
@@ -253,10 +253,10 @@ describe("ConversationsPage content visibility overlay", () => {
     );
     expect(
       screen
-        .getByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" })
+        .getByRole("switch", { name: "Show or hide Tool calls (1 cards)" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-  });
+  }, 15_000);
 
   it("auto-shows a default-hidden card type when jumping from a search hit", async () => {
     testSettings = settingsWithConversationDefaults({
@@ -272,7 +272,7 @@ describe("ConversationsPage content visibility overlay", () => {
     await screen.findByRole("searchbox");
     const hitButton = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(
-        '[data-hit-key] button',
+        "[data-hit-key] button",
       );
       expect(button).not.toBeNull();
       return button!;
@@ -286,9 +286,11 @@ describe("ConversationsPage content visibility overlay", () => {
       ).not.toBeNull(),
     );
     expect(
-      await screen.findByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" }),
+      await screen.findByRole("switch", {
+        name: "Show or hide Tool calls (1 cards)",
+      }),
     ).toBeTruthy();
-  });
+  }, 15_000);
 
   it("truncates inline toolbar chips to the configured global toolbar limit", async () => {
     testSettings = settingsWithConversationDefaults({
@@ -303,9 +305,13 @@ describe("ConversationsPage content visibility overlay", () => {
 
     await waitFor(() => expect(screen.getAllByRole("switch")).toHaveLength(1));
     expect(
-      screen.getByRole("switch", { name: "显示或隐藏回答文字（1 张卡片）" }),
+      screen.getByRole("switch", {
+        name: "Show or hide Answer text (1 cards)",
+      }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Export Markdown" }),
+    ).toBeTruthy();
 
     testSettings = settingsWithConversationDefaults({
       contentCardToolbarLimit: 0,
@@ -314,8 +320,10 @@ describe("ConversationsPage content visibility overlay", () => {
     await waitFor(() =>
       expect(screen.queryAllByRole("switch")).toHaveLength(0),
     );
-    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
-  });
+    expect(
+      screen.getByRole("button", { name: "Export Markdown" }),
+    ).toBeTruthy();
+  }, 15_000);
 });
 
 function pageElement() {

@@ -7,6 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Translator } from "../../i18n/I18nProvider";
 import { messages, type TranslationParams } from "../../i18n/messages";
@@ -141,11 +142,43 @@ describe("conversationContentToolbarOptions", () => {
 
   it("applies the global custom order first and appends missing types in default order", () => {
     expect(
-      optionKeys(
-        { answer: 1, "file-change": 1, tool: 1, mcp: 1 },
-        ["mcp", "unknown-saved-key", "tool"],
-      ),
+      optionKeys({ answer: 1, "file-change": 1, tool: 1, mcp: 1 }, [
+        "mcp",
+        "unknown-saved-key",
+        "tool",
+      ]),
     ).toEqual(["mcp", "tool", "answer", "file-change"]);
+  });
+
+  it("matches normalized hyphenated custom order keys to underscore card kinds like prompt_envelope", () => {
+    expect(
+      optionKeys({ answer: 2, tool: 1, prompt_envelope: 3 }, [
+        "prompt-envelope",
+        "tool",
+      ]),
+    ).toEqual(["prompt_envelope", "tool", "answer"]);
+  });
+
+  it("does not double-count shared groups when multiple adapters share stripped member ids", () => {
+    const sharedMemberGroups = buildConversationCardRegistry([
+      adapter("antigravity", "Antigravity", [
+        definition("antigravity.skill-content", "skill", "Skill", "markdown"),
+      ]),
+      adapter("codex", "Codex", [
+        definition("codex.skill-content", "skill", "Skill 内容", "markdown"),
+      ]),
+    ]).groups;
+
+    const options = conversationContentToolbarOptions({
+      answerLabel: "回答文字",
+      contentCardOrder: [],
+      contentTypeCounts: { "skill-content": 2 },
+      groups: sharedMemberGroups,
+      t,
+    });
+    expect(options).toHaveLength(1);
+    expect(options[0]?.key).toBe("skill");
+    expect(options[0]?.count).toBe(2);
   });
 
   it("omits types that do not exist in the current scope so later types backfill", () => {
@@ -195,11 +228,13 @@ describe("ConversationToolbarContentChips", () => {
   };
 
   function renderChips({
+    filterTrigger,
     limit = 2,
     onChange = vi.fn(),
     order = [],
     visibility = {},
   }: {
+    filterTrigger?: ReactNode;
     limit?: number;
     onChange?: (type: string, checked: boolean) => void;
     order?: string[];
@@ -211,6 +246,7 @@ describe("ConversationToolbarContentChips", () => {
           contentCardOrder={order}
           contentCardToolbarLimit={limit}
           contentTypeCounts={counts}
+          filterTrigger={filterTrigger}
           onChange={onChange}
           t={t}
           visibility={visibility}
@@ -241,7 +277,7 @@ describe("ConversationToolbarContentChips", () => {
     // Folded types are not rendered inline even though they exist in scope.
     expect(screen.queryByRole("switch", { name: /工具调用/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Codex · Skill/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
 
     fireEvent.click(fileChangeChip);
     expect(onChange).toHaveBeenCalledWith("file-change", false);
@@ -267,7 +303,12 @@ describe("ConversationToolbarContentChips", () => {
     renderChips({
       limit: 4,
       onChange,
-      visibility: { answer: true, "file-change": true, skill: true, tool: false },
+      visibility: {
+        answer: true,
+        "file-change": true,
+        skill: true,
+        tool: false,
+      },
     });
     await act(async () => undefined);
 
@@ -279,13 +320,32 @@ describe("ConversationToolbarContentChips", () => {
     expect(onChange).toHaveBeenCalledWith("tool", true);
   });
 
-  it("renders only the filter trigger when the toolbar limit is zero", async () => {
+  it("renders no inline chips and no dead button when limit is zero without a filterTrigger slot", async () => {
     listAdapters.mockResolvedValue([antigravity, codex]);
-    renderChips({ limit: 0 });
+    const { container } = renderChips({ limit: 0 });
     await act(async () => undefined);
 
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("renders only the provided filterTrigger slot when the toolbar limit is zero", async () => {
+    listAdapters.mockResolvedValue([antigravity, codex]);
+    renderChips({
+      filterTrigger: (
+        <button aria-label="打开内容卡片筛选器" type="button">
+          筛选
+        </button>
+      ),
+      limit: 0,
+    });
+    await act(async () => undefined);
+
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: "打开内容卡片筛选器" }),
+    ).toBeTruthy();
   });
 });
 
@@ -315,7 +375,9 @@ describe("ConversationDetailToolbar", () => {
 
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "导出 Markdown" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "打开内容卡片筛选器" }),
+    ).toBeNull();
   });
 });
 

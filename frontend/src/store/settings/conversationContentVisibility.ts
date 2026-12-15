@@ -1,13 +1,11 @@
 import {
   effectiveConversationCardVisibility,
   normalizeConversationCardGroupKey,
+  type ConversationCardVisibilityGroup,
 } from "./contentCardPreferences";
 import type { ConversationContentVisibility } from "../../types";
 
-export interface ConversationContentVisibilityGroup {
-  groupKey: string;
-  memberIds?: readonly string[];
-}
+export type { ConversationCardVisibilityGroup };
 
 /**
  * Derives the effective browse-state visibility map from the persisted global
@@ -26,11 +24,11 @@ export function buildEffectiveContentVisibility({
 }: {
   defaultVisibility?: Readonly<Record<string, boolean>> | null;
   extraKeys?: Iterable<string>;
-  groups?: readonly ConversationContentVisibilityGroup[];
+  groups?: readonly ConversationCardVisibilityGroup[];
   overrides?: Readonly<Record<string, boolean>> | null;
 }): ConversationContentVisibility {
-  const groupByKey = new Map<string, ConversationContentVisibilityGroup>();
-  const groupByMember = new Map<string, ConversationContentVisibilityGroup>();
+  const groupByKey = new Map<string, ConversationCardVisibilityGroup>();
+  const groupByMember = new Map<string, ConversationCardVisibilityGroup>();
 
   for (const group of groups) {
     const key = normalizeConversationCardGroupKey(group.groupKey);
