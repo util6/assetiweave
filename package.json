@@ -46,7 +46,7 @@
     "conversation-adapters:verify-live": "node scripts/verify-adapter-live.mjs",
     "providers:test": "node --test scripts/verify-providers-live.test.mjs",
     "providers:verify-live": "node scripts/verify-providers-live.mjs",
-    "guards:test": "node --test scripts/app-icons.test.mjs scripts/check-frontend-line-limits.test.mjs scripts/check-plugin-architecture-guards.test.mjs scripts/check-no-conversation-sources.test.mjs scripts/verify-providers-live.test.mjs && node scripts/check-no-conversation-sources.mjs",
+    "guards:test": "node --test scripts/app-icons.test.mjs scripts/check-frontend-line-limits.test.mjs scripts/check-plugin-architecture-guards.test.mjs scripts/check-no-conversation-sources.test.mjs scripts/check-no-tenants.test.mjs scripts/verify-providers-live.test.mjs && node scripts/check-no-conversation-sources.mjs && node scripts/check-no-tenants.mjs",
     "plugin-guards:check": "node scripts/check-plugin-architecture-guards.mjs",
     "preview": "vite preview --config frontend/vite.config.ts --host 127.0.0.1",
     "tauri": "tauri",

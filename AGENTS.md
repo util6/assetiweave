@@ -5,7 +5,8 @@
 - **产品定位**：AssetIWeave 是本地优先（Local-first）的 AI 文件资产挂载管理器，统一管理 Prompt、Rule、Memory、Skill、MCP、Agent 等本地文件资产与会话记录。
 - **业务唯一收口**：`backend/asset_core/src/application/AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 Engine 直接读写 SQLite 或操作文件挂载。
 - **持久化真相源**：SQLite 是应用状态、配置、业务记录与挂载意图（`asset_mounts`）的唯一真相源。数据库变更必须通过 `backend/asset_core/migrations/`。源资产目录默认只读，严禁向第三方仓库写入应用状态。
-- **用户级插件启用唯一声明源（ADR-0025）**：插件启停（`com.assetiweave.*` 是否启用）以 SQLite 独立声明表 `plugin_enablements` 为**唯一声明式真相源**（与包健康状态 `app_extensions.runtime_status` 及适配表行 Projection 完全解耦；仅首次升级时从 `$ASSETIWEAVE_HOME/plugins.json` 只读导入一次，运行时已退役 `plugins.json` 读写与文件监听器）。写声明时必须在同一 SQLite 事务内通过 `bump_state_revision_all_tenants_sqlx` 推进全部租户的 `adapters` 域修订。SQLite 的业务表、账号资产、同步游标（`conversation_sync_cursors`）与内部数据流身份（`conversation_streams`，无 `enabled` 列、无用户暴露面）不承载启停决策；**严禁**把启用开关写回 `conversation_adapters.enabled`、在常驻进程内存缓存启用集合，或让启动对账/包异常检测反向改写 `plugin_enablements`。网页账号的独立启停继续由 `accounts.status` 管理，执行条件为「插件已声明启用 && 账号 Active」。
+- **用户级插件启用唯一声明源（ADR-0025）**：插件启停（`com.assetiweave.*` 是否启用）以 SQLite 独立声明表 `plugin_enablements` 为**唯一声明式真相源**（与包健康状态 `app_extensions.runtime_status` 及适配表行 Projection 完全解耦；仅首次升级时从 `$ASSETIWEAVE_HOME/plugins.json` 只读导入一次，运行时已退役 `plugins.json` 读写与文件监听器）。写声明时必须在同一 SQLite 事务内通过 `bump_state_revision_sqlx` 推进 `adapters` 域修订。SQLite 的业务表、账号资产、同步游标（`conversation_sync_cursors`）与内部数据流身份（`conversation_streams`，无 `enabled` 列、无用户暴露面）不承载启停决策；**严禁**把启用开关写回 `conversation_adapters.enabled`、在常驻进程内存缓存启用集合，或让启动对账/包异常检测反向改写 `plugin_enablements`。网页账号的独立启停继续由 `accounts.status` 管理，执行条件为「插件已声明启用 && 账号 Active」。
+- **单机本地 Cockpit 架构红线（ADR-0027）**：全仓已彻底剥离多租户模型与交互面。**严禁**在 SQLite 业务表、Tauri 命令、Engine 路由、CLI 参数或前端 Query Key 中引入 `tenant_id` / `tenantId` 或任何租户切换状态；所有变更必须通过 `pnpm guards:test`（含 `scripts/check-no-tenants.mjs`）静态守卫。
 - **单层直接软链接**：默认采用从目标 App 目录直连真实源资产的单层直接软链接，禁止私自引入中间软链接池。
 - **长任务与并发安全**：目录扫描、大批量挂载、远程拉取、会话同步等 I/O 密集操作必须后台化，禁止在耗时任务期间持有全局应用锁阻塞 UI 或核心读写。
 - **前端视觉与壳层规范红线**：所有页面与组件必须严格遵循 ADR-0009 与 `agent-docs/governance/frontend-design-system.md` (AssetIWeave UI)。严禁自由发挥、严禁在交互控件上使用 `rounded-sm`/`rounded-md` 等生硬方角破坏流体质感、严禁 Ad-hoc 拼凑未经设计系统收口的按钮与输入框。新 UI 必须以“对话记录”与“Skill 目录总览”为黄金参考系。工作台页面（Catalog、Sources、Skill Groups、Skill Mounts、Conversations、Memory）统一使用 `WorkspacePageShell` + `RenderSafeScrollSurface(scrollRole="primary" | "local")`，禁止页面直接引入 `CollapsibleHeader` 或手写 `onScrollCapture` / `data-collapsible-scroll`。
@@ -21,7 +22,7 @@
     - `backend/agent_engine/`：强 AI 纵切纯引擎（ACP 协议、L1 Profile 沙箱隔离、进程生命周期托管，零数据库依赖）。
     - `backend/asset_core/`：弱 AI 资产纵切（Skill 挂载、对话记录、卡片备忘、SQLite 存储与 migrations、统一业务门面 `AppService`）。
     - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 In-Process CLI 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
-  - `cli/`：历史 Go Cobra 客户端代码（只读归档，已全面脱钩日常编译、安装与 CI，保留留存纪念）。
+  - `cli/`：历史 Go Cobra 客户端代码（只读归档，已全面脱钩日常编译、安装与 CI，保留留存纪念；唯 `cli/internal/schema/contract.json` 仍作为 Engine 契约快照被 `backend/cli` 与 `desktop` 嵌入引用）。
 
 ## 3. 开发、契约与验证命令 (Commands & Baseline)
 
@@ -66,7 +67,7 @@
   - **严禁单阶段黑盒与字符串漂移**：任务必须前置声明至少 2 个阶段的 `PipelineDescriptor`；阶段标识必须使用 `stages::*` 编译期常量，禁止手写裸字符串；阶段生命周期必须使用 `let mut stage = cx.enter_stage(...)` RAII 守卫，严禁手动维护孤立状态。
   - **严禁无理由逃逸**：`TaskContext::untracked()` 仅限 `#[cfg(test)]`；生产环境中内部无状态任务必须显式使用 `TaskContext::detached(reason)`。
   - **严禁私造事件轨道**：严禁定义 `*-task-updated` 私有事件，统一发射 `task-updated`（附带 `TaskChangeClass { Structural, Cosmetic }` 信封），高频数值帧 150ms 节流，结构帧即刻保序冲刷。
-  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025）**：六个存储域（`conversations` / `adapters` / `accounts` / `asset_sources` / `settings` / `tenants`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { tenantId, domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
+  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025 / ADR-0027）**：五个存储域（`conversations` / `adapters` / `accounts` / `asset_sources` / `settings`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
   - **大产物轻量引用**：`snapshot.result` 仅允许存放状态摘要或文件路径/行 ID 引用，严禁回传数百 KB 以上的大列表。
   - **黄金参考样板**：以 `ADR-0017` 与 `scan_sources` 实现为全仓标准实现样板。
   - 前端必须通过统一 `TaskCenterProvider` 管理任务状态，结合事件订阅与轮询兜底，领域模块通过 `taskInvalidationRegistry` 自主注册缓存失效。
