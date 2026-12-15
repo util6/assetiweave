@@ -87,7 +87,32 @@ test("ci.yml avoids duplicate desktop system dependency installs and separate cl
   );
   assert.doesNotMatch(yaml, /^  cli-e2e:\s*$/m, "cli-e2e must be consolidated into the rust job");
   assert.match(yaml, /pnpm cli:install/);
-  assert.match(yaml, /pnpm cli:test/);
+  assert.match(yaml, /pnpm cli:install:test/);
+  assert.match(yaml, /pnpm rust:guards:test/);
+
+  const rustStart = yaml.indexOf("\n  rust:\n");
+  const windowsStart = yaml.indexOf("\n  windows:\n");
+  const gateStart = yaml.indexOf("\n  ci-gate:\n");
+  assert.ok(rustStart >= 0 && windowsStart > rustStart && gateStart > windowsStart);
+
+  const rustBlock = yaml.slice(rustStart, windowsStart);
+  assert.match(
+    rustBlock,
+    /name:\s*Install Tauri Linux dependencies\s*\n\s*if:.*rust_has_desktop/,
+    "Install Tauri Linux dependencies must be gated on desktop/cli-e2e",
+  );
+  assert.match(
+    rustBlock,
+    /name:\s*Setup Rust\s*\n\s*if:.*run_rust == 'true' \|\| needs\.changes\.outputs\.run_cli_e2e == 'true'/,
+    "Setup Rust must skip pure run_rust_guards runs",
+  );
+
+  const windowsBlock = yaml.slice(windowsStart, gateStart);
+  assert.doesNotMatch(
+    windowsBlock,
+    /pnpm cli:test/,
+    "windows job must not duplicate cli tests already covered by rust:test --workspace",
+  );
 });
 
 test("ci.yml defines a summary CI Gate job that treats skipped jobs as satisfied", () => {

@@ -17,11 +17,70 @@ import { resolveImpactFromGit } from "./change-impact.mjs";
 
 const SHELL_TOOL_NAMES = new Set(["bash", "run_command", "shell", "terminal"]);
 
-const FULL_WORKSPACE_RUST_PATTERN =
-  /\b(?:cargo\s+(?:test|nextest\s+run|clippy|check)\b[^\n;|&]*--workspace|pnpm\s+(?:rust:test|rust:clippy|rust:check)\b)/i;
+const PNPM_FULL_RUST_PATTERN =
+  /\bpnpm\s+(?:run\s+)?(?:rust:test|rust:clippy|rust:check)\b/i;
+
+const CARGO_CHECK_OR_TEST_VERB_PATTERN =
+  /\bcargo\s+(?:test|nextest\s+run|clippy|check)\b/i;
+
+const CARGO_PACKAGE_SCOPE_PATTERN =
+  /(?:^|\s)(?:-p|--package|--manifest-path)(?:\s|=|\S|$)/;
+
+const CARGO_EXPLICIT_ALL_PATTERN = /(?:^|\s)(?:--workspace|--all)\b/;
 
 const ANY_RUST_CHECK_PATTERN =
-  /\b(?:cargo\s+(?:test|nextest|clippy|check|build)\b|pnpm\s+(?:rust:(?:test|clippy|check|fmt|deny)|cli:test(?::rust|:e2e)?|engine:build)\b)/i;
+  /\b(?:cargo\s+(?:test|nextest|clippy|check|build)\b|pnpm\s+(?:run\s+)?(?:rust:(?:test|clippy|check|fmt|deny)|cli:test(?::rust|:e2e)?|engine:build)\b)/i;
+
+const VERIFY_CHANGED_SEGMENT_PATTERN =
+  /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:pnpm\s+(?:run\s+)?verify:changed|node\s+scripts\/verify-changed\.mjs)\b/;
+
+export function splitShellSegments(command) {
+  const segments = [];
+  let current = "";
+  let quote = null;
+  let escaped = false;
+
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && quote !== "'") {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      if (quote === ch) {
+        quote = null;
+      } else if (quote === null) {
+        quote = ch;
+      }
+      current += ch;
+      continue;
+    }
+    if (quote === null) {
+      const next = command[i + 1];
+      if ((ch === "&" && next === "&") || (ch === "|" && next === "|")) {
+        if (current.trim()) segments.push(current.trim());
+        current = "";
+        i += 1;
+        continue;
+      }
+      if (ch === ";" || ch === "|" || ch === "\n") {
+        if (current.trim()) segments.push(current.trim());
+        current = "";
+        continue;
+      }
+    }
+    current += ch;
+  }
+
+  if (current.trim()) segments.push(current.trim());
+  return segments;
+}
 
 function extractCommand(payload) {
   if (!payload || typeof payload !== "object") return "";
@@ -39,37 +98,59 @@ function hasAllowFullCheck(command, env) {
   return /(?:^|\s)ASSETIWEAVE_ALLOW_FULL_CHECK=1(?:\s|$)/.test(command);
 }
 
+function isFullWorkspaceSegment(segment) {
+  if (PNPM_FULL_RUST_PATTERN.test(segment)) {
+    return true;
+  }
+  if (CARGO_CHECK_OR_TEST_VERB_PATTERN.test(segment)) {
+    if (CARGO_EXPLICIT_ALL_PATTERN.test(segment)) {
+      return true;
+    }
+    if (!CARGO_PACKAGE_SCOPE_PATTERN.test(segment)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function evaluateVerifyHook(payload, { env = process.env, impact } = {}) {
   const command = extractCommand(payload);
   if (!command) {
     return { allow: true, exitCode: 0 };
   }
 
-  // Always allow the unified impact-aware verifier itself.
-  if (/\bpnpm\s+verify:changed\b|node\s+scripts\/verify-changed\.mjs\b/.test(command)) {
-    return { allow: true, exitCode: 0 };
-  }
+  const globalAllowFull = hasAllowFullCheck(command, env);
+  const segments = splitShellSegments(command);
+  let resolvedImpact = impact;
 
-  const allowFull = hasAllowFullCheck(command, env);
+  for (const segment of segments) {
+    if (VERIFY_CHANGED_SEGMENT_PATTERN.test(segment)) {
+      continue;
+    }
 
-  if (FULL_WORKSPACE_RUST_PATTERN.test(command) && !allowFull) {
-    return {
-      allow: false,
-      exitCode: 2,
-      reason:
-        "Blocked full-workspace Rust check during dev loop. Use `pnpm verify:changed` (scoped checks), or set `ASSETIWEAVE_ALLOW_FULL_CHECK=1` for final integration.",
-    };
-  }
+    const segmentAllowFull = globalAllowFull || hasAllowFullCheck(segment, env);
 
-  if (ANY_RUST_CHECK_PATTERN.test(command) && !allowFull) {
-    const cwd = payload?.cwd ? path.resolve(payload.cwd) : process.cwd();
-    const resolvedImpact = impact ?? resolveImpactFromGit({ cwd });
-    if (resolvedImpact.mode !== "none" && !resolvedImpact.run_rust) {
+    if (isFullWorkspaceSegment(segment) && !segmentAllowFull) {
       return {
         allow: false,
         exitCode: 2,
-        reason: `Blocked Rust command because current changes are ${resolvedImpact.mode} (no Rust impact). Run \`pnpm verify:changed\` instead, or set \`ASSETIWEAVE_ALLOW_FULL_CHECK=1\` to override.`,
+        reason:
+          "Blocked full-workspace or unscoped Rust check during dev loop. Use `pnpm verify:changed` or `-p <crate>`, or set `ASSETIWEAVE_ALLOW_FULL_CHECK=1` for final integration.",
       };
+    }
+
+    if (ANY_RUST_CHECK_PATTERN.test(segment) && !segmentAllowFull) {
+      if (!resolvedImpact) {
+        const cwd = payload?.cwd ? path.resolve(payload.cwd) : process.cwd();
+        resolvedImpact = resolveImpactFromGit({ cwd });
+      }
+      if (resolvedImpact.mode !== "none" && !resolvedImpact.run_rust) {
+        return {
+          allow: false,
+          exitCode: 2,
+          reason: `Blocked Rust command because current changes are ${resolvedImpact.mode} (no Rust impact). Run \`pnpm verify:changed\` instead, or set \`ASSETIWEAVE_ALLOW_FULL_CHECK=1\` to override.`,
+        };
+      }
     }
   }
 
@@ -85,11 +166,7 @@ function readStdinSync() {
 }
 
 function main() {
-  const payloadFlagIdx = process.argv.indexOf("--payload");
-  const raw =
-    payloadFlagIdx >= 0 && process.argv[payloadFlagIdx + 1]
-      ? process.argv[payloadFlagIdx + 1]
-      : readStdinSync();
+  const raw = readStdinSync();
   if (!raw.trim()) {
     process.exit(0);
   }

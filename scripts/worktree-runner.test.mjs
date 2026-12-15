@@ -217,3 +217,64 @@ test("pool reuse enforces capacity, resets tracked state on release, and preserv
     assert.equal(fs.existsSync(slot2.worktreePath), false);
   });
 });
+
+test("pool reuse re-syncs node_modules when lockfile upgrades on both main and worktree", () => {
+  withTempGitRepo((dir, runGit) => {
+    const slot1 = acquirePoolWorktree({
+      repoRoot: dir,
+      poolSize: 1,
+      cowCloneFn: (src, dst) => fs.cpSync(src, dst, { recursive: true }),
+      offlineInstallFn: () => {},
+    });
+    assert.equal(slot1.nodeModulesStrategy, "cow-clone");
+
+    // Re-acquiring while lockfile is unchanged should preserve node_modules
+    releaseWorktree({ repoRoot: dir, name: slot1.name });
+    const preserved = acquirePoolWorktree({
+      repoRoot: dir,
+      poolSize: 1,
+      cowCloneFn: (src, dst) => fs.cpSync(src, dst, { recursive: true }),
+      offlineInstallFn: () => {},
+    });
+    assert.equal(preserved.nodeModulesStrategy, "preserved");
+    releaseWorktree({ repoRoot: dir, name: slot1.name });
+
+    // Upgrade lockfile on main AND update main node_modules marker content
+    fs.writeFileSync(path.join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.9-upgraded'\n", "utf8");
+    fs.writeFileSync(path.join(dir, "node_modules/pkg/index.js"), "export const v = 2;\n", "utf8");
+    runGit("add", "pnpm-lock.yaml");
+    runGit("commit", "-m", "upgrade lockfile to H2");
+
+    // Release resets pool-1 to main HEAD (H2), so mainLockHash === wtLockHash (both H2),
+    // but installed node_modules in pool-1 still came from H1 and must NOT be preserved.
+    releaseWorktree({ repoRoot: dir, name: slot1.name });
+    let cowCalls = 0;
+    const upgraded = acquirePoolWorktree({
+      repoRoot: dir,
+      poolSize: 1,
+      cowCloneFn: (src, dst) => {
+        cowCalls += 1;
+        fs.cpSync(src, dst, { recursive: true });
+      },
+      offlineInstallFn: () => {},
+    });
+    assert.equal(cowCalls, 1);
+    assert.equal(upgraded.nodeModulesStrategy, "cow-clone");
+    assert.equal(
+      fs.readFileSync(path.join(upgraded.worktreePath, "node_modules/pkg/index.js"), "utf8"),
+      "export const v = 2;\n",
+    );
+
+    // Subsequent release/acquire at H2 should now preserve
+    releaseWorktree({ repoRoot: dir, name: slot1.name });
+    const preservedAfterUpgrade = acquirePoolWorktree({
+      repoRoot: dir,
+      poolSize: 1,
+      cowCloneFn: () => {
+        throw new Error("should preserve after H2 marker updated");
+      },
+      offlineInstallFn: () => {},
+    });
+    assert.equal(preservedAfterUpgrade.nodeModulesStrategy, "preserved");
+  });
+});

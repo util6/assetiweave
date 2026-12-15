@@ -144,6 +144,14 @@ export function defaultOfflineInstall(worktreePath) {
   });
 }
 
+const LOCK_MARKER_FILE = ".assetiweave-lock.sha256";
+
+function writeLockMarker(wtModules, lockHash) {
+  if (lockHash !== null && fs.existsSync(wtModules)) {
+    fs.writeFileSync(path.join(wtModules, LOCK_MARKER_FILE), `${lockHash}\n`, "utf8");
+  }
+}
+
 export function prepareFrontendDependencies({
   repoRoot,
   worktreePath,
@@ -155,28 +163,35 @@ export function prepareFrontendDependencies({
   const mainLockHash = sha256File(path.join(repoRoot, "pnpm-lock.yaml"));
   const wtLockHash = sha256File(path.join(worktreePath, "pnpm-lock.yaml"));
   const lockMatches = mainLockHash !== null && mainLockHash === wtLockHash;
+  const markerPath = path.join(wtModules, LOCK_MARKER_FILE);
+  const installedLockHash = fs.existsSync(markerPath)
+    ? fs.readFileSync(markerPath, "utf8").trim()
+    : null;
 
-  if (fs.existsSync(wtModules) && lockMatches) {
+  if (fs.existsSync(wtModules) && wtLockHash !== null && installedLockHash === wtLockHash) {
     return "preserved";
   }
 
-  if (fs.existsSync(wtModules) && !lockMatches) {
+  if (fs.existsSync(wtModules)) {
     fs.rmSync(wtModules, { recursive: true, force: true });
   }
 
   if (lockMatches && fs.existsSync(mainModules)) {
     try {
       cowCloneFn(mainModules, wtModules);
+      writeLockMarker(wtModules, wtLockHash);
       return "cow-clone";
     } catch {
       fs.rmSync(wtModules, { recursive: true, force: true });
       offlineInstallFn(worktreePath);
+      writeLockMarker(wtModules, wtLockHash);
       return "offline-fallback";
     }
   }
 
   if (wtLockHash !== null) {
     offlineInstallFn(worktreePath);
+    writeLockMarker(wtModules, wtLockHash);
     return "offline-install";
   }
 
@@ -521,15 +536,6 @@ function main() {
 
   if (command === "list") {
     console.log(JSON.stringify(listWorktrees({ repoRoot: opts.repoRoot }), null, 2));
-    return;
-  }
-
-  if (command === "env") {
-    if (!name) throw new Error("Worktree name is required for env");
-    const manifest = loadWorktreeManifest(opts.repoRoot);
-    const worktreePath = path.join(opts.repoRoot, manifest.worktreeRoot, name);
-    const env = ensureIsolatedEnv(worktreePath);
-    printWorktreeOutput(opts.format, worktreePath, env);
     return;
   }
 

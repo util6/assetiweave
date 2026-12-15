@@ -69,7 +69,8 @@
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:clippy": "cargo clippy --workspace --all-targets -- -D warnings",
     "rust:test": "cargo nextest run --workspace",
-    "rust:deny": "cargo deny check advisories bans"
+    "rust:deny": "cargo deny check advisories bans",
+    "rust:guards:test": "node --test scripts/check-backend-line-limits.test.mjs scripts/check-private-task-events.test.mjs scripts/line-limits.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

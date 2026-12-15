@@ -13,15 +13,49 @@ import { fileURLToPath } from "node:url";
  * 遵循 fail-open 原则：未识别路径或基线探测失败一律升级为全量检查。
  */
 
-export const ALL_WORKSPACE_CRATES = [
-  "agent_contracts",
-  "plugin_manager",
-  "agent_engine",
-  "agent_providers",
-  "asset_core",
-  "cli",
-  "assetiweave",
+export function parseWorkspaceMembers(rootDir) {
+  const cargoPath = path.join(rootDir, "Cargo.toml");
+  if (!fs.existsSync(cargoPath)) return [];
+  const source = fs.readFileSync(cargoPath, "utf8");
+  const membersMatch = source.match(/\[workspace\][\s\S]*?members\s*=\s*\[([\s\S]*?)\]/m);
+  if (!membersMatch) return [];
+  const members = [];
+  const stringPattern = /"([^"]+)"/g;
+  let match;
+  while ((match = stringPattern.exec(membersMatch[1])) !== null) {
+    members.push(match[1]);
+  }
+  return members;
+}
+
+const DEFAULT_CRATE_ROOTS = [
+  { prefix: "backend/agent_contracts/", crate: "agent_contracts" },
+  { prefix: "backend/plugin_manager/", crate: "plugin_manager" },
+  { prefix: "backend/agent_engine/", crate: "agent_engine" },
+  { prefix: "backend/agent_providers/", crate: "agent_providers" },
+  { prefix: "backend/asset_core/", crate: "asset_core" },
+  { prefix: "backend/cli/", crate: "cli" },
+  { prefix: "desktop/", crate: "assetiweave" },
 ];
+
+function discoverCrateRoots(rootDir) {
+  const members = parseWorkspaceMembers(rootDir);
+  if (members.length === 0) return DEFAULT_CRATE_ROOTS;
+  const discovered = [];
+  for (const memberRel of members) {
+    const manifestPath = path.join(rootDir, memberRel, "Cargo.toml");
+    if (!fs.existsSync(manifestPath)) continue;
+    const manifest = fs.readFileSync(manifestPath, "utf8");
+    const nameMatch = manifest.match(/\[package\][\s\S]*?^\s*name\s*=\s*"([^"]+)"/m);
+    if (!nameMatch) continue;
+    const normalizedPrefix = `${memberRel.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
+    discovered.push({ prefix: normalizedPrefix, crate: nameMatch[1] });
+  }
+  return discovered.length > 0 ? discovered : DEFAULT_CRATE_ROOTS;
+}
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CRATE_ROOTS = discoverCrateRoots(REPO_ROOT);
 
 /**
  * 工作区 crate 的直接依赖声明（含跨 crate 测试校验所需的 dev-dependencies）。
@@ -37,14 +71,17 @@ const CRATE_DIRECT_DEPS = {
   assetiweave: ["agent_engine", "agent_providers", "asset_core"],
 };
 
-const CRATE_ROOTS = [
-  { prefix: "backend/agent_contracts/", crate: "agent_contracts" },
-  { prefix: "backend/plugin_manager/", crate: "plugin_manager" },
-  { prefix: "backend/agent_engine/", crate: "agent_engine" },
-  { prefix: "backend/agent_providers/", crate: "agent_providers" },
-  { prefix: "backend/asset_core/", crate: "asset_core" },
-  { prefix: "backend/cli/", crate: "cli" },
-  { prefix: "desktop/", crate: "assetiweave" },
+export const ALL_WORKSPACE_CRATES = [
+  "agent_contracts",
+  "plugin_manager",
+  "agent_engine",
+  "agent_providers",
+  "asset_core",
+  "cli",
+  "assetiweave",
+  ...CRATE_ROOTS.map((entry) => entry.crate).filter(
+    (crate) => !Object.hasOwn(CRATE_DIRECT_DEPS, crate),
+  ),
 ];
 
 const FULL_TRIGGER_FILES = new Set([
@@ -120,6 +157,7 @@ const GUARD_ONLY_FILES = new Set([
   "scripts/worktree-runner.test.mjs",
   "scripts/verify-hook.mjs",
   "scripts/verify-hook.test.mjs",
+  "scripts/ci-workflow-consistency.test.mjs",
   ".worktree-copy.json",
   ".claude/settings.json",
 ]);
@@ -256,8 +294,18 @@ function classifySinglePath(rawPath) {
     return { path: filePath, category: "web-companion", rule: "web-companion-extension" };
   }
 
+  if (filePath === "assets/assetiweave/app-icon-display.png") {
+    return {
+      path: filePath,
+      category: "crate",
+      crates: ["assetiweave"],
+      extraDomains: ["frontend"],
+      rule: "embedded-app-icon-display",
+    };
+  }
+
   if (filePath.startsWith("assets/assetiweave/") || filePath === "scripts/app-icons.mjs" || filePath === "scripts/app-icons.test.mjs") {
-    return { path: filePath, category: "brand-assets", rule: "app-icons-and-frontend" };
+    return { path: filePath, category: "frontend", rule: "app-icons-and-frontend" };
   }
 
   if (GUARD_ONLY_FILES.has(filePath) || filePath.startsWith(".github/workflows/")) {
@@ -295,8 +343,17 @@ function classifySinglePath(rawPath) {
     return {
       path: filePath,
       category: "crate",
-      crates: ["assetiweave"],
+      crates: ["asset_core", "assetiweave"],
       rule: "embedded-target-catalog",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/skills/") || filePath === "builtin-assets/pricing/model_prices.json") {
+    return {
+      path: filePath,
+      category: "adapters",
+      crates: ["asset_core"],
+      rule: "embedded-asset-core-builtins",
     };
   }
 
@@ -414,8 +471,6 @@ export function analyzeImpact(changedFiles = [], options = {}) {
     } else if (item.category === "web-companion") {
       state.run_web_companion = true;
       state.run_conversation_adapters = true;
-    } else if (item.category === "brand-assets") {
-      state.run_frontend = true;
     } else if (item.category === "rust-guards") {
       state.run_rust_guards = true;
     } else if (item.category === "cli-packaging") {
@@ -607,8 +662,6 @@ function parseCliArgs(argv) {
       parsed.format = argv[++i];
     } else if (arg === "--github-output" && argv[i + 1]) {
       parsed.githubOutput = argv[++i];
-    } else if (arg === "--github-output-env") {
-      parsed.githubOutput = process.env.GITHUB_OUTPUT;
     } else if (arg === "-h" || arg === "--help") {
       parsed.help = true;
     } else {

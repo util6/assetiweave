@@ -58,8 +58,16 @@ test("temporary repo rejects unlisted top-level integration test entry and allow
 
     // Add unlisted top-level integration binary
     writeTempFile(root, "backend/asset_core/tests/rogue_integration_test.rs", "");
+    // Add unlisted tests/<subdir>/main.rs binary
+    writeTempFile(root, "backend/asset_core/tests/rogue_suite/main.rs", "");
     const dirty = scanRustIntegrationEntries(root);
-    assert.equal(dirty.violations.length, 1);
-    assert.equal(dirty.violations[0].file, "backend/asset_core/tests/rogue_integration_test.rs");
+    assert.equal(dirty.violations.length, 2);
+    assert.deepEqual(
+      dirty.violations.map((v) => v.file).sort(),
+      [
+        "backend/asset_core/tests/rogue_integration_test.rs",
+        "backend/asset_core/tests/rogue_suite/main.rs",
+      ],
+    );
   });
 });

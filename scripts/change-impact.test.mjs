@@ -233,3 +233,30 @@ test("formatGithubOutputs and CLI --github-output emit complete key=value pairs 
     fs.rmSync(tmpOut, { force: true });
   }
 });
+
+test("cross-domain embedded builtin-assets and app-icon-display propagate to asset_core and desktop", () => {
+  const targetCatalog = analyzeImpact(["builtin-assets/targets/codex.json"]);
+  assert.equal(targetCatalog.run_rust, true);
+  assert.deepEqual(targetCatalog.affected_crates, ["asset_core", "cli", "assetiweave"]);
+
+  const builtinSkill = analyzeImpact(["builtin-assets/skills/foo/SKILL.md"]);
+  assert.equal(builtinSkill.run_conversation_adapters, true);
+  assert.equal(builtinSkill.run_rust, true);
+  assert.deepEqual(builtinSkill.affected_crates, ["asset_core", "cli", "assetiweave"]);
+
+  const pricing = analyzeImpact(["builtin-assets/pricing/model_prices.json"]);
+  assert.equal(pricing.run_conversation_adapters, true);
+  assert.equal(pricing.run_rust, true);
+  assert.deepEqual(pricing.affected_crates, ["asset_core", "cli", "assetiweave"]);
+
+  const appIconDisplay = analyzeImpact(["assets/assetiweave/app-icon-display.png"]);
+  assert.equal(appIconDisplay.run_frontend, true);
+  assert.equal(appIconDisplay.run_rust, true);
+  assert.deepEqual(appIconDisplay.affected_crates, ["assetiweave"]);
+
+  const ciConsistencyTest = analyzeImpact(["scripts/ci-workflow-consistency.test.mjs"]);
+  assert.equal(ciConsistencyTest.mode, "scoped");
+  assert.equal(ciConsistencyTest.is_full, false);
+  assert.equal(ciConsistencyTest.run_guards, true);
+  assert.equal(ciConsistencyTest.run_rust, false);
+});
