@@ -462,6 +462,8 @@ export const conversationsEn = {
   "conversation.export.scopeSession": "Current session, {{count}} turns",
   "conversation.export.scopeTurns": "{{count}} turns",
   "conversation.export.pickOutputRoot": "Choose export root directory",
+  "conversation.export.contentFilterHint":
+    "Only affects this export and does not change how cards appear while browsing.",
   "conversation.export.confirm": "Confirm export",
   "conversation.export.exporting": "Exporting...",
   "conversation.import.sessionTitle": "Import Conversations",

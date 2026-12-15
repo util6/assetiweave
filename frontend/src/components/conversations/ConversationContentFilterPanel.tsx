@@ -2,6 +2,7 @@ import { ChevronRight, RotateCcw, Search, Settings2 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
+  DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   normalizeContentCardToolbarLimit,
   type ConversationCardDefaultVisibility,
 } from "../../store/settings/contentCardPreferences";
@@ -49,15 +50,18 @@ function FoldedSeparator({ count, t }: { count: number; t: Translator }) {
 
 /**
  * Reusable content-card filter panel body (header count, batch actions,
- * conditional keyword search, ordered rows with folded separator and optional
- * settings shortcut). Shared by the anchored toolbar popover and the flat
- * export dialog panel.
+ * conditional keyword search, ordered rows with optional folded separator and
+ * optional settings shortcut). Shared by the anchored toolbar popover (`list`
+ * form, folded separator on) and the flat export dialog panel (`grid` form, no
+ * Top-N folded separator).
  */
 export function ConversationContentFilterPanel({
   answerKey = "answer",
   colors = DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
-  contentCardToolbarLimit,
+  contentCardToolbarLimit = DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   defaultVisibility,
+  foldedSeparator = true,
+  layout = "list",
   onOpenCardSettings,
   onReset,
   onVisibilityChange,
@@ -67,8 +71,11 @@ export function ConversationContentFilterPanel({
 }: {
   answerKey?: string;
   colors?: ConversationContentCardColorSettings;
-  contentCardToolbarLimit: number;
+  contentCardToolbarLimit?: number;
   defaultVisibility?: Readonly<ConversationCardDefaultVisibility> | null;
+  /** Toolbar-only Top-N separator; the flat export panel opts out. */
+  foldedSeparator?: boolean;
+  layout?: "list" | "grid";
   onOpenCardSettings?: () => void;
   onReset: () => void;
   onVisibilityChange: (type: ConversationContentType, checked: boolean) => void;
@@ -81,10 +88,9 @@ export function ConversationContentFilterPanel({
   const keys = useMemo(() => options.map((option) => option.key), [options]);
   const summary = summarizeConversationContentFilter({ options, visibility });
   const showSearch = shouldShowConversationContentSearch(options.length);
-  const showFoldedSeparator = shouldShowConversationContentFoldedSeparator(
-    limit,
-    options.length,
-  );
+  const showFoldedSeparator =
+    foldedSeparator &&
+    shouldShowConversationContentFoldedSeparator(limit, options.length);
 
   const rows = useMemo(() => {
     const indexByKey = new Map(
@@ -195,7 +201,11 @@ export function ConversationContentFilterPanel({
       ) : (
         <div
           aria-label={t("conversation.content.filterListAria")}
-          className="flex max-h-[min(20rem,50vh)] min-w-0 flex-col gap-0.5 overflow-y-auto pr-1"
+          className={
+            layout === "grid"
+              ? "grid max-h-[min(20rem,50vh)] min-w-0 grid-cols-1 content-start gap-1 overflow-y-auto pr-1 sm:grid-cols-2"
+              : "flex max-h-[min(20rem,50vh)] min-w-0 flex-col gap-0.5 overflow-y-auto pr-1"
+          }
           role="list"
         >
           {rows.map(({ option }, position) => (

@@ -432,6 +432,8 @@ export const conversationsZh = {
   "conversation.export.scopeSession": "当前 Session，共 {{count}} 个轮次",
   "conversation.export.scopeTurns": "{{count}} 个轮次",
   "conversation.export.pickOutputRoot": "选择导出根目录",
+  "conversation.export.contentFilterHint":
+    "仅作用于本次导出内容，不会修改会话浏览的显示设置。",
   "conversation.export.confirm": "确认导出",
   "conversation.export.exporting": "导出中...",
   "conversation.import.sessionTitle": "导入对话记录",

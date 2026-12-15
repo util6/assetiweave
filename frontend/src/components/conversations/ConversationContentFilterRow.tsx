@@ -73,6 +73,7 @@ export function ConversationContentFilterRow({
     <div
       aria-label={option.label}
       className="group flex min-w-0 items-center gap-1 rounded-xl border border-transparent px-1 py-0.5 transition-[background-color,border-color] duration-200 hover:border-theme-control-border/55 hover:bg-theme-control-hover/55 focus-within:border-theme-control-border/55 focus-within:bg-theme-control-hover/55"
+      data-content-filter-key={option.key}
       data-content-filter-row={option.key}
       role="listitem"
     >

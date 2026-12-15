@@ -77,16 +77,24 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
       <output data-testid="visibility-overrides">
         {JSON.stringify(controller.contentVisibilityOverrides)}
       </output>
+      <output data-testid="export-visibility">
+        {JSON.stringify(controller.exportVisibility)}
+      </output>
+      <button
+        onClick={() =>
+          controller.setExportVisibility({ answer: true, tool: false })
+        }
+        type="button"
+      >
+        Set export draft
+      </button>
       <button
         onClick={() => controller.updateContentVisibility("tool", false)}
         type="button"
       >
         Hide tool
       </button>
-      <button
-        onClick={() => controller.resetContentVisibility()}
-        type="button"
-      >
+      <button onClick={() => controller.resetContentVisibility()} type="button">
         Reset visibility
       </button>
       <button
@@ -367,5 +375,26 @@ describe("useConversationsController", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reset visibility" }));
     expect(screen.getByTestId("visibility-overrides").textContent).toBe("{}");
+  });
+
+  it("keeps export draft visibility isolated from browse-state overrides", () => {
+    render(<Fixture recordKind="session" />);
+    expect(screen.getByTestId("export-visibility").textContent).toBe("{}");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide tool" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set export draft" }));
+
+    expect(screen.getByTestId("visibility-overrides").textContent).toBe(
+      JSON.stringify({ tool: false }),
+    );
+    expect(screen.getByTestId("export-visibility").textContent).toBe(
+      JSON.stringify({ answer: true, tool: false }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset visibility" }));
+    expect(screen.getByTestId("visibility-overrides").textContent).toBe("{}");
+    expect(screen.getByTestId("export-visibility").textContent).toBe(
+      JSON.stringify({ answer: true, tool: false }),
+    );
   });
 });

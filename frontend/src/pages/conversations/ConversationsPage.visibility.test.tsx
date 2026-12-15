@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ import {
   type SettingsPanelId,
 } from "../../store/settings/settingsSchema";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import type {
   ConversationAdapter,
   ConversationContentNode,
@@ -28,6 +30,7 @@ import type {
 import { ConversationsPage } from "./ConversationsPage";
 
 const getConversationSessionMock = vi.hoisted(() => vi.fn());
+const exportConversationSessionMock = vi.hoisted(() => vi.fn());
 const listConversationAdaptersMock = vi.hoisted(() => vi.fn());
 const listConversationSessionsMock = vi.hoisted(() => vi.fn());
 const searchHarness = vi.hoisted(() => ({
@@ -120,6 +123,7 @@ vi.mock("../../services/conversations", async () => {
   >("../../services/conversations");
   return {
     ...actual,
+    exportConversationSession: exportConversationSessionMock,
     getConversationSession: getConversationSessionMock,
     listConversationAdapters: listConversationAdaptersMock,
     listConversationSessions: listConversationSessionsMock,
@@ -184,6 +188,12 @@ describe("ConversationsPage content visibility overlay", () => {
     listConversationSessionsMock
       .mockReset()
       .mockResolvedValue(sessionListItems());
+    exportConversationSessionMock.mockReset().mockResolvedValue({
+      dry_run: false,
+      output_path: "/tmp/assetiweave-export/preview.md",
+      session_id: SESSION_ID,
+      turn_ids: [],
+    });
     getConversationSessionMock
       .mockReset()
       .mockImplementation(async (sessionId: string) =>
@@ -382,6 +392,154 @@ describe("ConversationsPage content visibility overlay", () => {
     expect(
       screen.queryByRole("dialog", { name: "Content card filter" }),
     ).toBeNull();
+  }, 15_000);
+
+  it("seeds the export draft from effective visibility and keeps dialog edits out of browse state", async () => {
+    testSettings = settingsWithConversationDefaults({
+      contentCardDefaultVisibility: { tool: false },
+      contentCardOrder: ["tool", "answer"],
+    });
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+    await waitFor(() =>
+      expect(document.querySelector('[data-content-type="tool"]')).toBeNull(),
+    );
+    expect(
+      useConversationUiStore.getState().slices.session.contentVisibility,
+    ).toEqual({});
+
+    // Opening the export dialog seeds the draft from effective visibility
+    // (global default hidden tool), ordered by the global contentCardOrder.
+    fireEvent.click(screen.getByRole("button", { name: "Export Markdown" }));
+    let dialog = await screen.findByRole("dialog", {
+      name: "Export Markdown",
+    });
+    const dialogCheckbox = (name: string) =>
+      within(dialog).getByRole("checkbox", { name });
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getAllByRole("listitem")
+          .map((row) => row.getAttribute("aria-label")),
+      ).toEqual(["Tool calls", "Answer text"]),
+    );
+    expect(
+      within(dialog).getByRole("listitem", { name: "Tool calls" }).textContent,
+    ).toContain("Hidden by default");
+    expect(
+      dialogCheckbox("Show or hide Answer text (1 cards)").getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("true");
+    expect(
+      dialogCheckbox("Show or hide Tool calls (1 cards)").getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("false");
+    expect(dialog.querySelector("[data-content-filter-popover]")).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
+
+    // Draft edit: only the dialog checkbox changes, not browse overrides/content.
+    fireEvent.click(dialogCheckbox("Show or hide Tool calls (1 cards)"));
+    await waitFor(() =>
+      expect(
+        dialogCheckbox("Show or hide Tool calls (1 cards)").getAttribute(
+          "aria-checked",
+        ),
+      ).toBe("true"),
+    );
+    expect(document.querySelector('[data-content-type="tool"]')).toBeNull();
+    expect(
+      useConversationUiStore.getState().slices.session.contentVisibility,
+    ).toEqual({});
+
+    // Cancel and reopen: the draft restarts from the current effective visibility.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Export Markdown" }),
+      ).toBeNull(),
+    );
+    expect(document.querySelector('[data-content-type="tool"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Export Markdown" }));
+    dialog = await screen.findByRole("dialog", { name: "Export Markdown" });
+    await waitFor(() =>
+      expect(
+        dialogCheckbox("Show or hide Tool calls (1 cards)").getAttribute(
+          "aria-checked",
+        ),
+      ).toBe("false"),
+    );
+
+    // Confirm exports the draft visibility; browsing stays unpolluted.
+    fireEvent.click(dialogCheckbox("Show or hide Tool calls (1 cards)"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm export" }));
+    await waitFor(() =>
+      expect(exportConversationSessionMock).toHaveBeenCalledWith(
+        SESSION_ID,
+        "~/Desktop/assetiweave-conversations",
+        false,
+        [],
+        { answer: true, tool: true },
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Export Markdown" }),
+      ).toBeNull(),
+    );
+    expect(document.querySelector('[data-content-type="tool"]')).toBeNull();
+    expect(
+      useConversationUiStore.getState().slices.session.contentVisibility,
+    ).toEqual({});
+
+    // Explicit browse override shows up as the export draft's initial value and
+    // survives draft edits and cancel.
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Show or hide Tool calls (1 cards)" }),
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-content-type="tool"]'),
+      ).not.toBeNull(),
+    );
+    expect(
+      useConversationUiStore.getState().slices.session.contentVisibility,
+    ).toEqual({ tool: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Export Markdown" }));
+    dialog = await screen.findByRole("dialog", { name: "Export Markdown" });
+    await waitFor(() =>
+      expect(
+        dialogCheckbox("Show or hide Tool calls (1 cards)").getAttribute(
+          "aria-checked",
+        ),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Answer only" }),
+    );
+    await waitFor(() =>
+      expect(
+        dialogCheckbox("Show or hide Tool calls (1 cards)").getAttribute(
+          "aria-checked",
+        ),
+      ).toBe("false"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Export Markdown" }),
+      ).toBeNull(),
+    );
+    expect(document.querySelector('[data-content-type="tool"]')).not.toBeNull();
+    expect(
+      useConversationUiStore.getState().slices.session.contentVisibility,
+    ).toEqual({ tool: true });
   }, 15_000);
 });
 
