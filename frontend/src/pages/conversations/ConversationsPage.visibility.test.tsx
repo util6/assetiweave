@@ -14,6 +14,7 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import {
   defaultSettings,
   type AppSettings,
+  type SettingsPanelId,
 } from "../../store/settings/settingsSchema";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type {
@@ -324,16 +325,76 @@ describe("ConversationsPage content visibility overlay", () => {
       screen.getByRole("button", { name: "Export Markdown" }),
     ).toBeTruthy();
   }, 15_000);
+
+  it("restores global defaults from the filter popover and clears explicit overrides", async () => {
+    testSettings = settingsWithConversationDefaults({
+      contentCardDefaultVisibility: { tool: false },
+    });
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+    await waitFor(() =>
+      expect(document.querySelector('[data-content-type="tool"]')).toBeNull(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter 1/2" }));
+    expect(
+      screen.getByRole("dialog", { name: "Content card filter" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Show or hide Tool calls (1 cards)",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-content-type="tool"]'),
+      ).not.toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Filter" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore defaults" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-content-type="tool"]')).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Filter 1/2" })).toBeTruthy();
+  }, 15_000);
+
+  it("opens the content card settings panel from the filter popover footer", async () => {
+    const onOpenSettings = vi.fn<(panel?: SettingsPanelId) => void>();
+    renderPage(onOpenSettings);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Manage order & default visibility…",
+      }),
+    );
+    expect(onOpenSettings).toHaveBeenCalledWith("conversations.sessions");
+    expect(
+      screen.queryByRole("dialog", { name: "Content card filter" }),
+    ).toBeNull();
+  }, 15_000);
 });
 
-function pageElement() {
+function pageElement(
+  onOpenSettings: (panel?: SettingsPanelId) => void = vi.fn(),
+) {
   return (
     <QueryClientProvider client={testQueryClient}>
       <I18nProvider>
         <ConversationsPage
           appShortcuts={[]}
           onManualOpen={vi.fn()}
-          onOpenSettings={vi.fn()}
+          onOpenSettings={onOpenSettings}
           recordKind="session"
         />
       </I18nProvider>
@@ -341,8 +402,8 @@ function pageElement() {
   );
 }
 
-function renderPage() {
-  return render(pageElement());
+function renderPage(onOpenSettings?: (panel?: SettingsPanelId) => void) {
+  return render(pageElement(onOpenSettings));
 }
 
 /** jsdom 没有布局：给滚动容器一个稳定的有界视口，虚拟化才会真正生效。 */

@@ -1,0 +1,222 @@
+import {
+  resolveConversationCardDefaultVisibility,
+  type ConversationCardDefaultVisibility,
+} from "../../store/settings/contentCardPreferences";
+import type { ConversationContentVisibility } from "../../types";
+import type { ConversationCardGroup } from "./ConversationCardKindRegistry";
+
+/** Available card types needed to run filter actions and render rows. */
+export interface ConversationContentFilterOption {
+  count: number;
+  group: ConversationCardGroup | null;
+  key: string;
+  label: string;
+}
+
+export interface ConversationContentFilterSummary {
+  foldedHiddenCount: number;
+  hasFoldedHidden: boolean;
+  hasHidden: boolean;
+  hiddenCount: number;
+  totalCount: number;
+  visibleCount: number;
+}
+
+export type ConversationContentFilterAction =
+  | { type: "selectAll" }
+  | { type: "answerOnly" }
+  | { type: "invert" }
+  | { type: "isolate"; key: string };
+
+export interface ConversationContentVisibilityChange {
+  checked: boolean;
+  key: string;
+}
+
+/** Search box appears only once the available type list grows past six. */
+export const CONVERSATION_CONTENT_FILTER_SEARCH_THRESHOLD = 6;
+
+const ANSWER_FILTER_KEY = "answer";
+
+const SCOPE_KEYWORD_ALIASES: Record<"answer" | "shared" | "scoped", string> = {
+  answer: "answer skeleton fixed 固定骨架 回答",
+  shared: "shared common 共有过程 共有 过程",
+  scoped: "scoped host host-only 宿主专属 宿主 专属",
+};
+
+export function isConversationContentVisible(
+  visibility: Readonly<ConversationContentVisibility> | null | undefined,
+  key: string,
+): boolean {
+  return visibility?.[key] ?? true;
+}
+
+export function summarizeConversationContentFilter({
+  foldedOptions = [],
+  options,
+  visibility,
+}: {
+  foldedOptions?: readonly ConversationContentFilterOption[];
+  options: readonly ConversationContentFilterOption[];
+  visibility: Readonly<ConversationContentVisibility> | null | undefined;
+}): ConversationContentFilterSummary {
+  let visibleCount = 0;
+  for (const option of options) {
+    if (isConversationContentVisible(visibility, option.key)) visibleCount += 1;
+  }
+  const totalCount = options.length;
+  const foldedHiddenCount = foldedOptions.filter(
+    (option) => !isConversationContentVisible(visibility, option.key),
+  ).length;
+  return {
+    foldedHiddenCount,
+    hasFoldedHidden: foldedHiddenCount > 0,
+    hasHidden: visibleCount < totalCount,
+    hiddenCount: totalCount - visibleCount,
+    totalCount,
+    visibleCount,
+  };
+}
+
+export function shouldShowConversationContentSearch(
+  optionCount: number,
+): boolean {
+  return optionCount > CONVERSATION_CONTENT_FILTER_SEARCH_THRESHOLD;
+}
+
+export function shouldShowConversationContentFoldedSeparator(
+  limit: number,
+  optionCount: number,
+): boolean {
+  return (
+    Number.isFinite(limit) &&
+    Math.floor(limit) > 0 &&
+    Math.floor(limit) < optionCount
+  );
+}
+
+export function conversationContentOptionScope(
+  option: ConversationContentFilterOption,
+): "answer" | "shared" | "scoped" | null {
+  if (option.key === ANSWER_FILTER_KEY) return "answer";
+  return option.group?.kind ?? null;
+}
+
+export function isConversationContentOptionDefaultHidden(
+  option: ConversationContentFilterOption,
+  defaultVisibility:
+    Readonly<ConversationCardDefaultVisibility> | null | undefined,
+): boolean {
+  return (
+    resolveConversationCardDefaultVisibility(
+      option.key,
+      defaultVisibility,
+      option.group,
+    ) === false
+  );
+}
+
+function optionSearchHaystack(option: ConversationContentFilterOption): string {
+  const scope = conversationContentOptionScope(option);
+  const group = option.group;
+  return [
+    option.label,
+    option.key,
+    group?.groupKey,
+    group?.label,
+    group?.kind,
+    scope ? SCOPE_KEYWORD_ALIASES[scope] : "",
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join(" ")
+    .toLowerCase();
+}
+
+/**
+ * Filters available card types by label or scope keywords. Every whitespace
+ * separated keyword must match the label, aggregate key, host adapter id,
+ * group key or scope alias (e.g. `scoped`, `Codex`, `宿主专属`).
+ */
+export function filterConversationContentOptions<
+  Option extends ConversationContentFilterOption,
+>(options: readonly Option[], query: string): Option[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [...options];
+  return options.filter((option) => {
+    const haystack = optionSearchHaystack(option);
+    return tokens.every((token) => haystack.includes(token));
+  });
+}
+
+export function resolveConversationContentFilterAction(
+  action: ConversationContentFilterAction,
+  {
+    answerKey = ANSWER_FILTER_KEY,
+    keys,
+    visibility,
+  }: {
+    answerKey?: string;
+    keys: readonly string[];
+    visibility: Readonly<ConversationContentVisibility> | null | undefined;
+  },
+): Record<string, boolean> {
+  const next: Record<string, boolean> = {};
+  for (const key of keys) {
+    switch (action.type) {
+      case "selectAll":
+        next[key] = true;
+        break;
+      case "answerOnly":
+        next[key] = key === answerKey;
+        break;
+      case "invert":
+        next[key] = !isConversationContentVisible(visibility, key);
+        break;
+      case "isolate":
+        next[key] = key === action.key;
+        break;
+    }
+  }
+  return next;
+}
+
+export function diffConversationContentVisibility({
+  keys,
+  nextVisibility,
+  visibility,
+}: {
+  keys: readonly string[];
+  nextVisibility: Readonly<Record<string, boolean>>;
+  visibility: Readonly<ConversationContentVisibility> | null | undefined;
+}): ConversationContentVisibilityChange[] {
+  const changes: ConversationContentVisibilityChange[] = [];
+  for (const key of keys) {
+    const current = isConversationContentVisible(visibility, key);
+    const next = nextVisibility[key] ?? current;
+    if (next !== current) changes.push({ checked: next, key });
+  }
+  return changes;
+}
+
+/**
+ * Returns only the explicit visibility writes needed to apply a batch or row
+ * action to the current effective visibility map.
+ */
+export function resolveConversationContentFilterChanges(
+  action: ConversationContentFilterAction,
+  context: {
+    answerKey?: string;
+    keys: readonly string[];
+    visibility: Readonly<ConversationContentVisibility> | null | undefined;
+  },
+): ConversationContentVisibilityChange[] {
+  const nextVisibility = resolveConversationContentFilterAction(
+    action,
+    context,
+  );
+  return diffConversationContentVisibility({
+    keys: context.keys,
+    nextVisibility,
+    visibility: context.visibility,
+  });
+}

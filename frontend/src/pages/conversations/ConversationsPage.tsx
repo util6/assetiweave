@@ -267,6 +267,7 @@ export function ConversationsPage({
     reconcileProjectSelection,
     reconcileTurnSelection,
     reconcileSessionSelection,
+    resetContentVisibility,
     returnStack,
     searchIndex,
     selectApp,
@@ -1504,6 +1505,9 @@ export function ConversationsPage({
         backLabel={t(backLabelKey)}
         backText={backText}
         contentCardColors={appSettings.conversations.contentCardColors}
+        contentCardDefaultVisibility={
+          appSettings.conversations.contentCardDefaultVisibility
+        }
         contentCardOrder={appSettings.conversations.contentCardOrder}
         contentCardToolbarLimit={
           appSettings.conversations.contentCardToolbarLimit
@@ -1518,6 +1522,10 @@ export function ConversationsPage({
             selectedTurnIds.size > 0 ? [...selectedTurnIds] : [],
           )
         }
+        onOpenContentCardSettings={() =>
+          onOpenSettings("conversations.sessions")
+        }
+        onResetContentVisibility={resetContentVisibility}
         onReturnToBrowser={handleReturnToBrowser}
         showBrowserShortcut={showBrowserShortcut}
         t={t}
