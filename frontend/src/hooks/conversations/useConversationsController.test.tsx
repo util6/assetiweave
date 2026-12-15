@@ -74,6 +74,32 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
           Object.prototype.hasOwnProperty.call(controller, "pushReturnOrigin"),
         )}
       </output>
+      <output data-testid="visibility-overrides">
+        {JSON.stringify(controller.contentVisibilityOverrides)}
+      </output>
+      <button
+        onClick={() => controller.updateContentVisibility("tool", false)}
+        type="button"
+      >
+        Hide tool
+      </button>
+      <button
+        onClick={() => controller.resetContentVisibility()}
+        type="button"
+      >
+        Reset visibility
+      </button>
+      <button
+        onClick={() =>
+          controller.focusSearchTarget(
+            { blockId: "b1", turnId: "t1", sessionId: "s1" },
+            "skill",
+          )
+        }
+        type="button"
+      >
+        Focus hidden target
+      </button>
       <button onClick={() => controller.openSession("session-1")} type="button">
         Open session
       </button>
@@ -320,5 +346,26 @@ describe("useConversationsController", () => {
     // 只有 openConversationTarget / openDetachedSession + returnOriginMode:"push"
     // 能压栈，避免再出现一条生产代码从未调用的重复实现。
     expect(screen.getByTestId("has-direct-push").textContent).toBe("false");
+  });
+
+  it("stores explicit visibility overrides, lets search hits force-show, and resets back to defaults", () => {
+    render(<Fixture recordKind="session" />);
+
+    expect(screen.getByTestId("visibility-overrides").textContent).toBe("{}");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide tool" }));
+    expect(screen.getByTestId("visibility-overrides").textContent).toBe(
+      JSON.stringify({ tool: false }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Focus hidden target" }),
+    );
+    expect(
+      JSON.parse(screen.getByTestId("visibility-overrides").textContent ?? ""),
+    ).toEqual({ skill: true, tool: false });
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset visibility" }));
+    expect(screen.getByTestId("visibility-overrides").textContent).toBe("{}");
   });
 });

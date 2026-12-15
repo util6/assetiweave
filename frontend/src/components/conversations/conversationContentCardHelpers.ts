@@ -104,18 +104,30 @@ export function conversationContentVisibilityKey(
   return conversationCardGroupKeyFor(kind, semanticRole);
 }
 
+/**
+ * Card counts per aggregate visibility key in the given turns, in first-seen
+ * order. Feeds the toolbar chip counts and the available-type set.
+ */
+export function conversationContentTypeCountsForTurns(
+  turns: readonly ConversationTurnDetail[],
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const turnDetail of turns) {
+    for (const node of turnDetail.projected_content_nodes) {
+      const key = conversationContentVisibilityKey(
+        node.node_type,
+        node.semantic_role,
+      );
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
 export function conversationContentTypesForTurns(
   turns: readonly ConversationTurnDetail[],
 ): ConversationContentType[] {
-  return Array.from(
-    new Set(
-      turns.flatMap((turnDetail) =>
-        turnDetail.projected_content_nodes.map((node) =>
-          conversationContentVisibilityKey(node.node_type, node.semantic_role),
-        ),
-      ),
-    ),
-  );
+  return Object.keys(conversationContentTypeCountsForTurns(turns));
 }
 
 export function conversationCardDomId(blockId: string) {

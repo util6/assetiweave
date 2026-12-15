@@ -94,7 +94,8 @@ export function useConversationsController({
 
   // 逐字段订阅而不是订阅整块 slice：滚动位置每像素都在改 slice，
   // 订阅整块会让整页在滚动时反复重渲染。
-  const contentVisibility = useConversationUiStore(
+  // store 里的 `contentVisibility` 仅保存当前窗口显式覆写；有效可见性由页面叠加全局默认派生。
+  const contentVisibilityOverrides = useConversationUiStore(
     (state) => state.slices[recordKind].contentVisibility,
   );
   const detachedSessionId = useConversationUiStore(
@@ -447,23 +448,6 @@ export function useConversationsController({
     [patchSlice],
   );
 
-  const ensureContentVisibility = useCallback(
-    (types: readonly string[]) => {
-      patchSlice((current) => {
-        const next = { ...current.contentVisibility };
-        let changed = false;
-        for (const type of types) {
-          if (!(type in next)) {
-            next[type] = true;
-            changed = true;
-          }
-        }
-        return changed ? { ...current, contentVisibility: next } : current;
-      });
-    },
-    [patchSlice],
-  );
-
   const updateContentVisibility = useCallback(
     (type: string, checked: boolean) => {
       patchSlice((current) => ({
@@ -473,6 +457,15 @@ export function useConversationsController({
     },
     [patchSlice],
   );
+
+  /** 清空当前窗口全部显式覆写，立即回归全局默认显示配置。 */
+  const resetContentVisibility = useCallback(() => {
+    patchSlice((current) =>
+      Object.keys(current.contentVisibility).length === 0
+        ? current
+        : { ...current, contentVisibility: {} },
+    );
+  }, [patchSlice]);
 
   const toggleTurnSelection = useCallback(
     (turnId: string, checked: boolean) => {
@@ -571,10 +564,9 @@ export function useConversationsController({
     contentSearchLoadingMore,
     contentSearchResult,
     contentSearchSemanticRoles,
-    contentVisibility,
+    contentVisibilityOverrides,
     conversationSync,
     detachedSessionId,
-    ensureContentVisibility,
     exportDialog,
     getBrowserScrollTop,
     exportVisibility,
@@ -630,6 +622,7 @@ export function useConversationsController({
     reconcileProjectSelection,
     reconcileTurnSelection,
     reconcileSessionSelection,
+    resetContentVisibility,
     updateContentVisibility,
   };
 }

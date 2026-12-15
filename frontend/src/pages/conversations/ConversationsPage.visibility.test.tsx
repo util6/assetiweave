@@ -1,0 +1,508 @@
+/* @vitest-environment jsdom */
+
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../../i18n/I18nProvider";
+import {
+  defaultSettings,
+  type AppSettings,
+} from "../../store/settings/settingsSchema";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import type {
+  ConversationAdapter,
+  ConversationContentNode,
+  ConversationSearchHit,
+  ConversationSessionDetail,
+  ConversationSessionListItem,
+  ConversationTurnDetail,
+} from "../../types";
+import { ConversationsPage } from "./ConversationsPage";
+
+const getConversationSessionMock = vi.hoisted(() => vi.fn());
+const listConversationAdaptersMock = vi.hoisted(() => vi.fn());
+const listConversationSessionsMock = vi.hoisted(() => vi.fn());
+const searchHarness = vi.hoisted(() => ({
+  enabled: false,
+  hits: [] as ConversationSearchHit[],
+}));
+
+vi.mock("../../app/backgroundTasks/ConversationSyncProvider", () => ({
+  useConversationSync: () => ({ startSync: vi.fn(), taskFor: () => null }),
+}));
+
+vi.mock("../../app/backgroundTasks/SearchIndexProvider", () => ({
+  useSearchIndex: () => ({
+    rebuild: vi.fn(),
+    refresh: vi.fn(),
+    status: { health: "ready" },
+    task: null,
+  }),
+}));
+
+vi.mock("../../app/backgroundTasks/ConversationSearchProvider", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
+  return {
+    ConversationSearchProvider: ({ children }: { children: unknown }) =>
+      children,
+    useOptionalConversationSearch: () => {
+      const [dialogOpen, setDialogOpen] = React.useState(false);
+      if (!searchHarness.enabled) return null;
+      return {
+        activeTask: null,
+        cancelActiveSearch: async () => {},
+        clearLastError: () => {},
+        committedAdapterId: null,
+        committedCardKinds: [],
+        committedIncludesPrompts: true,
+        committedQuery: "config",
+        committedRecordKind: "session",
+        committedSemanticRoles: [],
+        confirmConflictReplace: async () => {},
+        dialogOpen,
+        dismissConflictKeepWaiting: () => {},
+        getTaskRecordKind: () => "session",
+        lastError: null,
+        loadMore: async () => {},
+        loading: false,
+        loadingMore: false,
+        openResultForTask: async () => {},
+        pendingConflict: null,
+        result: {
+          cardKinds: [],
+          hits: searchHarness.hits,
+          includePrompts: true,
+          query: "config",
+          recordKind: "session",
+          semanticRoles: [],
+          totalCount: searchHarness.hits.length,
+        },
+        setDialogOpen,
+        submitSearch: async () => {},
+      };
+    },
+  };
+});
+
+let testSettings: AppSettings = defaultSettings;
+
+vi.mock("../../store/settings/useAppSettings", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../store/settings/useAppSettings")
+  >("../../store/settings/useAppSettings");
+  return {
+    ...actual,
+    useAppSettings: () => ({
+      resetSettings: vi.fn(),
+      retrySave: vi.fn(),
+      setColumnLayout: vi.fn(),
+      setColumnLayoutAsync: vi.fn().mockResolvedValue(undefined),
+      settings: testSettings,
+      settingsError: null,
+      settingsLoaded: true,
+      storageInfo: {},
+      updateSetting: vi.fn(),
+    }),
+  };
+});
+
+vi.mock("../../services/conversations", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../services/conversations")
+  >("../../services/conversations");
+  return {
+    ...actual,
+    getConversationSession: getConversationSessionMock,
+    listConversationAdapters: listConversationAdaptersMock,
+    listConversationSessions: listConversationSessionsMock,
+  };
+});
+
+const now = "2026-11-09T00:00:00Z";
+const SESSION_ID = "alpha-session-1";
+
+configure({ asyncUtilTimeout: 5_000 });
+
+function settingsWithConversationDefaults(
+  overrides: Partial<AppSettings["conversations"]>,
+): AppSettings {
+  return {
+    ...defaultSettings,
+    conversations: { ...defaultSettings.conversations, ...overrides },
+  };
+}
+
+function createMockLocalStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key) {
+      return store.get(key) ?? null;
+    },
+    key(index) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+let testQueryClient: QueryClient;
+
+describe("ConversationsPage content visibility overlay", () => {
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", createMockLocalStorage());
+    testQueryClient = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: 0, retry: false, staleTime: 60_000 },
+      },
+    });
+    localStorage.removeItem("assetiweave.locale");
+    window.scrollTo = vi.fn();
+    stubLayout();
+    testSettings = defaultSettings;
+    searchHarness.enabled = false;
+    searchHarness.hits = [];
+    listConversationAdaptersMock.mockReset().mockResolvedValue([adapter]);
+    listConversationSessionsMock
+      .mockReset()
+      .mockResolvedValue(sessionListItems());
+    getConversationSessionMock
+      .mockReset()
+      .mockImplementation(async (sessionId: string) =>
+        sessionDetail(sessionId),
+      );
+  });
+
+  afterEach(() => {
+    resetWorkspaceUiStores();
+    cleanup();
+    testQueryClient.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it("hides default-hidden cards on open and applies global default changes immediately until overridden", async () => {
+    testSettings = settingsWithConversationDefaults({
+      contentCardDefaultVisibility: { tool: false },
+    });
+    const view = renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+
+    const toolToggle = await screen.findByRole("switch", {
+      name: "显示或隐藏工具调用（1 张卡片）",
+    });
+    expect(toolToggle.getAttribute("aria-checked")).toBe("false");
+    expect(document.querySelector('[data-content-type="tool"]')).toBeNull();
+    expect(
+      document.querySelector('[data-content-type="answer"]'),
+    ).not.toBeNull();
+
+    // Global default turned back on: the un-overridden type appears immediately.
+    testSettings = settingsWithConversationDefaults({
+      contentCardDefaultVisibility: {},
+    });
+    view.rerender(pageElement());
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(document.querySelector('[data-content-type="tool"]')).not.toBeNull();
+
+    // Global default off again still hides the un-overridden type.
+    testSettings = settingsWithConversationDefaults({
+      contentCardDefaultVisibility: { tool: false },
+    });
+    view.rerender(pageElement());
+    await waitFor(() =>
+      expect(document.querySelector('[data-content-type="tool"]')).toBeNull(),
+    );
+
+    // Toggling the chip writes an explicit override that beats the default.
+    fireEvent.click(
+      screen.getByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" }),
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-content-type="tool"]'),
+      ).not.toBeNull(),
+    );
+    expect(
+      screen
+        .getByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("auto-shows a default-hidden card type when jumping from a search hit", async () => {
+    testSettings = settingsWithConversationDefaults({
+      contentCardDefaultVisibility: { tool: false },
+    });
+    searchHarness.enabled = true;
+    searchHarness.hits = [searchHit()];
+
+    renderPage();
+    await screen.findByRole("button", { name: "Open session Alpha 01" });
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await screen.findByRole("searchbox");
+    const hitButton = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>(
+        '[data-hit-key] button',
+      );
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    fireEvent.click(hitButton);
+
+    await screen.findByRole("button", { name: "Back to Search Results" });
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-content-type="tool"]'),
+      ).not.toBeNull(),
+    );
+    expect(
+      await screen.findByRole("switch", { name: "显示或隐藏工具调用（1 张卡片）" }),
+    ).toBeTruthy();
+  });
+
+  it("truncates inline toolbar chips to the configured global toolbar limit", async () => {
+    testSettings = settingsWithConversationDefaults({
+      contentCardToolbarLimit: 1,
+    });
+    const view = renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+
+    await waitFor(() => expect(screen.getAllByRole("switch")).toHaveLength(1));
+    expect(
+      screen.getByRole("switch", { name: "显示或隐藏回答文字（1 张卡片）" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
+
+    testSettings = settingsWithConversationDefaults({
+      contentCardToolbarLimit: 0,
+    });
+    view.rerender(pageElement());
+    await waitFor(() =>
+      expect(screen.queryAllByRole("switch")).toHaveLength(0),
+    );
+    expect(screen.getByRole("button", { name: "打开内容卡片筛选器" })).toBeTruthy();
+  });
+});
+
+function pageElement() {
+  return (
+    <QueryClientProvider client={testQueryClient}>
+      <I18nProvider>
+        <ConversationsPage
+          appShortcuts={[]}
+          onManualOpen={vi.fn()}
+          onOpenSettings={vi.fn()}
+          recordKind="session"
+        />
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}
+
+function renderPage() {
+  return render(pageElement());
+}
+
+/** jsdom 没有布局：给滚动容器一个稳定的有界视口，虚拟化才会真正生效。 */
+function stubLayout() {
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-render-safe-scroll-surface") ? 640 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get: () => 1200,
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get: () => 132,
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        if (!target.hasAttribute("data-render-safe-scroll-surface")) return;
+        queueMicrotask(() =>
+          this.callback(
+            [
+              {
+                target,
+                contentRect: {
+                  height: (target as HTMLElement).clientHeight,
+                  width: (target as HTMLElement).clientWidth,
+                },
+              } as ResizeObserverEntry,
+            ],
+            this as unknown as ResizeObserver,
+          ),
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+}
+
+const adapter: ConversationAdapter = {
+  capabilities: ["probe", "read_session"],
+  content_hash: "adapter-hash",
+  created_at: now,
+  enabled: true,
+  executable_path: "/tmp/codex-adapter",
+  id: "codex",
+  input_kinds: ["directory"],
+  kind: "external",
+  manifest_path: "/tmp/codex-adapter.json",
+  name: "Codex",
+  protocol_version: 1,
+  trust_state: "trusted",
+  trusted_hash: "adapter-hash",
+  updated_at: now,
+  version: "0.1.0",
+};
+
+function sessionListItems(): ConversationSessionListItem[] {
+  return [1, 2].map((index) => ({
+    adapter_id: "codex",
+    created_at: now,
+    external_id: `alpha-${index}`,
+    id: `alpha-session-${index}`,
+    imported_at: now,
+    missing: false,
+    project_path: "/repo/alpha",
+    source_id: "codex-live",
+    title: `Alpha 0${index}`,
+    turn_count: 1,
+    updated_at: now,
+  }));
+}
+
+function contentNode(
+  turnId: string,
+  partId: string,
+  nodeType: string,
+  semanticRole: string,
+  content: string,
+  renderer: ConversationContentNode["renderer"],
+  role: ConversationContentNode["role"],
+  nodeOrder: number,
+): ConversationContentNode {
+  return {
+    command_label: null,
+    content,
+    cwd: null,
+    exit_code: null,
+    language: null,
+    legacy_anchor_ids: [],
+    locator: { node_order: nodeOrder, part_id: partId, turn_id: turnId },
+    node_id: `${partId}-node`,
+    node_order: nodeOrder,
+    node_type: nodeType,
+    part_id: partId,
+    part_order: nodeOrder,
+    renderer,
+    role,
+    semantic_role: semanticRole,
+    source_execution_id: null,
+    status: null,
+    translated_content: null,
+    turn_id: turnId,
+    turn_order: 0,
+  };
+}
+
+function sessionDetail(sessionId: string): ConversationSessionDetail {
+  const session =
+    sessionListItems().find((item) => item.id === sessionId) ??
+    sessionListItems()[0]!;
+  const turnId = `turn-${sessionId}`;
+  const turnDetail: ConversationTurnDetail = {
+    parts: [],
+    projected_content_nodes: [
+      contentNode(
+        turnId,
+        "answer-part",
+        "codex.answer",
+        "answer",
+        "Final answer body.",
+        "markdown",
+        "assistant",
+        0,
+      ),
+      contentNode(
+        turnId,
+        "tool-part",
+        "codex.tool",
+        "tool",
+        "Tool output body.",
+        "plain",
+        "tool",
+        1,
+      ),
+    ],
+    turn: {
+      id: turnId,
+      imported_at: now,
+      prompt: "Prompt",
+      session_id: sessionId,
+      started_at: now,
+      title: "Turn",
+      turn_index: 0,
+    },
+  };
+  return { session, turns: [turnDetail] };
+}
+
+function searchHit(): ConversationSearchHit {
+  return {
+    block_id: "tool-part-node",
+    card_type: "codex.tool",
+    part_id: "tool-part",
+    turn_index: 0,
+    prompt_title: "config",
+    score: 10,
+    session: sessionListItems()[0]!,
+    snippet: "Tool output body.",
+    turn_id: `turn-${SESSION_ID}`,
+  };
+}
