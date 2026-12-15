@@ -224,6 +224,29 @@ export const settingsZh = {
     "多个宿主声明同一类卡片时自动聚合，改色一次对所有宿主生效。",
   "settings.conversation.contentCardColorsScoped": "宿主专属卡片",
   "settings.conversation.contentCardColorsHistorical": "历史卡片键",
+  "settings.conversation.contentCardSettingsTitle": "内容卡片",
+  "settings.conversation.contentCardSettingsHint":
+    "统一管理工具条外显数量、卡片顺序、配色与默认显示；排序同步驱动工具条、筛选器、导出弹窗与搜索。",
+  "settings.conversation.contentCardToolbarLimit": "工具条直接显示数量",
+  "settings.conversation.contentCardToolbarLimitHint":
+    "类型数不超过上限时全部显示；超出时按下方顺序优先外显，其余类型收起进筛选器。",
+  "settings.conversation.contentCardToolbarLimitZeroHint":
+    "当前上限为 0：全部卡片类型均收起于筛选器，工具条仅保留筛选按钮。",
+  "settings.conversation.contentCardRestoreDefaultOrder": "恢复默认排序",
+  "settings.conversation.contentCardListLabel": "卡片排序与属性",
+  "settings.conversation.contentCardDragHandleFor": "拖拽排序：{{label}}",
+  "settings.conversation.contentCardMoveTopFor": "置顶：{{label}}",
+  "settings.conversation.contentCardMoveUpFor": "上移：{{label}}",
+  "settings.conversation.contentCardMoveDownFor": "下移：{{label}}",
+  "settings.conversation.contentCardScopeAnswer": "固定骨架",
+  "settings.conversation.contentCardScopeShared": "共有过程",
+  "settings.conversation.contentCardScopeScoped": "宿主专属",
+  "settings.conversation.contentCardDefaultShow": "默认显示",
+  "settings.conversation.contentCardDefaultShowFor": "默认显示：{{label}}",
+  "settings.conversation.contentCardSplitter":
+    "以上前 {{count}} 项优先外显于会话工具条，按当前会话实际类型补位。",
+  "settings.conversation.contentCardHistoricalHint":
+    "未归属当前已注册分组的颜色键会保留在此，调整排序或开关不会删除它们。",
   "settings.conversation.addCardKind": "添加历史卡片类型",
   "settings.conversation.cardKindPlaceholder": "例如 custom-app.trace",
   "settings.conversation.contentFont": "对话内容字体",

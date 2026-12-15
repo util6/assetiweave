@@ -214,11 +214,13 @@ export function ConversationContentCardColorControl({
   );
 }
 
-function ConversationContentCardColorField({
+export function ConversationContentCardColorField({
+  hideLabel = false,
   label,
   onCommit,
   value,
 }: {
+  hideLabel?: boolean;
   label: string;
   onCommit: (value: string) => void;
   value: string;
@@ -244,7 +246,9 @@ function ConversationContentCardColorField({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <label
-        className="text-label-caps uppercase text-outline"
+        className={
+          hideLabel ? "sr-only" : "text-label-caps uppercase text-outline"
+        }
         htmlFor={textInputId}
       >
         {label}
