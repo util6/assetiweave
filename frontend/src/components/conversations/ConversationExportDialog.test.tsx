@@ -94,7 +94,6 @@ const allPrimaryVisible: ConversationContentVisibility = {
 };
 
 interface RenderOptions {
-  availableTypes?: readonly string[];
   contentCardOrder?: readonly string[] | null;
   contentTypeCounts?: Readonly<Record<string, number>>;
   defaultVisibility?: Record<string, boolean>;
@@ -103,7 +102,6 @@ interface RenderOptions {
 }
 
 async function renderExportDialog({
-  availableTypes = ["answer", "tool", "file-change", "mcp", "skill"],
   contentCardOrder = [],
   contentTypeCounts = primaryCounts,
   defaultVisibility = {},
@@ -115,7 +113,6 @@ async function renderExportDialog({
   render(
     <ConversationCardKindRegistryProvider>
       <ConversationExportDialog
-        availableTypes={availableTypes}
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
         contentCardOrder={contentCardOrder}
         contentTypeCounts={contentTypeCounts}
@@ -283,7 +280,6 @@ describe("ConversationExportDialog flat content filter panel", () => {
       tool: 3,
     };
     const { dialog } = await renderExportDialog({
-      availableTypes: Object.keys(manyCounts),
       contentTypeCounts: manyCounts,
     });
 

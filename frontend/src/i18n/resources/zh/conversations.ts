@@ -570,6 +570,12 @@ export const conversationsZh = {
   "conversation.content.filterSearchAria": "按名称或作用域搜索卡片类型",
   "conversation.content.filterSearchPlaceholder": "搜索类型或作用域…",
   "conversation.content.filterSearchEmpty": "没有匹配的卡片类型",
+  "conversation.content.filterScopeKeywordAnswer":
+    "answer skeleton fixed 固定骨架 回答",
+  "conversation.content.filterScopeKeywordShared":
+    "shared common 共有过程 共有 过程",
+  "conversation.content.filterScopeKeywordScoped":
+    "scoped host host-only 宿主专属 宿主 专属",
   "conversation.content.filterListAria": "当前可用的内容卡片类型",
   "conversation.content.filterFoldedSeparator":
     "折叠区 · 工具条仅外显前 {{count}} 项",

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ListFilter } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useId } from "react";
 import { createPortal } from "react-dom";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
@@ -16,46 +16,15 @@ import type {
   ConversationContentType,
   ConversationContentVisibility,
 } from "../../types";
+import { useAnchoredPopover } from "../common/useAnchoredPopover";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
-import { useConversationCardKindRegistry } from "./ConversationCardKindRegistry";
-import { conversationCardLabel } from "./conversationContentCardHelpers";
 import { ConversationContentFilterPanel } from "./ConversationContentFilterPanel";
 import { summarizeConversationContentFilter } from "./conversationContentFilterModel";
-import {
-  conversationContentToolbarOptions,
-  truncateConversationContentOptions,
-} from "./ConversationToolbarContentChips";
+import { truncateConversationContentOptions } from "./ConversationToolbarContentChips";
+import { useConversationContentToolbarOptions } from "./useConversationContentToolbarOptions";
 
 const POPOVER_WIDTH = 352;
-const VIEWPORT_PADDING = 12;
-const SIDE_OFFSET = 8;
-
-export function computeConversationFilterPopoverPosition(
-  triggerRect: { bottom: number; left: number; top: number },
-  viewportWidth: number,
-  viewportHeight: number,
-  popoverHeight: number,
-): { left: number; top: number } {
-  const width = Math.min(
-    POPOVER_WIDTH,
-    Math.max(0, viewportWidth - VIEWPORT_PADDING * 2),
-  );
-  const maxLeft = Math.max(
-    VIEWPORT_PADDING,
-    viewportWidth - width - VIEWPORT_PADDING,
-  );
-  const left = Math.min(Math.max(VIEWPORT_PADDING, triggerRect.left), maxLeft);
-  let top = Math.max(VIEWPORT_PADDING, triggerRect.bottom + SIDE_OFFSET);
-  if (
-    popoverHeight > 0 &&
-    top + popoverHeight > viewportHeight - VIEWPORT_PADDING &&
-    triggerRect.top - SIDE_OFFSET - popoverHeight >= VIEWPORT_PADDING
-  ) {
-    top = triggerRect.top - SIDE_OFFSET - popoverHeight;
-  }
-  return { left, top };
-}
 
 /**
  * Non-modal anchored content-card filter popover for the conversation detail
@@ -86,23 +55,17 @@ export function ConversationContentFilterPopover({
   t: Translator;
   visibility: ConversationContentVisibility;
 }) {
-  const { answerCard, groups } = useConversationCardKindRegistry();
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({
-    left: VIEWPORT_PADDING,
-    top: VIEWPORT_PADDING,
-  });
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
-  const popoverId = useId();
-
-  const options = conversationContentToolbarOptions({
-    answerLabel: conversationCardLabel(answerCard.groupKey, t),
+  const { open, position, popoverRef, setOpen, toggle, triggerRef } =
+    useAnchoredPopover({
+      width: POPOVER_WIDTH,
+    });
+  const { hasOptions, options } = useConversationContentToolbarOptions({
     contentCardOrder,
     contentTypeCounts,
-    groups,
     t,
   });
+  const popoverId = useId();
+
   const limit = normalizeContentCardToolbarLimit(contentCardToolbarLimit);
   const { foldedOptions } = truncateConversationContentOptions(options, limit);
   const summary = summarizeConversationContentFilter({
@@ -111,55 +74,7 @@ export function ConversationContentFilterPopover({
     visibility,
   });
 
-  const updatePosition = useCallback(() => {
-    if (!triggerRef.current || typeof window === "undefined") return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const popoverHeight =
-      popoverRef.current?.getBoundingClientRect().height ?? 0;
-    setPosition(
-      computeConversationFilterPopoverPosition(
-        rect,
-        window.innerWidth,
-        window.innerHeight,
-        popoverHeight,
-      ),
-    );
-  }, []);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    updatePosition();
-    const handleOutside = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (
-        popoverRef.current?.contains(target) ||
-        triggerRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("touchstart", handleOutside);
-    document.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("touchstart", handleOutside);
-      document.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
-  }, [open, updatePosition]);
-
-  if (options.length === 0) return null;
+  if (!hasOptions) return null;
 
   const tooltipText = summary.hasFoldedHidden
     ? t("conversation.content.filterFoldedHiddenTooltip", {
@@ -197,7 +112,7 @@ export function ConversationContentFilterPopover({
                 : "border-theme-control-border/75 bg-theme-control/65 text-theme-control-fg hover:bg-theme-control-hover",
             )}
             data-filter-state={summary.hasHidden ? "active" : "neutral"}
-            onClick={() => setOpen((current) => !current)}
+            onClick={toggle}
             ref={triggerRef}
             size="sm"
             type="button"
@@ -224,12 +139,16 @@ export function ConversationContentFilterPopover({
         ? createPortal(
             <div
               aria-label={t("conversation.content.filterPopoverAria")}
-              className="fixed z-[100] w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl border border-theme-card-border/80 bg-theme-card/95 p-3 text-on-surface shadow-[var(--theme-shadow-modal),0_0_26px_rgb(var(--theme-glow)/0.12),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
+              className="fixed z-[100] rounded-2xl border border-theme-card-border/80 bg-theme-card/95 p-3 text-on-surface shadow-[var(--theme-shadow-modal),0_0_26px_rgb(var(--theme-glow)/0.12),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
               data-content-filter-popover=""
               id={popoverId}
               ref={popoverRef}
               role="dialog"
-              style={{ left: position.left, top: position.top }}
+              style={{
+                left: position.left,
+                top: position.top,
+                width: position.width,
+              }}
             >
               <ConversationContentFilterPanel
                 colors={colors}

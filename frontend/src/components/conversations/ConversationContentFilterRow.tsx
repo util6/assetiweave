@@ -74,7 +74,6 @@ export function ConversationContentFilterRow({
       aria-label={option.label}
       className="group flex min-w-0 items-center gap-1 rounded-xl border border-transparent px-1 py-0.5 transition-[background-color,border-color] duration-200 hover:border-theme-control-border/55 hover:bg-theme-control-hover/55 focus-within:border-theme-control-border/55 focus-within:bg-theme-control-hover/55"
       data-content-filter-key={option.key}
-      data-content-filter-row={option.key}
       role="listitem"
     >
       <Button
@@ -84,7 +83,7 @@ export function ConversationContentFilterRow({
           type: option.label,
         })}
         className={clsx(
-          "h-9 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2 text-left font-medium",
+          "h-9 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2 text-left font-medium transition-[transform,background-color,color] duration-200 hover:-translate-y-px active:translate-y-0",
           checked ? "text-on-surface" : "text-on-surface-variant opacity-80",
         )}
         onClick={() => onToggle(option.key, !checked)}
@@ -155,7 +154,7 @@ export function ConversationContentFilterRow({
         aria-label={t("conversation.content.filterRowIsolateAria", {
           type: option.label,
         })}
-        className="h-8 shrink-0 rounded-full px-2.5 text-caption text-on-surface-variant opacity-0 transition-[opacity,background-color,color] duration-200 hover:bg-theme-control-hover hover:text-on-surface focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
+        className="h-8 shrink-0 rounded-full px-2.5 text-caption text-on-surface-variant opacity-0 transition-[transform,opacity,background-color,color] duration-200 hover:-translate-y-px hover:bg-theme-control-hover hover:text-on-surface active:translate-y-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
         onClick={() => onIsolate(option.key)}
         size="sm"
         type="button"

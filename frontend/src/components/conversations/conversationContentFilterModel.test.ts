@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { Translator } from "../../i18n/I18nProvider";
 import type {
   ConversationCardKindDefinition,
   ConversationContentVisibility,
 } from "../../types";
 import { buildConversationCardRegistry } from "./ConversationCardKindRegistry";
 import {
+  conversationContentScopeKeywords,
   diffConversationContentVisibility,
   filterConversationContentOptions,
   isConversationContentOptionDefaultHidden,
@@ -76,6 +78,25 @@ const options = [
   skillOption,
 ];
 
+const zhScopeKeywords = {
+  answer: "answer skeleton fixed 固定骨架 回答",
+  scoped: "scoped host host-only 宿主专属 宿主 专属",
+  shared: "shared common 共有过程 共有 过程",
+};
+
+const enScopeKeywords = {
+  answer: "answer skeleton fixed",
+  scoped: "scoped host host-only",
+  shared: "shared common process",
+};
+
+const scopeKeywordMessages: Record<string, string> = {
+  "conversation.content.filterScopeKeywordAnswer": zhScopeKeywords.answer,
+  "conversation.content.filterScopeKeywordScoped": zhScopeKeywords.scoped,
+  "conversation.content.filterScopeKeywordShared": zhScopeKeywords.shared,
+};
+const t: Translator = (key) => scopeKeywordMessages[key] ?? key;
+
 describe("summarizeConversationContentFilter", () => {
   it("reports neutral state when every available type is visible", () => {
     const summary = summarizeConversationContentFilter({
@@ -144,42 +165,69 @@ describe("shouldShowConversationContentFoldedSeparator", () => {
   });
 });
 
+describe("conversationContentScopeKeywords", () => {
+  it("reads localized scope keywords from the translator", () => {
+    expect(conversationContentScopeKeywords(t)).toEqual(zhScopeKeywords);
+  });
+});
+
 describe("filterConversationContentOptions", () => {
   it("returns every option in order for a blank query", () => {
-    expect(filterConversationContentOptions(options, "   ")).toEqual(options);
+    expect(
+      filterConversationContentOptions(options, "   ", zhScopeKeywords),
+    ).toEqual(options);
   });
 
   it("filters by localized label", () => {
     expect(
-      filterConversationContentOptions(options, "文件").map((item) => item.key),
+      filterConversationContentOptions(options, "文件", zhScopeKeywords).map(
+        (item) => item.key,
+      ),
     ).toEqual(["file-change"]);
   });
 
   it("filters by host scope keyword and host name", () => {
     expect(
-      filterConversationContentOptions(options, "scoped").map(
+      filterConversationContentOptions(options, "scoped", zhScopeKeywords).map(
         (item) => item.key,
       ),
     ).toEqual(["mcp", "skill"]);
     expect(
-      filterConversationContentOptions(options, "codex").map(
+      filterConversationContentOptions(options, "codex", zhScopeKeywords).map(
         (item) => item.key,
       ),
     ).toEqual(["skill"]);
     expect(
-      filterConversationContentOptions(options, "共有过程").map(
-        (item) => item.key,
-      ),
+      filterConversationContentOptions(
+        options,
+        "共有过程",
+        zhScopeKeywords,
+      ).map((item) => item.key),
     ).toEqual(["file-change", "tool"]);
   });
 
   it("matches every whitespace-separated keyword", () => {
     expect(
-      filterConversationContentOptions(options, "codex skill").map(
+      filterConversationContentOptions(
+        options,
+        "codex skill",
+        zhScopeKeywords,
+      ).map((item) => item.key),
+    ).toEqual(["skill"]);
+    expect(
+      filterConversationContentOptions(options, "codex 文件", zhScopeKeywords),
+    ).toEqual([]);
+  });
+
+  it("matches only the localized scope keywords passed by the caller", () => {
+    expect(
+      filterConversationContentOptions(options, "共有过程", enScopeKeywords),
+    ).toEqual([]);
+    expect(
+      filterConversationContentOptions(options, "shared", enScopeKeywords).map(
         (item) => item.key,
       ),
-    ).toEqual(["skill"]);
-    expect(filterConversationContentOptions(options, "codex 文件")).toEqual([]);
+    ).toEqual(["file-change", "tool"]);
   });
 });
 
@@ -253,15 +301,6 @@ describe("resolveConversationContentFilterAction", () => {
       skill: false,
       tool: true,
     });
-  });
-
-  it("can target a non-default answer key", () => {
-    expect(
-      resolveConversationContentFilterAction(
-        { type: "answerOnly" },
-        { answerKey: "answer", keys: ["answer", "tool"], visibility: {} },
-      ),
-    ).toEqual({ answer: true, tool: false });
   });
 });
 

@@ -19,7 +19,7 @@ import {
   type ConversationContentBlock,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
-import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
+import { ConversationContentFilterPanelForm } from "../../components/conversations/ConversationContentFilterPanelForm";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { DebouncedToolbarSearch } from "../../components/common/DataToolbar";
 import { I18nProvider } from "../../i18n/I18nProvider";
@@ -1444,7 +1444,7 @@ describe("MarkdownContent", () => {
     );
   });
 
-  it("renders switches only for card types available in the current content scope", () => {
+  it("renders filter rows only for card types available in the current content scope", () => {
     const visibility: ConversationContentVisibility = {
       answer: true,
       code: true,
@@ -1453,9 +1453,9 @@ describe("MarkdownContent", () => {
       tool: true,
     };
     const filterHtml = renderToStaticMarkup(
-      <ConversationContentFilter
-        availableTypes={["answer", "code", "codex.skill"]}
-        onChange={vi.fn()}
+      <ConversationContentFilterPanelForm
+        contentTypeCounts={{ answer: 1, code: 1, "codex.skill": 1 }}
+        onVisibilityChange={vi.fn()}
         t={t}
         visibility={visibility}
       />,
@@ -2295,7 +2295,6 @@ describe("MarkdownContent", () => {
   it("renders an export dialog that reuses content visibility controls", () => {
     const html = renderToStaticMarkup(
       <ConversationExportDialog
-        availableTypes={["answer", "code"]}
         contentCardColors={{
           answer: "#facc15",
           code: "#60a5fa",
@@ -2303,6 +2302,7 @@ describe("MarkdownContent", () => {
           result: "#34d399",
           tool: "#22c55e",
         }}
+        contentTypeCounts={{ answer: 1, code: 1 }}
         exporting={false}
         mode="turns"
         onClose={vi.fn()}
@@ -2343,13 +2343,19 @@ describe("MarkdownContent", () => {
 
     render(
       <ConversationExportDialog
-        availableTypes={["answer", "code", "command", "result", "tool"]}
         contentCardColors={{
           answer: "#facc15",
           code: "#60a5fa",
           command: "#f59e0b",
           result: "#34d399",
           tool: "#22c55e",
+        }}
+        contentTypeCounts={{
+          answer: 1,
+          code: 1,
+          command: 1,
+          result: 1,
+          tool: 1,
         }}
         exporting={false}
         mode="session"
