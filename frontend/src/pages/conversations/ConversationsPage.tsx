@@ -1590,6 +1590,7 @@ export function ConversationsPage({
         commitDelayMs={CONTENT_SEARCH_COMMIT_DELAY_MS}
         commitImmediatelyWhen={isConversationShortIdQuery}
         contentCardColors={appSettings.conversations.contentCardColors}
+        contentCardOrder={appSettings.conversations.contentCardOrder}
         includePrompts={effectiveContentSearchIncludesPrompts}
         loading={effectiveContentSearchLoading}
         loadingMore={effectiveContentSearchLoadingMore}

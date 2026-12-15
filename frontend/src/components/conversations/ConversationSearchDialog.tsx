@@ -47,6 +47,8 @@ export interface ConversationSearchDialogProps {
   commitDelayMs?: number;
   commitImmediatelyWhen?: (value: string) => boolean;
   contentCardColors: ConversationContentCardColorSettings;
+  /** Global card order consumed by the search filter bar card-type chips. */
+  contentCardOrder?: readonly string[] | null;
   includePrompts: boolean;
   loading: boolean;
   loadingMore?: boolean;
@@ -87,6 +89,7 @@ export function ConversationSearchDialog({
   commitDelayMs: _commitDelayMs,
   commitImmediatelyWhen,
   contentCardColors,
+  contentCardOrder,
   includePrompts,
   loading,
   loadingMore = false,
@@ -681,6 +684,7 @@ export function ConversationSearchDialog({
             adapterId={draftAdapterId}
             appMetaById={appMetaById}
             contentCardColors={contentCardColors}
+            contentCardOrder={contentCardOrder}
             hasPendingFilterChanges={hasPendingFilterChanges}
             includePrompts={draftIncludesPrompts}
             itemRefs={itemRefs}

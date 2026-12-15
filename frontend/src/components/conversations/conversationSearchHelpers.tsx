@@ -11,6 +11,7 @@ import type {
   ConversationSearchCardType,
   ConversationSearchHit,
 } from "../../types";
+import { orderConversationCardGroups } from "../../store/settings/contentCardPreferences";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import { conversationCardLabel } from "./ConversationContentCards";
 import {
@@ -66,7 +67,8 @@ export function conversationSearchHitGroupKey(
       );
 }
 
-export type ConversationSearchChipKind = "prompt" | "answer" | "shared" | "scoped";
+export type ConversationSearchChipKind =
+  "prompt" | "answer" | "shared" | "scoped";
 
 export interface ConversationSearchFilterChip {
   /** Aggregate key: `prompt`, `answer`, a shared key, or a scoped key. */
@@ -85,6 +87,8 @@ export interface ConversationSearchFilterChip {
 
 export interface ConversationSearchFilterChipOptions {
   availableCardKinds: string[];
+  /** Global card order; sorts every chip after the fixed `Prompt` slot. */
+  contentCardOrder?: readonly string[] | null;
   countByKind: ReadonlyMap<string, number>;
   definitions?: ReadonlyMap<string, ConversationCardKindDefinition>;
   groups?: ConversationCardGroup[];
@@ -105,11 +109,13 @@ function chipMembersForGroup(
 }
 
 /**
- * Unified filter chips: two fixed skeletons (`Prompt`, `Answer`) followed by
- * one pill per shared aggregate and one per single-host aggregate.
+ * Unified filter chips: the fixed search-only `Prompt` slot first, followed
+ * by the sortable `Answer` skeleton, shared aggregates and single-host
+ * aggregates ordered by the global `contentCardOrder` (default order fallback).
  */
 export function buildConversationSearchFilterChips({
   availableCardKinds,
+  contentCardOrder,
   countByKind,
   definitions,
   groups = [],
@@ -119,32 +125,30 @@ export function buildConversationSearchFilterChips({
   selectedSemanticRoles,
   t,
 }: ConversationSearchFilterChipOptions): ConversationSearchFilterChip[] {
-  const chips: ConversationSearchFilterChip[] = [
-    {
-      active: includePrompts,
-      count: promptHitCount,
-      group: null,
-      iconHint: null,
-      key: "prompt",
-      kind: "prompt",
-      label: t("conversation.search.card.prompt"),
-      memberIds: ["prompt"],
-      renderer: "plain",
-    },
-    {
-      active:
-        selectedCardKinds.includes(ANSWER_CONVERSATION_CARD.groupKey) ||
-        selectedSemanticRoles.includes(ANSWER_CONVERSATION_CARD.groupKey),
-      count: countByKind.get(ANSWER_CONVERSATION_CARD.groupKey) ?? 0,
-      group: null,
-      iconHint: ANSWER_CONVERSATION_CARD.iconHint,
-      key: ANSWER_CONVERSATION_CARD.groupKey,
-      kind: "answer",
-      label: conversationCardLabel(ANSWER_CONVERSATION_CARD.groupKey, t),
-      memberIds: [ANSWER_CONVERSATION_CARD.groupKey],
-      renderer: ANSWER_CONVERSATION_CARD.renderer,
-    },
-  ];
+  const promptChip: ConversationSearchFilterChip = {
+    active: includePrompts,
+    count: promptHitCount,
+    group: null,
+    iconHint: null,
+    key: "prompt",
+    kind: "prompt",
+    label: t("conversation.search.card.prompt"),
+    memberIds: ["prompt"],
+    renderer: "plain",
+  };
+  const answerChip: ConversationSearchFilterChip = {
+    active:
+      selectedCardKinds.includes(ANSWER_CONVERSATION_CARD.groupKey) ||
+      selectedSemanticRoles.includes(ANSWER_CONVERSATION_CARD.groupKey),
+    count: countByKind.get(ANSWER_CONVERSATION_CARD.groupKey) ?? 0,
+    group: null,
+    iconHint: ANSWER_CONVERSATION_CARD.iconHint,
+    key: ANSWER_CONVERSATION_CARD.groupKey,
+    kind: "answer",
+    label: conversationCardLabel(ANSWER_CONVERSATION_CARD.groupKey, t),
+    memberIds: [ANSWER_CONVERSATION_CARD.groupKey],
+    renderer: ANSWER_CONVERSATION_CARD.renderer,
+  };
 
   const rawIdsByKey = new Map<string, string[]>();
   for (const kind of availableCardKinds) {
@@ -160,7 +164,8 @@ export function buildConversationSearchFilterChips({
   const shared: ConversationSearchFilterChip[] = [];
   const scoped: ConversationSearchFilterChip[] = [];
   for (const [key, rawIds] of rawIdsByKey) {
-    const group = groups.find((candidate) => candidate.groupKey === key) ?? null;
+    const group =
+      groups.find((candidate) => candidate.groupKey === key) ?? null;
     const memberIds = chipMembersForGroup(group, rawIds);
     const definition =
       definitions?.get(memberIds[0] ?? key) ?? definitions?.get(key);
@@ -180,7 +185,8 @@ export function buildConversationSearchFilterChips({
         definition?.label ??
         conversationCardLabel(key, t),
       memberIds,
-      renderer: group?.primaryRenderer ?? definition?.default_renderer ?? "plain",
+      renderer:
+        group?.primaryRenderer ?? definition?.default_renderer ?? "plain",
     };
     if (kind === "shared") shared.push(chip);
     else scoped.push(chip);
@@ -190,7 +196,20 @@ export function buildConversationSearchFilterChips({
     left: ConversationSearchFilterChip,
     right: ConversationSearchFilterChip,
   ) => left.key.localeCompare(right.key);
-  return [...chips, ...shared.sort(byKey), ...scoped.sort(byKey)];
+  const sortableChips = [
+    answerChip,
+    ...shared.sort(byKey),
+    ...scoped.sort(byKey),
+  ];
+  const orderedSortable = orderConversationCardGroups(
+    sortableChips.map((chip) => ({
+      chip,
+      groupKey: chip.key,
+      kind: chip.kind === "shared" ? ("shared" as const) : ("scoped" as const),
+    })),
+    contentCardOrder,
+  ).map((entry) => entry.chip);
+  return [promptChip, ...orderedSortable];
 }
 
 /**

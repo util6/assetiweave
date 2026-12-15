@@ -107,6 +107,40 @@ describe("buildConversationSearchFilterChips", () => {
     ]);
   });
 
+  it("orders sortable chips by the global card order while keeping Prompt first", () => {
+    const ordered = buildConversationSearchFilterChips({
+      availableCardKinds: [
+        "answer",
+        "codex.skill",
+        "cursor.skill",
+        "cursor.checkpoint",
+        "codex.mcp",
+      ],
+      contentCardOrder: ["prompt", "skill", "checkpoint"],
+      countByKind: new Map([
+        ["answer", 1],
+        ["skill", 2],
+        ["checkpoint", 1],
+        ["mcp", 1],
+      ]),
+      definitions: registry.definitions,
+      groups: registry.groups,
+      includePrompts: true,
+      promptHitCount: 1,
+      selectedCardKinds: [],
+      selectedSemanticRoles: [],
+      t,
+    });
+
+    expect(ordered.map((chip) => chip.key)).toEqual([
+      "prompt",
+      "skill",
+      "checkpoint",
+      "answer",
+      "mcp",
+    ]);
+  });
+
   it("collapses a cross-host kind into one shared chip carrying the summed count", () => {
     const shared = chips.filter((chip) => chip.key === "skill");
     expect(shared).toHaveLength(1);
@@ -144,7 +178,9 @@ describe("buildConversationSearchFilterChips", () => {
       selectedSemanticRoles: ["skill"],
       t,
     });
-    expect(sharedActive.find((chip) => chip.key === "skill")?.active).toBe(true);
+    expect(sharedActive.find((chip) => chip.key === "skill")?.active).toBe(
+      true,
+    );
 
     const scopedActive = buildConversationSearchFilterChips({
       availableCardKinds: ["cursor.checkpoint"],
