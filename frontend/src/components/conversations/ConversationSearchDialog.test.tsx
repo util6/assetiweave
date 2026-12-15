@@ -545,6 +545,46 @@ describe("ConversationSearchDialog", () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
+  it("orders filter bar chips by the global card order while keeping Prompt first", () => {
+    const searchResult: ConversationSearchResultState = {
+      cardKinds: ["answer", "tool", "command", "mcp"],
+      hits: [dummyHit],
+      includePrompts: true,
+      query: "config",
+      recordKind: "session",
+      semanticRoles: [],
+      totalCount: 1,
+    };
+
+    render(
+      <ConversationSearchDialog
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        contentCardOrder={["mcp", "command"]}
+        includePrompts={true}
+        loading={false}
+        onCardKindToggle={vi.fn()}
+        onClose={vi.fn()}
+        onOpenHit={vi.fn()}
+        onQueryChange={vi.fn()}
+        onPromptToggle={vi.fn()}
+        onSemanticRoleToggle={vi.fn()}
+        onShowAllCardTypes={vi.fn()}
+        open={true}
+        query="config"
+        result={searchResult}
+        selectedCardKinds={[]}
+        selectedSemanticRoles={[]}
+        t={dummyTranslator}
+      />,
+    );
+
+    const chipKeys = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-search-filter-chip]"),
+      (chip) => chip.getAttribute("data-search-filter-chip"),
+    );
+    expect(chipKeys).toEqual(["prompt", "mcp", "command", "answer", "tool"]);
+  });
+
   it("adds a lightweight system badge only to system prompt hits", () => {
     const renderDialog = (hit: ConversationSearchHit) => {
       const result: ConversationSearchResultState = {

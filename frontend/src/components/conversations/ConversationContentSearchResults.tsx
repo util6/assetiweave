@@ -37,6 +37,8 @@ export interface ConversationContentSearchResultsProps {
   adapterId?: string | null;
   appMetaById?: ReadonlyMap<string, ConversationSearchAppChipMeta>;
   contentCardColors: ConversationContentCardColorSettings;
+  /** Global card order; sorts every filter chip after the fixed Prompt slot. */
+  contentCardOrder?: readonly string[] | null;
   hasPendingFilterChanges?: boolean;
   includePrompts: boolean;
   itemRefs?: RefObject<Map<string, HTMLElement>>;
@@ -65,6 +67,7 @@ export const ConversationContentSearchResults = memo(
     adapterId,
     appMetaById,
     contentCardColors,
+    contentCardOrder,
     hasPendingFilterChanges = false,
     includePrompts,
     itemRefs,
@@ -135,6 +138,7 @@ export const ConversationContentSearchResults = memo(
     const { promptHitCount, countByKind } = countHitsByKind(hits, definitions);
     const filterChips = buildConversationSearchFilterChips({
       availableCardKinds,
+      contentCardOrder,
       countByKind,
       definitions,
       groups,
