@@ -89,7 +89,7 @@ import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
 import { IconCenterSettingsPanel } from "./IconCenterSettingsPanel";
 import { AiBindingSummaryCard } from "../runtime/bindings/AiBindingSummaryCard";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
-import { ConversationContentCardColorControl } from "./ConversationContentCardColors";
+import { ConversationContentCardSettings } from "./ConversationContentCardSettings";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { useSettingsPanelController } from "../../hooks/settings/useSettingsPanelController";
 import { headerTabLabel, railLabel, subNavLabel } from "../../i18n/navigation";
@@ -1884,21 +1884,23 @@ export function GlobalSettingsDialog({
                     value={settings.conversations.sessionBrowserFontSize}
                   />
                 </SettingRow>
-                <SettingRow
-                  icon={<Palette size={18} />}
-                  label={t("settings.conversation.contentCardColors")}
-                >
-                  <ConversationContentCardColorControl
-                    onChange={(colors) =>
-                      updateSetting("conversations", {
-                        ...settings.conversations,
-                        contentCardColors: colors,
-                      })
-                    }
-                    t={t}
-                    value={settings.conversations.contentCardColors}
-                  />
-                </SettingRow>
+                <ConversationContentCardSettings
+                  onChange={(next) =>
+                    updateSetting("conversations", {
+                      ...settings.conversations,
+                      ...next,
+                    })
+                  }
+                  t={t}
+                  value={{
+                    contentCardColors: settings.conversations.contentCardColors,
+                    contentCardDefaultVisibility:
+                      settings.conversations.contentCardDefaultVisibility,
+                    contentCardOrder: settings.conversations.contentCardOrder,
+                    contentCardToolbarLimit:
+                      settings.conversations.contentCardToolbarLimit,
+                  }}
+                />
                 <SettingRow
                   icon={<Type size={18} />}
                   label={t("settings.conversation.contentFont")}
