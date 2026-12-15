@@ -8,6 +8,7 @@ import {
   diffConversationContentVisibility,
   filterConversationContentOptions,
   isConversationContentOptionDefaultHidden,
+  resolveConversationContentDefaultChanges,
   resolveConversationContentFilterAction,
   resolveConversationContentFilterChanges,
   shouldShowConversationContentFoldedSeparator,
@@ -308,5 +309,44 @@ describe("default-hidden awareness", () => {
     expect(isConversationContentOptionDefaultHidden(answerOption, {})).toBe(
       false,
     );
+  });
+});
+
+describe("resolveConversationContentDefaultChanges", () => {
+  it("restores global defaults with group member-key inheritance from a draft visibility", () => {
+    expect(
+      resolveConversationContentDefaultChanges({
+        defaultVisibility: { mcp: false, "codex.skill": false },
+        options,
+        visibility: {
+          answer: true,
+          "file-change": false,
+          mcp: true,
+          skill: true,
+          tool: false,
+        },
+      }),
+    ).toEqual([
+      { checked: true, key: "file-change" },
+      { checked: true, key: "tool" },
+      { checked: false, key: "mcp" },
+      { checked: false, key: "skill" },
+    ]);
+  });
+
+  it("returns no writes when the draft already matches the global defaults", () => {
+    expect(
+      resolveConversationContentDefaultChanges({
+        defaultVisibility: { tool: false },
+        options,
+        visibility: {
+          answer: true,
+          "file-change": true,
+          mcp: true,
+          skill: true,
+          tool: false,
+        },
+      }),
+    ).toEqual([]);
   });
 });

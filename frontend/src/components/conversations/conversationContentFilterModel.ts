@@ -220,3 +220,33 @@ export function resolveConversationContentFilterChanges(
     visibility: context.visibility,
   });
 }
+
+/**
+ * Returns the explicit draft writes needed to restore the global default
+ * visibility (resolved per aggregate group, honoring member-key inheritance)
+ * for every available option.
+ */
+export function resolveConversationContentDefaultChanges({
+  defaultVisibility,
+  options,
+  visibility,
+}: {
+  defaultVisibility:
+    Readonly<ConversationCardDefaultVisibility> | null | undefined;
+  options: readonly ConversationContentFilterOption[];
+  visibility: Readonly<ConversationContentVisibility> | null | undefined;
+}): ConversationContentVisibilityChange[] {
+  const changes: ConversationContentVisibilityChange[] = [];
+  for (const option of options) {
+    const next =
+      resolveConversationCardDefaultVisibility(
+        option.key,
+        defaultVisibility,
+        option.group,
+      ) ?? true;
+    if (next !== isConversationContentVisible(visibility, option.key)) {
+      changes.push({ checked: next, key: option.key });
+    }
+  }
+  return changes;
+}

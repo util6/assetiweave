@@ -43,7 +43,7 @@ import {
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
-import { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
+import { conversationContentTypeCountsForTurns } from "../../components/conversations/conversationContentCardHelpers";
 import { useConversationContentVisibility } from "./useConversationContentVisibility";
 import {
   buildConversationTurnPresentation,
@@ -524,8 +524,8 @@ export function ConversationsPage({
     [sessionDetail],
   );
   const selectedTurnCount = selectedTurnIds.size;
-  const exportAvailableContentTypes = useMemo(() => {
-    if (!exportDialog || !sessionDetail) return [];
+  const exportContentTypeCounts = useMemo(() => {
+    if (!exportDialog || !sessionDetail) return {};
     const selectedIds = new Set(exportDialog.turnIds);
     const turnDetails =
       exportDialog.mode === "turns"
@@ -533,8 +533,9 @@ export function ConversationsPage({
             selectedIds.has(turnDetail.turn.id),
           )
         : sessionDetail.turns;
-    return conversationContentTypesForTurns(turnDetails);
+    return conversationContentTypeCountsForTurns(turnDetails);
   }, [exportDialog, sessionDetail]);
+  const exportAvailableContentTypes = Object.keys(exportContentTypeCounts);
   const conversationStyle = useMemo(
     () =>
       ({
@@ -1653,6 +1654,11 @@ export function ConversationsPage({
         <ConversationExportDialog
           availableTypes={exportAvailableContentTypes}
           contentCardColors={appSettings.conversations.contentCardColors}
+          contentCardOrder={appSettings.conversations.contentCardOrder}
+          contentTypeCounts={exportContentTypeCounts}
+          defaultVisibility={
+            appSettings.conversations.contentCardDefaultVisibility
+          }
           exporting={exporting}
           mode={exportDialog.mode}
           onClose={() => setExportDialog(null)}
