@@ -25,6 +25,7 @@ jobs:
       docs_only: ${{ steps.impact.outputs.docs_only }}
       is_full: ${{ steps.impact.outputs.is_full }}
       run_guards: ${{ steps.impact.outputs.run_guards }}
+      run_rust_guards: ${{ steps.impact.outputs.run_rust_guards }}
       run_frontend: ${{ steps.impact.outputs.run_frontend }}
       run_rust: ${{ steps.impact.outputs.run_rust }}
       run_rust_full_workspace: ${{ steps.impact.outputs.run_rust_full_workspace }}
@@ -189,7 +190,7 @@ jobs:
   rust:
     name: Rust
     needs: [changes]
-    if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
+    if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
@@ -234,22 +235,27 @@ jobs:
         run: pnpm rust:fmt
 
       - name: Check module boundaries
-        if: needs.changes.outputs.run_rust == 'true'
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true'
         run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 pnpm check:boundaries
 
       - name: Check plugin architecture guards
-        if: needs.changes.outputs.run_rust == 'true'
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true'
         run: pnpm plugin-guards:check
 
       - name: Test module boundary guards
-        if: needs.changes.outputs.run_rust == 'true'
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true'
         run: pnpm test:boundaries
+
+      - name: Test Rust guard scripts
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true'
+        run: node --test scripts/check-backend-line-limits.test.mjs scripts/check-private-task-events.test.mjs scripts/line-limits.test.mjs
 
       - name: Check surface matrix
         if: needs.changes.outputs.is_full == 'true' || needs.changes.outputs.rust_has_desktop == 'true'
         run: pnpm check:surface-matrix
 
-      - name: Clippy
+      - name: Resolve Rust crate scope
+        id: scope
         if: needs.changes.outputs.run_rust == 'true'
         env:
           AFFECTED_CRATES: ${{ needs.changes.outputs.affected_crates }}
@@ -257,25 +263,19 @@ jobs:
           IS_FULL: ${{ needs.changes.outputs.is_full }}
         run: |
           if [ "$IS_FULL" = "true" ] || [ "$RUN_FULL_WORKSPACE" = "true" ] || [ "$AFFECTED_CRATES" = "[]" ]; then
-            pnpm rust:clippy
+            echo "flags=--workspace" >> "$GITHUB_OUTPUT"
           else
             flags=$(node -e "const cs = JSON.parse(process.env.AFFECTED_CRATES); console.log(cs.map(c => '-p ' + c).join(' '));")
-            cargo clippy $flags --all-targets -- -D warnings
+            echo "flags=$flags" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Clippy
+        if: needs.changes.outputs.run_rust == 'true'
+        run: cargo clippy ${{ steps.scope.outputs.flags }} --all-targets -- -D warnings
 
       - name: Test Rust crates
         if: needs.changes.outputs.run_rust == 'true'
-        env:
-          AFFECTED_CRATES: ${{ needs.changes.outputs.affected_crates }}
-          RUN_FULL_WORKSPACE: ${{ needs.changes.outputs.run_rust_full_workspace }}
-          IS_FULL: ${{ needs.changes.outputs.is_full }}
-        run: |
-          if [ "$IS_FULL" = "true" ] || [ "$RUN_FULL_WORKSPACE" = "true" ] || [ "$AFFECTED_CRATES" = "[]" ]; then
-            cargo nextest run --profile ci --workspace
-          else
-            flags=$(node -e "const cs = JSON.parse(process.env.AFFECTED_CRATES); console.log(cs.map(c => '-p ' + c).join(' '));")
-            cargo nextest run --profile ci $flags
-          fi
+        run: cargo nextest run --profile ci ${{ steps.scope.outputs.flags }}
 
       - name: Check dependency advisories and bans
         if: needs.changes.outputs.run_rust == 'true'

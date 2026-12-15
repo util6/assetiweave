@@ -48,8 +48,14 @@ test("verification plan maps frontend, rust crate, and docs-only impacts accurat
 
   const frontendPlan = buildVerificationPlan(analyzeImpact(["frontend/src/App.tsx"]));
   assert.ok(frontendPlan.some((s) => s.id === "frontend:test" && s.mutexGroup === "frontend-test"));
+  assert.ok(frontendPlan.some((s) => s.id === "frontend:artifacts-test"));
   assert.ok(frontendPlan.some((s) => s.id === "frontend:build" && s.mutexGroup === "frontend-test"));
   assert.ok(!frontendPlan.some((s) => s.id.startsWith("rust:")));
+
+  const rustGuardsPlan = buildVerificationPlan(analyzeImpact(["scripts/check-backend-line-limits.mjs"]));
+  assert.ok(rustGuardsPlan.some((s) => s.id === "rust:guard-self-tests"));
+  assert.ok(!rustGuardsPlan.some((s) => s.id === "rust:clippy"));
+  assert.ok(!rustGuardsPlan.some((s) => s.id === "rust:test"));
 
   const cratePlan = buildVerificationPlan(analyzeImpact(["backend/cli/src/main.rs"]));
   const clippyStep = cratePlan.find((s) => s.id === "rust:clippy");

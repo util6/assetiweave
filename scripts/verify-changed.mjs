@@ -107,6 +107,13 @@ export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT
         timeoutMs,
       },
       {
+        id: "frontend:artifacts-test",
+        label: "Build artifact tooling tests",
+        command: pnpmCmd,
+        args: ["artifacts:test"],
+        timeoutMs,
+      },
+      {
         id: "frontend:build",
         label: "Frontend production build",
         command: pnpmCmd,
@@ -164,15 +171,8 @@ export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT
     );
   }
 
-  if (impact.run_rust) {
+  if (impact.run_rust || impact.run_rust_guards) {
     steps.push(
-      {
-        id: "rust:fmt",
-        label: "Rust formatting check",
-        command: pnpmCmd,
-        args: ["rust:fmt"],
-        timeoutMs,
-      },
       {
         id: "rust:boundaries",
         label: "Module boundary checks",
@@ -195,7 +195,29 @@ export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT
         args: ["test:boundaries"],
         timeoutMs,
       },
+      {
+        id: "rust:guard-self-tests",
+        label: "Backend/line-limit guard script tests",
+        command: process.execPath,
+        args: [
+          "--test",
+          "scripts/check-backend-line-limits.test.mjs",
+          "scripts/check-private-task-events.test.mjs",
+          "scripts/line-limits.test.mjs",
+        ],
+        timeoutMs,
+      },
     );
+  }
+
+  if (impact.run_rust) {
+    steps.push({
+      id: "rust:fmt",
+      label: "Rust formatting check",
+      command: pnpmCmd,
+      args: ["rust:fmt"],
+      timeoutMs,
+    });
 
     if (impact.is_full || impact.rust_has_desktop) {
       steps.push({
@@ -208,46 +230,27 @@ export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT
     }
 
     const crates = impact.affected_crates ?? [];
-    if (impact.is_full || impact.run_rust_full_workspace || crates.length === 0) {
-      steps.push(
-        {
-          id: "rust:clippy",
-          label: "Rust workspace clippy",
-          command: cargoCmd,
-          args: ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
-          mutexGroup: "cargo",
-          timeoutMs,
-        },
-        {
-          id: "rust:test",
-          label: "Rust workspace tests (nextest)",
-          command: cargoCmd,
-          args: ["nextest", "run", "--workspace", "-E", "not binary(providers_live_verify)"],
-          mutexGroup: "cargo",
-          timeoutMs,
-        },
-      );
-    } else {
-      const crateFlags = crates.flatMap((c) => ["-p", c]);
-      steps.push(
-        {
-          id: "rust:clippy",
-          label: `Rust clippy (${crates.join(", ")})`,
-          command: cargoCmd,
-          args: ["clippy", ...crateFlags, "--all-targets", "--", "-D", "warnings"],
-          mutexGroup: "cargo",
-          timeoutMs,
-        },
-        {
-          id: "rust:test",
-          label: `Rust tests (${crates.join(", ")})`,
-          command: cargoCmd,
-          args: ["nextest", "run", ...crateFlags, "-E", "not binary(providers_live_verify)"],
-          mutexGroup: "cargo",
-          timeoutMs,
-        },
-      );
-    }
+    const isWorkspaceScope = impact.is_full || impact.run_rust_full_workspace || crates.length === 0;
+    const scopeArgs = isWorkspaceScope ? ["--workspace"] : crates.flatMap((c) => ["-p", c]);
+    const scopeLabel = isWorkspaceScope ? "workspace" : crates.join(", ");
+    steps.push(
+      {
+        id: "rust:clippy",
+        label: `Rust clippy (${scopeLabel})`,
+        command: cargoCmd,
+        args: ["clippy", ...scopeArgs, "--all-targets", "--", "-D", "warnings"],
+        mutexGroup: "cargo",
+        timeoutMs,
+      },
+      {
+        id: "rust:test",
+        label: `Rust tests (${scopeLabel})`,
+        command: cargoCmd,
+        args: ["nextest", "run", ...scopeArgs, "-E", "not binary(providers_live_verify)"],
+        mutexGroup: "cargo",
+        timeoutMs,
+      },
+    );
 
     const changedFiles = impact.changed_files ?? [];
     if (

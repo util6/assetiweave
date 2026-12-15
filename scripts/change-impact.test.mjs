@@ -124,6 +124,16 @@ test("conversation adapter script changes trigger adapter suite and guards witho
   assert.deepEqual(commonScript.affected_crates, ["asset_core", "cli", "assetiweave"]);
 });
 
+test("rust guard script changes trigger rust guards without full workspace cargo compilation", () => {
+  const impact = analyzeImpact(["scripts/check-backend-line-limits.mjs"]);
+  assert.equal(impact.mode, "scoped");
+  assert.equal(impact.is_full, false);
+  assert.equal(impact.run_rust_guards, true);
+  assert.equal(impact.run_rust, false);
+  assert.equal(impact.run_windows, false);
+  assert.deepEqual(impact.affected_crates, []);
+});
+
 test("unknown or shared root paths strictly fail-open to full verification", () => {
   const unknown = analyzeImpact(["some-new-top-level-dir/file.txt"]);
   assert.equal(unknown.mode, "full");

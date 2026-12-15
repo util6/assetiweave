@@ -183,15 +183,20 @@ test("pool reuse enforces capacity, resets tracked state on release, and preserv
       /pool exhausted/i,
     );
 
-    // Dirty tracked file + add .cargo-target cache in slot1
-    fs.writeFileSync(path.join(slot1.worktreePath, "tracked.txt"), "dirty\n", "utf8");
+    // Dirty tracked file, make a stray commit, and add .cargo-target cache in slot1
+    fs.writeFileSync(path.join(slot1.worktreePath, "tracked.txt"), "dirty-committed\n", "utf8");
+    execFileSync("git", ["add", "tracked.txt"], { cwd: slot1.worktreePath, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "stray slot commit"], { cwd: slot1.worktreePath, stdio: "ignore" });
     fs.writeFileSync(path.join(slot1.worktreePath, "stray-untracked.txt"), "junk\n", "utf8");
     fs.mkdirSync(path.join(slot1.worktreePath, ".cargo-target/debug"), { recursive: true });
     fs.writeFileSync(path.join(slot1.worktreePath, ".cargo-target/debug/warm.rlib"), "warm", "utf8");
 
     releaseWorktree({ repoRoot: dir, name: slot1.name });
 
-    // Tracked state & stray untracked files reset, hot caches preserved!
+    // Tracked state, stray commits, and stray untracked files reset to main HEAD; hot caches preserved!
+    const mainHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+    const slotHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: slot1.worktreePath, encoding: "utf8" }).trim();
+    assert.equal(slotHead, mainHead, "pool slot HEAD must reset to repoRoot HEAD");
     assert.equal(fs.readFileSync(path.join(slot1.worktreePath, "tracked.txt"), "utf8"), "v1\n");
     assert.equal(fs.existsSync(path.join(slot1.worktreePath, "stray-untracked.txt")), false);
     assert.equal(fs.existsSync(path.join(slot1.worktreePath, "node_modules/pkg/index.js")), true);

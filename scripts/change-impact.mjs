@@ -188,6 +188,7 @@ export const GITHUB_OUTPUT_KEYS = [
   "docs_only",
   "is_full",
   "run_guards",
+  "run_rust_guards",
   "run_frontend",
   "run_rust",
   "run_rust_full_workspace",
@@ -285,7 +286,7 @@ function classifySinglePath(rawPath) {
       path: filePath,
       category: "crate",
       crates: ["asset_core"],
-      extraDomains: ["guards", "frontend"],
+      extraDomains: ["frontend"],
       rule: "embedded-app-registry",
     };
   }
@@ -295,7 +296,6 @@ function classifySinglePath(rawPath) {
       path: filePath,
       category: "crate",
       crates: ["assetiweave"],
-      extraDomains: ["guards"],
       rule: "embedded-target-catalog",
     };
   }
@@ -305,7 +305,6 @@ function classifySinglePath(rawPath) {
       path: filePath,
       category: "crate",
       crates: ["cli"],
-      extraDomains: ["guards"],
       rule: "embedded-cli-affordance",
     };
   }
@@ -345,18 +344,10 @@ function classifySinglePath(rawPath) {
 
   for (const entry of CRATE_ROOTS) {
     if (filePath.startsWith(entry.prefix)) {
-      const extraDomains = [];
-      if (
-        filePath === "backend/agent_providers/src/acp_market_builtin.json" ||
-        filePath === "backend/asset_core/src/domain/mounting/mod.rs"
-      ) {
-        extraDomains.push("guards");
-      }
       return {
         path: filePath,
         category: "crate",
         crates: [entry.crate],
-        extraDomains,
         rule: `crate:${entry.crate}`,
       };
     }
@@ -374,6 +365,7 @@ export function analyzeImpact(changedFiles = [], options = {}) {
     docs_only: false,
     is_full: false,
     run_guards: false,
+    run_rust_guards: false,
     run_frontend: false,
     run_rust: false,
     run_rust_full_workspace: false,
@@ -425,7 +417,7 @@ export function analyzeImpact(changedFiles = [], options = {}) {
     } else if (item.category === "brand-assets") {
       state.run_frontend = true;
     } else if (item.category === "rust-guards") {
-      state.run_rust = true;
+      state.run_rust_guards = true;
     } else if (item.category === "cli-packaging") {
       state.run_cli_e2e = true;
       state.run_windows = true;
@@ -455,6 +447,7 @@ export function analyzeImpact(changedFiles = [], options = {}) {
 
   if (affectedCrates.length > 0) {
     state.run_rust = true;
+    state.run_rust_guards = true;
     state.run_windows = true;
     state.rust_has_desktop = affectedCrates.includes("assetiweave");
     state.rust_has_cli = affectedCrates.includes("cli");
@@ -483,6 +476,7 @@ function applyFullImpact(state, reasons) {
     docs_only: false,
     is_full: true,
     run_guards: true,
+    run_rust_guards: true,
     run_frontend: true,
     run_rust: true,
     run_rust_full_workspace: true,
@@ -571,6 +565,7 @@ export function formatGithubOutputs(impact) {
     ["docs_only", String(Boolean(impact.docs_only))],
     ["is_full", String(Boolean(impact.is_full))],
     ["run_guards", String(Boolean(impact.run_guards))],
+    ["run_rust_guards", String(Boolean(impact.run_rust_guards))],
     ["run_frontend", String(Boolean(impact.run_frontend))],
     ["run_rust", String(Boolean(impact.run_rust))],
     ["run_rust_full_workspace", String(Boolean(impact.run_rust_full_workspace))],

@@ -230,9 +230,12 @@ function writePoolState(repoRoot, manifest, state) {
   fs.writeFileSync(filePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 }
 
-function resetWorktreeGitState(worktreePath, baseRef) {
-  const targetRef = baseRef || "HEAD";
-  runGit(worktreePath, ["reset", "--hard", targetRef]);
+function resolveRepoCommit(repoRoot, ref) {
+  return runGit(repoRoot, ["rev-parse", "--verify", `${ref || "HEAD"}^{commit}`]);
+}
+
+function resetWorktreeGitState(worktreePath, targetCommit) {
+  runGit(worktreePath, ["reset", "--hard", targetCommit]);
   runGit(worktreePath, [
     "clean",
     "-fd",
@@ -265,6 +268,8 @@ export function createWorktree({
   const worktreeBaseDir = path.join(resolvedRoot, manifest.worktreeRoot);
   const worktreePath = path.join(worktreeBaseDir, name);
 
+  const targetCommit = resolveRepoCommit(resolvedRoot, baseRef);
+
   fs.mkdirSync(worktreeBaseDir, { recursive: true });
 
   if (!fs.existsSync(worktreePath)) {
@@ -272,10 +277,10 @@ export function createWorktree({
     if (branch) {
       gitArgs.splice(2, 1, "-B", branch);
     }
-    gitArgs.push(worktreePath, baseRef);
+    gitArgs.push(worktreePath, targetCommit);
     runGit(resolvedRoot, gitArgs);
   } else {
-    resetWorktreeGitState(worktreePath, baseRef);
+    resetWorktreeGitState(worktreePath, targetCommit);
   }
 
   const copiedFiles = syncIgnoredFiles(resolvedRoot, worktreePath, manifest);
@@ -344,7 +349,8 @@ export function releaseWorktree({
   const worktreePath = path.join(resolvedRoot, manifest.worktreeRoot, name);
 
   if (fs.existsSync(worktreePath) && reset) {
-    resetWorktreeGitState(worktreePath, baseRef);
+    const targetCommit = resolveRepoCommit(resolvedRoot, baseRef);
+    resetWorktreeGitState(worktreePath, targetCommit);
   }
 
   const state = readPoolState(resolvedRoot, manifest);
@@ -380,6 +386,8 @@ export function cleanupWorktrees({
           .map((entry) => entry.name)
       : [];
 
+  const targetCommit = remove ? null : resolveRepoCommit(resolvedRoot, baseRef);
+
   const results = [];
   for (const targetName of targets) {
     const worktreePath = path.join(worktreeBaseDir, targetName);
@@ -390,7 +398,7 @@ export function cleanupWorktrees({
       delete state.slots[targetName];
       results.push({ name: targetName, action: "removed", worktreePath });
     } else {
-      resetWorktreeGitState(worktreePath, baseRef);
+      resetWorktreeGitState(worktreePath, targetCommit);
       if (state.slots[targetName]) {
         state.slots[targetName].busy = false;
       }
@@ -456,6 +464,14 @@ function parseCliArgs(argv) {
   return { command: positional[0], name: positional[1], opts };
 }
 
+function printWorktreeOutput(format, worktreePath, payload) {
+  if (format === "shell") {
+    console.log(fs.readFileSync(path.join(worktreePath, ".worktree-env.sh"), "utf8"));
+  } else {
+    console.log(JSON.stringify(payload, null, 2));
+  }
+}
+
 function main() {
   const { command, name, opts } = parseCliArgs(process.argv.slice(2));
   if (opts.help || !command) {
@@ -472,11 +488,7 @@ function main() {
       branch: opts.branch,
       baseRef: opts.baseRef,
     });
-    if (opts.format === "shell") {
-      console.log(fs.readFileSync(path.join(res.worktreePath, ".worktree-env.sh"), "utf8"));
-    } else {
-      console.log(JSON.stringify(res, null, 2));
-    }
+    printWorktreeOutput(opts.format, res.worktreePath, res);
     return;
   }
 
@@ -486,11 +498,7 @@ function main() {
       poolSize: opts.poolSize,
       baseRef: opts.baseRef,
     });
-    if (opts.format === "shell") {
-      console.log(fs.readFileSync(path.join(res.worktreePath, ".worktree-env.sh"), "utf8"));
-    } else {
-      console.log(JSON.stringify(res, null, 2));
-    }
+    printWorktreeOutput(opts.format, res.worktreePath, res);
     return;
   }
 
@@ -521,11 +529,7 @@ function main() {
     const manifest = loadWorktreeManifest(opts.repoRoot);
     const worktreePath = path.join(opts.repoRoot, manifest.worktreeRoot, name);
     const env = ensureIsolatedEnv(worktreePath);
-    if (opts.format === "shell") {
-      console.log(fs.readFileSync(path.join(worktreePath, ".worktree-env.sh"), "utf8"));
-    } else {
-      console.log(JSON.stringify(env, null, 2));
-    }
+    printWorktreeOutput(opts.format, worktreePath, env);
     return;
   }
 
