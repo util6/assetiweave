@@ -24,6 +24,10 @@ import {
 } from "react";
 import { I18nContext } from "react-i18next";
 import { listConversationAdapters } from "../../services/conversations";
+import {
+  normalizeConversationCardGroupKey,
+  stripConversationCardAdapterPrefix,
+} from "../../store/settings/contentCardPreferences";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import {
   CARD_ACCENT_TONE_HEX,
@@ -109,21 +113,10 @@ export const ANSWER_CONVERSATION_CARD: ConversationCardAnswerSkeleton = {
 
 const ANSWER_CARD_KEY = "answer";
 
-/** Lowercase, `_` → `-`: bridges `file_change` and `file-change`. */
-export function normalizeConversationCardGroupKey(value: string): string {
-  return value.trim().toLowerCase().replace(/_/g, "-");
-}
-
-export function stripConversationCardAdapterPrefix(
-  id: string,
-  adapterId?: string | null,
-): string {
-  if (adapterId && id.startsWith(`${adapterId}.`)) {
-    return id.slice(adapterId.length + 1);
-  }
-  const separator = id.indexOf(".");
-  return separator >= 0 ? id.slice(separator + 1) : id;
-}
+export {
+  normalizeConversationCardGroupKey,
+  stripConversationCardAdapterPrefix,
+};
 
 export function isAnswerConversationCardKind(
   kind: string,

@@ -2,18 +2,20 @@ import { useState } from "react";
 import { Download, X } from "lucide-react";
 import type { ConversationExportMode } from "../../hooks/conversations/useConversationsController";
 import type { Translator } from "../../i18n/I18nProvider";
+import type { ConversationCardDefaultVisibility } from "../../store/settings/contentCardPreferences";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import type { ConversationContentVisibility } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { ToolbarActionButton, ToolbarTextButton } from "../common/DataToolbar";
 import { PathPickerInput } from "../common/PathPickerInput";
 import { DialogFrame } from "../foundation/DialogFrame";
-import type { ConversationContentType } from "./ConversationContentCards";
-import { ConversationContentFilter } from "./ConversationToolbarControls";
+import { ConversationContentFilterPanelForm } from "./ConversationContentFilterPanelForm";
 
 export function ConversationExportDialog({
-  availableTypes,
   contentCardColors,
+  contentCardOrder,
+  contentTypeCounts,
+  defaultVisibility,
   exporting,
   mode,
   onClose,
@@ -26,8 +28,10 @@ export function ConversationExportDialog({
   t,
   visibility,
 }: {
-  availableTypes: readonly ConversationContentType[];
   contentCardColors: ConversationContentCardColorSettings;
+  contentCardOrder?: readonly string[] | null;
+  contentTypeCounts: Readonly<Record<string, number>>;
+  defaultVisibility?: Readonly<ConversationCardDefaultVisibility> | null;
   exporting: boolean;
   mode: ConversationExportMode;
   onClose: () => void;
@@ -44,6 +48,9 @@ export function ConversationExportDialog({
   visibility: ConversationContentVisibility;
 }) {
   const [pickingOutputRoot, setPickingOutputRoot] = useState(false);
+  const hasContentTypes = Object.values(contentTypeCounts).some(
+    (count) => Number.isFinite(count) && count > 0,
+  );
   const scopeLabel =
     mode === "turns"
       ? t("conversation.export.scopeTurns", { count: turnCount })
@@ -118,13 +125,25 @@ export function ConversationExportDialog({
             value={outputRoot}
           />
         </div>
-        <ConversationContentFilter
-          availableTypes={availableTypes}
-          colors={contentCardColors}
-          onChange={onVisibilityChange}
-          t={t}
-          visibility={visibility}
-        />
+        {hasContentTypes ? (
+          <section
+            aria-label={t("conversation.content.filterAria")}
+            className="grid gap-2 rounded-xl border border-theme-card-border/70 bg-theme-control/35 px-3 py-3"
+          >
+            <ConversationContentFilterPanelForm
+              colors={contentCardColors}
+              contentCardOrder={contentCardOrder}
+              contentTypeCounts={contentTypeCounts}
+              defaultVisibility={defaultVisibility}
+              onVisibilityChange={onVisibilityChange}
+              t={t}
+              visibility={visibility}
+            />
+            <p className="text-caption text-on-surface-variant">
+              {t("conversation.export.contentFilterHint")}
+            </p>
+          </section>
+        ) : null}
       </div>
     </DialogFrame>
   );

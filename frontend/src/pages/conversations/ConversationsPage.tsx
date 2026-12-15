@@ -41,10 +41,10 @@ import {
   conversationCardDomId,
   conversationContentVisibilityKey,
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
-  type ConversationContentType,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
-import { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
+import { conversationContentTypeCountsForTurns } from "../../components/conversations/conversationContentCardHelpers";
+import { useConversationContentVisibility } from "./useConversationContentVisibility";
 import {
   buildConversationTurnPresentation,
   collectConversationTurnBlocks,
@@ -232,7 +232,8 @@ export function ConversationsPage({
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
-  const { definitions: cardDefinitions } = useConversationCardKindRegistry();
+  const { definitions: cardDefinitions, groups: cardGroups } =
+    useConversationCardKindRegistry();
   const currentRecordKind: ConversationRecordKind = recordKind;
   const {
     activeSearchTarget,
@@ -246,10 +247,9 @@ export function ConversationsPage({
     contentSearchLoading,
     contentSearchResult,
     contentSearchSemanticRoles,
-    contentVisibility,
+    contentVisibilityOverrides,
     conversationSync,
     detachedSessionId,
-    ensureContentVisibility,
     exportDialog,
     getBrowserScrollTop,
     exportVisibility,
@@ -267,6 +267,7 @@ export function ConversationsPage({
     reconcileProjectSelection,
     reconcileTurnSelection,
     reconcileSessionSelection,
+    resetContentVisibility,
     returnStack,
     searchIndex,
     selectApp,
@@ -509,22 +510,22 @@ export function ConversationsPage({
       ) ?? null,
     [selectedTurnId, sessionDetail],
   );
-  const availableContentTypes = useMemo(
-    () =>
-      conversationContentTypesForTurns(
-        selectedTurnDetail
-          ? [selectedTurnDetail]
-          : (sessionDetail?.turns ?? []),
-      ),
-    [selectedTurnDetail, sessionDetail],
-  );
+  const { contentVisibility, contentTypeCounts } =
+    useConversationContentVisibility({
+      defaultVisibility:
+        appSettings.conversations.contentCardDefaultVisibility,
+      groups: cardGroups,
+      overrides: contentVisibilityOverrides,
+      selectedTurnDetail,
+      sessionDetail,
+    });
   const visibleSessionTurns = useMemo(
     () => sortConversationTurns(sessionDetail?.turns ?? [], "index", "asc"),
     [sessionDetail],
   );
   const selectedTurnCount = selectedTurnIds.size;
-  const exportAvailableContentTypes = useMemo(() => {
-    if (!exportDialog || !sessionDetail) return [];
+  const exportContentTypeCounts = useMemo(() => {
+    if (!exportDialog || !sessionDetail) return {};
     const selectedIds = new Set(exportDialog.turnIds);
     const turnDetails =
       exportDialog.mode === "turns"
@@ -532,7 +533,7 @@ export function ConversationsPage({
             selectedIds.has(turnDetail.turn.id),
           )
         : sessionDetail.turns;
-    return conversationContentTypesForTurns(turnDetails);
+    return conversationContentTypeCountsForTurns(turnDetails);
   }, [exportDialog, sessionDetail]);
   const conversationStyle = useMemo(
     () =>
@@ -571,17 +572,6 @@ export function ConversationsPage({
       onReady?.();
     }
   }, [onReady, sessionCatalogReady]);
-
-  useEffect(() => {
-    const kinds =
-      sessionDetail?.turns.flatMap((turnDetail) =>
-        turnDetail.projected_content_nodes.map((node) =>
-          conversationContentVisibilityKey(node.node_type, node.semantic_role),
-        ),
-      ) ?? [];
-    if (kinds.length === 0) return;
-    ensureContentVisibility(kinds);
-  }, [ensureContentVisibility, sessionDetail]);
 
   useEffect(() => {
     if (globalSearch?.lastError && globalSearch.dialogOpen) {
@@ -1512,10 +1502,17 @@ export function ConversationsPage({
       />
     ) : (
       <ConversationDetailToolbar
-        availableContentTypes={availableContentTypes}
         backLabel={t(backLabelKey)}
         backText={backText}
         contentCardColors={appSettings.conversations.contentCardColors}
+        contentCardDefaultVisibility={
+          appSettings.conversations.contentCardDefaultVisibility
+        }
+        contentCardOrder={appSettings.conversations.contentCardOrder}
+        contentCardToolbarLimit={
+          appSettings.conversations.contentCardToolbarLimit
+        }
+        contentTypeCounts={contentTypeCounts}
         contentVisibility={contentVisibility}
         onBack={handleNavigateBack}
         onContentVisibilityChange={updateContentVisibility}
@@ -1525,6 +1522,10 @@ export function ConversationsPage({
             selectedTurnIds.size > 0 ? [...selectedTurnIds] : [],
           )
         }
+        onOpenContentCardSettings={() =>
+          onOpenSettings("conversations.sessions")
+        }
+        onResetContentVisibility={resetContentVisibility}
         onReturnToBrowser={handleReturnToBrowser}
         showBrowserShortcut={showBrowserShortcut}
         t={t}
@@ -1588,6 +1589,7 @@ export function ConversationsPage({
         commitDelayMs={CONTENT_SEARCH_COMMIT_DELAY_MS}
         commitImmediatelyWhen={isConversationShortIdQuery}
         contentCardColors={appSettings.conversations.contentCardColors}
+        contentCardOrder={appSettings.conversations.contentCardOrder}
         includePrompts={effectiveContentSearchIncludesPrompts}
         loading={effectiveContentSearchLoading}
         loadingMore={effectiveContentSearchLoadingMore}
@@ -1650,8 +1652,12 @@ export function ConversationsPage({
       />
       {exportDialog ? (
         <ConversationExportDialog
-          availableTypes={exportAvailableContentTypes}
           contentCardColors={appSettings.conversations.contentCardColors}
+          contentCardOrder={appSettings.conversations.contentCardOrder}
+          contentTypeCounts={exportContentTypeCounts}
+          defaultVisibility={
+            appSettings.conversations.contentCardDefaultVisibility
+          }
           exporting={exporting}
           mode={exportDialog.mode}
           onClose={() => setExportDialog(null)}

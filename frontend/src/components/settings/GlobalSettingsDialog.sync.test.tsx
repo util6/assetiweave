@@ -756,6 +756,45 @@ describe("GlobalSettingsDialog", () => {
     });
   });
 
+  it("updates the content card toolbar limit from the unified content card panel", () => {
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.sessions"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(
+      screen.getByText("settings.conversation.contentCardSettingsTitle"),
+    ).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole("slider", {
+        name: "settings.conversation.contentCardToolbarLimit",
+      }),
+      { target: { value: "2" } },
+    );
+
+    expect(updateSettingMock).toHaveBeenCalledWith("conversations", {
+      ...defaultSettings.conversations,
+      contentCardToolbarLimit: 2,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "settings.conversation.contentCardRestoreDefaultOrder",
+      }),
+    );
+    expect(updateSettingMock).toHaveBeenLastCalledWith("conversations", {
+      ...defaultSettings.conversations,
+      contentCardOrder: [],
+    });
+  });
+
   it("opens the Skill backup library above the settings surface", async () => {
     render(
       <GlobalSettingsDialog

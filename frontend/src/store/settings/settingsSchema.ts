@@ -5,6 +5,28 @@ import {
   normalizeAiBusinessBindings,
   type AiBusinessBindings,
 } from "./aiBindings";
+import {
+  CONTENT_CARD_TOOLBAR_LIMIT_MAX,
+  CONTENT_CARD_TOOLBAR_LIMIT_MIN,
+  DEFAULT_CONTENT_CARD_DEFAULT_VISIBILITY,
+  DEFAULT_CONTENT_CARD_ORDER,
+  DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
+  normalizeContentCardDefaultVisibility,
+  normalizeContentCardOrder,
+  normalizeContentCardToolbarLimit,
+  type ConversationCardDefaultVisibility,
+  type ConversationCardPreferences,
+} from "./contentCardPreferences";
+
+export {
+  CONTENT_CARD_TOOLBAR_LIMIT_MAX,
+  CONTENT_CARD_TOOLBAR_LIMIT_MIN,
+  DEFAULT_CONTENT_CARD_DEFAULT_VISIBILITY,
+  DEFAULT_CONTENT_CARD_ORDER,
+  DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
+  type ConversationCardDefaultVisibility,
+  type ConversationCardPreferences,
+};
 
 export type InterfaceDensity = "comfortable" | "compact";
 export type AppLocale = "zh" | "en";
@@ -171,7 +193,7 @@ export interface TypographySettings {
   interfaceFontFamily: FontFamilySetting;
 }
 
-export interface ConversationPageSettings {
+export interface ConversationPageSettings extends ConversationCardPreferences {
   autoFullSyncOnStartup: boolean;
   contentFontFamily: FontFamilySetting;
   contentCardColors: ConversationContentCardColorSettings;
@@ -307,6 +329,9 @@ export const defaultSettings: AppSettings = {
     autoFullSyncOnStartup: DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
     codeFontSize: 13,
     contentCardColors: DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
+    contentCardDefaultVisibility: DEFAULT_CONTENT_CARD_DEFAULT_VISIBILITY,
+    contentCardOrder: DEFAULT_CONTENT_CARD_ORDER,
+    contentCardToolbarLimit: DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
     contentFontFamily: createFontFamilySetting("system"),
     contentFontSize: 14,
     resultPreviewLineLimit: DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
@@ -489,6 +514,13 @@ function normalizeConversationPageSettings(
       typography.codeFontSize,
     ),
     contentCardColors: normalizeContentCardColors(stored.contentCardColors),
+    contentCardDefaultVisibility: normalizeContentCardDefaultVisibility(
+      stored.contentCardDefaultVisibility,
+    ),
+    contentCardOrder: normalizeContentCardOrder(stored.contentCardOrder),
+    contentCardToolbarLimit: normalizeContentCardToolbarLimit(
+      stored.contentCardToolbarLimit,
+    ),
     contentFontFamily: normalizeFontFamilySetting(
       stored.contentFontFamily,
       typography.contentFontFamily,

@@ -547,15 +547,12 @@ export type ConversationContentVisibility = Record<
 >;
 
 /**
- * Content visibility is keyed by aggregate card key (see
- * `conversationContentVisibilityKey`): `answer` plus one entry per aggregated
- * process group the user hid. Nothing is pre-seeded, so a node stays visible
- * until its group is explicitly turned off.
+ * Store-side explicit visibility overrides, keyed by aggregate card key (see
+ * `conversationContentVisibilityKey`). Start empty: a node stays visible until
+ * its type is hidden by a session override or the global default visibility.
  */
 export const DEFAULT_CONVERSATION_CONTENT_VISIBILITY: ConversationContentVisibility =
-  {
-    answer: true,
-  };
+  {};
 
 export type ConversationSyncPhase =
   "preparing" | "importing" | "refreshing" | "completed" | "failed";

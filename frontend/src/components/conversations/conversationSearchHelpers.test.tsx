@@ -107,6 +107,96 @@ describe("buildConversationSearchFilterChips", () => {
     ]);
   });
 
+  it("orders sortable chips by the global card order while keeping Prompt first", () => {
+    const ordered = buildConversationSearchFilterChips({
+      availableCardKinds: [
+        "answer",
+        "codex.skill",
+        "cursor.skill",
+        "cursor.checkpoint",
+        "codex.mcp",
+      ],
+      contentCardOrder: ["prompt", "skill", "checkpoint"],
+      countByKind: new Map([
+        ["answer", 1],
+        ["skill", 2],
+        ["checkpoint", 1],
+        ["mcp", 1],
+      ]),
+      definitions: registry.definitions,
+      groups: registry.groups,
+      includePrompts: true,
+      promptHitCount: 1,
+      selectedCardKinds: [],
+      selectedSemanticRoles: [],
+      t,
+    });
+
+    expect(ordered.map((chip) => chip.key)).toEqual([
+      "prompt",
+      "skill",
+      "checkpoint",
+      "answer",
+      "mcp",
+    ]);
+  });
+
+  it("places undeclared leftover keys after declared scoped chips unless explicitly ordered", () => {
+    const defaultOrdered = buildConversationSearchFilterChips({
+      availableCardKinds: [
+        "answer",
+        "aaa-legacy",
+        "codex.skill",
+        "cursor.skill",
+        "codex.mcp",
+        "custom_trace",
+      ],
+      contentCardOrder: [],
+      countByKind: new Map([
+        ["answer", 1],
+        ["aaa-legacy", 1],
+        ["skill", 2],
+        ["mcp", 1],
+        ["custom-trace", 1],
+      ]),
+      definitions: registry.definitions,
+      groups: registry.groups,
+      includePrompts: true,
+      promptHitCount: 1,
+      selectedCardKinds: [],
+      selectedSemanticRoles: [],
+      t,
+    });
+    expect(defaultOrdered.map((chip) => chip.key)).toEqual([
+      "prompt",
+      "answer",
+      "skill",
+      "mcp",
+      "aaa-legacy",
+      "custom-trace",
+    ]);
+
+    const customOrdered = buildConversationSearchFilterChips({
+      availableCardKinds: ["answer", "aaa-legacy", "codex.mcp", "custom_trace"],
+      contentCardOrder: ["custom-trace", "mcp"],
+      countByKind: new Map(),
+      definitions: registry.definitions,
+      groups: registry.groups,
+      includePrompts: true,
+      promptHitCount: 0,
+      selectedCardKinds: [],
+      selectedSemanticRoles: [],
+      t,
+    });
+    expect(customOrdered.map((chip) => chip.key)).toEqual([
+      "prompt",
+      "custom-trace",
+      "mcp",
+      "answer",
+      "aaa-legacy",
+    ]);
+  });
+
   it("collapses a cross-host kind into one shared chip carrying the summed count", () => {
     const shared = chips.filter((chip) => chip.key === "skill");
     expect(shared).toHaveLength(1);
@@ -144,7 +234,9 @@ describe("buildConversationSearchFilterChips", () => {
       selectedSemanticRoles: ["skill"],
       t,
     });
-    expect(sharedActive.find((chip) => chip.key === "skill")?.active).toBe(true);
+    expect(sharedActive.find((chip) => chip.key === "skill")?.active).toBe(
+      true,
+    );
 
     const scopedActive = buildConversationSearchFilterChips({
       availableCardKinds: ["cursor.checkpoint"],

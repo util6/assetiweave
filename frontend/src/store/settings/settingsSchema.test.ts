@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   COLUMN_MIN_WIDTH_MAX,
   COLUMN_MIN_WIDTH_MIN,
+  CONTENT_CARD_TOOLBAR_LIMIT_MAX,
+  CONTENT_CARD_TOOLBAR_LIMIT_MIN,
   DEFAULT_COLUMN_MIN_WIDTH,
+  DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
   DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE,
   FONT_SIZE_MAX,
@@ -379,6 +382,109 @@ describe("settingsSchema", () => {
         conversations: { resultPreviewLineLimit: 2000 },
       }).conversations.resultPreviewLineLimit,
     ).toBe(RESULT_PREVIEW_LINE_LIMIT_MAX);
+  });
+
+  it("fills content card preference defaults for legacy stored settings", () => {
+    expect(defaultSettings.conversations.contentCardOrder).toEqual([]);
+    expect(defaultSettings.conversations.contentCardToolbarLimit).toBe(
+      DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
+    );
+    expect(defaultSettings.conversations.contentCardDefaultVisibility).toEqual(
+      {},
+    );
+
+    const settings = normalizeStoredSettings({ density: "compact" });
+    expect(settings.conversations.contentCardOrder).toEqual([]);
+    expect(settings.conversations.contentCardToolbarLimit).toBe(4);
+    expect(settings.conversations.contentCardDefaultVisibility).toEqual({});
+  });
+
+  it("normalizes content card order keys and dedupes while keeping first occurrence order", () => {
+    expect(
+      normalizeStoredSettings({
+        conversations: {
+          contentCardOrder: [
+            " command ",
+            "file_change",
+            "COMMAND",
+            "Invalid Key",
+            "answer",
+            "file-change",
+            "claude-code.diff",
+          ],
+        },
+      }).conversations.contentCardOrder,
+    ).toEqual(["command", "file-change", "answer", "claude-code.diff"]);
+
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardOrder: "not-an-array" },
+      }).conversations.contentCardOrder,
+    ).toEqual([]);
+  });
+
+  it("clamps and falls back content card toolbar limit values", () => {
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardToolbarLimit: 6 },
+      }).conversations.contentCardToolbarLimit,
+    ).toBe(6);
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardToolbarLimit: 0 },
+      }).conversations.contentCardToolbarLimit,
+    ).toBe(CONTENT_CARD_TOOLBAR_LIMIT_MIN);
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardToolbarLimit: 99 },
+      }).conversations.contentCardToolbarLimit,
+    ).toBe(CONTENT_CARD_TOOLBAR_LIMIT_MAX);
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardToolbarLimit: -4 },
+      }).conversations.contentCardToolbarLimit,
+    ).toBe(CONTENT_CARD_TOOLBAR_LIMIT_MIN);
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardToolbarLimit: 4.6 },
+      }).conversations.contentCardToolbarLimit,
+    ).toBe(5);
+
+    for (const invalid of [NaN, Infinity, -Infinity, "5", null, {}, []]) {
+      expect(
+        normalizeStoredSettings({
+          conversations: { contentCardToolbarLimit: invalid },
+        }).conversations.contentCardToolbarLimit,
+      ).toBe(DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT);
+    }
+  });
+
+  it("keeps only valid boolean content card default visibility entries", () => {
+    expect(
+      normalizeStoredSettings({
+        conversations: {
+          contentCardDefaultVisibility: {
+            answer: false,
+            file_change: false,
+            command: "hidden",
+            "Invalid Key": true,
+            "claude-code.diff": true,
+            prompt_envelope: false,
+          },
+        },
+      }).conversations.contentCardDefaultVisibility,
+    ).toEqual({
+      answer: false,
+      "file-change": false,
+      "claude-code.diff": true,
+      "prompt-envelope": false,
+    });
+
+    expect(
+      normalizeStoredSettings({
+        conversations: { contentCardDefaultVisibility: ["invalid"] },
+      }).conversations.contentCardDefaultVisibility,
+    ).toEqual({});
   });
 
   it("migrates legacy font tokens to single editable font names", () => {

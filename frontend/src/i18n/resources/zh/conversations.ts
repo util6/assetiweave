@@ -64,8 +64,7 @@ export const conversationsZh = {
   "conversation.webAccounts.action.keepaliveHint":
     "开启后每天静默刷新一次登录状态，避免同步被拦截。",
   "conversation.webAccounts.unbind.title": "解绑网页账号",
-  "conversation.webAccounts.unbind.description":
-    "解绑后该账号不再参与同步。",
+  "conversation.webAccounts.unbind.description": "解绑后该账号不再参与同步。",
   "conversation.webAccounts.unbind.keepHistoryDefault":
     "默认保留本地历史网页记录。",
   "conversation.webAccounts.unbind.purgeOption":
@@ -433,6 +432,8 @@ export const conversationsZh = {
   "conversation.export.scopeSession": "当前 Session，共 {{count}} 个轮次",
   "conversation.export.scopeTurns": "{{count}} 个轮次",
   "conversation.export.pickOutputRoot": "选择导出根目录",
+  "conversation.export.contentFilterHint":
+    "仅作用于本次导出内容，不会修改会话浏览的显示设置。",
   "conversation.export.confirm": "确认导出",
   "conversation.export.exporting": "导出中...",
   "conversation.import.sessionTitle": "导入对话记录",
@@ -548,8 +549,43 @@ export const conversationsZh = {
   "conversation.part.role.tool": "工具",
   "conversation.part.role.system": "系统",
   "conversation.content.filterAria": "回答内容显示设置",
+  "conversation.content.chipToggleAria":
+    "显示或隐藏{{type}}（{{count}} 张卡片）",
+  "conversation.content.chipTooltip": "{{type}} · {{count}} 张卡片",
   "conversation.content.visible": "显示板块",
   "conversation.content.toggle": "显示或隐藏{{type}}",
+  "conversation.content.filterTrigger": "筛选",
+  "conversation.content.filterTriggerSummary": "筛选 {{visible}}/{{total}}",
+  "conversation.content.filterTooltip": "按卡片类型筛选内容",
+  "conversation.content.filterHiddenTooltip": "已隐藏 {{count}} 类卡片",
+  "conversation.content.filterFoldedHiddenTooltip":
+    "折叠区已隐藏 {{count}} 类：{{types}}",
+  "conversation.content.filterListSeparator": "、",
+  "conversation.content.filterPopoverAria": "内容卡片筛选",
+  "conversation.content.filterTitle": "筛选内容卡片",
+  "conversation.content.filterVisibleCount": "{{visible}}/{{total}} 显示中",
+  "conversation.content.filterSelectAll": "全选",
+  "conversation.content.filterAnswerOnly": "仅看回答",
+  "conversation.content.filterInvert": "反选",
+  "conversation.content.filterRestoreDefault": "恢复默认",
+  "conversation.content.filterSearchAria": "按名称或作用域搜索卡片类型",
+  "conversation.content.filterSearchPlaceholder": "搜索类型或作用域…",
+  "conversation.content.filterSearchEmpty": "没有匹配的卡片类型",
+  "conversation.content.filterScopeKeywordAnswer":
+    "answer skeleton fixed 固定骨架 回答",
+  "conversation.content.filterScopeKeywordShared":
+    "shared common 共有过程 共有 过程",
+  "conversation.content.filterScopeKeywordScoped":
+    "scoped host host-only 宿主专属 宿主 专属",
+  "conversation.content.filterListAria": "当前可用的内容卡片类型",
+  "conversation.content.filterFoldedSeparator":
+    "折叠区 · 工具条仅外显前 {{count}} 项",
+  "conversation.content.filterRowToggleAria":
+    "显示或隐藏{{type}}（{{count}} 张卡片）",
+  "conversation.content.filterRowIsolate": "仅看",
+  "conversation.content.filterRowIsolateAria": "仅看{{type}}",
+  "conversation.content.filterRowDefaultHiddenBadge": "默认隐藏",
+  "conversation.content.filterManageSettings": "管理排序与默认显示…",
   "conversation.content.answer": "回答文字",
   "conversation.content.tool": "工具调用",
   "conversation.content.command": "命令执行",

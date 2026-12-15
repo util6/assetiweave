@@ -238,6 +238,32 @@ export const settingsEn = {
     "Kinds declared by two or more hosts are aggregated: one color covers every host.",
   "settings.conversation.contentCardColorsScoped": "Host-only cards",
   "settings.conversation.contentCardColorsHistorical": "Historical card keys",
+  "settings.conversation.contentCardSettingsTitle": "Content cards",
+  "settings.conversation.contentCardSettingsHint":
+    "Manage the toolbar card limit, card order, colors, and default visibility in one place. The order drives the conversation toolbar, filter popover, export dialog, and search.",
+  "settings.conversation.contentCardToolbarLimit":
+    "Cards shown directly in toolbar",
+  "settings.conversation.contentCardToolbarLimitHint":
+    "All types show when the count stays within the limit; otherwise the first types in the order below stay visible and the rest fold into the filter.",
+  "settings.conversation.contentCardToolbarLimitZeroHint":
+    "Limit is 0: every card type is folded into the filter and the toolbar keeps only the filter button.",
+  "settings.conversation.contentCardRestoreDefaultOrder":
+    "Restore default order",
+  "settings.conversation.contentCardListLabel": "Card order and attributes",
+  "settings.conversation.contentCardDragHandleFor":
+    "Drag to reorder: {{label}}",
+  "settings.conversation.contentCardMoveTopFor": "Move to top: {{label}}",
+  "settings.conversation.contentCardMoveUpFor": "Move up: {{label}}",
+  "settings.conversation.contentCardMoveDownFor": "Move down: {{label}}",
+  "settings.conversation.contentCardScopeAnswer": "Fixed skeleton",
+  "settings.conversation.contentCardScopeShared": "Shared process",
+  "settings.conversation.contentCardScopeScoped": "Host-only",
+  "settings.conversation.contentCardDefaultShow": "Default show",
+  "settings.conversation.contentCardDefaultShowFor": "Default show: {{label}}",
+  "settings.conversation.contentCardSplitter":
+    "The first {{count}} item(s) above are shown first in the conversation toolbar; later types backfill based on the current session.",
+  "settings.conversation.contentCardHistoricalHint":
+    "Color keys outside the current registered groups stay here and are never dropped by reordering or toggles.",
   "settings.conversation.addCardKind": "Add historical card kind",
   "settings.conversation.cardKindPlaceholder": "For example custom-app.trace",
   "settings.conversation.contentFont": "Conversation content font",
