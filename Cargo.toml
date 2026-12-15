@@ -8,6 +8,14 @@ members = [
     "backend/cli",
     "backend/plugin_manager",
 ]
+default-members = [
+    "backend/agent_contracts",
+    "backend/agent_engine",
+    "backend/agent_providers",
+    "backend/asset_core",
+    "backend/cli",
+    "backend/plugin_manager",
+]
 resolver = "2"
 
 [workspace.lints.clippy]
@@ -18,12 +26,11 @@ all = { level = "warn", priority = -1 }
 dbg_macro = "deny"
 
 [profile.dev]
-debug = 1
-incremental = false
-
+debug = "line-tables-only"
+# 注意：不要对 `[profile.dev.package."*"]` 设置 `debug = false`，否则 macOS Apple ld 会为 `sqlx-macros` 生成 4 字节对齐的 `LC_SYMTAB.stroff` 触发 `mis-aligned LINKEDIT string pool` 加载失败。
 
 [profile.test]
-incremental = false
+inherits = "dev"
 
 [profile.release]
 lto = "thin"

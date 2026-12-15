@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,6 +9,8 @@ import {
   assertWithinBudget,
   cleanArtifacts,
   maxArtifactBytes,
+  pruneStaleArtifacts,
+  runGuard,
 } from "./build-artifacts.mjs";
 
 test("artifactUsage totals target and dist without counting dependencies", async () => {
@@ -68,4 +70,90 @@ test("cleanArtifacts removes generated roots and preserves dependencies", async 
   await assert.rejects(stat(join(root, "target")), { code: "ENOENT" });
   await assert.rejects(stat(join(root, "dist")), { code: "ENOENT" });
   assert.equal((await stat(join(root, "node_modules"))).isDirectory(), true);
+});
+
+test("pruneStaleArtifacts prunes stale incremental sessions and dist while preserving build/deps and node_modules", async () => {
+  const root = await mkdtemp(join(tmpdir(), "assetiweave-artifacts-prune-"));
+  const staleSessionDir = join(root, "target", "debug", "incremental", "stale-session");
+  const activeSessionDir = join(root, "target", "debug", "incremental", "active-session");
+  const buildOutDir = join(root, "target", "debug", "build", "libsqlite3-sys-test", "out");
+  const depsDir = join(root, "target", "debug", "deps");
+  await mkdir(staleSessionDir, { recursive: true });
+  await mkdir(activeSessionDir, { recursive: true });
+  await mkdir(buildOutDir, { recursive: true });
+  await mkdir(depsDir, { recursive: true });
+  await mkdir(join(root, "dist"), { recursive: true });
+  await mkdir(join(root, "node_modules"), { recursive: true });
+
+  const staleIncrementalFile = join(staleSessionDir, "old.bin");
+  const activeIncrementalFile = join(activeSessionDir, "fresh.bin");
+  const buildOutBindgen = join(buildOutDir, "bindgen.rs");
+  const depsFile = join(depsDir, "old.rlib");
+  const staleDistFile = join(root, "dist", "old.js");
+  const staleDepFile = join(root, "node_modules", "dep.js");
+
+  await writeFile(staleIncrementalFile, Buffer.alloc(16));
+  await writeFile(activeIncrementalFile, Buffer.alloc(16));
+  await writeFile(buildOutBindgen, Buffer.alloc(32));
+  await writeFile(depsFile, Buffer.alloc(24));
+  await writeFile(staleDistFile, Buffer.alloc(8));
+  await writeFile(staleDepFile, Buffer.alloc(32));
+
+  const nowMs = 1_700_000_000_000;
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+  const oldDate = new Date(nowMs - maxAgeMs - 60_000);
+  const freshDate = new Date(nowMs - 60_000);
+
+  await utimes(staleIncrementalFile, oldDate, oldDate);
+  await utimes(buildOutBindgen, oldDate, oldDate);
+  await utimes(depsFile, oldDate, oldDate);
+  await utimes(staleDistFile, oldDate, oldDate);
+  await utimes(staleDepFile, oldDate, oldDate);
+  await utimes(activeIncrementalFile, freshDate, freshDate);
+
+  const result = await pruneStaleArtifacts(root, { maxAgeMs, nowMs });
+
+  assert.equal(result.removedFiles, 2);
+  assert.ok(result.removedBytes > 0);
+  await assert.rejects(stat(staleSessionDir), { code: "ENOENT" });
+  await assert.rejects(stat(staleDistFile), { code: "ENOENT" });
+  assert.equal((await stat(activeIncrementalFile)).isFile(), true);
+  assert.equal((await stat(buildOutBindgen)).isFile(), true);
+  assert.equal((await stat(depsFile)).isFile(), true);
+  assert.equal((await stat(staleDepFile)).isFile(), true);
+  assert.equal((await stat(join(root, "dist"))).isDirectory(), true);
+});
+
+test("runGuard prunes stale incremental sessions without deleting active target when over budget", async () => {
+  const root = await mkdtemp(join(tmpdir(), "assetiweave-artifacts-guard-"));
+  const staleSessionDir = join(root, "target", "debug", "incremental", "stale-session");
+  await mkdir(staleSessionDir, { recursive: true });
+  const staleFile = join(staleSessionDir, "old.bin");
+  const activeFile = join(root, "target", "debug", "active.bin");
+  await writeFile(staleFile, Buffer.alloc(64));
+  await writeFile(activeFile, Buffer.alloc(2 * 1024 * 1024));
+
+  const nowMs = 1_700_000_000_000;
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+  const oldDate = new Date(nowMs - maxAgeMs - 60_000);
+  const freshDate = new Date(nowMs - 60_000);
+  await utimes(staleFile, oldDate, oldDate);
+  await utimes(activeFile, freshDate, freshDate);
+
+  const logs = [];
+  const warns = [];
+  const outcome = await runGuard(root, {
+    env: { ASSETIWEAVE_BUILD_ARTIFACT_MAX_MB: "1" },
+    maxAgeMs,
+    nowMs,
+    log: (msg) => logs.push(msg),
+    warn: (msg) => warns.push(msg),
+  });
+
+  assert.equal(outcome.pruned.removedFiles, 1);
+  assert.ok(outcome.afterUsage > outcome.maximum);
+  assert.equal((await stat(activeFile)).isFile(), true);
+  await assert.rejects(stat(staleSessionDir), { code: "ENOENT" });
+  assert.equal(logs.length, 1);
+  assert.equal(warns.length, 1);
 });
