@@ -1,5 +1,6 @@
 import { ArrowLeft, Download, LayoutList } from "lucide-react";
 
+import { ConversationContentFilterPopover } from "../../components/conversations/ConversationContentFilterPopover";
 import { ConversationToolbarContentChips } from "../../components/conversations/ConversationToolbarContentChips";
 import { ToolbarActionButton } from "../../components/common/DataToolbar";
 import type { Translator } from "../../i18n/I18nProvider";
@@ -7,7 +8,12 @@ import type {
   ConversationContentType,
   ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
+import type { ConversationCardDefaultVisibility } from "../../store/settings/contentCardPreferences";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
+
+function noopResetVisibility() {
+  // 未注入重置回调时保持当前显式覆写不变；页面会注入控制器重置动作。
+}
 
 /**
  * 会话详情页顶栏工具栏：主返回按钮（文案随返回来源动态）+ 次级「会话列表」逃生口
@@ -17,6 +23,7 @@ export function ConversationDetailToolbar({
   backLabel,
   backText,
   contentCardColors,
+  contentCardDefaultVisibility,
   contentCardOrder,
   contentCardToolbarLimit,
   contentTypeCounts,
@@ -24,6 +31,8 @@ export function ConversationDetailToolbar({
   onBack,
   onContentVisibilityChange,
   onExport,
+  onOpenContentCardSettings,
+  onResetContentVisibility,
   onReturnToBrowser,
   showBrowserShortcut,
   t,
@@ -33,6 +42,7 @@ export function ConversationDetailToolbar({
   /** 可见的短返回文案。 */
   backText: string;
   contentCardColors: ConversationContentCardColorSettings;
+  contentCardDefaultVisibility?: Readonly<ConversationCardDefaultVisibility> | null;
   contentCardOrder: readonly string[];
   contentCardToolbarLimit: number;
   /** 当前作用域（选中轮次或整会话）各聚合内容类型的卡片计数。 */
@@ -45,6 +55,10 @@ export function ConversationDetailToolbar({
     checked: boolean,
   ) => void;
   onExport: () => void;
+  /** 打开全局设置的内容卡片管理面板（conversations.sessions）。 */
+  onOpenContentCardSettings?: () => void;
+  /** 清空当前窗口显式覆写，回归全局默认显示配置。 */
+  onResetContentVisibility?: () => void;
   onReturnToBrowser: () => void;
   showBrowserShortcut: boolean;
   t: Translator;
@@ -74,6 +88,20 @@ export function ConversationDetailToolbar({
           contentCardOrder={contentCardOrder}
           contentCardToolbarLimit={contentCardToolbarLimit}
           contentTypeCounts={contentTypeCounts}
+          filterTrigger={
+            <ConversationContentFilterPopover
+              colors={contentCardColors}
+              contentCardOrder={contentCardOrder}
+              contentCardToolbarLimit={contentCardToolbarLimit}
+              contentTypeCounts={contentTypeCounts}
+              defaultVisibility={contentCardDefaultVisibility}
+              onChange={onContentVisibilityChange}
+              onOpenCardSettings={onOpenContentCardSettings}
+              onReset={onResetContentVisibility ?? noopResetVisibility}
+              t={t}
+              visibility={contentVisibility}
+            />
+          }
           onChange={onContentVisibilityChange}
           t={t}
           visibility={contentVisibility}
