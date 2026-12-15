@@ -7,7 +7,6 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { webAccountsQueryOptions } from "../app/query/accountQueries";
-import type { QueryScope } from "../app/query/catalogQueries";
 import {
   conversationAdaptersQueryOptions,
   conversationSessionsQueryOptions,
@@ -23,10 +22,9 @@ import { useMemoryUiStore } from "../store/ui/memoryUiStore";
 import { useUsageUiStore } from "../store/ui/usageUiStore";
 import { useWorkspaceContext } from "./WorkspaceContext";
 
-/** 路由上下文：注入 QueryClient 与当前租户作用域，供 hover 预加载预热目标页数据。 */
+/** 路由上下文：注入 QueryClient，供 hover 预加载预热目标页数据。 */
 export interface AppRouterContext {
   queryClient?: QueryClient;
-  getQueryScope?: () => QueryScope | null;
 }
 
 const CatalogPage = lazyRouteComponent(
@@ -343,33 +341,27 @@ function prefetchConversationBrowser(
   context: AppRouterContext,
   recordKind: "session" | "web",
 ): void {
-  const { queryClient, getQueryScope } = context;
+  const { queryClient } = context;
   if (!queryClient) return;
-  const scope = getQueryScope?.();
-  if (!scope) return;
   const { selectedWebSourceId, query } =
     useConversationUiStore.getState().slices[recordKind];
   const sourceId = recordKind === "web" ? selectedWebSourceId : null;
+  void queryClient.prefetchQuery(conversationAdaptersQueryOptions(recordKind));
   void queryClient.prefetchQuery(
-    conversationAdaptersQueryOptions(scope, recordKind),
-  );
-  void queryClient.prefetchQuery(
-    conversationSessionsQueryOptions(scope, recordKind, query, sourceId),
+    conversationSessionsQueryOptions(recordKind, query, sourceId),
   );
   if (recordKind === "web") {
-    void queryClient.prefetchQuery(webAccountsQueryOptions(scope));
+    void queryClient.prefetchQuery(webAccountsQueryOptions());
   }
 }
 
 function prefetchUsageDashboard(context: AppRouterContext): void {
-  const { queryClient, getQueryScope } = context;
+  const { queryClient } = context;
   if (!queryClient) return;
-  const scope = getQueryScope?.();
-  if (!scope) return;
   const { endDate, selectedInstance, selectedProject, startDate, timeRange } =
     useUsageUiStore.getState();
   void queryClient.prefetchQuery(
-    usageDashboardQueryOptions(scope, {
+    usageDashboardQueryOptions({
       timeRange,
       startDate,
       endDate,
@@ -381,14 +373,10 @@ function prefetchUsageDashboard(context: AppRouterContext): void {
 }
 
 function prefetchMemoryRecent(context: AppRouterContext): void {
-  const { queryClient, getQueryScope } = context;
+  const { queryClient } = context;
   if (!queryClient) return;
-  const scope = getQueryScope?.();
-  if (!scope) return;
   const params = buildRecentQueryParams(useMemoryUiStore.getState().timeRange);
-  void queryClient.prefetchQuery(
-    memoryRecentSnapshotQueryOptions(scope, params),
-  );
+  void queryClient.prefetchQuery(memoryRecentSnapshotQueryOptions(params));
 }
 
 export const rootRoute = createRootRouteWithContext<AppRouterContext>()({

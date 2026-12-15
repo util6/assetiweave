@@ -24,46 +24,9 @@ export interface GenericTaskSnapshot {
   createdAt?: string | number;
   started_at?: string | number;
   completed_at?: string | number | null;
-  tenant_id?: string;
-  tenantId?: string;
   metadata?: Record<string, unknown> | null;
   scope?: Record<string, unknown> | null;
   [key: string]: unknown;
-}
-
-/**
- * 校验事件是否属于指定租户：
- * - 返回 true: 明确属于当前租户
- * - 返回 false: 明确属于其他租户（应直接过滤丢弃）
- * - 返回 null: 事件未携带租户信息（缺乏归属信息，应触发重查而非盲写）
- */
-export function checkEventTenantMatch(
-  event: unknown,
-  activeTenantId: string,
-): boolean | null {
-  if (!event || typeof event !== "object") return null;
-  const raw = event as Record<string, unknown>;
-  const rawMeta =
-    raw.metadata && typeof raw.metadata === "object"
-      ? (raw.metadata as Record<string, unknown>)
-      : null;
-  const rawScope =
-    raw.scope && typeof raw.scope === "object"
-      ? (raw.scope as Record<string, unknown>)
-      : null;
-
-  const eventTenant =
-    raw.tenant_id ??
-    raw.tenantId ??
-    rawMeta?.tenant_id ??
-    rawMeta?.tenantId ??
-    rawScope?.tenant_id ??
-    rawScope?.tenantId;
-
-  if (typeof eventTenant === "string") {
-    return eventTenant === activeTenantId;
-  }
-  return null;
 }
 
 /**

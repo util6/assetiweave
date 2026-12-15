@@ -5,7 +5,6 @@ import {
   type ConversationSearchIndexStatus,
   type ConversationSearchIndexTaskSnapshot,
 } from "../../services/conversations";
-import type { QueryScope } from "../query/catalogQueries";
 import { taskKeys } from "../query/taskKeys";
 
 export interface SearchIndexQueryState {
@@ -89,9 +88,9 @@ function mergeStatuses(
   return incoming;
 }
 
-export function searchIndexQueryOptions(scope: QueryScope) {
+export function searchIndexQueryOptions() {
   return queryOptions<SearchIndexQueryState>({
-    queryKey: taskKeys.resource(scope, "search-index"),
+    queryKey: taskKeys.resource("search-index"),
     queryFn: async () => {
       const [status, task] = await Promise.all([
         getConversationSearchIndexStatus(),

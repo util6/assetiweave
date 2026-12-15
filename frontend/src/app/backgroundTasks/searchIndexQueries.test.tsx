@@ -13,10 +13,7 @@ import {
   searchIndexQueryOptions,
   type SearchIndexQueryState,
 } from "./searchIndexQueries";
-import type { QueryScope } from "../query/catalogQueries";
 import type { ConversationSearchIndexStatus } from "../../services/conversations";
-
-const testScope: QueryScope = { tenantId: "default", epoch: 1 };
 
 const mockGetStatus = vi.hoisted(() => vi.fn());
 const mockGetTask = vi.hoisted(() => vi.fn());
@@ -229,7 +226,7 @@ describe("searchIndexQueryOptions polling & owner behavior", () => {
     const { result: rootOwner } = renderHook(
       () =>
         useQuery({
-          ...searchIndexQueryOptions(testScope),
+          ...searchIndexQueryOptions(),
           refetchInterval: (query) =>
             query.state.data?.task?.status === "running" ? 1000 : 10000,
           refetchIntervalInBackground: true,
@@ -241,7 +238,7 @@ describe("searchIndexQueryOptions polling & owner behavior", () => {
     const { result: pageA } = renderHook(
       () =>
         useQuery({
-          ...searchIndexQueryOptions(testScope),
+          ...searchIndexQueryOptions(),
           enabled: false,
         }),
       { wrapper },
@@ -249,7 +246,7 @@ describe("searchIndexQueryOptions polling & owner behavior", () => {
     const { result: pageB } = renderHook(
       () =>
         useQuery({
-          ...searchIndexQueryOptions(testScope),
+          ...searchIndexQueryOptions(),
           enabled: false,
         }),
       { wrapper },
@@ -302,7 +299,7 @@ describe("searchIndexQueryOptions polling & owner behavior", () => {
     renderHook(
       () =>
         useQuery({
-          ...searchIndexQueryOptions(testScope),
+          ...searchIndexQueryOptions(),
           refetchInterval: (query) =>
             query.state.data?.task?.status === "running" ? 1000 : 10000,
           refetchIntervalInBackground: true,

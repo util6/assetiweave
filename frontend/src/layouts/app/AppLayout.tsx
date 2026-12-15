@@ -27,8 +27,7 @@ import type {
   RailMenuItem,
 } from "../../router/types";
 import type { SettingsPanelId } from "../../store/settings/settingsSchema";
-import type { AppShortcut, Tenant, TenantCreateParams } from "../../types";
-import { TenantSwitcher, TenantSwitcherDialog } from "./TenantSwitcher";
+import type { AppShortcut } from "../../types";
 import { WindowTitleBar } from "./WindowTitleBar";
 import { SideRail, type SideRailBrandAction } from "./navigation/SideRail";
 import { SubNavigation } from "./navigation/SubNavigation";
@@ -75,7 +74,6 @@ export function AppLayout({
   logViewerOpen,
   settingsPanel,
   settingsOpen,
-  tenantControls,
 }: {
   activeRailId?: string;
   activeSubNavId: string;
@@ -96,15 +94,6 @@ export function AppLayout({
   onTasksOpen?: () => void;
   settingsPanel?: SettingsPanelId;
   settingsOpen?: boolean;
-  tenantControls: {
-    activeTenant: Tenant | null;
-    busy: boolean;
-    error?: string | null;
-    loading: boolean;
-    onCreateTenant: (params: TenantCreateParams) => Promise<unknown>;
-    onSwitchTenant: (tenantId: string) => Promise<unknown>;
-    tenants: Tenant[];
-  };
 }) {
   const storeLogViewerOpen = useAppUiStore((state) => state.logViewerOpen);
   const storeSetLogViewerOpen = useAppUiStore(
@@ -135,7 +124,6 @@ export function AppLayout({
 
   const { t } = useI18n();
   const { openDialog: openUpdateDialog, state: updateState } = useAppUpdater();
-  const [tenantDialogOpen, setTenantDialogOpen] = useState(false);
   const [sideRailExpanded, setSideRailExpanded] = useState(false);
   const activeSubNavItems =
     navigationModel.subNavItems[navigationModel.activeHeaderTabId] ?? [];
@@ -233,15 +221,6 @@ export function AppLayout({
           onHeaderTabPrefetch={onHeaderTabPrefetch}
           onHeaderTabSelect={onHeaderTabSelect}
           onItemSelect={handleRailItemSelect}
-          primaryAction={
-            <TenantSwitcher
-              activeTenant={tenantControls.activeTenant}
-              busy={tenantControls.busy}
-              loading={tenantControls.loading}
-              onOpen={() => setTenantDialogOpen(true)}
-              open={tenantDialogOpen}
-            />
-          }
         />
 
         <main className="relative ml-[var(--app-sidebar-width)] flex min-h-[calc(100vh-var(--app-window-titlebar-height))] w-[calc(100%-var(--app-sidebar-width))] flex-1 flex-col transition-[margin,width] duration-200">
@@ -254,19 +233,6 @@ export function AppLayout({
           {children}
         </main>
       </div>
-
-      {tenantDialogOpen ? (
-        <TenantSwitcherDialog
-          activeTenant={tenantControls.activeTenant}
-          busy={tenantControls.busy}
-          error={tenantControls.error}
-          loading={tenantControls.loading}
-          onClose={() => setTenantDialogOpen(false)}
-          onCreateTenant={tenantControls.onCreateTenant}
-          onSwitchTenant={tenantControls.onSwitchTenant}
-          tenants={tenantControls.tenants}
-        />
-      ) : null}
 
       {effectiveSettingsOpen ? (
         <Suspense fallback={null}>

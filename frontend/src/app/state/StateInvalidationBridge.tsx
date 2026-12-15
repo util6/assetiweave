@@ -1,6 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import {
   queryKeyMatchesStateDomain,
   resolveStateDomains,
@@ -23,34 +22,25 @@ export interface StateInvalidationBridgeProps {
  * 全局状态失效桥（#353）：把宿主聚合的 `state-invalidated` 事件翻译成精准的
  * TanStack Query 失效，只挂一次，不整页刷新、不请求风暴。
  *
- * - 严格租户校验：事件租户与当前活跃租户不一致时整条丢弃（含切租户竞态，
- *   因为每个事件到达时都会重新读取当前 scope）。
  * - 逐域一次前缀失效，绝不调用无参 `invalidateQueries()`。
+ * - 忽略过渡期事件载荷中的 `tenantId`，仅消费 `domains`。
  * - 不新建任何任务事件轨道（ADR-0017）。
  */
 export function StateInvalidationBridge({
   subscribe = subscribeStateInvalidated,
 }: StateInvalidationBridgeProps = {}): ReactNode {
   const queryClient = useQueryClient();
-  const scope = useQueryScope();
-  // 事件比渲染更晚到达：用 ref 持有最新 scope，让订阅只建立一次。
-  const scopeRef = useRef(scope);
-
-  useEffect(() => {
-    scopeRef.current = scope;
-  }, [scope]);
 
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
     const handleInvalidated = (event: StateInvalidatedEvent) => {
-      const activeScope = scopeRef.current;
-      if (!activeScope || !event || event.tenantId !== activeScope.tenantId) {
+      if (!event || !Array.isArray(event.domains)) {
         return;
       }
       for (const domain of resolveStateDomains(event.domains)) {
-        const target = stateDomainTarget(domain, activeScope);
+        const target = stateDomainTarget(domain);
         void queryClient
           .invalidateQueries({
             predicate: (query) =>

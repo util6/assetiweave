@@ -151,7 +151,6 @@ describe("图标中心两级零闪烁缓存", () => {
     const { BrandIconRegistrySync, store } = await loadIconCenter();
     const view: BrandIconRegistryView = {
       icons: [remoteEntry(), remoteEntry({ aliases: [], brandKey: "cline" })],
-      tenantId: "tenant-a",
     };
     mockListBrandIcons.mockResolvedValue(view);
     const client = createTestQueryClient();
@@ -166,7 +165,6 @@ describe("图标中心两级零闪烁缓存", () => {
       expect(store.resolveBrandIcon("goose")?.source).toBe("remote"),
     );
     expect(mockListBrandIcons).toHaveBeenCalledTimes(1);
-    expect(store.getBrandIconRegistrySnapshot().tenantId).toBe("tenant-a");
     expect(store.resolveBrandIcon("cline")?.brandKey).toBe("cline");
 
     const stored = JSON.parse(
@@ -192,7 +190,6 @@ describe("图标中心两级零闪烁缓存", () => {
     const { queries, store } = await loadIconCenter();
     const view: BrandIconRegistryView = {
       icons: [remoteEntry({ customized: true, source: "user" })],
-      tenantId: "tenant-a",
     };
     mockSetBrandIconOverride.mockResolvedValue(view);
     const client = createTestQueryClient();
@@ -220,9 +217,8 @@ describe("图标中心接入既有 settings 状态域", () => {
       await import("../../app/query/brandIconQueries");
     const { STATE_DOMAIN_PREFIXES, stateDomainOfQueryKey } =
       await import("../../app/query/stateDomains");
-    const scope = { epoch: 3, tenantId: "tenant-a" };
 
-    expect(STATE_DOMAIN_PREFIXES.settings(scope).prefixes).toContainEqual(
+    expect(STATE_DOMAIN_PREFIXES.settings().prefixes).toContainEqual(
       brandIconRegistryKey,
     );
     expect(stateDomainOfQueryKey(brandIconRegistryKey)).toBe("settings");
@@ -235,53 +231,34 @@ describe("图标中心接入既有 settings 状态域", () => {
       await import("../../app/query/brandIconQueries");
     const { conversationKeys } =
       await import("../../app/query/conversationQueries");
-    const { QueryScopeContext } =
-      await import("../../app/query/QueryScopeProvider");
     const { StateInvalidationBridge } =
       await import("../../app/state/StateInvalidationBridge");
     const { accountKeys } = await import("../../app/query/accountQueries");
 
     const client = createTestQueryClient();
-    const scope = { epoch: 3, tenantId: "tenant-a" };
-    const sessionsKey = conversationKeys.sessions(
-      scope,
-      "session",
-      "",
-      1,
-      100,
-      null,
-    );
-    const accountsKey = accountKeys.list(scope, { domain: "web" });
+    const sessionsKey = conversationKeys.sessions("session", "", 1, 100, null);
+    const accountsKey = accountKeys.list({ domain: "web" });
     client.setQueryData(brandIconRegistryKey, {
       icons: [],
-      tenantId: "tenant-a",
     });
     client.setQueryData(sessionsKey, []);
     client.setQueryData(accountsKey, []);
 
-    const listeners: Array<
-      (event: { domains: string[]; tenantId: string }) => void
-    > = [];
+    const listeners: Array<(event: { domains: string[] }) => void> = [];
     render(
       <QueryClientProvider client={client}>
-        <QueryScopeContext.Provider
-          value={
-            { scope } as unknown as React.ContextType<typeof QueryScopeContext>
-          }
-        >
-          <StateInvalidationBridge
-            subscribe={async (listener) => {
-              listeners.push(listener as never);
-              return () => undefined;
-            }}
-          />
-        </QueryScopeContext.Provider>
+        <StateInvalidationBridge
+          subscribe={async (listener) => {
+            listeners.push(listener as never);
+            return () => undefined;
+          }}
+        />
       </QueryClientProvider>,
     );
 
     await waitFor(() => expect(listeners).toHaveLength(1));
     const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    listeners[0]({ domains: ["settings"], tenantId: "tenant-a" });
+    listeners[0]({ domains: ["settings"] });
 
     await waitFor(() =>
       expect(client.getQueryState(brandIconRegistryKey)?.isInvalidated).toBe(

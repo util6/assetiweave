@@ -10,10 +10,8 @@ import {
   type ConversationDataMaintenanceTaskSnapshot,
   type ConversationDataRepairParams,
 } from "../../services/conversations";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
-import type { QueryScope } from "../query/catalogQueries";
 
 export interface ConversationDataMaintenanceContextValue {
   task: ConversationDataMaintenanceTaskSnapshot | null;
@@ -28,9 +26,9 @@ export interface ConversationDataMaintenanceContextValue {
   refresh: () => Promise<void>;
 }
 
-export function conversationDataMaintenanceQueryOptions(scope: QueryScope) {
+export function conversationDataMaintenanceQueryOptions() {
   return queryOptions<ConversationDataMaintenanceTaskSnapshot[]>({
-    queryKey: taskKeys.resource(scope, "conversation-maintenance"),
+    queryKey: taskKeys.resource("conversation-maintenance"),
     queryFn: listConversationDataMaintenanceTasks,
     structuralSharing: (oldData, newData) => {
       const current =
@@ -50,12 +48,10 @@ export function ConversationDataMaintenanceProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const queryKey = taskKeys.resource(activeScope, "conversation-maintenance");
+  const queryKey = taskKeys.resource("conversation-maintenance");
 
   useQuery({
-    ...conversationDataMaintenanceQueryOptions(activeScope),
+    ...conversationDataMaintenanceQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const tasks = query.state.data;
@@ -85,13 +81,11 @@ export function ConversationDataMaintenanceProvider({
 }
 
 export function useConversationDataMaintenance(): ConversationDataMaintenanceContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "conversation-maintenance");
+  const queryKey = taskKeys.resource("conversation-maintenance");
 
   const query = useQuery({
-    ...conversationDataMaintenanceQueryOptions(activeScope),
+    ...conversationDataMaintenanceQueryOptions(),
   });
 
   const tasks = query.data ?? [];

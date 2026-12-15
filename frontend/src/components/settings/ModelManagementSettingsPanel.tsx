@@ -41,6 +41,8 @@ import {
   PRICING_SYNC_CATEGORY,
   resolveCatalogViews,
 } from "./modelManagementAdapters";
+import { conversationKeys } from "@/app/query/conversationQueries";
+import { usageKeys } from "@/app/query/usageQueries";
 import { ModelPricingSyncCard } from "./ModelPricingSyncCard";
 import { ModelBindingsTable } from "./ModelBindingsTable";
 import { BaseModelPricingTable } from "./BaseModelPricingTable";
@@ -75,7 +77,8 @@ export const ModelManagementSettingsPanel: React.FC<
 
   const invalidateConversationQueries = useCallback(() => {
     if (queryClient) {
-      void queryClient.invalidateQueries({ queryKey: ["tenant"] });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.root() });
+      void queryClient.invalidateQueries({ queryKey: usageKeys.root() });
     }
   }, [queryClient]);
 

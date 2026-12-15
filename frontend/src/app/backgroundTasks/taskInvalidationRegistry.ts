@@ -75,46 +75,21 @@ function hasInvalidateQueries(
   return typeof queryClient?.invalidateQueries === "function";
 }
 
-function resolveTaskTenantId(task: TaskView): string | null {
-  return task.tenant_id ?? task.tenantId ?? null;
-}
-
-/**
- * 统一的租户 + 资源段匹配：`["tenant", tenantId, epoch, domain, ...]`。
- * 未声明租户的任务（系统级任务）不做租户过滤。
- */
-function matchesScopedKey(
-  key: readonly unknown[],
-  targetTenantId: string | null,
-  domain: string,
-): boolean {
-  if (!Array.isArray(key) || key[0] !== "tenant") return false;
-  if (targetTenantId && key[1] !== targetTenantId) return false;
-  return key[3] === domain;
-}
-
-/** 任务轨道：按租户 + 存储域判定，域形状来自 `stateDomains`（任务无 epoch，跨 epoch 生效）。 */
-function ownedStateDomain(
-  key: readonly unknown[],
-  targetTenantId: string | null,
-): StateDomain | null {
-  if (!Array.isArray(key)) return null;
-  if (targetTenantId && key[1] !== targetTenantId) return null;
-  return stateDomainOfQueryKey(key);
+function matchesDomainKey(key: readonly unknown[], domain: string): boolean {
+  return Array.isArray(key) && key[0] === domain;
 }
 
 export async function invalidateAccountsAndWebRecords(
-  task: TaskView,
+  _task: TaskView,
   queryClient: QueryClient,
 ): Promise<void> {
   if (typeof queryClient?.invalidateQueries !== "function") {
     return;
   }
-  const targetTenantId = resolveTaskTenantId(task);
   await queryClient.invalidateQueries({
     predicate: (query) => {
       const key = query.queryKey;
-      const domain = ownedStateDomain(key, targetTenantId);
+      const domain = stateDomainOfQueryKey(key);
       if (domain === "accounts") return true;
       // 网页账号变更只影响 web recordKind 的会话读数（适配器 / 目录 / 详情）。
       return (
@@ -130,16 +105,15 @@ export async function invalidateAccountsAndWebRecords(
  * 一次精准失效，避免整棵 `conversationKeys.root` 被无差别清空。
  */
 export async function invalidateConversationSessionSync(
-  task: TaskView,
+  _task: TaskView,
   queryClient: QueryClient,
 ): Promise<void> {
   if (!hasInvalidateQueries(queryClient)) return;
-  const targetTenantId = resolveTaskTenantId(task);
   await queryClient.invalidateQueries({
     predicate: (query) => {
       const key = query.queryKey;
-      if (matchesScopedKey(key, targetTenantId, "usage")) return true;
-      const domain = ownedStateDomain(key, targetTenantId);
+      if (matchesDomainKey(key, "usage")) return true;
+      const domain = stateDomainOfQueryKey(key);
       if (domain === "accounts" || domain === "adapters") return true;
       if (domain === "conversations") {
         return isConversationSessionSyncKey(key);
@@ -151,30 +125,27 @@ export async function invalidateConversationSessionSync(
 
 /** 记忆生成/重建终态：刷新近期快照与项目全量状态，保留进行中的 recall 会话。 */
 export async function invalidateMemoryQueries(
-  task: TaskView,
+  _task: TaskView,
   queryClient: QueryClient,
 ): Promise<void> {
   if (!hasInvalidateQueries(queryClient)) return;
-  const targetTenantId = resolveTaskTenantId(task);
   await queryClient.invalidateQueries({
     predicate: (query) => {
       const key = query.queryKey;
-      if (!matchesScopedKey(key, targetTenantId, "memory")) return false;
-      return key[4] !== "recallSession";
+      if (!matchesDomainKey(key, "memory")) return false;
+      return key[1] !== "recallSession";
     },
   });
 }
 
 /** 模型价格同步终态：只让用量看板的成本口径失效。 */
 export async function invalidateUsageQueries(
-  task: TaskView,
+  _task: TaskView,
   queryClient: QueryClient,
 ): Promise<void> {
   if (!hasInvalidateQueries(queryClient)) return;
-  const targetTenantId = resolveTaskTenantId(task);
   await queryClient.invalidateQueries({
-    predicate: (query) =>
-      matchesScopedKey(query.queryKey, targetTenantId, "usage"),
+    predicate: (query) => matchesDomainKey(query.queryKey, "usage"),
   });
 }
 

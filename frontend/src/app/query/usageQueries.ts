@@ -4,15 +4,13 @@ import type {
   UsageDashboardDto,
   UsageDashboardFilter,
 } from "../../types/usage";
-import type { QueryScope } from "./catalogQueries";
 import { LOCAL_GC_TIME_MS, LOCAL_READ_STALE_TIME_MS } from "./cachePolicy";
 
 export const usageKeys = {
-  root: (scope: QueryScope) =>
-    ["tenant", scope.tenantId, scope.epoch, "usage"] as const,
-  dashboard: (scope: QueryScope, filter: UsageDashboardFilter) =>
+  root: () => ["usage"] as const,
+  dashboard: (filter: UsageDashboardFilter) =>
     [
-      ...usageKeys.root(scope),
+      ...usageKeys.root(),
       "dashboard",
       filter.timeRange,
       filter.startDate ?? null,
@@ -23,12 +21,9 @@ export const usageKeys = {
     ] as const,
 };
 
-export function usageDashboardQueryOptions(
-  scope: QueryScope,
-  filter: UsageDashboardFilter,
-) {
+export function usageDashboardQueryOptions(filter: UsageDashboardFilter) {
   return queryOptions({
-    queryKey: usageKeys.dashboard(scope, filter),
+    queryKey: usageKeys.dashboard(filter),
     queryFn: (): Promise<UsageDashboardDto> =>
       getConversationUsageDashboard(filter),
     networkMode: "always",

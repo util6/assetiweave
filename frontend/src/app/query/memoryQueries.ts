@@ -10,7 +10,6 @@ import type {
   MemoryRecentQueryParams,
   RecentMemoryStateView,
 } from "../../types/memory";
-import type { QueryScope } from "./catalogQueries";
 import {
   CONVERSATION_DETAIL_STALE_TIME_MS,
   LOCAL_GC_TIME_MS,
@@ -18,33 +17,29 @@ import {
 } from "./cachePolicy";
 
 export const memoryKeys = {
-  root: (scope: QueryScope) =>
-    ["tenant", scope.tenantId, scope.epoch, "memory"] as const,
-  recentPrefix: (scope: QueryScope) =>
-    [...memoryKeys.root(scope), "recent"] as const,
-  recent: (scope: QueryScope, params: MemoryRecentQueryParams) =>
+  root: () => ["memory"] as const,
+  recentPrefix: () => [...memoryKeys.root(), "recent"] as const,
+  recent: (params: MemoryRecentQueryParams) =>
     [
-      ...memoryKeys.root(scope),
+      ...memoryKeys.root(),
       "recent",
       Boolean(params.all),
       params.window ?? null,
       params.since ?? null,
       params.until ?? null,
     ] as const,
-  projectStatePrefix: (scope: QueryScope) =>
-    [...memoryKeys.root(scope), "projectState"] as const,
-  projectState: (scope: QueryScope, projectSlug: string) =>
-    [...memoryKeys.root(scope), "projectState", projectSlug] as const,
-  recallSession: (scope: QueryScope, sessionId: string) =>
-    [...memoryKeys.root(scope), "recallSession", sessionId] as const,
+  projectStatePrefix: () => [...memoryKeys.root(), "projectState"] as const,
+  projectState: (projectSlug: string) =>
+    [...memoryKeys.root(), "projectState", projectSlug] as const,
+  recallSession: (sessionId: string) =>
+    [...memoryKeys.root(), "recallSession", sessionId] as const,
 };
 
 export function memoryRecentSnapshotQueryOptions(
-  scope: QueryScope,
   params: MemoryRecentQueryParams,
 ) {
   return queryOptions({
-    queryKey: memoryKeys.recent(scope, params),
+    queryKey: memoryKeys.recent(params),
     queryFn: (): Promise<RecentMemoryStateView> =>
       getRecentMemorySnapshot(params),
     networkMode: "always",
@@ -56,12 +51,9 @@ export function memoryRecentSnapshotQueryOptions(
   });
 }
 
-export function memoryProjectStateQueryOptions(
-  scope: QueryScope,
-  projectSlug: string,
-) {
+export function memoryProjectStateQueryOptions(projectSlug: string) {
   return queryOptions({
-    queryKey: memoryKeys.projectState(scope, projectSlug),
+    queryKey: memoryKeys.projectState(projectSlug),
     queryFn: (): Promise<MemoryProjectStateView | null> =>
       getMemoryProjectState(projectSlug),
     networkMode: "always",
@@ -71,12 +63,9 @@ export function memoryProjectStateQueryOptions(
   });
 }
 
-export function memoryRecallSessionQueryOptions(
-  scope: QueryScope,
-  sessionId: string,
-) {
+export function memoryRecallSessionQueryOptions(sessionId: string) {
   return queryOptions({
-    queryKey: memoryKeys.recallSession(scope, sessionId),
+    queryKey: memoryKeys.recallSession(sessionId),
     // 后端会话可能已过期被清理，返回 null 时由调用方回退创建新会话。
     queryFn: async (): Promise<MemoryRecallSession | null> => {
       const session = await getMemoryRecallSession(sessionId);

@@ -124,7 +124,6 @@ export interface TaskCapabilitiesView {
 }
 
 export interface TaskListParams {
-  tenant_id?: string;
   kind?: string;
   state?: TaskState;
   limit?: number;
@@ -145,7 +144,6 @@ export interface TaskRetryParams {
 
 export interface TaskClearParams {
   terminal_only?: boolean;
-  tenant_id?: string;
   task_id?: string;
 }
 
@@ -159,8 +157,6 @@ export interface TaskView {
   resourcePool?: TaskResourcePool | string | null;
   resource_pool?: TaskResourcePool | string | null;
   title: string;
-  tenantId?: string | null;
-  tenant_id?: string | null;
   state: TaskState;
   outcome?: TaskOutcome | null;
   startedAt?: string | null;
@@ -301,7 +297,6 @@ export function normalizeTaskView(raw: unknown): TaskView {
     };
   });
 
-  const tenantId = (data.tenantId ?? data.tenant_id ?? null) as string | null;
   const category = (data.category ?? null) as string | null;
   const resourcePool = (data.resourcePool ?? data.resource_pool ?? null) as
     string | null;
@@ -332,8 +327,6 @@ export function normalizeTaskView(raw: unknown): TaskView {
     resourcePool,
     resource_pool: resourcePool,
     title: (data.title ?? "") as string,
-    tenantId,
-    tenant_id: tenantId,
     state: (data.state ?? "pending") as TaskState,
     outcome: (data.outcome ?? null) as TaskOutcome | null,
     startedAt,

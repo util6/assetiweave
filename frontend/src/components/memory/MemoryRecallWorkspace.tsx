@@ -15,8 +15,6 @@ import {
   memoryKeys,
   memoryRecallSessionQueryOptions,
 } from "../../app/query/memoryQueries";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
-import type { QueryScope } from "../../app/query/catalogQueries";
 import {
   cancelMemoryRecallTurn,
   createMemoryRecallSession,
@@ -47,8 +45,6 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
-const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
-
 /** 会话已失效（后端清理/重启）时的自动重建上限，避免异常态下无限建会话。 */
 const MAX_AUTO_CREATE_ATTEMPTS = 2;
 
@@ -60,8 +56,6 @@ export function MemoryRecallWorkspace({
   t: Translator;
 }) {
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  const activeScope = queryScope ?? FALLBACK_SCOPE;
 
   const recallScrollRef = useRef<HTMLDivElement | null>(null);
   const recallSessionId = useMemoryUiStore((state) => state.recallSessionId);
@@ -84,7 +78,7 @@ export function MemoryRecallWorkspace({
   const handledExpiredSessionsRef = useRef<Set<string>>(new Set());
 
   const sessionQuery = useQuery({
-    ...memoryRecallSessionQueryOptions(activeScope, recallSessionId ?? "none"),
+    ...memoryRecallSessionQueryOptions(recallSessionId ?? "none"),
     enabled: Boolean(recallSessionId),
   });
   const session = recallSessionId ? (sessionQuery.data ?? null) : null;
@@ -94,14 +88,11 @@ export function MemoryRecallWorkspace({
 
   const cacheSession = useCallback(
     (next: MemoryRecallSession) => {
-      queryClient.setQueryData(
-        memoryKeys.recallSession(activeScope, next.id),
-        next,
-      );
+      queryClient.setQueryData(memoryKeys.recallSession(next.id), next);
       setInitialSessionError(null);
       setRecallSessionId(next.id);
     },
-    [activeScope, queryClient, setRecallSessionId],
+    [queryClient, setRecallSessionId],
   );
 
   // 首次进入（或用户显式新建后）才创建会话，切走再回来直接复用活跃会话。
@@ -118,7 +109,7 @@ export function MemoryRecallWorkspace({
       .then((nextSession) => {
         if (cancelled) return;
         queryClient.setQueryData(
-          memoryKeys.recallSession(activeScope, nextSession.id),
+          memoryKeys.recallSession(nextSession.id),
           nextSession,
         );
         setInitialSessionError(null);
@@ -133,7 +124,7 @@ export function MemoryRecallWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [activeScope, queryClient, recallSessionId, setRecallSessionId]);
+  }, [queryClient, recallSessionId, setRecallSessionId]);
 
   // 后端会话已被清理时回退重建，而不是把用户永久钉在失效会话上。
   useEffect(() => {
@@ -159,10 +150,7 @@ export function MemoryRecallWorkspace({
       void getMemoryRecallSession(sessionId)
         .then((next) => {
           if (next) {
-            queryClient.setQueryData(
-              memoryKeys.recallSession(activeScope, next.id),
-              next,
-            );
+            queryClient.setQueryData(memoryKeys.recallSession(next.id), next);
           }
         })
         .catch((pollError) => {
@@ -175,7 +163,7 @@ export function MemoryRecallWorkspace({
         });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [activeScope, queryClient, session?.activeTurnId, session?.id]);
+  }, [queryClient, session?.activeTurnId, session?.id]);
 
   async function startSession() {
     setBusy(true);

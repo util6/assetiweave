@@ -5,8 +5,8 @@
  * `state-invalidated` 只承载跨域状态失效。本类型因此不出现任何任务字段。
  */
 export interface StateInvalidatedEvent {
-  /** 变更归属的租户；与消费端当前活跃租户不一致时整条事件丢弃。 */
-  tenantId: string;
+  /** 过渡期可选遗留字段；单机 Cockpit 模式下消费端忽略此字段，仅按 `domains` 失效。 */
+  tenantId?: string;
   /**
    * 已推进的域 token，按存储域的稳定顺序排列，永不为空。
    * 开放字符串列表：消费端必须容忍未知 token（更新的宿主可能带来新域），

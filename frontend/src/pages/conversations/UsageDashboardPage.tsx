@@ -14,8 +14,6 @@ import {
 import { useOptionalConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import { usageDashboardQueryOptions } from "../../app/query/usageQueries";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
-import type { QueryScope } from "../../app/query/catalogQueries";
 import { UsageHeader } from "../../components/conversations/usage/UsageHeader";
 import { UsageToolbar } from "../../components/conversations/usage/UsageToolbar";
 import { UsageHeroCard } from "../../components/conversations/usage/UsageHeroCard";
@@ -46,15 +44,10 @@ const SYNC_INVALIDATION_KEYS = [
 /** 同一批同步终态回调可能在极短时间内连发，合并为一次看板查询。 */
 const AUTO_REFRESH_DEBOUNCE_MS = 150;
 
-const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
-
 export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   appShortcuts = [],
   onBack,
 }) => {
-  const queryScope = useQueryScope();
-  const activeScope = queryScope ?? FALLBACK_SCOPE;
-
   // 时间范围/实例/项目筛选保活到 store：切走再回来不会退回默认口径。
   const timeRange = useUsageUiStore((state) => state.timeRange);
   const setTimeRange = useUsageUiStore((state) => state.setTimeRange);
@@ -96,9 +89,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     [endDate, selectedInstance, selectedProject, startDate, timeRange],
   );
 
-  const dashboardQuery = useQuery(
-    usageDashboardQueryOptions(activeScope, filter),
-  );
+  const dashboardQuery = useQuery(usageDashboardQueryOptions(filter));
   const dashboard = dashboardQuery.data ?? null;
   const loading = dashboardQuery.isLoading;
   const refreshing = dashboardQuery.isFetching && !dashboardQuery.isLoading;

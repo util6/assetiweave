@@ -7,7 +7,7 @@ import {
   webBridgeStatusKey,
   webCompanionInstancesKey,
 } from "../../app/query/accountQueries";
-import type { QueryScope } from "../../app/query/catalogQueries";
+import { isWebConversationQueryKey } from "../../app/query/conversationQueries";
 import type { AccountView } from "../../types/accounts";
 import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
 import { canonicalConversationAppId } from "../../utils/conversationIds";
@@ -17,7 +17,6 @@ import { useWebAccounts } from "./useWebAccounts";
 const EMPTY_TASKS: TaskView[] = [];
 
 export interface UseWebAccountWorkspaceParams {
-  activeScope: QueryScope;
   /** 仅在网页记录页签或网页账号面板下装载账号列表。 */
   enabled: boolean;
   /** 当前记录类型的会话同步是否在运行：账号流水线运行时与它共享同一组禁用态。 */
@@ -49,7 +48,6 @@ export interface WebAccountWorkspaceState {
 }
 
 export function useWebAccountWorkspace({
-  activeScope,
   enabled,
   conversationSyncRunning,
   onSelectApp,
@@ -67,7 +65,6 @@ export function useWebAccountWorkspace({
     syncAccount,
     syncAll,
   } = useWebAccounts({
-    activeScope,
     enabled,
   });
 
@@ -98,7 +95,7 @@ export function useWebAccountWorkspace({
   const accountsChanged = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({
-        queryKey: accountKeys.root(activeScope),
+        queryKey: accountKeys.root(),
       }),
       queryClient.invalidateQueries({
         queryKey: webBridgeStatusKey,
@@ -107,25 +104,10 @@ export function useWebAccountWorkspace({
         queryKey: webCompanionInstancesKey,
       }),
       queryClient.invalidateQueries({
-        predicate: (query) => {
-          const key = query.queryKey;
-          if (!Array.isArray(key) || key[0] !== "tenant") return false;
-          if (key[1] !== activeScope.tenantId || key[2] !== activeScope.epoch) {
-            return false;
-          }
-          if (key[3] !== "conversations") return false;
-          if (
-            key[4] !== "adapters" &&
-            key[4] !== "sessions" &&
-            key[4] !== "detail"
-          ) {
-            return false;
-          }
-          return key[5] === "web";
-        },
+        predicate: (query) => isWebConversationQueryKey(query.queryKey),
       }),
     ]);
-  }, [activeScope, queryClient]);
+  }, [queryClient]);
 
   return {
     accounts,

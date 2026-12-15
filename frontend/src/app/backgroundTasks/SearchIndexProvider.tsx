@@ -6,7 +6,6 @@ import {
   type ConversationSearchIndexStatus,
   type ConversationSearchIndexTaskSnapshot,
 } from "../../services/conversations";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
 import {
@@ -27,14 +26,12 @@ export function SearchIndexProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "search-index");
+  const queryKey = taskKeys.resource("search-index");
 
   // Root task query: single owner of polling
   useQuery({
-    ...searchIndexQueryOptions(activeScope),
+    ...searchIndexQueryOptions(),
     enabled: true,
     refetchInterval: (query) =>
       query.state.data?.task?.status === "running" ? 1000 : 10000,
@@ -72,13 +69,11 @@ export function SearchIndexProvider({
 }
 
 export function useSearchIndex(): SearchIndexContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "search-index");
+  const queryKey = taskKeys.resource("search-index");
 
   const query = useQuery({
-    ...searchIndexQueryOptions(activeScope),
+    ...searchIndexQueryOptions(),
   });
 
   const rebuild = useCallback(async () => {

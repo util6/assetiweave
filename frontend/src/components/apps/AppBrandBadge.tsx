@@ -92,11 +92,11 @@ export function AppBrandBadge({
   const overrideText = overrideSvg
     ? null
     : override?.displayIcon?.trim() || null;
-  const registryHasTenantTruth = Boolean(
-    entry && (entry.customized || registry.tenantId !== ""),
+  const registryHasIconTruth = Boolean(
+    entry && (entry.customized || registry.loaded),
   );
   const customIcon =
-    !registryHasTenantTruth &&
+    !registryHasIconTruth &&
     matchedShortcut?.iconSvg &&
     hasIconSvgGeometry(matchedShortcut.iconSvg)
       ? matchedShortcut.iconSvg
@@ -107,7 +107,7 @@ export function AppBrandBadge({
     tone === "theme"
       ? null
       : (override?.accentColor ??
-        (registryHasTenantTruth
+        (registryHasIconTruth
           ? (entry?.accentColor ?? matchedShortcut?.accentColor)
           : (matchedShortcut?.accentColor ?? entry?.accentColor)) ??
         identity?.accentColor ??

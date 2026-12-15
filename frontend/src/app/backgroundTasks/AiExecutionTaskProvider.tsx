@@ -8,10 +8,8 @@ import {
   type AiExecutionTaskSnapshot,
   type ConversationCardTranslationRequest,
 } from "../../services/cardTranslation";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
-import type { QueryScope } from "../query/catalogQueries";
 
 const TERMINAL_TASK_LIMIT = 100;
 
@@ -25,9 +23,9 @@ export interface AiExecutionTaskContextValue {
   refresh: () => Promise<void>;
 }
 
-export function aiExecutionQueryOptions(scope: QueryScope) {
+export function aiExecutionQueryOptions() {
   return queryOptions<AiExecutionTaskSnapshot[]>({
-    queryKey: taskKeys.resource(scope, "ai-execution"),
+    queryKey: taskKeys.resource("ai-execution"),
     queryFn: listAiExecutionTasks,
     structuralSharing: (oldData, newData) => {
       const current = (oldData as AiExecutionTaskSnapshot[] | undefined) ?? [];
@@ -43,12 +41,10 @@ export function AiExecutionTaskProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const queryKey = taskKeys.resource(activeScope, "ai-execution");
+  const queryKey = taskKeys.resource("ai-execution");
 
   useQuery({
-    ...aiExecutionQueryOptions(activeScope),
+    ...aiExecutionQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const tasks = query.state.data;
@@ -73,13 +69,11 @@ export function AiExecutionTaskProvider({
 }
 
 export function useAiExecutionTasks(): AiExecutionTaskContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "ai-execution");
+  const queryKey = taskKeys.resource("ai-execution");
 
   const query = useQuery({
-    ...aiExecutionQueryOptions(activeScope),
+    ...aiExecutionQueryOptions(),
   });
 
   const tasks = query.data ?? [];

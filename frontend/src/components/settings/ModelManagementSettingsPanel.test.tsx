@@ -24,6 +24,8 @@ import type {
   ModelTagDefinition,
 } from "@/types/usage";
 import type { TaskView } from "@/types/taskCenter";
+import { conversationKeys } from "@/app/query/conversationQueries";
+import { usageKeys } from "@/app/query/usageQueries";
 import { ModelManagementSettingsPanel } from "./ModelManagementSettingsPanel";
 
 const mockTaskCenterState = vi.hoisted(() => ({
@@ -216,6 +218,7 @@ function renderPanel(
   const result = render(buildTree(view));
   return {
     ...result,
+    queryClient,
     onUnmatchedCountChange,
     rerenderPanel: (nextView: "bindings" | "pricing" | "tags") =>
       result.rerender(buildTree(nextView)),
@@ -253,7 +256,8 @@ describe("ModelManagementSettingsPanel", () => {
       .spyOn(usageService, "rebindModelPricingAlias")
       .mockResolvedValue(buildSampleStatus(sampleCatalog));
 
-    renderPanel("bindings");
+    const { queryClient } = renderPanel("bindings");
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
     expect(await screen.findByText("原始模型与底座匹配")).toBeTruthy();
     expect(screen.getByText("Gemini 4 Neon (High)")).toBeTruthy();
@@ -274,6 +278,15 @@ describe("ModelManagementSettingsPanel", () => {
         "google",
         true,
       );
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: conversationKeys.root(),
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: usageKeys.root(),
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: ["tenant"],
     });
 
     // Open rebind picker on unmatched row

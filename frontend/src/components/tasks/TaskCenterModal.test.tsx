@@ -793,7 +793,6 @@ describe("TaskCenterModal", () => {
         kind: "ConversationSync",
         category: "conversation/session_sync",
         resourcePool: "network",
-        tenantId: "default",
         title: "固定顶栏布局验证任务",
         state: "succeeded",
         outcome: "success",
@@ -1858,7 +1857,6 @@ describe("TaskCenterModal", () => {
       title: "会话记录同步",
       category: "conversation/session_sync",
       resourcePool: "sqlite_write",
-      tenantId: "default",
       state: "succeeded",
       outcome: "partial_success",
       startedAt: "2026-09-10T07:27:04Z",
@@ -1956,22 +1954,8 @@ describe("TaskCenterModal", () => {
     await waitFor(() => {
       const tooltipText = screen.getByRole("tooltip").textContent ?? "";
       expect(tooltipText).toContain("b0718fce-9b5d-4e70-9e42-aad005f42cfa");
-      expect(tooltipText).toContain("租户: default");
     });
     fireEvent.blur(idChip);
-
-    // 5. 非默认租户在元信息行以紧凑胶囊呈现
-    mockTasks = [{ ...partialTask, tenantId: "workspace-pro" }];
-    rerender(
-      <I18nProvider>
-        <TaskCenterModal onClose={mockOnClose} open={true} />
-      </I18nProvider>,
-    );
-    expect(
-      within(screen.getByTestId("task-detail-meta-row")).getByText(
-        "workspace-pro",
-      ),
-    ).toBeTruthy();
   });
 
   it("失败任务无阶段时仍在进度行以 status-remove 语义呈现异常摘要并屏蔽结果摘要", async () => {

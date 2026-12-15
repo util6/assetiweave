@@ -121,9 +121,9 @@ describe("taskCenterService", () => {
   it("clears terminal tasks", async () => {
     invokeMock.mockResolvedValueOnce(3);
 
-    const clearedCount = await clearTerminalTasks({ tenant_id: "tenant-a" });
+    const clearedCount = await clearTerminalTasks({});
     expect(invokeMock).toHaveBeenCalledWith("clear_terminal_tasks", {
-      params: { tenant_id: "tenant-a" },
+      params: {},
     });
     expect(clearedCount).toBe(3);
   });

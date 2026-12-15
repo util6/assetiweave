@@ -25,7 +25,6 @@ export interface BrandIconEntry {
 }
 
 export interface BrandIconRegistryView {
-  tenantId: string;
   icons: BrandIconEntry[];
 }
 

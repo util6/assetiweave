@@ -13,10 +13,6 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CatalogTaskProvider } from "../app/backgroundTasks/CatalogTaskProvider";
 import { SkillBackupProvider } from "../app/backgroundTasks/SkillBackupProvider";
-import {
-  QueryScopeContext,
-  type QueryScopeContextValue,
-} from "../app/query/QueryScopeProvider";
 import type { CatalogController } from "../hooks/catalog/useCatalogController";
 import { createAppI18nSync } from "../i18n/createAppI18n";
 import { I18nProvider } from "../i18n/I18nProvider";
@@ -166,18 +162,6 @@ vi.mock("../services/catalog", async (importOriginal) => {
   };
 });
 
-const scopeValue: QueryScopeContextValue = {
-  scope: { tenantId: "default", epoch: 1 },
-  activeTenant: null,
-  tenants: [],
-  loading: false,
-  tenantBusy: false,
-  error: null,
-  switchActiveTenant: () => Promise.reject(new Error("not implemented")),
-  createLocalTenant: () => Promise.reject(new Error("not implemented")),
-  reloadTenants: async () => {},
-};
-
 const i18n = createAppI18nSync("zh");
 
 function renderWithShellProviders(ui: ReactElement) {
@@ -186,15 +170,13 @@ function renderWithShellProviders(ui: ReactElement) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <QueryScopeContext.Provider value={scopeValue}>
-        <I18nProvider i18n={i18n}>
-          <TooltipProvider delayDuration={0}>
-            <CatalogTaskProvider>
-              <SkillBackupProvider>{ui}</SkillBackupProvider>
-            </CatalogTaskProvider>
-          </TooltipProvider>
-        </I18nProvider>
-      </QueryScopeContext.Provider>
+      <I18nProvider i18n={i18n}>
+        <TooltipProvider delayDuration={0}>
+          <CatalogTaskProvider>
+            <SkillBackupProvider>{ui}</SkillBackupProvider>
+          </CatalogTaskProvider>
+        </TooltipProvider>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }

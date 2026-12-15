@@ -12,7 +12,7 @@ import {
   updateNavigationModel,
 } from "../../services/catalog";
 import type { AppShortcut, Asset } from "../../types";
-import { catalogKeys, type QueryScope } from "./catalogQueries";
+import { catalogKeys } from "./catalogQueries";
 
 export type CatalogInvalidation =
   | "assets"
@@ -27,7 +27,6 @@ export type CatalogInvalidation =
 
 export async function invalidateCatalog(
   client: QueryClient,
-  scope: QueryScope,
   resources: readonly CatalogInvalidation[],
 ): Promise<void> {
   const uniqueResources = new Set(resources);
@@ -38,53 +37,53 @@ export async function invalidateCatalog(
       case "assets":
         tasks.push(
           client.invalidateQueries({
-            queryKey: catalogKeys.assetsPrefix(scope),
+            queryKey: catalogKeys.assetsPrefix(),
           }),
         );
         break;
       case "sources":
         tasks.push(
-          client.invalidateQueries({ queryKey: catalogKeys.sources(scope) }),
+          client.invalidateQueries({ queryKey: catalogKeys.sources() }),
         );
         break;
       case "profiles":
         tasks.push(
-          client.invalidateQueries({ queryKey: catalogKeys.profiles(scope) }),
+          client.invalidateQueries({ queryKey: catalogKeys.profiles() }),
         );
         break;
       case "overview":
         tasks.push(
-          client.invalidateQueries({ queryKey: catalogKeys.overview(scope) }),
+          client.invalidateQueries({ queryKey: catalogKeys.overview() }),
         );
         break;
       case "mountStatuses":
         tasks.push(
           client.invalidateQueries({
-            queryKey: catalogKeys.mountStatuses(scope),
+            queryKey: catalogKeys.mountStatuses(),
           }),
         );
         break;
       case "shortcuts":
         tasks.push(
-          client.invalidateQueries({ queryKey: catalogKeys.shortcuts(scope) }),
+          client.invalidateQueries({ queryKey: catalogKeys.shortcuts() }),
         );
         break;
       case "groups":
         tasks.push(
-          client.invalidateQueries({ queryKey: catalogKeys.groups(scope) }),
+          client.invalidateQueries({ queryKey: catalogKeys.groups() }),
         );
         break;
       case "skillSources":
         tasks.push(
           client.invalidateQueries({
-            queryKey: catalogKeys.skillSources(scope),
+            queryKey: catalogKeys.skillSources(),
           }),
         );
         break;
       case "skillAssets":
         tasks.push(
           client.invalidateQueries({
-            queryKey: catalogKeys.skillAssets(scope),
+            queryKey: catalogKeys.skillAssets(),
           }),
         );
         break;
@@ -94,9 +93,7 @@ export async function invalidateCatalog(
   await Promise.all(tasks);
 }
 
-export function useUpdateAssetDescription(
-  scope: QueryScope,
-): UseMutationResult<
+export function useUpdateAssetDescription(): UseMutationResult<
   Asset,
   Error,
   { assetId: string; description: string | null }
@@ -113,7 +110,7 @@ export function useUpdateAssetDescription(
     }) => updateAssetDescription(assetId, description),
     onSuccess: (updatedAsset) => {
       queryClient.setQueriesData<Asset[]>(
-        { queryKey: catalogKeys.assetsPrefix(scope) },
+        { queryKey: catalogKeys.assetsPrefix() },
         (current) =>
           current?.map((asset) =>
             asset.id === updatedAsset.id ? updatedAsset : asset,
@@ -123,12 +120,9 @@ export function useUpdateAssetDescription(
   });
 }
 
-export function useSaveNavigation(
-  scope: QueryScope,
-  options?: {
-    onSettled?: (result: { success: boolean; model: NavigationModel }) => void;
-  },
-): {
+export function useSaveNavigation(options?: {
+  onSettled?: (result: { success: boolean; model: NavigationModel }) => void;
+}): {
   save(model: NavigationModel): Promise<NavigationModel>;
   schedule(model: NavigationModel): void;
 } {
@@ -137,9 +131,9 @@ export function useSaveNavigation(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mutation = useMutation({
-    mutationKey: catalogKeys.navigation(scope),
+    mutationKey: catalogKeys.navigation(),
     networkMode: "always",
-    scope: { id: JSON.stringify(catalogKeys.navigation(scope)) },
+    scope: { id: JSON.stringify(catalogKeys.navigation()) },
     mutationFn: async ({
       model,
       sequence,
@@ -152,7 +146,7 @@ export function useSaveNavigation(
     },
     onSuccess: ({ saved, sequence }) => {
       if (sequenceRef.current === sequence) {
-        queryClient.setQueryData(catalogKeys.navigation(scope), saved);
+        queryClient.setQueryData(catalogKeys.navigation(), saved);
       }
     },
     onSettled: (data, error, variables) => {
@@ -170,11 +164,11 @@ export function useSaveNavigation(
         timerRef.current = null;
       }
     };
-  }, [scope.tenantId, scope.epoch]);
+  }, []);
 
   function schedule(model: NavigationModel) {
     const sequence = ++sequenceRef.current;
-    queryClient.setQueryData(catalogKeys.navigation(scope), model);
+    queryClient.setQueryData(catalogKeys.navigation(), model);
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
     }
@@ -190,7 +184,7 @@ export function useSaveNavigation(
       timerRef.current = null;
     }
     const sequence = ++sequenceRef.current;
-    queryClient.setQueryData(catalogKeys.navigation(scope), model);
+    queryClient.setQueryData(catalogKeys.navigation(), model);
     const { saved } = await mutation.mutateAsync({ model, sequence });
     return saved;
   }
@@ -198,17 +192,17 @@ export function useSaveNavigation(
   return { save, schedule };
 }
 
-export function useSaveAppShortcuts(scope: QueryScope) {
+export function useSaveAppShortcuts() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: catalogKeys.shortcuts(scope),
+    mutationKey: catalogKeys.shortcuts(),
     networkMode: "always",
     mutationFn: async (shortcuts: AppShortcut[]) => {
-      queryClient.setQueryData(catalogKeys.shortcuts(scope), shortcuts);
+      queryClient.setQueryData(catalogKeys.shortcuts(), shortcuts);
       return await updateAppShortcuts(shortcuts);
     },
     onSuccess: (savedShortcuts) => {
-      queryClient.setQueryData(catalogKeys.shortcuts(scope), savedShortcuts);
+      queryClient.setQueryData(catalogKeys.shortcuts(), savedShortcuts);
     },
   });
 }

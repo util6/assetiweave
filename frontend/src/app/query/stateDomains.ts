@@ -9,15 +9,14 @@ import {
   brandIconRegistryKey,
   iconRegistrySettingsKey,
 } from "./brandIconQueries";
-import { catalogKeys, type QueryScope } from "./catalogQueries";
+import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
 import { providerKeys } from "./providerQueries";
-import { tenantKeys } from "./QueryScopeProvider";
 import { usageKeys } from "./usageQueries";
 
 /**
- * 状态域闭集：`state_revisions` 的六行存储域，外加控制面 `providers` 域
- * （#345 / #350 / #353 / #378）。`providers` 不是 app.db `state_revisions` 的行，
+ * 状态域闭集：`state_revisions` 的五行存储域，外加控制面 `providers` 域
+ * （#345 / #350 / #353 / #378 / #437）。`providers` 不是 app.db `state_revisions` 的行，
  * 由独立 `control_plane.sqlite` 的 `PRAGMA data_version` 门铃以开放令牌发射；
  * 因此它是本映射表的域，但**不得**进入后端 `StateDomain` 枚举。
  * 这里是「域 → QueryKey」映射的唯一事实源：任务轨道
@@ -29,7 +28,6 @@ export type StateDomain =
   | "accounts"
   | "asset_sources"
   | "settings"
-  | "tenants"
   | "providers";
 
 /** 稳定顺序 = `state_revisions` 的行顺序，多域输出据此排序；`providers` 居末。 */
@@ -39,7 +37,6 @@ export const STATE_DOMAINS = [
   "accounts",
   "asset_sources",
   "settings",
-  "tenants",
   "providers",
 ] as const satisfies readonly StateDomain[];
 
@@ -53,30 +50,27 @@ export interface StateDomainTarget {
   readonly exclusions?: readonly (readonly unknown[])[];
 }
 
-const EMPTY_TARGET: StateDomainTarget = { prefixes: [] };
-
 /**
  * 每个存储域对应的失效前缀，全部由真实 key 工厂生成，禁止手写键形状。
- * `settings` 与 `tenants` 不是租户分片，因此不消费 `scope`。
  */
 export const STATE_DOMAIN_PREFIXES: Record<
   StateDomain,
-  (scope: QueryScope) => StateDomainTarget
+  () => StateDomainTarget
 > = {
   // 会话目录/详情/模型标签与派生 Token 用量统计同属 `conversations` 域；
   // 唯独 `adapters` 子树属于独立的 `adapters` 域，靠 exclusions 把两者切开。
-  conversations: (scope) => ({
-    prefixes: [conversationKeys.root(scope), usageKeys.root(scope)],
-    exclusions: [conversationKeys.adaptersPrefix(scope)],
+  conversations: () => ({
+    prefixes: [conversationKeys.root(), usageKeys.root()],
+    exclusions: [conversationKeys.adaptersPrefix()],
   }),
-  adapters: (scope) => ({
-    prefixes: [conversationKeys.adaptersPrefix(scope)],
+  adapters: () => ({
+    prefixes: [conversationKeys.adaptersPrefix()],
   }),
-  accounts: (scope) => ({ prefixes: [accountKeys.root(scope)] }),
+  accounts: () => ({ prefixes: [accountKeys.root()] }),
   // 资产源（asset_sources）住在 catalog 域下，没有自己的 domain 字面量。
-  asset_sources: (scope) => ({ prefixes: [catalogKeys.root(scope)] }),
+  asset_sources: () => ({ prefixes: [catalogKeys.root()] }),
   // 图标中心（#391）复用既有 `settings` 域：后端写事务同事务推进 `settings`
-  // 修订，前端据此精准失效，绝不引入第 7 个状态域或无参全量刷新。
+  // 修订，前端据此精准失效，绝不引入第 6 个存储域或无参全量刷新。
   settings: () => ({
     prefixes: [
       appSettingsKey,
@@ -89,8 +83,7 @@ export const STATE_DOMAIN_PREFIXES: Record<
       webCompanionInstancesKey,
     ],
   }),
-  tenants: () => ({ prefixes: [tenantKeys.all] }),
-  // 控制面域不在租户分片内，也不消费 scope；前缀来自 provider 键工厂。
+  // 控制面域前缀来自 provider 键工厂。
   // 「AI 业务绑定」读模型的能力门控结论来自控制面状态快照（探活/停用/卸载），因此同属本域。
   providers: () => ({
     prefixes: [providerKeys.root(), aiBusinessBindingsKey],
@@ -127,23 +120,14 @@ export function queryKeyMatchesStateDomain(
   );
 }
 
-/** 把 key 的 tenant/epoch 段还原成 scope，供与该域前缀做结构比对。 */
-function scopeOfQueryKey(key: readonly unknown[]): QueryScope {
-  return {
-    tenantId: typeof key[1] === "string" ? key[1] : "",
-    epoch: typeof key[2] === "number" ? key[2] : 0,
-  };
-}
-
 /**
  * 反向映射：QueryKey 归属于哪个存储域。`memory` / `tasks` 等非存储域
  * 键一律返回 null，让调用方自行决定是否处理。
  */
 export function stateDomainOfQueryKey(key: unknown): StateDomain | null {
   if (!Array.isArray(key) || key.length === 0) return null;
-  const scope = scopeOfQueryKey(key);
   for (const domain of STATE_DOMAINS) {
-    if (queryKeyMatchesStateDomain(key, STATE_DOMAIN_PREFIXES[domain](scope))) {
+    if (queryKeyMatchesStateDomain(key, STATE_DOMAIN_PREFIXES[domain]())) {
       return domain;
     }
   }
@@ -169,10 +153,6 @@ export function resolveStateDomains(tokens: readonly unknown[]): StateDomain[] {
   return STATE_DOMAINS.filter((domain) => resolved.has(domain));
 }
 
-/** 供调用方在拿不到 scope 时安全跳过（例如挂载初期还没有活跃租户）。 */
-export function stateDomainTarget(
-  domain: StateDomain,
-  scope: QueryScope | null,
-): StateDomainTarget {
-  return scope ? STATE_DOMAIN_PREFIXES[domain](scope) : EMPTY_TARGET;
+export function stateDomainTarget(domain: StateDomain): StateDomainTarget {
+  return STATE_DOMAIN_PREFIXES[domain]();
 }

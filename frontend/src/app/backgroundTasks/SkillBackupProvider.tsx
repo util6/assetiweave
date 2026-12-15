@@ -6,14 +6,12 @@ import {
   subscribeSkillBackupTasks,
   type SkillBackupTaskSnapshot,
 } from "../../services/catalog";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
-import type { QueryScope } from "../query/catalogQueries";
 
-export function skillBackupQueryOptions(scope: QueryScope) {
+export function skillBackupQueryOptions() {
   return queryOptions<SkillBackupTaskSnapshot | null>({
-    queryKey: taskKeys.resource(scope, "skill-backup"),
+    queryKey: taskKeys.resource("skill-backup"),
     queryFn: getSkillBackupTask,
     structuralSharing: (oldData, newData) =>
       mergeSkillBackupTask(
@@ -34,12 +32,10 @@ export function SkillBackupProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const queryKey = taskKeys.resource(activeScope, "skill-backup");
+  const queryKey = taskKeys.resource("skill-backup");
 
   useQuery({
-    ...skillBackupQueryOptions(activeScope),
+    ...skillBackupQueryOptions(),
     enabled: true,
     refetchInterval: (query) =>
       query.state.data?.status === "running" ? 1000 : 10000,
@@ -59,13 +55,11 @@ export function SkillBackupProvider({
 }
 
 export function useSkillBackup(): SkillBackupContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "skill-backup");
+  const queryKey = taskKeys.resource("skill-backup");
 
   const query = useQuery({
-    ...skillBackupQueryOptions(activeScope),
+    ...skillBackupQueryOptions(),
   });
 
   const startBackup = useCallback(

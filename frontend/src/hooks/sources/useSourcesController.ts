@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import {
   catalogKeys,
   skillAssetsQueryOptions,
@@ -27,11 +26,9 @@ export function useSourcesController(
   sourceScan?: TaskView | null,
 ) {
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  const activeScope = queryScope ?? { tenantId: "default", epoch: 1 };
 
-  const sourcesQuery = useQuery(skillSourcesQueryOptions(activeScope));
-  const sourceAssetsQuery = useQuery(skillAssetsQueryOptions(activeScope));
+  const sourcesQuery = useQuery(skillSourcesQueryOptions());
+  const sourceAssetsQuery = useQuery(skillAssetsQueryOptions());
 
   const sources = sourcesQuery.data ?? [];
   const sourceAssets = sourceAssetsQuery.data ?? [];
@@ -109,16 +106,16 @@ export function useSourcesController(
 
   async function refreshSources() {
     await queryClient.invalidateQueries({
-      queryKey: catalogKeys.skillSources(activeScope),
+      queryKey: catalogKeys.skillSources(),
     });
-    return await queryClient.fetchQuery(skillSourcesQueryOptions(activeScope));
+    return await queryClient.fetchQuery(skillSourcesQueryOptions());
   }
 
   async function refreshSourceAssets() {
     await queryClient.invalidateQueries({
-      queryKey: catalogKeys.skillAssets(activeScope),
+      queryKey: catalogKeys.skillAssets(),
     });
-    return await queryClient.fetchQuery(skillAssetsQueryOptions(activeScope));
+    return await queryClient.fetchQuery(skillAssetsQueryOptions());
   }
 
   async function toggleSource(source: Source) {
@@ -126,7 +123,7 @@ export function useSourcesController(
     try {
       const saved = await updateSource({ ...source, enabled: !source.enabled });
       queryClient.setQueryData<Source[]>(
-        catalogKeys.skillSources(activeScope),
+        catalogKeys.skillSources(),
         (current = []) =>
           current.map((candidate) =>
             candidate.id === saved.id ? saved : candidate,
@@ -142,12 +139,12 @@ export function useSourcesController(
     try {
       await deleteSourceById(source.id);
       queryClient.setQueryData<Source[]>(
-        catalogKeys.skillSources(activeScope),
+        catalogKeys.skillSources(),
         (current = []) =>
           current.filter((candidate) => candidate.id !== source.id),
       );
       queryClient.setQueryData<Asset[]>(
-        catalogKeys.skillAssets(activeScope),
+        catalogKeys.skillAssets(),
         (current = []) =>
           current.filter((candidate) => candidate.source_id !== source.id),
       );
@@ -162,7 +159,7 @@ export function useSourcesController(
     try {
       const saved = await updateSource(source);
       queryClient.setQueryData<Source[]>(
-        catalogKeys.skillSources(activeScope),
+        catalogKeys.skillSources(),
         (current = []) => upsertAndSortSources(current, saved),
       );
       if (saved.enabled && saved.last_scan_status !== "preview") {
@@ -186,7 +183,7 @@ export function useSourcesController(
         savedList.push(saved);
       }
       queryClient.setQueryData<Source[]>(
-        catalogKeys.skillSources(activeScope),
+        catalogKeys.skillSources(),
         (current = []) => {
           let updated = current;
           for (const saved of savedList) {
@@ -253,7 +250,7 @@ export function useSourcesController(
   return {
     applySourceAssetUpdate: (asset: Asset) =>
       queryClient.setQueryData<Asset[]>(
-        catalogKeys.skillAssets(activeScope),
+        catalogKeys.skillAssets(),
         (current = []) =>
           current.map((candidate) =>
             candidate.id === asset.id ? asset : candidate,
@@ -278,7 +275,7 @@ export function useSourcesController(
     toggleSource,
     removeSourceAsset: (assetId: string) =>
       queryClient.setQueryData<Asset[]>(
-        catalogKeys.skillAssets(activeScope),
+        catalogKeys.skillAssets(),
         (current = []) => current.filter((asset) => asset.id !== assetId),
       ),
   };

@@ -17,7 +17,6 @@ import type {
   ConversationSessionListItem,
   ModelTagDefinition,
 } from "../../types";
-import type { QueryScope } from "./catalogQueries";
 import {
   CONVERSATION_DETAIL_STALE_TIME_MS,
   LOCAL_GC_TIME_MS,
@@ -38,18 +37,14 @@ function normalizeModelTagIds(modelTagIds: readonly string[] = []): string[] {
 }
 
 export const conversationKeys = {
-  root: (scope: QueryScope) =>
-    ["tenant", scope.tenantId, scope.epoch, "conversations"] as const,
-  adaptersPrefix: (scope: QueryScope) =>
-    [...conversationKeys.root(scope), "adapters"] as const,
-  adapters: (scope: QueryScope, recordKind: ConversationRecordKind) =>
-    [...conversationKeys.adaptersPrefix(scope), recordKind] as const,
-  adapterPackages: (scope: QueryScope) =>
-    [...conversationKeys.adaptersPrefix(scope), "packages"] as const,
-  modelTags: (scope: QueryScope) =>
-    [...conversationKeys.root(scope), "model-tags"] as const,
+  root: () => ["conversations"] as const,
+  adaptersPrefix: () => [...conversationKeys.root(), "adapters"] as const,
+  adapters: (recordKind: ConversationRecordKind) =>
+    [...conversationKeys.adaptersPrefix(), recordKind] as const,
+  adapterPackages: () =>
+    [...conversationKeys.adaptersPrefix(), "packages"] as const,
+  modelTags: () => [...conversationKeys.root(), "model-tags"] as const,
   sessions: (
-    scope: QueryScope,
     recordKind: ConversationRecordKind,
     search: string,
     page = 1,
@@ -58,7 +53,7 @@ export const conversationKeys = {
     modelTagIds: readonly string[] = [],
   ) =>
     [
-      ...conversationKeys.root(scope),
+      ...conversationKeys.root(),
       "sessions",
       recordKind,
       search,
@@ -67,12 +62,8 @@ export const conversationKeys = {
       sourceId ?? null,
       normalizeModelTagIds(modelTagIds),
     ] as const,
-  detail: (
-    scope: QueryScope,
-    recordKind: ConversationRecordKind,
-    sessionId: string,
-  ) =>
-    [...conversationKeys.root(scope), "detail", recordKind, sessionId] as const,
+  detail: (recordKind: ConversationRecordKind, sessionId: string) =>
+    [...conversationKeys.root(), "detail", recordKind, sessionId] as const,
 };
 
 const DEFAULT_CONVERSATION_STALE_TIME = LOCAL_READ_STALE_TIME_MS;
@@ -115,7 +106,7 @@ const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
 
 /** 结构化判定：该 QueryKey 是否属于 web recordKind 的会话或适配器视图。 */
 export function isWebConversationQueryKey(key: readonly unknown[]): boolean {
-  return key[3] === "conversations" && key[5] === "web";
+  return key[0] === "conversations" && key[2] === "web";
 }
 
 /** 结构化判定：该 QueryKey 是否属于会话同步需刷新的目录/详情子资源（不含 model-tags）。 */
@@ -123,7 +114,7 @@ export function isConversationSessionSyncKey(
   key: readonly unknown[],
 ): boolean {
   return (
-    key[3] === "conversations" && CONVERSATION_SESSION_SYNC_SUBKEYS.has(key[4])
+    key[0] === "conversations" && CONVERSATION_SESSION_SYNC_SUBKEYS.has(key[1])
   );
 }
 
@@ -135,9 +126,9 @@ export function isWebRecordAdapter(
   );
 }
 
-export function conversationAdapterPackagesQueryOptions(scope: QueryScope) {
+export function conversationAdapterPackagesQueryOptions() {
   return queryOptions({
-    queryKey: conversationKeys.adapterPackages(scope),
+    queryKey: conversationKeys.adapterPackages(),
     queryFn: (): Promise<ConversationAdapterPackageCatalogEntry[]> =>
       listConversationAdapterPackages(),
     networkMode: "always",
@@ -148,11 +139,10 @@ export function conversationAdapterPackagesQueryOptions(scope: QueryScope) {
 }
 
 export function conversationAdaptersQueryOptions(
-  scope: QueryScope,
   recordKind: ConversationRecordKind,
 ) {
   return queryOptions({
-    queryKey: conversationKeys.adapters(scope, recordKind),
+    queryKey: conversationKeys.adapters(recordKind),
     queryFn: async (): Promise<ConversationAdapter[]> => {
       const isWeb = recordKind === "web";
       const adapters = await listConversationAdapters();
@@ -167,9 +157,9 @@ export function conversationAdaptersQueryOptions(
   });
 }
 
-export function modelTagsQueryOptions(scope: QueryScope) {
+export function modelTagsQueryOptions() {
   return queryOptions({
-    queryKey: conversationKeys.modelTags(scope),
+    queryKey: conversationKeys.modelTags(),
     queryFn: async (): Promise<ModelTagDefinition[]> => {
       try {
         return await listModelTags();
@@ -186,7 +176,6 @@ export function modelTagsQueryOptions(scope: QueryScope) {
 }
 
 export function conversationSessionsQueryOptions(
-  scope: QueryScope,
   recordKind: ConversationRecordKind,
   search: string,
   sourceId: string | null = null,
@@ -196,7 +185,6 @@ export function conversationSessionsQueryOptions(
   const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
   return queryOptions({
     queryKey: conversationKeys.sessions(
-      scope,
       recordKind,
       search,
       1,
@@ -225,12 +213,11 @@ export function conversationSessionsQueryOptions(
 }
 
 export function conversationSessionDetailQueryOptions(
-  scope: QueryScope,
   recordKind: ConversationRecordKind,
   sessionId: string,
 ) {
   return queryOptions({
-    queryKey: conversationKeys.detail(scope, recordKind, sessionId),
+    queryKey: conversationKeys.detail(recordKind, sessionId),
     queryFn: async (): Promise<ConversationSessionDetail> => {
       const getSession =
         recordKind === "web" ? getWebRecordSession : getConversationSession;

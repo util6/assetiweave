@@ -62,10 +62,8 @@ function formatTimeRangeDuration(
 
 function TaskShortIdChip({
   taskId,
-  tenantId,
 }: {
   taskId: string;
-  tenantId?: string | null;
 }) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
@@ -104,9 +102,6 @@ function TaskShortIdChip({
   const tooltipContent = (
     <div className="flex flex-col gap-0.5 text-caption">
       <span className="font-mono break-all text-on-surface">ID: {taskId}</span>
-      {tenantId ? (
-        <span className="text-on-surface-variant">租户: {tenantId}</span>
-      ) : null}
       <span
         className={clsx(
           "text-code-xs",
@@ -151,7 +146,6 @@ export function TaskDetailSummaryHeader({
   retryLabel,
   task,
 }: TaskDetailSummaryHeaderProps) {
-  const tenantId = task.tenantId ?? task.tenant_id;
   const resourcePool = task.resourcePool ?? task.resource_pool;
   const resourcePoolLabel = formatResourcePoolLabel(resourcePool);
   const startedAt = task.startedAt ?? task.started_at;
@@ -353,14 +347,6 @@ export function TaskDetailSummaryHeader({
               </LazyTooltip>
             ) : null}
 
-            {tenantId && tenantId !== "default" ? (
-              <LazyTooltip content={`租户：${tenantId}`}>
-                <span className="inline-flex h-5 shrink-0 items-center rounded-full border border-theme-control-border/60 bg-theme-control/30 px-2 text-[11px] font-medium text-on-surface">
-                  {tenantId}
-                </span>
-              </LazyTooltip>
-            ) : null}
-
             {timeTooltipContent ? (
               <LazyTooltip content={timeTooltipContent}>
                 <span
@@ -377,7 +363,7 @@ export function TaskDetailSummaryHeader({
               </LazyTooltip>
             ) : null}
 
-            <TaskShortIdChip taskId={task.id} tenantId={tenantId} />
+            <TaskShortIdChip taskId={task.id} />
           </div>
         </div>
 

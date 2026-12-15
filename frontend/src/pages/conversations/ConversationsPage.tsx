@@ -106,7 +106,6 @@ import {
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import {
   conversationAdaptersQueryOptions,
   conversationKeys,
@@ -117,7 +116,6 @@ import {
   loadAllConversationSessionPages,
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
-import type { QueryScope } from "../../app/query/catalogQueries";
 import { useWebAccountWorkspace } from "../../hooks/conversations/useWebAccountWorkspace";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
@@ -320,16 +318,9 @@ export function ConversationsPage({
   const syncTask = taskFor(currentRecordKind);
   const webRecordMode = currentRecordKind === "web";
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  const fallbackScope = useMemo<QueryScope>(
-    () => ({ tenantId: "default", epoch: 1 }),
-    [],
-  );
-  const activeScope = queryScope ?? fallbackScope;
   const conversationSyncRunning =
     syncTask?.status === "running" || syncTask?.status === "cancelling";
   const webAccountWorkspace = useWebAccountWorkspace({
-    activeScope,
     conversationSyncRunning,
     enabled: webRecordMode,
     onSelectApp: selectApp,
@@ -337,18 +328,17 @@ export function ConversationsPage({
   const selectedWebSourceId = webAccountWorkspace.selectedSourceId;
 
   const adaptersQuery = useQuery(
-    conversationAdaptersQueryOptions(activeScope, currentRecordKind),
+    conversationAdaptersQueryOptions(currentRecordKind),
   );
   const sessionsQuery = useQuery(
     conversationSessionsQueryOptions(
-      activeScope,
       currentRecordKind,
       query,
       webRecordMode ? selectedWebSourceId : null,
       selectedModelTagIds,
     ),
   );
-  const modelTagsQuery = useQuery(modelTagsQueryOptions(activeScope));
+  const modelTagsQuery = useQuery(modelTagsQueryOptions());
   const availableModelTags = useMemo(
     () => modelTagsQuery.data ?? [],
     [modelTagsQuery.data],
@@ -359,7 +349,6 @@ export function ConversationsPage({
   }, [modelTagsQuery.data, pruneModelTagFilters]);
   const sessionDetailQuery = useQuery({
     ...conversationSessionDetailQueryOptions(
-      activeScope,
       currentRecordKind,
       selectedSessionId ?? "",
     ),
@@ -972,27 +961,20 @@ export function ConversationsPage({
         await queryClient.invalidateQueries({
           predicate: (query) => {
             const key = query.queryKey;
-            if (!Array.isArray(key) || key[0] !== "tenant") return false;
+            if (!Array.isArray(key) || key[0] !== "conversations") return false;
             if (
-              key[1] !== activeScope.tenantId ||
-              key[2] !== activeScope.epoch
+              key[1] !== "adapters" &&
+              key[1] !== "sessions" &&
+              key[1] !== "detail"
             ) {
               return false;
             }
-            if (key[3] !== "conversations") return false;
-            if (
-              key[4] !== "adapters" &&
-              key[4] !== "sessions" &&
-              key[4] !== "detail"
-            ) {
-              return false;
-            }
-            return key[5] === currentRecordKind;
+            return key[2] === currentRecordKind;
           },
         });
         if (webRecordMode) {
           await queryClient.invalidateQueries({
-            queryKey: accountKeys.root(activeScope),
+            queryKey: accountKeys.root(),
           });
         }
         // 目录陈旧后的会话对账由 sessionsQuery.data 的既有 effect 统一处理，
@@ -1002,7 +984,7 @@ export function ConversationsPage({
         notify.error(errorMessage(error));
       }
     },
-    [activeScope, currentRecordKind, queryClient, webRecordMode],
+    [currentRecordKind, queryClient, webRecordMode],
   );
 
   const handleCloseImportDialog = useCallback(() => {
@@ -1022,16 +1004,11 @@ export function ConversationsPage({
       if (sessionId !== selectedSessionId) return;
       if (sessionView !== "detail" && !sessionDetailQuery.isError) return;
       void queryClient.invalidateQueries({
-        queryKey: conversationKeys.detail(
-          activeScope,
-          currentRecordKind,
-          sessionId,
-        ),
+        queryKey: conversationKeys.detail(currentRecordKind, sessionId),
         exact: true,
       });
     },
     [
-      activeScope,
       currentRecordKind,
       queryClient,
       selectedSessionId,

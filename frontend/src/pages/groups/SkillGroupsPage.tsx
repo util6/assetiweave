@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import {
   catalogKeys,
   groupsQueryOptions,
@@ -141,9 +140,7 @@ export function SkillGroupsPage({
   const { t } = useI18n();
   const { startBackup, task: backupTask } = useSkillBackup();
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  const activeScope = queryScope ?? { tenantId: "default", epoch: 1 };
-  const groupsQuery = useQuery(groupsQueryOptions(activeScope));
+  const groupsQuery = useQuery(groupsQueryOptions());
   const groups = groupsQuery.data ?? [];
 
   const setGroups = (
@@ -152,7 +149,7 @@ export function SkillGroupsPage({
       | ((current: AssetGroupDetail[]) => AssetGroupDetail[]),
   ) => {
     queryClient.setQueryData<AssetGroupDetail[]>(
-      catalogKeys.groups(activeScope),
+      catalogKeys.groups(),
       typeof updater === "function"
         ? (current = []) =>
             (updater as (c: AssetGroupDetail[]) => AssetGroupDetail[])(current)
@@ -325,9 +322,9 @@ export function SkillGroupsPage({
     setBusy(true);
     try {
       await queryClient.invalidateQueries({
-        queryKey: catalogKeys.groups(activeScope),
+        queryKey: catalogKeys.groups(),
       });
-      await queryClient.fetchQuery(groupsQueryOptions(activeScope));
+      await queryClient.fetchQuery(groupsQueryOptions());
     } catch (loadError) {
       notify.error(errorMessage(loadError));
     } finally {

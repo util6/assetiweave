@@ -27,18 +27,17 @@ describe("catalogMutations", () => {
     const invalidate = vi
       .spyOn(client, "invalidateQueries")
       .mockResolvedValue();
-    const scope = { tenantId: "workspace-a", epoch: 1 };
-    await invalidateCatalog(client, scope, [
+    await invalidateCatalog(client, [
       "mountStatuses",
       "overview",
       "mountStatuses",
     ]);
     expect(invalidate).toHaveBeenCalledTimes(2);
     expect(invalidate).toHaveBeenCalledWith({
-      queryKey: catalogKeys.mountStatuses(scope),
+      queryKey: catalogKeys.mountStatuses(),
     });
     expect(invalidate).toHaveBeenCalledWith({
-      queryKey: catalogKeys.overview(scope),
+      queryKey: catalogKeys.overview(),
     });
     client.clear();
   });
@@ -54,8 +53,7 @@ describe("catalogMutations", () => {
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
 
-    const scope = { tenantId: "workspace-a", epoch: 1 };
-    const { result } = renderHook(() => useUpdateAssetDescription(scope), {
+    const { result } = renderHook(() => useUpdateAssetDescription(), {
       wrapper,
     });
 
@@ -76,12 +74,12 @@ describe("catalogMutations", () => {
     );
   });
 
-  it("旧 tenant 的 mutation 成功不写入当前新 tenant 的 cache", async () => {
+  it("mutation 成功时更新本地资产缓存", async () => {
     const client = new QueryClient({
       defaultOptions: { mutations: { retry: false } },
     });
 
-    const tenantAAsset: Asset = {
+    const asset: Asset = {
       id: "asset-1",
       name: "Skill 1",
       kind: "skill",
@@ -94,60 +92,29 @@ describe("catalogMutations", () => {
       updated_at: "2026-01-01T00:00:00Z",
     };
 
-    const tenantBAsset: Asset = {
-      id: "asset-1",
-      name: "Skill 1 in Tenant B",
-      kind: "skill",
-      format: "directory",
-      relative_path: "skills/skill-1",
-      stored_path: "/test/skills/skill-1",
-      description: "Tenant B description",
-      source_id: "src-2",
-      discovered_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
+    client.setQueryData(catalogKeys.assets("skill"), [asset]);
+
+    const updated: Asset = {
+      ...asset,
+      description: "Updated description",
     };
-
-    const scopeA = { tenantId: "tenant-a", epoch: 1 };
-    const scopeB = { tenantId: "tenant-b", epoch: 2 };
-
-    // Set initial data in both scopes
-    client.setQueryData(catalogKeys.assets(scopeA, "skill"), [tenantAAsset]);
-    client.setQueryData(catalogKeys.assets(scopeB, "skill"), [tenantBAsset]);
-
-    const updatedA: Asset = {
-      ...tenantAAsset,
-      description: "Updated by late mutation for tenant A",
-    };
-    updateAssetDescriptionMock.mockResolvedValueOnce(updatedA);
+    updateAssetDescriptionMock.mockResolvedValueOnce(updated);
 
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
 
-    // Mutation created with old scopeA
-
-    const { result } = renderHook(() => useUpdateAssetDescription(scopeA), {
+    const { result } = renderHook(() => useUpdateAssetDescription(), {
       wrapper,
     });
 
     await act(async () => {
       await result.current.mutateAsync({
         assetId: "asset-1",
-        description: "Updated by late mutation for tenant A",
+        description: "Updated description",
       });
     });
 
-    // Verify tenant B data is untouched
-    const tenantBData = client.getQueryData<Asset[]>(
-      catalogKeys.assets(scopeB, "skill"),
-    );
-    expect(tenantBData?.[0].description).toBe("Tenant B description");
-
-    // Verify tenant A data received the update
-    const tenantAData = client.getQueryData<Asset[]>(
-      catalogKeys.assets(scopeA, "skill"),
-    );
-    expect(tenantAData?.[0].description).toBe(
-      "Updated by late mutation for tenant A",
-    );
+    const data = client.getQueryData<Asset[]>(catalogKeys.assets("skill"));
+    expect(data?.[0].description).toBe("Updated description");
   });
 });

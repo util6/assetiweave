@@ -11,7 +11,6 @@ vi.mock("../../services/usage", () => ({
   getConversationUsageDashboard: getConversationUsageDashboardMock,
 }));
 
-const scope = { tenantId: "tenant-1", epoch: 2 };
 let client: QueryClient | null = null;
 
 afterEach(() => {
@@ -22,11 +21,8 @@ afterEach(() => {
 
 describe("usageKeys", () => {
   it("separates cache entries per filter dimension", () => {
-    const base = usageKeys.dashboard(scope, { timeRange: "last_7_days" });
+    const base = usageKeys.dashboard({ timeRange: "last_7_days" });
     expect(base).toEqual([
-      "tenant",
-      "tenant-1",
-      2,
       "usage",
       "dashboard",
       "last_7_days",
@@ -37,7 +33,7 @@ describe("usageKeys", () => {
       0,
     ]);
     expect(
-      usageKeys.dashboard(scope, {
+      usageKeys.dashboard({
         endDate: "2026-11-20",
         projectPath: "proj-1",
         sourceId: "src-1",
@@ -46,9 +42,6 @@ describe("usageKeys", () => {
         timezoneOffsetMinutes: -480,
       }),
     ).toEqual([
-      "tenant",
-      "tenant-1",
-      2,
       "usage",
       "dashboard",
       "custom",
@@ -63,7 +56,7 @@ describe("usageKeys", () => {
 
 describe("usageDashboardQueryOptions", () => {
   it("applies the local-first cache policy and keeps previous data while refiltering", () => {
-    const options = usageDashboardQueryOptions(scope, {
+    const options = usageDashboardQueryOptions({
       timeRange: "last_7_days",
     });
     expect(options.staleTime).toBe(LOCAL_READ_STALE_TIME_MS);
@@ -74,7 +67,7 @@ describe("usageDashboardQueryOptions", () => {
 
   it("reuses the cached dashboard while the filter is unchanged", async () => {
     client = new QueryClient();
-    const options = usageDashboardQueryOptions(scope, {
+    const options = usageDashboardQueryOptions({
       timeRange: "last_7_days",
     });
 

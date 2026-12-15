@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkEventTenantMatch,
   isTerminalStatus,
   mergeTaskSnapshot,
 } from "./taskMergeUtils";
@@ -58,28 +57,6 @@ describe("taskMergeUtils", () => {
     const merged = mergeTaskSnapshot(stalePollingRunningTask, completedTask);
     expect(merged.state).toBe("succeeded");
     expect(merged.finished_at).toBe("2026-09-04T00:02:00Z");
-  });
-
-  it("checkEventTenantMatch validates tenant matching or returns unknown when absent", () => {
-    expect(checkEventTenantMatch({ tenant_id: "tenant-a" }, "tenant-a")).toBe(
-      true,
-    );
-    expect(checkEventTenantMatch({ tenant_id: "tenant-b" }, "tenant-a")).toBe(
-      false,
-    );
-    expect(
-      checkEventTenantMatch(
-        { metadata: { tenant_id: "tenant-a" } },
-        "tenant-a",
-      ),
-    ).toBe(true);
-    expect(
-      checkEventTenantMatch(
-        { metadata: { tenant_id: "tenant-b" } },
-        "tenant-a",
-      ),
-    ).toBe(false);
-    expect(checkEventTenantMatch({}, "tenant-a")).toBeNull();
   });
 
   it("mergeConversationTaskSnapshot protects completed conversation sync from stale running polling", () => {

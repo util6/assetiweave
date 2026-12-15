@@ -11,45 +11,29 @@ import {
   listSourceAssets,
   listSources,
 } from "../../services/catalog";
-import type { AssetKind, Tenant } from "../../types";
+import type { AssetKind } from "../../types";
 import { LOCAL_GC_TIME_MS, LOCAL_READ_STALE_TIME_MS } from "./cachePolicy";
 
-export interface QueryScope {
-  tenantId: Tenant["id"];
-  epoch: number;
-}
-
 export const catalogKeys = {
-  root: (scope: QueryScope) =>
-    ["tenant", scope.tenantId, scope.epoch, "catalog"] as const,
-  assetsPrefix: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "assets"] as const,
-  assets: (scope: QueryScope, kind?: AssetKind) =>
-    [...catalogKeys.root(scope), "assets", kind ?? "all"] as const,
+  root: () => ["catalog"] as const,
+  assetsPrefix: () => [...catalogKeys.root(), "assets"] as const,
+  assets: (kind?: AssetKind) =>
+    [...catalogKeys.root(), "assets", kind ?? "all"] as const,
 
-  sources: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "sources"] as const,
-  profiles: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "profiles"] as const,
-  overview: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "overview"] as const,
-  shortcuts: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "shortcuts"] as const,
-  mountStatuses: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "mountStatuses"] as const,
-  navigation: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "navigation"] as const,
-  groups: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "groups"] as const,
-  skillSources: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "skillSources"] as const,
-  skillAssets: (scope: QueryScope) =>
-    [...catalogKeys.root(scope), "skillAssets"] as const,
+  sources: () => [...catalogKeys.root(), "sources"] as const,
+  profiles: () => [...catalogKeys.root(), "profiles"] as const,
+  overview: () => [...catalogKeys.root(), "overview"] as const,
+  shortcuts: () => [...catalogKeys.root(), "shortcuts"] as const,
+  mountStatuses: () => [...catalogKeys.root(), "mountStatuses"] as const,
+  navigation: () => [...catalogKeys.root(), "navigation"] as const,
+  groups: () => [...catalogKeys.root(), "groups"] as const,
+  skillSources: () => [...catalogKeys.root(), "skillSources"] as const,
+  skillAssets: () => [...catalogKeys.root(), "skillAssets"] as const,
 };
 
-export function assetsQueryOptions(scope: QueryScope, kind?: AssetKind) {
+export function assetsQueryOptions(kind?: AssetKind) {
   return queryOptions({
-    queryKey: catalogKeys.assets(scope, kind),
+    queryKey: catalogKeys.assets(kind),
     queryFn: () => listAssets(kind),
     networkMode: "always",
     retry: false,
@@ -58,9 +42,9 @@ export function assetsQueryOptions(scope: QueryScope, kind?: AssetKind) {
   });
 }
 
-export function sourcesQueryOptions(scope: QueryScope) {
+export function sourcesQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.sources(scope),
+    queryKey: catalogKeys.sources(),
     queryFn: () => listSources(),
     networkMode: "always",
     retry: false,
@@ -69,9 +53,9 @@ export function sourcesQueryOptions(scope: QueryScope) {
   });
 }
 
-export function profilesQueryOptions(scope: QueryScope) {
+export function profilesQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.profiles(scope),
+    queryKey: catalogKeys.profiles(),
     queryFn: () => listProfiles(),
     networkMode: "always",
     retry: false,
@@ -80,9 +64,9 @@ export function profilesQueryOptions(scope: QueryScope) {
   });
 }
 
-export function overviewQueryOptions(scope: QueryScope) {
+export function overviewQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.overview(scope),
+    queryKey: catalogKeys.overview(),
     queryFn: () => getOverview(),
     networkMode: "always",
     retry: false,
@@ -91,9 +75,9 @@ export function overviewQueryOptions(scope: QueryScope) {
   });
 }
 
-export function shortcutsQueryOptions(scope: QueryScope) {
+export function shortcutsQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.shortcuts(scope),
+    queryKey: catalogKeys.shortcuts(),
     queryFn: () => listAppShortcutSettings(),
     networkMode: "always",
     retry: false,
@@ -102,9 +86,9 @@ export function shortcutsQueryOptions(scope: QueryScope) {
   });
 }
 
-export function mountStatusesQueryOptions(scope: QueryScope) {
+export function mountStatusesQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.mountStatuses(scope),
+    queryKey: catalogKeys.mountStatuses(),
     queryFn: () => listAssetMountStatuses(),
     networkMode: "always",
     retry: false,
@@ -113,9 +97,9 @@ export function mountStatusesQueryOptions(scope: QueryScope) {
   });
 }
 
-export function navigationQueryOptions(scope: QueryScope) {
+export function navigationQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.navigation(scope),
+    queryKey: catalogKeys.navigation(),
     queryFn: () => getNavigationModel(),
     networkMode: "always",
     retry: false,
@@ -124,9 +108,9 @@ export function navigationQueryOptions(scope: QueryScope) {
   });
 }
 
-export function groupsQueryOptions(scope: QueryScope) {
+export function groupsQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.groups(scope),
+    queryKey: catalogKeys.groups(),
     queryFn: () => listSkillGroups(),
     networkMode: "always",
     retry: false,
@@ -135,9 +119,9 @@ export function groupsQueryOptions(scope: QueryScope) {
   });
 }
 
-export function skillSourcesQueryOptions(scope: QueryScope) {
+export function skillSourcesQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.skillSources(scope),
+    queryKey: catalogKeys.skillSources(),
     queryFn: () => listSkillSources(),
     networkMode: "always",
     retry: false,
@@ -146,9 +130,9 @@ export function skillSourcesQueryOptions(scope: QueryScope) {
   });
 }
 
-export function skillAssetsQueryOptions(scope: QueryScope) {
+export function skillAssetsQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.skillAssets(scope),
+    queryKey: catalogKeys.skillAssets(),
     queryFn: () => listSourceAssets("skill"),
     networkMode: "always",
     retry: false,

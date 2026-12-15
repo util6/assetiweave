@@ -10,8 +10,6 @@ import {
   createAppQueryClient,
 } from "./queryClient";
 
-const scope = { tenantId: "tenant-1", epoch: 1 };
-
 let activeClient: QueryClient | null = null;
 
 afterEach(() => {
@@ -38,7 +36,7 @@ describe("createAppQueryClient local-first cache policy", () => {
       index += 1
     ) {
       client.setQueryData(
-        conversationKeys.detail(scope, "session", `session-${index}`),
+        conversationKeys.detail("session", `session-${index}`),
         { index },
       );
     }
@@ -47,19 +45,18 @@ describe("createAppQueryClient local-first cache policy", () => {
       .getQueryCache()
       .getAll()
       .map((query) => query.queryKey)
-      .filter((key) => key[3] === "conversations" && key[4] === "detail");
+      .filter((key) => key[0] === "conversations" && key[1] === "detail");
 
     expect(detailKeys.length).toBe(CONVERSATION_DETAIL_MAX_CACHED);
     // 最旧的 6 条被淘汰，最新一条仍在。
     expect(
       client.getQueryData(
-        conversationKeys.detail(scope, "session", "session-0"),
+        conversationKeys.detail("session", "session-0"),
       ),
     ).toBeUndefined();
     expect(
       client.getQueryData(
         conversationKeys.detail(
-          scope,
           "session",
           `session-${CONVERSATION_DETAIL_MAX_CACHED + 5}`,
         ),
@@ -70,7 +67,7 @@ describe("createAppQueryClient local-first cache policy", () => {
   it("never evicts a detail cache that is still observed", () => {
     activeClient = createAppQueryClient();
     const client = activeClient;
-    const observedKey = conversationKeys.detail(scope, "session", "observed");
+    const observedKey = conversationKeys.detail("session", "observed");
 
     const observer = new QueryObserver(client, { queryKey: observedKey });
     const unsubscribe = observer.subscribe(() => undefined);
@@ -82,7 +79,7 @@ describe("createAppQueryClient local-first cache policy", () => {
       index += 1
     ) {
       client.setQueryData(
-        conversationKeys.detail(scope, "session", `other-${index}`),
+        conversationKeys.detail("session", `other-${index}`),
         { index },
       );
     }
@@ -96,11 +93,11 @@ describe("createAppQueryClient local-first cache policy", () => {
     const client = activeClient;
     attachConversationDetailLru(client, 2);
 
-    const otherKey = ["tenant", "tenant-1", 1, "catalog", "assets", "skill"];
+    const otherKey = ["catalog", "assets", "skill"];
     for (let index = 0; index < 5; index += 1) {
       client.setQueryData(otherKey, [{ index }]);
       client.setQueryData(
-        conversationKeys.detail(scope, "session", `scoped-${index}`),
+        conversationKeys.detail("session", `scoped-${index}`),
         { index },
       );
     }
@@ -110,7 +107,7 @@ describe("createAppQueryClient local-first cache policy", () => {
       client
         .getQueryCache()
         .getAll()
-        .filter((query) => query.queryKey[4] === "detail").length,
+        .filter((query) => query.queryKey[1] === "detail").length,
     ).toBe(2);
   });
 });

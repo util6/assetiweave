@@ -10,10 +10,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SkillBackupProvider } from "../../app/backgroundTasks/SkillBackupProvider";
-import {
-  QueryScopeContext,
-  type QueryScopeContextValue,
-} from "../../app/query/QueryScopeProvider";
 import { defaultAppProfileIds } from "../../config/appIdentity";
 import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { I18nProvider } from "../../i18n/I18nProvider";
@@ -50,18 +46,6 @@ const EXPECTED_DEFAULT_BRANDS = [
   "WorkBuddy",
 ];
 
-const scopeValue: QueryScopeContextValue = {
-  scope: { tenantId: "default", epoch: 1 },
-  activeTenant: null,
-  tenants: [],
-  loading: false,
-  tenantBusy: false,
-  error: null,
-  switchActiveTenant: () => Promise.reject(new Error("not implemented")),
-  createLocalTenant: () => Promise.reject(new Error("not implemented")),
-  reloadTenants: async () => {},
-};
-
 function emptyRuleSet() {
   return { groups: [], kinds: [], path_patterns: [], sources: [], tags: [] };
 }
@@ -91,30 +75,28 @@ function renderPage(
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <QueryScopeContext.Provider value={scopeValue}>
-        <I18nProvider i18n={createAppI18nSync("zh")}>
-          <SkillBackupProvider>
-            <SkillMountsPage
-              appShortcuts={[]}
-              assetMountStatuses={[]}
-              assets={[]}
-              onCatalogRefresh={async () => {}}
-              onManualOpen={vi.fn()}
-              onOpenSettings={vi.fn()}
-              onReady={vi.fn()}
-              onRefreshMountStatus={async () => {}}
-              onRefreshProfiles={async () => {}}
-              onRevealPath={options.onRevealPath ?? vi.fn()}
-              onSaveAppShortcuts={async () => []}
-              onSetSkillMountProfiles={async () => {}}
-              onToggleMount={vi.fn()}
-              profiles={profiles}
-              refreshingMountStatus={false}
-              sources={[]}
-            />
-          </SkillBackupProvider>
-        </I18nProvider>
-      </QueryScopeContext.Provider>
+      <I18nProvider i18n={createAppI18nSync("zh")}>
+        <SkillBackupProvider>
+          <SkillMountsPage
+            appShortcuts={[]}
+            assetMountStatuses={[]}
+            assets={[]}
+            onCatalogRefresh={async () => {}}
+            onManualOpen={vi.fn()}
+            onOpenSettings={vi.fn()}
+            onReady={vi.fn()}
+            onRefreshMountStatus={async () => {}}
+            onRefreshProfiles={async () => {}}
+            onRevealPath={options.onRevealPath ?? vi.fn()}
+            onSaveAppShortcuts={async () => []}
+            onSetSkillMountProfiles={async () => {}}
+            onToggleMount={vi.fn()}
+            profiles={profiles}
+            refreshingMountStatus={false}
+            sources={[]}
+          />
+        </SkillBackupProvider>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }

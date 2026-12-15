@@ -13,7 +13,6 @@ import {
 } from "../../services/catalog";
 import { isTauriRuntime } from "../../services/runtime";
 import { useAppSettings } from "../../store/settings/useAppSettings";
-import { useTenantController } from "../tenants/useTenantController";
 import {
   countAssetsForProfileState,
   countMountedAssetsForProfile,
@@ -38,12 +37,6 @@ export function useCatalogController() {
     startSourceScan,
     sourceScan,
   );
-  const tenantController = useTenantController({
-    onTenantChanged: async () => {
-      await catalogData.reloadCatalogData();
-      setQuery("");
-    },
-  });
   const { expandedIds, toggleAsset } = useExpandedAssets();
   const { setMountProfiles, toggleMountProfile } = useMountSelection(
     catalogData.assetMountStatuses,
@@ -411,7 +404,6 @@ export function useCatalogController() {
     setGroupMountProfile,
     setMountProfiles: setMountProfilesBatch,
     setQuery,
-    ...tenantController,
     toggleAsset,
     toggleMountProfile: toggleMount,
   };

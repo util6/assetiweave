@@ -26,31 +26,21 @@ describe("conversationQueries", () => {
     vi.mocked(listModelTags).mockReset();
   });
 
-  it("会话缓存按租户、记录类型与搜索隔离", () => {
-    const a = { tenantId: "tenant-a", epoch: 1 };
-    const b = { tenantId: "tenant-b", epoch: 1 };
-    expect(conversationKeys.sessions(a, "session", "alpha")).not.toEqual(
-      conversationKeys.sessions(b, "session", "alpha"),
+  it("会话缓存按记录类型与搜索隔离", () => {
+    expect(conversationKeys.sessions("session", "alpha")).not.toEqual(
+      conversationKeys.sessions("session", "beta"),
     );
-    expect(conversationKeys.sessions(a, "session", "alpha")).not.toEqual(
-      conversationKeys.sessions(a, "session", "beta"),
-    );
-    expect(conversationKeys.sessions(a, "session", "alpha")).not.toEqual(
-      conversationKeys.sessions(a, "web", "alpha"),
+    expect(conversationKeys.sessions("session", "alpha")).not.toEqual(
+      conversationKeys.sessions("web", "alpha"),
     );
   });
 
-  it("会话详情缓存按作用域、记录类型与会话标识隔离", () => {
-    const a = { tenantId: "tenant-a", epoch: 1 };
-    const b = { tenantId: "tenant-b", epoch: 1 };
-    expect(conversationKeys.detail(a, "session", "s-1")).not.toEqual(
-      conversationKeys.detail(b, "session", "s-1"),
+  it("会话详情缓存按记录类型与会话标识隔离", () => {
+    expect(conversationKeys.detail("session", "s-1")).not.toEqual(
+      conversationKeys.detail("session", "s-2"),
     );
-    expect(conversationKeys.detail(a, "session", "s-1")).not.toEqual(
-      conversationKeys.detail(a, "session", "s-2"),
-    );
-    expect(conversationKeys.detail(a, "session", "s-1")).not.toEqual(
-      conversationKeys.detail(a, "web", "s-1"),
+    expect(conversationKeys.detail("session", "s-1")).not.toEqual(
+      conversationKeys.detail("web", "s-1"),
     );
   });
 
@@ -65,15 +55,13 @@ describe("conversationQueries", () => {
     const getWebSessionSpy = vi
       .spyOn(conversationService, "getWebRecordSession")
       .mockResolvedValue(detail);
-    const scope = { tenantId: "default", epoch: 1 };
 
     const sessionOptions = conversationSessionDetailQueryOptions(
-      scope,
       "session",
       "s-1",
     );
     expect(sessionOptions.queryKey).toEqual(
-      conversationKeys.detail(scope, "session", "s-1"),
+      conversationKeys.detail("session", "s-1"),
     );
     await expect((sessionOptions.queryFn as () => unknown)()).resolves.toBe(
       detail,
@@ -81,11 +69,7 @@ describe("conversationQueries", () => {
     expect(getSessionSpy).toHaveBeenCalledWith("s-1");
     expect(getWebSessionSpy).not.toHaveBeenCalled();
 
-    const webOptions = conversationSessionDetailQueryOptions(
-      scope,
-      "web",
-      "s-1",
-    );
+    const webOptions = conversationSessionDetailQueryOptions("web", "s-1");
     await expect((webOptions.queryFn as () => unknown)()).resolves.toBe(detail);
     expect(getWebSessionSpy).toHaveBeenCalledWith("s-1");
   });
@@ -168,16 +152,14 @@ describe("conversationQueries", () => {
       mockAdapters,
     );
 
-    const scope = { tenantId: "default", epoch: 1 };
-
-    const sessionOptions = conversationAdaptersQueryOptions(scope, "session");
+    const sessionOptions = conversationAdaptersQueryOptions("session");
     const sessionResult = await (sessionOptions.queryFn as any)();
     expect(sessionResult.map((a: ConversationAdapter) => a.id)).toEqual([
       "antigravity",
       "claude-code",
     ]);
 
-    const webOptions = conversationAdaptersQueryOptions(scope, "web");
+    const webOptions = conversationAdaptersQueryOptions("web");
     const webResult = await (webOptions.queryFn as any)();
     expect(webResult.map((a: ConversationAdapter) => a.id)).toEqual([
       "chatgpt-web",
@@ -186,10 +168,8 @@ describe("conversationQueries", () => {
   });
 
   it("会话列表缓存对模型标签筛选去空、去重、排序后保持稳定", () => {
-    const scope = { tenantId: "default", epoch: 1 };
-
     expect(
-      conversationKeys.sessions(scope, "session", "alpha", 1, 100, null, [
+      conversationKeys.sessions("session", "alpha", 1, 100, null, [
         "beta",
         "",
         "alpha",
@@ -197,17 +177,15 @@ describe("conversationQueries", () => {
         " ",
       ]),
     ).toEqual(
-      conversationKeys.sessions(scope, "session", "alpha", 1, 100, null, [
+      conversationKeys.sessions("session", "alpha", 1, 100, null, [
         "alpha",
         "beta",
       ]),
     );
     expect(
-      conversationKeys.sessions(scope, "session", "alpha", 1, 100, null, [
-        "alpha",
-      ]),
+      conversationKeys.sessions("session", "alpha", 1, 100, null, ["alpha"]),
     ).not.toEqual(
-      conversationKeys.sessions(scope, "session", "alpha", 1, 100, null, []),
+      conversationKeys.sessions("session", "alpha", 1, 100, null, []),
     );
   });
 
@@ -243,13 +221,11 @@ describe("conversationQueries", () => {
   });
 
   it("conversationSessionsQueryOptions 将模型标签纳入缓存键与请求", async () => {
-    const scope = { tenantId: "default", epoch: 1 };
     const listSessionsSpy = vi
       .spyOn(conversationService, "listConversationSessions")
       .mockResolvedValue([]);
 
     const options = conversationSessionsQueryOptions(
-      scope,
       "session",
       " alpha ",
       null,
@@ -257,7 +233,7 @@ describe("conversationQueries", () => {
     );
 
     expect(options.queryKey).toEqual(
-      conversationKeys.sessions(scope, "session", " alpha ", 1, 100, null, [
+      conversationKeys.sessions("session", " alpha ", 1, 100, null, [
         "alpha",
         "beta",
       ]),
@@ -271,18 +247,15 @@ describe("conversationQueries", () => {
     );
   });
 
-  it("modelTagsQueryOptions 按作用域隔离缓存并在查询失败时安全降级", async () => {
-    const scope = { tenantId: "default", epoch: 1 };
-    const otherScope = { tenantId: "other", epoch: 1 };
+  it("modelTagsQueryOptions 在查询失败时安全降级", async () => {
     const tags = [
       { id: "planning", name: "规划", colorTone: "primary" as const },
     ];
     vi.mocked(listModelTags).mockResolvedValue(tags);
 
-    const options = modelTagsQueryOptions(scope);
+    const options = modelTagsQueryOptions();
 
-    expect(options.queryKey).toEqual(conversationKeys.modelTags(scope));
-    expect(options.queryKey).not.toEqual(conversationKeys.modelTags(otherScope));
+    expect(options.queryKey).toEqual(conversationKeys.modelTags());
     await expect(
       (options.queryFn as () => Promise<unknown>)(),
     ).resolves.toEqual(tags);

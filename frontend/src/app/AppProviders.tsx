@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { i18n as I18nInstance } from "i18next";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "./query/queryClient";
-import { QueryScopeProvider } from "./query/QueryScopeProvider";
 import { I18nProvider, useI18n } from "../i18n/I18nProvider";
 import { I18nEffects } from "../i18n/I18nEffects";
 import { SettingsEffects } from "../store/settings/SettingsEffects";
@@ -45,39 +44,37 @@ function LocalizedConversationCardKindRegistryProvider({
 export function AppProviders({ children, i18n }: AppProvidersProps) {
   return (
     <QueryClientProvider client={appQueryClient}>
-      <QueryScopeProvider>
-        <I18nProvider i18n={i18n}>
-          <TooltipProvider delayDuration={300} skipDelayDuration={150}>
-            <GlobalNativeTitleBridge />
-            <StateInvalidationBridge />
-            <BrandIconRegistrySync />
-            <I18nEffects />
-            <SettingsEffects />
-            <LocalizedConversationCardKindRegistryProvider>
-              <ConversationSyncProvider>
-                <ConversationDataMaintenanceProvider>
-                  <AiExecutionTaskProvider>
-                    <MemoryTaskProvider>
-                      <SkillBackupProvider>
-                        <CatalogTaskProvider>
-                          <TaskCenterProvider>
-                            <ConversationSearchProvider>
-                              <AppUpdateProvider>
-                                <SearchIndexProvider />
-                                {children}
-                              </AppUpdateProvider>
-                            </ConversationSearchProvider>
-                          </TaskCenterProvider>
-                        </CatalogTaskProvider>
-                      </SkillBackupProvider>
-                    </MemoryTaskProvider>
-                  </AiExecutionTaskProvider>
-                </ConversationDataMaintenanceProvider>
-              </ConversationSyncProvider>
-            </LocalizedConversationCardKindRegistryProvider>
-          </TooltipProvider>
-        </I18nProvider>
-      </QueryScopeProvider>
+      <I18nProvider i18n={i18n}>
+        <TooltipProvider delayDuration={300} skipDelayDuration={150}>
+          <GlobalNativeTitleBridge />
+          <StateInvalidationBridge />
+          <BrandIconRegistrySync />
+          <I18nEffects />
+          <SettingsEffects />
+          <LocalizedConversationCardKindRegistryProvider>
+            <ConversationSyncProvider>
+              <ConversationDataMaintenanceProvider>
+                <AiExecutionTaskProvider>
+                  <MemoryTaskProvider>
+                    <SkillBackupProvider>
+                      <CatalogTaskProvider>
+                        <TaskCenterProvider>
+                          <ConversationSearchProvider>
+                            <AppUpdateProvider>
+                              <SearchIndexProvider />
+                              {children}
+                            </AppUpdateProvider>
+                          </ConversationSearchProvider>
+                        </TaskCenterProvider>
+                      </CatalogTaskProvider>
+                    </SkillBackupProvider>
+                  </MemoryTaskProvider>
+                </AiExecutionTaskProvider>
+              </ConversationDataMaintenanceProvider>
+            </ConversationSyncProvider>
+          </LocalizedConversationCardKindRegistryProvider>
+        </TooltipProvider>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }

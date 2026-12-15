@@ -37,9 +37,6 @@ vi.mock("../../store/settings/useAppSettings", () => ({
   }),
 }));
 
-vi.mock("../tenants/useTenantController", () => ({
-  useTenantController: () => ({}),
-}));
 vi.mock("./useAssetFilter", () => ({ useAssetFilter: () => [] }));
 vi.mock("./useCatalogData", () => ({
   useCatalogData: () => ({

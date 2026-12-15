@@ -28,12 +28,12 @@ export interface BrandIconRegistryIndex {
   /** 规范化 `brandKey` 与全部 `aliases` 的 O(1) 查找表。 */
   readonly byKey: ReadonlyMap<string, BrandIconEntry>;
   readonly icons: readonly BrandIconEntry[];
-  readonly tenantId: string;
+  readonly loaded: boolean;
 }
 
 function buildIndex(
   icons: readonly BrandIconEntry[],
-  tenantId: string,
+  loaded = false,
 ): BrandIconRegistryIndex {
   const byKey = new Map<string, BrandIconEntry>();
   for (const entry of icons) {
@@ -44,7 +44,7 @@ function buildIndex(
       if (!byKey.has(normalized)) byKey.set(normalized, entry);
     }
   }
-  return { byKey, icons, tenantId };
+  return { byKey, icons, loaded };
 }
 
 /**
@@ -67,7 +67,7 @@ function initialIcons(): readonly BrandIconEntry[] {
   return [...snapshot, ...missing];
 }
 
-let current: BrandIconRegistryIndex = buildIndex(initialIcons(), "");
+let current: BrandIconRegistryIndex = buildIndex(initialIcons());
 
 const listeners = new Set<() => void>();
 
@@ -97,21 +97,20 @@ export function resolveBrandIcon(
  */
 export function publishBrandIconRegistry(
   icons: readonly BrandIconEntry[],
-  tenantId = "",
 ): void {
-  if (icons === current.icons && tenantId === current.tenantId) return;
-  current = buildIndex(icons, tenantId);
+  if (icons === current.icons && current.loaded) return;
+  current = buildIndex(icons, true);
   for (const listener of [...listeners]) listener();
 }
 
 /** L1 成功后统一落盘快照 + 发布内存态。 */
 export function applyBrandIconRegistryView(view: BrandIconRegistryView): void {
   writeBrandIconSnapshot(view.icons);
-  publishBrandIconRegistry(view.icons, view.tenantId);
+  publishBrandIconRegistry(view.icons);
 }
 
 /** 仅供测试：清空订阅者并回到内置种子。 */
 export function resetBrandIconRegistryForTests(): void {
-  current = buildIndex(builtinBrandIconSeed(), "");
+  current = buildIndex(builtinBrandIconSeed());
   for (const listener of [...listeners]) listener();
 }

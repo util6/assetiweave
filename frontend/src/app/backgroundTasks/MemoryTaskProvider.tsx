@@ -7,14 +7,12 @@ import {
   subscribeMemoryTasks,
 } from "../../services/memory";
 import type { MemoryTaskView } from "../../types/memory";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
-import type { QueryScope } from "../query/catalogQueries";
 
-export function memoryTasksQueryOptions(scope: QueryScope) {
+export function memoryTasksQueryOptions() {
   return queryOptions<MemoryTaskView[]>({
-    queryKey: taskKeys.resource(scope, "memory"),
+    queryKey: taskKeys.resource("memory"),
     queryFn: () => listMemoryPublicTasks(true),
     staleTime: 1000,
   });
@@ -34,12 +32,10 @@ export function MemoryTaskProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const queryKey = taskKeys.resource(activeScope, "memory");
+  const queryKey = taskKeys.resource("memory");
 
   useQuery({
-    ...memoryTasksQueryOptions(activeScope),
+    ...memoryTasksQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const data = query.state.data;
@@ -66,13 +62,11 @@ export function MemoryTaskProvider({
 }
 
 export function useMemoryTasks(): MemoryTaskContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "memory");
+  const queryKey = taskKeys.resource("memory");
 
   const query = useQuery({
-    ...memoryTasksQueryOptions(activeScope),
+    ...memoryTasksQueryOptions(),
   });
 
   const tasks = query.data ?? [];

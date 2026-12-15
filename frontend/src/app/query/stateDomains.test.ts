@@ -9,7 +9,6 @@ import {
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
 import { providerKeys } from "./providerQueries";
-import { tenantKeys } from "./QueryScopeProvider";
 import { usageKeys } from "./usageQueries";
 import {
   queryKeyMatchesPrefix,
@@ -20,10 +19,8 @@ import {
   stateDomainOfQueryKey,
 } from "./stateDomains";
 
-const scope = { tenantId: "tenant-a", epoch: 3 };
-
 describe("stateDomains", () => {
-  it("declares the six storage-backed domains plus the control-plane providers domain", () => {
+  it("declares the five storage-backed domains plus the control-plane providers domain", () => {
     expect([...STATE_DOMAINS].sort()).toEqual([
       "accounts",
       "adapters",
@@ -31,7 +28,6 @@ describe("stateDomains", () => {
       "conversations",
       "providers",
       "settings",
-      "tenants",
     ]);
   });
 
@@ -39,66 +35,64 @@ describe("stateDomains", () => {
     const cases = [
       {
         domain: "conversations" as const,
-        key: conversationKeys.sessions(scope, "session", "", 1, 100, null),
+        key: conversationKeys.sessions("session", "", 1, 100, null),
       },
       {
         domain: "conversations" as const,
-        key: usageKeys.root(scope),
+        key: usageKeys.root(),
       },
       {
         domain: "adapters" as const,
-        key: conversationKeys.adapters(scope, "session"),
+        key: conversationKeys.adapters("session"),
       },
       {
         domain: "adapters" as const,
-        key: conversationKeys.adapterPackages(scope),
+        key: conversationKeys.adapterPackages(),
       },
       {
         domain: "accounts" as const,
-        key: accountKeys.list(scope, { domain: "web" }),
+        key: accountKeys.list({ domain: "web" }),
       },
-      { domain: "asset_sources" as const, key: catalogKeys.sources(scope) },
+      { domain: "asset_sources" as const, key: catalogKeys.sources() },
       { domain: "settings" as const, key: appSettingsKey },
       { domain: "settings" as const, key: brandIconRegistryKey },
       { domain: "settings" as const, key: iconRegistrySettingsKey },
-      { domain: "tenants" as const, key: tenantKeys.list() },
       { domain: "providers" as const, key: providerKeys.root() },
     ];
 
     for (const { domain, key } of cases) {
-      const target = STATE_DOMAIN_PREFIXES[domain](scope);
+      const target = STATE_DOMAIN_PREFIXES[domain]();
       expect(queryKeyMatchesStateDomain(key, target)).toBe(true);
       expect(stateDomainOfQueryKey(key)).toBe(domain);
     }
   });
 
   it("keeps adapters out of the conversations domain so the two never overlap", () => {
-    const conversations = STATE_DOMAIN_PREFIXES.conversations(scope);
-    const adapters = STATE_DOMAIN_PREFIXES.adapters(scope);
+    const conversations = STATE_DOMAIN_PREFIXES.conversations();
+    const adapters = STATE_DOMAIN_PREFIXES.adapters();
 
     expect(
       queryKeyMatchesStateDomain(
-        conversationKeys.adapters(scope, "web"),
+        conversationKeys.adapters("web"),
         conversations,
       ),
     ).toBe(false);
     expect(
       queryKeyMatchesStateDomain(
-        conversationKeys.sessions(scope, "session", "", 1, 100, null),
+        conversationKeys.sessions("session", "", 1, 100, null),
         adapters,
       ),
     ).toBe(false);
     expect(
       queryKeyMatchesStateDomain(
-        conversationKeys.detail(scope, "session", "s1"),
+        conversationKeys.detail("session", "s1"),
         conversations,
       ),
     ).toBe(true);
   });
 
-  it("maps settings and tenants without a tenant prefix", () => {
-    // 图标中心（#391）复用 `settings` 域，同一份不带租户分片的缓存。
-    expect(STATE_DOMAIN_PREFIXES.settings(scope).prefixes).toEqual([
+  it("maps settings without a tenant prefix", () => {
+    expect(STATE_DOMAIN_PREFIXES.settings().prefixes).toEqual([
       ["app-settings"],
       ["brand-icon-registry"],
       ["icon-registry-settings"],
@@ -106,51 +100,33 @@ describe("stateDomains", () => {
       ["settings", "web-bridge", "status"],
       ["settings", "web-bridge", "instances"],
     ]);
-    expect(STATE_DOMAIN_PREFIXES.tenants(scope).prefixes).toEqual([
-      ["tenants"],
-    ]);
 
-    // 别的租户的 settings 缓存同一份，不带租户分片。
     expect(
       queryKeyMatchesStateDomain(
         ["app-settings"],
-        STATE_DOMAIN_PREFIXES.settings(scope),
+        STATE_DOMAIN_PREFIXES.settings(),
       ),
     ).toBe(true);
     expect(
       queryKeyMatchesStateDomain(
         ["brand-icon-registry"],
-        STATE_DOMAIN_PREFIXES.settings(scope),
-      ),
-    ).toBe(true);
-    expect(
-      queryKeyMatchesStateDomain(
-        ["tenants", "active"],
-        STATE_DOMAIN_PREFIXES.tenants(scope),
+        STATE_DOMAIN_PREFIXES.settings(),
       ),
     ).toBe(true);
   });
 
   it("reverse-maps keys to their owning domain and leaves non-state keys unmapped", () => {
-    expect(stateDomainOfQueryKey(["tenant", "t", 1, "accounts", "list"])).toBe(
-      "accounts",
+    expect(stateDomainOfQueryKey(["accounts", "list"])).toBe("accounts");
+    expect(stateDomainOfQueryKey(["catalog", "assets"])).toBe("asset_sources");
+    expect(stateDomainOfQueryKey(["conversations", "adapters"])).toBe(
+      "adapters",
     );
-    expect(stateDomainOfQueryKey(["tenant", "t", 1, "catalog", "assets"])).toBe(
-      "asset_sources",
+    expect(stateDomainOfQueryKey(["conversations", "sessions"])).toBe(
+      "conversations",
     );
-    expect(
-      stateDomainOfQueryKey(["tenant", "t", 1, "conversations", "adapters"]),
-    ).toBe("adapters");
-    expect(
-      stateDomainOfQueryKey(["tenant", "t", 1, "conversations", "sessions"]),
-    ).toBe("conversations");
-    expect(stateDomainOfQueryKey(["tenant", "t", 1, "memory", "recent"])).toBe(
-      null,
-    );
-    expect(
-      stateDomainOfQueryKey(["tenant", "t", 1, "usage", "dashboard"]),
-    ).toBe("conversations");
-    expect(stateDomainOfQueryKey(["tenant", "t", 1, "tasks", "x"])).toBe(null);
+    expect(stateDomainOfQueryKey(["memory", "recent"])).toBe(null);
+    expect(stateDomainOfQueryKey(["usage", "dashboard"])).toBe("conversations");
+    expect(stateDomainOfQueryKey(["tasks", "x"])).toBe(null);
     expect(stateDomainOfQueryKey(providerKeys.root())).toBe("providers");
     expect(stateDomainOfQueryKey(["providers", "instances"])).toBe("providers");
     expect(stateDomainOfQueryKey("not-an-array")).toBe(null);
@@ -165,18 +141,12 @@ describe("stateDomains", () => {
 
   it("matches prefixes structurally without matching sibling domains", () => {
     expect(
-      queryKeyMatchesPrefix(
-        ["tenant", "t", 1, "accounts", "list"],
-        ["tenant", "t", 1, "accounts"],
-      ),
+      queryKeyMatchesPrefix(["accounts", "list"], ["accounts"]),
     ).toBe(true);
     expect(
-      queryKeyMatchesPrefix(
-        ["tenant", "t", 1, "accounts2"],
-        ["tenant", "t", 1, "accounts"],
-      ),
+      queryKeyMatchesPrefix(["accounts2"], ["accounts"]),
     ).toBe(false);
-    expect(queryKeyMatchesPrefix(["tenant", "t"], ["tenant", "t", 1])).toBe(
+    expect(queryKeyMatchesPrefix(["catalog"], ["catalog", "assets"])).toBe(
       false,
     );
   });
@@ -189,13 +159,13 @@ describe("AI business bindings read model", () => {
     expect(
       queryKeyMatchesStateDomain(
         aiBusinessBindingsKey,
-        STATE_DOMAIN_PREFIXES.settings(scope),
+        STATE_DOMAIN_PREFIXES.settings(),
       ),
     ).toBe(true);
     expect(
       queryKeyMatchesStateDomain(
         aiBusinessBindingsKey,
-        STATE_DOMAIN_PREFIXES.providers(scope),
+        STATE_DOMAIN_PREFIXES.providers(),
       ),
     ).toBe(true);
   });

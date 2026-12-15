@@ -55,13 +55,11 @@ vi.mock("../hooks/catalog/useCatalogController", async () => {
         activeSubNavId: "recent",
       });
       return {
-        activeTenant: { id: "tenant-1", name: "Local", slug: "local" },
         appShortcuts: [],
         applyGroupExclusiveMount: vi.fn(),
         applyAssetUpdate: vi.fn(),
         assetMountStatuses: [],
         assets: [],
-        createLocalTenant: vi.fn(),
         error: null,
         expandedIds: new Set<string>(),
         loading: false,
@@ -82,9 +80,6 @@ vi.mock("../hooks/catalog/useCatalogController", async () => {
         setGroupMountProfile: vi.fn(),
         setMountProfiles: vi.fn(),
         sources: [],
-        switchActiveTenant: vi.fn(),
-        tenantBusy: false,
-        tenants: [],
         toggleAsset: vi.fn(),
         toggleMountProfile: vi.fn(),
       };
@@ -310,7 +305,7 @@ afterEach(() => {
 });
 
 describe("AppRouter hover preheat wiring", () => {
-  it("injects the query client and a live scope accessor into the router context", async () => {
+  it("injects the query client into the router context", async () => {
     render(
       <I18nProvider>
         <AppRouter />
@@ -321,12 +316,9 @@ describe("AppRouter hover preheat wiring", () => {
     const calls = createAppRouterSpy.mock.calls;
     const [, context] = (calls[calls.length - 1] ?? []) as [
       string,
-      { getQueryScope: () => unknown; queryClient: QueryClient } | undefined,
+      { queryClient: QueryClient } | undefined,
     ];
     expect(context?.queryClient).toBe(testQueryClient);
-    expect(typeof context?.getQueryScope).toBe("function");
-    // 没有 QueryScopeProvider 时（测试子集）作用域为 null，loader 会安全跳过预热。
-    expect(context?.getQueryScope()).toBeNull();
   });
 });
 

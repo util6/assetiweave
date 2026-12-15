@@ -20,10 +20,6 @@ import {
   vi,
 } from "vitest";
 import { conversationKeys } from "../../app/query/conversationQueries";
-import {
-  QueryScopeContext,
-  type QueryScopeContextValue,
-} from "../../app/query/QueryScopeProvider";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import type { ConversationAdapterPackageCatalogEntry } from "../../services/conversations";
 import { useNotificationStore } from "../../store/notifications/notificationStore";
@@ -303,17 +299,15 @@ describe("ConversationScriptResourcePanel", () => {
     function DynamicParent({ step }: { step: number }) {
       return (
         <QueryClientProvider client={queryClient}>
-          <QueryScopeContext.Provider value={testScopeValue}>
-            <I18nProvider>
-              <ConversationScriptResourcePanel
-                onInstalled={() => {
-                  void step;
-                }}
-                onManifestSelect={() => {}}
-                recordKind="session"
-              />
-            </I18nProvider>
-          </QueryScopeContext.Provider>
+          <I18nProvider>
+            <ConversationScriptResourcePanel
+              onInstalled={() => {
+                void step;
+              }}
+              onManifestSelect={() => {}}
+              recordKind="session"
+            />
+          </I18nProvider>
         </QueryClientProvider>
       );
     }
@@ -1064,7 +1058,7 @@ describe("ConversationScriptResourcePanel", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
 
     await queryClient.invalidateQueries({
-      queryKey: conversationKeys.adaptersPrefix(TEST_SCOPE),
+      queryKey: conversationKeys.adaptersPrefix(),
     });
 
     await waitFor(() =>
@@ -1143,20 +1137,6 @@ describe("ConversationScriptResourcePanel", () => {
   });
 });
 
-const TEST_SCOPE = { tenantId: "default", epoch: 1 };
-
-const testScopeValue = {
-  scope: TEST_SCOPE,
-  activeTenant: null,
-  tenants: [],
-  loading: false,
-  tenantBusy: false,
-  error: null,
-  switchActiveTenant: vi.fn(),
-  createLocalTenant: vi.fn(),
-  reloadTenants: vi.fn(async () => {}),
-} as unknown as QueryScopeContextValue;
-
 function createTestQueryClient() {
   return new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1167,15 +1147,13 @@ function renderPanel() {
   const queryClient = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <QueryScopeContext.Provider value={testScopeValue}>
-        <I18nProvider>
-          <ConversationScriptResourcePanel
-            onInstalled={vi.fn()}
-            onManifestSelect={vi.fn()}
-            recordKind="session"
-          />
-        </I18nProvider>
-      </QueryScopeContext.Provider>
+      <I18nProvider>
+        <ConversationScriptResourcePanel
+          onInstalled={vi.fn()}
+          onManifestSelect={vi.fn()}
+          recordKind="session"
+        />
+      </I18nProvider>
     </QueryClientProvider>,
   );
   return { ...view, queryClient };

@@ -69,7 +69,6 @@ export function MemoryRecentWorkspace({
   t,
 }: MemoryRecentWorkspaceProps) {
   const {
-    activeScope,
     dateGroups,
     effectiveOnlyLastSync,
     expandedHistorySlugs,
@@ -126,7 +125,7 @@ export function MemoryRecentWorkspace({
   useRestoredScrollTop({
     collapsible,
     ready: Boolean(stateView) && streamRows.length > 0,
-    resetKey: `${activeScope.tenantId}:${activeScope.epoch}`,
+    resetKey: "memory-recent",
     scrollElementRef: scrollContainerRef,
     targetScrollTop: recentScrollTop,
     virtualized: streamVirtualized,

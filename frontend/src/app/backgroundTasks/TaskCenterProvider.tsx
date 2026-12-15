@@ -17,7 +17,6 @@ import {
   subscribeTaskUpdated,
 } from "../../services/taskCenterService";
 import type { TaskView } from "../../types/taskCenter";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { useAppSettings } from "../../store/settings/useAppSettings";
 import { useAppUiStore } from "../../store/ui/appUiStore";
@@ -158,10 +157,8 @@ function isTerminalState(state: string) {
 }
 
 export function TaskCenterProvider({ children }: { children: ReactNode }) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "task_center_all");
+  const queryKey = taskKeys.resource("task_center_all");
   const { settings } = useAppSettings();
   const { t } = useI18n();
 
@@ -181,7 +178,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
 
   const query = useQuery<TaskView[]>({
     queryKey,
-    queryFn: () => listPublicTasks({ tenant_id: activeScope.tenantId }),
+    queryFn: () => listPublicTasks({}),
     refetchInterval: (q) => {
       const data = q.state.data;
       const hasActive = data?.some((t) => isActiveState(t.state));
@@ -323,15 +320,6 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
   // Handle task snapshot updates
   const handleTaskSnapshot = useCallback(
     (snapshot: TaskView) => {
-      // Ignore task snapshots targeting other tenants
-      if (
-        snapshot.tenant_id &&
-        activeScope.tenantId &&
-        snapshot.tenant_id !== activeScope.tenantId
-      ) {
-        return;
-      }
-
       const prev = prevTasksRef.current.get(snapshot.id);
       const wasActive = prev ? isActiveState(prev.state) : false;
       const nowTerminal = isTerminalState(snapshot.state);
@@ -383,7 +371,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         return [snapshot, ...existing];
       });
     },
-    [activeScope.tenantId, enqueueNotification, queryClient, queryKey],
+    [enqueueNotification, queryClient, queryKey],
   );
 
   // Subscribe to Tauri events
@@ -440,13 +428,12 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
   const clearTerminal = useCallback(
     async (taskId?: string) => {
       const count = await clearTerminalTasks({
-        tenant_id: activeScope.tenantId,
         task_id: taskId,
       });
       await queryClient.invalidateQueries({ queryKey });
       return count;
     },
-    [activeScope.tenantId, queryClient, queryKey],
+    [queryClient, queryKey],
   );
 
   const refresh = useCallback(async () => {

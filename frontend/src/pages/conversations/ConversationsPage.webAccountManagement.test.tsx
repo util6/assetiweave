@@ -266,7 +266,6 @@ function makeTask(overrides: Partial<TaskView>): TaskView {
     kind: "WebCompanionSync",
     category: "account/web_companion_sync",
     title: "同步网页伴侣账号",
-    tenant_id: "default",
     state: "running",
     outcome: null,
     stages: [],

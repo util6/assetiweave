@@ -20,11 +20,9 @@ import type { TaskView } from "../../types/taskCenter";
 import { subscribeTaskUpdated } from "../../services/taskCenterService";
 import { taskInvalidationRegistry } from "./taskInvalidationRegistry";
 import { catalogKeys } from "../query/catalogQueries";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
-import type { QueryScope } from "../query/catalogQueries";
-import { checkEventTenantMatch, mergeTaskSnapshot } from "./taskMergeUtils";
+import { mergeTaskSnapshot } from "./taskMergeUtils";
 
 export interface CatalogTaskContextValue {
   sourceScan: TaskView | null;
@@ -45,9 +43,9 @@ export interface CatalogTaskContextValue {
   cancelGitSourcePull: (taskId: string) => Promise<GitSourcePullTaskSnapshot>;
 }
 
-export function sourceScanQueryOptions(scope: QueryScope) {
+export function sourceScanQueryOptions() {
   return queryOptions<TaskView | null>({
-    queryKey: taskKeys.resource(scope, "catalog-source-scan"),
+    queryKey: taskKeys.resource("catalog-source-scan"),
     queryFn: async (): Promise<TaskView | null> => {
       const tasks = await listSourceScanTasks();
       return selectLatest(tasks);
@@ -59,9 +57,9 @@ export function sourceScanQueryOptions(scope: QueryScope) {
   });
 }
 
-export function batchMountQueryOptions(scope: QueryScope) {
+export function batchMountQueryOptions() {
   return queryOptions<BatchMountTaskSnapshot | null>({
-    queryKey: taskKeys.resource(scope, "catalog-batch-mount"),
+    queryKey: taskKeys.resource("catalog-batch-mount"),
     queryFn: async () => selectLatest(await listBatchMountTasks()),
     structuralSharing: (oldData, newData) =>
       mergeTaskSnapshot(
@@ -73,9 +71,9 @@ export function batchMountQueryOptions(scope: QueryScope) {
   });
 }
 
-export function gitSourcePullQueryOptions(scope: QueryScope) {
+export function gitSourcePullQueryOptions() {
   return queryOptions<GitSourcePullTaskSnapshot | null>({
-    queryKey: taskKeys.resource(scope, "catalog-git-source-pull"),
+    queryKey: taskKeys.resource("catalog-git-source-pull"),
     queryFn: async () => selectLatest(await listGitSourcePullTasks()),
     structuralSharing: (oldData, newData) =>
       mergeTaskSnapshot(
@@ -92,23 +90,18 @@ export function CatalogTaskProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const scanQueryKey = taskKeys.resource(activeScope, "catalog-source-scan");
-  const mountQueryKey = taskKeys.resource(activeScope, "catalog-batch-mount");
-  const pullQueryKey = taskKeys.resource(
-    activeScope,
-    "catalog-git-source-pull",
-  );
+  const scanQueryKey = taskKeys.resource("catalog-source-scan");
+  const mountQueryKey = taskKeys.resource("catalog-batch-mount");
+  const pullQueryKey = taskKeys.resource("catalog-git-source-pull");
 
   useEffect(() => {
     return taskInvalidationRegistry.register("scan", async (_task, qc) => {
-      await qc.invalidateQueries({ queryKey: catalogKeys.root(activeScope) });
+      await qc.invalidateQueries({ queryKey: catalogKeys.root() });
     });
-  }, [activeScope]);
+  }, []);
 
   useQuery({
-    ...sourceScanQueryOptions(activeScope),
+    ...sourceScanQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const state = query.state.data;
@@ -122,7 +115,7 @@ export function CatalogTaskProvider({
   });
 
   useQuery({
-    ...batchMountQueryOptions(activeScope),
+    ...batchMountQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const state = query.state.data;
@@ -134,7 +127,7 @@ export function CatalogTaskProvider({
   });
 
   useQuery({
-    ...gitSourcePullQueryOptions(activeScope),
+    ...gitSourcePullQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const state = query.state.data;
@@ -149,9 +142,6 @@ export function CatalogTaskProvider({
     <>
       <TaskEventBridge<TaskView | null, TaskView>
         merge={mergeTaskSnapshot}
-        validateTenant={(event) =>
-          checkEventTenantMatch(event, activeScope.tenantId)
-        }
         queryKey={scanQueryKey}
         subscribe={(listener) =>
           subscribeTaskUpdated((task) => {
@@ -163,9 +153,6 @@ export function CatalogTaskProvider({
       />
       <TaskEventBridge<BatchMountTaskSnapshot | null, BatchMountTaskSnapshot>
         merge={mergeTaskSnapshot}
-        validateTenant={(event) =>
-          checkEventTenantMatch(event, activeScope.tenantId)
-        }
         queryKey={mountQueryKey}
         subscribe={subscribeBatchMountTasks}
       />
@@ -174,9 +161,6 @@ export function CatalogTaskProvider({
         GitSourcePullTaskSnapshot
       >
         merge={mergeTaskSnapshot}
-        validateTenant={(event) =>
-          checkEventTenantMatch(event, activeScope.tenantId)
-        }
         queryKey={pullQueryKey}
         subscribe={subscribeGitSourcePullTasks}
       />
@@ -186,24 +170,19 @@ export function CatalogTaskProvider({
 }
 
 export function useCatalogTasks(): CatalogTaskContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const scanQueryKey = taskKeys.resource(activeScope, "catalog-source-scan");
-  const mountQueryKey = taskKeys.resource(activeScope, "catalog-batch-mount");
-  const pullQueryKey = taskKeys.resource(
-    activeScope,
-    "catalog-git-source-pull",
-  );
+  const scanQueryKey = taskKeys.resource("catalog-source-scan");
+  const mountQueryKey = taskKeys.resource("catalog-batch-mount");
+  const pullQueryKey = taskKeys.resource("catalog-git-source-pull");
 
   const scanQuery = useQuery({
-    ...sourceScanQueryOptions(activeScope),
+    ...sourceScanQueryOptions(),
   });
   const mountQuery = useQuery({
-    ...batchMountQueryOptions(activeScope),
+    ...batchMountQueryOptions(),
   });
   const pullQuery = useQuery({
-    ...gitSourcePullQueryOptions(activeScope),
+    ...gitSourcePullQueryOptions(),
   });
 
   const startScan = useCallback(

@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe("AppBrandBadge 统一图标中心", () => {
   it("从图标中心读取多图元与 stroke 矢量并按品牌色着色", () => {
-    publishBrandIconRegistry([entry()], "tenant-a");
+    publishBrandIconRegistry([entry()]);
 
     const html = renderToStaticMarkup(
       <AppBrandBadge appKind="goose" className="size-10" tone="brand" />,
@@ -59,7 +59,7 @@ describe("AppBrandBadge 统一图标中心", () => {
   });
 
   it("tone=theme 复用同一份矢量但按主题主色着色", () => {
-    publishBrandIconRegistry([entry()], "tenant-a");
+    publishBrandIconRegistry([entry()]);
 
     const html = renderToStaticMarkup(
       <AppBrandBadge appKind="goose" tone="theme" />,
@@ -72,7 +72,7 @@ describe("AppBrandBadge 统一图标中心", () => {
   });
 
   it("通过别名命中图标中心条目", () => {
-    publishBrandIconRegistry([entry()], "tenant-a");
+    publishBrandIconRegistry([entry()]);
 
     const html = renderToStaticMarkup(<AppBrandBadge appKind="goose-acp" />);
 
@@ -81,7 +81,7 @@ describe("AppBrandBadge 统一图标中心", () => {
   });
 
   it("override 优先于图标中心，供设置页实时预览", () => {
-    publishBrandIconRegistry([entry()], "tenant-a");
+    publishBrandIconRegistry([entry()]);
 
     const svgOverride = renderToStaticMarkup(
       <AppBrandBadge
@@ -104,10 +104,9 @@ describe("AppBrandBadge 统一图标中心", () => {
   });
 
   it("图标中心没有矢量时回落内置注册表与文字占位", () => {
-    publishBrandIconRegistry(
-      [entry({ aliases: [], brandKey: "goose", svgContent: "" })],
-      "tenant-a",
-    );
+    publishBrandIconRegistry([
+      entry({ aliases: [], brandKey: "goose", svgContent: "" }),
+    ]);
 
     const builtin = renderToStaticMarkup(<AppBrandBadge appKind="claude" />);
     expect(builtin).toContain("M4.709 15.955");
@@ -119,7 +118,7 @@ describe("AppBrandBadge 统一图标中心", () => {
     expect(placeholder).not.toContain("Goose Agent");
   });
 
-  it("租户级图标中心合并视图在覆盖与恢复默认时均优先于陈旧 AppShortcut", () => {
+  it("图标中心合并视图在覆盖与恢复默认时均优先于陈旧 AppShortcut", () => {
     const staleShortcut = {
       profileId: "goose",
       profileName: "Goose",
@@ -130,19 +129,16 @@ describe("AppBrandBadge 统一图标中心", () => {
       enabled: true,
     };
 
-    // L1 租户自定义覆盖胜过陈旧 shortcut
-    publishBrandIconRegistry(
-      [
-        entry({
-          customized: true,
-          source: "user",
-          accentColor: "#123456",
-          svgContent:
-            '<svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg>',
-        }),
-      ],
-      "default",
-    );
+    // L1 自定义覆盖胜过陈旧 shortcut
+    publishBrandIconRegistry([
+      entry({
+        customized: true,
+        source: "user",
+        accentColor: "#123456",
+        svgContent:
+          '<svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg>',
+      }),
+    ]);
     const customHtml = renderToStaticMarkup(
       <AppBrandBadge appKind="goose" shortcut={staleShortcut} />,
     );
@@ -150,11 +146,10 @@ describe("AppBrandBadge 统一图标中心", () => {
     expect(customHtml).not.toContain("M1 1h2v2H1z");
     expect(customHtml).toContain("color:#123456");
 
-    // 恢复默认（customized: false，仍在同一租户下）同样不受陈旧 shortcut 遮蔽
-    publishBrandIconRegistry(
-      [entry({ customized: false, source: "builtin" })],
-      "default",
-    );
+    // 恢复默认（customized: false）同样不受陈旧 shortcut 遮蔽
+    publishBrandIconRegistry([
+      entry({ customized: false, source: "builtin" }),
+    ]);
     const resetHtml = renderToStaticMarkup(
       <AppBrandBadge appKind="goose" shortcut={staleShortcut} />,
     );

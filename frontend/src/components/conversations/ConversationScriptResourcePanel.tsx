@@ -2,12 +2,10 @@ import clsx from "clsx";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, PackageCheck, RefreshCw, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { QueryScope } from "../../app/query/catalogQueries";
 import {
   conversationAdapterPackagesQueryOptions,
   conversationKeys,
 } from "../../app/query/conversationQueries";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import { useI18n } from "../../i18n/I18nProvider";
 import { notify } from "../../store/notifications/notificationStore";
 import { Skeleton } from "../foundation/skeleton";
@@ -63,7 +61,6 @@ import {
 } from "./conversationScriptResourceModel";
 
 const SCRIPT_INSTALL_POLL_INTERVAL_MS = 1000;
-const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 0 };
 
 export function ConversationScriptResourcePanel({
   disabled = false,
@@ -89,11 +86,8 @@ export function ConversationScriptResourcePanel({
     onManifestSelectRef.current?.(manifestPath);
   }, []);
 
-  const activeScope = useQueryScope() ?? FALLBACK_SCOPE;
   const queryClient = useQueryClient();
-  const packagesQuery = useQuery(
-    conversationAdapterPackagesQueryOptions(activeScope),
-  );
+  const packagesQuery = useQuery(conversationAdapterPackagesQueryOptions());
   const entries = useMemo(() => packagesQuery.data ?? [], [packagesQuery.data]);
   const [activeView, setActiveView] = useState<
     "connected" | "updates" | "discover"
@@ -162,7 +156,7 @@ export function ConversationScriptResourcePanel({
         }
         if (Array.isArray(refreshed) && refreshed.length > 0) {
           await queryClient.invalidateQueries({
-            queryKey: conversationKeys.adapterPackages(activeScope),
+            queryKey: conversationKeys.adapterPackages(),
           });
         }
       })
@@ -177,7 +171,7 @@ export function ConversationScriptResourcePanel({
     return () => {
       cancelled = true;
     };
-  }, [activeScope, queryClient]);
+  }, [queryClient]);
 
   const loadCatalog = useCallback(
     async (_mode: "initial" | "refresh" = "refresh") => {
@@ -195,10 +189,10 @@ export function ConversationScriptResourcePanel({
         }
         await Promise.all([
           queryClient.invalidateQueries({
-            queryKey: conversationKeys.adapters(activeScope, "session"),
+            queryKey: conversationKeys.adapters("session"),
           }),
           queryClient.invalidateQueries({
-            queryKey: conversationKeys.adapters(activeScope, "web"),
+            queryKey: conversationKeys.adapters("web"),
           }),
         ]);
         if (refreshErrorMessage) {
@@ -216,7 +210,7 @@ export function ConversationScriptResourcePanel({
         setRefreshing(false);
       }
     },
-    [activeScope, queryClient],
+    [queryClient],
   );
 
   useEffect(() => {
@@ -402,7 +396,7 @@ export function ConversationScriptResourcePanel({
     try {
       const result = await setConversationAdapterEnabled(targetId, next);
       queryClient.setQueryData<ConversationAdapterPackageCatalogEntry[]>(
-        conversationKeys.adapterPackages(activeScope),
+        conversationKeys.adapterPackages(),
         (current) =>
           current?.map((candidate) =>
             candidate.item.id === entry.item.id
@@ -421,10 +415,10 @@ export function ConversationScriptResourcePanel({
       );
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: conversationKeys.adapters(activeScope, "session"),
+          queryKey: conversationKeys.adapters("session"),
         }),
         queryClient.invalidateQueries({
-          queryKey: conversationKeys.adapters(activeScope, "web"),
+          queryKey: conversationKeys.adapters("web"),
         }),
       ]);
     } catch (error) {

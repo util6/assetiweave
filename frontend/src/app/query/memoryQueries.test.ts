@@ -29,7 +29,6 @@ vi.mock("../../services/memory", () => ({
   getRecentMemorySnapshot: getRecentMemorySnapshotMock,
 }));
 
-const scope = { tenantId: "tenant-1", epoch: 3 };
 let client: QueryClient | null = null;
 
 afterEach(() => {
@@ -40,10 +39,7 @@ afterEach(() => {
 
 describe("memoryKeys", () => {
   it("encodes the recent query params into the cache key", () => {
-    expect(memoryKeys.recent(scope, { window: "48h", all: false })).toEqual([
-      "tenant",
-      "tenant-1",
-      3,
+    expect(memoryKeys.recent({ window: "48h", all: false })).toEqual([
       "memory",
       "recent",
       false,
@@ -51,10 +47,7 @@ describe("memoryKeys", () => {
       null,
       null,
     ]);
-    expect(memoryKeys.recent(scope, { all: true })).toEqual([
-      "tenant",
-      "tenant-1",
-      3,
+    expect(memoryKeys.recent({ all: true })).toEqual([
       "memory",
       "recent",
       true,
@@ -62,64 +55,46 @@ describe("memoryKeys", () => {
       null,
       null,
     ]);
-    expect(memoryKeys.projectState(scope, "assetiweave")).toEqual([
-      "tenant",
-      "tenant-1",
-      3,
+    expect(memoryKeys.projectState("assetiweave")).toEqual([
       "memory",
       "projectState",
       "assetiweave",
     ]);
-    expect(memoryKeys.recallSession(scope, "recall-1")).toEqual([
-      "tenant",
-      "tenant-1",
-      3,
+    expect(memoryKeys.recallSession("recall-1")).toEqual([
       "memory",
       "recallSession",
       "recall-1",
     ]);
   });
 
-  it("keeps prefixes scoped to the tenant epoch", () => {
-    expect(memoryKeys.recentPrefix(scope)).toEqual([
-      "tenant",
-      "tenant-1",
-      3,
-      "memory",
-      "recent",
-    ]);
-    expect(memoryKeys.projectStatePrefix(scope)).toEqual([
-      "tenant",
-      "tenant-1",
-      3,
-      "memory",
-      "projectState",
-    ]);
+  it("constructs stable memory key prefixes", () => {
+    expect(memoryKeys.recentPrefix()).toEqual(["memory", "recent"]);
+    expect(memoryKeys.projectStatePrefix()).toEqual(["memory", "projectState"]);
   });
 });
 
 describe("memory query options", () => {
   it("applies the local-first cache policy and keeps previous data while reslicing", () => {
-    const recent = memoryRecentSnapshotQueryOptions(scope, { window: "48h" });
+    const recent = memoryRecentSnapshotQueryOptions({ window: "48h" });
     expect(recent.staleTime).toBe(LOCAL_READ_STALE_TIME_MS);
     expect(recent.gcTime).toBe(LOCAL_GC_TIME_MS);
     expect(recent.placeholderData).toBeTypeOf("function");
     expect(recent.retry).toBe(false);
     expect(recent.networkMode).toBe("always");
 
-    const projectState = memoryProjectStateQueryOptions(scope, "assetiweave");
+    const projectState = memoryProjectStateQueryOptions("assetiweave");
     expect(projectState.staleTime).toBe(CONVERSATION_DETAIL_STALE_TIME_MS);
     expect(projectState.gcTime).toBe(LOCAL_GC_TIME_MS);
     expect(projectState.placeholderData).toBeUndefined();
 
-    const recall = memoryRecallSessionQueryOptions(scope, "recall-1");
+    const recall = memoryRecallSessionQueryOptions("recall-1");
     expect(recall.staleTime).toBe(LOCAL_READ_STALE_TIME_MS);
     expect(recall.gcTime).toBe(LOCAL_GC_TIME_MS);
   });
 
   it("does not call the service again while the recent snapshot is still fresh", async () => {
     client = new QueryClient();
-    const options = memoryRecentSnapshotQueryOptions(scope, { window: "48h" });
+    const options = memoryRecentSnapshotQueryOptions({ window: "48h" });
 
     await client.fetchQuery(options);
     await client.fetchQuery(options);
@@ -129,7 +104,7 @@ describe("memory query options", () => {
 
   it("collapses an expired recall session to null so callers can create a new one", async () => {
     client = new QueryClient();
-    const options = memoryRecallSessionQueryOptions(scope, "recall-expired");
+    const options = memoryRecallSessionQueryOptions("recall-expired");
 
     await expect(client.fetchQuery(options)).resolves.toBeNull();
     expect(getMemoryRecallSessionMock).toHaveBeenCalledWith("recall-expired");

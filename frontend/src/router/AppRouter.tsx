@@ -3,7 +3,6 @@ import { RouterProvider } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppUpdateDialog } from "../app/updates/AppUpdateDialog";
 import { useSkillBackup } from "../app/backgroundTasks/SkillBackupProvider";
-import { useQueryScope } from "../app/query/QueryScopeProvider";
 import { AppSkeleton } from "../components/foundation/skeleton";
 import { useCatalogController } from "../hooks/catalog/useCatalogController";
 import { useI18n } from "../i18n/I18nProvider";
@@ -68,15 +67,10 @@ export function AppRouter() {
     [],
   );
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  // 用 ref 保持最新作用域：router 只创建一次，但 loader 预热必须拿到当前租户。
-  const queryScopeRef = useRef(queryScope);
-  queryScopeRef.current = queryScope;
   const router = useMemo(
     () =>
       createAppRouter(initialPath, {
         queryClient,
-        getQueryScope: () => queryScopeRef.current,
       }),
     [initialPath, queryClient],
   );
@@ -136,7 +130,6 @@ export function AppRouter() {
   const activeRouteKey =
     activeSubNavItem?.routeKey ??
     `${catalog.navigationModel.activeHeaderTabId}.${activeSubNavId}`;
-  const tenantRouteKey = catalog.activeTenant?.id ?? "tenant-loading";
 
   function navigateToWorkspaceRoute(target: {
     headerTabId: string;
@@ -294,17 +287,8 @@ export function AppRouter() {
         onSubNavSelect={handleSubNavSelect}
         onSubNavPrefetch={handleSubNavPrefetch}
         onTasksOpen={() => setTaskCenterOpen(true)}
-        tenantControls={{
-          activeTenant: catalog.activeTenant,
-          busy: catalog.tenantBusy,
-          error: catalog.error,
-          loading: catalog.loading,
-          onCreateTenant: catalog.createLocalTenant,
-          onSwitchTenant: catalog.switchActiveTenant,
-          tenants: catalog.tenants,
-        }}
       >
-        <div className="contents" key={tenantRouteKey}>
+        <div className="contents">
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div
               aria-hidden={Boolean(manualRouteKey)}

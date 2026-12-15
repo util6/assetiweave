@@ -15,7 +15,6 @@ import {
   shortcutsQueryOptions,
   sourcesQueryOptions,
 } from "../../app/query/catalogQueries";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import { fallbackNavigationModel } from "../../mock/catalog";
 import type { NavigationModel } from "../../router/types";
 import {
@@ -34,28 +33,16 @@ import type {
 
 export function useCatalogData() {
   const queryClient = useQueryClient();
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const enabled = Boolean(scope);
   const lastAssetKindRef = useRef<AssetKind>(DEFAULT_ASSET_KIND);
 
   const [optimisticNavigation, setOptimisticNavigation] =
     useState<NavigationModel | null>(null);
 
-  // 租户/作用域切换时立即清除乐观导航，防止上一租户状态遮蔽新租户 Query 缓存
-  useEffect(() => {
-    setOptimisticNavigation(null);
-    lastAssetKindRef.current = DEFAULT_ASSET_KIND;
-  }, [activeScope.tenantId, activeScope.epoch]);
-
-  const { save: saveNav, schedule: scheduleNav } = useSaveNavigation(
-    activeScope,
-    {
-      onSettled: () => {
-        setOptimisticNavigation(null);
-      },
+  const { save: saveNav, schedule: scheduleNav } = useSaveNavigation({
+    onSettled: () => {
+      setOptimisticNavigation(null);
     },
-  );
+  });
 
   const saveNavigationModel = async (nextModel: NavigationModel) => {
     setOptimisticNavigation(nextModel);
@@ -72,10 +59,7 @@ export function useCatalogData() {
     scheduleNav(nextModel);
   };
 
-  const navigationQuery = useQuery({
-    ...navigationQueryOptions(activeScope),
-    enabled,
-  });
+  const navigationQuery = useQuery(navigationQueryOptions());
 
   const navigationModel =
     optimisticNavigation ?? navigationQuery.data ?? fallbackNavigationModel;
@@ -90,35 +74,17 @@ export function useCatalogData() {
   }
   const activeAssetKind = rawAssetKind ?? lastAssetKindRef.current;
 
-  const assetsQuery = useQuery({
-    ...assetsQueryOptions(activeScope, activeAssetKind),
-    enabled,
-  });
+  const assetsQuery = useQuery(assetsQueryOptions(activeAssetKind));
 
-  const sourcesQuery = useQuery({
-    ...sourcesQueryOptions(activeScope),
-    enabled,
-  });
+  const sourcesQuery = useQuery(sourcesQueryOptions());
 
-  const profilesQuery = useQuery({
-    ...profilesQueryOptions(activeScope),
-    enabled,
-  });
+  const profilesQuery = useQuery(profilesQueryOptions());
 
-  const overviewQuery = useQuery({
-    ...overviewQueryOptions(activeScope),
-    enabled,
-  });
+  const overviewQuery = useQuery(overviewQueryOptions());
 
-  const shortcutsQuery = useQuery({
-    ...shortcutsQueryOptions(activeScope),
-    enabled,
-  });
+  const shortcutsQuery = useQuery(shortcutsQueryOptions());
 
-  const mountStatusesQuery = useQuery({
-    ...mountStatusesQueryOptions(activeScope),
-    enabled,
-  });
+  const mountStatusesQuery = useQuery(mountStatusesQueryOptions());
 
   const assets = assetsQuery.data ?? [];
   const sources = sourcesQuery.data ?? [];
@@ -128,7 +94,6 @@ export function useCatalogData() {
   const assetMountStatuses = mountStatusesQuery.data ?? [];
 
   const loading =
-    !scope ||
     assetsQuery.isLoading ||
     sourcesQuery.isLoading ||
     profilesQuery.isLoading ||
@@ -138,7 +103,7 @@ export function useCatalogData() {
     navigationQuery.isLoading;
 
   async function loadCatalogData() {
-    await invalidateCatalog(queryClient, activeScope, [
+    await invalidateCatalog(queryClient, [
       "assets",
       "sources",
       "profiles",
@@ -151,16 +116,16 @@ export function useCatalogData() {
   async function refreshOverview(nextAssets?: Asset[]) {
     if (nextAssets) {
       queryClient.setQueryData(
-        catalogKeys.assets(activeScope, activeAssetKind),
+        catalogKeys.assets(activeAssetKind),
         nextAssets,
       );
-      await invalidateCatalog(queryClient, activeScope, [
+      await invalidateCatalog(queryClient, [
         "sources",
         "overview",
         "mountStatuses",
       ]);
     } else {
-      await invalidateCatalog(queryClient, activeScope, [
+      await invalidateCatalog(queryClient, [
         "assets",
         "sources",
         "overview",
@@ -171,29 +136,19 @@ export function useCatalogData() {
 
   async function refreshMountState() {
     const mountStatusList = await refreshAssetMountStatuses();
-    queryClient.setQueryData(
-      catalogKeys.mountStatuses(activeScope),
-      mountStatusList,
-    );
+    queryClient.setQueryData(catalogKeys.mountStatuses(), mountStatusList);
     return mountStatusList;
   }
 
   async function refreshCatalogAndMountState() {
     const mountStatusList = await refreshAssetMountStatuses();
-    queryClient.setQueryData(
-      catalogKeys.mountStatuses(activeScope),
-      mountStatusList,
-    );
-    await invalidateCatalog(queryClient, activeScope, [
-      "assets",
-      "sources",
-      "overview",
-    ]);
+    queryClient.setQueryData(catalogKeys.mountStatuses(), mountStatusList);
+    await invalidateCatalog(queryClient, ["assets", "sources", "overview"]);
     return mountStatusList;
   }
 
   async function refreshProfiles() {
-    await invalidateCatalog(queryClient, activeScope, [
+    await invalidateCatalog(queryClient, [
       "profiles",
       "shortcuts",
       "overview",
@@ -203,7 +158,7 @@ export function useCatalogData() {
 
   function applyAssetMountStatus(nextStatus: AssetMountStatus) {
     queryClient.setQueryData<AssetMountStatus[]>(
-      catalogKeys.mountStatuses(activeScope),
+      catalogKeys.mountStatuses(),
       (current = []) => [
         ...current.filter(
           (status) =>
@@ -217,7 +172,7 @@ export function useCatalogData() {
 
   function applyAssetUpdate(nextAsset: Asset) {
     queryClient.setQueryData<Asset[]>(
-      catalogKeys.assets(activeScope, activeAssetKind),
+      catalogKeys.assets(activeAssetKind),
       (current = []) =>
         current.map((asset) => (asset.id === nextAsset.id ? nextAsset : asset)),
     );
@@ -225,15 +180,15 @@ export function useCatalogData() {
 
   function removeAsset(assetId: string) {
     queryClient.setQueryData<Asset[]>(
-      catalogKeys.assets(activeScope, activeAssetKind),
+      catalogKeys.assets(activeAssetKind),
       (current = []) => current.filter((asset) => asset.id !== assetId),
     );
     queryClient.setQueryData<AssetMountStatus[]>(
-      catalogKeys.mountStatuses(activeScope),
+      catalogKeys.mountStatuses(),
       (current = []) => current.filter((status) => status.asset_id !== assetId),
     );
     queryClient.setQueryData<AppOverview | null>(
-      catalogKeys.overview(activeScope),
+      catalogKeys.overview(),
       (current) =>
         current
           ? { ...current, asset_count: Math.max(0, current.asset_count - 1) }
@@ -242,15 +197,9 @@ export function useCatalogData() {
   }
 
   async function saveAppShortcuts(nextAppShortcuts: AppShortcut[]) {
-    queryClient.setQueryData(
-      catalogKeys.shortcuts(activeScope),
-      nextAppShortcuts,
-    );
+    queryClient.setQueryData(catalogKeys.shortcuts(), nextAppShortcuts);
     const savedAppShortcuts = await updateAppShortcuts(nextAppShortcuts);
-    queryClient.setQueryData(
-      catalogKeys.shortcuts(activeScope),
-      savedAppShortcuts,
-    );
+    queryClient.setQueryData(catalogKeys.shortcuts(), savedAppShortcuts);
     return savedAppShortcuts;
   }
 

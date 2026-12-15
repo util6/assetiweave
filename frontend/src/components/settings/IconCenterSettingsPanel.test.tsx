@@ -97,12 +97,11 @@ describe("IconCenterSettingsPanel", () => {
       clear: () => storage.clear(),
     });
     resetBrandIconRegistryForTests();
-    publishBrandIconRegistry(BASE_ICONS, "default");
+    publishBrandIconRegistry(BASE_ICONS);
     useNotificationStore.getState().clear();
     useAppUiStore.getState().closeSettings();
 
     listBrandIcons.mockResolvedValue({
-      tenantId: "default",
       icons: BASE_ICONS,
     });
     getIconRegistrySettings.mockResolvedValue({
@@ -185,7 +184,6 @@ describe("IconCenterSettingsPanel", () => {
         throw new Error("SVG contains disallowed <script> element");
       }
       return {
-        tenantId: "default",
         icons: BASE_ICONS.map((entry) =>
           entry.brandKey === input.brandKey
             ? {
@@ -200,7 +198,6 @@ describe("IconCenterSettingsPanel", () => {
       };
     });
     resetBrandIconOverride.mockResolvedValue({
-      tenantId: "default",
       icons: BASE_ICONS,
     });
 

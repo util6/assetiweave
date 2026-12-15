@@ -25,7 +25,6 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import {
   catalogKeys,
   groupsQueryOptions,
@@ -161,9 +160,7 @@ export function SkillMountsPage({
   const { t } = useI18n();
   const { startBackup, task: backupTask } = useSkillBackup();
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  const activeScope = queryScope ?? { tenantId: "default", epoch: 1 };
-  const groupsQuery = useQuery(groupsQueryOptions(activeScope));
+  const groupsQuery = useQuery(groupsQueryOptions());
   const groups = groupsQuery.data ?? [];
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<SkillMountViewMode>("list");
@@ -292,9 +289,9 @@ export function SkillMountsPage({
     setBusy(true);
     try {
       await queryClient.invalidateQueries({
-        queryKey: catalogKeys.groups(activeScope),
+        queryKey: catalogKeys.groups(),
       });
-      await queryClient.fetchQuery(groupsQueryOptions(activeScope));
+      await queryClient.fetchQuery(groupsQueryOptions());
     } catch (error) {
       notify.error(formatErrorMessage(error));
     } finally {

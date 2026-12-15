@@ -18,7 +18,6 @@ describe("createAppRouter hover data preheat", () => {
     const prefetchQuery = vi.fn().mockResolvedValue(undefined);
     const router = createAppRouter("/skills/overview", {
       queryClient: { prefetchQuery } as unknown as QueryClient,
-      getQueryScope: () => ({ tenantId: "tenant-1", epoch: 2 }),
     });
 
     await router.preloadRoute({ to: "/conversations/sessions" });
@@ -28,17 +27,13 @@ describe("createAppRouter hover data preheat", () => {
     );
     expect(
       prefetchedKeys.some(
-        (key) => key[3] === "conversations" && key[4] === "adapters",
+        (key) => key[0] === "conversations" && key[1] === "adapters",
       ),
     ).toBe(true);
     expect(
       prefetchedKeys.some(
-        (key) => key[3] === "conversations" && key[4] === "sessions",
+        (key) => key[0] === "conversations" && key[1] === "sessions",
       ),
-    ).toBe(true);
-    // 作用域必须来自注入的 getQueryScope，而不是写死的 default 租户
-    expect(
-      prefetchedKeys.every((key) => key[1] === "tenant-1" && key[2] === 2),
     ).toBe(true);
   });
 
@@ -46,7 +41,6 @@ describe("createAppRouter hover data preheat", () => {
     const prefetchQuery = vi.fn().mockResolvedValue(undefined);
     const router = createAppRouter("/skills/overview", {
       queryClient: { prefetchQuery } as unknown as QueryClient,
-      getQueryScope: () => ({ tenantId: "tenant-1", epoch: 1 }),
     });
 
     await router.preloadRoute({ to: "/conversations/usage" });
@@ -55,22 +49,10 @@ describe("createAppRouter hover data preheat", () => {
     const prefetchedKeys = prefetchQuery.mock.calls.map(
       (call) => (call[0] as { queryKey: readonly unknown[] }).queryKey,
     );
-    expect(prefetchedKeys.some((key) => key[3] === "usage")).toBe(true);
+    expect(prefetchedKeys.some((key) => key[0] === "usage")).toBe(true);
     expect(
-      prefetchedKeys.some((key) => key[3] === "memory" && key[4] === "recent"),
+      prefetchedKeys.some((key) => key[0] === "memory" && key[1] === "recent"),
     ).toBe(true);
-  });
-
-  it("skips preheating when no query scope is available yet", async () => {
-    const prefetchQuery = vi.fn().mockResolvedValue(undefined);
-    const router = createAppRouter("/skills/overview", {
-      queryClient: { prefetchQuery } as unknown as QueryClient,
-      getQueryScope: () => null,
-    });
-
-    await router.preloadRoute({ to: "/conversations/sessions" });
-
-    expect(prefetchQuery).not.toHaveBeenCalled();
   });
 
   it("creates a router without context for callers that only need route resolution", () => {

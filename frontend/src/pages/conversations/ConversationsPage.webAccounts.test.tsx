@@ -467,7 +467,6 @@ describe("ConversationsPage web account toolbar integration", () => {
         kind: "WebCompanionSync",
         category: "account/web_companion_sync",
         title: "Sync web companion accounts",
-        tenant_id: "default",
         state: "succeeded",
         outcome: "success",
         stages: [],

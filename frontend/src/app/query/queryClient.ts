@@ -19,17 +19,16 @@ export function createAppQueryClient(): QueryClient {
 }
 
 /**
- * 匹配 `conversationKeys.detail(scope, recordKind, sessionId)`，即
- * `["tenant", tenantId, epoch, "conversations", "detail", recordKind, sessionId]`。
+ * 匹配 `conversationKeys.detail(recordKind, sessionId)`，即
+ * `["conversations", "detail", recordKind, sessionId]`。
  */
 export function isConversationDetailQueryKey(
   queryKey: readonly unknown[],
 ): boolean {
   return (
     Array.isArray(queryKey) &&
-    queryKey[0] === "tenant" &&
-    queryKey[3] === "conversations" &&
-    queryKey[4] === "detail"
+    queryKey[0] === "conversations" &&
+    queryKey[1] === "detail"
   );
 }
 

@@ -6,27 +6,11 @@ import { createElement, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryScopeProvider } from "../../app/query/QueryScopeProvider";
 import { catalogKeys } from "../../app/query/catalogQueries";
 import { fallbackNavigationModel } from "../../mock/catalog";
 import { useCatalogData } from "./useCatalogData";
 
 const updateNavigationModelMock = vi.hoisted(() => vi.fn());
-
-vi.mock("../../services/tenants", () => ({
-  getActiveTenant: vi.fn(async () => ({
-    id: "default",
-    name: "Default Workspace",
-    slug: "default",
-    kind: "local_workspace",
-    status: "active",
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  })),
-  listTenants: vi.fn(async () => []),
-  createTenant: vi.fn(),
-  switchTenant: vi.fn(),
-}));
 
 vi.mock("../../services/catalog", () => ({
   getNavigationModel: vi.fn(async () => ({
@@ -67,26 +51,13 @@ describe("useCatalogData navigation persistence", () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(["tenants", "active"], {
-      id: "default",
-      name: "Default Workspace",
-      slug: "default",
-      kind: "local_workspace",
-      status: "active",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    });
     updateNavigationModelMock
       .mockReset()
       .mockImplementation(async (model) => model);
   });
 
   function wrapper({ children }: { children: ReactNode }) {
-    return createElement(
-      QueryClientProvider,
-      { client: queryClient },
-      createElement(QueryScopeProvider, null, children),
-    );
+    return createElement(QueryClientProvider, { client: queryClient }, children);
   }
 
   it("useCatalogData 不包含数据实体状态 useState", async () => {
@@ -171,52 +142,13 @@ describe("useCatalogData navigation persistence", () => {
     };
     await act(async () => {
       queryClient.setQueryData(
-        catalogKeys.navigation({ tenantId: "default", epoch: 1 }),
+        catalogKeys.navigation(),
         updatedQueryModel,
       );
       await vi.runAllTimersAsync();
     });
 
     expect(result.current.navigationModel.activeSubNavId).toBe("conversations");
-  });
-
-  it("resets optimistic navigation immediately when active tenant changes", async () => {
-    const { result } = renderHook(() => useCatalogData(), { wrapper });
-    const tenantAModel = {
-      ...result.current.navigationModel,
-      activeSubNavId: "conversations",
-    };
-
-    act(() => {
-      result.current.deferNavigationModelSave(tenantAModel);
-    });
-    expect(result.current.navigationModel.activeSubNavId).toBe("conversations");
-
-    // 租户切换到 tenant-b
-    const tenantBModel = {
-      ...fallbackNavigationModel,
-      activeSubNavId: "mcp.servers",
-    };
-    queryClient.setQueryData(
-      catalogKeys.navigation({ tenantId: "tenant-b", epoch: 1 }),
-      tenantBModel,
-    );
-
-    await act(async () => {
-      queryClient.setQueryData(["tenants", "active"], {
-        id: "tenant-b",
-        name: "Tenant B Workspace",
-        slug: "tenant-b",
-        kind: "local_workspace",
-        status: "active",
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      });
-      await vi.runAllTimersAsync();
-    });
-
-    // 租户切换后，乐观导航应被清空，并正确呈现新租户 B 的导航缓存 "mcp.servers"
-    expect(result.current.navigationModel.activeSubNavId).toBe("mcp.servers");
   });
 
   it("keeps the last asset kind when navigating to a non-asset tab instead of falling back to listAssets(undefined)", async () => {
@@ -235,7 +167,7 @@ describe("useCatalogData navigation persistence", () => {
     // 切到没有 assetKind 的非资产 Tab（对话记录）
     await act(async () => {
       queryClient.setQueryData(
-        catalogKeys.navigation({ tenantId: "default", epoch: 1 }),
+        catalogKeys.navigation(),
         {
           ...fallbackNavigationModel,
           activeHeaderTabId: "conversations",

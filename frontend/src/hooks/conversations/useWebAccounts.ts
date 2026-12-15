@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import { webAccountsQueryOptions } from "../../app/query/accountQueries";
-import type { QueryScope } from "../../app/query/catalogQueries";
 import {
   decodeWebCompanionSyncResult,
   startWebCompanionSyncTask,
@@ -17,7 +16,6 @@ const COMPANION_NO_SITES_DEDUPE_KEY = "web-companion:no-enabled-sites";
 const EMPTY_TASKS: TaskView[] = [];
 
 export interface UseWebAccountsOptions {
-  activeScope: QueryScope;
   enabled: boolean;
 }
 
@@ -45,10 +43,7 @@ function handleCompanionTerminalOutcome(task: TaskView): boolean {
   return false;
 }
 
-export function useWebAccounts({
-  activeScope,
-  enabled,
-}: UseWebAccountsOptions) {
+export function useWebAccounts({ enabled }: UseWebAccountsOptions) {
   const taskCenter = useOptionalTaskCenter();
   const taskCenterTasks = taskCenter?.tasks ?? EMPTY_TASKS;
   const pendingTaskIdsRef = useRef<Set<string>>(new Set());
@@ -68,7 +63,7 @@ export function useWebAccounts({
   }, []);
 
   const accountsQuery = useQuery({
-    ...webAccountsQueryOptions(activeScope),
+    ...webAccountsQueryOptions(),
     enabled,
   });
 

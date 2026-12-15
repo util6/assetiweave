@@ -1,7 +1,5 @@
-import { useMemo } from "react";
 import { Globe, Settings2 } from "lucide-react";
 
-import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import { useWebAccountWorkspace } from "../../hooks/conversations/useWebAccountWorkspace";
 import { useI18n } from "../../i18n/I18nProvider";
 import { WebAccountToolbarControl } from "../conversations/webAccounts/WebAccountToolbarControl";
@@ -18,13 +16,7 @@ import { Panel } from "../foundation/Panel";
  */
 export function WebAccountsPanel() {
   const { t } = useI18n();
-  const queryScope = useQueryScope();
-  const activeScope = useMemo(
-    () => queryScope ?? { tenantId: "default", epoch: 1 },
-    [queryScope],
-  );
   const workspace = useWebAccountWorkspace({
-    activeScope,
     conversationSyncRunning: false,
     enabled: true,
   });

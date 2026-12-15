@@ -18,7 +18,6 @@ vi.mock("../../services/catalog", () => ({
 
 describe("useSaveNavigation", () => {
   let queryClient: QueryClient;
-  const scope = { tenantId: "workspace-a", epoch: 1 };
 
   const initialModel: NavigationModel = {
     activeRailId: "catalog",
@@ -45,7 +44,7 @@ describe("useSaveNavigation", () => {
     });
     updateNavigationModelMock.mockReset();
     updateNavigationModelMock.mockImplementation(async (model) => model);
-    queryClient.setQueryData(catalogKeys.navigation(scope), initialModel);
+    queryClient.setQueryData(catalogKeys.navigation(), initialModel);
   });
 
   afterEach(() => {
@@ -61,7 +60,7 @@ describe("useSaveNavigation", () => {
   }
 
   it("120ms 内的多次 schedule 会合并为单次持久化请求并立即更新 UI 缓存", async () => {
-    const { result } = renderHook(() => useSaveNavigation(scope), { wrapper });
+    const { result } = renderHook(() => useSaveNavigation(), { wrapper });
 
     const model1: NavigationModel = {
       ...initialModel,
@@ -78,7 +77,7 @@ describe("useSaveNavigation", () => {
 
     // 立即更新 UI 缓存
     expect(
-      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation(scope))
+      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation())
         ?.activeSubNavId,
     ).toBe("groups");
     expect(updateNavigationModelMock).not.toHaveBeenCalled();
@@ -88,7 +87,7 @@ describe("useSaveNavigation", () => {
     });
 
     expect(
-      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation(scope))
+      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation())
         ?.activeSubNavId,
     ).toBe("sources");
     expect(updateNavigationModelMock).not.toHaveBeenCalled();
@@ -111,7 +110,7 @@ describe("useSaveNavigation", () => {
       .mockImplementationOnce(() => firstSavePromise)
       .mockImplementationOnce(async (model) => model);
 
-    const { result } = renderHook(() => useSaveNavigation(scope), { wrapper });
+    const { result } = renderHook(() => useSaveNavigation(), { wrapper });
 
     const olderModel: NavigationModel = {
       ...initialModel,
@@ -135,7 +134,7 @@ describe("useSaveNavigation", () => {
 
     // 此时缓存已经是 newerModel
     expect(
-      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation(scope))
+      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation())
         ?.activeSubNavId,
     ).toBe("newer-selection");
 
@@ -147,13 +146,13 @@ describe("useSaveNavigation", () => {
 
     // 缓存绝不应被旧响应回退
     expect(
-      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation(scope))
+      queryClient.getQueryData<NavigationModel>(catalogKeys.navigation())
         ?.activeSubNavId,
     ).toBe("newer-selection");
   });
 
   it("组件卸载时清除尚未提交的 timer，防止卸载后触发未决 mutation", async () => {
-    const { result, unmount } = renderHook(() => useSaveNavigation(scope), {
+    const { result, unmount } = renderHook(() => useSaveNavigation(), {
       wrapper,
     });
 

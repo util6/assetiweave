@@ -297,14 +297,6 @@ function DiagnosticPage() {
       onHeaderTabSelect={noop}
       onNavigationModelChange={noop}
       onSubNavSelect={noop}
-      tenantControls={{
-        activeTenant: null,
-        busy: false,
-        loading: false,
-        tenants: [],
-        onCreateTenant: async () => {},
-        onSwitchTenant: async () => {},
-      }}
     >
       <div data-diagnostic-content="" className="relative min-h-0 flex-1">
         {mode !== "assets" ? (

@@ -6,8 +6,6 @@ import {
   memoryProjectStateQueryOptions,
   memoryRecentSnapshotQueryOptions,
 } from "../../../app/query/memoryQueries";
-import { useQueryScope } from "../../../app/query/QueryScopeProvider";
-import type { QueryScope } from "../../../app/query/catalogQueries";
 import type { Translator } from "../../../i18n/I18nProvider";
 import {
   emptyMemoryScope,
@@ -40,8 +38,6 @@ import {
   type RecentStatusFilter,
 } from "./recentModel";
 
-const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
-
 export interface UseMemoryRecentControllerParams {
   controlledStatusFilter?: RecentStatusFilter;
   onMetricsChange?: (metrics: RecentMetricsSummary) => void;
@@ -56,8 +52,6 @@ export function useMemoryRecentController({
   t,
 }: UseMemoryRecentControllerParams) {
   const queryClient = useQueryClient();
-  const queryScope = useQueryScope();
-  const activeScope = queryScope ?? FALLBACK_SCOPE;
 
   const view = useMemoryUiStore((state) => state.view);
   const setView = useMemoryUiStore((state) => state.setView);
@@ -126,9 +120,7 @@ export function useMemoryRecentController({
     [timeRange],
   );
 
-  const recentQuery = useQuery(
-    memoryRecentSnapshotQueryOptions(activeScope, queryParams),
-  );
+  const recentQuery = useQuery(memoryRecentSnapshotQueryOptions(queryParams));
   const stateView = recentQuery.data ?? null;
   const loading = recentQuery.isLoading;
   const loadError = recentQuery.error
@@ -148,10 +140,10 @@ export function useMemoryRecentController({
       subscribeMemoryTasks?.(() => {
         if (!active) return;
         void queryClient.invalidateQueries({
-          queryKey: memoryKeys.recentPrefix(activeScope),
+          queryKey: memoryKeys.recentPrefix(),
         });
         void queryClient.invalidateQueries({
-          queryKey: memoryKeys.projectStatePrefix(activeScope),
+          queryKey: memoryKeys.projectStatePrefix(),
         });
       }),
     )
@@ -170,15 +162,15 @@ export function useMemoryRecentController({
       active = false;
       cleanup?.();
     };
-  }, [activeScope, queryClient]);
+  }, [queryClient]);
 
   const refreshRecentSnapshot = useCallback(
     async () =>
       await queryClient.fetchQuery({
-        ...memoryRecentSnapshotQueryOptions(activeScope, queryParams),
+        ...memoryRecentSnapshotQueryOptions(queryParams),
         staleTime: 0,
       }),
-    [activeScope, queryClient, queryParams],
+    [queryClient, queryParams],
   );
 
   const handleReslice = useCallback(async () => {
@@ -186,7 +178,7 @@ export function useMemoryRecentController({
     try {
       const nextSnapshot = await refreshMemoryRecentState(queryParams);
       queryClient.setQueryData(
-        memoryKeys.recent(activeScope, queryParams),
+        memoryKeys.recent(queryParams),
         nextSnapshot,
       );
     } catch (error) {
@@ -198,7 +190,7 @@ export function useMemoryRecentController({
     } finally {
       setReslicing(false);
     }
-  }, [activeScope, queryClient, queryParams]);
+  }, [queryClient, queryParams]);
 
   const handleGenerateNow = useCallback(async () => {
     setGenerating(true);
@@ -233,7 +225,7 @@ export function useMemoryRecentController({
 
   const projectStateQueries = useQueries({
     queries: expandedHistorySlugList.map((slug) =>
-      memoryProjectStateQueryOptions(activeScope, slug),
+      memoryProjectStateQueryOptions(slug),
     ),
   });
 
@@ -260,10 +252,10 @@ export function useMemoryRecentController({
   const invalidateProjectState = useCallback(
     (projectKey: string) => {
       void queryClient.invalidateQueries({
-        queryKey: memoryKeys.projectState(activeScope, projectKey),
+        queryKey: memoryKeys.projectState(projectKey),
       });
     },
-    [activeScope, queryClient],
+    [queryClient],
   );
 
   const restoreDismissedNode = useCallback(
@@ -587,7 +579,6 @@ export function useMemoryRecentController({
     effectiveOnlyLastSync;
 
   return {
-    activeScope,
     dateGroups,
     effectiveOnlyLastSync,
     expandedHistorySlugs,

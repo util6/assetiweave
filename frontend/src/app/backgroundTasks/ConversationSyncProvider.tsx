@@ -9,10 +9,8 @@ import {
   type ConversationSyncMode,
 } from "../../services/conversations";
 import type { ConversationRecordKind } from "../../types";
-import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { TaskEventBridge } from "../query/TaskEventBridge";
-import type { QueryScope } from "../query/catalogQueries";
 import { isTerminalStatus } from "./taskMergeUtils";
 
 export interface ConversationSyncContextValue {
@@ -43,9 +41,9 @@ export const EMPTY_TASKS: ConversationSyncTaskMap = {
   web: null,
 };
 
-export function conversationSyncQueryOptions(scope: QueryScope) {
+export function conversationSyncQueryOptions() {
   return queryOptions<ConversationSyncTaskMap>({
-    queryKey: taskKeys.resource(scope, "conversation-sync"),
+    queryKey: taskKeys.resource("conversation-sync"),
     queryFn: async () => {
       const snapshots = await listConversationSyncTasks();
       return mergeConversationTaskSnapshots(snapshots, EMPTY_TASKS);
@@ -83,12 +81,10 @@ export function ConversationSyncProvider({
 }: {
   children?: ReactNode;
 } = {}) {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
-  const queryKey = taskKeys.resource(activeScope, "conversation-sync");
+  const queryKey = taskKeys.resource("conversation-sync");
 
   useQuery({
-    ...conversationSyncQueryOptions(activeScope),
+    ...conversationSyncQueryOptions(),
     enabled: true,
     refetchInterval: (query) => {
       const state = query.state.data;
@@ -121,13 +117,11 @@ export function useOptionalConversationSync(): ConversationSyncContextValue | nu
 }
 
 export function useConversationSync(): ConversationSyncContextValue {
-  const scope = useQueryScope();
-  const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const queryClient = useQueryClient();
-  const queryKey = taskKeys.resource(activeScope, "conversation-sync");
+  const queryKey = taskKeys.resource("conversation-sync");
 
   const query = useQuery({
-    ...conversationSyncQueryOptions(activeScope),
+    ...conversationSyncQueryOptions(),
   });
 
   const taskMap = query.data ?? EMPTY_TASKS;
