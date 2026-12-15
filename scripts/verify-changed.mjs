@@ -198,13 +198,8 @@ export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT
       {
         id: "rust:guard-self-tests",
         label: "Backend/line-limit guard script tests",
-        command: process.execPath,
-        args: [
-          "--test",
-          "scripts/check-backend-line-limits.test.mjs",
-          "scripts/check-private-task-events.test.mjs",
-          "scripts/line-limits.test.mjs",
-        ],
+        command: pnpmCmd,
+        args: ["rust:guards:test"],
         timeoutMs,
       },
     );

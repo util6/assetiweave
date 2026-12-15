@@ -119,3 +119,39 @@ test("allows scoped Rust commands when Rust files changed and allows verify:chan
     assert.equal(verifyChanged.allow, true);
   });
 });
+
+test("blocks compound verify:changed bypasses, pnpm run rust:*, --all, and unscoped cargo checks", () => {
+  withTempGitRepo((dir) => {
+    fs.mkdirSync(path.join(dir, "backend/cli/src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "backend/cli/src/main.rs"), "fn main() {}\n");
+
+    const bypassCommands = [
+      "pnpm verify:changed && cargo test --workspace",
+      "pnpm verify:changed; cargo nextest run",
+      "pnpm run rust:test",
+      "cargo test --all",
+      "cargo nextest run",
+      "cargo clippy --all-targets -- -D warnings",
+    ];
+    for (const command of bypassCommands) {
+      const res = evaluateVerifyHook(
+        { tool_name: "Bash", tool_input: { command }, cwd: dir },
+        { env: {} },
+      );
+      assert.equal(res.allow, false, `expected hook to block: ${command}`);
+      assert.equal(res.exitCode, 2);
+    }
+
+    const allowedScoped = evaluateVerifyHook(
+      { tool_name: "Bash", tool_input: { command: "cargo nextest run -p asset_core --lib" }, cwd: dir },
+      { env: {} },
+    );
+    assert.equal(allowedScoped.allow, true);
+
+    const allowedWithVar = evaluateVerifyHook(
+      { tool_name: "Bash", tool_input: { command: "ASSETIWEAVE_ALLOW_FULL_CHECK=1 pnpm run rust:test" }, cwd: dir },
+      { env: {} },
+    );
+    assert.equal(allowedWithVar.allow, true);
+  });
+});

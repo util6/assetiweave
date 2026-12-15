@@ -4,13 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { parseWorkspaceMembers } from "./change-impact.mjs";
 
 /**
  * #440 / #447：全仓 Rust 集成测试入口白名单防反弹守卫。
  *
  * 锁死 T03（18 合 1）与 T04（12 合 1）物理合并成果：
  * 扫描工作区全部 Rust crate 的 `tests/` 根目录，任何未在白名单登记的
- * 顶层 `.rs` 集成测试二进制入口（或 `[[test]]` 声明）均判定守卫失败。
+ * 顶层 `.rs`、`tests/<subdir>/main.rs` 集成测试二进制入口（或 `[[test]]` 声明）均判定守卫失败。
  */
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -25,21 +26,6 @@ export const ALLOWED_INTEGRATION_TEST_ENTRIES = [
 
 function toPosix(relPath) {
   return relPath.split(path.sep).join("/");
-}
-
-function parseWorkspaceMembers(rootDir) {
-  const cargoPath = path.join(rootDir, "Cargo.toml");
-  if (!fs.existsSync(cargoPath)) return [];
-  const source = fs.readFileSync(cargoPath, "utf8");
-  const membersMatch = source.match(/\[workspace\][\s\S]*?members\s*=\s*\[([\s\S]*?)\]/m);
-  if (!membersMatch) return [];
-  const members = [];
-  const stringPattern = /"([^"]+)"/g;
-  let match;
-  while ((match = stringPattern.exec(membersMatch[1])) !== null) {
-    members.push(match[1]);
-  }
-  return members;
 }
 
 function parseCargoTestTargets(rootDir, memberRel) {
@@ -77,8 +63,17 @@ export function scanRustIntegrationEntries(root = REPO_ROOT) {
     const testsDir = path.join(rootDir, memberRel, "tests");
     if (fs.existsSync(testsDir) && fs.statSync(testsDir).isDirectory()) {
       for (const entry of fs.readdirSync(testsDir, { withFileTypes: true })) {
-        if (!entry.isFile() || !entry.name.endsWith(".rs")) continue;
-        const relFile = toPosix(path.relative(rootDir, path.join(testsDir, entry.name)));
+        let candidatePath = null;
+        if (entry.isFile() && entry.name.endsWith(".rs")) {
+          candidatePath = path.join(testsDir, entry.name);
+        } else if (entry.isDirectory()) {
+          const subdirMain = path.join(testsDir, entry.name, "main.rs");
+          if (fs.existsSync(subdirMain) && fs.statSync(subdirMain).isFile()) {
+            candidatePath = subdirMain;
+          }
+        }
+        if (!candidatePath) continue;
+        const relFile = toPosix(path.relative(rootDir, candidatePath));
         entries.add(relFile);
         if (!allowedSet.has(relFile)) {
           violations.push({
