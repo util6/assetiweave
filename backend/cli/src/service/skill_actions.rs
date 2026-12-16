@@ -355,7 +355,7 @@ impl CliService {
         Ok(entries)
     }
 
-    async fn resolve_group_refs_dedup(
+    pub(super) async fn resolve_group_refs_dedup(
         &self,
         references: &[String],
     ) -> Result<Vec<AssetGroupDetail>> {

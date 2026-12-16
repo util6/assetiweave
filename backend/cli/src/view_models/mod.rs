@@ -17,6 +17,8 @@ pub mod skill;
 pub mod skill_actions;
 pub mod skill_group;
 pub mod skill_group_receipts;
+pub mod skill_mounts;
+pub mod skill_switch;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
