@@ -352,8 +352,24 @@ impl AppService {
                 "skill.delete requires --yes".to_string(),
             ));
         }
-        let asset = self.resolve_skill_asset(&params.asset_ref).await?;
         let pool = self.db.pool();
+        if let Some(profile_id) = params.profile_id.as_deref() {
+            let profile_id = profile_id.trim();
+            if profile_id.is_empty() {
+                return Err(AppError::Validation("profile_id is required".to_string()));
+            }
+            let profile =
+                crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
+                    pool, "default", profile_id,
+                )
+                .await?;
+            if profile.is_none() {
+                return Err(AppError::NotFound(format!(
+                    "profile not found: {profile_id}"
+                )));
+            }
+        }
+        let asset = self.resolve_skill_asset(&params.asset_ref).await?;
         let tenant_id = "default";
         let source = crate::backend::store::load_source_sqlx(pool, &asset.source_id).await?;
         let source = source

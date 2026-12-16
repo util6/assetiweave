@@ -16,3 +16,7 @@ pub use types::{
     AssetGroupInput, ExecutionResult, SkillGroupExclusiveMountInput, SourceInput,
     TargetProfileInput,
 };
+
+#[cfg(test)]
+#[path = "mounts_test_support.rs"]
+mod test_support;

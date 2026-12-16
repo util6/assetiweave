@@ -6,9 +6,10 @@
 //! `error_count`) plus per-target results and errors; human mode renders a
 //! compact plan/result table instead of raw JSON.
 
-use crate::error::CliError;
+use super::failure::partial_failure_error;
+use super::mount_state::state_cell;
 use crate::render::core::{OutputContext, Renderable};
-use crate::render::kit::{self, Tone};
+use crate::render::kit;
 use asset_core::domain::AssetMount;
 use comfy_table::Cell;
 use serde::{Deserialize, Serialize};
@@ -117,6 +118,26 @@ pub struct SkillBackupItemView {
     pub display_backup_path: Option<String>,
 }
 
+/// 单条 Skill 备份失败明细。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillBackupErrorView {
+    pub requested_ref: String,
+    pub asset_id: String,
+    pub message: String,
+}
+
+/// 部分失败时的结构化备份结果明细（作为 `PARTIAL_FAILURE` 的 `details`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillBackupFailureView {
+    pub requested_count: usize,
+    pub backed_up_count: usize,
+    pub error_count: usize,
+    #[serde(default)]
+    pub items: Vec<SkillBackupItemView>,
+    #[serde(default)]
+    pub errors: Vec<SkillBackupErrorView>,
+}
+
 /// `aiwc skill backup` 双模式视图。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillBackupViewModel {
@@ -139,36 +160,6 @@ pub struct SkillDeleteViewModel {
     pub unmount: bool,
     #[serde(default)]
     pub enabled_mounts: Vec<AssetMount>,
-}
-
-fn partial_failure_error<T: Serialize>(
-    label: &str,
-    error_count: usize,
-    updated_count: usize,
-    requested_count: usize,
-    payload: &T,
-) -> Option<CliError> {
-    if error_count == 0 {
-        return None;
-    }
-    Some(
-        CliError::new(
-            "PARTIAL_FAILURE",
-            format!(
-                "{label} completed with {error_count} error(s); {updated_count} of {requested_count} target operation(s) succeeded"
-            ),
-        )
-        .with_hint("review the reported errors and retry")
-        .with_details(serde_json::to_value(payload).unwrap_or(Value::Null)),
-    )
-}
-
-fn state_cell(state: &str) -> Cell {
-    match state {
-        "mounted" => kit::status_cell(state, Tone::Ok),
-        "conflict" | "broken" => kit::status_cell(state, Tone::Error),
-        _ => kit::status_cell(state, Tone::Neutral),
-    }
 }
 
 fn render_target_table(
@@ -218,16 +209,17 @@ fn render_target_table(
 
 impl SkillMountViewModel {
     /// 部分失败时返回明确的非零错误态（携带完整结构化结果）。
-    pub fn failure_error(&self) -> Option<CliError> {
+    pub fn failure_error(&self) -> Option<crate::error::CliError> {
         let label = match self.action.as_str() {
             "unmount" | "unmount_all" => "skill unmount",
             _ => "skill mount",
         };
         partial_failure_error(
-            label,
             self.error_count,
-            self.updated_count,
-            self.requested_count,
+            format!(
+                "{label} completed with {} error(s); {} of {} target operation(s) succeeded",
+                self.error_count, self.updated_count, self.requested_count
+            ),
             self,
         )
     }
@@ -263,16 +255,17 @@ impl Renderable for SkillMountViewModel {
 }
 
 impl SkillGroupMountViewModel {
-    pub fn failure_error(&self) -> Option<CliError> {
+    pub fn failure_error(&self) -> Option<crate::error::CliError> {
         let label = match self.action.as_str() {
             "group_unmount" => "skill group unmount",
             _ => "skill group mount",
         };
         partial_failure_error(
-            label,
             self.error_count,
-            self.updated_count,
-            self.requested_count,
+            format!(
+                "{label} completed with {} error(s); {} of {} target operation(s) succeeded",
+                self.error_count, self.updated_count, self.requested_count
+            ),
             self,
         )
     }

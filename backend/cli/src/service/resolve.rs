@@ -2,7 +2,7 @@
 //!
 //! 纯函数实现，只消费 `AppService` 已加载的只读快照，绝不触碰 SQLite 或文件系统。
 //! 优先顺序与歧义报错契约集中在 [`resolve_skill_ref`]、[`resolve_group_ref`]、
-//! [`resolve_source_ref`] 与 [`resolve_profile_ref`]，供 T03/T04/T05 复用。
+//! [`resolve_source_ref`] 与 [`resolve_profile_ref`]，供各 CLI 编排模块复用。
 //!
 //! `CliError` 是 CLI 的稳定错误契约（含 code / message / hint / details）；引用解析
 //! 统一直接返回它而不再包一层 `Box`，避免每个返回点与调用方重复解包。
@@ -10,7 +10,7 @@
 
 use crate::error::CliError;
 use asset_core::domain::{AppKind, AssetGroupDetail, CatalogAsset, Source, TargetProfile};
-use serde_json::json;
+use serde_json::{json, Value};
 
 const SKILL_PREFIX_MIN_LEN: usize = 6;
 
@@ -199,15 +199,14 @@ pub fn resolve_group_ref(
                 .map(|detail| format!("{} ({})", detail.group.name, detail.group.id))
                 .collect::<Vec<_>>()
                 .join(", ");
-            Err(CliError::new(
+            Err(ambiguity_error(
                 "AMBIGUOUS_GROUP_REF",
-                format!(
-                    "ambiguous skill group reference '{needle}': {} candidates: {listing}",
-                    sorted.len()
-                ),
-            )
-            .with_hint("use the full group ID to disambiguate")
-            .with_details(json!({ "ref": needle, "candidates": candidates })))
+                format!("skill group reference '{needle}'"),
+                needle,
+                candidates,
+                listing,
+                "use the full group ID to disambiguate",
+            ))
         }
     }
 }
@@ -246,15 +245,14 @@ pub fn resolve_source_ref(sources: &[Source], reference: &str) -> Result<Source,
                 .map(|source| format!("{} ({})", source.name, source.id))
                 .collect::<Vec<_>>()
                 .join(", ");
-            Err(CliError::new(
+            Err(ambiguity_error(
                 "AMBIGUOUS_SOURCE_REF",
-                format!(
-                    "ambiguous source reference '{needle}': {} candidates: {listing}",
-                    sorted.len()
-                ),
-            )
-            .with_hint("use the full source ID to disambiguate")
-            .with_details(json!({ "ref": needle, "candidates": candidates })))
+                format!("source reference '{needle}'"),
+                needle,
+                candidates,
+                listing,
+                "use the full source ID to disambiguate",
+            ))
         }
     }
 }
@@ -311,15 +309,14 @@ pub fn resolve_profile_ref(
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            Err(CliError::new(
+            Err(ambiguity_error(
                 "AMBIGUOUS_PROFILE_REF",
-                format!(
-                    "ambiguous profile reference '{needle}': {} candidates: {listing}",
-                    entries.len()
-                ),
-            )
-            .with_hint("use the full profile ID to disambiguate")
-            .with_details(json!({ "ref": needle, "candidates": candidates })))
+                format!("profile reference '{needle}'"),
+                needle,
+                candidates,
+                listing,
+                "use the full profile ID to disambiguate",
+            ))
         }
     }
 }
@@ -361,14 +358,30 @@ fn ambiguous_skill_error(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    CliError::new(
+    ambiguity_error(
         "AMBIGUOUS_SKILL_REF",
-        format!(
-            "ambiguous skill reference '{reference}' ({stage}): {} candidates: {listing}",
-            sorted.len()
-        ),
+        format!("skill reference '{reference}' ({stage})"),
+        reference,
+        candidates,
+        listing,
+        "use the full asset_id or source:name to disambiguate",
     )
-    .with_hint("use the full asset_id or source:name to disambiguate")
+}
+
+fn ambiguity_error(
+    code: &str,
+    label: String,
+    reference: &str,
+    candidates: Vec<Value>,
+    listing: String,
+    hint: &str,
+) -> CliError {
+    let count = candidates.len();
+    CliError::new(
+        code,
+        format!("ambiguous {label}: {count} candidates: {listing}"),
+    )
+    .with_hint(hint)
     .with_details(json!({ "ref": reference, "candidates": candidates }))
 }
 

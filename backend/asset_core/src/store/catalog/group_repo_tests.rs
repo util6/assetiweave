@@ -287,6 +287,120 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
     cleanup_database(&db_path);
 }
 
+#[tokio::test]
+async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-group-atomic-create-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let database = crate::backend::store::Database::open_async(&db_path)
+        .await
+        .expect("open database");
+    let mut rule_asset = test_asset("rule-only", "source-a", "rules/rule-only");
+    rule_asset.kind = AssetKind::Rule;
+    let assets = vec![
+        test_asset("frontend-ui", "source-a", "frontend/frontend-ui"),
+        test_asset("tampermonkey", "source-a", "scripts/tampermonkey"),
+        rule_asset,
+    ];
+    crate::backend::store::replace_source_assets_sqlx(database.pool(), "source-a", &assets)
+        .await
+        .expect("replace source assets");
+    let baseline = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read baseline revisions");
+    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+
+    let invalid_group = AssetGroup {
+        id: "atomic-invalid".to_string(),
+        ..test_group(AssetGroupRules {
+            source_ids: vec![],
+            relative_path_globs: vec![],
+            name_contains: None,
+        })
+    };
+
+    for invalid_member in ["missing-skill", "rule-only"] {
+        let error = create_asset_group_with_members_sqlx(
+            database.pool(),
+            &invalid_group,
+            &[invalid_member.to_string()],
+            &assets,
+        )
+        .await
+        .expect_err("invalid member must roll back the whole create");
+        assert!(matches!(
+            error,
+            crate::backend::store::StoreError::Validation(_)
+        ));
+
+        let group_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM asset_groups WHERE id = ?1")
+                .bind(&invalid_group.id)
+                .fetch_one(database.pool())
+                .await
+                .expect("count groups");
+        let member_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM asset_group_members WHERE group_id = ?1")
+                .bind(&invalid_group.id)
+                .fetch_one(database.pool())
+                .await
+                .expect("count members");
+        assert_eq!(group_count, 0, "failed atomic create must leave no group");
+        assert_eq!(
+            member_count, 0,
+            "failed atomic create must leave no members"
+        );
+        let after_failed = load_state_revisions_sqlx(database.pool())
+            .await
+            .expect("read revisions after failed create");
+        assert_eq!(
+            after_failed.revision(StateDomain::AssetSources),
+            asset_baseline,
+            "rejected atomic create must not advance asset_sources"
+        );
+    }
+
+    let valid_group = AssetGroup {
+        id: "atomic-valid".to_string(),
+        ..test_group(AssetGroupRules {
+            source_ids: vec![],
+            relative_path_globs: vec![],
+            name_contains: None,
+        })
+    };
+    create_asset_group_with_members_sqlx(
+        database.pool(),
+        &valid_group,
+        &[
+            "tampermonkey".to_string(),
+            "frontend-ui".to_string(),
+            "tampermonkey".to_string(),
+        ],
+        &assets,
+    )
+    .await
+    .expect("atomic create with members");
+    let after_create = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read revisions after create");
+    assert_eq!(
+        after_create.revision(StateDomain::AssetSources),
+        asset_baseline + 1,
+        "atomic group + members create must advance asset_sources exactly once"
+    );
+    let detail = load_skill_group_detail_sqlx(database.pool(), &valid_group.id, &assets)
+        .await
+        .expect("load created group detail");
+    assert_eq!(
+        detail.manual_asset_ids,
+        vec!["frontend-ui".to_string(), "tampermonkey".to_string()]
+    );
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
 fn test_group(rules: AssetGroupRules) -> AssetGroup {
     AssetGroup {
         id: "frontend".to_string(),

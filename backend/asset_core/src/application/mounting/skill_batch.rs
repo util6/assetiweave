@@ -40,7 +40,6 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = "default";
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
             .into_iter()
@@ -51,6 +50,11 @@ impl AppService {
             let asset = asset_by_id
                 .get(asset_id.as_str())
                 .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
+            if asset.kind != AssetKind::Skill {
+                return Err(AppError::Validation(format!(
+                    "only skill assets can be mounted in a batch: {asset_id}"
+                )));
+            }
             candidates.push(asset.clone());
         }
         let sources = crate::backend::store::load_sources_sqlx(pool).await?;
@@ -68,7 +72,6 @@ impl AppService {
             .collect::<HashMap<_, _>>();
         let results = run_profiles_batch(
             pool,
-            tenant_id,
             &profiles,
             &candidates,
             &source_by_id,
@@ -76,17 +79,14 @@ impl AppService {
             dry_run,
         )
         .await?;
-
+        let summary = summarize_profile_outcomes(&results);
         Ok(SkillBatchMountOutcome {
             dry_run,
             enabled,
-            requested_count: results.iter().map(|entry| entry.requested_count).sum(),
-            updated_count: results.iter().map(|entry| entry.updated_count).sum(),
-            error_count: results.iter().map(|entry| entry.error_count).sum(),
-            errors: results
-                .iter()
-                .flat_map(|entry| entry.errors.clone())
-                .collect(),
+            requested_count: summary.requested_count,
+            updated_count: summary.updated_count,
+            error_count: summary.error_count,
+            errors: summary.errors,
             results,
         })
     }
@@ -112,7 +112,6 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = "default";
         let profiles = load_profiles_in_order(pool, &profile_ids).await?;
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
@@ -130,7 +129,8 @@ impl AppService {
             let mut orphan_errors = Vec::new();
             for mount in enabled_mounts {
                 match asset_by_id.get(mount.asset_id.as_str()) {
-                    Some(asset) => assets.push(asset.clone()),
+                    Some(asset) if asset.kind == AssetKind::Skill => assets.push(asset.clone()),
+                    Some(_) => {}
                     None => orphan_errors.push(SkillMountOperationError {
                         asset_id: mount.asset_id.clone(),
                         asset_name: None,
@@ -138,31 +138,21 @@ impl AppService {
                     }),
                 }
             }
-            let mut outcome = build_profile_outcome(
-                pool,
-                tenant_id,
-                profile,
-                &assets,
-                &empty_sources,
-                false,
-                dry_run,
-            )
-            .await?;
+            let mut outcome =
+                build_profile_outcome(pool, profile, &assets, &empty_sources, false, dry_run)
+                    .await?;
             outcome.error_count += orphan_errors.len();
             outcome.errors.extend(orphan_errors);
             results.push(outcome);
         }
-
+        let summary = summarize_profile_outcomes(&results);
         Ok(SkillBatchMountOutcome {
             dry_run,
             enabled: false,
-            requested_count: results.iter().map(|entry| entry.requested_count).sum(),
-            updated_count: results.iter().map(|entry| entry.updated_count).sum(),
-            error_count: results.iter().map(|entry| entry.error_count).sum(),
-            errors: results
-                .iter()
-                .flat_map(|entry| entry.errors.clone())
-                .collect(),
+            requested_count: summary.requested_count,
+            updated_count: summary.updated_count,
+            error_count: summary.error_count,
+            errors: summary.errors,
             results,
         })
     }
@@ -199,7 +189,6 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = "default";
         let skill_assets =
             crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let sources = crate::backend::store::load_sources_sqlx(pool).await?;
@@ -210,7 +199,7 @@ impl AppService {
             let detail =
                 crate::backend::store::load_skill_group_detail_sqlx(pool, group_id, &skill_assets)
                     .await?;
-            if !detail.group.enabled {
+            if enabled && !detail.group.enabled {
                 return Err(AppError::Validation(format!(
                     "asset group is disabled: {}",
                     detail.group.name
@@ -248,7 +237,6 @@ impl AppService {
             .collect::<HashMap<_, _>>();
         let results = run_profiles_batch(
             pool,
-            tenant_id,
             &profiles,
             &candidates,
             &source_by_id,
@@ -265,18 +253,16 @@ impl AppService {
             })
             .collect::<Vec<_>>();
 
+        let summary = summarize_profile_outcomes(&results);
         Ok(SkillGroupUnionMountOutcome {
             dry_run,
             enabled,
             group_ids,
             groups,
-            requested_count: results.iter().map(|entry| entry.requested_count).sum(),
-            updated_count: results.iter().map(|entry| entry.updated_count).sum(),
-            error_count: results.iter().map(|entry| entry.error_count).sum(),
-            errors: results
-                .iter()
-                .flat_map(|entry| entry.errors.clone())
-                .collect(),
+            requested_count: summary.requested_count,
+            updated_count: summary.updated_count,
+            error_count: summary.error_count,
+            errors: summary.errors,
             results,
         })
     }
@@ -309,7 +295,6 @@ async fn load_profiles_in_order(
 
 async fn run_profiles_batch(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     profiles: &[TargetProfile],
     assets: &[Asset],
     source_by_id: &HashMap<String, Source>,
@@ -318,16 +303,8 @@ async fn run_profiles_batch(
 ) -> AppResult<Vec<SkillBatchProfileOutcome>> {
     let mut results = Vec::with_capacity(profiles.len());
     for profile in profiles {
-        let outcome = build_profile_outcome(
-            pool,
-            tenant_id,
-            profile,
-            assets,
-            source_by_id,
-            enabled,
-            dry_run,
-        )
-        .await?;
+        let outcome =
+            build_profile_outcome(pool, profile, assets, source_by_id, enabled, dry_run).await?;
         results.push(outcome);
     }
     Ok(results)
@@ -335,7 +312,6 @@ async fn run_profiles_batch(
 
 async fn build_profile_outcome(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     profile: &TargetProfile,
     assets: &[Asset],
     source_by_id: &HashMap<String, Source>,
@@ -363,7 +339,7 @@ async fn build_profile_outcome(
                 match source_by_id.get(asset.source_id.as_str()) {
                     Some(source) => {
                         crate::backend::application::mounting::mount_ops::mount_preloaded_asset_mount_record(
-                            pool, tenant_id, asset, source, profile,
+                            pool, "default", asset, source, profile,
                         )
                         .await
                     }
@@ -374,7 +350,7 @@ async fn build_profile_outcome(
                 }
             } else {
                 crate::backend::application::mounting::mount_ops::unmount_preloaded_asset_mount_record(
-                    pool, tenant_id, asset, profile,
+                    pool, "default", asset, profile,
                 )
                 .await
             };
@@ -400,3 +376,26 @@ async fn build_profile_outcome(
         errors,
     })
 }
+
+struct ProfileOutcomeSummary {
+    requested_count: usize,
+    updated_count: usize,
+    error_count: usize,
+    errors: Vec<SkillMountOperationError>,
+}
+
+fn summarize_profile_outcomes(results: &[SkillBatchProfileOutcome]) -> ProfileOutcomeSummary {
+    ProfileOutcomeSummary {
+        requested_count: results.iter().map(|entry| entry.requested_count).sum(),
+        updated_count: results.iter().map(|entry| entry.updated_count).sum(),
+        error_count: results.iter().map(|entry| entry.error_count).sum(),
+        errors: results
+            .iter()
+            .flat_map(|entry| entry.errors.clone())
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+#[path = "skill_batch_tests.rs"]
+mod tests;

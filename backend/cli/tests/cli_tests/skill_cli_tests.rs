@@ -1221,9 +1221,29 @@ fn skill_backup_batch_and_delete_gates() {
         .expect("imported asset id")
         .to_string();
 
-    // Dry-run preview works without --yes.
+    // Dry-run preview works without --yes and resolves profile aliases to
+    // canonical persisted profile ids; unknown profiles fail cleanly.
     let preview = sandbox.run_json_ok(&["skill", "delete", "lib-skill", "--dry-run"]);
     assert_eq!(preview["dry_run"], true);
+    let profile_preview = sandbox.run_json_ok(&[
+        "skill",
+        "delete",
+        "lib-skill",
+        "--dry-run",
+        "--profile",
+        "Codex",
+    ]);
+    assert_eq!(profile_preview["dry_run"], true);
+    assert_eq!(profile_preview["deleted"], false);
+    let missing_profile = sandbox.run_failure_json(&[
+        "skill",
+        "delete",
+        "lib-skill",
+        "--dry-run",
+        "--profile",
+        "missing-profile",
+    ]);
+    assert_eq!(missing_profile["error"]["code"], "PROFILE_NOT_FOUND");
     assert_eq!(preview["deleted"], false);
     assert_eq!(preview["asset_id"], lib_id);
     assert_eq!(preview["asset_name"], "lib-skill");
@@ -1333,4 +1353,61 @@ fn skill_mount_partial_item_failure_returns_nonzero_error_state() {
         .all(|(asset_id, _, _)| asset_id != "alpha-skill"));
     assert_eq!(states.len(), 1);
     assert!(states[0].2);
+}
+
+#[test]
+fn skill_backup_partial_failure_returns_structured_item_errors() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source = root.join("skills-src");
+    write_skill(&source, "alpha-skill", "Alpha");
+    write_skill(&source, "beta-skill", "Beta");
+    add_source(&sandbox, "Local Source", &source);
+    scan_skills(&sandbox);
+    let alpha_id = skill_id(&sandbox, "alpha-skill", "Local Source");
+    let beta_id = skill_id(&sandbox, "beta-skill", "Local Source");
+
+    // Back up beta first, then tamper with its backup target so the next batch
+    // fails only for beta while still reporting alpha's structured success.
+    let initial = sandbox.run_json_ok(&["skill", "backup", "beta-skill"]);
+    assert_eq!(initial["backed_up_count"], 1);
+    let beta_backup_skill_md = collect_files(&sandbox.home.join("skills"))
+        .into_iter()
+        .filter(|path| path.file_name().and_then(|name| name.to_str()) == Some("SKILL.md"))
+        .find(|path| path.to_string_lossy().contains("beta-skill"))
+        .expect("beta skill backup file");
+    std::fs::write(
+        &beta_backup_skill_md,
+        "---\nname: beta-skill\ndescription: tampered\n---\n",
+    )
+    .expect("tamper beta backup copy");
+
+    let failure = sandbox.run_failure_json(&["skill", "backup", "alpha-skill", "beta-skill"]);
+    assert_eq!(failure["error"]["code"], "PARTIAL_FAILURE");
+    let details = &failure["error"]["details"];
+    assert_eq!(details["requested_count"], 2);
+    assert_eq!(details["backed_up_count"], 1);
+    assert_eq!(details["error_count"], 1);
+    let items = details["items"].as_array().expect("backup items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["requested_ref"], "alpha-skill");
+    assert_eq!(items[0]["asset_id"], alpha_id);
+    let errors = details["errors"].as_array().expect("backup errors");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["requested_ref"], "beta-skill");
+    assert_eq!(errors[0]["asset_id"], beta_id);
+    assert!(errors[0]["message"]
+        .as_str()
+        .expect("error message")
+        .contains("already exists with different content"));
+
+    assert!(
+        collect_files(&sandbox.home.join("skills"))
+            .into_iter()
+            .any(
+                |path| path.file_name().and_then(|name| name.to_str()) == Some("SKILL.md")
+                    && path.to_string_lossy().contains("alpha-skill")
+            ),
+        "alpha-skill backup must be written despite beta failure"
+    );
 }

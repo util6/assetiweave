@@ -5,12 +5,11 @@
 //! 双模式视图模型。
 
 use anyhow::{Context, Result};
-use asset_core::domain::{AssetGroupDetail, CatalogAsset, Source, SourceOrigin, TargetProfile};
+use asset_core::domain::{CatalogAsset, Source, SourceOrigin};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::service::resolve::{
-    app_kind_label, resolve_group_ref, resolve_profile_ref, resolve_skill_ref, resolve_source_ref,
-    source_name_for, ResolvedSkillRef,
+    app_kind_label, resolve_group_ref, resolve_source_ref, source_name_for,
 };
 use crate::service::CliService;
 use crate::view_models::profile::{
@@ -29,53 +28,8 @@ pub struct SkillListQuery {
     pub query: Option<String>,
 }
 
-/// 统一引用解析与观测视图的 CLI 编排能力。
+/// 观测视图的 CLI 编排能力。
 impl CliService {
-    #[allow(dead_code)] // 供 T03/T04/T05 写命令复用统一引用解析。
-    /// 解析 Skill 引用（精确 ID → 唯一前缀 ≥6 → `source:name` → 唯一裸名称）。
-    pub async fn resolve_skill_ref(&self, reference: &str) -> Result<ResolvedSkillRef> {
-        let assets = self
-            .app_service
-            .list_skills()
-            .await
-            .context("failed to list skills")?;
-        let sources = self
-            .app_service
-            .list_sources()
-            .await
-            .context("failed to list sources")?;
-        resolve_skill_ref(&assets, &sources, reference).map_err(anyhow::Error::new)
-    }
-
-    #[allow(dead_code)] // 供 T03/T04/T05 写命令复用统一引用解析。
-    /// 解析资产分组引用（精确 ID → 不区分大小写的唯一名称）。
-    pub async fn resolve_group_ref(&self, reference: &str) -> Result<AssetGroupDetail> {
-        let groups = self
-            .app_service
-            .list_skill_groups()
-            .await
-            .context("failed to list skill groups")?;
-        resolve_group_ref(&groups, reference).map_err(anyhow::Error::new)
-    }
-
-    #[allow(dead_code)] // 供 T03/T04/T05 写命令复用统一引用解析。
-    /// 解析来源引用（精确来源 ID → 不区分大小写的唯一来源名）。
-    pub async fn resolve_source_ref(&self, reference: &str) -> Result<Source> {
-        let sources = self
-            .app_service
-            .list_sources()
-            .await
-            .context("failed to list sources")?;
-        resolve_source_ref(&sources, reference).map_err(anyhow::Error::new)
-    }
-
-    #[allow(dead_code)] // 供 T03/T04/T05 写命令复用统一引用解析。
-    /// 解析目标 Profile 引用（精确 Profile ID → 唯一 app_kind 或不区分大小写名称）。
-    pub async fn resolve_profile_ref(&self, reference: &str) -> Result<TargetProfile> {
-        let profiles = self.list_profiles().await?;
-        resolve_profile_ref(&profiles, reference).map_err(anyhow::Error::new)
-    }
-
     /// 构建 `aiwc skill list` 视图：多来源/分组/来源类型/关键字组合过滤与摘要投影。
     pub async fn list_skill_view(&self, query: SkillListQuery) -> Result<SkillListViewModel> {
         let assets = self

@@ -12,6 +12,7 @@ pub mod provider;
 pub mod schema;
 pub mod settings;
 pub mod skill;
+pub mod skill_group;
 pub mod source;
 pub mod time_filter;
 pub mod update;

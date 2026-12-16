@@ -7,10 +7,11 @@
 
 use crate::error::CliError;
 use crate::service::resolve::resolve_group_ref;
+use crate::service::resolve::resolve_profile_ref;
 use crate::service::skill_group_support::{
     build_detail_view, build_mount_coverage, empty_member_refs_error, load_groups,
-    load_skill_snapshot, normalize_description, resolve_member_refs, resolve_profile,
-    resolve_rules, skill_ref_summary, summary_for_asset_id, validate_group_color,
+    load_skill_snapshot, normalize_description, resolve_member_refs, resolve_rules,
+    resolve_rules_patch, skill_ref_summary, summary_for_asset_id, validate_group_color,
     validate_group_name,
 };
 use crate::service::CliService;
@@ -46,6 +47,19 @@ pub struct SkillGroupCreateInput {
     pub members_stdin: Option<String>,
 }
 
+/// `group update` 动态规则的部分更新（未提供的字段保持原值）。
+#[derive(Debug, Clone, Default)]
+pub struct SkillGroupRulesPatchInput {
+    /// `--clear-rules`：清空全部动态规则。
+    pub clear: bool,
+    /// `--source`：仅替换 `source_ids`。
+    pub source_refs: Option<Vec<String>>,
+    /// `--glob`：仅替换 `relative_path_globs`。
+    pub globs: Option<Vec<String>>,
+    /// `--name-contains`：仅替换 `name_contains`。
+    pub name_contains: Option<String>,
+}
+
 /// `group update` 服务输入（`None` 字段保持原值）。
 #[derive(Debug, Clone)]
 pub struct SkillGroupUpdateInput {
@@ -54,7 +68,7 @@ pub struct SkillGroupUpdateInput {
     pub description: Option<String>,
     pub color: Option<String>,
     pub enabled: Option<bool>,
-    pub rules: Option<SkillGroupRulesInput>,
+    pub rules: Option<SkillGroupRulesPatchInput>,
 }
 
 /// `group member add` 服务输入。
@@ -94,7 +108,8 @@ impl CliService {
         let coverage = match profile_ref {
             Some(reference) => {
                 let profiles = self.list_profiles().await?;
-                let profile = resolve_profile(profiles, reference)?;
+                let profile =
+                    resolve_profile_ref(&profiles, reference).map_err(anyhow::Error::new)?;
                 let mounts = self
                     .app_service
                     .list_asset_mounts(None)
@@ -182,23 +197,15 @@ impl CliService {
             sort_order: None,
             rules: Some(rules),
         };
-        let created = self
+        let member_ids = resolved_members
+            .iter()
+            .map(|item| item.asset.asset.id.clone())
+            .collect::<Vec<_>>();
+        let detail = self
             .app_service
-            .create_skill_group(group_input)
+            .create_skill_group_with_members(group_input, member_ids)
             .await
             .context("failed to create skill group")?;
-        let detail = if resolved_members.is_empty() {
-            created
-        } else {
-            let member_ids = resolved_members
-                .iter()
-                .map(|item| item.asset.asset.id.clone())
-                .collect::<Vec<_>>();
-            self.app_service
-                .set_skill_group_manual_members(created.group.id.clone(), member_ids)
-                .await
-                .context("failed to set skill group members")?
-        };
         let view = build_detail_view(&detail, &assets, &sources);
         let name_conflicts = view.name_conflicts.clone();
         Ok(SkillGroupWriteViewModel {
@@ -229,8 +236,8 @@ impl CliService {
         if let Some(enabled) = input.enabled {
             group.enabled = enabled;
         }
-        if let Some(rules) = input.rules.as_ref() {
-            group.rules = resolve_rules(rules, &sources)?;
+        if let Some(patch) = input.rules.as_ref() {
+            group.rules = resolve_rules_patch(&group.rules, patch, &sources)?;
         }
         let updated = self
             .app_service
@@ -388,6 +395,18 @@ impl CliService {
         &self,
         input: SkillGroupMemberSetInput,
     ) -> Result<SkillGroupMemberSetViewModel> {
+        let stdin_provided = input
+            .stdin_text
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty());
+        if input.clear && (!input.refs.is_empty() || stdin_provided) {
+            return Err(CliError::new(
+                "INVALID_PARAMETER",
+                "cannot combine --clear with explicit skill references or --members-stdin",
+            )
+            .with_hint("omit SKILL_REF and --members-stdin when clearing all manual members")
+            .into());
+        }
         let (assets, sources) = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, &input.group_ref).map_err(anyhow::Error::new)?;

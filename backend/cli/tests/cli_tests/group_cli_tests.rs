@@ -686,7 +686,7 @@ fn group_update_partial_keeps_unspecified_fields_and_replaces_rules() {
     assert_eq!(group["member_count"], 4);
     assert_eq!(json_array(&updated, "name_conflicts").len(), 1);
 
-    // 只改规则来源：规则整体替换（未指定的名称关键字/glob 清空）。
+    // 只改规则来源与 glob：仅替换显式指定的子字段，未指定的名称关键字保留。
     let rules_only = sandbox.run_json_ok(&[
         "skill",
         "group",
@@ -707,9 +707,37 @@ fn group_update_partial_keeps_unspecified_fields_and_replaces_rules() {
         json!([seeded.alpha_source_id])
     );
     assert_eq!(group["rules"]["relative_path_globs"], json!(["beta-*"]));
-    assert_eq!(group["rules"]["name_contains"], Value::Null);
+    assert_eq!(group["rules"]["name_contains"], "alpha");
     // 手动成员仍保留 4 个（beta 手动成员与规则无冲突）。
     assert_eq!(group["manual_member_count"], 4);
+
+    // 只改名称关键字：来源与 globs 保持。
+    let name_only = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "update",
+        &group_id,
+        "--name-contains",
+        "beta",
+    ]);
+    let group = &name_only["group"];
+    assert_eq!(
+        group["rules"]["source_ids"],
+        json!([seeded.alpha_source_id])
+    );
+    assert_eq!(group["rules"]["relative_path_globs"], json!(["beta-*"]));
+    assert_eq!(group["rules"]["name_contains"], "beta");
+
+    // 只改 glob：来源与名称关键字保持。
+    let glob_only =
+        sandbox.run_json_ok(&["skill", "group", "update", &group_id, "--glob", "gamma-*"]);
+    let group = &glob_only["group"];
+    assert_eq!(
+        group["rules"]["source_ids"],
+        json!([seeded.alpha_source_id])
+    );
+    assert_eq!(group["rules"]["relative_path_globs"], json!(["gamma-*"]));
+    assert_eq!(group["rules"]["name_contains"], "beta");
 
     // 只改描述：规则与名称保持。
     let desc_only = sandbox.run_json_ok(&[
@@ -724,7 +752,7 @@ fn group_update_partial_keeps_unspecified_fields_and_replaces_rules() {
     assert_eq!(desc_only["group"]["description"], "Updated description");
     assert_eq!(
         desc_only["group"]["rules"]["relative_path_globs"],
-        json!(["beta-*"])
+        json!(["gamma-*"])
     );
 
     // --clear-rules 清空全部动态规则，其他字段保持。
@@ -1030,6 +1058,33 @@ fn group_member_add_remove_set_and_clear_with_name_conflicts() {
     let after_clear = sandbox.run_json_ok(&["skill", "group", "show", &group_id]);
     assert_eq!(after_clear["member_count"], 0);
     assert_eq!(after_clear["manual_asset_ids"], json!([]));
+
+    // --clear 与显式成员引用或非空 stdin 互斥，校验失败且不修改成员。
+    let clear_with_refs = sandbox.run_failure_json(&[
+        "skill",
+        "group",
+        "member",
+        "set",
+        &group_id,
+        "alpha-skill",
+        "--clear",
+    ]);
+    assert_eq!(clear_with_refs["error"]["code"], "INVALID_PARAMETER");
+    let clear_with_stdin = sandbox.run_failure_json_stdin(
+        &[
+            "skill",
+            "group",
+            "member",
+            "set",
+            &group_id,
+            "--members-stdin",
+            "--clear",
+        ],
+        Some("alpha-skill\n"),
+    );
+    assert_eq!(clear_with_stdin["error"]["code"], "INVALID_PARAMETER");
+    let still_cleared = sandbox.run_json_ok(&["skill", "group", "show", &group_id]);
+    assert_eq!(still_cleared["manual_asset_ids"], json!([]));
 
     // add / remove 空引用集校验失败。
     let empty_add = sandbox.run_failure_json(&["skill", "group", "member", "add", "Member Lab"]);
