@@ -6,7 +6,7 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+pub(super) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// 每连接页缓存：SQLite 的负值表示 KiB，即每连接约 16 MiB。
 const CONNECTION_CACHE_SIZE_KIB: i32 = -16_000;
@@ -106,8 +106,8 @@ async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
 }
 
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
-    #[cfg(test)]
-    if let Some(pool) = template::try_open_template_pool(db_path).await? {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(pool) = super::test_support::try_open_template_pool(db_path).await? {
         return Ok(pool);
     }
     open_migrated_pool_native(db_path).await
@@ -141,7 +141,7 @@ pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<Sql
     Ok(pool)
 }
 
-async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
+pub(super) async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     let options = sqlite_pool_options(db_path);
     SqlitePoolOptions::new()
         .max_connections(5)
@@ -485,10 +485,6 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
 
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "database_template.rs"]
-pub(crate) mod template;
 
 #[cfg(test)]
 #[path = "database_tests.rs"]

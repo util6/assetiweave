@@ -531,7 +531,17 @@ test("release workflow runs PE GUI and cold-start smoke checks on real packaged 
   assert.match(linuxSmoke, /ASSETIWEAVE_HOME/);
   assert.match(linuxSmoke, /APPIMAGE_EXTRACT_AND_RUN=1/);
   assert.match(linuxSmoke, /target\/release\/bundle\/appimage/);
-  assert.match(linuxSmoke, /target\/release\/assetiweave/);
+  assert.match(
+    linuxSmoke,
+    /if \[\[ -z "\$appimage" \]\]; then\s*\n\s*echo "::error::Packaged Linux AppImage not found/,
+    "Linux smoke must fail when the packaged AppImage is missing",
+  );
+  assert.match(linuxSmoke, /exit 1/);
+  assert.doesNotMatch(
+    linuxSmoke,
+    /target\/release\/assetiweave(?!-)/,
+    "Linux smoke must not silently fall back to the bare release binary",
+  );
 
   const macosSmoke = extractStepBlock(yaml, "Smoke test macOS packaged app bundle");
   assert.match(macosSmoke, /if:.*matrix\.platform\s*==\s*'macos-latest'/);

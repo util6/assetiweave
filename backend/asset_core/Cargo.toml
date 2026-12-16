@@ -12,6 +12,12 @@ publish = false
 name = "asset_core"
 crate-type = ["rlib"]
 
+[features]
+# Non-default test seam: enables the SQLite migration template cache in
+# `open_migrated_pool` for integration tests and downstream crates' test builds.
+# Production dependency declarations never enable it.
+test-support = []
+
 [dependencies]
 agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
@@ -65,6 +71,9 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 # drive `AppService::translate_conversation_card` / `optimize_prompt` through the real
 # execution bridge instead of a double. Production code in this crate never links it.
 agent_providers = { path = "../agent_providers" }
+# Self dev-dependency activates `test-support` only for this crate's unit /
+# integration test builds; plain library and release builds never enable it.
+asset_core = { path = ".", features = ["test-support"] }
 tempfile = "3"
 
 [lints]

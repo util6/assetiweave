@@ -39,8 +39,8 @@ pub use state_revisions::{bump_state_revision_sqlx, load_state_revisions_sqlx};
 pub use system::*;
 pub use web_companion::*;
 
-#[cfg(test)]
-pub mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod test_support;
 
 #[cfg(test)]
 #[path = "migrations_254_tests.rs"]

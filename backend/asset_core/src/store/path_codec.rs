@@ -5,49 +5,38 @@ use crate::backend::store::{StoreError, StoreResult};
 
 /// Host directory roots and path semantics used to fold/unfold portable anchors.
 ///
-/// Production code resolves this from the current host. Tests can inject a
-/// synthetic Windows or Unix context so cross-platform folding and unfolding are
-/// verified on any host without touching the real filesystem.
+/// Production code resolves this from the current host. Unit tests in
+/// `path_codec_tests` inject a synthetic Windows or Unix context so
+/// cross-platform folding and unfolding are verified on any host without
+/// touching the real filesystem.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PathAnchorContext {
-    pub platform: HostPlatform,
-    pub home: Option<PathBuf>,
-    pub config: Option<PathBuf>,
-    pub local_data: Option<PathBuf>,
-    pub data: Option<PathBuf>,
-    pub cache: Option<PathBuf>,
+struct PathAnchorContext {
+    platform: HostPlatform,
+    home: Option<PathBuf>,
+    config: Option<PathBuf>,
+    local_data: Option<PathBuf>,
+    data: Option<PathBuf>,
+    cache: Option<PathBuf>,
 }
 
 impl PathAnchorContext {
-    pub fn current() -> Self {
+    fn current() -> Self {
         let base_dirs = directories::BaseDirs::new();
-        let home = base_dirs
-            .as_ref()
-            .map(|b| b.home_dir().to_path_buf())
-            .or_else(dirs::home_dir);
-        let config = base_dirs
-            .as_ref()
-            .map(|b| b.config_dir().to_path_buf())
-            .or_else(dirs::config_dir);
-        let local_data = base_dirs
-            .as_ref()
-            .map(|b| b.data_local_dir().to_path_buf())
-            .or_else(dirs::data_local_dir);
-        let data = base_dirs
-            .as_ref()
-            .map(|b| b.data_dir().to_path_buf())
-            .or_else(dirs::data_dir);
-        let cache = base_dirs
-            .as_ref()
-            .map(|b| b.cache_dir().to_path_buf())
-            .or_else(dirs::cache_dir);
+        let resolve = |from_base: fn(&directories::BaseDirs) -> &Path,
+                       fallback: fn() -> Option<PathBuf>|
+         -> Option<PathBuf> {
+            base_dirs
+                .as_ref()
+                .map(|base| from_base(base).to_path_buf())
+                .or_else(fallback)
+        };
         Self {
             platform: HostPlatform::current(),
-            home,
-            config,
-            local_data,
-            data,
-            cache,
+            home: resolve(|base| base.home_dir(), dirs::home_dir),
+            config: resolve(|base| base.config_dir(), dirs::config_dir),
+            local_data: resolve(|base| base.data_local_dir(), dirs::data_local_dir),
+            data: resolve(|base| base.data_dir(), dirs::data_dir),
+            cache: resolve(|base| base.cache_dir(), dirs::cache_dir),
         }
     }
 }
@@ -58,7 +47,7 @@ pub fn normalize_path_for_storage(raw: &str) -> StoreResult<String> {
 }
 
 /// Pure fold helper accepting an injected host context.
-pub fn normalize_path_for_storage_with_context(
+fn normalize_path_for_storage_with_context(
     raw: &str,
     context: &PathAnchorContext,
 ) -> StoreResult<String> {
@@ -124,7 +113,7 @@ pub fn expand_path(raw: &str) -> StoreResult<PathBuf> {
 }
 
 /// Pure unfold helper accepting an injected host context.
-pub fn expand_path_with_context(raw: &str, context: &PathAnchorContext) -> StoreResult<PathBuf> {
+fn expand_path_with_context(raw: &str, context: &PathAnchorContext) -> StoreResult<PathBuf> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(PathBuf::new());

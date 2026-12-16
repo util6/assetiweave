@@ -206,13 +206,16 @@ jobs:
           if [[ -d target/release/bundle/appimage ]]; then
             appimage="$(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
           fi
-          if [[ -n "$appimage" ]]; then
-            # FUSE is unavailable on headless runners; extract-and-run avoids mounting the AppImage.
-            APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --startup-self-check
-          else
-            test -x target/release/assetiweave
-            ./target/release/assetiweave --startup-self-check
+          if [[ -z "$appimage" ]]; then
+            echo "::error::Packaged Linux AppImage not found under target/release/bundle/appimage"
+            exit 1
           fi
+          if [[ ! -x "$appimage" ]]; then
+            echo "::error::Packaged Linux AppImage is not executable: $appimage"
+            exit 1
+          fi
+          # FUSE is unavailable on headless runners; extract-and-run avoids mounting the AppImage.
+          APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --startup-self-check
 
       - name: Smoke test macOS packaged app bundle
         if: matrix.platform == 'macos-latest' || matrix.platform == 'macos-15-intel'

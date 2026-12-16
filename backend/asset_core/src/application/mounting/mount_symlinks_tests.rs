@@ -1,9 +1,14 @@
 use super::*;
 use crate::backend::domain::mounting::{ProfileSafety, RuleSet, TargetProfile};
 use crate::backend::domain::{AssetFormat, AssetKind, DeploymentStrategy};
-use crate::backend::infrastructure::host_filesystem::format_symlink_error;
-use crate::backend::infrastructure::host_paths::HostPlatform;
 use std::cell::RefCell;
+
+fn simulated_unprivileged_windows_symlink_error() -> String {
+    format!(
+        "Windows symlink creation requires Developer Mode or elevated permissions: {}",
+        std::io::Error::from_raw_os_error(1314)
+    )
+}
 
 #[derive(Default)]
 struct FakeMountState {
@@ -31,19 +36,14 @@ impl FakeMountLinkFs {
     }
 
     fn fail_next_create_with_unprivileged_error(&self) {
-        self.state.borrow_mut().fail_next_create = Some(format_symlink_error(
-            HostPlatform::Windows,
-            std::io::Error::from_raw_os_error(1314),
-        ));
+        self.state.borrow_mut().fail_next_create =
+            Some(simulated_unprivileged_windows_symlink_error());
     }
 
     fn with_unprivileged_failure() -> Self {
         Self {
             state: RefCell::new(FakeMountState {
-                fail_next_create: Some(format_symlink_error(
-                    HostPlatform::Windows,
-                    std::io::Error::from_raw_os_error(1314),
-                )),
+                fail_next_create: Some(simulated_unprivileged_windows_symlink_error()),
                 ..FakeMountState::default()
             }),
         }
@@ -81,6 +81,10 @@ impl MountLinkFs for FakeMountLinkFs {
             .borrow()
             .link_kind
             .ok_or_else(|| AppError::external("missing fake symlink kind"))
+    }
+
+    fn is_symlink(&self, _path: &Path) -> AppResult<bool> {
+        Ok(self.state.borrow().link_source.is_some())
     }
 
     fn remove_symlink(&self, path: &Path) -> AppResult<()> {
