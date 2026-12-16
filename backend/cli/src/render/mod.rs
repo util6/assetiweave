@@ -11,7 +11,7 @@ mod views;
 pub use core::{CommandOutput, OutputRenderer};
 
 use crate::args::OutputFormat;
-use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor};
+use asset_core::domain::{CatalogAsset, Source};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 use legacy::{LegacyJsonOutput, LegacyMode};
 use serde::Serialize;
@@ -40,39 +40,6 @@ pub fn render_json_value(val: &serde_json::Value) {
 pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
     // 旧 `render_generic`：json 打信封、table 打不带信封的 pretty JSON。
     emit_legacy(val, format, LegacyMode::FormatAware);
-}
-
-pub fn render_skills(skills: &[CatalogAsset], format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(skills);
-        }
-        OutputFormat::Table => {
-            if skills.is_empty() {
-                println!("No skills found in the catalog.");
-                return;
-            }
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Name").fg(Color::Cyan),
-                Cell::new("ID").fg(Color::Cyan),
-                Cell::new("Source").fg(Color::Cyan),
-                Cell::new("Display Path").fg(Color::Cyan),
-            ]);
-            for item in skills {
-                table.add_row(vec![
-                    Cell::new(&item.asset.name),
-                    Cell::new(&item.asset.id),
-                    Cell::new(&item.asset.source_id),
-                    Cell::new(&item.display_path),
-                ]);
-            }
-            println!("{table}");
-            println!("\nTotal: {} skills", skills.len());
-        }
-    }
 }
 
 pub fn render_builtin_skills(
@@ -173,39 +140,6 @@ pub fn render_sources(sources: &[Source], format: OutputFormat) {
             }
             println!("{table}");
             println!("\nTotal: {} sources", sources.len());
-        }
-    }
-}
-
-pub fn render_profiles(profiles: &[TargetProfileDescriptor], format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(profiles);
-        }
-        OutputFormat::Table => {
-            if profiles.is_empty() {
-                println!("No target profiles found.");
-                return;
-            }
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Profile ID").fg(Color::Cyan),
-                Cell::new("Name").fg(Color::Cyan),
-                Cell::new("App Kind").fg(Color::Cyan),
-                Cell::new("Deployment Strategy").fg(Color::Cyan),
-            ]);
-            for p in profiles {
-                table.add_row(vec![
-                    Cell::new(&p.id),
-                    Cell::new(&p.name),
-                    Cell::new(format!("{:?}", p.app_kind_compat)),
-                    Cell::new(format!("{:?}", p.deployment_strategy)),
-                ]);
-            }
-            println!("{table}");
-            println!("\nTotal: {} target profiles", profiles.len());
         }
     }
 }

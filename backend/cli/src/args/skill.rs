@@ -1,4 +1,5 @@
-use clap::{Args, Subcommand};
+use asset_core::domain::SourceOrigin;
+use clap::{Args, Subcommand, ValueEnum};
 
 #[derive(Args, Debug)]
 pub struct SkillArgs {
@@ -8,8 +9,8 @@ pub struct SkillArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillCommands {
-    #[command(about = "List installed and available skills")]
-    List,
+    #[command(about = "List installed skills with source, group, origin and keyword filters")]
+    List(SkillListArgs),
 
     #[command(alias = "b", about = "Inspect built-in skills")]
     Builtin(SkillBuiltinArgs),
@@ -43,6 +44,72 @@ pub enum SkillCommands {
 
     #[command(about = "Inspect acquired skill remote sources")]
     Remote(SkillRemoteArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct SkillListArgs {
+    #[arg(
+        long = "source",
+        value_name = "SOURCE_REF",
+        num_args = 1..,
+        help = "Filter by source ID or unique case-insensitive source name (repeatable; multiple sources are OR-ed)"
+    )]
+    pub source: Vec<String>,
+
+    #[arg(
+        long = "group",
+        value_name = "GROUP_REF",
+        help = "Filter by asset group ID or unique case-insensitive group name"
+    )]
+    pub group: Option<String>,
+
+    #[arg(
+        long = "origin",
+        value_enum,
+        ignore_case = true,
+        value_name = "KIND",
+        help = "Filter by source origin kind: git_repo, local_folder, app_target, app_local, assetiweave_library, assetiweave_system, custom"
+    )]
+    pub origin: Option<SkillOriginFilter>,
+
+    #[arg(
+        long = "query",
+        value_name = "TEXT",
+        help = "Case-insensitive keyword matched against skill name and description"
+    )]
+    pub query: Option<String>,
+}
+
+/// `skill list --origin` 的来源类型过滤取值（对应 `SourceOrigin`）。
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkillOriginFilter {
+    #[value(name = "git_repo")]
+    GitRepo,
+    #[value(name = "local_folder")]
+    LocalFolder,
+    #[value(name = "app_target")]
+    AppTarget,
+    #[value(name = "app_local")]
+    AppLocal,
+    #[value(name = "assetiweave_library")]
+    AssetiweaveLibrary,
+    #[value(name = "assetiweave_system")]
+    AssetiweaveSystem,
+    Custom,
+}
+
+impl SkillOriginFilter {
+    pub fn source_origin(self) -> SourceOrigin {
+        match self {
+            Self::GitRepo => SourceOrigin::GitRepo,
+            Self::LocalFolder => SourceOrigin::LocalFolder,
+            Self::AppTarget => SourceOrigin::AppTarget,
+            Self::AppLocal => SourceOrigin::AppLocal,
+            Self::AssetiweaveLibrary => SourceOrigin::AssetiweaveLibrary,
+            Self::AssetiweaveSystem => SourceOrigin::AssetiweaveSystem,
+            Self::Custom => SourceOrigin::Custom,
+        }
+    }
 }
 
 #[derive(Args, Debug)]
