@@ -94,6 +94,17 @@ test("bottom-layer contract crate changes propagate transitively to all upstream
   ]);
 });
 
+test("ALL_WORKSPACE_CRATES excludes workspace-hack so full-workspace Rust scope triggers accurately", () => {
+  assert.ok(!ALL_WORKSPACE_CRATES.includes("workspace-hack"));
+  const impact = analyzeImpact([
+    "backend/agent_contracts/src/lib.rs",
+    "backend/plugin_manager/src/lib.rs",
+  ]);
+  assert.equal(impact.run_rust, true);
+  assert.equal(impact.run_rust_full_workspace, true);
+  assert.deepEqual(impact.affected_crates, ALL_WORKSPACE_CRATES);
+});
+
 test("single business crate change scopes to its crate and direct/transitive dependents", () => {
   const cliOnly = analyzeImpact(["backend/cli/src/commands/system.rs"]);
   assert.equal(cliOnly.run_rust, true);

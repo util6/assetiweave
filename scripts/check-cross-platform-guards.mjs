@@ -56,7 +56,13 @@ const BARE_SCRIPT_SCAN_DIRS = [
 const BARE_SCRIPT_SCAN_EXTENSIONS = new Set([".rs", ".js", ".mjs", ".cjs", ".ts", ".tsx"]);
 const SCRIPT_FILE_EXTENSION_PATTERN = /\.(?:py|pyw|js|mjs|cjs|sh|bash|zsh|ps1|vbs|rb|pl)$/i;
 const WINDOWS_BATCH_EXTENSION_PATTERN = /\.(?:cmd|bat)$/i;
-const TEST_FILE_NAME_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST_FILE_NAME_PATTERN = /(?:\.(?:test|spec)\.[cm]?[jt]sx?|_tests\.rs)$/;
+
+function isLineCommentAt(source, offset) {
+  const lineStart = source.lastIndexOf("\n", offset - 1) + 1;
+  const linePrefix = source.slice(lineStart, offset).trimStart();
+  return linePrefix.startsWith("//") || linePrefix.startsWith("/*") || linePrefix.startsWith("*");
+}
 
 const PROTECTED_ROOT_FILES = [
   ".gitattributes",
@@ -301,6 +307,7 @@ export function scanBareScriptExecution(root = REPO_ROOT) {
       const callPattern = /\bCommand::new\s*\(/g;
       let match;
       while ((match = callPattern.exec(source)) !== null) {
+        if (isLineCommentAt(source, match.index)) continue;
         const argumentText = readFirstCallArgument(source, match.index + match[0].length);
         const literal = extractStringLiteral(argumentText);
         const identifier = literal === null ? simpleIdentifierFromArgument(argumentText) : null;
@@ -324,6 +331,7 @@ export function scanBareScriptExecution(root = REPO_ROOT) {
     const callPattern = /(?<![.\w$])(?:(?:node:)?child_process\.)?(spawnSync|spawn|execFileSync|execFile)\s*\(/g;
     let match;
     while ((match = callPattern.exec(source)) !== null) {
+      if (isLineCommentAt(source, match.index)) continue;
       const argumentText = readFirstCallArgument(source, match.index + match[0].length);
       const literal = extractStringLiteral(argumentText);
       const identifier = literal === null ? simpleIdentifierFromArgument(argumentText) : null;

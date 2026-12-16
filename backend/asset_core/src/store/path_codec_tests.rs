@@ -39,7 +39,7 @@ fn test_expand_unfolded_path() {
 
 fn windows_context() -> PathAnchorContext {
     PathAnchorContext {
-        platform: HostPlatform::Windows,
+        platform: PathPlatform::Windows,
         home: Some(PathBuf::from(r"C:\Users\Alice")),
         config: Some(PathBuf::from(r"C:\Users\Alice\AppData\Roaming")),
         local_data: Some(PathBuf::from(r"C:\Users\Alice\AppData\Local")),
@@ -50,7 +50,7 @@ fn windows_context() -> PathAnchorContext {
 
 fn unix_context() -> PathAnchorContext {
     PathAnchorContext {
-        platform: HostPlatform::Linux,
+        platform: PathPlatform::Unix,
         home: Some(PathBuf::from("/home/alice")),
         config: Some(PathBuf::from("/home/alice/.config")),
         local_data: Some(PathBuf::from("/home/alice/.local/share")),
@@ -189,6 +189,7 @@ fn unc_paths_fold_and_unfold_deterministically_without_leaking_host_prefix() {
     for input in [
         r"\\server\share\skills\demo",
         r"\\?\UNC\server\share\skills\demo",
+        r"\\?\unc\server\share\skills\demo",
     ] {
         let stored = normalize_path_for_storage_with_context(input, &windows).expect("fold UNC");
         assert_eq!(stored, "//server/share/skills/demo");

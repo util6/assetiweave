@@ -177,6 +177,12 @@ pub(crate) async fn try_open_template_pool(db_path: &Path) -> StoreResult<Option
 }
 
 fn is_template_eligible(db_path: &Path) -> StoreResult<bool> {
+    if db_path.as_os_str().is_empty()
+        || db_path == Path::new(":memory:")
+        || db_path.to_string_lossy().starts_with("file:")
+    {
+        return Ok(false);
+    }
     for suffix in ["-wal", "-shm", "-journal"] {
         if sidecar_path(db_path, suffix).exists() {
             return Ok(false);

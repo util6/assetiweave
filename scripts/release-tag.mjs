@@ -21,6 +21,14 @@ function isValidPrereleaseIdentifier(identifier) {
   return true;
 }
 
+function isValidPrerelease(prerelease) {
+  if (typeof prerelease !== "string" || prerelease.length === 0) return false;
+  const identifiers = prerelease.split(".");
+  return identifiers.every(
+    (identifier) => identifier.length > 0 && isValidPrereleaseIdentifier(identifier),
+  );
+}
+
 export function classifyReleaseTag(tag, appVersion) {
   if (typeof tag !== "string" || tag.length === 0) {
     throw new Error("Release tag is required");
@@ -32,6 +40,24 @@ export function classifyReleaseTag(tag, appVersion) {
     throw new Error(`Application version ${JSON.stringify(appVersion)} must not contain whitespace`);
   }
 
+  const dashIndex = appVersion.indexOf("-");
+  if (dashIndex >= 0) {
+    const baseVersion = appVersion.slice(0, dashIndex);
+    const appPrerelease = appVersion.slice(dashIndex + 1);
+    if (baseVersion.length === 0 || !isValidPrerelease(appPrerelease)) {
+      throw new Error(
+        `Application version ${JSON.stringify(appVersion)} has an invalid semver prerelease suffix`,
+      );
+    }
+    const prereleaseTag = `v${appVersion}`;
+    if (tag === prereleaseTag) {
+      return { tag, appVersion, isPrerelease: true, prerelease: appPrerelease };
+    }
+    throw new Error(
+      `Release tag ${JSON.stringify(tag)} must be ${prereleaseTag} (prerelease) for prerelease application version ${appVersion}`,
+    );
+  }
+
   const stableTag = `v${appVersion}`;
   if (tag === stableTag) {
     return { tag, appVersion, isPrerelease: false, prerelease: null };
@@ -40,11 +66,7 @@ export function classifyReleaseTag(tag, appVersion) {
   const prereleasePrefix = `${stableTag}-`;
   if (tag.startsWith(prereleasePrefix)) {
     const prerelease = tag.slice(prereleasePrefix.length);
-    const identifiers = prerelease.split(".");
-    if (
-      prerelease.length > 0 &&
-      identifiers.every((identifier) => identifier.length > 0 && isValidPrereleaseIdentifier(identifier))
-    ) {
+    if (isValidPrerelease(prerelease)) {
       return { tag, appVersion, isPrerelease: true, prerelease };
     }
   }
@@ -82,7 +104,10 @@ function main() {
     const options = parseArgs(process.argv.slice(2));
     const result = classifyReleaseTag(options.tag, options.appVersion);
     if (options.githubOutput) {
-      fs.appendFileSync(options.githubOutput, `is_prerelease=${result.isPrerelease}\n`);
+      fs.appendFileSync(
+        options.githubOutput,
+        `is_prerelease=${result.isPrerelease}\nmanifest_version=${result.appVersion}\n`,
+      );
     }
     console.log(
       `Release tag ${result.tag} classified as ${result.isPrerelease ? "prerelease" : "stable"} for app version ${result.appVersion}`,

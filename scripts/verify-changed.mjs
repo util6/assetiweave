@@ -417,12 +417,13 @@ export function buildVerificationPlan(
         file === ".config/hakari.toml" ||
         file.startsWith("workspace-hack/"),
     );
-    if (touchesWorkspaceHackInputs) {
+    if (impact.is_full || touchesWorkspaceHackInputs) {
       steps.push({
         id: "rust:workspace-hack",
         label: "Workspace-hack dependency feature unification check",
         command: pnpmCmd,
         args: ["workspace-hack:check"],
+        mutexGroup: "cargo",
         timeoutMs,
       });
     }

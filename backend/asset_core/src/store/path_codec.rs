@@ -1,7 +1,22 @@
 use std::path::{Path, PathBuf};
 
-use crate::backend::infrastructure::host_paths::HostPlatform;
 use crate::backend::store::{StoreError, StoreResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathPlatform {
+    Windows,
+    Unix,
+}
+
+impl PathPlatform {
+    fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else {
+            Self::Unix
+        }
+    }
+}
 
 /// Host directory roots and path semantics used to fold/unfold portable anchors.
 ///
@@ -11,7 +26,7 @@ use crate::backend::store::{StoreError, StoreResult};
 /// touching the real filesystem.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PathAnchorContext {
-    platform: HostPlatform,
+    platform: PathPlatform,
     home: Option<PathBuf>,
     config: Option<PathBuf>,
     local_data: Option<PathBuf>,
@@ -31,7 +46,7 @@ impl PathAnchorContext {
                 .or_else(fallback)
         };
         Self {
-            platform: HostPlatform::current(),
+            platform: PathPlatform::current(),
             home: resolve(|base| base.home_dir(), dirs::home_dir),
             config: resolve(|base| base.config_dir(), dirs::config_dir),
             local_data: resolve(|base| base.data_local_dir(), dirs::data_local_dir),
@@ -142,8 +157,8 @@ fn expand_path_with_context(raw: &str, context: &PathAnchorContext) -> StoreResu
 
 fn portable_text(value: &str) -> String {
     let replaced = value.replace('\\', "/");
-    if let Some(rest) = replaced.strip_prefix("//?/UNC/") {
-        return format!("//{rest}");
+    if replaced.len() >= 8 && replaced[..8].eq_ignore_ascii_case("//?/UNC/") {
+        return format!("//{}", &replaced[8..]);
     }
     if let Some(rest) = replaced.strip_prefix("//?/") {
         return rest.to_string();
@@ -172,7 +187,7 @@ fn format_anchored(anchor: &str, relative: &str) -> String {
     }
 }
 
-fn strip_directory_prefix(path: &str, directory: &Path, platform: HostPlatform) -> Option<String> {
+fn strip_directory_prefix(path: &str, directory: &Path, platform: PathPlatform) -> Option<String> {
     let directory_str = directory.to_str()?;
     let path_portable = portable_text(path);
     let dir_portable = portable_text(directory_str);
@@ -188,25 +203,25 @@ fn strip_directory_prefix(path: &str, directory: &Path, platform: HostPlatform) 
         .then(|| path_portable[prefix.len()..].to_string())
 }
 
-fn comparison_text(value: &str, platform: HostPlatform) -> String {
-    if platform == HostPlatform::Windows {
+fn comparison_text(value: &str, platform: PathPlatform) -> String {
+    if platform == PathPlatform::Windows {
         value.to_ascii_lowercase()
     } else {
         value.to_string()
     }
 }
 
-fn same_directory(left: &Path, right: &Path, platform: HostPlatform) -> bool {
+fn same_directory(left: &Path, right: &Path, platform: PathPlatform) -> bool {
     let left_clean = comparison_text(&portable_text(&left.to_string_lossy()), platform);
     let right_clean = comparison_text(&portable_text(&right.to_string_lossy()), platform);
     left_clean.trim_end_matches('/') == right_clean.trim_end_matches('/')
 }
 
-fn join_relative(base: &Path, relative: &str, platform: HostPlatform) -> PathBuf {
+fn join_relative(base: &Path, relative: &str, platform: PathPlatform) -> PathBuf {
     if relative.is_empty() {
         return base.to_path_buf();
     }
-    if platform == HostPlatform::Windows {
+    if platform == PathPlatform::Windows {
         if let Some(base_str) = base.to_str() {
             let base = base_str.replace('/', "\\");
             let relative = relative.replace('/', "\\");

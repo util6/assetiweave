@@ -212,6 +212,8 @@ test("bare script execution fails while explicit interpreter invocation passes",
       root,
       "desktop/src/good.rs",
       [
+        "// Do not call Command::new(\"scripts/example.py\") directly.",
+        "/* Command::new(\"scripts/block_comment.sh\") */",
         "fn run() {",
         '    let _ = std::process::Command::new("node").arg("adapter.mjs");',
         '    let _ = std::process::Command::new("powershell");',
@@ -219,6 +221,11 @@ test("bare script execution fails while explicit interpreter invocation passes",
         "}",
         "",
       ].join("\n"),
+    );
+    writeFixtureFile(
+      root,
+      "backend/asset_core/src/sample_tests.rs",
+      'fn test_only() { let _ = std::process::Command::new("scripts/fixture.py"); }\n',
     );
     writeFixtureFile(
       root,

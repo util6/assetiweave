@@ -81,7 +81,13 @@ test("rust verification plan checks workspace-hack feature unification when Carg
     const step = plan.find((s) => s.id === "rust:workspace-hack");
     assert.ok(step, `${file} must plan workspace-hack check`);
     assert.equal(step.args.join(" "), "workspace-hack:check");
+    assert.equal(step.mutexGroup, "cargo");
   }
+
+  const forcedFullPlan = buildVerificationPlan(analyzeImpact([], { forceFull: true }), { ci: false });
+  const forcedStep = forcedFullPlan.find((s) => s.id === "rust:workspace-hack");
+  assert.ok(forcedStep, "forceFull impact must plan workspace-hack check");
+  assert.equal(forcedStep.mutexGroup, "cargo");
 
   const sourcePlan = buildVerificationPlan(analyzeImpact(["backend/cli/src/main.rs"]), { ci: false });
   assert.ok(!sourcePlan.some((s) => s.id === "rust:workspace-hack"));

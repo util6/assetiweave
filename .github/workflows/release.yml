@@ -23,6 +23,7 @@ jobs:
     outputs:
       skip_release: ${{ steps.release_state.outputs.skip_release }}
       is_prerelease: ${{ steps.version_check.outputs.is_prerelease }}
+      manifest_version: ${{ steps.version_check.outputs.manifest_version }}
     env:
       GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -68,7 +69,7 @@ jobs:
             asset_count="$(jq '.assets | length' <<<"$release_json")"
             if [[ "$is_draft" != "true" ]]; then
               if (( asset_count == 0 )); then
-                gh release edit "$RELEASE_TAG" --repo "$RELEASES_REPO" --draft
+                gh release edit "$RELEASE_TAG" --repo "$RELEASES_REPO" --draft "${prerelease_args[@]}"
                 exit 0
               fi
               echo "::notice::Release $RELEASE_TAG is already published; skipping duplicate build"
@@ -252,6 +253,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
       IS_PRERELEASE: ${{ needs.release-preflight.outputs.is_prerelease }}
+      MANIFEST_VERSION: ${{ needs.release-preflight.outputs.manifest_version }}
     steps:
       - name: Remove non-updater macOS archives
         shell: bash
@@ -270,11 +272,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          manifest_version="$version"
-          if [[ "$IS_PRERELEASE" == "true" ]]; then
-            # Tauri writes the manifest version from the app version (without the tag prerelease suffix).
-            manifest_version="${manifest_version%%-*}"
+          manifest_version="${MANIFEST_VERSION:-}"
+          if [[ -z "$manifest_version" ]]; then
+            version="${RELEASE_TAG#v}"
+            manifest_version="$version"
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              # Fallback when manifest_version output is unavailable.
+              manifest_version="${manifest_version%%-*}"
+            fi
           fi
           jq --arg version "$manifest_version" -e '
             .version == $version

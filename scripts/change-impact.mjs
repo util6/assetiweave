@@ -48,6 +48,7 @@ function discoverCrateRoots(rootDir) {
     const manifest = fs.readFileSync(manifestPath, "utf8");
     const nameMatch = manifest.match(/\[package\][\s\S]*?^\s*name\s*=\s*"([^"]+)"/m);
     if (!nameMatch) continue;
+    if (nameMatch[1] === "workspace-hack") continue;
     const normalizedPrefix = `${memberRel.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
     discovered.push({ prefix: normalizedPrefix, crate: nameMatch[1] });
   }

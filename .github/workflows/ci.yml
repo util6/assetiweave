@@ -222,11 +222,11 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      - name: Install cargo-nextest and cargo-deny
+      - name: Install cargo-nextest, cargo-deny, and cargo-hakari
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
         uses: taiki-e/install-action@v2
         with:
-          tool: nextest,cargo-deny
+          tool: nextest,cargo-deny,cargo-hakari
 
       - name: Cache Rust
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
@@ -235,10 +235,6 @@ jobs:
           workspaces: |
             . -> target
             desktop -> target
-
-      - name: Install cargo-hakari
-        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
-        run: cargo install cargo-hakari --locked --version "^0.9.22"
 
       - name: Check workspace-hack feature unification
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'

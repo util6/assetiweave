@@ -225,3 +225,11 @@ async fn concurrent_template_builds_share_cache_without_corruption() {
 
     let _ = fs::remove_dir_all(&cache_dir);
 }
+
+#[test]
+fn template_eligibility_rejects_in_memory_and_uri_database_paths() {
+    assert!(!is_template_eligible(Path::new("")).expect("empty path eligibility"));
+    assert!(!is_template_eligible(Path::new(":memory:")).expect(":memory: path eligibility"));
+    assert!(!is_template_eligible(Path::new("file:memdb1?mode=memory"))
+        .expect("SQLite URI path eligibility"));
+}

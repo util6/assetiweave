@@ -157,8 +157,13 @@ test("ci.yml rust job installs cargo-hakari and runs workspace-hack check", () =
   const rustBlock = extractJobBlock(yaml, "rust");
   assert.match(
     rustBlock,
-    /name:\s*Install cargo-hakari\s*\n\s*if:.*\n\s*run:\s*cargo install cargo-hakari --locked/,
-    "rust job must install cargo-hakari for workspace-hack drift checks",
+    /uses:\s*taiki-e\/install-action@v2\s*\n\s*with:\s*\n\s*tool:\s*[^\n]*cargo-hakari/,
+    "rust job must install prebuilt cargo-hakari via taiki-e/install-action for workspace-hack drift checks",
+  );
+  assert.doesNotMatch(
+    rustBlock,
+    /cargo install cargo-hakari/,
+    "rust job must not compile cargo-hakari from source on every run",
   );
   assert.match(
     rustBlock,
@@ -391,6 +396,19 @@ test("release tag classifier accepts stable and valid semver prerelease tags onl
       `${tag} must be rejected for app version ${appVersion}`,
     );
   }
+
+  const prereleaseApp = classifyReleaseTag("v0.8.0-rc.1", "0.8.0-rc.1");
+  assert.equal(prereleaseApp.isPrerelease, true);
+  assert.equal(prereleaseApp.prerelease, "rc.1");
+  assert.equal(prereleaseApp.appVersion, "0.8.0-rc.1");
+
+  for (const tag of ["v0.8.0", "v0.8.0-rc.1-extra", "v0.8.0-rc.2"]) {
+    assert.throws(
+      () => classifyReleaseTag(tag, "0.8.0-rc.1"),
+      /Release tag/,
+      `${tag} must be rejected when appVersion is already prerelease 0.8.0-rc.1`,
+    );
+  }
 });
 
 test("release-tag CLI writes is_prerelease to GITHUB_OUTPUT and exits nonzero on mismatch", () => {
@@ -418,6 +436,7 @@ test("release-tag CLI writes is_prerelease to GITHUB_OUTPUT and exits nonzero on
       );
       assert.equal(result.status, 0, result.stderr);
       assert.match(fs.readFileSync(outputPath, "utf8"), new RegExp(`^is_prerelease=${expected}$`, "m"));
+      assert.match(fs.readFileSync(outputPath, "utf8"), /^manifest_version=0\.7\.0$/m);
     }
 
     const rejected = spawnSync(
@@ -437,8 +456,8 @@ test("release workflow preflight classifies prerelease tags and exposes is_prere
   const preflight = extractJobBlock(yaml, "release-preflight");
   assert.match(
     preflight,
-    /outputs:\n\s+skip_release:\s*\$\{\{\s*steps\.release_state\.outputs\.skip_release\s*\}\}\n\s+is_prerelease:\s*\$\{\{\s*steps\.version_check\.outputs\.is_prerelease\s*\}\}/,
-    "release-preflight must expose skip_release and is_prerelease outputs",
+    /outputs:\n\s+skip_release:\s*\$\{\{\s*steps\.release_state\.outputs\.skip_release\s*\}\}\n\s+is_prerelease:\s*\$\{\{\s*steps\.version_check\.outputs\.is_prerelease\s*\}\}\n\s+manifest_version:\s*\$\{\{\s*steps\.version_check\.outputs\.manifest_version\s*\}\}/,
+    "release-preflight must expose skip_release, is_prerelease, and manifest_version outputs",
   );
 
   const verifyStep = extractStepBlock(yaml, "Verify release version and signing key");
@@ -475,6 +494,7 @@ test("release workflow marks prerelease releases without moving the latest stabl
 
   const publish = extractJobBlock(yaml, "publish-release");
   assert.match(publish, /IS_PRERELEASE:\s*\$\{\{\s*needs\.release-preflight\.outputs\.is_prerelease\s*\}\}/);
+  assert.match(publish, /MANIFEST_VERSION:\s*\$\{\{\s*needs\.release-preflight\.outputs\.manifest_version\s*\}\}/);
 
   const verifyStep = extractStepBlock(yaml, "Verify updater manifest and signatures");
   assert.match(verifyStep, /latest\.json/);
