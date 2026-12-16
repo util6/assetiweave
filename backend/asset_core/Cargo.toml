@@ -58,6 +58,7 @@ process-wrap = { version = "=10.0.0", features = ["tokio1"] }
 which = "=8.0.6"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.41"
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 [dev-dependencies]
 # Test-only edge for `tests/providers_live_verify.rs` (issue 388): the real provider
 # control plane lives in `agent_providers`, so the business-level end-to-end gate can

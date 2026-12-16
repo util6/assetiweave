@@ -7,6 +7,7 @@ members = [
     "backend/asset_core",
     "backend/cli",
     "backend/plugin_manager",
+    "workspace-hack",
 ]
 default-members = [
     "backend/agent_contracts",
