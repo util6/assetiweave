@@ -106,12 +106,20 @@ async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
 }
 
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
-    let options = sqlite_pool_options(db_path);
-    let pool = SqlitePoolOptions::new()
-        .max_connections(5)
-        .connect_with(options)
-        .await
-        .map_err(StoreError::external)?;
+    #[cfg(test)]
+    if let Some(pool) = template::try_open_template_pool(db_path).await? {
+        return Ok(pool);
+    }
+    open_migrated_pool_native(db_path).await
+}
+
+/// Native migration entry point that always replays every bundled migration.
+///
+/// Production binaries only use this path; test builds reach it directly to
+/// prove a from-zero database still converges to the same schema and ledger as
+/// the cached template clone.
+pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<SqlitePool> {
+    let pool = connect_pool(db_path).await?;
 
     if is_untracked_legacy_database(&pool).await? {
         upgrade_legacy_schema(&pool).await?;
@@ -131,6 +139,15 @@ pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     super::path_convergence::converge_portable_paths(&pool).await?;
     run_optimizer_pragma(&pool).await?;
     Ok(pool)
+}
+
+async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
+    let options = sqlite_pool_options(db_path);
+    SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .map_err(StoreError::external)
 }
 
 async fn is_untracked_legacy_database(pool: &SqlitePool) -> StoreResult<bool> {
@@ -468,6 +485,10 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "database_template.rs"]
+pub(crate) mod template;
 
 #[cfg(test)]
 #[path = "database_tests.rs"]

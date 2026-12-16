@@ -1,6 +1,6 @@
 #[cfg(test)]
 use super::prelude::*;
-use super::{refresh_recorded_asset, scan_skill_source};
+use super::{refresh_recorded_asset, scan_skill_source, scan_source};
 use crate::backend::domain::{SourceKind, SourceOrigin};
 use std::{fs, path::PathBuf};
 
@@ -127,6 +127,77 @@ fn scanned_home_assets_store_portable_anchors_instead_of_host_absolute_paths() {
         !asset.stored_path.contains(&home_text),
         "stored path must not leak the host absolute home path: {}",
         asset.stored_path
+    );
+}
+
+#[test]
+fn scan_skill_source_parses_descriptions_from_bom_crlf_and_lone_cr_frontmatter() {
+    let root = unique_temp_dir("assetiweave-scan-mixed-line-endings");
+    let crlf_skill = root.join("alpha-crlf");
+    let lone_cr_skill = root.join("beta-lone-cr");
+    fs::create_dir_all(&crlf_skill).expect("create CRLF skill");
+    fs::create_dir_all(&lone_cr_skill).expect("create lone-CR skill");
+    fs::write(
+        crlf_skill.join("SKILL.md"),
+        "\u{feff}---\r\nname: alpha-crlf\r\ndescription: Alpha CRLF skill\r\n---\r\n# Alpha\r\n",
+    )
+    .expect("write CRLF skill");
+    fs::write(
+        lone_cr_skill.join("SKILL.md"),
+        "---\rname: beta-lone-cr\rdescription: Beta lone CR skill\r---\r# Beta",
+    )
+    .expect("write lone-CR skill");
+
+    let assets = scan_skill_source(&test_source(&root)).expect("scan skills with mixed endings");
+    fs::remove_dir_all(&root).ok();
+
+    let descriptions: Vec<_> = assets
+        .iter()
+        .map(|asset| (asset.name.as_str(), asset.description.as_deref()))
+        .collect();
+    assert_eq!(
+        descriptions,
+        vec![
+            ("alpha-crlf", Some("Alpha CRLF skill")),
+            ("beta-lone-cr", Some("Beta lone CR skill")),
+        ]
+    );
+}
+
+#[test]
+fn scan_mixed_source_parses_resource_bom_crlf_and_lone_cr_descriptions() {
+    let root = unique_temp_dir("assetiweave-scan-mixed-resources");
+    let nested = root.join("prompts");
+    fs::create_dir_all(&nested).expect("create prompt resource dir");
+    fs::write(
+        nested.join("prompt-crlf.md"),
+        "\u{feff}---\r\nname: prompt-crlf\r\ndescription: CRLF prompt resource\r\n---\r\nBody\r\n",
+    )
+    .expect("write CRLF prompt");
+    fs::write(
+        nested.join("prompt-lone-cr.md"),
+        "---\rname: prompt-lone-cr\rdescription: Lone CR prompt resource\r---\rBody",
+    )
+    .expect("write lone-CR prompt");
+
+    let mut source = test_source(&root);
+    source.scanner_kind = SourceScannerKind::Mixed;
+    source.include_globs = vec!["**/*".to_string()];
+    source.default_kind = Some(AssetKind::Prompt);
+
+    let assets = scan_source(&source).expect("scan mixed resources");
+    fs::remove_dir_all(&root).ok();
+
+    let descriptions: Vec<_> = assets
+        .iter()
+        .map(|asset| (asset.name.as_str(), asset.description.as_deref()))
+        .collect();
+    assert_eq!(
+        descriptions,
+        vec![
+            ("prompt-crlf", Some("CRLF prompt resource")),
+            ("prompt-lone-cr", Some("Lone CR prompt resource")),
+        ]
     );
 }
 

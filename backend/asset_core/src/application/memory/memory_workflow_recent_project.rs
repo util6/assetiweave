@@ -137,8 +137,9 @@ pub fn parse_session_markdown(content: &str) -> ParsedSessionMarkdown {
     let mut parsed = ParsedSessionMarkdown::default();
     let mut in_frontmatter = false;
     let mut current_section = 0; // 1: unexplored, 2: completed
+    let normalized = crate::backend::domain::normalize_markdown_text(content);
 
-    for line in content.lines() {
+    for line in normalized.lines() {
         let trimmed = line.trim();
         if trimmed == "---" {
             in_frontmatter = !in_frontmatter;
