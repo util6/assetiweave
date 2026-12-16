@@ -1206,7 +1206,7 @@ fn skill_backup_batch_and_delete_gates() {
 
     // Import a fresh skill into the library so delete gates can be verified.
     let import_dir = root.join("import-src");
-    write_skill(&root, "lib-skill", "Library skill");
+    write_skill(root, "lib-skill", "Library skill");
     std::fs::rename(root.join("lib-skill"), &import_dir).expect("move skill dir");
     let imported = sandbox.run_json_ok(&[
         "skill",
@@ -1278,7 +1278,7 @@ fn skill_backup_batch_and_delete_gates() {
     // `--yes --unmount` unmounts the symlink and deletes the library skill.
     let deleted = sandbox.run_json_ok(&["skill", "delete", "lib-skill", "--yes", "--unmount"]);
     assert_eq!(deleted["deleted"], true);
-    assert!(!std::fs::symlink_metadata(&library_link).is_ok());
+    assert!(std::fs::symlink_metadata(&library_link).is_err());
     let library_final = sandbox.run_json_ok(&["skill", "list", "--origin", "assetiweave_library"]);
     assert!(library_final
         .as_array()
@@ -1313,12 +1313,9 @@ fn skill_mount_partial_item_failure_returns_nonzero_error_state() {
     assert_eq!(details["requested_count"], 2);
     assert_eq!(details["updated_count"], 1);
     assert_eq!(details["error_count"], 1);
-    assert_eq!(
-        details["results"][0]["errors"][0]["asset_id"]
-            .as_str()
-            .is_some(),
-        true
-    );
+    assert!(details["results"][0]["errors"][0]["asset_id"]
+        .as_str()
+        .is_some());
     assert!(details["results"][0]["errors"][0]["message"]
         .as_str()
         .expect("error message")

@@ -1,16 +1,12 @@
-use super::*;
+use super::test_support::*;
 use crate::backend::application::mounting::types::TargetProfileInput;
+use crate::backend::application::prelude::*;
 use crate::backend::domain::catalog::Asset;
 use crate::backend::domain::mounting::{
     AppKind, AssetGroupRules, DeploymentStrategy, PhysicalMountStateDto, TargetProfile,
 };
 use std::fs;
 use std::path::PathBuf;
-
-#[allow(dead_code)]
-#[path = "mounts_test_support.rs"]
-mod test_support;
-use test_support::*;
 
 fn empty_rules() -> AssetGroupRules {
     AssetGroupRules {

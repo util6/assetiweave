@@ -28,6 +28,9 @@ mod conversation_search_cli_tests;
 #[path = "cli_tests/conversation_sync_outcome_cli_tests.rs"]
 mod conversation_sync_outcome_cli_tests;
 
+#[path = "cli_tests/group_cli_tests.rs"]
+mod group_cli_tests;
+
 #[path = "cli_tests/help_all_cli_tests.rs"]
 mod help_all_cli_tests;
 

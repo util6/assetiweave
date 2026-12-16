@@ -20,6 +20,8 @@ pub mod provider_plan;
 pub mod resolve;
 pub mod skill;
 pub mod skill_actions;
+pub mod skill_group;
+mod skill_group_support;
 pub mod system;
 
 /// 会话搜索的 CLI 入参（定义在 [`conversation`] 子模块，这里保留原路径的再导出）。
@@ -147,6 +149,7 @@ impl CliService {
         Ok(serde_json::to_value(result)?)
     }
 
+    #[allow(dead_code)] // retained for T04 group mount/unmount reuse
     pub async fn list_skill_groups(&self) -> Result<Vec<AssetGroupDetail>> {
         self.app_service
             .list_skill_groups()
@@ -154,6 +157,7 @@ impl CliService {
             .context("failed to list skill groups")
     }
 
+    #[allow(dead_code)] // retained for T04 group mount/unmount reuse
     pub async fn get_skill_group(&self, group_id: String) -> Result<AssetGroupDetail> {
         self.app_service
             .get_skill_group(group_id)

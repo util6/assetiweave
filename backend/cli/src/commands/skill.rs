@@ -1,3 +1,4 @@
+use super::skill_group;
 use crate::args::asset::AssetCommands;
 use crate::args::skill::{
     SkillBuiltinCommands, SkillCommands, SkillGroupCommands, SkillRemoteCommands,
@@ -75,19 +76,20 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
             renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Group(g) => match g.command {
-            SkillGroupCommands::List => {
-                let groups = service.list_skill_groups().await?;
-                render::render_generic(&groups, format);
+            SkillGroupCommands::List(list) => {
+                skill_group::handle_group_list(list, &service, renderer).await?
             }
-            SkillGroupCommands::Show(s) => {
-                let group = service.get_skill_group(s.group_id).await?;
-                render::render_generic(&group, format);
+            SkillGroupCommands::Show(show) => {
+                skill_group::handle_group_show(show, &service, renderer).await?
             }
-            SkillGroupCommands::Create(_c) => {
-                println!("Skill group created.");
+            SkillGroupCommands::Create(create) => {
+                skill_group::handle_group_create(create, &service, renderer).await?
             }
-            SkillGroupCommands::Delete(_d) => {
-                println!("Skill group deleted.");
+            SkillGroupCommands::Update(update) => {
+                skill_group::handle_group_update(update, &service, renderer).await?
+            }
+            SkillGroupCommands::Delete(delete) => {
+                skill_group::handle_group_delete(delete, &service, renderer).await?
             }
             SkillGroupCommands::Mount(m) => {
                 let view = service
@@ -106,6 +108,9 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
                     return Err(err.into());
                 }
                 renderer.emit(CommandOutput::structured(view))?;
+            }
+            SkillGroupCommands::Member(member) => {
+                skill_group::handle_group_member(member, &service, renderer).await?
             }
         },
         SkillCommands::Search(s) => {

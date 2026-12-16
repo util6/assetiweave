@@ -15,6 +15,8 @@ pub mod provider_market;
 pub use provider_market::*;
 pub mod skill;
 pub mod skill_actions;
+pub mod skill_group;
+pub mod skill_group_receipts;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

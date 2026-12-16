@@ -400,7 +400,3 @@ async fn build_profile_outcome(
         errors,
     })
 }
-
-#[cfg(test)]
-#[path = "skill_batch_tests.rs"]
-mod tests;
