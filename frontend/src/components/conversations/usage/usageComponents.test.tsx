@@ -54,6 +54,7 @@ describe("Usage Components", () => {
     reasoningTokens: 120000,
     requestsCount: 22938,
     costsByCurrency: [{ currency: "CNY", amount: 555.69 }],
+    apiCostsByCurrency: [{ currency: "CNY", amount: 888.88 }],
     costCoveredTokens: 3330000000,
     costCoverageRatio: 1.0,
     costCoveredRequests: 22938,
@@ -79,11 +80,15 @@ describe("Usage Components", () => {
     expect(onBack).toHaveBeenCalled();
   });
 
-  it("renders UsageHeroCard with formatted token numbers and costs", () => {
+  it("renders UsageHeroCard with formatted token numbers and dual costs", () => {
     render(<UsageHeroCard hero={mockHero} />);
     expect(screen.getByText("33.30 亿")).toBeDefined();
     expect(screen.getByText("22,938")).toBeDefined();
+    expect(screen.getByText("预估费用")).toBeDefined();
     expect(screen.getByText("¥555.69")).toBeDefined();
+    expect(screen.getByText("API 理论价")).toBeDefined();
+    expect(screen.getByText("¥888.88")).toBeDefined();
+    expect(screen.queryByText(/已节省/)).toBeNull();
     expect(screen.getByText("33.22 亿")).toBeDefined();
     expect(screen.getByText("32.18 亿")).toBeDefined();
     expect(screen.getByText("790.0 万")).toBeDefined();
@@ -593,9 +598,12 @@ describe("Usage Components", () => {
             reasoningTokens: 40000,
             cacheTokens: 535000000,
             cost: 12.34,
+            apiCost: 12.34,
             currency: "CNY",
             costBasis: "catalog_estimated",
+            apiCostBasis: "catalog_estimated",
             unitPricePerMillion: 0.54,
+            apiUnitPricePerMillion: 0.54,
           },
           {
             model: "qwen-2.5-free",
@@ -609,9 +617,12 @@ describe("Usage Components", () => {
             reasoningTokens: 0,
             cacheTokens: 0,
             cost: 0,
+            apiCost: 28.39,
             currency: "CNY",
             costBasis: "catalog_estimated",
+            apiCostBasis: "catalog_estimated",
             unitPricePerMillion: 0,
+            apiUnitPricePerMillion: 1.0,
           },
           {
             model: "unknown-model",
@@ -625,15 +636,67 @@ describe("Usage Components", () => {
             reasoningTokens: 0,
             cacheTokens: 0,
             cost: null,
+            apiCost: null,
             currency: "CNY",
             costBasis: "none",
+            apiCostBasis: "none",
             unitPricePerMillion: 0,
+            apiUnitPricePerMillion: null,
           },
         ]}
-        sources={[]}
-        dates={[]}
+        sources={[
+          {
+            adapterId: "codex",
+            sourceId: "src-codex",
+            sourceName: "默认实例",
+            appName: "Codex",
+            requestsCount: 100,
+            totalTokens: 1000000,
+            inputTokens: 800000,
+            outputTokens: 200000,
+            cacheTokens: 0,
+            costsByCurrency: [{ currency: "CNY", amount: 12.34 }],
+            apiCostsByCurrency: [{ currency: "CNY", amount: 40.73 }],
+            status: "active",
+          },
+        ]}
+        projects={[
+          {
+            projectPath: "~/code-space/assetiweave",
+            displayName: "assetiweave",
+            isUnassigned: false,
+            requestsCount: 100,
+            totalTokens: 1000000,
+            inputTokens: 800000,
+            outputTokens: 200000,
+            cacheTokens: 0,
+            costsByCurrency: [{ currency: "CNY", amount: 12.34 }],
+            apiCostsByCurrency: [{ currency: "CNY", amount: 40.73 }],
+          },
+        ]}
+        dates={[
+          {
+            date: "2026-09-14",
+            requestsCount: 100,
+            totalTokens: 1000000,
+            inputTokens: 800000,
+            outputTokens: 200000,
+            cacheTokens: 0,
+            costsByCurrency: [{ currency: "CNY", amount: 12.34 }],
+            apiCostsByCurrency: [{ currency: "CNY", amount: 40.73 }],
+          },
+        ]}
       />,
     );
+
+    // 4 张表均同时呈现「预估费用」和「API 理论价」两列，按模型表同时呈现「参考单价」与「API 单价」
+    expect(screen.getByText("参考单价")).toBeDefined();
+    expect(screen.getByText("API 单价")).toBeDefined();
+    expect(screen.getAllByText("预估费用")).toHaveLength(4);
+    expect(screen.getAllByText("API 理论价")).toHaveLength(4);
+    expect(screen.getByText("¥1.00/M")).toBeDefined();
+    expect(screen.getByText("¥28.39")).toBeDefined();
+    expect(screen.getAllByText("¥40.73")).toHaveLength(3);
 
     // Full-width card (no lg:grid-cols-2 half-width wrapper)
     const modelHeading = screen.getByText("按模型");
@@ -665,8 +728,8 @@ describe("Usage Components", () => {
     expect(screen.getByText("¥0.00/M")).toBeDefined();
     expect(screen.getByText("¥0.00")).toBeDefined();
 
-    // '-' for costBasis === "none"
-    expect(screen.getAllByText("-").length).toBeGreaterThanOrEqual(2);
+    // '-' for costBasis === "none" and apiCostBasis === "none" (参考单价, API 单价, 预估费用, API 理论价)
+    expect(screen.getAllByText("-").length).toBeGreaterThanOrEqual(4);
   });
 
   it("merges unpriced same-base raw models into one row keyed by the canonical base", () => {

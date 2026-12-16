@@ -11,6 +11,7 @@ import { AppSkeleton } from "@/components/foundation/skeleton";
 import type {
   ModelPriceEntry,
   ModelPricingCatalog,
+  ModelPricingSource,
   ModelPricingStatus,
   ModelTagDefinition,
   ModelTagUpsertInput,
@@ -31,6 +32,11 @@ import {
   updateModelPricingCatalog,
   upsertModelTag,
 } from "@/services/usage";
+import {
+  getModelPricingCatalogSource,
+  resetModelPricingCatalogSource,
+  setModelPricingCatalogSource,
+} from "@/services/modelPricingSource";
 import { isActiveTaskState, type TaskView } from "@/types/taskCenter";
 import { useOptionalTaskCenter } from "@/app/backgroundTasks/TaskCenterProvider";
 import { taskInvalidationRegistry } from "@/app/backgroundTasks/taskInvalidationRegistry";
@@ -68,6 +74,12 @@ export const ModelManagementSettingsPanel: React.FC<
   const [rateInput, setRateInput] = useState<string>("7.25");
   const [savingRate, setSavingRate] = useState<boolean>(false);
 
+  const [sourceConfig, setSourceConfig] = useState<ModelPricingSource | null>(
+    null,
+  );
+  const [sourceDraft, setSourceDraft] = useState<string>("");
+  const [savingSource, setSavingSource] = useState<boolean>(false);
+
   const [syncing, setSyncing] = useState<boolean>(false);
 
   const [savingModel, setSavingModel] = useState<boolean>(false);
@@ -85,13 +97,16 @@ export const ModelManagementSettingsPanel: React.FC<
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [st, cat] = await Promise.all([
+      const [st, cat, src] = await Promise.all([
         getModelPricingStatus(),
         getModelPricingCatalog(),
+        getModelPricingCatalogSource(),
       ]);
       setStatus(st);
       setCatalog(cat);
       setRateInput(String(st.exchangeRate || 7.25));
+      setSourceConfig(src);
+      setSourceDraft(src.source);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : String(err), {
         dedupeKey: "model-pricing-load-error",
@@ -256,6 +271,48 @@ export const ModelManagementSettingsPanel: React.FC<
     }
   };
 
+  const applySourceChange = async (
+    action: () => Promise<ModelPricingSource>,
+    successMessage: string,
+  ) => {
+    setSavingSource(true);
+    try {
+      const updated = await action();
+      setSourceConfig(updated);
+      setSourceDraft(updated.source);
+      notify.success(successMessage, {
+        dedupeKey: "model-pricing-source-success",
+      });
+      await handleTriggerSync();
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-pricing-source-error",
+      });
+    } finally {
+      setSavingSource(false);
+    }
+  };
+
+  const handleSaveSource = () => {
+    const trimmed = sourceDraft.trim();
+    if (!trimmed) {
+      notify.error("价格源地址不能为空", {
+        dedupeKey: "model-pricing-source-error",
+      });
+      return;
+    }
+    return applySourceChange(
+      () => setModelPricingCatalogSource(trimmed),
+      "模型价格目录源已保存，正在同步最新价格",
+    );
+  };
+
+  const handleResetSource = () =>
+    applySourceChange(
+      () => resetModelPricingCatalogSource(),
+      "已恢复默认模型价格目录源，正在同步最新价格",
+    );
+
   const runModelMutation = async (
     mutation: () => Promise<unknown>,
     successText: string,
@@ -399,6 +456,12 @@ export const ModelManagementSettingsPanel: React.FC<
             onRateInputChange={setRateInput}
             onSaveRate={() => void handleSaveRate()}
             onTriggerSync={() => void handleTriggerSync()}
+            sourceConfig={sourceConfig}
+            sourceDraft={sourceDraft}
+            savingSource={savingSource}
+            onSourceDraftChange={setSourceDraft}
+            onSaveSource={() => void handleSaveSource()}
+            onResetSource={() => void handleResetSource()}
           />
           <BaseModelPricingTable
             baseModels={baseModels}

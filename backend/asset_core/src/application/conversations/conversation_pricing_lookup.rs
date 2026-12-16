@@ -13,9 +13,10 @@ use crate::backend::domain::conversations::pricing::{
     canonical_base_model, is_dirty_model_name, normalize_model_name, RemoteReferenceEntry,
 };
 use crate::backend::infrastructure::conversations::pricing_cache::{
-    PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
+    PricingCache, PRICING_CACHE_COOLDOWN_SECS,
 };
 use crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome;
+use crate::backend::infrastructure::conversations::pricing_source::PricingCatalogSource;
 use crate::backend::store::conversations::local_model_binding_repo::load_local_model_bindings_sqlx;
 use crate::backend::store::conversations::local_pricing_repo::{
     load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalModelPricing,
@@ -31,8 +32,9 @@ impl AppService {
         &self,
         targets: &[(String, String)],
     ) -> AppResult<usize> {
-        let fetcher = super::network_pricing_fetcher(self.db_path.clone());
-        self.ensure_models_priced_inner(targets, false, fetcher)
+        let source = self.resolve_pricing_catalog_source().await?;
+        let fetcher = super::network_pricing_fetcher(self.db_path.clone(), source.clone());
+        self.ensure_models_priced_inner(targets, false, source, fetcher)
             .await
     }
 
@@ -45,7 +47,7 @@ impl AppService {
     where
         Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
-        self.ensure_models_priced_inner(targets, false, fetcher)
+        self.ensure_models_priced_inner(targets, false, PricingCatalogSource::default(), fetcher)
             .await
     }
 
@@ -54,19 +56,26 @@ impl AppService {
     pub(super) async fn ensure_target_priced_for_rebind<Fetch>(
         &self,
         target_id: &str,
+        source: PricingCatalogSource,
         fetcher: Fetch,
     ) -> AppResult<usize>
     where
         Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
-        self.ensure_models_priced_inner(&[(String::new(), target_id.to_string())], true, fetcher)
-            .await
+        self.ensure_models_priced_inner(
+            &[(String::new(), target_id.to_string())],
+            true,
+            source,
+            fetcher,
+        )
+        .await
     }
 
     pub(super) async fn ensure_models_priced_inner<Fetch>(
         &self,
         targets: &[(String, String)],
         create_empty: bool,
+        source: PricingCatalogSource,
         fetcher: Fetch,
     ) -> AppResult<usize>
     where
@@ -145,7 +154,7 @@ impl AppService {
             return Ok(0);
         }
 
-        let cache = PricingCache::for_db_path(&self.db_path);
+        let cache = PricingCache::for_db_path_and_source(&self.db_path, &source);
         let cached = cache.load();
         let now = Utc::now();
 
@@ -183,38 +192,11 @@ impl AppService {
             } else {
                 outcome.entries.clone()
             };
-            if outcome.downgraded {
-                // A failed fetch still counts as an attempt: advance `fetched_at`
-                // while keeping the previously cached entries, so the 1h cooldown
-                // holds instead of re-downloading on every scan.
-                let catalog = RemoteReferenceCatalog {
-                    schema_version: PRICING_CACHE_SCHEMA_VERSION,
-                    channel: if cached.channel.trim().is_empty() {
-                        outcome.channel.as_str().to_string()
-                    } else {
-                        cached.channel.clone()
-                    },
-                    catalog_version: if cached.catalog_version.trim().is_empty() {
-                        outcome.catalog_version.clone()
-                    } else {
-                        cached.catalog_version.clone()
-                    },
-                    fetched_at: now.to_rfc3339(),
-                    entries: cached.entries.clone(),
-                };
-                let _ = cache.save_atomic(&catalog);
-            } else {
+            if !outcome.downgraded {
                 channel = outcome.channel.as_str().to_string();
-                let catalog = RemoteReferenceCatalog {
-                    schema_version: PRICING_CACHE_SCHEMA_VERSION,
-                    channel: channel.clone(),
-                    catalog_version: outcome.catalog_version.clone(),
-                    fetched_at: now.to_rfc3339(),
-                    entries: outcome.entries.clone(),
-                };
-                // Cache failures must never block pricing.
-                let _ = cache.save_atomic(&catalog);
             }
+            // Cache failures must never block pricing.
+            let _ = cache.record_fetch_outcome(&outcome, &now.to_rfc3339());
 
             for (provider, model) in misses {
                 if let Some((base, entry)) = match_remote_reference(&entries, &provider, &model) {

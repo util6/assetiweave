@@ -453,3 +453,66 @@ fn resolve_base_model_id_and_tags_preserve_bundled_pricing_and_ignore_dirty_or_i
     assert!(!unpriced_resolved.price_locked);
     assert_eq!(unpriced_resolved.prices, EffectivePrices::default());
 }
+
+#[test]
+fn resolve_reference_ignores_locked_override_and_preserves_identity_rules() {
+    let mut gpt_row = usd_ref(row("gpt-4o", "openai"), 2.5, 10.0);
+    gpt_row = locked(gpt_row, 0.0, 0.0);
+
+    let custom_only = locked(row("custom-only", "custom"), 12.0, 24.0);
+    let bundled_locked = locked(row("claude-3-5-sonnet", "anthropic"), 1.0, 2.0);
+
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![gpt_row, custom_only, bundled_locked],
+        vec![
+            rebind("my-proxy", "gpt-4o"),
+            ignore("ignored-model"),
+            auto("dirty-raw", None),
+        ],
+    );
+
+    // 1. 锁价 ¥0 的模型，resolve 走覆写，resolve_reference 回到 ref_raw_*（2.5 USD * 7.0 = 17.5 CNY）
+    let effective = resolver.resolve("openai", "gpt-4o").expect("effective");
+    assert!(effective.price_locked);
+    assert_eq!(effective.match_source, MatchSource::UserOverride);
+    assert_eq!(effective.prices.input_per_million, 0.0);
+
+    let reference = resolver
+        .resolve_reference("openai", "gpt-4o")
+        .expect("reference");
+    assert!(!reference.price_locked);
+    assert_eq!(reference.match_source, MatchSource::AutoMatched);
+    assert!((reference.prices.input_per_million - 17.5).abs() < 1e-9);
+    assert!((reference.prices.output_per_million - 70.0).abs() < 1e-9);
+
+    // 2. 手动改绑仍沿用目标底座，同时读取目标底座的 API 参考价
+    let rebound_ref = resolver
+        .resolve_reference("proxy", "my-proxy")
+        .expect("rebound reference");
+    assert!(!rebound_ref.price_locked);
+    assert_eq!(rebound_ref.match_source, MatchSource::ManualRebind);
+    assert_eq!(rebound_ref.base_model_id.as_deref(), Some("gpt-4o"));
+    assert!((rebound_ref.prices.input_per_million - 17.5).abs() < 1e-9);
+
+    // 3. 本地锁价行无 ref_raw_* 但内置目录存在时，resolve_reference 回退到 bundled
+    let bundled_ref = resolver
+        .resolve_reference("anthropic", "claude-3-5-sonnet")
+        .expect("bundled reference fallback");
+    assert!(!bundled_ref.price_locked);
+    assert!((bundled_ref.prices.input_per_million - 21.0).abs() < 1e-6);
+
+    // 4. 纯手动锁价且无 ref_raw_*、无 bundled 时，resolve_reference 返回无价
+    let custom_ref = resolver
+        .resolve_reference("custom", "custom-only")
+        .expect("custom unpriced reference");
+    assert!(!custom_ref.price_locked);
+    assert_eq!(custom_ref.prices, EffectivePrices::default());
+
+    // 5. ignore / dirty 语义与 resolve 一致
+    let ignored_ref = resolver
+        .resolve_reference("openai", "ignored-model")
+        .expect("ignored");
+    assert_eq!(ignored_ref.match_source, MatchSource::Ignored);
+    assert!(resolver.resolve_reference("openai", "dirty-raw").is_none());
+}

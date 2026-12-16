@@ -203,6 +203,8 @@ pub struct UsageDailyTrendBucketDto {
     pub output_tokens: i64,
     pub cache_tokens: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
+    #[serde(default)]
+    pub api_costs_by_currency: Vec<CurrencyCostDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -217,10 +219,16 @@ pub struct UsageModelBreakdownDto {
     pub reasoning_tokens: i64,
     pub cache_tokens: i64,
     pub cost: Option<f64>,
+    #[serde(default)]
+    pub api_cost: Option<f64>,
     pub currency: String,
     pub cost_basis: String,
     #[serde(default)]
+    pub api_cost_basis: String,
+    #[serde(default)]
     pub unit_price_per_million: Option<f64>,
+    #[serde(default)]
+    pub api_unit_price_per_million: Option<f64>,
     #[serde(default)]
     pub raw_models: Vec<String>,
     #[serde(default)]
@@ -256,6 +264,14 @@ pub struct ModelPricingStatusDto {
     pub active_channel: String,
     pub catalog_version: String,
     pub last_updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPricingSourceDto {
+    pub source: String,
+    pub origin: String,
+    pub default_source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -360,6 +376,8 @@ pub struct UsageSourceBreakdownDto {
     pub output_tokens: i64,
     pub cache_tokens: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
+    #[serde(default)]
+    pub api_costs_by_currency: Vec<CurrencyCostDto>,
     pub status: String,
 }
 
@@ -375,6 +393,8 @@ pub struct UsageProjectBreakdownDto {
     pub output_tokens: i64,
     pub cache_tokens: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
+    #[serde(default)]
+    pub api_costs_by_currency: Vec<CurrencyCostDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -387,6 +407,8 @@ pub struct UsageDateBreakdownDto {
     pub output_tokens: i64,
     pub cache_tokens: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
+    #[serde(default)]
+    pub api_costs_by_currency: Vec<CurrencyCostDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -400,6 +422,8 @@ pub struct UsageHeroOverviewDto {
     pub reasoning_tokens: i64,
     pub requests_count: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
+    #[serde(default)]
+    pub api_costs_by_currency: Vec<CurrencyCostDto>,
     pub cost_covered_tokens: i64,
     pub cost_coverage_ratio: f64,
     pub cost_covered_requests: i64,

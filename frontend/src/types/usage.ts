@@ -12,6 +12,7 @@ export interface UsageHeroOverview {
   reasoningTokens: number;
   requestsCount: number;
   costsByCurrency: CurrencyCost[];
+  apiCostsByCurrency?: CurrencyCost[];
   costCoveredTokens: number;
   costCoverageRatio: number;
   costCoveredRequests: number;
@@ -25,6 +26,7 @@ export interface UsageDailyTrendBucket {
   outputTokens: number;
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
+  apiCostsByCurrency?: CurrencyCost[];
 }
 
 export interface UsageModelBreakdown {
@@ -37,9 +39,12 @@ export interface UsageModelBreakdown {
   reasoningTokens: number;
   cacheTokens: number;
   cost: number | null;
+  apiCost?: number | null;
   currency: string;
   costBasis: string;
+  apiCostBasis?: string;
   unitPricePerMillion?: number | null;
+  apiUnitPricePerMillion?: number | null;
   rawModels?: string[];
   matchedModelId?: string | null;
 }
@@ -56,6 +61,7 @@ export interface UsageSourceBreakdown {
   outputTokens: number;
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
+  apiCostsByCurrency?: CurrencyCost[];
   status: string;
 }
 
@@ -67,6 +73,7 @@ export interface UsageDateBreakdown {
   outputTokens: number;
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
+  apiCostsByCurrency?: CurrencyCost[];
 }
 
 export interface ModelPricingSyncResult {
@@ -90,12 +97,7 @@ export type ModelMatchSource =
   | "unmatched";
 
 export type ModelTagTone =
-  | "primary"
-  | "update"
-  | "create"
-  | "remove"
-  | "conflict"
-  | "neutral";
+  "primary" | "update" | "create" | "remove" | "conflict" | "neutral";
 
 export interface ModelTagDefinition {
   id: string;
@@ -131,10 +133,7 @@ export interface ModelPriceEntry {
 }
 
 export type RawModelMatchSource =
-  | "ignored"
-  | "manual_rebind"
-  | "auto_matched"
-  | "unmatched";
+  "ignored" | "manual_rebind" | "auto_matched" | "unmatched";
 
 export interface RawModelBindingEntry {
   provider: string;
@@ -184,6 +183,15 @@ export interface ModelPricingStatus {
   lastUpdatedAt: string;
 }
 
+export type ModelPricingSourceOrigin =
+  "explicit" | "env" | "database" | "default";
+
+export interface ModelPricingSource {
+  source: string;
+  origin: ModelPricingSourceOrigin;
+  defaultSource: string;
+}
+
 export interface UsageProjectBreakdown {
   projectPath: string;
   displayName: string;
@@ -194,6 +202,7 @@ export interface UsageProjectBreakdown {
   outputTokens: number;
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
+  apiCostsByCurrency?: CurrencyCost[];
 }
 
 export interface UsageDashboardDto {
@@ -233,16 +242,46 @@ export function formatChineseTokens(tokens: number, precision = 2): string {
   return `${sign}${abs.toLocaleString()}`;
 }
 
+/** Maximum decimal places for monetary values (matches backend round_money). */
+export const MONEY_MAX_DECIMALS = 6;
+
+/** Rounds a monetary value to at most 6 decimal places (half-away-from-zero). */
+export function roundMoneyAmount(amount: number): number {
+  if (!Number.isFinite(amount)) return amount;
+  return Math.round(amount * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Formats a monetary amount with at least 2 and at most 6 decimal places,
+ * trimming trailing zeros so regular prices stay at 2 decimals while sub-cent
+ * cache prices (e.g. 0.005, 0.000725) remain visible.
+ */
+export function formatMoneyAmount(amount: number): string {
+  if (!Number.isFinite(amount) || amount === 0) return "0.00";
+  const rounded = roundMoneyAmount(amount);
+  const fixed = Math.abs(rounded).toFixed(MONEY_MAX_DECIMALS);
+  const [intPart, rawFrac = ""] = fixed.split(".");
+  const trimmed = rawFrac.replace(/0+$/, "");
+  const frac = trimmed.length < 2 ? trimmed.padEnd(2, "0") : trimmed;
+  const sign = rounded < 0 ? "-" : "";
+  return `${sign}${intPart}.${frac}`;
+}
+
+/**
+ * Formats a monetary amount for read-only display pages (usage dashboard):
+ * always two decimal places. Settings/editing surfaces use formatMoneyAmount
+ * (up to 6 decimals) instead.
+ */
+export function formatDisplayMoney(amount: number): string {
+  if (!Number.isFinite(amount) || amount === 0) return "0.00";
+  return amount.toFixed(2);
+}
+
 export function formatUsageCosts(costs: CurrencyCost[]): string {
   if (!costs || costs.length === 0) return "¥0.00";
   const cnyItem =
     costs.find((c) => c.currency.toUpperCase() === "CNY") || costs[0];
-  const amount = cnyItem.amount;
-  if (amount === 0) return "¥0.00";
-  if (amount < 0.01 && amount > 0) {
-    return `¥${amount.toFixed(4)}`;
-  }
-  return `¥${amount.toFixed(2)}`;
+  return `¥${formatDisplayMoney(cnyItem.amount)}`;
 }
 
 // Backward-compatibility aliases

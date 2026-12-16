@@ -3,22 +3,42 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 static HTTP_CLIENT: Mutex<Option<reqwest::blocking::Client>> = Mutex::new(None);
+static PROXIED_HTTP_CLIENT: Mutex<Option<reqwest::blocking::Client>> = Mutex::new(None);
 
 pub fn shared_http_client() -> InfraResult<reqwest::blocking::Client> {
-    let mut guard = HTTP_CLIENT
+    cached_http_client(&HTTP_CLIENT, true)
+}
+
+pub fn shared_proxied_http_client() -> InfraResult<reqwest::blocking::Client> {
+    cached_http_client(&PROXIED_HTTP_CLIENT, false)
+}
+
+fn cached_http_client(
+    slot: &Mutex<Option<reqwest::blocking::Client>>,
+    bypass_proxy: bool,
+) -> InfraResult<reqwest::blocking::Client> {
+    let mut guard = slot
         .lock()
         .map_err(|_| InfraError::external("failed to acquire shared http client lock"))?;
     if let Some(client) = guard.as_ref() {
         return Ok(client.clone());
     }
-    let client = build_http_client()?;
+    let client = build_http_client_with_proxy(bypass_proxy)?;
     *guard = Some(client.clone());
     Ok(client)
 }
 
+#[cfg(test)]
 fn build_http_client() -> InfraResult<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
-        .no_proxy()
+    build_http_client_with_proxy(true)
+}
+
+fn build_http_client_with_proxy(bypass_proxy: bool) -> InfraResult<reqwest::blocking::Client> {
+    let mut builder = reqwest::blocking::Client::builder();
+    if bypass_proxy {
+        builder = builder.no_proxy();
+    }
+    builder
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .timeout(None)

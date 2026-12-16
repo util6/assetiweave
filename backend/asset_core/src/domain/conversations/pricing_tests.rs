@@ -360,9 +360,34 @@ fn test_dto_serde_backward_compatibility_and_camel_case() {
         .expect("deserialize legacy UsageModelBreakdownDto");
     assert!(breakdown_dto.raw_models.is_empty());
     assert_eq!(breakdown_dto.matched_model_id, None);
+    assert_eq!(breakdown_dto.api_cost, None);
+    assert_eq!(breakdown_dto.api_cost_basis, "");
+    assert_eq!(breakdown_dto.api_unit_price_per_million, None);
 
     let serialized_breakdown =
         serde_json::to_value(&breakdown_dto).expect("serialize UsageModelBreakdownDto");
     assert!(serialized_breakdown.get("rawModels").is_some());
     assert!(serialized_breakdown.get("matchedModelId").is_some());
+    assert!(serialized_breakdown.get("apiCost").is_some());
+    assert!(serialized_breakdown.get("apiCostBasis").is_some());
+    assert!(serialized_breakdown.get("apiUnitPricePerMillion").is_some());
+}
+
+#[test]
+fn round_money_quantizes_to_six_decimals_without_dropping_sub_cent_prices() {
+    assert_eq!(super::round_money(0.543_750_000_000_000_1), 0.54375);
+    assert_eq!(super::round_money(0.000725), 0.000725);
+    assert_eq!(super::round_money(0.005), 0.005);
+    assert_eq!(super::round_money(1.234_567_4), 1.234567);
+    assert_eq!(super::round_money(1.234_567_5), 1.234568);
+}
+
+#[test]
+fn bundled_cny_prices_are_quantized_to_six_decimals() {
+    let catalog = PriceCatalog::bundled_with_rate(7.25);
+    let entry = catalog
+        .find_model("google", "gemini-1.5-flash")
+        .expect("bundled gemini flash entry");
+    assert_eq!(entry.input_per_million, 0.54375);
+    assert_eq!(entry.cache_read_per_million, 0.135938);
 }

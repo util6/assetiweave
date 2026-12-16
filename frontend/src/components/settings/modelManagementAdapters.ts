@@ -1,3 +1,4 @@
+import { roundMoneyAmount } from "@/types/usage";
 import type {
   BaseModelEntry,
   ModelPriceEntry,
@@ -110,10 +111,12 @@ export function resolveCatalogViews(
 
   for (const entry of catalog.localModels ?? []) {
     const rawName = (entry.rawModel || entry.modelPatterns[0] || "").trim();
-    const isIgnored = Boolean(entry.isIgnored || entry.matchSource === "ignored");
+    const isIgnored = Boolean(
+      entry.isIgnored || entry.matchSource === "ignored",
+    );
     const isManualRebind = Boolean(
       !isIgnored &&
-        (entry.isManualRebind || entry.matchSource === "manual_rebind"),
+      (entry.isManualRebind || entry.matchSource === "manual_rebind"),
     );
     const matchedId = entry.matchedModelId?.trim() || null;
 
@@ -144,7 +147,11 @@ export function resolveCatalogViews(
         if (!existing.provider && entry.provider.trim()) {
           existing.provider = entry.provider.trim();
         }
-        if (rawName && !isLegacyOrphanSelfEntry(entry) && !existing.rawModels.includes(rawName)) {
+        if (
+          rawName &&
+          !isLegacyOrphanSelfEntry(entry) &&
+          !existing.rawModels.includes(rawName)
+        ) {
           existing.rawModels.push(rawName);
         }
         for (const tagId of entry.tagIds ?? []) {
@@ -154,7 +161,8 @@ export function resolveCatalogViews(
         baseAcc.set(key, {
           baseModelId: matchedId,
           provider: entry.provider.trim(),
-          rawModels: rawName && !isLegacyOrphanSelfEntry(entry) ? [rawName] : [],
+          rawModels:
+            rawName && !isLegacyOrphanSelfEntry(entry) ? [rawName] : [],
           sample: entry,
           tagIds: new Set(entry.tagIds ?? []),
         });
@@ -210,10 +218,7 @@ export function resolveCatalogViews(
 }
 
 export type RawBindingCategory =
-  | "ignored"
-  | "unmatched"
-  | "manual_rebind"
-  | "auto_matched";
+  "ignored" | "unmatched" | "manual_rebind" | "auto_matched";
 
 export function classifyRawBinding(
   entry: RawModelBindingEntry,
@@ -245,16 +250,18 @@ export function getRawMatchSourceMeta(
 
 export function isBaseModelUnpriced(base: BaseModelEntry): boolean {
   return (
-    !base.priceLocked &&
-    base.inputPerMillion <= 0 &&
-    base.outputPerMillion <= 0
+    !base.priceLocked && base.inputPerMillion <= 0 && base.outputPerMillion <= 0
   );
 }
 
 export function getBasePricingStatusMeta(
   base: BaseModelEntry,
 ): BasePricingStatusMeta {
-  if (base.priceLocked && base.inputPerMillion <= 0 && base.outputPerMillion <= 0) {
+  if (
+    base.priceLocked &&
+    base.inputPerMillion <= 0 &&
+    base.outputPerMillion <= 0
+  ) {
     return { label: "免费锁定", tone: "primary", locked: true };
   }
   if (base.priceLocked) {
@@ -298,6 +305,15 @@ export function matchesBaseModelQuery(
   return false;
 }
 
+/** Parses a price input allowing at most 6 decimal places and no negatives. */
+export function parseMoneyInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d{1,6})?$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return roundMoneyAmount(value);
+}
+
 export function buildBaseModelPriceSavePayload(
   base: BaseModelEntry,
   prices: {
@@ -310,11 +326,11 @@ export function buildBaseModelPriceSavePayload(
     provider: base.provider,
     modelPatterns: [base.baseModelId],
     currency: "CNY",
-    inputPerMillion: prices.inputPerMillion,
-    cacheReadPerMillion: prices.cacheReadPerMillion,
-    cacheWritePerMillion: base.cacheWritePerMillion,
-    outputPerMillion: prices.outputPerMillion,
-    reasoningPerMillion: base.reasoningPerMillion,
+    inputPerMillion: roundMoneyAmount(prices.inputPerMillion),
+    cacheReadPerMillion: roundMoneyAmount(prices.cacheReadPerMillion),
+    cacheWritePerMillion: roundMoneyAmount(base.cacheWritePerMillion),
+    outputPerMillion: roundMoneyAmount(prices.outputPerMillion),
+    reasoningPerMillion: roundMoneyAmount(base.reasoningPerMillion),
     rawCurrency: base.rawCurrency ?? null,
     rawInputPerMillion: base.rawInputPerMillion ?? null,
     rawOutputPerMillion: base.rawOutputPerMillion ?? null,

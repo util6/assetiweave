@@ -53,6 +53,12 @@ export const UsageHeroCard: React.FC<UsageHeroCardProps> = ({
                 {formatUsageCosts(hero.costsByCurrency)}
               </span>
             </div>
+            <div className="flex items-center gap-1.5 text-caption text-on-surface-variant">
+              <span>API 理论价</span>
+              <span className="font-semibold text-on-surface font-mono text-body-sm">
+                {formatUsageCosts(hero.apiCostsByCurrency ?? [])}
+              </span>
+            </div>
           </div>
         </div>
       </div>

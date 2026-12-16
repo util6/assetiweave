@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as usageService from "@/services/usage";
+import * as modelPricingSourceService from "@/services/modelPricingSource";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NotificationBanner } from "@/components/notifications/NotificationBanner";
 import { createAppI18nSync } from "@/i18n/createAppI18n";
@@ -238,6 +239,14 @@ describe("ModelManagementSettingsPanel", () => {
     vi.spyOn(usageService, "getModelPricingStatus").mockImplementation(
       async () => buildSampleStatus(sampleCatalog),
     );
+    vi.spyOn(
+      modelPricingSourceService,
+      "getModelPricingCatalogSource",
+    ).mockResolvedValue({
+      source: modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+      origin: "default",
+      defaultSource: modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+    });
     vi.spyOn(usageService, "getModelPricingSyncTask").mockResolvedValue(null);
   });
 
@@ -858,6 +867,83 @@ describe("ModelManagementSettingsPanel", () => {
       ).toBe(true),
     );
     expect(within(editorDialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("displays, saves, and resets the configurable pricing catalog source and respects env override", async () => {
+    const customUrl = "https://models.dev/api.json";
+    const setSourceSpy = vi
+      .spyOn(modelPricingSourceService, "setModelPricingCatalogSource")
+      .mockResolvedValue({
+        source: customUrl,
+        origin: "database",
+        defaultSource: modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+      });
+    const resetSourceSpy = vi
+      .spyOn(modelPricingSourceService, "resetModelPricingCatalogSource")
+      .mockResolvedValue({
+        source: modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+        origin: "default",
+        defaultSource: modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+      });
+    const syncSpy = vi
+      .spyOn(usageService, "updateModelPricingCatalog")
+      .mockResolvedValue({ id: "task-pricing-src", state: "succeeded" });
+
+    renderPanel("pricing");
+
+    const sourceInput = (await screen.findByLabelText(
+      "模型价格目录源地址",
+    )) as HTMLInputElement;
+    expect(sourceInput.value).toBe(
+      modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+    );
+    expect(screen.getByText("默认")).toBeTruthy();
+
+    const resetBtn = screen.getByRole("button", { name: "恢复默认" });
+    expect((resetBtn as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(sourceInput, { target: { value: customUrl } });
+    fireEvent.click(screen.getByRole("button", { name: "保存源地址" }));
+
+    await waitFor(() => {
+      expect(setSourceSpy).toHaveBeenCalledWith(customUrl);
+      expect(syncSpy).toHaveBeenCalledWith(true);
+    });
+    expect(await screen.findByText("自定义配置")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "恢复默认" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "恢复默认" }));
+    await waitFor(() => {
+      expect(resetSourceSpy).toHaveBeenCalledTimes(1);
+    });
+
+    cleanup();
+    vi.spyOn(
+      modelPricingSourceService,
+      "getModelPricingCatalogSource",
+    ).mockResolvedValue({
+      source: "http://127.0.0.1:9999/prices.json",
+      origin: "env",
+      defaultSource: modelPricingSourceService.DEFAULT_MODEL_PRICING_SOURCE,
+    });
+
+    renderPanel("pricing");
+    const envInput = (await screen.findByLabelText(
+      "模型价格目录源地址",
+    )) as HTMLInputElement;
+    expect(envInput.disabled).toBe(true);
+    expect(screen.getByText("环境变量")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "保存源地址" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "恢复默认" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });
 

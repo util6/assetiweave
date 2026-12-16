@@ -881,3 +881,149 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
     assert_eq!(pricing_rows.len(), 1);
     assert_eq!(pricing_rows[0].base_model_id, "usage-cached-model");
 }
+
+#[tokio::test]
+async fn set_and_reset_pricing_catalog_source_persist_and_bump_settings_revision() {
+    use crate::backend::domain::StateDomain;
+    use crate::backend::store::load_state_revisions_sqlx;
+
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-source-rev-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+
+    let initial = service
+        .get_model_pricing_catalog_source()
+        .await
+        .expect("get initial source");
+    assert_eq!(initial.origin, "default");
+    assert_eq!(initial.source, initial.default_source);
+
+    let rev_before = load_state_revisions_sqlx(pool)
+        .await
+        .expect("revisions before")
+        .revision(StateDomain::Settings);
+
+    let saved = service
+        .set_model_pricing_catalog_source("https://models.dev/api.json".to_string())
+        .await
+        .expect("save custom source");
+    assert_eq!(saved.origin, "database");
+    assert_eq!(saved.source, "https://models.dev/api.json");
+
+    let rev_after_set = load_state_revisions_sqlx(pool)
+        .await
+        .expect("revisions after set")
+        .revision(StateDomain::Settings);
+    assert!(
+        rev_after_set > rev_before,
+        "set_model_pricing_catalog_source must bump StateDomain::Settings"
+    );
+
+    let reset = service
+        .reset_model_pricing_catalog_source()
+        .await
+        .expect("reset custom source");
+    assert_eq!(reset.origin, "default");
+    assert_eq!(reset.source, reset.default_source);
+
+    let rev_after_reset = load_state_revisions_sqlx(pool)
+        .await
+        .expect("revisions after reset")
+        .revision(StateDomain::Settings);
+    assert!(
+        rev_after_reset > rev_after_set,
+        "reset_model_pricing_catalog_source must bump StateDomain::Settings"
+    );
+}
+
+#[tokio::test]
+async fn end_to_end_sync_fetches_configured_loopback_source_and_isolates_cache() {
+    use crate::backend::infrastructure::conversations::pricing_fetcher::LITELLM_PRIMARY_URL;
+    use crate::backend::infrastructure::conversations::pricing_source::PricingCatalogSource;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    let payload = r#"{
+        "custom-sync-model": {
+            "input_cost_per_token": 0.000004,
+            "output_cost_per_token": 0.000012,
+            "litellm_provider": "openai"
+        }
+    }"#;
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-e2e-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let db_path = dir.join("app.sqlite");
+    let service = AppService::open_with_db_path(db_path.clone())
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+
+    let url = format!("http://{addr}/prices.json");
+    let saved = service
+        .set_model_pricing_catalog_source(url.clone())
+        .await
+        .expect("set loopback source");
+    assert_eq!(saved.origin, "database");
+
+    seed_usage_turn(
+        pool,
+        "default",
+        "e2e-session",
+        "e2e-turn-1",
+        "custom-sync-model",
+        "openai",
+    )
+    .await;
+
+    let handle = service
+        .start_model_pricing_sync(true, None)
+        .expect("start real sync");
+    let snapshot = handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("sync finishes");
+    assert_eq!(snapshot.state, TaskState::Succeeded);
+
+    let row = get_local_model_pricing_sqlx(pool, "custom-sync-model")
+        .await
+        .expect("query local pricing")
+        .expect("custom-sync-model should be priced from loopback source");
+    assert_eq!(row.ref_source_channel.as_deref(), Some("custom"));
+    assert!((row.ref_raw_input_per_million.unwrap_or_default() - 4.0).abs() < 1e-6);
+
+    let custom_source = PricingCatalogSource::resolve(None, None, Some(&url));
+    let custom_cache = PricingCache::for_db_path_and_source(&db_path, &custom_source);
+    let default_cache = PricingCache::for_db_path(&db_path);
+    assert!(
+        custom_cache.path().exists(),
+        "custom source cache must exist"
+    );
+    assert!(
+        !default_cache.path().exists(),
+        "default cache must remain untouched ({LITELLM_PRIMARY_URL})"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

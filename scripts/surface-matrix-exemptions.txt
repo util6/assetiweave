@@ -57,6 +57,9 @@ set_model_pricing_exchange_rate
 rebind_model_pricing_alias
 set_model_pricing_lock
 set_model_pricing_ignored
+get_model_pricing_catalog_source
+set_model_pricing_catalog_source
+reset_model_pricing_catalog_source
 # Desktop-only model tag management and base-model tagging; aligned with pricing commands.
 list_model_tags
 upsert_model_tag

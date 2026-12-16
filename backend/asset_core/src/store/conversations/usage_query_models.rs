@@ -1,5 +1,7 @@
 use crate::backend::domain::conversations::{
-    local_pricing::LocalPricingResolver, pricing::MatchSource, UsageModelBreakdownDto,
+    local_pricing::LocalPricingResolver,
+    pricing::{round_money, MatchSource},
+    UsageModelBreakdownDto,
 };
 use std::collections::HashMap;
 
@@ -23,12 +25,14 @@ struct CachedModelResolution {
     matched_model_id: Option<String>,
     resolved_provider: Option<String>,
     unit_price_per_million: Option<f64>,
+    api_unit_price_per_million: Option<f64>,
 }
 
 struct ModelAgg {
     matched_model_id: Option<String>,
     resolved_provider: Option<String>,
     unit_price_per_million: Option<f64>,
+    api_unit_price_per_million: Option<f64>,
     provider_counts: HashMap<String, i64>,
     raw_model_counts: HashMap<String, i64>,
     requests: i64,
@@ -38,8 +42,10 @@ struct ModelAgg {
     reasoning_tokens: i64,
     cache_tokens: i64,
     cost: f64,
+    api_cost: f64,
     currency: String,
     cost_basis: String,
+    api_cost_basis: String,
 }
 
 /// Aggregates daily usage buckets into base-model breakdown buckets while
@@ -65,6 +71,7 @@ impl ModelBreakdownAccumulator {
         resolver: &LocalPricingResolver,
         row: &LoadedUsageRow,
         row_cost: f64,
+        row_api_cost: f64,
     ) {
         let resolution = self.resolve_cached(resolver, &row.provider, &row.model);
         let requests = row.requests_count.max(0);
@@ -75,6 +82,7 @@ impl ModelBreakdownAccumulator {
                 matched_model_id: resolution.matched_model_id.clone(),
                 resolved_provider: resolution.resolved_provider.clone(),
                 unit_price_per_million: resolution.unit_price_per_million,
+                api_unit_price_per_million: resolution.api_unit_price_per_million,
                 provider_counts: HashMap::new(),
                 raw_model_counts: HashMap::new(),
                 requests: 0,
@@ -84,8 +92,10 @@ impl ModelBreakdownAccumulator {
                 reasoning_tokens: 0,
                 cache_tokens: 0,
                 cost: 0.0,
+                api_cost: 0.0,
                 currency: "CNY".to_string(),
                 cost_basis: "none".to_string(),
+                api_cost_basis: "none".to_string(),
             });
 
         if entry.resolved_provider.is_none() && resolution.resolved_provider.is_some() {
@@ -93,6 +103,11 @@ impl ModelBreakdownAccumulator {
         }
         if entry.unit_price_per_million.is_none() && resolution.unit_price_per_million.is_some() {
             entry.unit_price_per_million = resolution.unit_price_per_million;
+        }
+        if entry.api_unit_price_per_million.is_none()
+            && resolution.api_unit_price_per_million.is_some()
+        {
+            entry.api_unit_price_per_million = resolution.api_unit_price_per_million;
         }
 
         let trimmed_provider = row.provider.trim();
@@ -116,6 +131,12 @@ impl ModelBreakdownAccumulator {
                 entry.cost_basis = row.cost_basis.clone();
             }
         }
+        if row.api_cost_basis != "none" {
+            entry.api_cost += row_api_cost;
+            if cost_basis_rank(&row.api_cost_basis) >= cost_basis_rank(&entry.api_cost_basis) {
+                entry.api_cost_basis = row.api_cost_basis.clone();
+            }
+        }
     }
 
     fn resolve_cached(
@@ -129,6 +150,14 @@ impl ModelBreakdownAccumulator {
             return cached.clone();
         }
 
+        let api_unit_price_per_million = match resolver.resolve_reference(ev_provider, ev_model) {
+            Some(resolved) if resolved.match_source == MatchSource::Ignored => Some(0.0),
+            Some(resolved) if resolved.prices.has_price() => {
+                Some(round_money(resolved.prices.input_per_million))
+            }
+            _ => None,
+        };
+
         let resolved_val = match resolver.resolve(ev_provider, ev_model) {
             Some(resolved) if resolved.match_source == MatchSource::Ignored => {
                 CachedModelResolution {
@@ -136,22 +165,25 @@ impl ModelBreakdownAccumulator {
                     matched_model_id: None,
                     resolved_provider: None,
                     unit_price_per_million: Some(0.0),
+                    api_unit_price_per_million,
                 }
             }
             Some(resolved) => {
-                let unit_price = (resolved.prices.input_per_million * 100.0).round() / 100.0;
+                let unit_price = round_money(resolved.prices.input_per_million);
                 match resolved.base_model_id {
                     Some(base) if !base.is_empty() => CachedModelResolution {
                         bucket_key: base.clone(),
                         matched_model_id: Some(base),
                         resolved_provider: None,
                         unit_price_per_million: Some(unit_price),
+                        api_unit_price_per_million,
                     },
                     _ => CachedModelResolution {
                         bucket_key: ev_model.to_string(),
                         matched_model_id: None,
                         resolved_provider: None,
                         unit_price_per_million: Some(unit_price),
+                        api_unit_price_per_million,
                     },
                 }
             }
@@ -160,6 +192,7 @@ impl ModelBreakdownAccumulator {
                 matched_model_id: None,
                 resolved_provider: None,
                 unit_price_per_million: None,
+                api_unit_price_per_million,
             },
         };
 
@@ -204,11 +237,18 @@ impl ModelBreakdownAccumulator {
                     cost: if agg.cost_basis == "none" {
                         None
                     } else {
-                        Some((agg.cost * 1000.0).round() / 1000.0)
+                        Some(round_money(agg.cost))
+                    },
+                    api_cost: if agg.api_cost_basis == "none" {
+                        None
+                    } else {
+                        Some(round_money(agg.api_cost))
                     },
                     currency: agg.currency,
                     cost_basis: agg.cost_basis,
+                    api_cost_basis: agg.api_cost_basis,
                     unit_price_per_million: agg.unit_price_per_million,
+                    api_unit_price_per_million: agg.api_unit_price_per_million,
                     raw_models,
                     matched_model_id: agg.matched_model_id,
                 }

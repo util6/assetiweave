@@ -1176,3 +1176,58 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     assert_eq!(after_clear.override_input_per_million, Some(100.0));
     assert!(after_clear.tag_ids.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn money_columns_quantize_on_write_and_reject_long_decimals() {
+    let pool = create_test_pool().await;
+
+    upsert_local_override_price_sqlx(
+        &pool,
+        "tiny-cache-model",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 0.000_725_499,
+            cache_read_per_million: 0.005_123_456_7,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 1.234_567_4,
+        },
+    )
+    .await
+    .expect("seed override");
+
+    upsert_local_ref_price_sqlx(
+        &pool,
+        "tiny-cache-model",
+        &LocalReferencePrice {
+            provider: "google".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(0.018_750_123_4),
+            output_per_million: Some(0.075),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed ref");
+
+    let row = get_local_model_pricing_sqlx(&pool, "tiny-cache-model")
+        .await
+        .expect("load row")
+        .expect("row exists");
+    assert_eq!(row.override_input_per_million, Some(0.000725));
+    assert_eq!(row.override_cache_read_per_million, Some(0.005123));
+    assert_eq!(row.override_output_per_million, Some(1.234567));
+    assert_eq!(row.ref_raw_input_per_million, Some(0.01875));
+    assert_eq!(row.ref_raw_output_per_million, Some(0.075));
+
+    let rejected = sqlx::query(
+        "UPDATE local_model_pricing SET override_input_per_million = 0.1234567 \
+         WHERE base_model_id = 'tiny-cache-model'",
+    )
+    .execute(&pool)
+    .await;
+    assert!(
+        rejected.is_err(),
+        "CHECK constraint should reject 7 decimals"
+    );
+}

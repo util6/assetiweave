@@ -6,6 +6,7 @@ import { Badge } from "@/components/foundation/Badge";
 import { DialogFrame } from "@/components/foundation/DialogFrame";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
 import { ToolbarSearch } from "@/components/common/DataToolbar";
+import { formatMoneyAmount } from "@/types/usage";
 import type { BaseModelEntry, RawModelBindingEntry } from "@/types/usage";
 import { matchesBaseModelQuery } from "./modelManagementAdapters";
 
@@ -137,8 +138,8 @@ export const ModelRebindPickerDialog: React.FC<
                       <Lock className="size-3.5 text-primary" />
                     ) : null}
                     <span>
-                      ¥{base.inputPerMillion.toFixed(2)} / ¥
-                      {base.outputPerMillion.toFixed(2)}
+                      ¥{formatMoneyAmount(base.inputPerMillion)} / ¥
+                      {formatMoneyAmount(base.outputPerMillion)}
                     </span>
                   </span>
                 </Button>

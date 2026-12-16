@@ -11,6 +11,8 @@
 //! - Writes are atomic: same-directory `.tmp` file then `rename`.
 //! - A process-wide copy is reused while the file mtime is unchanged.
 
+use super::pricing_fetcher::TieredFetchOutcome;
+use super::pricing_source::PricingCatalogSource;
 use crate::backend::domain::conversations::pricing::RemoteReferenceEntry;
 use crate::backend::infrastructure::{InfraError, InfraResult};
 use chrono::{DateTime, Duration, Utc};
@@ -89,13 +91,24 @@ pub struct PricingCache {
 impl PricingCache {
     /// `<db_path parent>/cache/pricing/remote_reference_catalog.json`.
     pub fn for_db_path(db_path: &Path) -> Self {
+        Self::for_db_path_and_source(db_path, &PricingCatalogSource::default())
+    }
+
+    /// Source-scoped catalog cache: default source keeps the legacy path, while
+    /// custom sources use `remote_reference_catalog.<scope>.json` so switching
+    /// sources never mixes caches or cooldown windows.
+    pub fn for_db_path_and_source(db_path: &Path, source: &PricingCatalogSource) -> Self {
         let dir = db_path
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default()
             .join(PRICING_CACHE_DIR);
+        let file_name = match source.cache_scope_key() {
+            Some(scope) => format!("remote_reference_catalog.{scope}.json"),
+            None => PRICING_CACHE_FILE_NAME.to_string(),
+        };
         Self {
-            path: dir.join(PRICING_CACHE_FILE_NAME),
+            path: dir.join(file_name),
         }
     }
 
@@ -168,6 +181,44 @@ impl PricingCache {
             );
         }
         Ok(())
+    }
+
+    /// Persists a fetch outcome cleanly: downgraded attempts preserve previously
+    /// cached entries while advancing `fetched_at` for cooldown tracking; fresh
+    /// fetches overwrite the disk cache atomically.
+    pub fn record_fetch_outcome(
+        &self,
+        outcome: &TieredFetchOutcome,
+        now_rfc3339: &str,
+    ) -> InfraResult<()> {
+        let channel_str = outcome.channel.as_str().to_string();
+        let catalog = if outcome.downgraded {
+            let previous = self.load();
+            RemoteReferenceCatalog {
+                schema_version: PRICING_CACHE_SCHEMA_VERSION,
+                channel: if previous.channel.trim().is_empty() {
+                    channel_str
+                } else {
+                    previous.channel.clone()
+                },
+                catalog_version: if previous.catalog_version.trim().is_empty() {
+                    outcome.catalog_version.clone()
+                } else {
+                    previous.catalog_version.clone()
+                },
+                fetched_at: now_rfc3339.to_string(),
+                entries: previous.entries.clone(),
+            }
+        } else {
+            RemoteReferenceCatalog {
+                schema_version: PRICING_CACHE_SCHEMA_VERSION,
+                channel: channel_str,
+                catalog_version: outcome.catalog_version.clone(),
+                fetched_at: now_rfc3339.to_string(),
+                entries: outcome.entries.clone(),
+            }
+        };
+        self.save_atomic(&catalog)
     }
 }
 

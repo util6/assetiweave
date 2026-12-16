@@ -1,7 +1,7 @@
 use crate::backend::{
     domain::conversations::{
         local_pricing::{LocalPricingResolver, TokenUsage},
-        pricing::{cny_multiplier, MatchSource},
+        pricing::{cny_multiplier, round_money, MatchSource},
         CurrencyCostDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto,
         UsageSourceBreakdownDto,
@@ -36,6 +36,8 @@ pub(super) struct LoadedUsageRow {
     total_tokens: i64,
     cost: f64,
     cost_basis: String,
+    api_cost: f64,
+    api_cost_basis: String,
 }
 
 /// One aggregated bucket read straight from `conversation_turns.usage_json`.
@@ -290,6 +292,36 @@ fn cost_for_bucket(
     )
 }
 
+/// Computes the pure API-reference CNY cost of one bucket, bypassing `host_reported_cost`
+/// and any `price_locked` / `override_*` user overrides.
+fn api_cost_for_bucket(
+    provider: &str,
+    model: &str,
+    tokens: TokenUsage,
+    resolver: &LocalPricingResolver,
+) -> (f64, String) {
+    let Some(resolved) = resolver.resolve_reference(provider, model) else {
+        return (0.0, "none".to_string());
+    };
+    if resolved.match_source == MatchSource::Ignored {
+        return (0.0, "ignored".to_string());
+    }
+    if !resolved.prices.has_price() {
+        return (0.0, "none".to_string());
+    }
+    (
+        resolved.prices.cost_cny(&tokens),
+        "catalog_estimated".to_string(),
+    )
+}
+
+fn cny_costs(amount: f64) -> Vec<CurrencyCostDto> {
+    vec![CurrencyCostDto {
+        currency: "CNY".to_string(),
+        amount: round_money(amount),
+    }]
+}
+
 pub async fn query_usage_dashboard_sqlx(
     pool: &SqlitePool,
     filter: &UsageDashboardFilter,
@@ -371,14 +403,26 @@ pub async fn query_usage_dashboard_sqlx(
     let mut reasoning_tokens = 0i64;
     let mut requests_count = 0i64;
     let mut total_cost_cny = 0.0f64;
+    let mut total_api_cost_cny = 0.0f64;
     let mut cost_covered_tokens = 0i64;
     let mut cost_covered_requests = 0i64;
 
-    let mut daily_map: BTreeMap<NaiveDate, (i64, i64, i64, i64, i64, f64)> = BTreeMap::new();
+    #[derive(Default)]
+    struct DailyAgg {
+        total_tokens: i64,
+        requests: i64,
+        input_tokens: i64,
+        output_tokens: i64,
+        cache_tokens: i64,
+        cost: f64,
+        api_cost: f64,
+    }
+
+    let mut daily_map: BTreeMap<NaiveDate, DailyAgg> = BTreeMap::new();
     if !is_all_time {
         let mut cursor = start_date_local;
         while cursor <= end_date_local {
-            daily_map.insert(cursor, (0, 0, 0, 0, 0, 0.0));
+            daily_map.insert(cursor, DailyAgg::default());
             cursor += Duration::days(1);
         }
     }
@@ -393,6 +437,7 @@ pub async fn query_usage_dashboard_sqlx(
         output_tokens: i64,
         cache_tokens: i64,
         cost: f64,
+        api_cost: f64,
     }
     let mut source_map: HashMap<String, SourceAgg> = HashMap::new();
 
@@ -405,6 +450,7 @@ pub async fn query_usage_dashboard_sqlx(
         output_tokens: i64,
         cache_tokens: i64,
         cost: f64,
+        api_cost: f64,
     }
     let mut project_map: HashMap<String, ProjectAgg> = HashMap::new();
     let mut project_cache: HashMap<String, Option<String>> = HashMap::new();
@@ -480,6 +526,8 @@ pub async fn query_usage_dashboard_sqlx(
             &resolver,
             usd_to_cny_rate,
         );
+        let (api_cost, api_cost_basis) =
+            api_cost_for_bucket(&turn.provider, &turn.model, tokens, &resolver);
         let row = LoadedUsageRow {
             usage_date: turn.usage_date,
             adapter_id: turn.adapter_id.clone(),
@@ -500,8 +548,11 @@ pub async fn query_usage_dashboard_sqlx(
                 .max(0),
             cost,
             cost_basis,
+            api_cost,
+            api_cost_basis,
         };
         let covered = row.cost_basis != "none";
+        let api_covered = row.api_cost_basis != "none";
 
         {
             let project = project_map
@@ -515,6 +566,7 @@ pub async fn query_usage_dashboard_sqlx(
                     output_tokens: 0,
                     cache_tokens: 0,
                     cost: 0.0,
+                    api_cost: 0.0,
                 });
             project.requests += row.requests_count;
             project.total_tokens += row.total_tokens;
@@ -524,6 +576,9 @@ pub async fn query_usage_dashboard_sqlx(
             project.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
             if covered {
                 project.cost += row.cost;
+            }
+            if api_covered {
+                project.api_cost += row.api_cost;
             }
         }
 
@@ -545,20 +600,24 @@ pub async fn query_usage_dashboard_sqlx(
             cost_covered_tokens += row.total_tokens;
             cost_covered_requests += row.requests_count;
         }
-
-        let day = daily_map
-            .entry(row.usage_date)
-            .or_insert_with(|| (0, 0, 0, 0, 0, 0.0));
-        day.0 += row.total_tokens;
-        day.1 += row.requests_count;
-        day.2 += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
-        day.3 += row.reasoning_tokens + row.output_tokens;
-        day.4 += row.cache_read_tokens + row.cache_write_tokens;
-        if covered {
-            day.5 += row.cost;
+        if api_covered {
+            total_api_cost_cny += row.api_cost;
         }
 
-        model_acc.record_row(&resolver, &row, row.cost);
+        let day = daily_map.entry(row.usage_date).or_default();
+        day.total_tokens += row.total_tokens;
+        day.requests += row.requests_count;
+        day.input_tokens += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+        day.output_tokens += row.reasoning_tokens + row.output_tokens;
+        day.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
+        if covered {
+            day.cost += row.cost;
+        }
+        if api_covered {
+            day.api_cost += row.api_cost;
+        }
+
+        model_acc.record_row(&resolver, &row, row.cost, row.api_cost);
 
         let source = source_map
             .entry(row.source_id.clone())
@@ -570,6 +629,7 @@ pub async fn query_usage_dashboard_sqlx(
                 output_tokens: 0,
                 cache_tokens: 0,
                 cost: 0.0,
+                api_cost: 0.0,
             });
         source.requests += row.requests_count;
         source.total_tokens += row.total_tokens;
@@ -578,6 +638,9 @@ pub async fn query_usage_dashboard_sqlx(
         source.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
         if covered {
             source.cost += row.cost;
+        }
+        if api_covered {
+            source.api_cost += row.api_cost;
         }
     }
 
@@ -595,10 +658,8 @@ pub async fn query_usage_dashboard_sqlx(
         cache_write_tokens,
         reasoning_tokens,
         requests_count,
-        costs_by_currency: vec![CurrencyCostDto {
-            currency: "CNY".to_string(),
-            amount: (total_cost_cny * 1000.0).round() / 1000.0,
-        }],
+        costs_by_currency: cny_costs(total_cost_cny),
+        api_costs_by_currency: cny_costs(total_api_cost_cny),
         cost_covered_tokens,
         cost_coverage_ratio,
         cost_covered_requests,
@@ -606,20 +667,16 @@ pub async fn query_usage_dashboard_sqlx(
 
     let daily_trend = daily_map
         .into_iter()
-        .map(
-            |(date, (tokens, requests, input, output, cache, cost))| UsageDailyTrendBucketDto {
-                date: date.format("%Y-%m-%d").to_string(),
-                total_tokens: tokens,
-                requests_count: requests,
-                input_tokens: input,
-                output_tokens: output,
-                cache_tokens: cache,
-                costs_by_currency: vec![CurrencyCostDto {
-                    currency: "CNY".to_string(),
-                    amount: (cost * 1000.0).round() / 1000.0,
-                }],
-            },
-        )
+        .map(|(date, day)| UsageDailyTrendBucketDto {
+            date: date.format("%Y-%m-%d").to_string(),
+            total_tokens: day.total_tokens,
+            requests_count: day.requests,
+            input_tokens: day.input_tokens,
+            output_tokens: day.output_tokens,
+            cache_tokens: day.cache_tokens,
+            costs_by_currency: cny_costs(day.cost),
+            api_costs_by_currency: cny_costs(day.api_cost),
+        })
         .collect::<Vec<_>>();
 
     let models = model_acc.into_sorted_dtos();
@@ -648,10 +705,8 @@ pub async fn query_usage_dashboard_sqlx(
                 input_tokens: agg.input_tokens,
                 output_tokens: agg.output_tokens,
                 cache_tokens: agg.cache_tokens,
-                costs_by_currency: vec![CurrencyCostDto {
-                    currency: "CNY".to_string(),
-                    amount: (agg.cost * 1000.0).round() / 1000.0,
-                }],
+                costs_by_currency: cny_costs(agg.cost),
+                api_costs_by_currency: cny_costs(agg.api_cost),
                 status: "active".to_string(),
             }
         })
@@ -669,10 +724,8 @@ pub async fn query_usage_dashboard_sqlx(
             input_tokens: agg.input_tokens,
             output_tokens: agg.output_tokens,
             cache_tokens: agg.cache_tokens,
-            costs_by_currency: vec![CurrencyCostDto {
-                currency: "CNY".to_string(),
-                amount: (agg.cost * 1000.0).round() / 1000.0,
-            }],
+            costs_by_currency: cny_costs(agg.cost),
+            api_costs_by_currency: cny_costs(agg.api_cost),
         })
         .collect::<Vec<_>>();
     projects.sort_by_key(|item| std::cmp::Reverse(item.total_tokens));
@@ -688,6 +741,7 @@ pub async fn query_usage_dashboard_sqlx(
             output_tokens: day.output_tokens,
             cache_tokens: day.cache_tokens,
             costs_by_currency: day.costs_by_currency.clone(),
+            api_costs_by_currency: day.api_costs_by_currency.clone(),
         })
         .collect::<Vec<_>>();
     dates.reverse();

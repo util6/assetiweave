@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getConversationUsageDashboard, isTauriRuntime } from "./usage";
+import {
+  formatDisplayMoney,
+  formatMoneyAmount,
+  formatUsageCosts,
+} from "../types/usage";
+import { parseMoneyInput } from "../components/settings/modelManagementAdapters";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 
@@ -318,5 +324,52 @@ describe("usage service in browser / mock mode", () => {
     } finally {
       await rebindModelPricingAlias("qwen-2.5-free", null);
     }
+  });
+
+  it("supports get/set/reset model pricing catalog source outside tauri", async () => {
+    const {
+      DEFAULT_MODEL_PRICING_SOURCE,
+      getModelPricingCatalogSource,
+      resetModelPricingCatalogSource,
+      setModelPricingCatalogSource,
+    } = await import("./modelPricingSource");
+
+    const initial = await getModelPricingCatalogSource();
+    expect(initial.origin).toBe("default");
+    expect(initial.source).toBe(DEFAULT_MODEL_PRICING_SOURCE);
+
+    const updated = await setModelPricingCatalogSource(
+      "https://models.dev/api.json",
+    );
+    expect(updated.origin).toBe("database");
+    expect(updated.source).toBe("https://models.dev/api.json");
+
+    const reset = await resetModelPricingCatalogSource();
+    expect(reset.origin).toBe("default");
+    expect(reset.source).toBe(DEFAULT_MODEL_PRICING_SOURCE);
+  });
+});
+
+describe("money precision formatting", () => {
+  it("keeps at least 2 and at most 6 decimals while trimming trailing zeros", () => {
+    expect(formatMoneyAmount(18.13)).toBe("18.13");
+    expect(formatMoneyAmount(0)).toBe("0.00");
+    expect(formatMoneyAmount(0.005)).toBe("0.005");
+    expect(formatMoneyAmount(0.000725)).toBe("0.000725");
+    expect(formatMoneyAmount(18.125)).toBe("18.125");
+    expect(formatMoneyAmount(1.2345674)).toBe("1.234567");
+    expect(formatDisplayMoney(18.13)).toBe("18.13");
+    expect(formatDisplayMoney(0.000725)).toBe("0.00");
+    expect(formatUsageCosts([{ currency: "CNY", amount: 0.000725 }])).toBe(
+      "¥0.00",
+    );
+  });
+
+  it("validates price input up to 6 decimals", () => {
+    expect(parseMoneyInput("0.000725")).toBe(0.000725);
+    expect(parseMoneyInput("18.13")).toBe(18.13);
+    expect(parseMoneyInput("0.1234567")).toBeNull();
+    expect(parseMoneyInput("-1")).toBeNull();
+    expect(parseMoneyInput("abc")).toBeNull();
   });
 });

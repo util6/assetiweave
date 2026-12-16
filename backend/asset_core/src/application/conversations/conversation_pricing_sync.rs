@@ -13,10 +13,9 @@ use crate::backend::domain::conversations::local_pricing::{
 };
 use crate::backend::domain::conversations::pricing::canonical_base_model;
 use crate::backend::domain::conversations::usage::ModelPricingSyncResultDto;
-use crate::backend::infrastructure::conversations::pricing_cache::{
-    PricingCache, RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION,
-};
+use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
 use crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome;
+use crate::backend::infrastructure::conversations::pricing_source::PricingCatalogSource;
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
@@ -43,40 +42,7 @@ impl AppService {
             .build()
     }
 
-    /// 启动任务中心全量托管的在线价格同步任务。
-    pub fn start_model_pricing_sync(
-        &self,
-        force: bool,
-        target_models: Option<Vec<String>>,
-    ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>> {
-        self.start_model_pricing_sync_with(
-            force,
-            target_models,
-            super::conversation_pricing::network_pricing_fetcher(self.db_path.clone()),
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn start_model_pricing_sync_with_fetcher<Fetch>(
-        &self,
-        force: bool,
-        fetcher: Fetch,
-    ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>>
-    where
-        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
-    {
-        self.start_model_pricing_sync_with(force, None, fetcher)
-    }
-
-    fn start_model_pricing_sync_with<Fetch>(
-        &self,
-        force: bool,
-        target_models: Option<Vec<String>>,
-        fetcher: Fetch,
-    ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>>
-    where
-        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
-    {
+    fn pricing_sync_task_spec(force: bool) -> TaskSpec {
         let tenant_id = "default".to_string();
         let mut spec = TaskSpec::new(
             TaskKind::ModelPricingSync,
@@ -95,11 +61,41 @@ impl AppService {
         if force {
             spec = spec.with_conflict_policy(ConflictPolicy::CancelExisting);
         }
+        spec
+    }
 
+    fn format_pricing_sync_output(
+        result: ModelPricingSyncResultDto,
+    ) -> TaskOutput<ModelPricingSyncResultDto> {
+        let mut summary = format!(
+            "价格同步完成：渠道 {}，更新 {} 款模型参考价（汇率 {:.4}）",
+            result.channel_used, result.models_count, result.exchange_rate
+        );
+        if let Some(reason) = result.warning.as_deref() {
+            summary.push_str(&format!("；{reason}"));
+        }
+        TaskOutput::with_summary(result, summary)
+    }
+
+    /// 启动任务中心全量托管的在线价格同步任务。
+    pub fn start_model_pricing_sync(
+        &self,
+        force: bool,
+        target_models: Option<Vec<String>>,
+    ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>> {
+        let spec = Self::pricing_sync_task_spec(force);
         let service = self.clone();
         self.spawn_pipeline_task(spec, move |cx| async move {
             let cancellation = cx.cancellation();
             let task_id = cx.task_id().to_string();
+            let source = service
+                .resolve_pricing_catalog_source()
+                .await
+                .map_err(InfraError::external)?;
+            let fetcher = super::conversation_pricing::network_pricing_fetcher(
+                service.db_path.clone(),
+                source.clone(),
+            );
             let mut noop_progress = |_phase: &str, _message: &str| {};
             let result = service
                 .run_pricing_sync_inner(
@@ -107,18 +103,42 @@ impl AppService {
                     Some(&cancellation),
                     Some(&task_id),
                     &mut noop_progress,
+                    source,
                     fetcher,
                 )
                 .await
                 .map_err(InfraError::external)?;
-            let mut summary = format!(
-                "价格同步完成：渠道 {}，更新 {} 款模型参考价（汇率 {:.4}）",
-                result.channel_used, result.models_count, result.exchange_rate
-            );
-            if let Some(reason) = result.warning.as_deref() {
-                summary.push_str(&format!("；{reason}"));
-            }
-            Ok(TaskOutput::with_summary(result, summary))
+            Ok(Self::format_pricing_sync_output(result))
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_model_pricing_sync_with_fetcher<Fetch>(
+        &self,
+        force: bool,
+        fetcher: Fetch,
+    ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>>
+    where
+        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
+    {
+        let spec = Self::pricing_sync_task_spec(force);
+        let service = self.clone();
+        self.spawn_pipeline_task(spec, move |cx| async move {
+            let cancellation = cx.cancellation();
+            let task_id = cx.task_id().to_string();
+            let mut noop_progress = |_phase: &str, _message: &str| {};
+            let result = service
+                .run_pricing_sync_inner(
+                    None,
+                    Some(&cancellation),
+                    Some(&task_id),
+                    &mut noop_progress,
+                    PricingCatalogSource::default(),
+                    fetcher,
+                )
+                .await
+                .map_err(InfraError::external)?;
+            Ok(Self::format_pricing_sync_output(result))
         })
     }
 }
@@ -130,6 +150,7 @@ impl AppService {
         cancellation: Option<&CancellationToken>,
         task_id: Option<&str>,
         on_progress: &mut F,
+        source: PricingCatalogSource,
         fetcher: Fetch,
     ) -> AppResult<ModelPricingSyncResultDto>
     where
@@ -159,7 +180,7 @@ impl AppService {
 
         // Stage 1: fetch the fresh reference catalog + rate (cooldown ignored).
         on_progress("fetching", "正在获取最新模型价格及汇率...");
-        let (channel, rate, catalog_version, entries, downgraded, warning) = {
+        let (rate, outcome) = {
             let stage_guard = task_ctx
                 .as_ref()
                 .map(|ctx| ctx.enter_stage(stages::FETCH_PRICING));
@@ -227,14 +248,7 @@ impl AppService {
                 guard.record_step("fetch_done", Some(message), None, None);
             }
 
-            (
-                outcome.channel,
-                live_rate,
-                outcome.catalog_version,
-                outcome.entries,
-                outcome.downgraded,
-                outcome.warning,
-            )
+            (live_rate, outcome)
         };
 
         // Stage 2: persist the JSON cache and refresh only `ref_*` columns.
@@ -259,32 +273,17 @@ impl AppService {
             }
 
             let now = Utc::now().to_rfc3339();
-            let channel_str = channel.as_str().to_string();
-            let cache = PricingCache::for_db_path(&self.db_path);
-
-            if downgraded {
-                // Failed attempt: advance the cooldown timestamp while keeping the
-                // previously cached entries, and never stamp `ref_synced_at` /
-                // `last_synced_at` with data that was not freshly fetched.
-                let previous = cache.load();
-                let catalog = RemoteReferenceCatalog {
-                    schema_version: PRICING_CACHE_SCHEMA_VERSION,
-                    channel: if previous.channel.trim().is_empty() {
-                        channel_str.clone()
-                    } else {
-                        previous.channel.clone()
-                    },
-                    catalog_version: if previous.catalog_version.trim().is_empty() {
-                        catalog_version.clone()
-                    } else {
-                        previous.catalog_version.clone()
-                    },
-                    fetched_at: now.clone(),
-                    entries: previous.entries.clone(),
-                };
-                if let Err(error) = cache.save_atomic(&catalog) {
+            let channel_str = outcome.channel.as_str().to_string();
+            let cache = PricingCache::for_db_path_and_source(&self.db_path, &source);
+            if let Err(error) = cache.record_fetch_outcome(&outcome, &now) {
+                if outcome.downgraded {
                     tracing::warn!("failed to record pricing attempt: {error}");
+                } else {
+                    tracing::warn!("failed to write pricing cache: {error}");
                 }
+            }
+
+            if outcome.downgraded {
                 if let Some(ref guard) = stage_guard {
                     guard.record_step(
                         "persist_skipped",
@@ -295,17 +294,6 @@ impl AppService {
                 }
                 (0usize, now)
             } else {
-                let catalog = RemoteReferenceCatalog {
-                    schema_version: PRICING_CACHE_SCHEMA_VERSION,
-                    channel: channel_str.clone(),
-                    catalog_version: catalog_version.clone(),
-                    fetched_at: now.clone(),
-                    entries: entries.clone(),
-                };
-                if let Err(error) = cache.save_atomic(&catalog) {
-                    tracing::warn!("failed to write pricing cache: {error}");
-                }
-
                 // Refresh only existing local bases ∪ rebind targets ∪ currently used models.
                 let targets = collect_refresh_targets(pool, target_models).await;
 
@@ -313,7 +301,7 @@ impl AppService {
                 let mut count = 0usize;
                 for (provider, model) in targets {
                     if let Some((remote_base, entry)) =
-                        match_remote_reference(&entries, &provider, &model)
+                        match_remote_reference(&outcome.entries, &provider, &model)
                     {
                         // 远端键可能带日期版本戳；落库键必须再收敛一次到底座。
                         let Some(base) = canonical_base_model(&remote_base) else {
@@ -340,7 +328,8 @@ impl AppService {
                 }
 
                 set_pricing_metadata_sqlx(pool, "usd_to_cny_rate", &rate.to_string()).await?;
-                set_pricing_metadata_sqlx(pool, "catalog_version", &catalog_version).await?;
+                set_pricing_metadata_sqlx(pool, "catalog_version", &outcome.catalog_version)
+                    .await?;
                 set_pricing_metadata_sqlx(pool, "active_source_channel", &channel_str).await?;
                 set_pricing_metadata_sqlx(pool, "last_synced_at", &now).await?;
 
@@ -359,13 +348,13 @@ impl AppService {
         on_progress("completed", "模型价格同步已完成");
 
         Ok(ModelPricingSyncResultDto {
-            channel_used: channel.as_str().to_string(),
+            channel_used: outcome.channel.as_str().to_string(),
             models_count: synced_models_count,
             exchange_rate: rate,
-            catalog_version,
+            catalog_version: outcome.catalog_version,
             updated_at: now,
-            downgraded,
-            warning,
+            downgraded: outcome.downgraded,
+            warning: outcome.warning,
         })
     }
 }

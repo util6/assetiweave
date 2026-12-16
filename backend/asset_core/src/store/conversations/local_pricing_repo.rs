@@ -2,6 +2,7 @@ use crate::backend::domain::conversations::local_pricing::{
     LocalBindingAction, LocalBindingRule, LocalPricingResolver, LocalPricingRow,
 };
 use crate::backend::domain::conversations::model_tags::{encode_tag_ids_json, parse_tag_ids_json};
+use crate::backend::domain::conversations::pricing::round_money;
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
@@ -176,11 +177,11 @@ pub async fn upsert_local_ref_price_sqlx(
     .bind(price.provider.trim())
     .bind(&price.source_channel)
     .bind(&price.raw_currency)
-    .bind(price.input_per_million)
-    .bind(price.cache_read_per_million)
-    .bind(price.cache_write_per_million)
-    .bind(price.reasoning_per_million)
-    .bind(price.output_per_million)
+    .bind(price.input_per_million.map(round_money))
+    .bind(price.cache_read_per_million.map(round_money))
+    .bind(price.cache_write_per_million.map(round_money))
+    .bind(price.reasoning_per_million.map(round_money))
+    .bind(price.output_per_million.map(round_money))
     .bind(&price.synced_at)
     .bind(&now)
     .bind(&now)
@@ -218,11 +219,11 @@ pub async fn upsert_local_override_price_sqlx(
     )
     .bind(base_model_id)
     .bind(price.currency.trim())
-    .bind(price.input_per_million)
-    .bind(price.cache_read_per_million)
-    .bind(price.cache_write_per_million)
-    .bind(price.reasoning_per_million)
-    .bind(price.output_per_million)
+    .bind(round_money(price.input_per_million))
+    .bind(round_money(price.cache_read_per_million))
+    .bind(round_money(price.cache_write_per_million))
+    .bind(round_money(price.reasoning_per_million))
+    .bind(round_money(price.output_per_million))
     .bind(&now)
     .bind(&now)
     .execute(pool)

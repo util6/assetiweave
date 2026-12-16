@@ -5,7 +5,7 @@ use crate::backend::domain::conversations::model_tags::{
     resolve_ordered_tags, ModelTagDefinitionDto,
 };
 use crate::backend::domain::conversations::pricing::{
-    canonical_base_model, strip_date_suffix, MatchSource,
+    canonical_base_model, round_money, strip_date_suffix, MatchSource,
 };
 use crate::backend::domain::conversations::usage::{
     BaseModelEntryDto, ModelPriceEntryDto, RawModelBindingEntryDto,
@@ -26,7 +26,7 @@ pub(super) struct ActivePricingContext {
 }
 
 pub(super) fn round_cny(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
+    round_money(value)
 }
 
 fn ordered_tag_ids(ctx: &ActivePricingContext, raw_tag_ids: &[String]) -> Vec<String> {

@@ -88,3 +88,77 @@ fn cooldown_follows_fetched_at() {
     let empty = RemoteReferenceCatalog::default();
     assert!(!empty.is_within_cooldown(Utc::now(), Duration::seconds(PRICING_CACHE_COOLDOWN_SECS)));
 }
+
+#[test]
+fn source_scoped_caches_are_isolated_from_default_and_each_other() {
+    let db_path = temp_db_path();
+    let default_cache = PricingCache::for_db_path(&db_path);
+    let custom_a =
+        PricingCatalogSource::resolve(None, None, Some("https://mirror-a.example/pricing.json"));
+    let custom_b =
+        PricingCatalogSource::resolve(None, None, Some("https://mirror-b.example/pricing.json"));
+    let cache_a = PricingCache::for_db_path_and_source(&db_path, &custom_a);
+    let cache_b = PricingCache::for_db_path_and_source(&db_path, &custom_b);
+
+    assert_ne!(default_cache.path(), cache_a.path());
+    assert_ne!(cache_a.path(), cache_b.path());
+    assert!(default_cache
+        .path()
+        .ends_with("remote_reference_catalog.json"));
+
+    let outcome_a = crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome {
+        channel: crate::backend::infrastructure::conversations::pricing_fetcher::PricingSourceChannel::Custom,
+        entries: vec![sample_entry()],
+        rate: 7.25,
+        catalog_version: "custom-a".to_string(),
+        downgraded: false,
+        warning: None,
+    };
+    cache_a
+        .record_fetch_outcome(&outcome_a, "2026-12-16T00:00:00Z")
+        .expect("record custom A");
+
+    assert_eq!(cache_a.load().entries.len(), 1);
+    assert!(default_cache.load().entries.is_empty());
+    assert!(cache_b.load().entries.is_empty());
+}
+
+#[test]
+fn record_fetch_outcome_preserves_entries_on_downgrade_and_updates_cooldown() {
+    use crate::backend::infrastructure::conversations::pricing_fetcher::{
+        PricingSourceChannel, TieredFetchOutcome,
+    };
+
+    let db_path = temp_db_path();
+    let cache = PricingCache::for_db_path(&db_path);
+
+    let fresh = TieredFetchOutcome {
+        channel: PricingSourceChannel::Custom,
+        entries: vec![sample_entry()],
+        rate: 7.25,
+        catalog_version: "custom-v1".to_string(),
+        downgraded: false,
+        warning: None,
+    };
+    cache
+        .record_fetch_outcome(&fresh, "2026-12-16T00:00:00Z")
+        .expect("record fresh outcome");
+
+    let downgraded = TieredFetchOutcome {
+        channel: PricingSourceChannel::Bundled,
+        entries: Vec::new(),
+        rate: 7.25,
+        catalog_version: "bundled".to_string(),
+        downgraded: true,
+        warning: Some("network error".to_string()),
+    };
+    cache
+        .record_fetch_outcome(&downgraded, "2026-12-16T01:00:00Z")
+        .expect("record downgraded outcome");
+
+    let loaded = cache.load();
+    assert_eq!(loaded.entries.len(), 1);
+    assert_eq!(loaded.channel, "custom");
+    assert_eq!(loaded.catalog_version, "custom-v1");
+    assert_eq!(loaded.fetched_at, "2026-12-16T01:00:00Z");
+}

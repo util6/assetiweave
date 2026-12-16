@@ -28,6 +28,7 @@ pub mod package_manifest;
 pub mod prelude;
 pub mod pricing_cache;
 pub mod pricing_fetcher;
+pub mod pricing_source;
 pub mod readers;
 pub mod runtime_probe;
 pub mod runtime_requirements;
@@ -73,7 +74,12 @@ pub use pricing_cache::{
     PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
 };
 pub use pricing_fetcher::{
-    fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, PricingSourceChannel, TieredFetchOutcome,
+    fetch_pricing_catalog_for_source, fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate,
+    parse_custom_pricing_json, PricingSourceChannel, TieredFetchOutcome,
+};
+pub use pricing_source::{
+    validate_pricing_catalog_source, PricingCatalogSource, PricingCatalogSourceOrigin,
+    MODEL_PRICING_SOURCE_ENV, PRICING_CATALOG_SOURCE_SETTING_KEY,
 };
 #[cfg(test)]
 pub use readers::{

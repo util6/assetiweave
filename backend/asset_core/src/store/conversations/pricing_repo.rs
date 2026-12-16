@@ -39,6 +39,66 @@ pub async fn set_pricing_metadata_sqlx(
     Ok(())
 }
 
+/// Upserts a pricing metadata entry and bumps `StateDomain::Settings` in the same transaction.
+pub async fn set_pricing_metadata_with_revision_sqlx(
+    pool: &SqlitePool,
+    key: &str,
+    value: &str,
+) -> StoreResult<()> {
+    let now = Utc::now().to_rfc3339();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(crate::backend::store::StoreError::external)?;
+    sqlx::query(
+        r#"
+        INSERT INTO model_pricing_metadata (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+        "#,
+    )
+    .bind(key)
+    .bind(value)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::Settings,
+    )
+    .await
+    .map_err(crate::backend::store::StoreError::external)?;
+    tx.commit()
+        .await
+        .map_err(crate::backend::store::StoreError::external)
+}
+
+/// Deletes a pricing metadata entry and bumps `StateDomain::Settings` in the same transaction.
+pub async fn delete_pricing_metadata_with_revision_sqlx(
+    pool: &SqlitePool,
+    key: &str,
+) -> StoreResult<()> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(crate::backend::store::StoreError::external)?;
+    sqlx::query("DELETE FROM model_pricing_metadata WHERE key = ?")
+        .bind(key)
+        .execute(&mut *tx)
+        .await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::Settings,
+    )
+    .await
+    .map_err(crate::backend::store::StoreError::external)?;
+    tx.commit()
+        .await
+        .map_err(crate::backend::store::StoreError::external)
+}
+
 /// Reads the active USD→CNY rate, falling back to the bundled default.
 pub async fn load_usd_to_cny_rate_sqlx(pool: &SqlitePool) -> StoreResult<f64> {
     let raw = get_pricing_metadata_sqlx(pool, "usd_to_cny_rate").await?;

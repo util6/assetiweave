@@ -1,7 +1,11 @@
+use super::pricing_source::PricingCatalogSource;
 use crate::backend::domain::conversations::pricing::{
-    is_dirty_model_name, RemoteReferenceEntry, DEFAULT_USD_TO_CNY_RATE,
+    is_dirty_model_name, round_money, RemoteReferenceEntry, DEFAULT_USD_TO_CNY_RATE,
 };
-use crate::backend::infrastructure::http_client::{get_with_redirects, shared_http_client};
+use crate::backend::infrastructure::http_client::{
+    get_with_redirects, read_response_text_with_limit, shared_http_client,
+    shared_proxied_http_client,
+};
 use crate::backend::infrastructure::{InfraError, InfraResult};
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
@@ -23,12 +27,15 @@ pub const OPENROUTER_MODELS_URL: &str = "https://openrouter.ai/api/v1/models";
 pub const FETCH_TIMEOUT_SECS: u64 = 15;
 /// 汇率接口独立短超时：汇率只是附属信息，不能拖累价格目录拉取。
 pub const RATE_FETCH_TIMEOUT_SECS: u64 = 3;
+/// 远端或本地价格目录响应体上限（32 MiB），防止异常大文件耗尽内存。
+pub const MAX_PRICING_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PricingSourceChannel {
     LiteLlm,
     OpenRouter,
+    Custom,
     Cache,
     Bundled,
 }
@@ -38,10 +45,34 @@ impl PricingSourceChannel {
         match self {
             Self::LiteLlm => "litellm",
             Self::OpenRouter => "openrouter",
+            Self::Custom => "custom",
             Self::Cache => "cache",
             Self::Bundled => "bundled",
         }
     }
+}
+
+fn fetch_url_text(url: &str, timeout_secs: u64, max_bytes: u64) -> Result<String, String> {
+    let client = if PricingCatalogSource::is_loopback_http(url) {
+        // Loopback addresses bypass system/env proxies so local mock servers and
+        // developer relays are never hijacked by desktop proxy tools.
+        shared_http_client()
+    } else {
+        shared_proxied_http_client()
+    }
+    .map_err(|e| e.to_string())?;
+
+    let resp = get_with_redirects(
+        &client,
+        url,
+        HeaderMap::new(),
+        Duration::from_secs(timeout_secs),
+    )
+    .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    read_response_text_with_limit(resp, max_bytes).map_err(|e| e.to_string())
 }
 
 pub struct TieredFetchOutcome {
@@ -58,20 +89,8 @@ pub struct TieredFetchOutcome {
 
 /// Fetches the latest USD to CNY exchange rate from open API with fallback.
 pub fn fetch_usd_to_cny_rate() -> Option<f64> {
-    let client = shared_http_client().ok()?;
-    let resp = get_with_redirects(
-        &client,
-        EXCHANGE_RATE_API_URL,
-        HeaderMap::new(),
-        Duration::from_secs(RATE_FETCH_TIMEOUT_SECS),
-    )
-    .ok()?;
-
-    if !resp.status().is_success() {
-        return None;
-    }
-
-    let json: Value = resp.json().ok()?;
+    let body = fetch_url_text(EXCHANGE_RATE_API_URL, RATE_FETCH_TIMEOUT_SECS, 1024 * 1024).ok()?;
+    let json: Value = serde_json::from_str(&body).ok()?;
     let cny = json.get("rates")?.get("CNY")?.as_f64()?;
     if cny > 0.0 {
         Some(cny)
@@ -101,11 +120,11 @@ fn cleaned_entry(
         base_model_id,
         provider: provider.trim().to_string(),
         raw_currency: raw_currency.to_string(),
-        raw_input_per_million: rates.input_per_million,
-        raw_cache_read_per_million: rates.cache_read_per_million,
-        raw_cache_write_per_million: rates.cache_write_per_million,
-        raw_reasoning_per_million: rates.reasoning_per_million,
-        raw_output_per_million: rates.output_per_million,
+        raw_input_per_million: round_money(rates.input_per_million),
+        raw_cache_read_per_million: round_money(rates.cache_read_per_million),
+        raw_cache_write_per_million: round_money(rates.cache_write_per_million),
+        raw_reasoning_per_million: round_money(rates.reasoning_per_million),
+        raw_output_per_million: round_money(rates.output_per_million),
     })
 }
 
@@ -322,24 +341,38 @@ pub fn parse_openrouter_json(raw_json: &str) -> InfraResult<Vec<RemoteReferenceE
     Ok(entries)
 }
 
+/// Parses a custom pricing catalog JSON payload in either OpenRouter (`{ data: [...] }`)
+/// or LiteLLM (top-level model map) format.
+pub fn parse_custom_pricing_json(raw: &str) -> InfraResult<Vec<RemoteReferenceEntry>> {
+    let root: Value = serde_json::from_str(raw)
+        .map_err(|e| InfraError::Validation(format!("价格源 JSON 解析失败: {e}")))?;
+    let looks_like_openrouter = root
+        .as_object()
+        .and_then(|obj| obj.get("data"))
+        .is_some_and(Value::is_array);
+
+    let entries = if looks_like_openrouter {
+        parse_openrouter_json(raw).or_else(|_| parse_litellm_json(raw))?
+    } else {
+        parse_litellm_json(raw).or_else(|_| parse_openrouter_json(raw))?
+    };
+
+    if entries.is_empty() {
+        return Err(InfraError::Validation(
+            "未解析出有效模型价格条目".to_string(),
+        ));
+    }
+    Ok(entries)
+}
+
 /// 远端目录是否可用：LiteLLM 主站/镜像优先，其次 OpenRouter；均需解析出足够条目。
 fn fetch_remote_catalog(rate: f64) -> Option<TieredFetchOutcome> {
     let now_date = chrono::Utc::now().format("%Y-%m-%d").to_string();
-    let client = shared_http_client().ok()?;
 
     for url in [LITELLM_PRIMARY_URL, LITELLM_MIRROR_URL] {
-        let Ok(resp) = get_with_redirects(
-            &client,
-            url,
-            HeaderMap::new(),
-            Duration::from_secs(FETCH_TIMEOUT_SECS),
-        ) else {
+        let Ok(text) = fetch_url_text(url, FETCH_TIMEOUT_SECS, MAX_PRICING_RESPONSE_BYTES) else {
             continue;
         };
-        if !resp.status().is_success() {
-            continue;
-        }
-        let Ok(text) = resp.text() else { continue };
         let Ok(entries) = parse_litellm_json(&text) else {
             continue;
         };
@@ -355,26 +388,21 @@ fn fetch_remote_catalog(rate: f64) -> Option<TieredFetchOutcome> {
         }
     }
 
-    if let Ok(resp) = get_with_redirects(
-        &client,
+    if let Ok(text) = fetch_url_text(
         OPENROUTER_MODELS_URL,
-        HeaderMap::new(),
-        Duration::from_secs(FETCH_TIMEOUT_SECS),
+        FETCH_TIMEOUT_SECS,
+        MAX_PRICING_RESPONSE_BYTES,
     ) {
-        if resp.status().is_success() {
-            if let Ok(text) = resp.text() {
-                if let Ok(entries) = parse_openrouter_json(&text) {
-                    if entries.len() >= 20 {
-                        return Some(TieredFetchOutcome {
-                            channel: PricingSourceChannel::OpenRouter,
-                            entries,
-                            rate: rate.max(0.0),
-                            catalog_version: format!("openrouter-{now_date}"),
-                            downgraded: false,
-                            warning: None,
-                        });
-                    }
-                }
+        if let Ok(entries) = parse_openrouter_json(&text) {
+            if entries.len() >= 20 {
+                return Some(TieredFetchOutcome {
+                    channel: PricingSourceChannel::OpenRouter,
+                    entries,
+                    rate: rate.max(0.0),
+                    catalog_version: format!("openrouter-{now_date}"),
+                    downgraded: false,
+                    warning: None,
+                });
             }
         }
     }
@@ -382,8 +410,65 @@ fn fetch_remote_catalog(rate: f64) -> Option<TieredFetchOutcome> {
     None
 }
 
+fn fetch_custom_catalog(source: &str, rate: f64) -> Result<TieredFetchOutcome, String> {
+    let raw = if source.starts_with("http://") || source.starts_with("https://") {
+        fetch_url_text(source, FETCH_TIMEOUT_SECS, MAX_PRICING_RESPONSE_BYTES)?
+    } else {
+        let meta = std::fs::metadata(source).map_err(|e| format!("读取本地文件失败: {e}"))?;
+        if meta.len() > MAX_PRICING_RESPONSE_BYTES {
+            return Err(format!(
+                "本地价格文件超过 {} MiB 上限",
+                MAX_PRICING_RESPONSE_BYTES / (1024 * 1024)
+            ));
+        }
+        std::fs::read_to_string(source).map_err(|e| format!("读取本地文件失败: {e}"))?
+    };
+
+    let entries = parse_custom_pricing_json(&raw).map_err(|e| e.to_string())?;
+    let now_date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    Ok(TieredFetchOutcome {
+        channel: PricingSourceChannel::Custom,
+        entries,
+        rate: rate.max(0.0),
+        catalog_version: format!("custom-{now_date}"),
+        downgraded: false,
+        warning: None,
+    })
+}
+
 fn is_usable_reference(entry: &RemoteReferenceEntry) -> bool {
     entry.has_price() && !is_dirty_model_name(&entry.base_model_id)
+}
+
+fn downgraded_outcome(
+    rate: f64,
+    cached_entries: Vec<RemoteReferenceEntry>,
+    cache_warning: String,
+    bundled_warning: String,
+) -> TieredFetchOutcome {
+    let reference_cache: Vec<RemoteReferenceEntry> = cached_entries
+        .into_iter()
+        .filter(is_usable_reference)
+        .collect();
+    if reference_cache.is_empty() {
+        TieredFetchOutcome {
+            channel: PricingSourceChannel::Bundled,
+            entries: Vec::new(),
+            rate,
+            catalog_version: "bundled".to_string(),
+            downgraded: true,
+            warning: Some(bundled_warning),
+        }
+    } else {
+        TieredFetchOutcome {
+            channel: PricingSourceChannel::Cache,
+            entries: reference_cache,
+            rate,
+            catalog_version: format!("cache-{}", chrono::Utc::now().format("%Y-%m-%d")),
+            downgraded: true,
+            warning: Some(cache_warning),
+        }
+    }
 }
 
 /// 分层抓取内核：远端探测由 `remote` 提供（测试可注入离线实现，确定性覆盖兜底链路）。
@@ -398,35 +483,52 @@ where
     match remote() {
         Some(outcome) => outcome,
         None => {
-            let reference_cache: Vec<RemoteReferenceEntry> = cached_entries
-                .into_iter()
-                .filter(is_usable_reference)
-                .collect();
-            if reference_cache.is_empty() {
-                TieredFetchOutcome {
-                    channel: PricingSourceChannel::Bundled,
-                    entries: Vec::new(),
-                    rate,
-                    catalog_version: "bundled".to_string(),
-                    downgraded: true,
-                    warning: Some(
-                        "远端价格渠道均不可达，且本地无可用缓存，已降级使用内置价格目录"
-                            .to_string(),
-                    ),
-                }
-            } else {
-                let cache_count = reference_cache.len();
-                TieredFetchOutcome {
-                    channel: PricingSourceChannel::Cache,
-                    entries: reference_cache,
-                    rate,
-                    catalog_version: format!("cache-{}", chrono::Utc::now().format("%Y-%m-%d")),
-                    downgraded: true,
-                    warning: Some(format!(
-                        "远端价格渠道均不可达，已降级使用本地缓存的 {cache_count} 条参考价格"
-                    )),
-                }
-            }
+            let cache_count = cached_entries
+                .iter()
+                .filter(|entry| is_usable_reference(entry))
+                .count();
+            downgraded_outcome(
+                rate,
+                cached_entries,
+                format!("远端价格渠道均不可达，已降级使用本地缓存的 {cache_count} 条参考价格"),
+                "远端价格渠道均不可达，且本地无可用缓存，已降级使用内置价格目录".to_string(),
+            )
+        }
+    }
+}
+
+/// Fetches the pricing catalog for the resolved [`PricingCatalogSource`].
+///
+/// Default sources follow the built-in LiteLLM -> OpenRouter -> Cache -> Bundled
+/// fallback chain. Custom sources fetch strictly from the configured target and
+/// degrade directly to that source's scoped cache or the bundled seed without
+/// silently falling back to third-party mirrors.
+pub fn fetch_pricing_catalog_for_source(
+    source: &PricingCatalogSource,
+    rate: f64,
+    cached_entries: Vec<RemoteReferenceEntry>,
+) -> TieredFetchOutcome {
+    if source.is_default() {
+        return fetch_tiered_pricing_catalog_inner(rate, cached_entries, || {
+            fetch_remote_catalog(rate)
+        });
+    }
+
+    match fetch_custom_catalog(&source.source, rate) {
+        Ok(outcome) => outcome,
+        Err(reason) => {
+            let cache_count = cached_entries
+                .iter()
+                .filter(|entry| is_usable_reference(entry))
+                .count();
+            downgraded_outcome(
+                rate,
+                cached_entries,
+                format!(
+                    "自定义价格源拉取失败（{reason}），已降级使用本地缓存的 {cache_count} 条参考价格"
+                ),
+                format!("自定义价格源拉取失败（{reason}），且本地无可用缓存，已降级使用内置价格目录"),
+            )
         }
     }
 }
@@ -440,7 +542,7 @@ pub fn fetch_tiered_pricing_catalog(
     rate: f64,
     cached_entries: Vec<RemoteReferenceEntry>,
 ) -> TieredFetchOutcome {
-    fetch_tiered_pricing_catalog_inner(rate, cached_entries, || fetch_remote_catalog(rate))
+    fetch_pricing_catalog_for_source(&PricingCatalogSource::default(), rate, cached_entries)
 }
 
 /// Default exchange rate used when no live rate is available.

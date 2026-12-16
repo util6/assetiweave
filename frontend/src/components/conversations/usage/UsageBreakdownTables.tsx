@@ -5,7 +5,11 @@ import type {
   UsageProjectBreakdown,
   UsageSourceBreakdown,
 } from "../../../types/usage";
-import { formatChineseTokens, formatUsageCosts } from "../../../types/usage";
+import {
+  formatChineseTokens,
+  formatDisplayMoney,
+  formatUsageCosts,
+} from "../../../types/usage";
 import { cn } from "../../../lib/utils";
 import { abbreviateHomePath } from "../../../utils/path";
 import { TruncatedText } from "../../foundation/TruncatedText";
@@ -144,11 +148,20 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 <th scope="col" className="pb-2.5 pr-3 text-right">
                   参考单价
                 </th>
+                <th scope="col" className="pb-2.5 pr-3 text-right">
+                  API 单价
+                </th>
                 <th
                   scope="col"
-                  className="pb-2.5 pr-2 text-right font-bold text-primary"
+                  className="pb-2.5 pr-3 text-right font-bold text-primary"
                 >
                   预估费用
+                </th>
+                <th
+                  scope="col"
+                  className="pb-2.5 pr-2 text-right font-semibold text-on-surface-variant"
+                >
+                  API 理论价
                 </th>
               </tr>
             </thead>
@@ -156,7 +169,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
               {models.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     className="py-6 text-center text-caption text-on-surface-variant"
                   >
                     暂无模型用量记录
@@ -176,9 +189,20 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                     typeof m.unitPricePerMillion === "number" &&
                     (m.unitPricePerMillion > 0 ||
                       (m.unitPricePerMillion === 0 && m.costBasis !== "none"));
+                  const showApiUnitPrice =
+                    typeof m.apiUnitPricePerMillion === "number" &&
+                    (m.apiUnitPricePerMillion > 0 ||
+                      (m.apiUnitPricePerMillion === 0 &&
+                        m.apiCostBasis !== undefined &&
+                        m.apiCostBasis !== "none"));
                   const showCost =
                     typeof m.cost === "number" &&
                     (m.cost > 0 || m.costBasis !== "none");
+                  const showApiCost =
+                    typeof m.apiCost === "number" &&
+                    (m.apiCost > 0 ||
+                      (m.apiCostBasis !== undefined &&
+                        m.apiCostBasis !== "none"));
 
                   return (
                     <tr
@@ -236,11 +260,21 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                       </td>
                       <td className="py-2.5 pr-3 text-right font-mono text-caption text-on-surface-variant align-top">
                         {showUnitPrice
-                          ? `¥${m.unitPricePerMillion!.toFixed(2)}/M`
+                          ? `¥${formatDisplayMoney(m.unitPricePerMillion!)}/M`
                           : "-"}
                       </td>
-                      <td className="py-2.5 pr-2 text-right font-mono text-caption font-bold text-primary align-top">
-                        {showCost ? `¥${m.cost!.toFixed(2)}` : "-"}
+                      <td className="py-2.5 pr-3 text-right font-mono text-caption text-on-surface-variant align-top">
+                        {showApiUnitPrice
+                          ? `¥${formatDisplayMoney(m.apiUnitPricePerMillion!)}/M`
+                          : "-"}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono text-caption font-bold text-primary align-top">
+                        {showCost ? `¥${formatDisplayMoney(m.cost!)}` : "-"}
+                      </td>
+                      <td className="py-2.5 pr-2 text-right font-mono text-caption font-medium text-on-surface-variant align-top">
+                        {showApiCost
+                          ? `¥${formatDisplayMoney(m.apiCost!)}`
+                          : "-"}
                       </td>
                     </tr>
                   );
@@ -275,8 +309,11 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                   <th className="pb-3 pr-3 text-right font-bold">
                     合计 Tokens
                   </th>
-                  <th className="pb-3 pr-2 text-right font-bold text-primary">
+                  <th className="pb-3 pr-3 text-right font-bold text-primary">
                     预估费用
+                  </th>
+                  <th className="pb-3 pr-2 text-right font-semibold text-on-surface-variant">
+                    API 理论价
                   </th>
                 </tr>
               </thead>
@@ -284,7 +321,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 {sources.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="py-10 text-center text-caption text-on-surface-variant"
                     >
                       暂无实例用量记录
@@ -349,8 +386,11 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                         <td className="py-4.5 sm:py-5 pr-3 text-right font-mono text-body-sm font-bold text-on-surface align-middle">
                           {formatChineseTokens(s.totalTokens)}
                         </td>
-                        <td className="py-4.5 sm:py-5 pr-2 text-right font-mono text-body-md font-extrabold text-primary align-middle">
+                        <td className="py-4.5 sm:py-5 pr-3 text-right font-mono text-body-md font-extrabold text-primary align-middle">
                           {formatUsageCosts(s.costsByCurrency)}
+                        </td>
+                        <td className="py-4.5 sm:py-5 pr-2 text-right font-mono text-body-sm font-semibold text-on-surface-variant align-middle">
+                          {formatUsageCosts(s.apiCostsByCurrency ?? [])}
                         </td>
                       </tr>
                     );
@@ -411,6 +451,9 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 <th className="pb-2.5 pr-4 text-right font-bold text-primary">
                   预估费用
                 </th>
+                <th className="pb-2.5 pr-4 text-right font-semibold text-on-surface-variant">
+                  API 理论价
+                </th>
                 <th className="pb-2.5 pr-2 text-right font-semibold text-on-surface-variant">
                   请求数
                 </th>
@@ -420,7 +463,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
               {projects.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="py-6 text-center text-caption text-on-surface-variant"
                   >
                     暂无项目用量记录
@@ -491,6 +534,9 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                       </td>
                       <td className="py-2.5 pr-4 text-right font-mono text-caption font-bold text-primary">
                         {formatUsageCosts(p.costsByCurrency)}
+                      </td>
+                      <td className="py-2.5 pr-4 text-right font-mono text-caption font-semibold text-on-surface-variant">
+                        {formatUsageCosts(p.apiCostsByCurrency ?? [])}
                       </td>
                       <td className="py-2.5 pr-2 text-right font-mono text-caption text-on-surface-variant">
                         {p.requestsCount.toLocaleString()}
@@ -567,6 +613,9 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 <th className="pb-2.5 pr-4 text-right font-bold text-primary">
                   预估费用
                 </th>
+                <th className="pb-2.5 pr-4 text-right font-semibold text-on-surface-variant">
+                  API 理论价
+                </th>
                 <th className="pb-2.5 pr-2 text-right font-semibold text-on-surface-variant">
                   请求数
                 </th>
@@ -576,7 +625,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
               {dates.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="py-6 text-center text-caption text-on-surface-variant"
                   >
                     暂无每日用量记录
@@ -605,6 +654,9 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                     </td>
                     <td className="py-2.5 pr-4 text-right font-mono text-caption font-bold text-primary">
                       {formatUsageCosts(d.costsByCurrency)}
+                    </td>
+                    <td className="py-2.5 pr-4 text-right font-mono text-caption font-semibold text-on-surface-variant">
+                      {formatUsageCosts(d.apiCostsByCurrency ?? [])}
                     </td>
                     <td className="py-2.5 pr-2 text-right font-mono text-caption text-on-surface-variant">
                       {d.requestsCount.toLocaleString()}

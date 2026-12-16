@@ -24,7 +24,8 @@
 
 use super::pricing::{
     candidate_model_names, canonical_base_model, cny_multiplier, generate_hyphen_variant,
-    normalize_model_name, strip_date_suffix, MatchSource, PriceCatalog, RemoteReferenceEntry,
+    normalize_model_name, round_money, strip_date_suffix, MatchSource, PriceCatalog,
+    RemoteReferenceEntry,
 };
 use std::collections::HashMap;
 
@@ -108,7 +109,7 @@ impl EffectivePrices {
             + (usage.cache_write.max(0) as f64 / 1_000_000.0) * self.cache_write_per_million
             + (usage.reasoning.max(0) as f64 / 1_000_000.0) * self.reasoning_per_million
             + (usage.output.max(0) as f64 / 1_000_000.0) * self.output_per_million;
-        (total * 1_000_000.0).round() / 1_000_000.0
+        round_money(total)
     }
 }
 
@@ -315,6 +316,20 @@ impl LocalPricingResolver {
     /// from the raw display name. `None` means unmerged dirty text (or an explicit
     /// `auto` binding with no target).
     pub fn resolve(&self, provider: &str, raw_model: &str) -> Option<ResolvedLocalPrice> {
+        self.resolve_with_pricer(raw_model, |base| self.price_base(provider, base))
+    }
+
+    /// Two-phase pure API reference resolution: identity merge, then reference-only lookup
+    /// (`ref_raw_*` → bundled seed → unpriced), ignoring any `price_locked` / `override_*`.
+    pub fn resolve_reference(&self, provider: &str, raw_model: &str) -> Option<ResolvedLocalPrice> {
+        self.resolve_with_pricer(raw_model, |base| self.price_base_reference(provider, base))
+    }
+
+    fn resolve_with_pricer(
+        &self,
+        raw_model: &str,
+        pricer: impl FnOnce(&str) -> ResolvedLocalPrice,
+    ) -> Option<ResolvedLocalPrice> {
         // Phase 1 · identity merge.
         let (base, identity_source) = match self.resolve_identity(raw_model) {
             IdentityResolution::Ignored => return Some(ResolvedLocalPrice::ignored()),
@@ -325,8 +340,8 @@ impl LocalPricingResolver {
             } => (base_model_id, source),
         };
 
-        // Phase 2 · price the unique base (locked row → reference row → seed → unpriced).
-        let mut resolved = self.price_base(provider, &base);
+        // Phase 2 · price the unique base.
+        let mut resolved = pricer(&base);
         resolved.base_model_id = Some(base);
         resolved.match_source = match identity_source {
             MatchSource::ManualRebind => MatchSource::ManualRebind,
@@ -419,8 +434,22 @@ impl LocalPricingResolver {
 
     /// Prices one merged base: locked override → unlocked reference → seed → unpriced.
     fn price_base(&self, provider: &str, base_model_id: &str) -> ResolvedLocalPrice {
+        self.price_base_with_policy(provider, base_model_id, true)
+    }
+
+    /// Prices one merged base purely from API reference: unlocked reference → seed → unpriced.
+    fn price_base_reference(&self, provider: &str, base_model_id: &str) -> ResolvedLocalPrice {
+        self.price_base_with_policy(provider, base_model_id, false)
+    }
+
+    fn price_base_with_policy(
+        &self,
+        provider: &str,
+        base_model_id: &str,
+        allow_override: bool,
+    ) -> ResolvedLocalPrice {
         if let Some((row_base, row)) = self.find_base_row(base_model_id) {
-            if row.price_locked {
+            if allow_override && row.price_locked {
                 return self.override_resolution(row_base, row);
             }
             if let Some(resolved) = self.reference_resolution(row_base, row) {
@@ -446,11 +475,17 @@ impl LocalPricingResolver {
     fn override_resolution(&self, base: String, row: &LocalPricingRow) -> ResolvedLocalPrice {
         ResolvedLocalPrice {
             prices: EffectivePrices {
-                input_per_million: row.override_input_per_million.unwrap_or(0.0),
-                cache_read_per_million: row.override_cache_read_per_million.unwrap_or(0.0),
-                cache_write_per_million: row.override_cache_write_per_million.unwrap_or(0.0),
-                reasoning_per_million: row.override_reasoning_per_million.unwrap_or(0.0),
-                output_per_million: row.override_output_per_million.unwrap_or(0.0),
+                input_per_million: round_money(row.override_input_per_million.unwrap_or(0.0)),
+                cache_read_per_million: round_money(
+                    row.override_cache_read_per_million.unwrap_or(0.0),
+                ),
+                cache_write_per_million: round_money(
+                    row.override_cache_write_per_million.unwrap_or(0.0),
+                ),
+                reasoning_per_million: round_money(
+                    row.override_reasoning_per_million.unwrap_or(0.0),
+                ),
+                output_per_million: round_money(row.override_output_per_million.unwrap_or(0.0)),
             },
             base_model_id: Some(base),
             match_source: MatchSource::UserOverride,
@@ -474,14 +509,17 @@ impl LocalPricingResolver {
         let raw_output = row.ref_raw_output_per_million.unwrap_or(0.0);
         Some(ResolvedLocalPrice {
             prices: EffectivePrices {
-                input_per_million: raw_input * multiplier,
-                cache_read_per_million: row.ref_raw_cache_read_per_million.unwrap_or(0.0)
-                    * multiplier,
-                cache_write_per_million: row.ref_raw_cache_write_per_million.unwrap_or(0.0)
-                    * multiplier,
-                reasoning_per_million: row.ref_raw_reasoning_per_million.unwrap_or(0.0)
-                    * multiplier,
-                output_per_million: raw_output * multiplier,
+                input_per_million: round_money(raw_input * multiplier),
+                cache_read_per_million: round_money(
+                    row.ref_raw_cache_read_per_million.unwrap_or(0.0) * multiplier,
+                ),
+                cache_write_per_million: round_money(
+                    row.ref_raw_cache_write_per_million.unwrap_or(0.0) * multiplier,
+                ),
+                reasoning_per_million: round_money(
+                    row.ref_raw_reasoning_per_million.unwrap_or(0.0) * multiplier,
+                ),
+                output_per_million: round_money(raw_output * multiplier),
             },
             base_model_id: Some(base),
             match_source: MatchSource::AutoMatched,

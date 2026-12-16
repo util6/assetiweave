@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./runtime";
 import type { TaskView } from "../types/taskCenter";
+import { roundMoneyAmount } from "../types/usage";
 import type {
   BaseModelEntry,
   ModelPriceEntry,
@@ -26,6 +27,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
     reasoningTokens: 120000,
     requestsCount: 22938,
     costsByCurrency: [{ currency: "USD", amount: 555.6927 }],
+    apiCostsByCurrency: [{ currency: "USD", amount: 584.0827 }],
     costCoveredTokens: 3330000000,
     costCoverageRatio: 1.0,
     costCoveredRequests: 22938,
@@ -39,6 +41,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 392000,
       cacheTokens: 82404000,
       costsByCurrency: [{ currency: "USD", amount: 14.2 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 15.1 }],
     },
     {
       date: "2026-08-20",
@@ -48,6 +51,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 639000,
       cacheTokens: 317000000,
       costsByCurrency: [{ currency: "USD", amount: 54.8 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 57.6 }],
     },
     {
       date: "2026-08-25",
@@ -57,6 +61,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 658000,
       cacheTokens: 346000000,
       costsByCurrency: [{ currency: "USD", amount: 59.2 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 62.4 }],
     },
     {
       date: "2026-09-01",
@@ -66,6 +71,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 787000,
       cacheTokens: 337000000,
       costsByCurrency: [{ currency: "USD", amount: 58.1 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 61.3 }],
     },
     {
       date: "2026-09-08",
@@ -75,6 +81,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 37000,
       cacheTokens: 6849000,
       costsByCurrency: [{ currency: "USD", amount: 1.2 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 1.4 }],
     },
     {
       date: "2026-09-11",
@@ -84,6 +91,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 61000,
       cacheTokens: 17895000,
       costsByCurrency: [{ currency: "USD", amount: 3.1 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 3.5 }],
     },
     {
       date: "2026-09-14",
@@ -93,6 +101,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 38000,
       cacheTokens: 2832000,
       costsByCurrency: [{ currency: "USD", amount: 0.65 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 0.8 }],
     },
   ],
   models: [
@@ -108,9 +117,12 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       reasoningTokens: 80000,
       cacheTokens: 2665000000,
       cost: 450.2,
+      apiCost: 450.2,
       currency: "USD",
       costBasis: "official",
+      apiCostBasis: "catalog_estimated",
       unitPricePerMillion: 18.13,
+      apiUnitPricePerMillion: 18.13,
     },
     {
       model: "gemini-3.8-flash",
@@ -128,9 +140,12 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       reasoningTokens: 40000,
       cacheTokens: 535000000,
       cost: 95.4,
+      apiCost: 95.4,
       currency: "USD",
       costBasis: "catalog_estimated",
+      apiCostBasis: "catalog_estimated",
       unitPricePerMillion: 0.54,
+      apiUnitPricePerMillion: 0.54,
     },
     {
       model: "qwen-2.5-free",
@@ -144,9 +159,12 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       reasoningTokens: 0,
       cacheTokens: 18000000,
       cost: 0,
+      apiCost: 28.39,
       currency: "CNY",
       costBasis: "catalog_estimated",
+      apiCostBasis: "catalog_estimated",
       unitPricePerMillion: 0,
+      apiUnitPricePerMillion: 1.0,
     },
   ],
   sources: [
@@ -161,6 +179,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 7780000,
       cacheTokens: 3100000000,
       costsByCurrency: [{ currency: "USD", amount: 512.4 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 540.79 }],
       status: "active",
     },
     {
@@ -174,6 +193,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 120000,
       cacheTokens: 118000000,
       costsByCurrency: [{ currency: "USD", amount: 43.29 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 43.29 }],
       status: "active",
     },
   ],
@@ -186,6 +206,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 38000,
       cacheTokens: 2832000,
       costsByCurrency: [{ currency: "USD", amount: 0.65 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 0.8 }],
     },
     {
       date: "2026-09-11",
@@ -195,6 +216,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 61000,
       cacheTokens: 17895000,
       costsByCurrency: [{ currency: "USD", amount: 3.1 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 3.5 }],
     },
     {
       date: "2026-09-10",
@@ -204,6 +226,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 187000,
       cacheTokens: 18938000,
       costsByCurrency: [{ currency: "USD", amount: 3.5 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 3.9 }],
     },
     {
       date: "2026-09-09",
@@ -213,6 +236,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 50000,
       cacheTokens: 5218000,
       costsByCurrency: [{ currency: "USD", amount: 1.0 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 1.15 }],
     },
     {
       date: "2026-09-08",
@@ -222,6 +246,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 348000,
       cacheTokens: 81480000,
       costsByCurrency: [{ currency: "USD", amount: 14.1 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 14.8 }],
     },
     {
       date: "2026-09-07",
@@ -231,6 +256,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 62000,
       cacheTokens: 8352000,
       costsByCurrency: [{ currency: "USD", amount: 1.5 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 1.7 }],
     },
     {
       date: "2026-09-06",
@@ -240,6 +266,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 37000,
       cacheTokens: 6849000,
       costsByCurrency: [{ currency: "USD", amount: 1.2 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 1.4 }],
     },
     {
       date: "2026-09-05",
@@ -249,6 +276,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 14000,
       cacheTokens: 1330000,
       costsByCurrency: [{ currency: "USD", amount: 0.24 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 0.3 }],
     },
     {
       date: "2026-09-04",
@@ -258,6 +286,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 94000,
       cacheTokens: 17317000,
       costsByCurrency: [{ currency: "USD", amount: 3.1 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 3.45 }],
     },
     {
       date: "2026-09-03",
@@ -267,6 +296,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 144000,
       cacheTokens: 30313000,
       costsByCurrency: [{ currency: "USD", amount: 5.3 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 5.85 }],
     },
     {
       date: "2026-08-25",
@@ -276,6 +306,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 658000,
       cacheTokens: 346000000,
       costsByCurrency: [{ currency: "USD", amount: 59.2 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 62.4 }],
     },
   ],
   projects: [
@@ -289,6 +320,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 8000000,
       cacheTokens: 3100000000,
       costsByCurrency: [{ currency: "USD", amount: 530.5 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 558.89 }],
     },
     {
       projectPath: "__unassigned__",
@@ -300,6 +332,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       outputTokens: 1000000,
       cacheTokens: 118000000,
       costsByCurrency: [{ currency: "USD", amount: 25.19 }],
+      apiCostsByCurrency: [{ currency: "USD", amount: 25.19 }],
     },
   ],
 };
@@ -515,7 +548,9 @@ const mockPricingState: {
   modelTagAssignments: {},
 };
 
-function getOrderedMockTagIds(baseModelId: string | null | undefined): string[] {
+function getOrderedMockTagIds(
+  baseModelId: string | null | undefined,
+): string[] {
   if (!baseModelId) return [];
   const raw = mockPricingState.modelTagAssignments[baseModelId] ?? [];
   if (raw.length === 0 || mockPricingState.modelTags.length === 0) return [];
@@ -534,7 +569,9 @@ function findMockReferenceById(modelId: string): ModelPriceEntry | undefined {
   );
 }
 
-function findMockPatternMatch(normalizedName: string): ModelPriceEntry | undefined {
+function findMockPatternMatch(
+  normalizedName: string,
+): ModelPriceEntry | undefined {
   return MOCK_REFERENCE_MODELS.find((m) =>
     m.modelPatterns.some((pat) => {
       const p = pat.toLowerCase();
@@ -748,10 +785,7 @@ function buildMockRawModels(): RawModelBindingEntry[] {
 function buildMockBaseModels(
   rawModels: RawModelBindingEntry[],
 ): BaseModelEntry[] {
-  const byBase = new Map<
-    string,
-    { provider: string; rawModels: string[] }
-  >();
+  const byBase = new Map<string, { provider: string; rawModels: string[] }>();
 
   for (const raw of rawModels) {
     if (raw.isIgnored || !raw.matchedModelId) continue;
@@ -938,6 +972,11 @@ export async function saveModelPriceEntry(
         matchSource: "user_override",
         priceLocked: true,
         isIgnored: false,
+        inputPerMillion: roundMoneyAmount(entry.inputPerMillion),
+        cacheReadPerMillion: roundMoneyAmount(entry.cacheReadPerMillion),
+        cacheWritePerMillion: roundMoneyAmount(entry.cacheWritePerMillion),
+        outputPerMillion: roundMoneyAmount(entry.outputPerMillion),
+        reasoningPerMillion: roundMoneyAmount(entry.reasoningPerMillion),
       };
     }
     mockPricingState.activeChannel = "custom";

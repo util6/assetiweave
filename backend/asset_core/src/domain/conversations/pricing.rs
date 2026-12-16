@@ -11,6 +11,22 @@ pub const BUNDLED_MODEL_PRICES_JSON: &str =
 
 pub const DEFAULT_USD_TO_CNY_RATE: f64 = 7.25;
 
+/// Fixed maximum decimal places for every monetary value (CNY and source currency).
+///
+/// Prices are approximate display values; quantising at every persistence/write
+/// boundary removes binary float tails (e.g. `0.1359375000000001`) while still
+/// preserving sub-cent cache prices and future cheaper models.
+pub const MONEY_SCALE: f64 = 1_000_000.0;
+
+/// Rounds a monetary value to at most 6 decimal places using half-away-from-zero.
+/// Non-finite values are returned unchanged so validation can reject them upstream.
+pub fn round_money(value: f64) -> f64 {
+    if !value.is_finite() {
+        return value;
+    }
+    (value * MONEY_SCALE).round() / MONEY_SCALE
+}
+
 /// CNY multiplier for an amount quoted in `raw_currency`.
 ///
 /// USD amounts convert at the live USD→CNY rate; every other currency is assumed to
@@ -176,14 +192,14 @@ impl PriceCatalog {
                     provider: m.provider,
                     model_patterns: m.model_patterns,
                     currency: "CNY".to_string(),
-                    input_per_million: m.input_per_million * multiplier,
-                    cache_read_per_million: m.cache_read_per_million * multiplier,
-                    cache_write_per_million: m.cache_write_per_million * multiplier,
-                    output_per_million: m.output_per_million * multiplier,
-                    reasoning_per_million: m.reasoning_per_million * multiplier,
+                    input_per_million: round_money(m.input_per_million * multiplier),
+                    cache_read_per_million: round_money(m.cache_read_per_million * multiplier),
+                    cache_write_per_million: round_money(m.cache_write_per_million * multiplier),
+                    output_per_million: round_money(m.output_per_million * multiplier),
+                    reasoning_per_million: round_money(m.reasoning_per_million * multiplier),
                     raw_currency: Some(m.currency),
-                    raw_input_per_million: Some(m.input_per_million),
-                    raw_output_per_million: Some(m.output_per_million),
+                    raw_input_per_million: Some(round_money(m.input_per_million)),
+                    raw_output_per_million: Some(round_money(m.output_per_million)),
                     source_channel: "bundled".to_string(),
                 }
             })
@@ -314,7 +330,7 @@ impl PriceCatalog {
 
         Some(CostCalculation {
             catalog_version: self.catalog_version.clone(),
-            estimated_cost: (total_cost * 1_000_000.0).round() / 1_000_000.0,
+            estimated_cost: round_money(total_cost),
             currency: "CNY".to_string(),
         })
     }

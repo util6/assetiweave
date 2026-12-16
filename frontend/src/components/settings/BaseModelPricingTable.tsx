@@ -7,11 +7,13 @@ import { Badge } from "@/components/foundation/Badge";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
 import { PillTabs, type PillTabItem } from "@/components/common/PillTabs";
 import { ToolbarSearch } from "@/components/common/DataToolbar";
+import { formatMoneyAmount } from "@/types/usage";
 import type { BaseModelEntry, ModelPriceEntry } from "@/types/usage";
 import { notify } from "@/store/notifications/notificationStore";
 import {
   buildBaseModelPriceSavePayload,
   getBasePricingStatusMeta,
+  parseMoneyInput,
   isBaseModelUnpriced,
   matchesBaseModelQuery,
 } from "./modelManagementAdapters";
@@ -87,9 +89,9 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
   const handleStartEdit = (base: BaseModelEntry) => {
     setEditingBaseId(base.baseModelId);
     setEditDraft({
-      inputPerMillion: String(base.inputPerMillion),
-      outputPerMillion: String(base.outputPerMillion),
-      cacheReadPerMillion: String(base.cacheReadPerMillion),
+      inputPerMillion: formatMoneyAmount(base.inputPerMillion),
+      outputPerMillion: formatMoneyAmount(base.outputPerMillion),
+      cacheReadPerMillion: formatMoneyAmount(base.cacheReadPerMillion),
     });
   };
 
@@ -100,19 +102,12 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
 
   const handleSave = async (base: BaseModelEntry) => {
     if (!editDraft) return;
-    const inputVal = parseFloat(editDraft.inputPerMillion);
-    const outputVal = parseFloat(editDraft.outputPerMillion);
-    const cacheVal = parseFloat(editDraft.cacheReadPerMillion);
+    const inputVal = parseMoneyInput(editDraft.inputPerMillion);
+    const outputVal = parseMoneyInput(editDraft.outputPerMillion);
+    const cacheVal = parseMoneyInput(editDraft.cacheReadPerMillion);
 
-    if (
-      Number.isNaN(inputVal) ||
-      Number.isNaN(outputVal) ||
-      Number.isNaN(cacheVal) ||
-      inputVal < 0 ||
-      outputVal < 0 ||
-      cacheVal < 0
-    ) {
-      notify.error("单价必须为大于等于 0 的有效数字", {
+    if (inputVal === null || outputVal === null || cacheVal === null) {
+      notify.error("单价必须为大于等于 0 的数字，且最多保留 6 位小数", {
         dedupeKey: "model-pricing-save-error",
       });
       return;
@@ -245,7 +240,7 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
                         {isEditing && editDraft ? (
                           <Input
                             type="number"
-                            step="0.01"
+                            step="0.000001"
                             aria-label={`${base.baseModelId} 输入单价`}
                             value={editDraft.inputPerMillion}
                             onChange={(e) =>
@@ -257,14 +252,14 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
                             className="ml-auto h-9 w-24 rounded-xl text-right font-mono tabular-nums"
                           />
                         ) : (
-                          `¥${base.inputPerMillion.toFixed(2)}`
+                          `¥${formatMoneyAmount(base.inputPerMillion)}`
                         )}
                       </td>
                       <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {isEditing && editDraft ? (
                           <Input
                             type="number"
-                            step="0.01"
+                            step="0.000001"
                             aria-label={`${base.baseModelId} 输出单价`}
                             value={editDraft.outputPerMillion}
                             onChange={(e) =>
@@ -276,14 +271,14 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
                             className="ml-auto h-9 w-24 rounded-xl text-right font-mono tabular-nums"
                           />
                         ) : (
-                          `¥${base.outputPerMillion.toFixed(2)}`
+                          `¥${formatMoneyAmount(base.outputPerMillion)}`
                         )}
                       </td>
                       <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {isEditing && editDraft ? (
                           <Input
                             type="number"
-                            step="0.01"
+                            step="0.000001"
                             aria-label={`${base.baseModelId} 缓存读单价`}
                             value={editDraft.cacheReadPerMillion}
                             onChange={(e) =>
@@ -295,7 +290,7 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
                             className="ml-auto h-9 w-24 rounded-xl text-right font-mono tabular-nums"
                           />
                         ) : (
-                          `¥${base.cacheReadPerMillion.toFixed(2)}`
+                          `¥${formatMoneyAmount(base.cacheReadPerMillion)}`
                         )}
                       </td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">

@@ -4,8 +4,8 @@
 
 use crate::adapters::app_state::AppState;
 use crate::backend::application::conversations::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto, ModelTagDefinitionDto,
-    ModelTagUpsertInputDto,
+    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
+    ModelTagDefinitionDto, ModelTagUpsertInputDto,
 };
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{AppError, AppService};
@@ -58,6 +58,34 @@ pub(crate) async fn get_model_pricing_catalog(
 ) -> RuntimeAppResult<ModelPricingCatalogDto> {
     AppService::from_runtime(&state.runtime)
         .get_model_pricing_catalog()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn get_model_pricing_catalog_source(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<ModelPricingSourceDto> {
+    AppService::from_runtime(&state.runtime)
+        .get_model_pricing_catalog_source()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn set_model_pricing_catalog_source(
+    state: State<'_, AppState>,
+    source: String,
+) -> RuntimeAppResult<ModelPricingSourceDto> {
+    AppService::from_runtime(&state.runtime)
+        .set_model_pricing_catalog_source(source)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn reset_model_pricing_catalog_source(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<ModelPricingSourceDto> {
+    AppService::from_runtime(&state.runtime)
+        .reset_model_pricing_catalog_source()
         .await
 }
 

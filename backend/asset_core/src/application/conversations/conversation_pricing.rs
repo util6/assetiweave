@@ -20,11 +20,16 @@ use crate::backend::domain::conversations::pricing::{
     canonical_base_model, cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
 };
 use crate::backend::domain::conversations::usage::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto,
+    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
 };
 use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
 use crate::backend::infrastructure::conversations::pricing_fetcher::{
-    fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, TieredFetchOutcome,
+    fetch_pricing_catalog_for_source, fetch_usd_to_cny_rate, TieredFetchOutcome,
+    LITELLM_PRIMARY_URL,
+};
+use crate::backend::infrastructure::conversations::pricing_source::{
+    validate_pricing_catalog_source, PricingCatalogSource, MODEL_PRICING_SOURCE_ENV,
+    PRICING_CATALOG_SOURCE_SETTING_KEY,
 };
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
@@ -43,7 +48,8 @@ use crate::backend::store::conversations::model_tag_repo::{
     delete_model_tag_sqlx, load_model_tags_sqlx, save_model_tags_sqlx,
 };
 use crate::backend::store::conversations::pricing_repo::{
-    get_pricing_metadata_sqlx, load_usd_to_cny_rate_sqlx, set_pricing_metadata_sqlx,
+    delete_pricing_metadata_with_revision_sqlx, get_pricing_metadata_sqlx,
+    load_usd_to_cny_rate_sqlx, set_pricing_metadata_with_revision_sqlx,
 };
 use crate::backend::store::conversations::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
 use view::{build_pricing_catalog_views, ActivePricingContext};
@@ -138,6 +144,49 @@ impl AppService {
         })
     }
 
+    pub(crate) async fn resolve_pricing_catalog_source(&self) -> AppResult<PricingCatalogSource> {
+        let env = std::env::var(MODEL_PRICING_SOURCE_ENV).ok();
+        let stored =
+            get_pricing_metadata_sqlx(self.db.pool(), PRICING_CATALOG_SOURCE_SETTING_KEY).await?;
+        Ok(PricingCatalogSource::resolve(
+            None,
+            env.as_deref(),
+            stored.as_deref(),
+        ))
+    }
+
+    pub async fn get_model_pricing_catalog_source(&self) -> AppResult<ModelPricingSourceDto> {
+        let resolved = self.resolve_pricing_catalog_source().await?;
+        Ok(ModelPricingSourceDto {
+            source: resolved.source,
+            origin: resolved.origin.as_str().to_string(),
+            default_source: LITELLM_PRIMARY_URL.to_string(),
+        })
+    }
+
+    pub async fn set_model_pricing_catalog_source(
+        &self,
+        source: String,
+    ) -> AppResult<ModelPricingSourceDto> {
+        let validated = validate_pricing_catalog_source(&source).map_err(AppError::Validation)?;
+        set_pricing_metadata_with_revision_sqlx(
+            self.db.pool(),
+            PRICING_CATALOG_SOURCE_SETTING_KEY,
+            &validated,
+        )
+        .await?;
+        self.get_model_pricing_catalog_source().await
+    }
+
+    pub async fn reset_model_pricing_catalog_source(&self) -> AppResult<ModelPricingSourceDto> {
+        delete_pricing_metadata_with_revision_sqlx(
+            self.db.pool(),
+            PRICING_CATALOG_SOURCE_SETTING_KEY,
+        )
+        .await?;
+        self.get_model_pricing_catalog_source().await
+    }
+
     pub async fn set_model_pricing_exchange_rate(
         &self,
         rate: f64,
@@ -145,7 +194,12 @@ impl AppService {
         if !(rate.is_finite() && rate > 0.0) {
             return Err(AppError::Validation("汇率必须为正数".to_string()));
         }
-        set_pricing_metadata_sqlx(self.db.pool(), "usd_to_cny_rate", &rate.to_string()).await?;
+        set_pricing_metadata_with_revision_sqlx(
+            self.db.pool(),
+            "usd_to_cny_rate",
+            &rate.to_string(),
+        )
+        .await?;
         self.build_pricing_status().await
     }
 
@@ -185,9 +239,10 @@ impl AppService {
         raw_model: String,
         target_model_id: Option<String>,
     ) -> AppResult<ModelPricingStatusDto> {
-        let fetcher = network_pricing_fetcher(self.db_path.clone());
+        let source = self.resolve_pricing_catalog_source().await?;
+        let fetcher = network_pricing_fetcher(self.db_path.clone(), source.clone());
         let (status, _) = self
-            .rebind_model_pricing_alias_inner(raw_model, target_model_id, fetcher)
+            .rebind_model_pricing_alias_inner(raw_model, target_model_id, source, fetcher)
             .await?;
         Ok(status)
     }
@@ -205,14 +260,20 @@ impl AppService {
     where
         Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
-        self.rebind_model_pricing_alias_inner(raw_model, target_model_id, fetcher)
-            .await
+        self.rebind_model_pricing_alias_inner(
+            raw_model,
+            target_model_id,
+            PricingCatalogSource::default(),
+            fetcher,
+        )
+        .await
     }
 
     async fn rebind_model_pricing_alias_inner<Fetch>(
         &self,
         raw_model: String,
         target_model_id: Option<String>,
+        source: PricingCatalogSource,
         fetcher: Fetch,
     ) -> AppResult<(ModelPricingStatusDto, Option<TaskHandle<usize>>)>
     where
@@ -222,7 +283,7 @@ impl AppService {
         let status = self.apply_rebind_binding(raw_model.trim(), target).await?;
         let handle = match target {
             Some(target_id) => {
-                Some(self.spawn_rebind_pricing_task(target_id.to_string(), fetcher)?)
+                Some(self.spawn_rebind_pricing_task(target_id.to_string(), source, fetcher)?)
             }
             None => None,
         };
@@ -239,6 +300,7 @@ impl AppService {
     fn spawn_rebind_pricing_task<Fetch>(
         &self,
         target_id: String,
+        source: PricingCatalogSource,
         fetcher: Fetch,
     ) -> AppResult<TaskHandle<usize>>
     where
@@ -267,7 +329,7 @@ impl AppService {
             let count = {
                 let _fetch_stage = cx.enter_stage(stages::FETCH_PRICING);
                 service
-                    .ensure_target_priced_for_rebind(&target_id, fetcher)
+                    .ensure_target_priced_for_rebind(&target_id, source, fetcher)
                     .await
                     .map_err(InfraError::external)?
             };
@@ -759,15 +821,21 @@ fn bundled_prices_cny(base_id: &str, rate: f64) -> Option<LocalOverridePrice> {
 }
 
 /// The single production pricing fetcher: resolves the live rate (falling back to
-/// the stored one), loads the on-disk reference catalog, then runs the tiered remote
-/// chain. Shared by lazy pricing, rebind pricing and the explicit online sync.
+/// the stored one), loads the source-scoped on-disk reference catalog, then runs
+/// the configured source fetch. Shared by lazy pricing, rebind pricing and the
+/// explicit online sync.
 pub(crate) fn network_pricing_fetcher(
     db_path: PathBuf,
+    source: PricingCatalogSource,
 ) -> impl FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static {
     move |stored_rate| {
-        let rate = fetch_usd_to_cny_rate().unwrap_or(stored_rate);
-        let cache = PricingCache::for_db_path(&db_path).load();
-        let outcome = fetch_tiered_pricing_catalog(rate, cache.entries.clone());
+        let rate = if source.is_remote_http() {
+            fetch_usd_to_cny_rate().unwrap_or(stored_rate)
+        } else {
+            stored_rate
+        };
+        let cache = PricingCache::for_db_path_and_source(&db_path, &source).load();
+        let outcome = fetch_pricing_catalog_for_source(&source, rate, cache.entries.clone());
         (rate, outcome)
     }
 }
