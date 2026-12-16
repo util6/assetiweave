@@ -113,6 +113,22 @@ updated_at: 2026-10-27T02:00:00Z
     );
 }
 
+#[test]
+fn parse_session_markdown_normalizes_bom_crlf_and_lone_cr() {
+    let raw_content = "\u{feff}---\r\nsession_id: session-mixed\rproject_path: ~/proj\r\nupdated_at: 2026-10-27T02:00:00Z\r---\r\r# 会话\r## 🍂 待探索的悬空叶子节点 (Unexplored Branches)\r- [mixed#T1](aiwc://session/mixed/turn/1): 混合行尾符下的分支条目\r";
+
+    let parsed = parse_session_markdown(raw_content);
+
+    assert_eq!(parsed.session_id, "session-mixed");
+    assert_eq!(parsed.project_path.as_deref(), Some("~/proj"));
+    assert_eq!(parsed.updated_at, "2026-10-27T02:00:00Z");
+    assert_eq!(
+        parsed.unexplored_branches,
+        vec!["- [mixed#T1](aiwc://session/mixed/turn/1): 混合行尾符下的分支条目"]
+    );
+    assert!(parsed.completed_tasks.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn test_recent_and_project_workflow_projects_state_files() {
     let base = std::env::temp_dir().join(format!("assetiweave-proj-state-{}", Uuid::new_v4()));

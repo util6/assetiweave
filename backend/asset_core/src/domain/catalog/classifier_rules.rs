@@ -17,9 +17,23 @@ pub fn detect_format_from_extension(extension: &str) -> AssetFormat {
     }
 }
 
+/// Normalizes UTF-8 BOM and mixed line endings (CRLF / lone CR) to LF.
+///
+/// Skill frontmatter and resource files may come from Windows editors or
+/// cross-platform git checkouts; parsing helpers must see identical logical
+/// lines regardless of how the text file encodes line breaks.
+pub fn normalize_markdown_text(text: &str) -> String {
+    let text = text.trim_start_matches('\u{feff}');
+    if !text.contains('\r') {
+        return text.to_string();
+    }
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// Pure business rules for extracting asset description from plain text content.
 pub fn extract_description_from_text(text: &str) -> Option<String> {
-    for line in text.lines().map(str::trim) {
+    let normalized = normalize_markdown_text(text);
+    for line in normalized.lines().map(str::trim) {
         if line.is_empty()
             || line == "---"
             || line.starts_with('#')

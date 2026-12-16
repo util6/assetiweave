@@ -44,3 +44,33 @@ fn test_extract_description_from_text_empty() {
     assert_eq!(extract_description_from_text(""), None);
     assert_eq!(extract_description_from_text("# Only Title\n\n---"), None);
 }
+
+#[test]
+fn test_extract_description_normalizes_bom_crlf_and_lone_cr() {
+    let mixed = "\u{feff}---\r\nname: mixed-skill\rdescription: \"Mixed endings skill\"\r\n---\r# Header\r\nBody";
+    assert_eq!(
+        extract_description_from_text(mixed),
+        Some("Mixed endings skill".to_string())
+    );
+    assert_eq!(
+        extract_description_from_text(mixed),
+        extract_description_from_text(mixed),
+        "mixed line-ending extraction must be deterministic"
+    );
+
+    let paragraph_crlf = "# Title\r\n\r\nFirst paragraph.\r\nSecond line.";
+    assert_eq!(
+        extract_description_from_text(paragraph_crlf),
+        Some("First paragraph.".to_string())
+    );
+
+    let paragraph_lone_cr = "\u{feff}# Title\rFirst paragraph.\rSecond line.";
+    assert_eq!(
+        extract_description_from_text(paragraph_lone_cr),
+        Some("First paragraph.".to_string())
+    );
+
+    let bom_inserted = normalize_markdown_text(mixed);
+    assert!(!bom_inserted.starts_with('\u{feff}'));
+    assert!(!bom_inserted.contains('\r'));
+}
