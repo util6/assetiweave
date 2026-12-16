@@ -68,6 +68,17 @@ where
         .iter()
         .map(|source| (source.id.as_str(), source))
         .collect::<HashMap<_, _>>();
+    if enabled {
+        let mut seen = std::collections::BTreeSet::new();
+        let candidates = detail
+            .members
+            .iter()
+            .filter_map(|member| asset_by_id.get(member.asset_id.as_str()).copied())
+            .filter(|asset| seen.insert(asset.id.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        super::name_conflicts::ensure_no_asset_name_conflicts(&candidates, &sources)?;
+    }
     let total = detail.members.len();
     for (index, member) in detail.members.iter().enumerate() {
         before_item(index, total, &member.asset_id)?;

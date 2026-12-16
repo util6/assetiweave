@@ -88,6 +88,12 @@ impl CliError {
             ),
             // #348：`adapter enable/disable` 拿到空串 / 路径分隔符等不可写 id 时，
             // 后端归为 Validation；这是调用方参数问题，给稳定码与可执行的下一步。
+            // #462：挂载前同名冲突由 `asset_core` 共享预检返回结构化
+            // `conflicts` details，原样透传给脚本与 AI 裁决。
+            "asset_name_conflict" => (
+                "NAME_CONFLICT",
+                "rename or remove one of the conflicting assets, then retry",
+            ),
             "validation_error" => (
                 "INVALID_PARAMETER",
                 "run 'aiwc conversation adapter list' to see the installed adapter ids",

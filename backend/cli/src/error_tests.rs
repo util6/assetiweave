@@ -37,6 +37,24 @@ fn test_from_anyhow_maps_version_bump_required_with_details() {
 }
 
 #[test]
+fn test_from_anyhow_maps_asset_name_conflict_with_details() {
+    let err = domain_error(
+        "asset_name_conflict",
+        "asset name conflict: duplicate link name",
+        Some(serde_json::json!({
+            "conflicts": [{ "link_name": "same-name", "members": [] }]
+        })),
+    );
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "NAME_CONFLICT");
+    assert!(mapped.hint.unwrap().contains("conflicting"));
+    assert_eq!(
+        mapped.details.unwrap()["conflicts"][0]["link_name"],
+        "same-name"
+    );
+}
+
+#[test]
 fn test_from_anyhow_maps_version_downgrade() {
     let err = domain_error("conversation_adapter_version_downgrade", "too low", None);
     let mapped = CliError::from_anyhow(&err);
