@@ -8,6 +8,7 @@ use crate::error::CliError;
 use crate::render::core::CommandOutput;
 use crate::render::{self, OutputRenderer};
 use crate::service::skill::SkillListQuery;
+use crate::service::skill_mounts::SkillMountsQuery;
 use crate::service::CliService;
 use anyhow::Result;
 
@@ -61,6 +62,18 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
             }
             renderer.emit(CommandOutput::structured(view))?;
         }
+        SkillCommands::Mounts(m) => {
+            let view = service
+                .list_skill_mounts_view(SkillMountsQuery {
+                    profile_refs: m.profile,
+                    skill_refs: m.skill,
+                    group_refs: m.group,
+                    issues_only: m.issues_only,
+                    refresh: m.refresh,
+                })
+                .await?;
+            renderer.emit(CommandOutput::structured(view))?;
+        }
         SkillCommands::Backup(b) => {
             let view = service.backup_skills(b.skill_refs).await?;
             renderer.emit(CommandOutput::structured(view))?;
@@ -108,6 +121,9 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
                     return Err(err.into());
                 }
                 renderer.emit(CommandOutput::structured(view))?;
+            }
+            SkillGroupCommands::Switch(s) => {
+                skill_group::handle_group_switch(s, &service, renderer).await?
             }
             SkillGroupCommands::Member(member) => {
                 skill_group::handle_group_member(member, &service, renderer).await?

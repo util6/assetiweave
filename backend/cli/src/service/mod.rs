@@ -22,6 +22,8 @@ pub mod skill;
 pub mod skill_actions;
 pub mod skill_group;
 mod skill_group_support;
+pub mod skill_mounts;
+pub mod skill_switch;
 pub mod system;
 
 /// 会话搜索的 CLI 入参（定义在 [`conversation`] 子模块，这里保留原路径的再导出）。

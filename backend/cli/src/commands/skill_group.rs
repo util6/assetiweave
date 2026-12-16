@@ -7,7 +7,8 @@
 use crate::args::skill::{
     SkillGroupCreateArgs, SkillGroupDeleteArgs, SkillGroupListArgs, SkillGroupMemberAddArgs,
     SkillGroupMemberArgs, SkillGroupMemberCommands, SkillGroupMemberRemoveArgs,
-    SkillGroupMemberSetArgs, SkillGroupRuleArgs, SkillGroupShowArgs, SkillGroupUpdateArgs,
+    SkillGroupMemberSetArgs, SkillGroupRuleArgs, SkillGroupShowArgs, SkillGroupSwitchArgs,
+    SkillGroupUpdateArgs,
 };
 use crate::error::CliError;
 use crate::render::core::CommandOutput;
@@ -103,6 +104,21 @@ pub async fn handle_group_delete(
     let view = service
         .delete_skill_group_view(&args.group_ref, args.dry_run, args.yes)
         .await?;
+    renderer.emit(CommandOutput::structured(view))?;
+    Ok(())
+}
+
+pub async fn handle_group_switch(
+    args: SkillGroupSwitchArgs,
+    service: &CliService,
+    renderer: &OutputRenderer,
+) -> Result<()> {
+    let view = service
+        .switch_skill_group(args.group_refs, &args.profile, args.dry_run, args.yes)
+        .await?;
+    if let Some(err) = view.failure_error() {
+        return Err(err.into());
+    }
     renderer.emit(CommandOutput::structured(view))?;
     Ok(())
 }

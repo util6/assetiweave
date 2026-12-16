@@ -24,6 +24,9 @@ pub enum SkillCommands {
     #[command(about = "Unmount one or more skills from target profiles, or all managed mounts")]
     Unmount(SkillUnmountArgs),
 
+    #[command(about = "Inspect physical skill mount status across target profiles")]
+    Mounts(SkillMountsArgs),
+
     #[command(about = "Import a local skill directory into the backup library")]
     Import(SkillImportArgs),
 
@@ -236,6 +239,45 @@ pub struct SkillUnmountArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct SkillMountsArgs {
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        num_args = 1..,
+        help = "Filter by target profile ID, app kind, or unique name (repeatable)"
+    )]
+    pub profile: Vec<String>,
+
+    #[arg(
+        long = "skill",
+        value_name = "SKILL_REF",
+        num_args = 1..,
+        help = "Filter by skill reference (repeatable)"
+    )]
+    pub skill: Vec<String>,
+
+    #[arg(
+        long = "group",
+        value_name = "GROUP_REF",
+        num_args = 1..,
+        help = "Filter by resolved skill group members (repeatable)"
+    )]
+    pub group: Vec<String>,
+
+    #[arg(
+        long = "issues-only",
+        help = "Show only conflict and broken physical mount states"
+    )]
+    pub issues_only: bool,
+
+    #[arg(
+        long,
+        help = "Refresh physical mount observations and persist the snapshot before listing"
+    )]
+    pub refresh: bool,
+}
+
+#[derive(Args, Debug)]
 pub struct SkillImportArgs {
     #[arg(long, help = "Directory path containing SKILL.md")]
     pub from: String,
@@ -303,6 +345,11 @@ pub enum SkillGroupCommands {
 
     #[command(about = "Unmount one or more skill groups from one or more target profiles")]
     Unmount(SkillGroupUnmountArgs),
+
+    #[command(
+        about = "Switch a target profile's exclusive mount scene to the union of skill groups"
+    )]
+    Switch(SkillGroupSwitchArgs),
 
     #[command(about = "Manage manual members of a skill group")]
     Member(SkillGroupMemberArgs),
@@ -566,4 +613,31 @@ pub struct SkillGroupUnmountArgs {
 
     #[arg(long, help = "Preview union unmount plan without removing symlinks")]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupSwitchArgs {
+    #[arg(
+        required = true,
+        value_name = "GROUP_REF",
+        help = "Skill group ID or unique case-insensitive group name"
+    )]
+    pub group_refs: Vec<String>,
+
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        required = true,
+        help = "Target profile ID, app kind, or unique name"
+    )]
+    pub profile: String,
+
+    #[arg(
+        long,
+        help = "Preview the exclusive mount switch plan (keep/mount/unmount/skipped) without side effects"
+    )]
+    pub dry_run: bool,
+
+    #[arg(long, help = "Confirm and apply the exclusive mount switch")]
+    pub yes: bool,
 }
