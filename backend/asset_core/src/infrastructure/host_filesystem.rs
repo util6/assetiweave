@@ -308,7 +308,7 @@ fn create_symlink_with_kind(source: &Path, target: &Path, kind: SymlinkKind) -> 
 }
 
 #[cfg(any(windows, test))]
-fn format_symlink_error(platform: HostPlatform, error: std::io::Error) -> String {
+pub(crate) fn format_symlink_error(platform: HostPlatform, error: std::io::Error) -> String {
     if platform == HostPlatform::Windows && error.raw_os_error() == Some(1314) {
         return format!(
             "Windows symlink creation requires Developer Mode or elevated permissions: {error}"

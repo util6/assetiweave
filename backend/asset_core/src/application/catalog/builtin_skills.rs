@@ -277,10 +277,7 @@ fn validate_embedded_skill_frontmatter(
 }
 
 fn normalize_embedded_skill_text(skill: &str) -> String {
-    skill
-        .trim_start_matches('\u{feff}')
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
+    crate::backend::domain::normalize_markdown_text(skill)
 }
 
 fn embedded_fingerprint() -> String {

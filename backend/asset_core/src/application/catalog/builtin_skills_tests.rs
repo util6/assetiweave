@@ -155,10 +155,20 @@ fn exposes_a_fixed_read_only_system_skill_source() {
 
 #[test]
 fn normalizes_bom_crlf_and_lone_cr_before_validating_frontmatter() {
-    let skill =
-        "\u{feff}---\r\nname: sample-skill\rdescription: A sample skill.\r\n---\r# Sample Skill";
+    let fixtures = [
+        "\u{feff}---\r\nname: sample-skill\rdescription: A sample skill.\r\n---\r# Sample Skill",
+        "---\rname: sample-skill\rdescription: A sample skill.\r---\r# Sample Skill",
+        "\u{feff}---\r\nname: sample-skill\ndescription: A sample skill.\r---\n# Sample Skill",
+    ];
 
-    assert!(validate_embedded_skill_frontmatter(skill, "sample-skill", "sample-dir").is_ok());
+    for skill in fixtures {
+        assert!(validate_embedded_skill_frontmatter(skill, "sample-skill", "sample-dir").is_ok());
+        assert_eq!(
+            parse_embedded_skill_frontmatter(skill),
+            Some(("sample-skill".to_string(), "A sample skill.".to_string())),
+            "frontmatter parser must normalize mixed line endings: {skill:?}"
+        );
+    }
 }
 
 #[test]
