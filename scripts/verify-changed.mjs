@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { analyzeImpact, resolveImpactFromGit } from "./change-impact.mjs";
+import { analyzeImpact, normalizeRepoPath, resolveImpactFromGit } from "./change-impact.mjs";
 
 const GIB = 1024 * 1024 * 1024;
 const DEFAULT_STEP_TIMEOUT_MS = 10 * 60 * 1000;
@@ -48,27 +48,152 @@ export function computeConcurrencyBudget({
   return Math.max(1, Math.min(cpuCap, memCap, hardCap));
 }
 
-export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT_MS } = {}) {
-  if (!impact || impact.mode === "none") {
-    return [];
+const FRONTEND_TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx)$/;
+const FRONTEND_IMPORT_SPECIFIER_PATTERN =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bvi\.(?:mock|doMock|importActual|importMock)\(\s*)["']([^"']+)["']/g;
+
+export function isCiEnvironment(env = process.env) {
+  const isTruthy = (value) => {
+    const normalized = String(value ?? "").trim().toLowerCase();
+    return normalized !== "" && normalized !== "0" && normalized !== "false";
+  };
+  return isTruthy(env.CI) || isTruthy(env.GITHUB_ACTIONS);
+}
+
+function walkFrontendSourceFiles(directory, cwd) {
+  const files = [];
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...walkFrontendSourceFiles(entryPath, cwd));
+    } else if (entry.isFile() && /\.(?:ts|tsx|js|jsx)$/.test(entry.name)) {
+      files.push(path.relative(cwd, entryPath).replace(/\\/g, "/"));
+    }
+  }
+  return files;
+}
+
+function resolveFrontendImport(fromRepoPath, specifier, sourceFileSet) {
+  let base;
+  if (specifier.startsWith("@/")) {
+    base = `frontend/src/${specifier.slice(2)}`;
+  } else if (specifier.startsWith(".")) {
+    base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRepoPath), specifier));
+  } else {
+    return null;
+  }
+  if (!base.startsWith("frontend/")) return null;
+
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.js`,
+    `${base}.jsx`,
+    `${base}.json`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+    `${base}/index.js`,
+    `${base}/index.jsx`,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate.startsWith("frontend/")) continue;
+    if (sourceFileSet.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Resolve changed frontend files to related Vitest test files via colocated naming
+ * and the static import graph. Unmapped changes signal a conservative full-suite fallback.
+ */
+export function resolveRelatedFrontendTests(changedFiles = [], { cwd = process.cwd() } = {}) {
+  const normalized = [...new Set((changedFiles ?? []).map(normalizeRepoPath).filter(Boolean))].sort();
+  const frontendChanged = normalized.filter((filePath) => filePath.startsWith("frontend/"));
+  if (frontendChanged.length === 0) {
+    return { tests: [], unmapped: [], fallbackToFullSuite: true };
   }
 
-  const steps = [];
+  const sourceRoot = path.join(cwd, "frontend", "src");
+  const sourceFiles = fs.existsSync(sourceRoot) ? walkFrontendSourceFiles(sourceRoot, cwd) : [];
+  const sourceFileSet = new Set(sourceFiles);
+  const importersByTarget = new Map();
+  for (const fromFile of sourceFiles) {
+    let content = "";
+    try {
+      content = fs.readFileSync(path.join(cwd, fromFile), "utf8");
+    } catch {
+      continue;
+    }
+    FRONTEND_IMPORT_SPECIFIER_PATTERN.lastIndex = 0;
+    let match;
+    while ((match = FRONTEND_IMPORT_SPECIFIER_PATTERN.exec(content)) !== null) {
+      const target = resolveFrontendImport(fromFile, match[1], sourceFileSet);
+      if (!target) continue;
+      let importers = importersByTarget.get(target);
+      if (!importers) {
+        importers = new Set();
+        importersByTarget.set(target, importers);
+      }
+      importers.add(fromFile);
+    }
+  }
+
+  const tests = new Set();
+  const unmapped = [];
+  for (const relPath of frontendChanged) {
+    const mapped = new Set();
+    if (FRONTEND_TEST_FILE_PATTERN.test(relPath)) {
+      if (sourceFileSet.has(relPath)) {
+        mapped.add(relPath);
+      }
+    } else {
+      const baseMatch = relPath.match(/\.(?:ts|tsx|js|jsx)$/);
+      if (baseMatch) {
+        const base = relPath.slice(0, -baseMatch[0].length);
+        for (const suffix of [".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx"]) {
+          const candidate = `${base}${suffix}`;
+          if (sourceFileSet.has(candidate)) {
+            mapped.add(candidate);
+          }
+        }
+      }
+      const visited = new Set([relPath]);
+      const queue = [relPath];
+      while (queue.length > 0) {
+        const current = queue.shift();
+        for (const importer of importersByTarget.get(current) ?? []) {
+          if (visited.has(importer)) continue;
+          visited.add(importer);
+          if (FRONTEND_TEST_FILE_PATTERN.test(importer)) {
+            mapped.add(importer);
+          } else {
+            queue.push(importer);
+          }
+        }
+      }
+    }
+
+    if (mapped.size === 0) {
+      unmapped.push(relPath);
+    } else {
+      for (const testFile of mapped) tests.add(testFile);
+    }
+  }
+
+  return {
+    tests: [...tests].sort(),
+    unmapped,
+    fallbackToFullSuite: unmapped.length > 0,
+  };
+}
+
+function buildFrontendSteps(impact, { timeoutMs, full, ci, cwd }) {
   const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-  const cargoCmd = "cargo";
+  const fullVerification = Boolean(full) || Boolean(impact.is_full) || Boolean(ci);
 
-  if (impact.run_guards) {
-    steps.push({
-      id: "guards:test",
-      label: "Repository static guards",
-      command: pnpmCmd,
-      args: ["guards:test"],
-      timeoutMs,
-    });
-  }
-
-  if (impact.run_frontend) {
-    steps.push(
+  if (fullVerification) {
+    return [
       {
         id: "frontend:lint",
         label: "Frontend ESLint",
@@ -121,7 +246,84 @@ export function buildVerificationPlan(impact, { timeoutMs = DEFAULT_STEP_TIMEOUT
         mutexGroup: "frontend-test",
         timeoutMs,
       },
-    );
+    ];
+  }
+
+  const related = resolveRelatedFrontendTests(impact.changed_files ?? [], { cwd });
+  const testStep = related.fallbackToFullSuite
+    ? {
+        id: "frontend:test",
+        label: "Frontend Vitest suite (fallback for unmapped changes)",
+        command: pnpmCmd,
+        args: ["test"],
+        mutexGroup: "frontend-test",
+        timeoutMs,
+      }
+    : {
+        id: "frontend:test:related",
+        label: `Frontend related Vitest tests (${related.tests.length})`,
+        command: pnpmCmd,
+        args: ["test", ...related.tests.map((testFile) => testFile.replace(/^frontend\//, ""))],
+        mutexGroup: "frontend-test",
+        timeoutMs,
+      };
+
+  return [
+    {
+      id: "frontend:lint",
+      label: "Frontend ESLint",
+      command: pnpmCmd,
+      args: ["lint"],
+      timeoutMs,
+    },
+    {
+      id: "frontend:format",
+      label: "Frontend formatting check",
+      command: pnpmCmd,
+      args: ["format:check"],
+      timeoutMs,
+    },
+    {
+      id: "frontend:typecheck",
+      label: "Frontend TypeScript check",
+      command: pnpmCmd,
+      args: ["typecheck"],
+      mutexGroup: "frontend-test",
+      timeoutMs,
+    },
+    testStep,
+  ];
+}
+
+export function buildVerificationPlan(
+  impact,
+  {
+    timeoutMs = DEFAULT_STEP_TIMEOUT_MS,
+    full = false,
+    ci = isCiEnvironment(),
+    cwd = process.cwd(),
+  } = {},
+) {
+  if (!impact || impact.mode === "none") {
+    return [];
+  }
+
+  const steps = [];
+  const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  const cargoCmd = "cargo";
+
+  if (impact.run_guards) {
+    steps.push({
+      id: "guards:test",
+      label: "Repository static guards",
+      command: pnpmCmd,
+      args: ["guards:test"],
+      timeoutMs,
+    });
+  }
+
+  if (impact.run_frontend) {
+    steps.push(...buildFrontendSteps(impact, { timeoutMs, full, ci, cwd }));
   }
 
   if (impact.run_web_companion) {
@@ -561,6 +763,8 @@ export async function runVerification({
   plan: providedPlan,
   budget,
   timeoutMs = DEFAULT_STEP_TIMEOUT_MS,
+  full = false,
+  ci = isCiEnvironment(),
   useCache = true,
   cachePath = defaultCachePath(cwd),
   executor = spawnProcessStep,
@@ -568,7 +772,7 @@ export async function runVerification({
   const impact =
     providedImpact ??
     (files !== undefined ? analyzeImpact(files) : resolveImpactFromGit({ cwd, base }));
-  const plan = providedPlan ?? buildVerificationPlan(impact, { timeoutMs });
+  const plan = providedPlan ?? buildVerificationPlan(impact, { timeoutMs, full, ci, cwd });
   const concurrency = computeConcurrencyBudget(budget);
   const fingerprint = computeFingerprint({ cwd, impact, plan });
 
@@ -630,12 +834,13 @@ export async function runVerification({
   };
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const opts = {
     cwd: process.cwd(),
     base: undefined,
     files: undefined,
     compact: false,
+    full: false,
     useCache: true,
     dryRun: false,
     timeoutMs: DEFAULT_STEP_TIMEOUT_MS,
@@ -652,6 +857,7 @@ function parseCliArgs(argv) {
       const raw = argv[++i];
       opts.files = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : [];
     } else if (arg === "--compact") opts.compact = true;
+    else if (arg === "--full") opts.full = true;
     else if (arg === "--no-cache" || arg === "--force") opts.useCache = false;
     else if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--timeout-ms" && argv[i + 1]) opts.timeoutMs = Number(argv[++i]);
@@ -667,19 +873,29 @@ async function main() {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      "Usage: node scripts/verify-changed.mjs [--base <ref>] [--files <a,b>] [--compact] [--no-cache] [--dry-run] [--timeout-ms <ms>] [--max-concurrency <n>] [--format json|text]",
+      [
+        "Usage: node scripts/verify-changed.mjs [--base <ref>] [--files <a,b>] [--full] [--compact] [--no-cache] [--dry-run] [--timeout-ms <ms>] [--max-concurrency <n>] [--format json|text]",
+        "  --full  Run complete frontend verification (full Vitest suite, knip, artifacts tests, production build) instead of the dev fast-track",
+      ].join("\n"),
     );
     return;
   }
+
+  const ci = isCiEnvironment();
 
   if (args.dryRun) {
     const impact =
       args.files !== undefined
         ? analyzeImpact(args.files)
         : resolveImpactFromGit({ cwd: args.cwd, base: args.base });
-    const plan = buildVerificationPlan(impact, { timeoutMs: args.timeoutMs });
+    const plan = buildVerificationPlan(impact, {
+      timeoutMs: args.timeoutMs,
+      full: args.full,
+      ci,
+      cwd: args.cwd,
+    });
     const concurrency = computeConcurrencyBudget({ maxConcurrency: args.maxConcurrency });
-    console.log(JSON.stringify({ impact, concurrency, plan }, null, 2));
+    console.log(JSON.stringify({ impact, concurrency, full: args.full, ci, plan }, null, 2));
     return;
   }
 
@@ -688,6 +904,8 @@ async function main() {
     base: args.base,
     files: args.files,
     timeoutMs: args.timeoutMs,
+    full: args.full,
+    ci,
     useCache: args.useCache,
     budget: args.maxConcurrency ? { maxConcurrency: args.maxConcurrency } : undefined,
   });
