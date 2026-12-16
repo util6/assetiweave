@@ -31,12 +31,12 @@ pub async fn handle_overview(renderer: &OutputRenderer) -> Result<()> {
     Ok(())
 }
 
-pub async fn handle_profile(args: ProfileArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_profile(args: ProfileArgs, renderer: &OutputRenderer) -> Result<()> {
     let service = CliService::bootstrap().await?;
     match args.command {
         ProfileCommands::List => {
-            let profiles = service.list_profiles()?;
-            render::render_profiles(&profiles, format);
+            let view = service.list_profile_view().await?;
+            renderer.emit(CommandOutput::structured(view))?;
         }
     }
     Ok(())

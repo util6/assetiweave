@@ -4,11 +4,14 @@ use crate::args::skill::{
 };
 use crate::args::{asset::AssetArgs, skill::SkillArgs, OutputFormat};
 use crate::error::CliError;
-use crate::render;
+use crate::render::core::CommandOutput;
+use crate::render::{self, OutputRenderer};
+use crate::service::skill::SkillListQuery;
 use crate::service::CliService;
 use anyhow::Result;
 
-pub async fn handle_skill(args: SkillArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<()> {
+    let format = renderer.format();
     match args.command {
         SkillCommands::Builtin(b) => match b.command {
             SkillBuiltinCommands::List => {
@@ -29,9 +32,15 @@ pub async fn handle_skill(args: SkillArgs, format: OutputFormat) -> Result<()> {
     let service = CliService::bootstrap().await?;
     match args.command {
         SkillCommands::Builtin(_) | SkillCommands::Read(_) => unreachable!(),
-        SkillCommands::List => {
-            let skills = service.list_skills().await?;
-            render::render_skills(&skills, format);
+        SkillCommands::List(list) => {
+            let query = SkillListQuery {
+                sources: list.source,
+                group: list.group,
+                origin: list.origin.map(|filter| filter.source_origin()),
+                query: list.query,
+            };
+            let view = service.list_skill_view(query).await?;
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Mount(m) => {
             let res = service

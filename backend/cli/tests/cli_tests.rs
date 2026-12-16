@@ -37,6 +37,9 @@ mod json_gate_cli_tests;
 #[path = "cli_tests/provider_cli_tests.rs"]
 mod provider_cli_tests;
 
+#[path = "cli_tests/skill_cli_tests.rs"]
+mod skill_cli_tests;
+
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI
     // invocations inside one test still share state when the scenario requires it.
