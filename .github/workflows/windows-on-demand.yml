@@ -104,14 +104,14 @@ jobs:
           TEST_FILTER: ${{ inputs.test_filter }}
         run: |
           set -euo pipefail
-          args=(run --profile ci)
+          cargo_args=(--profile ci)
           if [[ -n "$TARGET_CRATE" ]]; then
-            args+=(-p "$TARGET_CRATE")
+            cargo_args+=(-p "$TARGET_CRATE")
           fi
           if [[ -n "$TEST_FILTER" ]]; then
-            args+=(-E "$TEST_FILTER")
+            cargo_args+=(-E "$TEST_FILTER")
           fi
-          cargo nextest "${args[@]}"
+          cargo nextest run "${cargo_args[@]}"
 
       - name: Check and test conversation adapters
         if: ${{ inputs.run_conversation_adapters }}

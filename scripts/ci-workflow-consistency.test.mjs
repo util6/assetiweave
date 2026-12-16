@@ -237,9 +237,9 @@ test("windows-on-demand workflow validates dispatch inputs through env and scope
   const testStep = extractStepBlock(yaml, "Test Rust scope");
   assert.match(testStep, /TARGET_CRATE:\s*\$\{\{\s*inputs\.target_crate\s*\}\}/);
   assert.match(testStep, /TEST_FILTER:\s*\$\{\{\s*inputs\.test_filter\s*\}\}/);
-  assert.match(testStep, /cargo nextest "\$\{args\[@\]\}"/);
-  assert.match(testStep, /args\+=\(-p "\$TARGET_CRATE"\)/);
-  assert.match(testStep, /args\+=\(-E "\$TEST_FILTER"\)/);
+  assert.match(testStep, /cargo nextest run "\$\{cargo_args\[@\]\}"/);
+  assert.match(testStep, /cargo_args\+=\(-p "\$TARGET_CRATE"\)/);
+  assert.match(testStep, /cargo_args\+=\(-E "\$TEST_FILTER"\)/);
   assert.match(testStep, /--profile ci/);
   assert.doesNotMatch(
     extractRunScript(testStep),
