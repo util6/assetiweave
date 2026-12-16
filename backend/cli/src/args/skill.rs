@@ -249,16 +249,19 @@ pub struct SkillGroupArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillGroupCommands {
-    #[command(about = "List skill groups")]
-    List,
+    #[command(about = "List skill groups with member counts and optional profile mount coverage")]
+    List(SkillGroupListArgs),
 
-    #[command(about = "Show details of a skill group")]
+    #[command(about = "Show a skill group with rules, resolved members, and name conflicts")]
     Show(SkillGroupShowArgs),
 
-    #[command(about = "Create a new skill group")]
+    #[command(about = "Create a skill group with dynamic rules and optional initial members")]
     Create(SkillGroupCreateArgs),
 
-    #[command(about = "Delete a skill group")]
+    #[command(about = "Update a skill group's fields and dynamic rules")]
+    Update(SkillGroupUpdateArgs),
+
+    #[command(about = "Preview or delete a skill group (requires --yes to delete)")]
     Delete(SkillGroupDeleteArgs),
 
     #[command(about = "Mount all skills in a group to a target profile")]
@@ -266,30 +269,219 @@ pub enum SkillGroupCommands {
 
     #[command(about = "Unmount all skills in a group from a target profile")]
     Unmount(SkillGroupUnmountArgs),
+
+    #[command(about = "Manage manual members of a skill group")]
+    Member(SkillGroupMemberArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupListArgs {
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        help = "Target profile ID or unique app/name for mount coverage"
+    )]
+    pub profile: Option<String>,
 }
 
 #[derive(Args, Debug)]
 pub struct SkillGroupShowArgs {
-    #[arg(help = "Skill group identifier")]
-    pub group_id: String,
+    #[arg(value_name = "GROUP_REF", help = "Skill group ID or unique group name")]
+    pub group_ref: String,
+}
+
+/// 资产分组动态规则的共享选项（`--source` / `--glob` / `--name-contains`）。
+#[derive(Args, Debug, Clone, Default)]
+pub struct SkillGroupRuleArgs {
+    #[arg(
+        long = "source",
+        value_name = "SOURCE_REF",
+        num_args = 1..,
+        help = "Rule source ID or unique case-insensitive source name (repeatable)"
+    )]
+    pub sources: Vec<String>,
+
+    #[arg(
+        long = "glob",
+        value_name = "GLOB",
+        num_args = 1..,
+        help = "Rule relative-path glob matched against skill paths (repeatable)"
+    )]
+    pub globs: Vec<String>,
+
+    #[arg(
+        long = "name-contains",
+        value_name = "TEXT",
+        help = "Rule case-insensitive keyword matched against skill names"
+    )]
+    pub name_contains: Option<String>,
+}
+
+impl SkillGroupRuleArgs {
+    pub fn is_provided(&self) -> bool {
+        !self.sources.is_empty() || !self.globs.is_empty() || self.name_contains.is_some()
+    }
 }
 
 #[derive(Args, Debug)]
 pub struct SkillGroupCreateArgs {
-    #[arg(long, help = "Group display name")]
+    #[arg(long, value_name = "NAME", help = "Skill group display name")]
     pub name: String,
 
-    #[arg(long, help = "Group description")]
+    #[arg(long, value_name = "TEXT", help = "Skill group description")]
     pub description: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "COLOR",
+        help = "Skill group color (default #10b981)"
+    )]
+    pub color: Option<String>,
+
+    #[arg(
+        long,
+        conflicts_with = "disabled",
+        help = "Create the group enabled (default)"
+    )]
+    pub enabled: bool,
+
+    #[arg(long, conflicts_with = "enabled", help = "Create the group disabled")]
+    pub disabled: bool,
+
+    #[command(flatten)]
+    pub rules: SkillGroupRuleArgs,
+
+    #[arg(
+        long = "member",
+        value_name = "SKILL_REF",
+        num_args = 1..,
+        help = "Initial manual member skill reference (repeatable)"
+    )]
+    pub members: Vec<String>,
+
+    #[arg(
+        long = "members-stdin",
+        help = "Read additional skill references from stdin (JSON string array or one per line)"
+    )]
+    pub members_stdin: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupUpdateArgs {
+    #[arg(value_name = "GROUP_REF", help = "Skill group ID or unique group name")]
+    pub group_ref: String,
+
+    #[arg(long, value_name = "NAME", help = "New skill group display name")]
+    pub name: Option<String>,
+
+    #[arg(long, value_name = "TEXT", help = "New skill group description")]
+    pub description: Option<String>,
+
+    #[arg(long, value_name = "COLOR", help = "New skill group color")]
+    pub color: Option<String>,
+
+    #[arg(long, conflicts_with = "disabled", help = "Enable the group")]
+    pub enabled: bool,
+
+    #[arg(long, conflicts_with = "enabled", help = "Disable the group")]
+    pub disabled: bool,
+
+    #[command(flatten)]
+    pub rules: SkillGroupRuleArgs,
+
+    #[arg(
+        long = "clear-rules",
+        help = "Replace dynamic rules with an empty rule set"
+    )]
+    pub clear_rules: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct SkillGroupDeleteArgs {
-    #[arg(help = "Skill group identifier to delete")]
-    pub group_id: String,
+    #[arg(value_name = "GROUP_REF", help = "Skill group ID or unique group name")]
+    pub group_ref: String,
 
-    #[arg(long, help = "Confirm deletion without prompt")]
+    #[arg(long, help = "Preview deletion without modifying the database")]
+    pub dry_run: bool,
+
+    #[arg(long, help = "Confirm and permanently delete the skill group")]
     pub yes: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupMemberArgs {
+    #[command(subcommand)]
+    pub command: SkillGroupMemberCommands,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SkillGroupMemberCommands {
+    #[command(about = "List resolved members of a skill group")]
+    List(SkillGroupShowArgs),
+
+    #[command(about = "Add manual members to a skill group (idempotent)")]
+    Add(SkillGroupMemberAddArgs),
+
+    #[command(about = "Remove manual members from a skill group")]
+    Remove(SkillGroupMemberRemoveArgs),
+
+    #[command(about = "Declaratively replace all manual members of a skill group")]
+    Set(SkillGroupMemberSetArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupMemberAddArgs {
+    #[arg(value_name = "GROUP_REF", help = "Skill group ID or unique group name")]
+    pub group_ref: String,
+
+    #[arg(value_name = "SKILL_REF", num_args = 0.., help = "Skill reference(s) to add")]
+    pub skill_refs: Vec<String>,
+
+    #[arg(
+        long = "members-stdin",
+        help = "Read additional skill references from stdin (JSON string array or one per line)"
+    )]
+    pub members_stdin: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupMemberRemoveArgs {
+    #[arg(value_name = "GROUP_REF", help = "Skill group ID or unique group name")]
+    pub group_ref: String,
+
+    #[arg(value_name = "SKILL_REF", num_args = 0.., help = "Skill reference(s) to remove")]
+    pub skill_refs: Vec<String>,
+
+    #[arg(
+        long = "members-stdin",
+        help = "Read additional skill references from stdin (JSON string array or one per line)"
+    )]
+    pub members_stdin: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SkillGroupMemberSetArgs {
+    #[arg(value_name = "GROUP_REF", help = "Skill group ID or unique group name")]
+    pub group_ref: String,
+
+    #[arg(
+        value_name = "SKILL_REF",
+        num_args = 0..,
+        help = "Target manual member references (replaces existing manual members)"
+    )]
+    pub skill_refs: Vec<String>,
+
+    #[arg(
+        long = "members-stdin",
+        help = "Read additional skill references from stdin (JSON string array or one per line)"
+    )]
+    pub members_stdin: bool,
+
+    #[arg(
+        long,
+        help = "Allow clearing all manual members when the resolved member set is empty"
+    )]
+    pub clear: bool,
 }
 
 #[derive(Args, Debug)]
