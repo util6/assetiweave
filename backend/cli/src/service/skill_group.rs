@@ -96,14 +96,13 @@ pub struct SkillGroupMemberSetInput {
     pub clear: bool,
 }
 
-/// 解析 `--members-stdin`：JSON 字符串数组或按行文本；trim、去空、稳定去重。
 impl CliService {
     /// `aiwc skill group list [--profile <PROFILE_REF>]`。
     pub async fn list_skill_group_views(
         &self,
         profile_ref: Option<&str>,
     ) -> Result<SkillGroupListViewModel> {
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let coverage = match profile_ref {
             Some(reference) => {
@@ -122,7 +121,7 @@ impl CliService {
         let mut rows = groups
             .iter()
             .map(|detail| {
-                let view = build_detail_view(detail, &assets, &sources);
+                let view = build_detail_view(detail, &snapshot);
                 let mount_coverage = coverage
                     .as_ref()
                     .map(|(profile, mounts)| build_mount_coverage(detail, profile, mounts));
@@ -150,10 +149,10 @@ impl CliService {
 
     /// `aiwc skill group show <GROUP_REF>` / `group member list <GROUP_REF>`。
     pub async fn show_skill_group_view(&self, group_ref: &str) -> Result<SkillGroupDetailView> {
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, group_ref).map_err(anyhow::Error::new)?;
-        Ok(build_detail_view(&detail, &assets, &sources))
+        Ok(build_detail_view(&detail, &snapshot))
     }
 
     /// `aiwc skill group create ...`：一步落盘分组、规则与初始手动成员。
@@ -167,12 +166,12 @@ impl CliService {
             .as_deref()
             .map(validate_group_color)
             .transpose()?;
-        let (assets, sources) = load_skill_snapshot(self).await?;
-        let rules = resolve_rules(&input.rules, &sources)?;
+        let snapshot = load_skill_snapshot(self).await?;
+        let rules = resolve_rules(&input.rules, &snapshot.sources)?;
         let member_inputs_provided = !input.members.is_empty() || input.members_stdin.is_some();
         let resolved_members = resolve_member_refs(
-            &assets,
-            &sources,
+            &snapshot.catalog_assets,
+            &snapshot.sources,
             &input.members,
             input.members_stdin.as_deref(),
         )?;
@@ -206,7 +205,7 @@ impl CliService {
             .create_skill_group_with_members(group_input, member_ids)
             .await
             .context("failed to create skill group")?;
-        let view = build_detail_view(&detail, &assets, &sources);
+        let view = build_detail_view(&detail, &snapshot);
         let name_conflicts = view.name_conflicts.clone();
         Ok(SkillGroupWriteViewModel {
             operation: "create".to_string(),
@@ -220,7 +219,7 @@ impl CliService {
         &self,
         input: SkillGroupUpdateInput,
     ) -> Result<SkillGroupWriteViewModel> {
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, &input.group_ref).map_err(anyhow::Error::new)?;
         let mut group = detail.group;
@@ -237,14 +236,14 @@ impl CliService {
             group.enabled = enabled;
         }
         if let Some(patch) = input.rules.as_ref() {
-            group.rules = resolve_rules_patch(&group.rules, patch, &sources)?;
+            group.rules = resolve_rules_patch(&group.rules, patch, &snapshot.sources)?;
         }
         let updated = self
             .app_service
             .update_skill_group(group)
             .await
             .context("failed to update skill group")?;
-        let view = build_detail_view(&updated, &assets, &sources);
+        let view = build_detail_view(&updated, &snapshot);
         let name_conflicts = view.name_conflicts.clone();
         Ok(SkillGroupWriteViewModel {
             operation: "update".to_string(),
@@ -268,10 +267,10 @@ impl CliService {
                     .into(),
             );
         }
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, group_ref).map_err(anyhow::Error::new)?;
-        let view = build_detail_view(&detail, &assets, &sources);
+        let view = build_detail_view(&detail, &snapshot);
         if dry_run {
             return Ok(SkillGroupDeleteViewModel {
                 dry_run: true,
@@ -295,11 +294,15 @@ impl CliService {
         &self,
         input: SkillGroupMemberAddInput,
     ) -> Result<SkillGroupMemberAddViewModel> {
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, &input.group_ref).map_err(anyhow::Error::new)?;
-        let resolved =
-            resolve_member_refs(&assets, &sources, &input.refs, input.stdin_text.as_deref())?;
+        let resolved = resolve_member_refs(
+            &snapshot.catalog_assets,
+            &snapshot.sources,
+            &input.refs,
+            input.stdin_text.as_deref(),
+        )?;
         if resolved.is_empty() {
             return Err(empty_member_refs_error("add").into());
         }
@@ -328,7 +331,7 @@ impl CliService {
                 .await
                 .context("failed to add skill group members")?
         };
-        let name_conflicts = build_detail_view(&detail_after, &assets, &sources).name_conflicts;
+        let name_conflicts = build_detail_view(&detail_after, &snapshot).name_conflicts;
         Ok(SkillGroupMemberAddViewModel {
             group_id: detail.group.id,
             added,
@@ -342,11 +345,15 @@ impl CliService {
         &self,
         input: SkillGroupMemberRemoveInput,
     ) -> Result<SkillGroupMemberRemoveViewModel> {
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, &input.group_ref).map_err(anyhow::Error::new)?;
-        let resolved =
-            resolve_member_refs(&assets, &sources, &input.refs, input.stdin_text.as_deref())?;
+        let resolved = resolve_member_refs(
+            &snapshot.catalog_assets,
+            &snapshot.sources,
+            &input.refs,
+            input.stdin_text.as_deref(),
+        )?;
         if resolved.is_empty() {
             return Err(empty_member_refs_error("remove").into());
         }
@@ -381,7 +388,7 @@ impl CliService {
                 .await
                 .context("failed to remove skill group members")?
         };
-        let name_conflicts = build_detail_view(&detail_after, &assets, &sources).name_conflicts;
+        let name_conflicts = build_detail_view(&detail_after, &snapshot).name_conflicts;
         Ok(SkillGroupMemberRemoveViewModel {
             group_id: detail.group.id,
             removed,
@@ -407,11 +414,15 @@ impl CliService {
             .with_hint("omit SKILL_REF and --members-stdin when clearing all manual members")
             .into());
         }
-        let (assets, sources) = load_skill_snapshot(self).await?;
+        let snapshot = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, &input.group_ref).map_err(anyhow::Error::new)?;
-        let resolved =
-            resolve_member_refs(&assets, &sources, &input.refs, input.stdin_text.as_deref())?;
+        let resolved = resolve_member_refs(
+            &snapshot.catalog_assets,
+            &snapshot.sources,
+            &input.refs,
+            input.stdin_text.as_deref(),
+        )?;
         if resolved.is_empty() && !input.clear {
             return Err(CliError::new(
                 "INVALID_PARAMETER",
@@ -446,14 +457,14 @@ impl CliService {
             .manual_asset_ids
             .iter()
             .filter(|asset_id| !input_set.contains(*asset_id))
-            .map(|asset_id| summary_for_asset_id(&assets, &sources, asset_id))
+            .map(|asset_id| summary_for_asset_id(&snapshot, asset_id))
             .collect::<Vec<_>>();
         let updated = self
             .app_service
             .set_skill_group_manual_members(detail.group.id.clone(), input_ids)
             .await
             .context("failed to set skill group members")?;
-        let name_conflicts = build_detail_view(&updated, &assets, &sources).name_conflicts;
+        let name_conflicts = build_detail_view(&updated, &snapshot).name_conflicts;
         Ok(SkillGroupMemberSetViewModel {
             group_id: detail.group.id,
             added,

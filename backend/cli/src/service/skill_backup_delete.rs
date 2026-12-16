@@ -29,10 +29,19 @@ impl CliService {
             let asset_id = entry.resolved.asset.asset.id.clone();
             match self.app_service.backup_skills(vec![asset_id.clone()]).await {
                 Ok(backed_up) => {
-                    match backed_up
+                    let matched = backed_up
                         .iter()
-                        .find(|catalog| catalog.asset.id == asset_id)
-                    {
+                        .find(|catalog| {
+                            catalog.asset.id == asset_id
+                                || catalog.backup_status.as_ref().is_some_and(|status| {
+                                    status
+                                        .hidden_asset_ids
+                                        .iter()
+                                        .any(|hidden| hidden == &asset_id)
+                                })
+                        })
+                        .or_else(|| backed_up.first());
+                    match matched {
                         Some(catalog) => backed_up_entries.push((entry, catalog.clone())),
                         None => errors.push(SkillBackupErrorView {
                             requested_ref: entry.requested_ref.clone(),

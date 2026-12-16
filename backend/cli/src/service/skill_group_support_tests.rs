@@ -50,3 +50,15 @@ fn dedupe_trimmed_preserves_first_seen_order() {
     ]);
     assert_eq!(deduped, vec!["b", "a", "c"]);
 }
+
+#[test]
+fn resolve_rules_rejects_empty_source_reference() {
+    let input = SkillGroupRulesInput {
+        source_refs: vec!["  ".to_string()],
+        globs: vec![],
+        name_contains: None,
+    };
+    let err = resolve_rules(&input, &[]).expect_err("empty source ref must fail");
+    assert_eq!(err.code, "INVALID_PARAMETER");
+    assert!(err.message.contains("cannot be empty"));
+}

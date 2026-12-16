@@ -6173,3 +6173,117 @@ async fn conversation_search_advance_overflows_into_a_controlled_rebuild() {
 
     let _ = fs::remove_dir_all(root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-mount-group-dry-run-conflict-{}",
+        Uuid::new_v4()
+    ));
+    let skill_one = root.join("src-a/dup-skill");
+    let skill_two = root.join("src-b/dup-skill");
+    fs::create_dir_all(&skill_one).unwrap();
+    fs::create_dir_all(&skill_two).unwrap();
+    fs::write(skill_one.join("SKILL.md"), "---\nname: dup-skill\n---\nA\n").unwrap();
+    fs::write(skill_two.join("SKILL.md"), "---\nname: dup-skill\n---\nB\n").unwrap();
+
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open service");
+    clear_test_tables(&service, &["assets", "sources", "asset_groups"]).await;
+
+    let now = Utc::now().to_rfc3339();
+    for (source_id, name, root_dir) in [
+        ("src-a", "Source A", root.join("src-a")),
+        ("src-b", "Source B", root.join("src-b")),
+    ] {
+        let source = Source {
+            id: source_id.to_string(),
+            name: name.to_string(),
+            kind: SourceKind::Local,
+            root_path: root_dir.to_string_lossy().to_string(),
+            scanner_kind: SourceScannerKind::Skill,
+            source_origin: SourceOrigin::LocalFolder,
+            repo_root: None,
+            scan_root: String::new(),
+            origin_app_kind: None,
+            origin_provider_id: None,
+            include_globs: vec!["**/SKILL.md".to_string()],
+            exclude_globs: vec![],
+            default_kind: Some(AssetKind::Skill),
+            enabled: true,
+            priority: 0,
+            last_scanned_at: None,
+            last_scan_status: None,
+        };
+        upsert_test_source(&service, &source).await;
+    }
+    let asset_a = Asset {
+        id: "dup-a".to_string(),
+        source_id: "src-a".to_string(),
+        name: "dup-skill".to_string(),
+        kind: AssetKind::Skill,
+        detector_id: "test".to_string(),
+        detector_version: 1,
+        format: AssetFormat::Directory,
+        relative_path: "dup-skill".to_string(),
+        stored_path: skill_one.to_string_lossy().to_string(),
+        entry_file: Some(skill_one.join("SKILL.md").to_string_lossy().to_string()),
+        description: None,
+        content_hash: Some("hash-a".to_string()),
+        discovered_at: now.clone(),
+        updated_at: now.clone(),
+    };
+    let asset_b = Asset {
+        id: "dup-b".to_string(),
+        source_id: "src-b".to_string(),
+        name: "dup-skill".to_string(),
+        kind: AssetKind::Skill,
+        detector_id: "test".to_string(),
+        detector_version: 1,
+        format: AssetFormat::Directory,
+        relative_path: "dup-skill".to_string(),
+        stored_path: skill_two.to_string_lossy().to_string(),
+        entry_file: Some(skill_two.join("SKILL.md").to_string_lossy().to_string()),
+        description: None,
+        content_hash: Some("hash-b".to_string()),
+        discovered_at: now.clone(),
+        updated_at: now,
+    };
+    replace_test_source_assets(&service, "src-a", &[asset_a]).await;
+    replace_test_source_assets(&service, "src-b", &[asset_b]).await;
+
+    let group = service
+        .create_skill_group_with_members(
+            AssetGroupInput {
+                id: None,
+                name: "Conflict Group".to_string(),
+                description: None,
+                color: None,
+                display_icon: None,
+                icon_svg: None,
+                enabled: Some(true),
+                sort_order: None,
+                rules: None,
+            },
+            vec!["dup-a".to_string(), "dup-b".to_string()],
+        )
+        .await
+        .expect("create conflict group");
+
+    let err = service
+        .mount_skill_group(
+            SkillGroupMountParams {
+                group_id: group.group.id,
+                profile_id: "codex".to_string(),
+                dry_run: true,
+                yes: false,
+            },
+            true,
+        )
+        .await
+        .expect_err("dry_run=true must reject same-name conflict");
+    assert_eq!(err.view().code, "asset_name_conflict");
+
+    let _ = fs::remove_dir_all(root);
+}

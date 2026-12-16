@@ -1411,3 +1411,41 @@ fn skill_backup_partial_failure_returns_structured_item_errors() {
         "alpha-skill backup must be written despite beta failure"
     );
 }
+
+#[test]
+fn skill_backup_succeeds_for_app_local_skill_when_library_wins_dedup() {
+    let sandbox = Sandbox::new();
+    let app_local_dir = sandbox._dir.path().join("codex-local-skills");
+    write_skill(&app_local_dir, "local-helper", "AppLocal helper skill");
+    let source_id = add_source(&sandbox, "Codex Local", &app_local_dir);
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let url = format!("sqlite://{}", sandbox.db.display());
+    runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url)
+            .await
+            .expect("connect isolated sqlite db");
+        sqlx::query(
+            "UPDATE sources SET source_origin = 'app_local', origin_app_kind = 'codex' WHERE id = ?1",
+        )
+        .bind(&source_id)
+        .execute(&pool)
+        .await
+        .expect("mark source as app_local");
+    });
+    scan_skills(&sandbox);
+
+    let original_id = skill_id(&sandbox, "local-helper", "Codex Local");
+    let backup = sandbox.run_json_ok(&["skill", "backup", &original_id]);
+    assert_eq!(backup["requested_count"], 1);
+    assert_eq!(backup["backed_up_count"], 1);
+    let item = &backup["items"][0];
+    assert_eq!(item["requested_ref"], original_id);
+    assert_eq!(item["name"], "local-helper");
+    assert_eq!(item["backup_state"], "backed_up");
+    // Library copy becomes canonical, so the returned asset_id differs from the original AppLocal id.
+    assert_ne!(item["asset_id"], original_id);
+}

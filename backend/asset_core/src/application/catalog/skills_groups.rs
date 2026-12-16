@@ -2,6 +2,11 @@ use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
 impl AppService {
+    /// Read-only raw skill listing (without catalog content-hash deduplication).
+    pub async fn list_raw_skill_assets(&self) -> AppResult<Vec<Asset>> {
+        Ok(crate::backend::store::load_assets_sqlx(self.db.pool(), Some(AssetKind::Skill)).await?)
+    }
+
     /// Read-only group listing: never mutates SQLite or prunes rows.
     pub async fn list_skill_groups(&self) -> AppResult<Vec<AssetGroupDetail>> {
         let pool = self.db.pool();
@@ -104,6 +109,24 @@ impl AppService {
                 &assets,
             )
             .await?;
+            if enabled {
+                let sources = crate::backend::store::load_sources_sqlx(pool).await?;
+                let asset_by_id = assets
+                    .iter()
+                    .map(|asset| (asset.id.as_str(), asset))
+                    .collect::<std::collections::HashMap<_, _>>();
+                let member_assets = detail
+                    .members
+                    .iter()
+                    .filter_map(|member| {
+                        asset_by_id.get(member.asset_id.as_str()).copied().cloned()
+                    })
+                    .collect::<Vec<_>>();
+                crate::backend::application::mounting::name_conflicts::ensure_no_asset_name_conflicts(
+                    &member_assets,
+                    &sources,
+                )?;
+            }
             return Ok(json!({
                 "dry_run": true,
                 "group_id": params.group_id,

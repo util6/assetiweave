@@ -36,6 +36,11 @@ impl CliService {
             .list_skills()
             .await
             .context("failed to list skills")?;
+        let raw_assets = self
+            .app_service
+            .list_raw_skill_assets()
+            .await
+            .context("failed to list raw skill assets")?;
         let sources = self
             .app_service
             .list_sources()
@@ -59,9 +64,9 @@ impl CliService {
                 .context("failed to list asset mount statuses")?
         };
 
-        let skill_by_id = assets
+        let skill_by_id = raw_assets
             .iter()
-            .map(|item| (item.asset.id.as_str(), &item.asset))
+            .map(|asset| (asset.id.as_str(), asset))
             .collect::<HashMap<_, _>>();
         let profile_names = profiles
             .iter()

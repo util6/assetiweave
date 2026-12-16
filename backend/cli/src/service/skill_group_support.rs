@@ -39,20 +39,33 @@ pub(super) fn parse_members_stdin_text(raw: &str) -> Result<Vec<String>, CliErro
     ))
 }
 
-pub(super) async fn load_skill_snapshot(
-    service: &CliService,
-) -> Result<(Vec<CatalogAsset>, Vec<Source>)> {
-    let assets = service
+pub(super) struct SkillGroupSnapshot {
+    pub(super) catalog_assets: Vec<CatalogAsset>,
+    pub(super) raw_assets: Vec<Asset>,
+    pub(super) sources: Vec<Source>,
+}
+
+pub(super) async fn load_skill_snapshot(service: &CliService) -> Result<SkillGroupSnapshot> {
+    let catalog_assets = service
         .app_service
         .list_skills()
         .await
         .context("failed to list skills")?;
+    let raw_assets = service
+        .app_service
+        .list_raw_skill_assets()
+        .await
+        .context("failed to list raw skill assets")?;
     let sources = service
         .app_service
         .list_sources()
         .await
         .context("failed to list sources")?;
-    Ok((assets, sources))
+    Ok(SkillGroupSnapshot {
+        catalog_assets,
+        raw_assets,
+        sources,
+    })
 }
 
 pub(super) async fn load_groups(service: &CliService) -> Result<Vec<AssetGroupDetail>> {
@@ -120,7 +133,10 @@ fn resolve_source_ids(references: &[String], sources: &[Source]) -> Result<Vec<S
     for reference in references {
         let needle = reference.trim();
         if needle.is_empty() {
-            continue;
+            return Err(
+                CliError::new("INVALID_PARAMETER", "source reference cannot be empty")
+                    .with_hint("pass a non-empty source ID or name"),
+            );
         }
         let source = resolve_source_ref(sources, needle)?;
         if seen.insert(source.id.clone()) {
@@ -204,35 +220,56 @@ pub(super) fn skill_ref_summary(item: &ResolvedSkillRef) -> SkillRefSummaryView 
 }
 
 pub(super) fn summary_for_asset_id(
-    assets: &[CatalogAsset],
-    sources: &[Source],
+    snapshot: &SkillGroupSnapshot,
     asset_id: &str,
 ) -> SkillRefSummaryView {
-    match assets.iter().find(|item| item.asset.id == asset_id) {
-        Some(item) => SkillRefSummaryView {
+    if let Some(item) = snapshot
+        .catalog_assets
+        .iter()
+        .find(|item| item.asset.id == asset_id)
+    {
+        return SkillRefSummaryView {
             asset_id: item.asset.id.clone(),
             name: item.asset.name.clone(),
             source_id: item.asset.source_id.clone(),
-            source_name: source_name_for(sources, &item.asset.source_id),
-        },
-        None => SkillRefSummaryView {
-            asset_id: asset_id.to_string(),
-            name: asset_id.to_string(),
-            source_id: String::new(),
-            source_name: "—".to_string(),
-        },
+            source_name: source_name_for(&snapshot.sources, &item.asset.source_id),
+        };
+    }
+    if let Some(asset) = snapshot
+        .raw_assets
+        .iter()
+        .find(|asset| asset.id == asset_id)
+    {
+        return SkillRefSummaryView {
+            asset_id: asset.id.clone(),
+            name: asset.name.clone(),
+            source_id: asset.source_id.clone(),
+            source_name: source_name_for(&snapshot.sources, &asset.source_id),
+        };
+    }
+    SkillRefSummaryView {
+        asset_id: asset_id.to_string(),
+        name: asset_id.to_string(),
+        source_id: String::new(),
+        source_name: "—".to_string(),
     }
 }
 
 pub(super) fn build_detail_view(
     detail: &AssetGroupDetail,
-    assets: &[CatalogAsset],
-    sources: &[Source],
+    snapshot: &SkillGroupSnapshot,
 ) -> SkillGroupDetailView {
-    let asset_by_id = assets
+    let catalog_by_id = snapshot
+        .catalog_assets
         .iter()
         .map(|item| (item.asset.id.as_str(), item))
         .collect::<HashMap<_, _>>();
+    let raw_by_id = snapshot
+        .raw_assets
+        .iter()
+        .map(|asset| (asset.id.as_str(), asset))
+        .collect::<HashMap<_, _>>();
+    let mut member_assets = Vec::with_capacity(detail.members.len());
     let members = detail
         .members
         .iter()
@@ -242,17 +279,30 @@ pub(super) fn build_detail_view(
                 AssetGroupMemberOrigin::Rule => "rule",
                 AssetGroupMemberOrigin::ManualAndRule => "manual_and_rule",
             };
-            match asset_by_id.get(member.asset_id.as_str()).copied() {
-                Some(item) => SkillGroupMemberView {
+            if let Some(item) = catalog_by_id.get(member.asset_id.as_str()).copied() {
+                member_assets.push(item.asset.clone());
+                SkillGroupMemberView {
                     asset_id: member.asset_id.clone(),
                     name: item.asset.name.clone(),
                     origin: origin.to_string(),
                     source_id: item.asset.source_id.clone(),
-                    source_name: source_name_for(sources, &item.asset.source_id),
+                    source_name: source_name_for(&snapshot.sources, &item.asset.source_id),
                     description: item.asset.description.clone(),
                     display_path: item.display_path.clone(),
-                },
-                None => SkillGroupMemberView {
+                }
+            } else if let Some(asset) = raw_by_id.get(member.asset_id.as_str()).copied() {
+                member_assets.push(asset.clone());
+                SkillGroupMemberView {
+                    asset_id: member.asset_id.clone(),
+                    name: asset.name.clone(),
+                    origin: origin.to_string(),
+                    source_id: asset.source_id.clone(),
+                    source_name: source_name_for(&snapshot.sources, &asset.source_id),
+                    description: asset.description.clone(),
+                    display_path: asset.relative_path.clone(),
+                }
+            } else {
+                SkillGroupMemberView {
                     asset_id: member.asset_id.clone(),
                     name: member.asset_id.clone(),
                     origin: origin.to_string(),
@@ -260,7 +310,7 @@ pub(super) fn build_detail_view(
                     source_name: "—".to_string(),
                     description: None,
                     display_path: String::new(),
-                },
+                }
             }
         })
         .collect::<Vec<_>>();
@@ -272,17 +322,7 @@ pub(super) fn build_detail_view(
         .iter()
         .filter(|member| member.origin == "rule")
         .count();
-    let member_ids = detail
-        .members
-        .iter()
-        .map(|member| member.asset_id.as_str())
-        .collect::<HashSet<_>>();
-    let member_assets = assets
-        .iter()
-        .filter(|item| member_ids.contains(item.asset.id.as_str()))
-        .map(|item| item.asset.clone())
-        .collect::<Vec<Asset>>();
-    let name_conflicts = detect_asset_name_conflicts(&member_assets, sources);
+    let name_conflicts = detect_asset_name_conflicts(&member_assets, &snapshot.sources);
     SkillGroupDetailView {
         id: detail.group.id.clone(),
         name: detail.group.name.clone(),

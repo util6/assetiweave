@@ -141,6 +141,7 @@ impl AppService {
             let mut outcome =
                 build_profile_outcome(pool, profile, &assets, &empty_sources, false, dry_run)
                     .await?;
+            outcome.requested_count += orphan_errors.len();
             outcome.error_count += orphan_errors.len();
             outcome.errors.extend(orphan_errors);
             results.push(outcome);

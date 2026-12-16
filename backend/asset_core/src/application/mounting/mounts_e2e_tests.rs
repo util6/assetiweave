@@ -619,3 +619,140 @@ async fn test_e2e_mount_follows_the_profile_stored_target_path() {
         "卸载必须移除宿主实际加载目录中的软链接"
     );
 }
+
+/// #462 regression: exclusive mount switching from Group 1 (SourceA:tdd) to
+/// Group 2 (SourceB:tdd) must unmount the outgoing managed symlink and mount
+/// the incoming same-named skill in a single pass, and subsequent previews of
+/// Group 2 must not report the unmounted SourceA:tdd as an occupied conflict.
+#[tokio::test]
+async fn test_e2e_exclusive_mount_replaces_same_name_across_sources_in_one_pass() {
+    let ctx = TestMountContext::setup("exclusive-cross-source-replace").await;
+    let source_b_root = ctx.root.join("sources-b");
+    let skill_b_tdd_dir = source_b_root.join("skill-a");
+    fs::create_dir_all(&skill_b_tdd_dir).unwrap();
+    fs::write(
+        skill_b_tdd_dir.join("SKILL.md"),
+        "---\nname: skill-a\n---\nSource B copy\n",
+    )
+    .unwrap();
+    let source_b = crate::backend::domain::catalog::Source {
+        id: format!("source-b-{}", uuid::Uuid::new_v4().simple()),
+        name: "Source B".to_string(),
+        kind: crate::backend::domain::catalog::SourceKind::Local,
+        root_path: source_b_root.to_string_lossy().to_string(),
+        scanner_kind: crate::backend::domain::catalog::SourceScannerKind::Skill,
+        source_origin: crate::backend::domain::catalog::SourceOrigin::LocalFolder,
+        repo_root: None,
+        scan_root: String::new(),
+        origin_app_kind: None,
+        origin_provider_id: None,
+        include_globs: vec!["**/SKILL.md".to_string()],
+        exclude_globs: Vec::new(),
+        default_kind: Some(crate::backend::domain::catalog::AssetKind::Skill),
+        enabled: true,
+        priority: 0,
+        last_scanned_at: None,
+        last_scan_status: None,
+    };
+    crate::backend::store::upsert_source_sqlx(ctx.service.db.pool(), &source_b)
+        .await
+        .unwrap();
+    let mut asset_a_from_b = fixture_asset("skill-a-from-b", &source_b.id, &skill_b_tdd_dir);
+    asset_a_from_b.name = ctx.asset_a.name.clone();
+    asset_a_from_b.relative_path = "skill-a".to_string();
+    crate::backend::store::replace_source_assets_sqlx(
+        ctx.service.db.pool(),
+        &source_b.id,
+        &[asset_a_from_b.clone()],
+    )
+    .await
+    .unwrap();
+
+    let all_assets = vec![
+        ctx.asset_a.clone(),
+        ctx.asset_b.clone(),
+        asset_a_from_b.clone(),
+    ];
+    let empty_rules = AssetGroupRules {
+        source_ids: vec![],
+        relative_path_globs: vec![],
+        name_contains: None,
+    };
+    let group_one = ctx
+        .create_group_with_assets(
+            "Group One",
+            empty_rules.clone(),
+            &[&ctx.asset_a.id],
+            &all_assets,
+        )
+        .await;
+    let group_two = ctx
+        .create_group_with_assets("Group Two", empty_rules, &[&asset_a_from_b.id], &all_assets)
+        .await;
+
+    ctx.service
+        .mount_asset_by_id(&ctx.asset_a.id, &ctx.profile.id)
+        .await
+        .unwrap();
+
+    let switch_input = SkillGroupExclusiveMountInput {
+        group_ids: vec![group_two.id.clone()],
+        profile_id: ctx.profile.id.clone(),
+        mount_selected: true,
+        dry_run: true,
+    };
+    let preview = ctx
+        .service
+        .preview_skill_group_exclusive_mount(switch_input.clone())
+        .await
+        .unwrap();
+    assert_eq!(preview.mount.len(), 1);
+    assert_eq!(preview.mount[0].asset_id, asset_a_from_b.id);
+    assert_eq!(preview.unmount.len(), 1);
+    assert_eq!(preview.unmount[0].asset_id, ctx.asset_a.id);
+    assert!(
+        preview.skipped.is_empty(),
+        "no false skip: {:?}",
+        preview.skipped
+    );
+
+    let applied = ctx
+        .service
+        .apply_skill_group_exclusive_mount(SkillGroupExclusiveMountInput {
+            dry_run: false,
+            ..switch_input.clone()
+        })
+        .await
+        .unwrap();
+    assert!(
+        applied.errors.is_empty(),
+        "single-pass replace errors: {:?}",
+        applied.errors
+    );
+    let link_target = fs::read_link(ctx.target_path(&ctx.asset_a))
+        .unwrap()
+        .canonicalize()
+        .unwrap();
+    assert_eq!(link_target, skill_b_tdd_dir.canonicalize().unwrap());
+    ctx.assert_mount_enabled(&ctx.asset_a.id, false).await;
+    ctx.assert_mount_enabled(&asset_a_from_b.id, true).await;
+
+    // Re-previewing Group Two should keep SourceB and produce zero false skipped conflicts for SourceA.
+    let settled = ctx
+        .service
+        .preview_skill_group_exclusive_mount(switch_input)
+        .await
+        .unwrap();
+    assert_eq!(settled.keep.len(), 1);
+    assert_eq!(settled.keep[0].asset_id, asset_a_from_b.id);
+    assert!(settled.mount.is_empty());
+    assert!(settled.unmount.is_empty());
+    assert!(
+        settled.skipped.is_empty(),
+        "unexpected skipped: {:?}",
+        settled.skipped
+    );
+
+    // Silence unused warning if group_one id isn't queried again.
+    assert!(!group_one.id.is_empty());
+}

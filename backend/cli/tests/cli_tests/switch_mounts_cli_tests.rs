@@ -1051,3 +1051,66 @@ fn group_switch_rejects_disabled_groups_before_preview_or_apply() {
     assert_eq!(dir_entries(&scenario.target), before_entries);
     assert_eq!(asset_mount_states(sandbox), before_mounts);
 }
+
+#[test]
+fn group_switch_replaces_same_named_skill_across_sources_in_one_pass() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let alpha_root = root.join("src-alpha");
+    let beta_root = root.join("src-beta");
+    write_skill(&alpha_root, "tdd", "Mattpocock TDD");
+    write_skill(&alpha_root, "grilling", "Mattpocock grilling");
+    write_skill(&beta_root, "tdd", "pstack TDD");
+    write_skill(&beta_root, "figure-it-out", "pstack figure-it-out");
+    add_source(&sandbox, "Mattpocock", &alpha_root);
+    add_source(&sandbox, "pstack", &beta_root);
+    scan_skills(&sandbox);
+
+    let target = seed_mountable_profile(&sandbox, root, "custom-switch", "Custom Switch");
+    let matt_tdd = skill_id(&sandbox, "tdd", "Mattpocock");
+    let pstack_tdd = skill_id(&sandbox, "tdd", "pstack");
+    create_group(&sandbox, "Matt Core", &[&matt_tdd, "grilling"]);
+    create_group(&sandbox, "pstack Full", &[&pstack_tdd, "figure-it-out"]);
+
+    let mount = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "mount",
+        "Matt Core",
+        "--profile",
+        "custom-switch",
+    ]);
+    assert_eq!(mount["updated_count"], 2);
+    assert_symlink_to(&target.join("tdd"), &alpha_root.join("tdd"));
+
+    // Preview must plan unmount of Mattpocock:tdd and mount of pstack:tdd with zero skipped items.
+    let plan = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "switch",
+        "pstack Full",
+        "--profile",
+        "custom-switch",
+    ]);
+    assert_eq!(plan["mount_count"], 2);
+    assert_eq!(plan["unmount_count"], 2);
+    assert_eq!(plan["skipped_count"], 0, "unexpected skipped: {plan}");
+
+    // Single-pass --yes switch must swap tdd symlink cleanly to pstack/tdd.
+    let applied = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "switch",
+        "pstack Full",
+        "--profile",
+        "custom-switch",
+        "--yes",
+    ]);
+    assert_eq!(applied["error_count"], 0, "unexpected errors: {applied}");
+    assert_symlink_to(&target.join("tdd"), &beta_root.join("tdd"));
+    assert_symlink_to(
+        &target.join("figure-it-out"),
+        &beta_root.join("figure-it-out"),
+    );
+    assert!(!target.join("grilling").exists());
+}

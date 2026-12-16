@@ -191,11 +191,7 @@ pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> Store
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
-    crate::backend::store::bump_state_revision_sqlx(
-        &mut tx,
-        crate::backend::domain::StateDomain::AssetSources,
-    )
-    .await?;
+    bump_asset_sources_revision_tx(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

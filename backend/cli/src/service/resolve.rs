@@ -83,8 +83,8 @@ pub fn resolve_skill_ref(
         }
     }
 
-    // 3. source:name 限定语法。
-    if let Some((source_ref, skill_name)) = needle.split_once(':') {
+    // 3. source:name 限定语法（rsplit_once 允许来源名称本身包含 ':'）。
+    if let Some((source_ref, skill_name)) = needle.rsplit_once(':') {
         let source_ref = source_ref.trim();
         let skill_name = skill_name.trim();
         if source_ref.is_empty() || skill_name.is_empty() {

@@ -5,9 +5,7 @@
 //! SQLite or symlinks directly). Results are mapped into dual-mode view models.
 
 use anyhow::{Context, Result};
-use asset_core::domain::{
-    AssetGroupDetail, AssetMountStatus, PhysicalMountStateDto, TargetProfile,
-};
+use asset_core::domain::{AssetGroupDetail, AssetMountStatus, TargetProfile};
 use std::collections::{BTreeSet, HashMap};
 
 use crate::error::CliError;
@@ -15,6 +13,7 @@ use crate::service::resolve::{
     resolve_group_ref, resolve_profile_ref, resolve_skill_ref, ResolvedSkillRef,
 };
 use crate::service::CliService;
+use crate::view_models::mount_state::physical_state_label;
 use crate::view_models::skill_actions::{
     SkillActionErrorView, SkillGroupMountViewModel, SkillGroupSummaryView, SkillMountItemView,
     SkillMountTargetView, SkillMountViewModel,
@@ -274,9 +273,9 @@ impl CliService {
     async fn load_skill_identity_map(&self) -> Result<HashMap<String, SkillIdentity>> {
         let assets = self
             .app_service
-            .list_skills()
+            .list_raw_skill_assets()
             .await
-            .context("failed to list skills")?;
+            .context("failed to list raw skill assets")?;
         let sources = self
             .app_service
             .list_sources()
@@ -288,8 +287,7 @@ impl CliService {
             .collect::<HashMap<_, _>>();
         Ok(assets
             .into_iter()
-            .map(|catalog| {
-                let asset = catalog.asset;
+            .map(|asset| {
                 let source_name = source_names
                     .get(&asset.source_id)
                     .cloned()
@@ -447,14 +445,5 @@ fn mount_item_from_status(
         mount_enabled,
         linked_source: status.linked_source.clone(),
         display_linked_source: status.display_linked_source.clone(),
-    }
-}
-
-fn physical_state_label(state: PhysicalMountStateDto) -> &'static str {
-    match state {
-        PhysicalMountStateDto::Mounted => "mounted",
-        PhysicalMountStateDto::NotMounted => "not_mounted",
-        PhysicalMountStateDto::Conflict => "conflict",
-        PhysicalMountStateDto::Broken => "broken",
     }
 }

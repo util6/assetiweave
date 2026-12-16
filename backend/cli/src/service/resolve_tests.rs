@@ -189,6 +189,16 @@ fn skill_resolves_source_id_and_case_insensitive_source_name() {
     let by_ci_skill = resolve_skill_ref(&assets, &sources, "src-gamma:gamma-skill")
         .expect("skill name case-insensitive within source");
     assert_eq!(by_ci_skill.asset.asset.id, "cafebabe33333333");
+
+    let mut colon_sources = sources.clone();
+    colon_sources.push(source("src-colon", "GitHub: Mattpocock"));
+    let mut colon_assets = assets.clone();
+    colon_assets.push(asset("1122334455667788", "src-colon", "tdd"));
+    let by_colon_source =
+        resolve_skill_ref(&colon_assets, &colon_sources, "GitHub: Mattpocock:tdd")
+            .expect("source name containing ':' resolves via rsplit_once");
+    assert_eq!(by_colon_source.asset.asset.id, "1122334455667788");
+    assert_eq!(by_colon_source.source_name, "GitHub: Mattpocock");
 }
 
 #[test]

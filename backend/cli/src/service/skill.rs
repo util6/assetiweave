@@ -185,11 +185,11 @@ impl CliService {
         let profiles = self.list_profiles().await?;
         let skill_ids = self
             .app_service
-            .list_skills()
+            .list_raw_skill_assets()
             .await
-            .context("failed to list skills")?
+            .context("failed to list raw skill assets")?
             .into_iter()
-            .map(|asset| asset.asset.id)
+            .map(|asset| asset.id)
             .collect::<HashSet<_>>();
         let mounts = self
             .app_service

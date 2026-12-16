@@ -1,12 +1,14 @@
 use sqlx::SqlitePool;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::*;
+use crate::backend::application::mounting::targeting::MountInspection;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::{Asset, AssetKind, Source, SourceOrigin};
 use crate::backend::domain::mounting::{
-    AssetGroupDetail, AssetMount, DeploymentStrategy, SkillGroupExclusiveMountItem,
-    SkillGroupExclusiveMountPreview, SkillGroupExclusiveMountSkippedItem, TargetProfile,
+    AssetGroupDetail, AssetMount, DeploymentStrategy, PhysicalMountState,
+    SkillGroupExclusiveMountItem, SkillGroupExclusiveMountPreview,
+    SkillGroupExclusiveMountSkippedItem, TargetProfile,
 };
 
 pub async fn build_skill_group_exclusive_mount_preview_sqlx(
@@ -124,6 +126,38 @@ where
         .map(|source| (source.id.clone(), source))
         .collect::<HashMap<_, _>>();
 
+    let mut inspections = HashMap::<String, MountInspection>::with_capacity(skill_assets.len());
+    for asset in &skill_assets {
+        let inspection =
+            crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
+        inspections.insert(asset.id.clone(), inspection);
+    }
+
+    let unmounting_target_paths = skill_assets
+        .iter()
+        .filter(|asset| !selected_skill_ids.contains(&asset.id))
+        .filter_map(|asset| {
+            inspections
+                .get(&asset.id)
+                .filter(|inspection| inspection.state == PhysicalMountState::Mounted)
+                .map(|inspection| inspection.target_path.clone())
+        })
+        .collect::<HashSet<_>>();
+    let selected_mounted_target_paths = selected_skill_ids
+        .iter()
+        .filter_map(|asset_id| {
+            inspections
+                .get(asset_id)
+                .filter(|inspection| inspection.state == PhysicalMountState::Mounted)
+                .map(|inspection| inspection.target_path.clone())
+        })
+        .collect::<HashSet<_>>();
+    let managed_target_paths = unmounting_target_paths
+        .iter()
+        .chain(selected_mounted_target_paths.iter())
+        .cloned()
+        .collect::<HashSet<_>>();
+
     let mut keep = Vec::new();
     let mut mount = Vec::new();
     let mut unmount = Vec::new();
@@ -133,27 +167,37 @@ where
         let Some(asset) = skill_asset_by_id.get(asset_id) else {
             continue;
         };
-        let inspection =
-            crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
+        let Some(inspection) = inspections.get(asset_id) else {
+            continue;
+        };
         match inspection.state {
-            crate::backend::domain::PhysicalMountState::Mounted => keep.push(exclusive_item(asset)),
-            crate::backend::domain::PhysicalMountState::NotMounted => {
+            PhysicalMountState::Mounted => keep.push(exclusive_item(asset)),
+            PhysicalMountState::NotMounted => {
                 match validate_exclusive_mount_candidate(asset, profile, &source_by_id) {
                     Ok(()) => mount.push(exclusive_item(asset)),
                     Err(error) => skipped.push(exclusive_skipped_item(asset, error.view().message)),
                 }
             }
-            crate::backend::domain::PhysicalMountState::Conflict => {
-                skipped.push(exclusive_skipped_item(
-                    asset,
-                    format!("target path is occupied: {}", inspection.target_path),
-                ))
+            PhysicalMountState::Conflict => {
+                if unmounting_target_paths.contains(&inspection.target_path) {
+                    match validate_exclusive_mount_candidate(asset, profile, &source_by_id) {
+                        Ok(()) => mount.push(exclusive_item(asset)),
+                        Err(error) => {
+                            skipped.push(exclusive_skipped_item(asset, error.view().message))
+                        }
+                    }
+                } else {
+                    skipped.push(exclusive_skipped_item(
+                        asset,
+                        format!("target path is occupied: {}", inspection.target_path),
+                    ));
+                }
             }
-            crate::backend::domain::PhysicalMountState::Broken => {
+            PhysicalMountState::Broken => {
                 skipped.push(exclusive_skipped_item(
                     asset,
                     format!("target symlink is broken: {}", inspection.target_path),
-                ))
+                ));
             }
         }
     }
@@ -163,28 +207,35 @@ where
             continue;
         }
 
-        let inspection =
-            crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
+        let Some(inspection) = inspections.get(&asset.id) else {
+            continue;
+        };
         match inspection.state {
-            crate::backend::domain::PhysicalMountState::Mounted => {
+            PhysicalMountState::Mounted => {
                 unmount.push(exclusive_item(asset));
             }
-            crate::backend::domain::PhysicalMountState::NotMounted => {
+            PhysicalMountState::NotMounted => {
                 if enabled_mount_asset_ids.contains(&asset.id) {
                     unmount.push(exclusive_item(asset));
                 }
             }
-            crate::backend::domain::PhysicalMountState::Conflict => {
-                skipped.push(exclusive_skipped_item(
-                    asset,
-                    format!("target path is occupied: {}", inspection.target_path),
-                ))
+            PhysicalMountState::Conflict => {
+                if managed_target_paths.contains(&inspection.target_path) {
+                    if enabled_mount_asset_ids.contains(&asset.id) {
+                        unmount.push(exclusive_item(asset));
+                    }
+                } else {
+                    skipped.push(exclusive_skipped_item(
+                        asset,
+                        format!("target path is occupied: {}", inspection.target_path),
+                    ));
+                }
             }
-            crate::backend::domain::PhysicalMountState::Broken => {
+            PhysicalMountState::Broken => {
                 skipped.push(exclusive_skipped_item(
                     asset,
                     format!("target symlink is broken: {}", inspection.target_path),
-                ))
+                ));
             }
         }
     }

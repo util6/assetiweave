@@ -1187,3 +1187,112 @@ fn group_member_add_remove_set_and_clear_with_name_conflicts() {
     assert!(member_list_table.contains("Members"), "{member_list_table}");
     assert!(!member_list_table.contains("\"ok\""));
 }
+
+#[test]
+fn group_show_and_mounts_preserve_identical_content_cross_source_members() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let alpha_root = root.join("identical-alpha");
+    let beta_root = root.join("identical-beta");
+    // Exact identical SKILL.md content in both sources triggers content_hash deduplication in list_skills().
+    write_skill(&alpha_root, "shared-identical", "Identical copy");
+    write_skill(&beta_root, "shared-identical", "Identical copy");
+    add_source(&sandbox, "Identical Alpha", &alpha_root);
+    add_source(&sandbox, "Identical Beta", &beta_root);
+    scan_skills(&sandbox);
+
+    let created = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "create",
+        "--name",
+        "Identical Dynamic",
+        "--source",
+        "Identical Alpha",
+        "--source",
+        "Identical Beta",
+    ]);
+    assert_eq!(created["group"]["member_count"], 2);
+    let conflicts = created["name_conflicts"]
+        .as_array()
+        .expect("name_conflicts array");
+    assert_eq!(conflicts.len(), 1, "expected conflict: {created}");
+    assert_eq!(conflicts[0]["link_name"], "shared-identical");
+    assert_eq!(conflicts[0]["members"].as_array().unwrap().len(), 2);
+
+    let shown = sandbox.run_json_ok(&["skill", "group", "show", "Identical Dynamic"]);
+    let members = shown["members"].as_array().expect("members");
+    assert_eq!(members.len(), 2);
+    for member in members {
+        assert_eq!(member["name"], "shared-identical");
+        assert_ne!(member["source_name"], "—");
+    }
+
+    // Also verify mounting a dedup-hidden copy via a dynamic-rule group resolves
+    // real skill/source identities in `skill group mount` and reports status in `skill mounts`.
+    let beta_member_id = members
+        .iter()
+        .find(|member| member["source_name"] == "Identical Beta")
+        .expect("Identical Beta member")["asset_id"]
+        .as_str()
+        .expect("beta asset_id")
+        .to_string();
+    let target_dir = root.join("target-identical");
+    std::fs::create_dir_all(&target_dir).unwrap();
+    let profile_payload = json!({
+        "id": "custom-identical",
+        "name": "Custom Identical",
+        "app_kind": "custom",
+        "target_provider_id": "custom",
+        "target_paths": [target_dir.to_string_lossy()],
+        "supported_kinds": ["skill"],
+        "deployment_strategy": "symlink_to_source",
+        "enabled": true,
+        "include": {"kinds": ["skill"], "tags": [], "groups": [], "sources": [], "path_patterns": []},
+        "exclude": {"kinds": [], "tags": [], "groups": [], "sources": [], "path_patterns": []},
+        "safety": {"allow_remove": false, "allow_overwrite": false}
+    })
+    .to_string();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let url = format!("sqlite://{}", sandbox.db.display());
+    runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query("INSERT INTO profiles (id, payload) VALUES (?1, ?2)")
+            .bind("custom-identical")
+            .bind(profile_payload)
+            .execute(&pool)
+            .await
+            .unwrap();
+    });
+
+    sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "create",
+        "--name",
+        "Only Beta",
+        "--source",
+        "Identical Beta",
+    ]);
+    let group_mount = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "mount",
+        "Only Beta",
+        "--profile",
+        "custom-identical",
+    ]);
+    assert_eq!(group_mount["updated_count"], 1);
+    let mounted_item = &group_mount["results"][0]["items"][0];
+    assert_eq!(mounted_item["asset_id"], beta_member_id);
+    assert_eq!(mounted_item["asset_name"], "shared-identical");
+    assert_eq!(mounted_item["source_name"], "Identical Beta");
+
+    let mounts = sandbox.run_json_ok(&["skill", "mounts", "--profile", "custom-identical"]);
+    let rows = mounts.as_array().expect("mount status rows");
+    assert_eq!(rows.len(), 1, "expected 1 status row: {rows:?}");
+    assert_eq!(rows[0]["skill_name"], "shared-identical");
+}

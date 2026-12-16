@@ -392,7 +392,8 @@ Delete a Skill from the library with explicit confirmation gates.
 
 ### Risk
 High: `--yes` permanently deletes the Skill record/library entry (and unmounts first when
-`--unmount` is set). `--dry-run` is read-only and always exits zero.
+`--unmount` is set). `--dry-run` is read-only and never deletes data, though mounted Skills
+still require `--unmount` even in `--dry-run` mode.
 
 ## group
 

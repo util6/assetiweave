@@ -244,7 +244,12 @@ impl Renderable for SkillMountViewModel {
             self.requested_count, self.updated_count, self.error_count
         )?;
         if self.dry_run {
-            writeln!(w, "{}", kit::hint_line("run without --dry-run to apply"))?;
+            let hint = if self.action == "unmount_all" {
+                "run without --dry-run and pass --yes to apply"
+            } else {
+                "run without --dry-run to apply"
+            };
+            writeln!(w, "{}", kit::hint_line(hint))?;
         }
         Ok(())
     }
@@ -300,7 +305,12 @@ impl Renderable for SkillGroupMountViewModel {
             self.requested_count, self.updated_count, self.error_count
         )?;
         if self.dry_run {
-            writeln!(w, "{}", kit::hint_line("run without --dry-run to apply"))?;
+            let hint = if self.action == "group_unmount" {
+                "run without --dry-run and pass --yes to apply"
+            } else {
+                "run without --dry-run to apply"
+            };
+            writeln!(w, "{}", kit::hint_line(hint))?;
         }
         Ok(())
     }

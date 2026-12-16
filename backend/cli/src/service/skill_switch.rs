@@ -93,9 +93,9 @@ impl CliService {
             .context("failed to apply skill group switch")?;
         let assets = self
             .app_service
-            .list_skills()
+            .list_raw_skill_assets()
             .await
-            .context("failed to list skills")?;
+            .context("failed to list raw skill assets")?;
         let sources = self
             .app_service
             .list_sources()
@@ -103,7 +103,7 @@ impl CliService {
             .context("failed to list sources")?;
         let asset_by_id = assets
             .into_iter()
-            .map(|item| (item.asset.id.clone(), item.asset))
+            .map(|asset| (asset.id.clone(), asset))
             .collect::<HashMap<_, _>>();
         let source_names = sources
             .into_iter()
