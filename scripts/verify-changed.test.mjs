@@ -75,6 +75,18 @@ test("verification plan maps frontend, rust crate, and docs-only impacts accurat
   assert.ok(!clippyStep.args.includes("--workspace"));
 });
 
+test("rust verification plan checks workspace-hack feature unification when Cargo inputs change", () => {
+  for (const file of ["Cargo.toml", "Cargo.lock", "backend/cli/Cargo.toml", ".config/hakari.toml", "workspace-hack/Cargo.toml"]) {
+    const plan = buildVerificationPlan(analyzeImpact([file]), { ci: false });
+    const step = plan.find((s) => s.id === "rust:workspace-hack");
+    assert.ok(step, `${file} must plan workspace-hack check`);
+    assert.equal(step.args.join(" "), "workspace-hack:check");
+  }
+
+  const sourcePlan = buildVerificationPlan(analyzeImpact(["backend/cli/src/main.rs"]), { ci: false });
+  assert.ok(!sourcePlan.some((s) => s.id === "rust:workspace-hack"));
+});
+
 test("executor respects concurrency budget and serializes frontend-test mutexGroup", async () => {
   const impact = analyzeImpact(["frontend/src/App.tsx"]);
   let activeTotal = 0;

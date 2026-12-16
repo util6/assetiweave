@@ -408,6 +408,25 @@ export function buildVerificationPlan(
   }
 
   if (impact.run_rust) {
+    const changedFiles = impact.changed_files ?? [];
+    const touchesWorkspaceHackInputs = changedFiles.some(
+      (file) =>
+        file === "Cargo.toml" ||
+        file === "Cargo.lock" ||
+        file.endsWith("/Cargo.toml") ||
+        file === ".config/hakari.toml" ||
+        file.startsWith("workspace-hack/"),
+    );
+    if (touchesWorkspaceHackInputs) {
+      steps.push({
+        id: "rust:workspace-hack",
+        label: "Workspace-hack dependency feature unification check",
+        command: pnpmCmd,
+        args: ["workspace-hack:check"],
+        timeoutMs,
+      });
+    }
+
     steps.push({
       id: "rust:fmt",
       label: "Rust formatting check",
@@ -449,7 +468,6 @@ export function buildVerificationPlan(
       },
     );
 
-    const changedFiles = impact.changed_files ?? [];
     if (
       impact.is_full ||
       changedFiles.some((f) => f === "Cargo.toml" || f === "Cargo.lock" || f === "deny.toml")

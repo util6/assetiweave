@@ -104,6 +104,9 @@ const FULL_TRIGGER_FILES = new Set([
   "scripts/rust-test-files.mjs",
 ]);
 
+// 工作区构建与工具链配置目录（hakari/nextest 等）一律 fail-open 全量检查。
+const FULL_TRIGGER_PREFIXES = [".config/", "workspace-hack/"];
+
 const DOCS_ONLY_FILES = new Set([
   "README.md",
   "CHANGELOG.md",
@@ -151,6 +154,13 @@ const GUARD_ONLY_FILES = new Set([
   "scripts/check-plugin-architecture-guards.test.mjs",
   "scripts/check-rust-integration-entries.mjs",
   "scripts/check-rust-integration-entries.test.mjs",
+  "scripts/check-cross-platform-guards.mjs",
+  "scripts/check-cross-platform-guards.test.mjs",
+  "scripts/pe-subsystem.mjs",
+  "scripts/pe-subsystem.test.mjs",
+  "scripts/check-workspace-hack.mjs",
+  "scripts/check-workspace-hack.test.mjs",
+  "scripts/release-tag.mjs",
   "scripts/verify-providers-live.mjs",
   "scripts/verify-providers-live.test.mjs",
   "scripts/worktree-runner.mjs",
@@ -221,6 +231,128 @@ const ADAPTER_TEST_SCRIPTS = new Set([
   "scripts/export-plugins-repo.test.mjs",
 ]);
 
+// 跨平台敏感路径（#441 / #461）：命中即在 PR 阶段拉起 Windows 快轨。
+const FRONTEND_WINDOW_CHROME_PREFIXES = [
+  "frontend/src/layouts/app/WindowTitleBar",
+  "frontend/src/components/ui/NativeTitleBridge",
+  "frontend/src/services/windowChrome",
+  "frontend/src/services/appWindowIcon",
+];
+
+const DESKTOP_PLATFORM_GLUE_PREFIXES = [
+  "desktop/src/adapters/platform",
+  "desktop/src/adapters/cli_tools",
+  "desktop/src/adapters/prompt_clipboard",
+  "desktop/src/state_invalidation/host",
+];
+const DESKTOP_PLATFORM_GLUE_FILES = new Set(["desktop/src/adapters/mod.rs"]);
+
+const MOUNT_DEPLOYMENT_PREFIXES = [
+  "backend/asset_core/src/application/mounting/",
+  "backend/asset_core/src/domain/mounting/",
+  "backend/asset_core/src/store/mounting/",
+  "backend/asset_core/src/infrastructure/host_filesystem",
+  "backend/asset_core/src/infrastructure/host_paths",
+  "backend/asset_core/src/infrastructure/host_process",
+  "backend/asset_core/src/infrastructure/path_utils",
+  "backend/asset_core/src/infrastructure/project_path",
+  "backend/asset_core/src/store/path_codec",
+  "backend/asset_core/src/store/path_convergence",
+];
+const MOUNT_DEPLOYMENT_FILES = new Set([
+  "backend/asset_core/src/infrastructure/filesystem.rs",
+  "desktop/src/adapters/tauri/background_tasks/mounting.rs",
+  "desktop/src/adapters/engine/registry/mounting.rs",
+]);
+
+const DESKTOP_NATIVE_WINDOW_CONFIG_FILES = new Set([
+  "desktop/tauri.conf.json",
+  "desktop/tauri.windows.conf.json",
+]);
+const DESKTOP_NATIVE_WINDOW_CONFIG_PREFIXES = ["desktop/capabilities/"];
+
+const DESKTOP_ENTRY_FILES = new Set([
+  "desktop/src/main.rs",
+  "desktop/src/bin/assetiweave-engine.rs",
+]);
+const DESKTOP_ENTRY_PREFIXES = ["desktop/src/bin/"];
+
+const WORKSPACE_BUILD_TOOLCHAIN_PREFIXES = [".config/", "workspace-hack/"];
+
+const ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS = [
+  /^scripts\/conversation-adapter-/,
+  /^scripts\/.*-conversation-adapter/,
+  /^scripts\/.*-t3code-host/,
+  /^scripts\/conversation-payload-policy/,
+  /^scripts\/antigravity-aionui-overlay/,
+  /^scripts\/internal-execution-path-ignore/,
+  /^scripts\/verify-adapter-live/,
+  /^scripts\/export-plugins-repo/,
+];
+
+export function classifyWindowsSensitivity(rawPath) {
+  const filePath = normalizeRepoPath(rawPath);
+  if (!filePath) return null;
+
+  if (
+    filePath.startsWith("frontend/") &&
+    FRONTEND_WINDOW_CHROME_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
+    return "frontend-native-window-chrome";
+  }
+
+  if (
+    DESKTOP_PLATFORM_GLUE_FILES.has(filePath) ||
+    DESKTOP_PLATFORM_GLUE_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
+    return "desktop-platform-glue";
+  }
+
+  if (
+    MOUNT_DEPLOYMENT_FILES.has(filePath) ||
+    MOUNT_DEPLOYMENT_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
+    return "mount-deployment-implementation";
+  }
+
+  if (
+    DESKTOP_NATIVE_WINDOW_CONFIG_FILES.has(filePath) ||
+    DESKTOP_NATIVE_WINDOW_CONFIG_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
+    return "desktop-native-window-config";
+  }
+
+  if (
+    DESKTOP_ENTRY_FILES.has(filePath) ||
+    DESKTOP_ENTRY_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
+    return "desktop-main-entry";
+  }
+
+  if (
+    FULL_TRIGGER_FILES.has(filePath) ||
+    FULL_TRIGGER_PREFIXES.some((prefix) => filePath.startsWith(prefix)) ||
+    WORKSPACE_BUILD_TOOLCHAIN_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
+    return "workspace-build-toolchain-config";
+  }
+
+  if (
+    filePath.startsWith("builtin-assets/adapters/") ||
+    ADAPTER_TEST_SCRIPTS.has(filePath) ||
+    ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS.some((pattern) => pattern.test(filePath))
+  ) {
+    return "conversation-adapter-or-helper-script";
+  }
+
+  return null;
+}
+
+export function normalizeEventName(event) {
+  const normalized = String(event ?? "").trim().toLowerCase();
+  return normalized.startsWith("pull_request") ? "pull_request" : "push";
+}
+
 export const GITHUB_OUTPUT_KEYS = [
   "mode",
   "docs_only",
@@ -274,7 +406,10 @@ function classifySinglePath(rawPath) {
   const filePath = normalizeRepoPath(rawPath);
   if (!filePath) return null;
 
-  if (FULL_TRIGGER_FILES.has(filePath)) {
+  if (
+    FULL_TRIGGER_FILES.has(filePath) ||
+    FULL_TRIGGER_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  ) {
     return { path: filePath, category: "full", rule: "shared-root-or-ci-config" };
   }
 
@@ -414,11 +549,14 @@ function classifySinglePath(rawPath) {
 }
 
 export function analyzeImpact(changedFiles = [], options = {}) {
-  const { forceFull = false } = options;
+  const { forceFull = false, event = "push" } = options;
+  const normalizedEvent = normalizeEventName(event);
   const normalizedFiles = [...new Set(changedFiles.map(normalizeRepoPath).filter(Boolean))].sort();
 
   const state = {
     mode: "none",
+    event: normalizedEvent,
+    windows_sensitive: false,
     docs_only: false,
     is_full: false,
     run_guards: false,
@@ -450,8 +588,19 @@ export function analyzeImpact(changedFiles = [], options = {}) {
   let hasNonDocs = false;
 
   for (const filePath of normalizedFiles) {
-    const item = classifySinglePath(filePath);
-    if (!item) continue;
+    const baseItem = classifySinglePath(filePath);
+    if (!baseItem) continue;
+    const windowsSensitivity = classifyWindowsSensitivity(filePath);
+    const item = windowsSensitivity
+      ? {
+          ...baseItem,
+          windowsSensitive: true,
+          windowsRule: windowsSensitivity,
+        }
+      : baseItem;
+    if (windowsSensitivity) {
+      state.windows_sensitive = true;
+    }
     reasons.push(item);
 
     if (item.category === "full" || item.category === "unknown") {
@@ -512,6 +661,14 @@ export function analyzeImpact(changedFiles = [], options = {}) {
     if (affectedCrates.length === ALL_WORKSPACE_CRATES.length) {
       state.run_rust_full_workspace = true;
     }
+  }
+
+  if (state.windows_sensitive) {
+    state.run_windows = true;
+  }
+  if (normalizedEvent === "pull_request") {
+    // PR 阶段仅跨平台敏感路径/适配器脚本触发 Windows 快轨；普通后端改动收敛至主干合入后验证。
+    state.run_windows = state.windows_sensitive;
   }
 
   if (!hasNonDocs) {
@@ -602,15 +759,15 @@ export function collectGitChangedFiles({ cwd = process.cwd(), base, head } = {})
   return [...new Set([...committed, ...workingTree, ...untracked])].sort();
 }
 
-export function resolveImpactFromGit({ cwd = process.cwd(), base, head } = {}) {
+export function resolveImpactFromGit({ cwd = process.cwd(), base, head, event = "push" } = {}) {
   try {
     const files = collectGitChangedFiles({ cwd, base, head });
     if (files === null) {
-      return analyzeImpact([], { forceFull: true });
+      return analyzeImpact([], { forceFull: true, event });
     }
-    return analyzeImpact(files);
+    return analyzeImpact(files, { event });
   } catch {
-    return analyzeImpact([], { forceFull: true });
+    return analyzeImpact([], { forceFull: true, event });
   }
 }
 
@@ -641,6 +798,7 @@ function parseCliArgs(argv) {
     cwd: process.cwd(),
     base: undefined,
     head: undefined,
+    event: "push",
     files: undefined,
     format: "json",
     githubOutput: undefined,
@@ -655,6 +813,8 @@ function parseCliArgs(argv) {
       parsed.base = argv[++i];
     } else if (arg === "--head" && argv[i + 1]) {
       parsed.head = argv[++i];
+    } else if (arg === "--event" && argv[i + 1]) {
+      parsed.event = argv[++i];
     } else if (arg === "--files" && argv[i + 1]) {
       const raw = argv[++i];
       parsed.files = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : [];
@@ -675,15 +835,20 @@ function main() {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      "Usage: node scripts/change-impact.mjs [--cwd <dir>] [--base <ref>] [--head <ref>] [--files <a,b>] [--format json|github|text] [--github-output <path>]",
+      "Usage: node scripts/change-impact.mjs [--cwd <dir>] [--base <ref>] [--head <ref>] [--event push|pull_request] [--files <a,b>] [--format json|github|text] [--github-output <path>]",
     );
     return;
   }
 
   const impact =
     args.files !== undefined
-      ? analyzeImpact(args.files)
-      : resolveImpactFromGit({ cwd: args.cwd, base: args.base, head: args.head });
+      ? analyzeImpact(args.files, { event: args.event })
+      : resolveImpactFromGit({
+          cwd: args.cwd,
+          base: args.base,
+          head: args.head,
+          event: args.event,
+        });
 
   if (args.githubOutput) {
     fs.mkdirSync(path.dirname(path.resolve(args.githubOutput)), { recursive: true });

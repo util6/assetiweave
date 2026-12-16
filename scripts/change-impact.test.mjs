@@ -108,13 +108,13 @@ test("single business crate change scopes to its crate and direct/transitive dep
   assert.deepEqual(assetCoreOnly.affected_crates, ["asset_core", "cli", "assetiweave"]);
 });
 
-test("conversation adapter script changes trigger adapter suite and guards without full Rust", () => {
+test("conversation adapter script changes trigger adapter suite, guards, and Windows without full Rust", () => {
   const adapterScript = analyzeImpact(["builtin-assets/adapters/codex/src/adapter.mjs"]);
   assert.equal(adapterScript.mode, "scoped");
   assert.equal(adapterScript.run_conversation_adapters, true);
   assert.equal(adapterScript.run_guards, true);
   assert.equal(adapterScript.run_rust, false);
-  assert.equal(adapterScript.run_windows, false);
+  assert.equal(adapterScript.run_windows, true);
   assert.equal(adapterScript.run_frontend, false);
 
   // common embedded scripts are include_str! in asset_core, so asset_core chain is affected
@@ -122,6 +122,217 @@ test("conversation adapter script changes trigger adapter suite and guards witho
   assert.equal(commonScript.run_conversation_adapters, true);
   assert.equal(commonScript.run_rust, true);
   assert.deepEqual(commonScript.affected_crates, ["asset_core", "cli", "assetiweave"]);
+});
+
+test("pure frontend and docs changes on pull_request skip the Windows fast track", () => {
+  const frontend = analyzeImpact(["frontend/src/components/common/PillTabs.tsx"], {
+    event: "pull_request",
+  });
+  assert.equal(frontend.mode, "scoped");
+  assert.equal(frontend.run_frontend, true);
+  assert.equal(frontend.run_rust, false);
+  assert.equal(frontend.run_windows, false);
+
+  const docs = analyzeImpact(
+    ["README.md", "docs/user-guides/getting-started.md", "agent-docs/adr/0027-single-machine-cockpit-de-tenantization.md"],
+    { event: "pull_request" },
+  );
+  assert.equal(docs.mode, "docs-only");
+  assert.equal(docs.docs_only, true);
+  assert.equal(docs.run_guards, true);
+  assert.equal(docs.run_windows, false);
+});
+
+test("ordinary backend changes defer Windows verification from pull_request to push", () => {
+  const files = ["backend/agent_providers/src/service.rs"];
+  const pr = analyzeImpact(files, { event: "pull_request" });
+  assert.equal(pr.mode, "scoped");
+  assert.equal(pr.run_rust, true);
+  assert.equal(pr.run_cli_e2e, true);
+  assert.equal(pr.run_windows, false);
+  assert.ok(pr.affected_crates.includes("asset_core"));
+
+  const push = analyzeImpact(files, { event: "push" });
+  assert.equal(push.run_rust, true);
+  assert.equal(push.run_windows, true);
+  assert.deepEqual(push.affected_crates, pr.affected_crates);
+});
+
+test("cross-platform sensitive paths trigger the Windows fast track on pull_request", () => {
+  const sensitiveFiles = [
+    ["desktop/src/adapters/platform.rs", "desktop platform glue"],
+    ["desktop/src/adapters/cli_tools.rs", "desktop CLI tool glue"],
+    ["desktop/src/adapters/mod.rs", "desktop adapter module glue"],
+    ["desktop/src/adapters/prompt_clipboard.rs", "desktop clipboard glue"],
+    ["desktop/src/state_invalidation/host.rs", "desktop host glue"],
+    ["backend/asset_core/src/application/mounting/mount_symlinks.rs", "mount implementation"],
+    ["backend/asset_core/src/domain/mounting/read_models.rs", "mount domain"],
+    ["backend/asset_core/src/store/mounting/mount_repo.rs", "mount repository"],
+    ["backend/asset_core/src/infrastructure/host_filesystem.rs", "host filesystem"],
+    ["backend/asset_core/src/infrastructure/host_paths.rs", "host paths"],
+    ["backend/asset_core/src/infrastructure/path_utils.rs", "path utils"],
+    ["backend/asset_core/src/infrastructure/filesystem.rs", "filesystem infrastructure"],
+    ["backend/asset_core/src/store/path_codec.rs", "stored path codec"],
+    ["backend/asset_core/src/store/path_convergence.rs", "stored path convergence"],
+    ["desktop/src/main.rs", "desktop main entry"],
+    ["desktop/src/bin/assetiweave-engine.rs", "desktop binary entry"],
+    ["desktop/tauri.conf.json", "desktop native window config"],
+    ["desktop/tauri.windows.conf.json", "Windows window config"],
+    ["desktop/capabilities/default.json", "desktop capability config"],
+    ["frontend/src/layouts/app/WindowTitleBar.tsx", "frontend window titlebar"],
+    ["frontend/src/components/ui/NativeTitleBridge.tsx", "frontend native title bridge"],
+    ["frontend/src/services/windowChrome.ts", "frontend window chrome"],
+    ["builtin-assets/adapters/codex/src/adapter.mjs", "adapter package script"],
+    ["builtin-assets/adapters/common/payload-policy.mjs", "adapter common script"],
+    ["scripts/conversation-adapter-packages.mjs", "adapter package tool"],
+    ["scripts/codex-conversation-adapter.test.mjs", "adapter test script"],
+    ["scripts/codex-t3code-host.test.mjs", "t3code host test script"],
+  ];
+
+  for (const [file, label] of sensitiveFiles) {
+    const impact = analyzeImpact([file], { event: "pull_request" });
+    assert.equal(impact.run_windows, true, `${label} (${file}) must trigger Windows on pull_request`);
+  }
+
+  for (const file of [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".config/hakari.toml",
+    "workspace-hack/Cargo.toml",
+  ]) {
+    const impact = analyzeImpact([file], { event: "pull_request" });
+    assert.equal(impact.mode, "full", `${file} must fail-open to full impact`);
+    assert.equal(impact.is_full, true);
+    assert.equal(impact.run_windows, true, `${file} must trigger Windows on pull_request`);
+  }
+});
+
+test("sensitive path fast track preserves existing Rust and adapter flags on pull_request", () => {
+  const desktopGlue = analyzeImpact(["desktop/src/adapters/platform.rs"], {
+    event: "pull_request",
+  });
+  assert.equal(desktopGlue.run_rust, true);
+  assert.equal(desktopGlue.rust_has_desktop, true);
+  assert.deepEqual(desktopGlue.affected_crates, ["assetiweave"]);
+
+  const mount = analyzeImpact(["backend/asset_core/src/application/mounting/mount_symlinks.rs"], {
+    event: "pull_request",
+  });
+  assert.equal(mount.run_rust, true);
+  assert.deepEqual(mount.affected_crates, ["asset_core", "cli", "assetiweave"]);
+
+  const adapter = analyzeImpact(["builtin-assets/adapters/codex/src/adapter.mjs"], {
+    event: "pull_request",
+  });
+  assert.equal(adapter.run_conversation_adapters, true);
+  assert.equal(adapter.run_guards, true);
+  assert.equal(adapter.run_rust, false);
+
+  const adapterScript = analyzeImpact(["scripts/codex-conversation-adapter.test.mjs"], {
+    event: "pull_request",
+  });
+  assert.equal(adapterScript.run_conversation_adapters, true);
+  assert.equal(adapterScript.run_windows, true);
+  assert.equal(adapterScript.run_rust, false);
+
+  const titlebar = analyzeImpact(["frontend/src/layouts/app/WindowTitleBar.tsx"], {
+    event: "pull_request",
+  });
+  assert.equal(titlebar.run_frontend, true);
+  assert.equal(titlebar.run_rust, false);
+  assert.equal(titlebar.run_windows, true);
+});
+
+test("change-impact CLI honors --event pull_request and push for text/json outputs", () => {
+  const script = path.resolve(import.meta.dirname, "change-impact.mjs");
+  const runCli = (args) =>
+    JSON.parse(
+      execFileSync(process.execPath, [script, ...args], {
+        encoding: "utf8",
+      }),
+    );
+
+  const backendPr = runCli([
+    "--files",
+    "backend/agent_providers/src/service.rs",
+    "--event",
+    "pull_request",
+  ]);
+  assert.equal(backendPr.run_rust, true);
+  assert.equal(backendPr.run_windows, false);
+
+  const backendPush = runCli([
+    "--files",
+    "backend/agent_providers/src/service.rs",
+    "--event",
+    "push",
+  ]);
+  assert.equal(backendPush.run_windows, true);
+
+  const frontendPush = runCli(["--files", "frontend/src/App.tsx", "--event", "push"]);
+  assert.equal(frontendPush.run_frontend, true);
+  assert.equal(frontendPush.run_windows, false);
+
+  const sensitivePr = runCli([
+    "--files",
+    "desktop/src/main.rs",
+    "--event",
+    "pull_request",
+  ]);
+  assert.equal(sensitivePr.run_windows, true);
+
+  const adapterPr = runCli([
+    "--files",
+    "builtin-assets/adapters/codex/src/adapter.mjs",
+    "--event",
+    "pull_request",
+  ]);
+  assert.equal(adapterPr.run_conversation_adapters, true);
+  assert.equal(adapterPr.run_windows, true);
+
+  const tmpOut = path.join(os.tmpdir(), `aiw-gh-event-out-${process.pid}-${Date.now()}.txt`);
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        script,
+        "--files",
+        "backend/agent_providers/src/service.rs",
+        "--event",
+        "pull_request",
+        "--github-output",
+        tmpOut,
+        "--format",
+        "text",
+      ],
+      { encoding: "utf8" },
+    );
+    const written = fs.readFileSync(tmpOut, "utf8");
+    assert.match(written, /^run_rust=true$/m);
+    assert.match(written, /^run_windows=false$/m);
+
+    const pushOut = `${tmpOut}.push`;
+    execFileSync(
+      process.execPath,
+      [
+        script,
+        "--files",
+        "backend/agent_providers/src/service.rs",
+        "--event",
+        "push",
+        "--github-output",
+        pushOut,
+        "--format",
+        "text",
+      ],
+      { encoding: "utf8" },
+    );
+    assert.match(fs.readFileSync(pushOut, "utf8"), /^run_windows=true$/m);
+    fs.rmSync(pushOut, { force: true });
+  } finally {
+    fs.rmSync(tmpOut, { force: true });
+  }
 });
 
 test("rust guard script changes trigger rust guards without full workspace cargo compilation", () => {
