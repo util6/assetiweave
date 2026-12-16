@@ -62,6 +62,7 @@ pub async fn load_skill_group_detail_sqlx(
 pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> StoreResult<()> {
     validate_asset_group(group)?;
     let icon_svg = group.icon_svg.as_ref().map(encode_json_app).transpose()?;
+    let mut tx = pool.begin().await?;
     sqlx::query(sql::UPSERT_ASSET_GROUP)
         .bind(&group.id)
         .bind(group.name.trim())
@@ -87,8 +88,16 @@ pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> S
         .bind(encode_json_app(&normalize_rules(&group.rules))?)
         .bind(&group.created_at)
         .bind(&group.updated_at)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    // ADR-0025: asset-group writes are `asset_sources` writes; bump once in the
+    // same transaction so a rolled-back write never moves the revision.
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -102,6 +111,11 @@ pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> Store
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -155,6 +169,11 @@ pub async fn replace_asset_group_members_sqlx(
             .execute(&mut *tx)
             .await?;
     }
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }

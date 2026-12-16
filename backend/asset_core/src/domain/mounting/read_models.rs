@@ -95,6 +95,20 @@ pub struct SkillGroupExclusiveMountPreview {
     pub skipped_count: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetNameConflictMember {
+    pub asset_id: String,
+    pub name: String,
+    pub source_id: String,
+    pub source_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetNameConflict {
+    pub link_name: String,
+    pub members: Vec<AssetNameConflictMember>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ApplySkillGroupExclusiveMountResult {
     #[serde(flatten)]

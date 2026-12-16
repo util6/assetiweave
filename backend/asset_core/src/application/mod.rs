@@ -76,6 +76,10 @@ pub use memory::params::{
 };
 pub use mounting::{
     mounts::BatchMountWorkflowInput,
+    name_conflicts::{
+        asset_name_conflict_error, detect_asset_name_conflicts, ensure_no_asset_name_conflicts,
+        ASSET_NAME_CONFLICT_CODE,
+    },
     params::{
         ApplySkillGroupMountParams, AssetProfileParams, CreateProfileParams,
         CreateSkillGroupParams, GroupIdParams, IdParams, SetAssetMountParams,

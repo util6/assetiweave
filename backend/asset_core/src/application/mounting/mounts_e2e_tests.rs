@@ -1,7 +1,7 @@
 use super::test_support::*;
 use crate::backend::application::mounting::types::SkillGroupExclusiveMountInput;
 use crate::backend::application::AppError;
-use crate::backend::domain::mounting::PhysicalMountStateDto;
+use crate::backend::domain::mounting::{AssetGroupRules, PhysicalMountStateDto};
 use std::fs;
 use std::path::PathBuf;
 
@@ -288,6 +288,265 @@ async fn test_e2e_target_profile_deletion_guard() {
         .unwrap()
         .iter()
         .any(|p| p.id == ctx.profile.id));
+}
+
+/// #462: a batch explicit mount with two distinct assets sharing a final link
+/// name must fail fast before any symlink or `asset_mounts` write happens.
+#[tokio::test]
+async fn test_e2e_explicit_batch_mount_rejects_same_name_conflicts_atomically() {
+    let ctx = TestMountContext::setup("explicit-name-conflict").await;
+    let dup_dir = ctx.root.join("sources").join("skill-a-dup");
+    fs::create_dir_all(&dup_dir).unwrap();
+    fs::write(dup_dir.join("SKILL.md"), "dup skill").unwrap();
+    let mut duplicate = fixture_asset("skill-a-dup", &ctx.asset_a.source_id, &dup_dir);
+    duplicate.name = ctx.asset_a.name.clone();
+    duplicate.relative_path = "skill-a-dup".to_string();
+    ctx.replace_source_assets(&[ctx.asset_a.clone(), ctx.asset_b.clone(), duplicate.clone()])
+        .await;
+
+    let error = ctx
+        .service
+        .apply_explicit_mount_with_progress(
+            vec![
+                ctx.asset_b.id.clone(),
+                ctx.asset_a.id.clone(),
+                duplicate.id.clone(),
+            ],
+            &ctx.profile.id,
+            true,
+            |_, _, _| Ok(()),
+        )
+        .await
+        .expect_err("same-name candidates must be rejected before mounting");
+    let view = error.view();
+    assert_eq!(view.code, "asset_name_conflict");
+    let details = view.details.expect("conflict details");
+    let conflicts = details["conflicts"].as_array().expect("conflicts array");
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["link_name"], ctx.asset_a.name);
+    assert_eq!(conflicts[0]["members"].as_array().unwrap().len(), 2);
+
+    assert!(
+        fs::symlink_metadata(ctx.target_path(&ctx.asset_a)).is_err(),
+        "conflicting asset must not create a symlink"
+    );
+    assert!(
+        fs::symlink_metadata(ctx.target_path(&ctx.asset_b)).is_err(),
+        "non-conflicting batch member must also stay untouched"
+    );
+    let mounts = ctx.service.list_asset_mounts(None).await.unwrap();
+    assert!(
+        mounts.iter().all(|mount| !mount.enabled),
+        "no asset_mounts intent may be written on conflict: {mounts:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_e2e_explicit_batch_mount_mounts_distinct_names() {
+    let ctx = TestMountContext::setup("explicit-batch-ok").await;
+
+    let result = ctx
+        .service
+        .apply_explicit_mount_with_progress(
+            vec![ctx.asset_a.id.clone(), ctx.asset_b.id.clone()],
+            &ctx.profile.id,
+            true,
+            |_, _, _| Ok(()),
+        )
+        .await
+        .expect("distinct names mount normally");
+
+    assert_eq!(result.requested_count, 2);
+    assert_eq!(result.updated_count, 2);
+    assert_eq!(result.error_count, 0);
+    assert!(fs::symlink_metadata(ctx.target_path(&ctx.asset_a)).is_ok());
+    assert!(fs::symlink_metadata(ctx.target_path(&ctx.asset_b)).is_ok());
+    ctx.assert_mount_enabled(&ctx.asset_a.id, true).await;
+    ctx.assert_mount_enabled(&ctx.asset_b.id, true).await;
+}
+
+/// #462: group overlay mount resolves manual + rule members and rejects the
+/// whole batch when any resolved pair shares a final link name.
+#[tokio::test]
+async fn test_e2e_group_mount_rejects_same_name_conflicts_from_rule_and_manual_members() {
+    let ctx = TestMountContext::setup("group-name-conflict").await;
+    let dup_dir = ctx.root.join("sources").join("skill-a-dup");
+    fs::create_dir_all(&dup_dir).unwrap();
+    fs::write(dup_dir.join("SKILL.md"), "dup skill").unwrap();
+    let mut duplicate = fixture_asset("skill-a-dup", &ctx.asset_a.source_id, &dup_dir);
+    duplicate.name = ctx.asset_a.name.clone();
+    duplicate.relative_path = "skill-a-dup".to_string();
+    let all_assets = vec![ctx.asset_a.clone(), ctx.asset_b.clone(), duplicate.clone()];
+    ctx.replace_source_assets(&all_assets).await;
+
+    let group = ctx
+        .create_group_with_assets(
+            "Rule And Manual",
+            AssetGroupRules {
+                source_ids: vec![ctx.asset_a.source_id.clone()],
+                relative_path_globs: vec![],
+                name_contains: Some(ctx.asset_a.name.clone()),
+            },
+            &[&duplicate.id, &ctx.asset_b.id],
+            &all_assets,
+        )
+        .await;
+
+    let error = ctx
+        .service
+        .apply_skill_group_mount(&group.id, &ctx.profile.id, true)
+        .await
+        .expect_err("resolved same-name members must reject the group mount");
+    let view = error.view();
+    assert_eq!(view.code, "asset_name_conflict");
+    let conflicts = view.details.expect("conflict details")["conflicts"]
+        .as_array()
+        .cloned()
+        .expect("conflicts array");
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["link_name"], ctx.asset_a.name);
+    let member_ids = conflicts[0]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| member["asset_id"].as_str().unwrap().to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        member_ids,
+        vec![ctx.asset_a.id.clone(), duplicate.id.clone()]
+    );
+
+    assert!(
+        fs::symlink_metadata(ctx.target_path(&ctx.asset_a)).is_err(),
+        "conflicting rule member must not create a symlink"
+    );
+    assert!(
+        fs::symlink_metadata(ctx.target_path(&ctx.asset_b)).is_err(),
+        "unrelated manual member must stay untouched on atomic reject"
+    );
+    let mounts = ctx.service.list_asset_mounts(None).await.unwrap();
+    assert!(
+        mounts.iter().all(|mount| !mount.enabled),
+        "no asset_mounts intent may be written on conflict: {mounts:?}"
+    );
+}
+
+/// #462: exclusive mount preview and apply must reject a selected set with
+/// duplicate link names before planning or touching the filesystem.
+#[tokio::test]
+async fn test_e2e_exclusive_mount_preview_and_apply_reject_same_name_conflicts() {
+    let ctx = TestMountContext::setup("exclusive-name-conflict").await;
+    let dup_dir = ctx.root.join("sources").join("skill-a-dup");
+    fs::create_dir_all(&dup_dir).unwrap();
+    fs::write(dup_dir.join("SKILL.md"), "dup skill").unwrap();
+    let mut duplicate = fixture_asset("skill-a-dup", &ctx.asset_a.source_id, &dup_dir);
+    duplicate.name = ctx.asset_a.name.clone();
+    duplicate.relative_path = "skill-a-dup".to_string();
+    let all_assets = vec![ctx.asset_a.clone(), ctx.asset_b.clone(), duplicate.clone()];
+    ctx.replace_source_assets(&all_assets).await;
+    let group = ctx
+        .create_group_with_assets(
+            "Same Name Exclusive",
+            AssetGroupRules {
+                source_ids: vec![],
+                relative_path_globs: vec![],
+                name_contains: None,
+            },
+            &[&ctx.asset_a.id, &duplicate.id],
+            &all_assets,
+        )
+        .await;
+    let input = SkillGroupExclusiveMountInput {
+        group_ids: vec![group.id.clone()],
+        profile_id: ctx.profile.id.clone(),
+        mount_selected: true,
+        dry_run: false,
+    };
+
+    let preview_error = ctx
+        .service
+        .preview_skill_group_exclusive_mount(input.clone())
+        .await
+        .expect_err("preview must reject same-name selected skills");
+    let preview_view = preview_error.view();
+    assert_eq!(preview_view.code, "asset_name_conflict");
+    assert_eq!(
+        preview_view.details.expect("conflict details")["conflicts"][0]["link_name"],
+        ctx.asset_a.name
+    );
+
+    let apply_error = ctx
+        .service
+        .apply_skill_group_exclusive_mount(input)
+        .await
+        .expect_err("apply must reject same-name selected skills");
+    assert_eq!(apply_error.view().code, "asset_name_conflict");
+
+    assert!(
+        fs::symlink_metadata(ctx.target_path(&ctx.asset_a)).is_err(),
+        "conflicting selected skill must not create a symlink"
+    );
+    assert!(
+        fs::symlink_metadata(ctx.target_path(&ctx.asset_b)).is_err(),
+        "exclusive apply must not unmount or mount anything on conflict"
+    );
+    let mounts = ctx.service.list_asset_mounts(None).await.unwrap();
+    assert!(
+        mounts.iter().all(|mount| !mount.enabled),
+        "no asset_mounts intent may be written on conflict: {mounts:?}"
+    );
+}
+
+/// #462: a union of multiple exclusive groups that resolves to two same-name
+/// skills must be rejected as one candidate set.
+#[tokio::test]
+async fn test_e2e_exclusive_mount_rejects_same_name_conflicts_across_groups() {
+    let ctx = TestMountContext::setup("exclusive-cross-group-conflict").await;
+    let dup_dir = ctx.root.join("sources").join("skill-a-dup");
+    fs::create_dir_all(&dup_dir).unwrap();
+    fs::write(dup_dir.join("SKILL.md"), "dup skill").unwrap();
+    let mut duplicate = fixture_asset("skill-a-dup", &ctx.asset_a.source_id, &dup_dir);
+    duplicate.name = ctx.asset_a.name.clone();
+    duplicate.relative_path = "skill-a-dup".to_string();
+    let all_assets = vec![ctx.asset_a.clone(), ctx.asset_b.clone(), duplicate.clone()];
+    ctx.replace_source_assets(&all_assets).await;
+    let empty_rules = AssetGroupRules {
+        source_ids: vec![],
+        relative_path_globs: vec![],
+        name_contains: None,
+    };
+    let group_one = ctx
+        .create_group_with_assets(
+            "Group One",
+            empty_rules.clone(),
+            &[&ctx.asset_a.id],
+            &all_assets,
+        )
+        .await;
+    let group_two = ctx
+        .create_group_with_assets("Group Two", empty_rules, &[&duplicate.id], &all_assets)
+        .await;
+    let input = SkillGroupExclusiveMountInput {
+        group_ids: vec![group_one.id.clone(), group_two.id.clone()],
+        profile_id: ctx.profile.id.clone(),
+        mount_selected: true,
+        dry_run: true,
+    };
+
+    let error = ctx
+        .service
+        .preview_skill_group_exclusive_mount(input)
+        .await
+        .expect_err("cross-group same-name union must be rejected");
+    let view = error.view();
+    assert_eq!(view.code, "asset_name_conflict");
+    let conflicts = view.details.expect("conflict details")["conflicts"]
+        .as_array()
+        .cloned()
+        .expect("conflicts array");
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["members"].as_array().unwrap().len(), 2);
+    assert!(fs::symlink_metadata(ctx.target_path(&ctx.asset_a)).is_err());
 }
 
 /// #389 regression: the physical symlink and the reported mount state must both

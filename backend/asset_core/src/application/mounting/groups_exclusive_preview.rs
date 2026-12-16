@@ -82,10 +82,6 @@ where
         .iter()
         .map(|asset| (asset.id.clone(), asset.clone()))
         .collect::<BTreeMap<_, _>>();
-    let source_by_id = sources
-        .into_iter()
-        .map(|source| (source.id.clone(), source))
-        .collect::<HashMap<_, _>>();
     let enabled_mount_asset_ids = enabled_mounts
         .into_iter()
         .filter(|mount| mount.profile_id == profile.id && mount.enabled)
@@ -117,6 +113,16 @@ where
             }
         }
     }
+
+    let selected_candidates = selected_skill_ids
+        .iter()
+        .filter_map(|asset_id| skill_asset_by_id.get(asset_id).cloned())
+        .collect::<Vec<_>>();
+    super::name_conflicts::ensure_no_asset_name_conflicts(&selected_candidates, &sources)?;
+    let source_by_id = sources
+        .into_iter()
+        .map(|source| (source.id.clone(), source))
+        .collect::<HashMap<_, _>>();
 
     let mut keep = Vec::new();
     let mut mount = Vec::new();

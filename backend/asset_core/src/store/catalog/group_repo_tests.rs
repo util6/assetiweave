@@ -1,5 +1,6 @@
 use super::*;
-use crate::backend::domain::{AssetFormat, AssetKind};
+use crate::backend::domain::{AssetFormat, AssetKind, StateDomain};
+use crate::backend::store::load_state_revisions_sqlx;
 
 #[test]
 fn resolves_manual_and_rule_members_without_duplicates() {
@@ -167,6 +168,120 @@ async fn sqlx_group_repo_round_trips_members_and_cleans_orphans() {
         .iter()
         .any(|asset_id| asset_id == "missing-skill"));
     assert!(after_delete.is_empty());
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
+#[tokio::test]
+async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-group-revisions-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let database = crate::backend::store::Database::open_async(&db_path)
+        .await
+        .expect("open database");
+    let assets = vec![
+        test_asset("frontend-ui", "source-a", "frontend/frontend-ui"),
+        test_asset("tampermonkey", "source-a", "scripts/tampermonkey"),
+    ];
+    crate::backend::store::replace_source_assets_sqlx(database.pool(), "source-a", &assets)
+        .await
+        .expect("replace source assets");
+    let baseline = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read baseline revisions");
+    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+
+    let mut group = test_group(AssetGroupRules {
+        source_ids: vec![],
+        relative_path_globs: vec![],
+        name_contains: None,
+    });
+    upsert_asset_group_sqlx(database.pool(), &group)
+        .await
+        .expect("create asset group");
+    let after_create = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read revisions after create");
+    assert_eq!(
+        after_create.revision(StateDomain::AssetSources),
+        asset_baseline + 1,
+        "creating an asset group must advance asset_sources exactly once"
+    );
+
+    group.name = "Frontend Renamed".to_string();
+    upsert_asset_group_sqlx(database.pool(), &group)
+        .await
+        .expect("update asset group");
+    let after_update = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read revisions after update");
+    assert_eq!(
+        after_update.revision(StateDomain::AssetSources),
+        asset_baseline + 2,
+        "updating an asset group must advance asset_sources exactly once"
+    );
+
+    replace_asset_group_members_sqlx(
+        database.pool(),
+        &group.id,
+        &["frontend-ui".to_string()],
+        &assets,
+    )
+    .await
+    .expect("replace asset group members");
+    let after_replace = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read revisions after replace");
+    assert_eq!(
+        after_replace.revision(StateDomain::AssetSources),
+        asset_baseline + 3,
+        "replacing manual members must advance asset_sources exactly once"
+    );
+
+    delete_asset_group_sqlx(database.pool(), &group.id)
+        .await
+        .expect("delete asset group");
+    let after_delete = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read revisions after delete");
+    assert_eq!(
+        after_delete.revision(StateDomain::AssetSources),
+        asset_baseline + 4,
+        "deleting an asset group must advance asset_sources exactly once"
+    );
+
+    // A rejected write must leave the revision untouched (same transaction).
+    let failed = replace_asset_group_members_sqlx(
+        database.pool(),
+        &group.id,
+        &["missing-skill".to_string()],
+        &assets,
+    )
+    .await;
+    assert!(failed.is_err(), "missing group/member must fail");
+    let after_failed = load_state_revisions_sqlx(database.pool())
+        .await
+        .expect("read revisions after failed write");
+    assert_eq!(
+        after_failed.revision(StateDomain::AssetSources),
+        asset_baseline + 4,
+        "a rejected group write must not advance asset_sources"
+    );
+    for domain in [
+        StateDomain::Conversations,
+        StateDomain::Adapters,
+        StateDomain::Accounts,
+        StateDomain::Settings,
+    ] {
+        assert_eq!(
+            after_failed.revision(domain),
+            baseline.revision(domain),
+            "domain {domain} must not move for asset group writes"
+        );
+    }
 
     drop(database);
     cleanup_database(&db_path);
