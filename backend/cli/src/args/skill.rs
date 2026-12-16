@@ -18,16 +18,16 @@ pub enum SkillCommands {
     #[command(about = "Read raw markdown content of a built-in skill")]
     Read(SkillReadArgs),
 
-    #[command(about = "Mount a skill to a target profile")]
+    #[command(about = "Mount one or more skills to one or more target profiles")]
     Mount(SkillMountArgs),
 
-    #[command(about = "Unmount a skill from a target profile")]
+    #[command(about = "Unmount one or more skills from target profiles, or all managed mounts")]
     Unmount(SkillUnmountArgs),
 
     #[command(about = "Import a local skill directory into the backup library")]
     Import(SkillImportArgs),
 
-    #[command(about = "Back up an indexed skill into the library")]
+    #[command(about = "Back up one or more indexed skills into the library")]
     Backup(SkillBackupArgs),
 
     #[command(about = "Delete a skill from the library")]
@@ -183,11 +183,21 @@ pub enum SkillRemoteCommands {
 
 #[derive(Args, Debug)]
 pub struct SkillMountArgs {
-    #[arg(help = "Skill asset identifier or name")]
-    pub asset_ref: String,
+    #[arg(
+        required = true,
+        value_name = "SKILL_REF",
+        help = "Skill asset ID, unique ID prefix (>=6), source:name, or unique name"
+    )]
+    pub skill_refs: Vec<String>,
 
-    #[arg(long, help = "Target application profile id")]
-    pub profile: String,
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        required = true,
+        num_args = 1..,
+        help = "Target profile ID, app kind, or unique name (repeatable; every pair is mounted)"
+    )]
+    pub profile: Vec<String>,
 
     #[arg(long, help = "Preview mount plan without creating symlinks")]
     pub dry_run: bool,
@@ -195,11 +205,31 @@ pub struct SkillMountArgs {
 
 #[derive(Args, Debug)]
 pub struct SkillUnmountArgs {
-    #[arg(help = "Skill asset identifier or name")]
-    pub asset_ref: String,
+    #[arg(
+        value_name = "SKILL_REF",
+        required_unless_present = "all",
+        conflicts_with = "all",
+        help = "Skill reference to unmount (mutually exclusive with --all)"
+    )]
+    pub skill_refs: Vec<String>,
 
-    #[arg(long, help = "Target application profile id")]
-    pub profile: String,
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        required = true,
+        num_args = 1..,
+        help = "Target profile ID, app kind, or unique name (repeatable)"
+    )]
+    pub profile: Vec<String>,
+
+    #[arg(
+        long,
+        help = "Clear all enabled managed mount intents on the target profile(s); requires --yes to apply"
+    )]
+    pub all: bool,
+
+    #[arg(long, help = "Confirm clearing all managed mounts when --all is used")]
+    pub yes: bool,
 
     #[arg(long, help = "Preview unmount plan without removing symlinks")]
     pub dry_run: bool,
@@ -219,8 +249,12 @@ pub struct SkillImportArgs {
 
 #[derive(Args, Debug)]
 pub struct SkillBackupArgs {
-    #[arg(help = "Asset identifier to back up")]
-    pub asset_id: String,
+    #[arg(
+        required = true,
+        value_name = "SKILL_REF",
+        help = "Skill asset ID, unique ID prefix (>=6), source:name, or unique name"
+    )]
+    pub skill_refs: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -264,10 +298,10 @@ pub enum SkillGroupCommands {
     #[command(about = "Preview or delete a skill group (requires --yes to delete)")]
     Delete(SkillGroupDeleteArgs),
 
-    #[command(about = "Mount all skills in a group to a target profile")]
+    #[command(about = "Overlay-mount one or more skill groups to one or more target profiles")]
     Mount(SkillGroupMountArgs),
 
-    #[command(about = "Unmount all skills in a group from a target profile")]
+    #[command(about = "Unmount one or more skill groups from one or more target profiles")]
     Unmount(SkillGroupUnmountArgs),
 
     #[command(about = "Manage manual members of a skill group")]
@@ -486,18 +520,50 @@ pub struct SkillGroupMemberSetArgs {
 
 #[derive(Args, Debug)]
 pub struct SkillGroupMountArgs {
-    #[arg(help = "Skill group identifier")]
-    pub group_id: String,
+    #[arg(
+        required = true,
+        value_name = "GROUP_REF",
+        help = "Skill group ID or unique case-insensitive group name"
+    )]
+    pub group_refs: Vec<String>,
 
-    #[arg(long, help = "Target application profile id")]
-    pub profile: String,
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        required = true,
+        num_args = 1..,
+        help = "Target profile ID, app kind, or unique name (repeatable)"
+    )]
+    pub profile: Vec<String>,
+
+    #[arg(long, help = "Preview union mount plan without creating symlinks")]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct SkillGroupUnmountArgs {
-    #[arg(help = "Skill group identifier")]
-    pub group_id: String,
+    #[arg(
+        required = true,
+        value_name = "GROUP_REF",
+        help = "Skill group ID or unique case-insensitive group name"
+    )]
+    pub group_refs: Vec<String>,
 
-    #[arg(long, help = "Target application profile id")]
-    pub profile: String,
+    #[arg(
+        long,
+        value_name = "PROFILE_REF",
+        required = true,
+        num_args = 1..,
+        help = "Target profile ID, app kind, or unique name (repeatable)"
+    )]
+    pub profile: Vec<String>,
+
+    #[arg(
+        long,
+        help = "Confirm unmounting group members (required for destructive writes)"
+    )]
+    pub yes: bool,
+
+    #[arg(long, help = "Preview union unmount plan without removing symlinks")]
+    pub dry_run: bool,
 }

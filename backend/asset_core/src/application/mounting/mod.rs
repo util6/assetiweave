@@ -7,6 +7,7 @@ pub mod name_conflicts;
 pub mod params;
 pub mod profile_ops;
 pub mod profiles;
+pub mod skill_batch;
 pub mod target_catalog;
 pub mod targeting;
 pub mod types;
