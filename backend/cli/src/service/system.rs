@@ -132,7 +132,7 @@ impl<'a> SystemOperations<'a> {
             }
             "settings.get" => self.get_settings().await,
             "profile.list" => {
-                let profiles = self.app_service.list_target_profile_descriptors()?;
+                let profiles = self.app_service.list_profiles().await?;
                 Ok(serde_json::to_value(profiles)?)
             }
             "skill.list" => {

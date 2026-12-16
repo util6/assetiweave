@@ -7,7 +7,7 @@ use asset_core::application::{
     SourceScanParams,
 };
 use asset_core::domain::{
-    AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor,
+    AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfile,
 };
 use std::sync::Arc;
 
@@ -18,6 +18,8 @@ pub mod conversation_presync;
 pub mod memory;
 pub mod provider;
 pub mod provider_plan;
+pub mod resolve;
+pub mod skill;
 pub mod system;
 
 /// 会话搜索的 CLI 入参（定义在 [`conversation`] 子模块，这里保留原路径的再导出）。
@@ -125,13 +127,6 @@ impl CliService {
     }
 
     // --- Skills ---
-
-    pub async fn list_skills(&self) -> Result<Vec<CatalogAsset>> {
-        self.app_service
-            .list_skills()
-            .await
-            .context("failed to list skills")
-    }
 
     pub async fn mount_skill(
         &self,
@@ -357,10 +352,11 @@ impl CliService {
 
     // --- Profiles ---
 
-    pub fn list_profiles(&self) -> Result<Vec<TargetProfileDescriptor>> {
+    pub async fn list_profiles(&self) -> Result<Vec<TargetProfile>> {
         self.app_service
-            .list_target_profile_descriptors()
-            .context("failed to list target profile descriptors")
+            .list_profiles()
+            .await
+            .context("failed to list target profiles")
     }
 
     // --- Sub-operations Accessors ---

@@ -6,12 +6,14 @@ pub mod adapter_upgrade;
 pub use adapter_upgrade::*;
 pub mod adapter_toggle;
 pub use adapter_toggle::*;
+pub mod profile;
 pub mod provider;
 pub use provider::*;
 pub mod provider_action;
 pub use provider_action::*;
 pub mod provider_market;
 pub use provider_market::*;
+pub mod skill;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
