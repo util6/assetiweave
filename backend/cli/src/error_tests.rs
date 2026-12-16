@@ -37,6 +37,24 @@ fn test_from_anyhow_maps_version_bump_required_with_details() {
 }
 
 #[test]
+fn test_from_anyhow_maps_asset_name_conflict_with_details() {
+    let err = domain_error(
+        "asset_name_conflict",
+        "asset name conflict: duplicate link name",
+        Some(serde_json::json!({
+            "conflicts": [{ "link_name": "same-name", "members": [] }]
+        })),
+    );
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "NAME_CONFLICT");
+    assert!(mapped.hint.unwrap().contains("conflicting"));
+    assert_eq!(
+        mapped.details.unwrap()["conflicts"][0]["link_name"],
+        "same-name"
+    );
+}
+
+#[test]
 fn test_from_anyhow_maps_version_downgrade() {
     let err = domain_error("conversation_adapter_version_downgrade", "too low", None);
     let mapped = CliError::from_anyhow(&err);
@@ -62,6 +80,29 @@ fn test_from_anyhow_passes_through_unmapped_domain_codes() {
     let err = domain_error("some_other_domain_code", "unmapped", None);
     let mapped = CliError::from_anyhow(&err);
     assert_eq!(mapped.code, "COMMAND_FAILED");
+}
+
+#[test]
+fn test_from_anyhow_scopes_validation_hint_by_domain_message() {
+    let adapter_err: anyhow::Error = asset_core::application::AppError::Validation(
+        "unknown conversation adapter id: bad".to_string(),
+    )
+    .into();
+    let mapped_adapter = CliError::from_anyhow(&adapter_err);
+    assert_eq!(mapped_adapter.code, "INVALID_PARAMETER");
+    assert!(mapped_adapter
+        .hint
+        .as_deref()
+        .is_some_and(|hint| hint.contains("conversation adapter list")));
+
+    let skill_err: anyhow::Error =
+        asset_core::application::AppError::Validation("asset group is disabled: Core".to_string())
+            .into();
+    let mapped_skill = CliError::from_anyhow(&skill_err);
+    assert_eq!(mapped_skill.code, "INVALID_PARAMETER");
+    let skill_hint = mapped_skill.hint.expect("skill validation hint");
+    assert!(!skill_hint.contains("conversation adapter"));
+    assert!(skill_hint.contains("--help"));
 }
 
 #[test]

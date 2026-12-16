@@ -68,6 +68,17 @@ where
         .iter()
         .map(|source| (source.id.as_str(), source))
         .collect::<HashMap<_, _>>();
+    if enabled {
+        let mut seen = std::collections::BTreeSet::new();
+        let candidates = detail
+            .members
+            .iter()
+            .filter_map(|member| asset_by_id.get(member.asset_id.as_str()).copied())
+            .filter(|asset| seen.insert(asset.id.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        super::name_conflicts::ensure_no_asset_name_conflicts(&candidates, &sources)?;
+    }
     let total = detail.members.len();
     for (index, member) in detail.members.iter().enumerate() {
         before_item(index, total, &member.asset_id)?;
@@ -164,20 +175,15 @@ where
 
     let total_changes = preview.mount.len() + preview.unmount.len();
     let mut change_index = 0;
-    for item in &preview.mount {
+    // Unmount outgoing skills before mounting incoming ones so a cross-source
+    // same-name replacement (e.g. SourceA:tdd -> SourceB:tdd) succeeds in one pass.
+    for item in &preview.unmount {
         before_item(change_index, total_changes, &item.asset_id)?;
         change_index += 1;
         let result = match asset_by_id.get(item.asset_id.as_str()) {
-            Some(asset) => match source_by_id.get(asset.source_id.as_str()) {
-                Some(source) => {
-                    mount_preloaded_asset_mount_record(pool, tenant_id, asset, source, &profile)
-                        .await
-                }
-                None => Err(AppError::NotFound(format!(
-                    "source not found: {}",
-                    asset.source_id
-                ))),
-            },
+            Some(asset) => {
+                unmount_preloaded_asset_mount_record(pool, tenant_id, asset, &profile).await
+            }
             None => Err(AppError::NotFound(format!(
                 "asset not found: {}",
                 item.asset_id
@@ -193,13 +199,20 @@ where
         }
     }
 
-    for item in &preview.unmount {
+    for item in &preview.mount {
         before_item(change_index, total_changes, &item.asset_id)?;
         change_index += 1;
         let result = match asset_by_id.get(item.asset_id.as_str()) {
-            Some(asset) => {
-                unmount_preloaded_asset_mount_record(pool, tenant_id, asset, &profile).await
-            }
+            Some(asset) => match source_by_id.get(asset.source_id.as_str()) {
+                Some(source) => {
+                    mount_preloaded_asset_mount_record(pool, tenant_id, asset, source, &profile)
+                        .await
+                }
+                None => Err(AppError::NotFound(format!(
+                    "source not found: {}",
+                    asset.source_id
+                ))),
+            },
             None => Err(AppError::NotFound(format!(
                 "asset not found: {}",
                 item.asset_id

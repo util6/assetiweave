@@ -86,12 +86,24 @@ impl CliError {
                 "CONFIRMATION_REQUIRED",
                 "run 'aiwc conversation adapter upgrade <package-dir> --dry-run' to preview, or add --yes to install the new adapter",
             ),
-            // #348：`adapter enable/disable` 拿到空串 / 路径分隔符等不可写 id 时，
-            // 后端归为 Validation；这是调用方参数问题，给稳定码与可执行的下一步。
-            "validation_error" => (
-                "INVALID_PARAMETER",
-                "run 'aiwc conversation adapter list' to see the installed adapter ids",
+            // #462：挂载前同名冲突由 `asset_core` 共享预检返回结构化
+            // `conflicts` details，原样透传给脚本与 AI 裁决。
+            "asset_name_conflict" => (
+                "NAME_CONFLICT",
+                "remove one of the conflicting skills from the selection or group, then retry",
             ),
+            // #348：`adapter enable/disable` 拿到空串 / 路径分隔符等不可写 id 时，
+            // 后端归为 Validation；仅在适配器校验消息下给出 adapter list 提示，
+            // 其他域（如 skill）统一给通用参数提示。
+            "validation_error" => {
+                let lower = view.message.to_ascii_lowercase();
+                let hint = if lower.contains("adapter") || lower.contains("package") {
+                    "run 'aiwc conversation adapter list' to see the installed adapter ids"
+                } else {
+                    "check command arguments and run with --help for valid usage"
+                };
+                ("INVALID_PARAMETER", hint)
+            }
             _ => return None,
         };
         let mut mapped = Self::new_with_hint(code, view.message, hint);

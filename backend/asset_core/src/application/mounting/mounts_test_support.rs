@@ -142,10 +142,40 @@ impl TestMountContext {
         assert_eq!(mount.enabled, expected);
     }
 
+    pub(super) async fn replace_source_assets(&self, assets: &[Asset]) {
+        crate::backend::store::replace_source_assets_sqlx(
+            self.service.db.pool(),
+            &self.asset_a.source_id,
+            assets,
+        )
+        .await
+        .expect("replace source assets");
+    }
+
     pub(super) async fn create_exclusive_group(
         &self,
         name: &str,
         member_asset_ids: &[&str],
+    ) -> AssetGroup {
+        self.create_group_with_assets(
+            name,
+            AssetGroupRules {
+                source_ids: vec![],
+                relative_path_globs: vec![],
+                name_contains: None,
+            },
+            member_asset_ids,
+            &[self.asset_a.clone(), self.asset_b.clone()],
+        )
+        .await
+    }
+
+    pub(super) async fn create_group_with_assets(
+        &self,
+        name: &str,
+        rules: AssetGroupRules,
+        member_asset_ids: &[&str],
+        assets: &[Asset],
     ) -> AssetGroup {
         let now = Utc::now().to_rfc3339();
         let group = AssetGroup {
@@ -158,11 +188,7 @@ impl TestMountContext {
             icon_svg: None,
             enabled: true,
             sort_order: 0,
-            rules: AssetGroupRules {
-                source_ids: vec![],
-                relative_path_globs: vec![],
-                name_contains: None,
-            },
+            rules,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -178,7 +204,7 @@ impl TestMountContext {
             pool,
             &group.id,
             &member_ids,
-            &[self.asset_a.clone(), self.asset_b.clone()],
+            assets,
         )
         .await
         .unwrap();

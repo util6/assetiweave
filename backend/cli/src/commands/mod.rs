@@ -3,6 +3,7 @@ mod conversation;
 mod memory;
 mod provider;
 mod skill;
+mod skill_group;
 mod source;
 mod system;
 
@@ -16,10 +17,10 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
     match cli.command {
         Some(Commands::Version(args)) => system::handle_version(args, renderer).await?,
         Some(Commands::Overview) => system::handle_overview(renderer).await?,
-        Some(Commands::Skill(args)) => skill::handle_skill(args, format).await?,
+        Some(Commands::Skill(args)) => skill::handle_skill(args, renderer).await?,
         Some(Commands::Asset(args)) => skill::handle_asset(args, format).await?,
         Some(Commands::Source(args)) => source::handle_source(args, format).await?,
-        Some(Commands::Profile(args)) => system::handle_profile(args, format).await?,
+        Some(Commands::Profile(args)) => system::handle_profile(args, renderer).await?,
         Some(Commands::Conversation(args)) => {
             conversation::handle_conversation(args, renderer).await?
         }

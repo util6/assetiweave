@@ -3,12 +3,9 @@ use agent_providers::ProviderService;
 use anyhow::{Context, Result};
 use asset_core::application::{
     conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, AppService,
-    AssetRefParams, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams,
-    SourceScanParams,
+    ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams,
 };
-use asset_core::domain::{
-    AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor,
-};
+use asset_core::domain::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
 use std::sync::Arc;
 
 pub mod account;
@@ -18,6 +15,14 @@ pub mod conversation_presync;
 pub mod memory;
 pub mod provider;
 pub mod provider_plan;
+pub mod resolve;
+pub mod skill;
+pub mod skill_actions;
+pub mod skill_backup_delete;
+pub mod skill_group;
+mod skill_group_support;
+pub mod skill_mounts;
+pub mod skill_switch;
 pub mod system;
 
 /// 会话搜索的 CLI 入参（定义在 [`conversation`] 子模块，这里保留原路径的再导出）。
@@ -126,64 +131,6 @@ impl CliService {
 
     // --- Skills ---
 
-    pub async fn list_skills(&self) -> Result<Vec<CatalogAsset>> {
-        self.app_service
-            .list_skills()
-            .await
-            .context("failed to list skills")
-    }
-
-    pub async fn mount_skill(
-        &self,
-        asset_ref: String,
-        profile_id: String,
-        dry_run: bool,
-    ) -> Result<serde_json::Value> {
-        let params = AssetRefParams {
-            asset_ref,
-            profile_id: Some(profile_id),
-            dry_run,
-            yes: false,
-            unmount: false,
-        };
-        let result = self
-            .app_service
-            .mount_skill(params, true)
-            .await
-            .context("failed to mount skill")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub async fn unmount_skill(
-        &self,
-        asset_ref: String,
-        profile_id: String,
-        dry_run: bool,
-    ) -> Result<serde_json::Value> {
-        let params = AssetRefParams {
-            asset_ref,
-            profile_id: Some(profile_id),
-            dry_run,
-            yes: false,
-            unmount: false,
-        };
-        let result = self
-            .app_service
-            .mount_skill(params, false)
-            .await
-            .context("failed to unmount skill")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub async fn backup_skill(&self, asset_id: String) -> Result<serde_json::Value> {
-        let result = self
-            .app_service
-            .backup_skill(asset_id)
-            .await
-            .context("failed to backup skill")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
     pub async fn import_skill(
         &self,
         from: String,
@@ -201,41 +148,6 @@ impl CliService {
             .await
             .context("failed to import skill")?;
         Ok(serde_json::to_value(result)?)
-    }
-
-    pub async fn delete_skill(
-        &self,
-        asset_ref: String,
-        profile_id: Option<String>,
-        dry_run: bool,
-    ) -> Result<serde_json::Value> {
-        let params = AssetRefParams {
-            asset_ref,
-            profile_id,
-            dry_run,
-            yes: true,
-            unmount: true,
-        };
-        let result = self
-            .app_service
-            .delete_skill(params)
-            .await
-            .context("failed to delete skill")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub async fn list_skill_groups(&self) -> Result<Vec<AssetGroupDetail>> {
-        self.app_service
-            .list_skill_groups()
-            .await
-            .context("failed to list skill groups")
-    }
-
-    pub async fn get_skill_group(&self, group_id: String) -> Result<AssetGroupDetail> {
-        self.app_service
-            .get_skill_group(group_id)
-            .await
-            .context("failed to get skill group")
     }
 
     // --- Assets ---
@@ -357,10 +269,11 @@ impl CliService {
 
     // --- Profiles ---
 
-    pub fn list_profiles(&self) -> Result<Vec<TargetProfileDescriptor>> {
+    pub async fn list_profiles(&self) -> Result<Vec<TargetProfile>> {
         self.app_service
-            .list_target_profile_descriptors()
-            .context("failed to list target profile descriptors")
+            .list_profiles()
+            .await
+            .context("failed to list target profiles")
     }
 
     // --- Sub-operations Accessors ---

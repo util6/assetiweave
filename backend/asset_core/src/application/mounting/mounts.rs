@@ -129,6 +129,18 @@ impl AppService {
             .collect::<std::collections::HashMap<_, _>>();
 
         let all_sources = crate::backend::store::load_sources_sqlx(pool).await?;
+
+        if enabled {
+            let mut seen = std::collections::BTreeSet::new();
+            let candidates = asset_ids
+                .iter()
+                .filter_map(|asset_id| asset_by_id.get(asset_id.as_str()))
+                .filter(|asset| seen.insert(asset.id.as_str()))
+                .cloned()
+                .collect::<Vec<_>>();
+            super::name_conflicts::ensure_no_asset_name_conflicts(&candidates, &all_sources)?;
+        }
+
         let source_by_id = all_sources
             .into_iter()
             .map(|source| (source.id.clone(), source))

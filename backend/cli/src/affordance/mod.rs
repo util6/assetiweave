@@ -2,6 +2,7 @@ pub mod conversation;
 pub mod memory;
 pub mod parser;
 pub mod provider;
+pub mod skill;
 
 pub use parser::{AffordanceRegistry, CommandAffordance};
 
@@ -14,6 +15,7 @@ pub fn domain_registry(domain: &str) -> Option<&'static AffordanceRegistry> {
         "conversation" => Some(conversation::registry()),
         "memory" => Some(memory::registry()),
         "provider" => Some(provider::registry()),
+        "skill" => Some(skill::registry()),
         _ => None,
     }
 }

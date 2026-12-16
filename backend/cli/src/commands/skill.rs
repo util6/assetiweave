@@ -1,14 +1,19 @@
+use super::skill_group;
 use crate::args::asset::AssetCommands;
 use crate::args::skill::{
     SkillBuiltinCommands, SkillCommands, SkillGroupCommands, SkillRemoteCommands,
 };
 use crate::args::{asset::AssetArgs, skill::SkillArgs, OutputFormat};
 use crate::error::CliError;
-use crate::render;
+use crate::render::core::CommandOutput;
+use crate::render::{self, OutputRenderer};
+use crate::service::skill::SkillListQuery;
+use crate::service::skill_mounts::SkillMountsQuery;
 use crate::service::CliService;
 use anyhow::Result;
 
-pub async fn handle_skill(args: SkillArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<()> {
+    let format = renderer.format();
     match args.command {
         SkillCommands::Builtin(b) => match b.command {
             SkillBuiltinCommands::List => {
@@ -29,56 +34,99 @@ pub async fn handle_skill(args: SkillArgs, format: OutputFormat) -> Result<()> {
     let service = CliService::bootstrap().await?;
     match args.command {
         SkillCommands::Builtin(_) | SkillCommands::Read(_) => unreachable!(),
-        SkillCommands::List => {
-            let skills = service.list_skills().await?;
-            render::render_skills(&skills, format);
+        SkillCommands::List(list) => {
+            let query = SkillListQuery {
+                sources: list.source,
+                group: list.group,
+                origin: list.origin.map(|filter| filter.source_origin()),
+                query: list.query,
+            };
+            let view = service.list_skill_view(query).await?;
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Mount(m) => {
-            let res = service
-                .mount_skill(m.asset_ref, m.profile, m.dry_run)
+            let view = service
+                .mount_skills(m.skill_refs, m.profile, m.dry_run)
                 .await?;
-            render::render_json_value(&res);
+            if let Some(err) = view.failure_error() {
+                return Err(err.into());
+            }
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Unmount(u) => {
-            let res = service
-                .unmount_skill(u.asset_ref, u.profile, u.dry_run)
+            let view = service
+                .unmount_skills(u.skill_refs, u.profile, u.all, u.yes, u.dry_run)
                 .await?;
-            render::render_json_value(&res);
+            if let Some(err) = view.failure_error() {
+                return Err(err.into());
+            }
+            renderer.emit(CommandOutput::structured(view))?;
+        }
+        SkillCommands::Mounts(m) => {
+            let view = service
+                .list_skill_mounts_view(SkillMountsQuery {
+                    profile_refs: m.profile,
+                    skill_refs: m.skill,
+                    group_refs: m.group,
+                    issues_only: m.issues_only,
+                    refresh: m.refresh,
+                })
+                .await?;
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Backup(b) => {
-            let res = service.backup_skill(b.asset_id).await?;
-            render::render_json_value(&res);
+            let view = service.backup_skills(b.skill_refs).await?;
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Import(i) => {
             let res = service.import_skill(i.from, i.name, i.dry_run).await?;
             render::render_json_value(&res);
         }
         SkillCommands::Delete(d) => {
-            let res = service
-                .delete_skill(d.asset_ref, d.profile, d.dry_run)
+            let view = service
+                .delete_skill(d.asset_ref, d.profile, d.dry_run, d.yes, d.unmount)
                 .await?;
-            render::render_json_value(&res);
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Group(g) => match g.command {
-            SkillGroupCommands::List => {
-                let groups = service.list_skill_groups().await?;
-                render::render_generic(&groups, format);
+            SkillGroupCommands::List(list) => {
+                skill_group::handle_group_list(list, &service, renderer).await?
             }
-            SkillGroupCommands::Show(s) => {
-                let group = service.get_skill_group(s.group_id).await?;
-                render::render_generic(&group, format);
+            SkillGroupCommands::Show(show) => {
+                skill_group::handle_group_show(show, &service, renderer).await?
             }
-            SkillGroupCommands::Create(_c) => {
-                println!("Skill group created.");
+            SkillGroupCommands::Create(create) => {
+                skill_group::handle_group_create(create, &service, renderer).await?
             }
-            SkillGroupCommands::Delete(_d) => {
-                println!("Skill group deleted.");
+            SkillGroupCommands::Update(update) => {
+                skill_group::handle_group_update(update, &service, renderer).await?
             }
-            SkillGroupCommands::Mount(_m) => {
-                println!("Skill group mounted.");
+            SkillGroupCommands::Delete(delete) => {
+                skill_group::handle_group_delete(delete, &service, renderer).await?
             }
-            SkillGroupCommands::Unmount(_u) => {
-                println!("Skill group unmounted.");
+            SkillGroupCommands::Mount(m) => {
+                let view = service
+                    .mount_skill_groups(m.group_refs, m.profile, m.dry_run)
+                    .await?;
+                if let Some(err) = view.failure_error() {
+                    return Err(err.into());
+                }
+                renderer.emit(CommandOutput::structured(view))?;
+            }
+            SkillGroupCommands::Unmount(u) => {
+                let view = service
+                    .unmount_skill_groups(u.group_refs, u.profile, u.yes, u.dry_run)
+                    .await?;
+                if let Some(err) = view.failure_error() {
+                    return Err(err.into());
+                }
+                renderer.emit(CommandOutput::structured(view))?;
+            }
+            SkillGroupCommands::Switch(s) => {
+                skill_group::handle_group_switch(s, &service, renderer).await?
+            }
+            SkillGroupCommands::Member(member) => {
+                skill_group::handle_group_member(member, &service, renderer).await?
             }
         },
         SkillCommands::Search(s) => {

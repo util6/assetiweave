@@ -28,6 +28,9 @@ mod conversation_search_cli_tests;
 #[path = "cli_tests/conversation_sync_outcome_cli_tests.rs"]
 mod conversation_sync_outcome_cli_tests;
 
+#[path = "cli_tests/group_cli_tests.rs"]
+mod group_cli_tests;
+
 #[path = "cli_tests/help_all_cli_tests.rs"]
 mod help_all_cli_tests;
 
@@ -36,6 +39,12 @@ mod json_gate_cli_tests;
 
 #[path = "cli_tests/provider_cli_tests.rs"]
 mod provider_cli_tests;
+
+#[path = "cli_tests/skill_cli_tests.rs"]
+mod skill_cli_tests;
+
+#[path = "cli_tests/switch_mounts_cli_tests.rs"]
+mod switch_mounts_cli_tests;
 
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI

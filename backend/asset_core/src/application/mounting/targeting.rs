@@ -170,7 +170,7 @@ fn target_dir_for_profile_asset(profile: &TargetProfile, asset: &Asset) -> AppRe
     Ok(expand_path(target_root)?)
 }
 
-fn target_link_name(asset: &Asset) -> String {
+pub(crate) fn target_link_name(asset: &Asset) -> String {
     if matches!(asset.format, AssetFormat::Directory) {
         return asset.name.clone();
     }

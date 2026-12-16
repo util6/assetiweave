@@ -275,7 +275,7 @@ fn test_json_only_bucket_renders_in_dedicated_section() {
 fn test_affordance_documents_match_command_tree() {
     let root = root_command();
 
-    for domain in ["conversation", "memory", "provider"] {
+    for domain in ["conversation", "memory", "provider", "skill"] {
         let registry = affordance::domain_registry(domain).expect("domain registry");
         let domain_command = find(&root, &[domain]);
         let spec = collect(domain_command, &[domain.to_string()], Some(registry), None);

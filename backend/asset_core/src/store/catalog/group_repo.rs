@@ -60,6 +60,36 @@ pub async fn load_skill_group_detail_sqlx(
 }
 
 pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> StoreResult<()> {
+    let mut tx = pool.begin().await?;
+    upsert_asset_group_tx(&mut tx, group).await?;
+    bump_asset_sources_revision_tx(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Create (or upsert) an asset group together with its manual skill members
+/// in a single SQLite transaction and a single `asset_sources` revision bump.
+/// Any invalid member rolls the whole write back without moving the revision.
+pub async fn create_asset_group_with_members_sqlx(
+    pool: &SqlitePool,
+    group: &AssetGroup,
+    asset_ids: &[String],
+    assets: &[Asset],
+) -> StoreResult<()> {
+    let member_asset_ids = validate_member_asset_ids(asset_ids, assets)?;
+    let now = Utc::now().to_rfc3339();
+    let mut tx = pool.begin().await?;
+    upsert_asset_group_tx(&mut tx, group).await?;
+    replace_group_members_tx(&mut tx, &group.id, &member_asset_ids, &now).await?;
+    bump_asset_sources_revision_tx(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn upsert_asset_group_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    group: &AssetGroup,
+) -> StoreResult<()> {
     validate_asset_group(group)?;
     let icon_svg = group.icon_svg.as_ref().map(encode_json_app).transpose()?;
     sqlx::query(sql::UPSERT_ASSET_GROUP)
@@ -87,8 +117,67 @@ pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> S
         .bind(encode_json_app(&normalize_rules(&group.rules))?)
         .bind(&group.created_at)
         .bind(&group.updated_at)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
+    Ok(())
+}
+
+async fn bump_asset_sources_revision_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> StoreResult<()> {
+    // ADR-0025: asset-group writes are `asset_sources` writes; bump once in the
+    // same transaction so a rolled-back write never moves the revision.
+    crate::backend::store::bump_state_revision_sqlx(
+        tx,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await?;
+    Ok(())
+}
+
+fn validate_member_asset_ids<'a>(
+    asset_ids: &'a [String],
+    assets: &[Asset],
+) -> StoreResult<BTreeSet<&'a str>> {
+    let skill_asset_ids = assets
+        .iter()
+        .filter(|asset| asset.kind == AssetKind::Skill)
+        .map(|asset| asset.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let deduped = asset_ids
+        .iter()
+        .map(|asset_id| asset_id.trim())
+        .filter(|asset_id| !asset_id.is_empty())
+        .collect::<BTreeSet<_>>();
+    if let Some(missing_or_invalid) = deduped
+        .iter()
+        .find(|asset_id| !skill_asset_ids.contains(**asset_id))
+    {
+        return Err(StoreError::Validation(format!(
+            "asset is not a scanned skill: {missing_or_invalid}"
+        )));
+    }
+    Ok(deduped)
+}
+
+async fn replace_group_members_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    group_id: &str,
+    asset_ids: &BTreeSet<&str>,
+    now: &str,
+) -> StoreResult<()> {
+    sqlx::query(sql::DELETE_ASSET_GROUP_MEMBERS)
+        .bind(group_id)
+        .execute(&mut **tx)
+        .await?;
+    for asset_id in asset_ids {
+        sqlx::query(sql::INSERT_ASSET_GROUP_MEMBER)
+            .bind(group_id)
+            .bind(*asset_id)
+            .bind(now)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
@@ -102,6 +191,7 @@ pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> Store
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
+    bump_asset_sources_revision_tx(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -121,40 +211,11 @@ pub async fn replace_asset_group_members_sqlx(
         ));
     }
 
-    let skill_asset_ids = assets
-        .iter()
-        .filter(|asset| asset.kind == AssetKind::Skill)
-        .map(|asset| asset.id.as_str())
-        .collect::<BTreeSet<_>>();
-    let deduped = asset_ids
-        .iter()
-        .map(|asset_id| asset_id.trim())
-        .filter(|asset_id| !asset_id.is_empty())
-        .collect::<BTreeSet<_>>();
-
-    if let Some(missing_or_invalid) = deduped
-        .iter()
-        .find(|asset_id| !skill_asset_ids.contains(**asset_id))
-    {
-        return Err(StoreError::Validation(format!(
-            "asset is not a scanned skill: {missing_or_invalid}"
-        )));
-    }
-
+    let deduped = validate_member_asset_ids(asset_ids, assets)?;
     let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await?;
-    sqlx::query(sql::DELETE_ASSET_GROUP_MEMBERS)
-        .bind(group_id)
-        .execute(&mut *tx)
-        .await?;
-    for asset_id in deduped {
-        sqlx::query(sql::INSERT_ASSET_GROUP_MEMBER)
-            .bind(group_id)
-            .bind(asset_id)
-            .bind(&now)
-            .execute(&mut *tx)
-            .await?;
-    }
+    replace_group_members_tx(&mut tx, group_id, &deduped, &now).await?;
+    bump_asset_sources_revision_tx(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

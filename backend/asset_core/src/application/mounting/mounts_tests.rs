@@ -1,9 +1,6 @@
 use super::*;
 use crate::backend::application::AppError;
 
-#[path = "mounts_test_support.rs"]
-pub(super) mod test_support;
-
 #[path = "mounts_e2e_tests.rs"]
 mod e2e;
 

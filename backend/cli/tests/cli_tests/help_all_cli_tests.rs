@@ -250,3 +250,270 @@ fn test_help_all_markdown_splits_json_only_flags_without_gate() {
     }
     assert!(!db.exists());
 }
+
+fn find_command<'a>(node: &'a Value, path: &str) -> Option<&'a Value> {
+    if node["path"] == path {
+        return Some(node);
+    }
+    node["subcommands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|child| find_command(child, path))
+}
+
+fn command_args<'a>(node: &'a Value, bucket: &str, id: &str) -> &'a Value {
+    node[bucket]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected array bucket `{bucket}`"))
+        .iter()
+        .find(|arg| arg["id"] == id)
+        .unwrap_or_else(|| panic!("missing arg `{id}` in `{bucket}` of {}", node["path"]))
+}
+
+#[test]
+fn test_skill_help_all_markdown_exposes_affordance_contracts_without_db() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+    let mut cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let assert = isolated(&mut cmd, temp.path(), &db)
+        .args(["skill", "--help-all"])
+        .assert()
+        .success();
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+
+    assert!(stdout.contains("# aiwc skill"), "{stdout}");
+    for expected in [
+        "## `aiwc skill list`",
+        "## `aiwc skill mounts`",
+        "## `aiwc skill mount`",
+        "## `aiwc skill unmount`",
+        "## `aiwc skill backup`",
+        "## `aiwc skill delete`",
+        "## `aiwc skill group list`",
+        "## `aiwc skill group create`",
+        "## `aiwc skill group update`",
+        "## `aiwc skill group delete`",
+        "## `aiwc skill group mount`",
+        "## `aiwc skill group unmount`",
+        "## `aiwc skill group switch`",
+        "## `aiwc skill group member list`",
+        "## `aiwc skill group member add`",
+        "## `aiwc skill group member remove`",
+        "## `aiwc skill group member set`",
+        "## `aiwc skill builtin list`",
+        "## `aiwc skill builtin read`",
+        "## `aiwc skill read`",
+        "## `aiwc skill import`",
+        "## `aiwc skill search`",
+        "## `aiwc skill acquire`",
+        "## `aiwc skill remote list`",
+        "## `aiwc skill remote check`",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing markdown node {expected}"
+        );
+    }
+
+    // skill 域 Affordance 语义块必须出现。
+    for affordance in [
+        "Use this when",
+        "Avoid when",
+        "Examples",
+        "Related skills",
+        "Risk:",
+        "Output:",
+    ] {
+        assert!(
+            stdout.contains(affordance),
+            "missing affordance block `{affordance}`"
+        );
+    }
+    assert!(
+        stdout.contains("aiwc skill --help-all"),
+        "affordance examples must be rendered in --help-all markdown"
+    );
+
+    // 关键参数契约必须可见。
+    for contract in [
+        "--source",
+        "--group",
+        "--origin",
+        "--query",
+        "--issues-only",
+        "--refresh",
+        "--members-stdin",
+        "--clear",
+        "--all",
+        "--dry-run",
+        "--yes",
+        "GROUP_REF",
+        "SKILL_REF",
+        "PROFILE_REF",
+    ] {
+        assert!(
+            stdout.contains(contract),
+            "missing argument contract `{contract}` in --help-all markdown"
+        );
+    }
+
+    // 风险画像的派生摘要必须出现在各节点。
+    assert!(stdout.contains("Derived: mutates_state=yes"));
+    assert!(stdout.contains("supports_dry_run=yes"));
+    assert!(stdout.contains("requires_confirmation=yes"));
+    assert!(!db.exists(), "--help-all 绝不允许创建 SQLite 数据库文件");
+}
+
+#[test]
+fn test_skill_help_all_json_risk_profiles_and_arg_contracts_without_db() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+    let mut cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let assert = isolated(&mut cmd, temp.path(), &db)
+        .args(["skill", "--help-all", "--format", "json"])
+        .assert()
+        .success();
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).expect("json envelope");
+
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["scope"], "subtree");
+    assert_eq!(json["data"]["path"], "skill");
+    let command = &json["data"]["command"];
+    assert_eq!(command["path"], "skill");
+
+    // 每个节点都携带 skill 域 Affordance。
+    for path in [
+        "skill",
+        "skill list",
+        "skill mounts",
+        "skill mount",
+        "skill unmount",
+        "skill backup",
+        "skill delete",
+        "skill group switch",
+        "skill group member add",
+        "skill group member list",
+        "skill builtin read",
+        "skill remote check",
+    ] {
+        let node = find_command(command, path).unwrap_or_else(|| panic!("missing {path}"));
+        let affordance = &node["affordance"];
+        assert!(
+            !affordance["use_this_when"]
+                .as_str()
+                .unwrap_or("")
+                .is_empty(),
+            "`{path}` affordance.use_this_when missing"
+        );
+        assert!(
+            !affordance["avoid_when"].as_str().unwrap_or("").is_empty(),
+            "`{path}` affordance.avoid_when missing"
+        );
+        assert!(
+            affordance["examples"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty()),
+            "`{path}` affordance.examples missing"
+        );
+        assert!(
+            affordance["related_skills"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty()),
+            "`{path}` affordance.related_skills missing"
+        );
+        assert!(
+            !affordance["risk"].as_str().unwrap_or("").is_empty(),
+            "`{path}` affordance.risk missing"
+        );
+        assert!(
+            !affordance["output"].as_str().unwrap_or("").is_empty(),
+            "`{path}` affordance.output missing"
+        );
+    }
+
+    // 参数契约：过滤参数、批量迁移、stdin 与门禁 flags。
+    let list = find_command(command, "skill list").expect("skill list");
+    let source = command_args(list, "human_options", "source");
+    assert_eq!(source["long"], "--source");
+    assert_eq!(source["multiple"], true);
+    assert_eq!(source["json_only"], false);
+    for id in ["group", "origin", "query"] {
+        assert_eq!(command_args(list, "human_options", id)["json_only"], false);
+    }
+
+    let mounts = find_command(command, "skill mounts").expect("skill mounts");
+    for id in ["profile", "skill", "group", "issues_only", "refresh"] {
+        assert!(command_args(mounts, "human_options", id)["long"].is_string());
+    }
+    assert_eq!(
+        command_args(mounts, "human_options", "refresh")["long"],
+        "--refresh"
+    );
+
+    let member_add = find_command(command, "skill group member add").expect("member add");
+    assert_eq!(
+        command_args(member_add, "positionals", "group_ref")["required"],
+        true
+    );
+    assert_eq!(
+        command_args(member_add, "human_options", "members_stdin")["long"],
+        "--members-stdin"
+    );
+
+    let switch = find_command(command, "skill group switch").expect("group switch");
+    assert_eq!(
+        command_args(switch, "human_options", "dry_run")["long"],
+        "--dry-run"
+    );
+    assert_eq!(
+        command_args(switch, "human_options", "yes")["long"],
+        "--yes"
+    );
+
+    // 风险画像断言：mutates_state / supports_dry_run / requires_confirmation。
+    let risk = |path: &str| {
+        let node = find_command(command, path).unwrap_or_else(|| panic!("missing {path}"));
+        (
+            node["derived"]["mutates_state"].as_bool().unwrap(),
+            node["derived"]["supports_dry_run"].as_bool().unwrap(),
+            node["derived"]["requires_confirmation"].as_bool().unwrap(),
+        )
+    };
+    for path in [
+        "skill list",
+        "skill builtin list",
+        "skill builtin read",
+        "skill read",
+        "skill search",
+        "skill remote list",
+        "skill remote check",
+        "skill group list",
+        "skill group show",
+        "skill group member list",
+    ] {
+        assert_eq!(
+            risk(path),
+            (false, false, false),
+            "`{path}` 必须保持纯只读画像"
+        );
+    }
+    assert_eq!(risk("skill mounts"), (true, false, false));
+    assert_eq!(risk("skill mount"), (true, true, false));
+    assert_eq!(risk("skill unmount"), (true, true, true));
+    assert_eq!(risk("skill backup"), (true, false, false));
+    assert_eq!(risk("skill delete"), (true, true, true));
+    assert_eq!(risk("skill import"), (true, true, false));
+    assert_eq!(risk("skill acquire"), (true, true, true));
+    assert_eq!(risk("skill group create"), (true, false, false));
+    assert_eq!(risk("skill group update"), (true, false, false));
+    assert_eq!(risk("skill group delete"), (true, true, true));
+    assert_eq!(risk("skill group mount"), (true, true, false));
+    assert_eq!(risk("skill group unmount"), (true, true, true));
+    assert_eq!(risk("skill group switch"), (true, true, true));
+    assert_eq!(risk("skill group member add"), (true, false, false));
+    assert_eq!(risk("skill group member remove"), (true, false, false));
+    assert_eq!(risk("skill group member set"), (true, false, false));
+
+    assert!(!db.exists(), "--help-all 绝不允许创建 SQLite 数据库文件");
+}
