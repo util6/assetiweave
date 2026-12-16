@@ -52,12 +52,14 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             node scripts/change-impact.mjs \
+              --event "${{ github.event_name }}" \
               --base "${{ github.event.pull_request.base.sha }}" \
               --head "${{ github.sha }}" \
               --github-output "$GITHUB_OUTPUT" \
               --format text
           else
             node scripts/change-impact.mjs \
+              --event "${{ github.event_name }}" \
               --base "${{ github.event.before }}" \
               --head "${{ github.sha }}" \
               --github-output "$GITHUB_OUTPUT" \
@@ -234,6 +236,14 @@ jobs:
             . -> target
             desktop -> target
 
+      - name: Install cargo-hakari
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
+        run: cargo install cargo-hakari --locked --version "^0.9.22"
+
+      - name: Check workspace-hack feature unification
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
+        run: pnpm workspace-hack:check
+
       - name: Check Rust formatting
         if: needs.changes.outputs.run_rust == 'true'
         run: pnpm rust:fmt
@@ -357,6 +367,12 @@ jobs:
 
       - name: Test frontend
         run: pnpm test
+
+      - name: Check conversation adapter packages
+        run: pnpm conversation-adapters:check
+
+      - name: Test conversation adapters
+        run: pnpm conversation-adapters:test
 
       - name: Build frontend
         run: pnpm build

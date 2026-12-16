@@ -128,6 +128,45 @@ test("ci.yml changes job invokes change-impact.mjs and every referenced output k
   }
 });
 
+test("ci.yml passes github.event_name to change-impact for PR vs main routing", () => {
+  const yaml = readCiWorkflow();
+  const matches = yaml.match(/--event "\$\{\{\s*github\.event_name\s*\}\}"/g) ?? [];
+  assert.ok(
+    matches.length >= 2,
+    `both pull_request and push change-impact invocations must pass --event github.event_name (found ${matches.length})`,
+  );
+});
+
+test("ci.yml windows job runs conversation adapter check and test suites", () => {
+  const yaml = readCiWorkflow();
+  const windowsBlock = extractJobBlock(yaml, "windows");
+  const checkStep = extractStepBlock(windowsBlock, "Check conversation adapter packages");
+  assert.match(checkStep, /run:\s*pnpm conversation-adapters:check/);
+  const testStep = extractStepBlock(windowsBlock, "Test conversation adapters");
+  assert.match(testStep, /run:\s*pnpm conversation-adapters:test/);
+  assert.match(windowsBlock, /pnpm rust:test/);
+  assert.match(windowsBlock, /pnpm bundle:cli/);
+
+  const nextestConfig = fs.readFileSync(path.join(REPO_ROOT, ".config/nextest.toml"), "utf8");
+  assert.match(nextestConfig, /\[test-groups\.windows-process-heavy\]/);
+  assert.match(nextestConfig, /test-group\s*=\s*"windows-process-heavy"/);
+});
+
+test("ci.yml rust job installs cargo-hakari and runs workspace-hack check", () => {
+  const yaml = readCiWorkflow();
+  const rustBlock = extractJobBlock(yaml, "rust");
+  assert.match(
+    rustBlock,
+    /name:\s*Install cargo-hakari\s*\n\s*if:.*\n\s*run:\s*cargo install cargo-hakari --locked/,
+    "rust job must install cargo-hakari for workspace-hack drift checks",
+  );
+  assert.match(
+    rustBlock,
+    /name:\s*Check workspace-hack feature unification\s*\n\s*if:.*\n\s*run:\s*pnpm workspace-hack:check/,
+    "rust job must run workspace-hack check when Rust tooling is set up",
+  );
+});
+
 test("ci.yml avoids duplicate desktop system dependency installs and separate cli-e2e job", () => {
   const yaml = readCiWorkflow();
   const webkitInstallCount = (yaml.match(/libwebkit2gtk-4\.1-dev/g) ?? []).length;
