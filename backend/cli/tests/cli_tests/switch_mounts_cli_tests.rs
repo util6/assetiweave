@@ -1002,3 +1002,52 @@ fn skill_mounts_refresh_persists_mount_snapshot() {
     );
     assert_symlink_to(&target.join("beta-skill"), &source.join("beta-skill"));
 }
+
+#[test]
+fn group_switch_rejects_disabled_groups_before_preview_or_apply() {
+    let scenario = seed_switch_scenario();
+    let sandbox = &scenario.sandbox;
+    let disabled = sandbox.run_json_ok(&["skill", "group", "update", "Group Two", "--disabled"]);
+    assert_eq!(disabled["group"]["enabled"], false);
+
+    let before_entries = dir_entries(&scenario.target);
+    let before_mounts = asset_mount_states(sandbox);
+    for args in [
+        vec![
+            "skill",
+            "group",
+            "switch",
+            "Group Two",
+            "--profile",
+            "custom-one",
+        ],
+        vec![
+            "skill",
+            "group",
+            "switch",
+            "Group One",
+            "Group Two",
+            "--profile",
+            "custom-one",
+        ],
+        vec![
+            "skill",
+            "group",
+            "switch",
+            "Group Two",
+            "--profile",
+            "custom-one",
+            "--yes",
+        ],
+    ] {
+        let failure = sandbox.run_failure_json(&args);
+        assert_eq!(failure["error"]["code"], "INVALID_PARAMETER");
+        let message = failure["error"]["message"].as_str().expect("message");
+        assert!(
+            message.contains("asset group is disabled: Group Two"),
+            "unexpected error: {message}"
+        );
+    }
+    assert_eq!(dir_entries(&scenario.target), before_entries);
+    assert_eq!(asset_mount_states(sandbox), before_mounts);
+}

@@ -5,15 +5,14 @@
 //! `AppService::refresh_asset_mount_statuses(None)` 主动巡检并回写挂载快照。
 
 use anyhow::{Context, Result};
-use asset_core::domain::{
-    AssetMountStatus, CatalogAsset, PhysicalMountStateDto, Source, TargetProfile,
-};
+use asset_core::domain::{CatalogAsset, Source, TargetProfile};
 use std::collections::{HashMap, HashSet};
 
 use crate::service::resolve::{
     resolve_group_ref, resolve_profile_ref, resolve_skill_ref, source_name_for,
 };
 use crate::service::CliService;
+use crate::view_models::mount_state::status_is_issue;
 use crate::view_models::skill_mounts::{SkillMountStatusRow, SkillMountsViewModel};
 
 /// `aiwc skill mounts` 组合筛选与刷新请求。
@@ -167,11 +166,4 @@ fn resolve_skill_filter(
         allowed.insert(resolved.asset.asset.id);
     }
     Ok(Some(allowed))
-}
-
-fn status_is_issue(status: &AssetMountStatus) -> bool {
-    matches!(
-        status.state,
-        PhysicalMountStateDto::Conflict | PhysicalMountStateDto::Broken
-    )
 }

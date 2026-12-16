@@ -3563,6 +3563,226 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn skill_group_queries_are_read_only_and_keep_orphan_member_rows() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-sqlx-groups-readonly-{}",
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("create test root");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open application service");
+    clear_test_tables(
+        &service,
+        &["asset_group_members", "asset_groups", "assets", "sources"],
+    )
+    .await;
+    let source = Source {
+        id: "source-ro".to_string(),
+        name: "ReadOnly Source".to_string(),
+        kind: SourceKind::Local,
+        root_path: root.join("source-ro").to_string_lossy().to_string(),
+        scanner_kind: SourceScannerKind::Skill,
+        source_origin: SourceOrigin::LocalFolder,
+        repo_root: None,
+        scan_root: String::new(),
+        origin_app_kind: None,
+        origin_provider_id: None,
+        include_globs: vec!["**/SKILL.md".to_string()],
+        exclude_globs: Vec::new(),
+        default_kind: Some(AssetKind::Skill),
+        enabled: true,
+        priority: 0,
+        last_scanned_at: None,
+        last_scan_status: None,
+    };
+    let asset = Asset {
+        id: "skill-ro".to_string(),
+        source_id: source.id.clone(),
+        name: "ReadOnly Skill".to_string(),
+        kind: AssetKind::Skill,
+        detector_id: "legacy.classifier".to_string(),
+        detector_version: 1,
+        format: AssetFormat::Directory,
+        relative_path: "skill-ro".to_string(),
+        stored_path: root
+            .join("source-ro/skill-ro")
+            .to_string_lossy()
+            .to_string(),
+        entry_file: Some("SKILL.md".to_string()),
+        description: None,
+        content_hash: Some("hash-ro".to_string()),
+        discovered_at: "2026-01-01T00:00:00Z".to_string(),
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_source_sqlx(service.db.pool(), &source)
+        .await
+        .expect("seed source");
+    crate::backend::store::replace_source_assets_sqlx(service.db.pool(), &source.id, &[asset])
+        .await
+        .expect("seed asset");
+    service
+        .create_skill_group(AssetGroupInput {
+            id: Some("readonly-group".to_string()),
+            name: "ReadOnly Group".to_string(),
+            description: None,
+            color: Some("#10b981".to_string()),
+            display_icon: None,
+            icon_svg: None,
+            enabled: Some(true),
+            sort_order: None,
+            rules: Some(AssetGroupRules {
+                source_ids: vec![],
+                relative_path_globs: vec![],
+                name_contains: None,
+            }),
+        })
+        .await
+        .expect("create group");
+    sqlx::query(
+        "INSERT INTO asset_group_members (group_id, asset_id, created_at) VALUES (?1, ?2, ?3)",
+    )
+    .bind("readonly-group")
+    .bind("orphan-skill")
+    .bind("2026-01-01T00:00:00Z")
+    .execute(service.db.pool())
+    .await
+    .expect("seed orphan group member");
+
+    let baseline = crate::backend::store::load_state_revisions_sqlx(service.db.pool())
+        .await
+        .expect("read baseline revisions");
+    let baseline_asset_sources =
+        baseline.revision(crate::backend::domain::StateDomain::AssetSources);
+
+    let listed = service
+        .list_skill_groups()
+        .await
+        .expect("list groups read-only");
+    let detail = service
+        .get_skill_group("readonly-group".to_string())
+        .await
+        .expect("get group read-only");
+    assert_eq!(listed.len(), 1);
+    assert!(detail
+        .manual_asset_ids
+        .iter()
+        .any(|asset_id| asset_id == "orphan-skill"));
+
+    let after = crate::backend::store::load_state_revisions_sqlx(service.db.pool())
+        .await
+        .expect("read revisions after reads");
+    assert_eq!(
+        after.revision(crate::backend::domain::StateDomain::AssetSources),
+        baseline_asset_sources,
+        "read-only group queries must not advance asset_sources"
+    );
+    let orphan_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM asset_group_members WHERE asset_id = ?1")
+            .bind("orphan-skill")
+            .fetch_one(service.db.pool())
+            .await
+            .expect("count orphan members");
+    assert_eq!(
+        orphan_count, 1,
+        "read-only group queries must not prune orphan member rows"
+    );
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_skill_validates_optional_profile_reference() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-delete-skill-profile-{}",
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("create test root");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open application service");
+    clear_test_tables(&service, &["assets", "sources"]).await;
+    let source = Source {
+        id: "source-del".to_string(),
+        name: "Delete Source".to_string(),
+        kind: SourceKind::Local,
+        root_path: root.join("source-del").to_string_lossy().to_string(),
+        scanner_kind: SourceScannerKind::Skill,
+        source_origin: SourceOrigin::LocalFolder,
+        repo_root: None,
+        scan_root: String::new(),
+        origin_app_kind: None,
+        origin_provider_id: None,
+        include_globs: vec!["**/SKILL.md".to_string()],
+        exclude_globs: Vec::new(),
+        default_kind: Some(AssetKind::Skill),
+        enabled: true,
+        priority: 0,
+        last_scanned_at: None,
+        last_scan_status: None,
+    };
+    let asset = Asset {
+        id: "skill-del".to_string(),
+        source_id: source.id.clone(),
+        name: "Delete Skill".to_string(),
+        kind: AssetKind::Skill,
+        detector_id: "legacy.classifier".to_string(),
+        detector_version: 1,
+        format: AssetFormat::Directory,
+        relative_path: "skill-del".to_string(),
+        stored_path: root
+            .join("source-del/skill-del")
+            .to_string_lossy()
+            .to_string(),
+        entry_file: Some("SKILL.md".to_string()),
+        description: None,
+        content_hash: Some("hash-del".to_string()),
+        discovered_at: "2026-01-01T00:00:00Z".to_string(),
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_source_sqlx(service.db.pool(), &source)
+        .await
+        .expect("seed source");
+    crate::backend::store::replace_source_assets_sqlx(service.db.pool(), &source.id, &[asset])
+        .await
+        .expect("seed asset");
+
+    let missing = service
+        .delete_skill(AssetRefParams {
+            asset_ref: "skill-del".to_string(),
+            profile_id: Some("missing-profile".to_string()),
+            dry_run: true,
+            yes: true,
+            unmount: false,
+        })
+        .await
+        .expect_err("unknown profile must be rejected");
+    assert!(matches!(missing, AppError::NotFound(_)));
+    assert!(missing
+        .to_string()
+        .contains("profile not found: missing-profile"));
+
+    let existing = service
+        .delete_skill(AssetRefParams {
+            asset_ref: "skill-del".to_string(),
+            profile_id: Some("codex".to_string()),
+            dry_run: true,
+            yes: true,
+            unmount: false,
+        })
+        .await
+        .expect_err("non-library skill still cannot be deleted");
+    assert!(
+        matches!(existing, AppError::Validation(_)),
+        "existing profile must pass validation and reach source-origin guard: {existing:?}"
+    );
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
     let root = std::env::temp_dir().join(format!(
         "assetiweave-sqlx-orphan-cleanup-{}",

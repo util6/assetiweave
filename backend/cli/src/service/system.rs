@@ -131,8 +131,11 @@ impl<'a> SystemOperations<'a> {
                 Ok(serde_json::to_value(ov)?)
             }
             "settings.get" => self.get_settings().await,
+            // Keep the direct RPC payload compatible with the historical target
+            // profile descriptors; the friendly `aiwc profile list` command reads
+            // persisted profiles through `CliService::list_profile_view`.
             "profile.list" => {
-                let profiles = self.app_service.list_profiles().await?;
+                let profiles = self.app_service.list_target_profile_descriptors()?;
                 Ok(serde_json::to_value(profiles)?)
             }
             "skill.list" => {

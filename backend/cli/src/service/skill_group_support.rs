@@ -1,7 +1,7 @@
 //! `aiwc skill group` 纯投影 / 解析 / 校验辅助函数（#468）。
 #![allow(clippy::result_large_err)]
 
-use super::skill_group::SkillGroupRulesInput;
+use super::skill_group::{SkillGroupRulesInput, SkillGroupRulesPatchInput};
 use crate::error::CliError;
 use crate::service::resolve::{
     resolve_skill_ref, resolve_source_ref, source_name_for, ResolvedSkillRef,
@@ -63,13 +63,6 @@ pub(super) async fn load_groups(service: &CliService) -> Result<Vec<AssetGroupDe
         .context("failed to list skill groups")
 }
 
-pub(super) fn resolve_profile(
-    profiles: Vec<TargetProfile>,
-    reference: &str,
-) -> Result<TargetProfile> {
-    crate::service::resolve::resolve_profile_ref(&profiles, reference).map_err(anyhow::Error::new)
-}
-
 pub(super) fn validate_group_name(name: &str) -> Result<String, CliError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -121,13 +114,10 @@ pub(super) fn empty_member_refs_error(operation: &str) -> CliError {
     .with_hint("pass <SKILL_REF>... and/or --members-stdin with at least one non-empty reference")
 }
 
-pub(super) fn resolve_rules(
-    input: &SkillGroupRulesInput,
-    sources: &[Source],
-) -> Result<AssetGroupRules, CliError> {
+fn resolve_source_ids(references: &[String], sources: &[Source]) -> Result<Vec<String>, CliError> {
     let mut source_ids = Vec::new();
     let mut seen = HashSet::new();
-    for reference in &input.source_refs {
+    for reference in references {
         let needle = reference.trim();
         if needle.is_empty() {
             continue;
@@ -137,18 +127,50 @@ pub(super) fn resolve_rules(
             source_ids.push(source.id);
         }
     }
-    let relative_path_globs = dedupe_trimmed(input.globs.clone());
-    let name_contains = input
-        .name_contains
-        .as_deref()
+    Ok(source_ids)
+}
+
+fn normalize_name_contains(value: Option<&str>) -> Option<String> {
+    value
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(str::to_string);
+        .map(str::to_string)
+}
+
+pub(super) fn resolve_rules(
+    input: &SkillGroupRulesInput,
+    sources: &[Source],
+) -> Result<AssetGroupRules, CliError> {
     Ok(AssetGroupRules {
-        source_ids,
-        relative_path_globs,
-        name_contains,
+        source_ids: resolve_source_ids(&input.source_refs, sources)?,
+        relative_path_globs: dedupe_trimmed(input.globs.clone()),
+        name_contains: normalize_name_contains(input.name_contains.as_deref()),
     })
+}
+
+pub(super) fn resolve_rules_patch(
+    existing: &AssetGroupRules,
+    patch: &SkillGroupRulesPatchInput,
+    sources: &[Source],
+) -> Result<AssetGroupRules, CliError> {
+    if patch.clear {
+        return Ok(AssetGroupRules {
+            source_ids: Vec::new(),
+            relative_path_globs: Vec::new(),
+            name_contains: None,
+        });
+    }
+    let mut rules = existing.clone();
+    if let Some(source_refs) = &patch.source_refs {
+        rules.source_ids = resolve_source_ids(source_refs, sources)?;
+    }
+    if let Some(globs) = &patch.globs {
+        rules.relative_path_globs = dedupe_trimmed(globs.clone());
+    }
+    if let Some(name_contains) = &patch.name_contains {
+        rules.name_contains = normalize_name_contains(Some(name_contains));
+    }
+    Ok(rules)
 }
 
 pub(super) fn resolve_member_refs(

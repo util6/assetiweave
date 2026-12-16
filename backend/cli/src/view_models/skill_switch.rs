@@ -4,6 +4,7 @@
 //! 与计数、分组摘要、执行后状态及错误；人类模式输出紧凑计划/结果表与摘要，
 //! 绝不打印裸 JSON。
 
+use super::failure::partial_failure_error;
 use super::skill_actions::{SkillActionErrorView, SkillGroupSummaryView};
 use super::skill_mounts::SkillMountStatusRow;
 use crate::error::CliError;
@@ -69,25 +70,15 @@ pub struct SkillGroupSwitchViewModel {
 impl SkillGroupSwitchViewModel {
     /// 执行阶段出现部分失败时返回明确错误态（携带完整结构化结果）。
     pub fn failure_error(&self) -> Option<CliError> {
-        if self.error_count == 0 {
-            return None;
-        }
-        Some(
-            CliError::new(
-                "PARTIAL_FAILURE",
-                format!(
-                    "skill group switch completed with {} error(s) on profile {}",
-                    self.error_count, self.profile_id
-                ),
-            )
-            .with_hint("review the reported errors and retry")
-            .with_details(serde_json::to_value(self).unwrap_or(Value::Null)),
+        partial_failure_error(
+            self.error_count,
+            format!(
+                "skill group switch completed with {} error(s) on profile {}",
+                self.error_count, self.profile_id
+            ),
+            self,
         )
     }
-}
-
-fn action_cell(label: &str, tone: Tone) -> Cell {
-    kit::status_cell(label, tone)
 }
 
 impl Renderable for SkillGroupSwitchViewModel {
@@ -123,7 +114,7 @@ impl Renderable for SkillGroupSwitchViewModel {
             kit::header(&mut table, &["Action", "Skill", "Asset ID", "Reason"]);
             for item in &self.keep {
                 table.add_row(vec![
-                    action_cell("keep", Tone::Neutral),
+                    kit::status_cell("keep", Tone::Neutral),
                     Cell::new(&item.name),
                     Cell::new(&item.asset_id),
                     Cell::new("already mounted"),
@@ -131,7 +122,7 @@ impl Renderable for SkillGroupSwitchViewModel {
             }
             for item in &self.mount {
                 table.add_row(vec![
-                    action_cell("mount", Tone::Ok),
+                    kit::status_cell("mount", Tone::Ok),
                     Cell::new(&item.name),
                     Cell::new(&item.asset_id),
                     Cell::new("not mounted"),
@@ -139,7 +130,7 @@ impl Renderable for SkillGroupSwitchViewModel {
             }
             for item in &self.unmount {
                 table.add_row(vec![
-                    action_cell("unmount", Tone::Warn),
+                    kit::status_cell("unmount", Tone::Warn),
                     Cell::new(&item.name),
                     Cell::new(&item.asset_id),
                     Cell::new("out of selected groups or managed mount"),
@@ -147,7 +138,7 @@ impl Renderable for SkillGroupSwitchViewModel {
             }
             for item in &self.skipped {
                 table.add_row(vec![
-                    action_cell("skipped", Tone::Error),
+                    kit::status_cell("skipped", Tone::Error),
                     Cell::new(&item.name),
                     Cell::new(&item.asset_id),
                     Cell::new(&item.reason),

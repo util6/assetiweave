@@ -21,12 +21,12 @@ use crate::view_models::skill_switch::{
     SkillGroupSwitchItemView, SkillGroupSwitchSkippedView, SkillGroupSwitchViewModel,
 };
 
-type AppliedSnapshot<'a> = (
-    &'a [AssetMountStatus],
-    &'a [SkillGroupExclusiveMountError],
-    &'a HashMap<String, Asset>,
-    &'a HashMap<String, String>,
-);
+struct AppliedSwitchSnapshot<'a> {
+    statuses: &'a [AssetMountStatus],
+    errors: &'a [SkillGroupExclusiveMountError],
+    asset_by_id: &'a HashMap<String, Asset>,
+    source_names: &'a HashMap<String, String>,
+}
 
 impl CliService {
     /// `aiwc skill group switch <GROUP_REF>... --profile <PROFILE_REF> [--dry-run] [--yes]`。
@@ -42,6 +42,13 @@ impl CliService {
             return Err(
                 CliError::new("INVALID_PARAMETER", "at least one GROUP_REF is required").into(),
             );
+        }
+        if let Some(disabled) = groups.iter().find(|detail| !detail.group.enabled) {
+            return Err(CliError::new(
+                "INVALID_PARAMETER",
+                format!("asset group is disabled: {}", disabled.group.name),
+            )
+            .into());
         }
         let profiles = self.list_profiles().await?;
         let profile = resolve_profile_ref(&profiles, profile_ref).map_err(anyhow::Error::new)?;
@@ -106,12 +113,12 @@ impl CliService {
             result.preview,
             &profile,
             &requested_summaries,
-            Some((
-                &result.statuses,
-                &result.errors,
-                &asset_by_id,
-                &source_names,
-            )),
+            Some(AppliedSwitchSnapshot {
+                statuses: &result.statuses,
+                errors: &result.errors,
+                asset_by_id: &asset_by_id,
+                source_names: &source_names,
+            }),
         ))
     }
 }
@@ -120,23 +127,25 @@ fn build_switch_view(
     preview: SkillGroupExclusiveMountPreview,
     profile: &TargetProfile,
     requested_summaries: &[SkillGroupSummaryView],
-    applied: Option<AppliedSnapshot<'_>>,
+    applied: Option<AppliedSwitchSnapshot<'_>>,
 ) -> SkillGroupSwitchViewModel {
     let is_applied = applied.is_some();
     let (statuses, errors) = match applied {
-        Some((raw_statuses, raw_errors, asset_by_id, source_names)) => {
-            let rows = raw_statuses
+        Some(snapshot) => {
+            let rows = snapshot
+                .statuses
                 .iter()
                 .map(|status| {
                     status_row(
                         status,
-                        asset_by_id.get(&status.asset_id),
-                        source_names,
+                        snapshot.asset_by_id.get(&status.asset_id),
+                        snapshot.source_names,
                         &profile.name,
                     )
                 })
                 .collect::<Vec<_>>();
-            let error_views = raw_errors
+            let error_views = snapshot
+                .errors
                 .iter()
                 .map(|error| SkillActionErrorView {
                     asset_id: error.asset_id.clone(),

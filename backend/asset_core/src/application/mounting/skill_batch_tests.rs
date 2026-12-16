@@ -1,7 +1,7 @@
-use super::test_support::*;
+use super::*;
+use crate::backend::application::mounting::test_support::*;
 use crate::backend::application::mounting::types::TargetProfileInput;
-use crate::backend::application::prelude::*;
-use crate::backend::domain::catalog::Asset;
+use crate::backend::domain::catalog::{Asset, AssetKind};
 use crate::backend::domain::mounting::{
     AppKind, AssetGroupRules, DeploymentStrategy, PhysicalMountStateDto, TargetProfile,
 };
@@ -60,6 +60,16 @@ async fn profile_mount_enabled(service: &AppService, asset_id: &str, profile_id:
         .find(|mount| mount.profile_id == profile_id)
         .map(|mount| mount.enabled)
         .unwrap_or(false)
+}
+
+async fn add_non_skill_asset(ctx: &TestMountContext, id: &str) -> Asset {
+    let dir = ctx.root.join(id);
+    fs::create_dir_all(&dir).expect("create non-skill asset dir");
+    let mut asset = fixture_asset(id, &ctx.asset_a.source_id, &dir);
+    asset.kind = AssetKind::Prompt;
+    ctx.replace_source_assets(&[ctx.asset_a.clone(), ctx.asset_b.clone(), asset.clone()])
+        .await;
+    asset
 }
 
 #[tokio::test]
@@ -287,6 +297,82 @@ async fn unmount_all_managed_skill_mounts_gates_and_clears_profiles() {
 }
 
 #[tokio::test]
+async fn apply_skill_batch_mount_rejects_non_skill_assets() {
+    let ctx = TestMountContext::setup("batch-non-skill").await;
+    let prompt = add_non_skill_asset(&ctx, "prompt-only").await;
+
+    for (asset_ids, dry_run) in [
+        (vec![prompt.id.clone()], false),
+        (vec![ctx.asset_a.id.clone(), prompt.id.clone()], true),
+    ] {
+        let error = ctx
+            .service
+            .apply_skill_batch_mount(asset_ids, vec![ctx.profile.id.clone()], true, dry_run)
+            .await
+            .expect_err("non-skill asset must fail validation");
+        assert!(matches!(error, AppError::Validation(_)));
+        assert!(
+            error.to_string().contains("only skill assets"),
+            "unexpected error: {error}"
+        );
+    }
+
+    assert!(fs::symlink_metadata(ctx.target_dir.join(&ctx.asset_a.id)).is_err());
+    assert!(fs::symlink_metadata(ctx.target_dir.join(&prompt.id)).is_err());
+    assert!(ctx
+        .service
+        .list_asset_mounts(None)
+        .await
+        .unwrap()
+        .iter()
+        .all(|mount| !mount.enabled));
+}
+
+#[tokio::test]
+async fn unmount_all_managed_skill_mounts_ignores_non_skill_mounts() {
+    let ctx = TestMountContext::setup("unmount-all-skills-only").await;
+    let prompt = add_non_skill_asset(&ctx, "prompt-mounted").await;
+    crate::backend::store::set_asset_mount_sqlx(
+        ctx.service.db.pool(),
+        &prompt.id,
+        &ctx.profile.id,
+        true,
+        DeploymentStrategy::SymlinkToSource,
+    )
+    .await
+    .expect("seed non-skill mount intent");
+    ctx.service
+        .apply_skill_batch_mount(
+            vec![ctx.asset_a.id.clone()],
+            vec![ctx.profile.id.clone()],
+            true,
+            false,
+        )
+        .await
+        .expect("mount skill a");
+
+    let outcome = ctx
+        .service
+        .unmount_all_managed_skill_mounts(vec![ctx.profile.id.clone()], false, true)
+        .await
+        .expect("unmount all managed skill mounts");
+    assert_eq!(outcome.requested_count, 1);
+    assert_eq!(outcome.updated_count, 1);
+    assert_eq!(outcome.error_count, 0);
+    assert_eq!(outcome.results.len(), 1);
+    assert_eq!(outcome.results[0].asset_ids, vec![ctx.asset_a.id.clone()]);
+
+    let prompt_mounts = ctx
+        .service
+        .list_asset_mounts(Some(&prompt.id))
+        .await
+        .unwrap();
+    assert_eq!(prompt_mounts.len(), 1);
+    assert!(prompt_mounts[0].enabled);
+    assert!(fs::symlink_metadata(ctx.target_dir.join(&ctx.asset_a.id)).is_err());
+}
+
+#[tokio::test]
 async fn apply_skill_group_union_mount_mounts_deduped_union_across_profiles() {
     let ctx = TestMountContext::setup("group-union").await;
     let all_assets = [ctx.asset_a.clone(), ctx.asset_b.clone()];
@@ -454,7 +540,7 @@ async fn apply_skill_group_union_mount_rejects_same_name_conflicts_across_groups
 }
 
 #[tokio::test]
-async fn apply_skill_group_union_mount_rejects_disabled_groups_consistently() {
+async fn apply_skill_group_union_mount_rejects_disabled_mount_but_allows_disabled_unmount() {
     let ctx = TestMountContext::setup("group-union-disabled").await;
     let all_assets = [ctx.asset_a.clone(), ctx.asset_b.clone()];
     let mut group = ctx
@@ -465,6 +551,18 @@ async fn apply_skill_group_union_mount_rejects_disabled_groups_consistently() {
             &all_assets,
         )
         .await;
+    // Mount while enabled, then disable the group so unmount can remove the
+    // managed mount while mount remains rejected.
+    ctx.service
+        .apply_skill_group_union_mount(
+            vec![group.id.clone()],
+            vec![ctx.profile.id.clone()],
+            true,
+            false,
+            false,
+        )
+        .await
+        .expect("mount enabled group");
     group.enabled = false;
     ctx.service
         .update_skill_group(group.clone())
@@ -485,7 +583,7 @@ async fn apply_skill_group_union_mount_rejects_disabled_groups_consistently() {
     assert!(matches!(mount_error, AppError::Validation(_)));
     assert!(mount_error.to_string().contains("asset group is disabled"));
 
-    let unmount_error = ctx
+    let preview = ctx
         .service
         .apply_skill_group_union_mount(
             vec![group.id.clone()],
@@ -495,10 +593,25 @@ async fn apply_skill_group_union_mount_rejects_disabled_groups_consistently() {
             false,
         )
         .await
-        .expect_err("disabled group cannot be unmounted");
-    assert!(unmount_error
-        .to_string()
-        .contains("asset group is disabled"));
+        .expect("disabled group may be previewed for unmount");
+    assert_eq!(preview.requested_count, 1);
+    assert_eq!(preview.updated_count, 0);
+    assert_eq!(preview.error_count, 0);
 
+    let unmounted = ctx
+        .service
+        .apply_skill_group_union_mount(
+            vec![group.id.clone()],
+            vec![ctx.profile.id.clone()],
+            false,
+            false,
+            true,
+        )
+        .await
+        .expect("disabled group can be unmounted");
+    assert_eq!(unmounted.requested_count, 1);
+    assert_eq!(unmounted.updated_count, 1);
+    assert_eq!(unmounted.error_count, 0);
     assert!(fs::symlink_metadata(ctx.target_dir.join(&ctx.asset_a.id)).is_err());
+    assert!(!profile_mount_enabled(&ctx.service, &ctx.asset_a.id, &ctx.profile.id).await);
 }

@@ -3,9 +3,10 @@
 //! 物理挂载巡检记录字段稳定，JSON `data` 与其它列表命令一致为记录数组；
 //! 人类模式输出可读状态表与总览脚注，绝不打印裸 JSON。
 
+use super::mount_state::{mount_state_is_issue, physical_state_label, state_cell};
 use crate::render::core::{OutputContext, Renderable};
-use crate::render::kit::{self, Tone};
-use asset_core::domain::{Asset, AssetMountStatus, PhysicalMountStateDto};
+use crate::render::kit;
+use asset_core::domain::{Asset, AssetMountStatus};
 use comfy_table::Cell;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -76,7 +77,7 @@ impl SkillMountStatusRow {
 
     /// 异常状态（`conflict` / `broken`）判定。
     pub fn is_issue(&self) -> bool {
-        matches!(self.state.as_str(), "conflict" | "broken")
+        mount_state_is_issue(&self.state)
     }
 }
 
@@ -89,23 +90,6 @@ pub struct SkillMountsViewModel {
 impl SkillMountsViewModel {
     pub fn issue_count(&self) -> usize {
         self.rows.iter().filter(|row| row.is_issue()).count()
-    }
-}
-
-fn physical_state_label(state: PhysicalMountStateDto) -> &'static str {
-    match state {
-        PhysicalMountStateDto::Mounted => "mounted",
-        PhysicalMountStateDto::NotMounted => "not_mounted",
-        PhysicalMountStateDto::Conflict => "conflict",
-        PhysicalMountStateDto::Broken => "broken",
-    }
-}
-
-fn state_cell(state: &str) -> Cell {
-    match state {
-        "mounted" => kit::status_cell(state, Tone::Ok),
-        "conflict" | "broken" => kit::status_cell(state, Tone::Error),
-        _ => kit::status_cell(state, Tone::Neutral),
     }
 }
 

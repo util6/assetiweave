@@ -5,10 +5,8 @@
 //! SQLite or symlinks directly). Results are mapped into dual-mode view models.
 
 use anyhow::{Context, Result};
-use asset_core::application::AssetRefParams;
 use asset_core::domain::{
-    AssetGroupDetail, AssetMount, AssetMountStatus, PhysicalMountStateDto, SkillBackupState,
-    TargetProfile,
+    AssetGroupDetail, AssetMountStatus, PhysicalMountStateDto, TargetProfile,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,14 +16,13 @@ use crate::service::resolve::{
 };
 use crate::service::CliService;
 use crate::view_models::skill_actions::{
-    SkillActionErrorView, SkillBackupItemView, SkillBackupViewModel, SkillDeleteViewModel,
-    SkillGroupMountViewModel, SkillGroupSummaryView, SkillMountItemView, SkillMountTargetView,
-    SkillMountViewModel,
+    SkillActionErrorView, SkillGroupMountViewModel, SkillGroupSummaryView, SkillMountItemView,
+    SkillMountTargetView, SkillMountViewModel,
 };
 
-struct ResolvedSkillRefEntry {
-    requested_ref: String,
-    resolved: ResolvedSkillRef,
+pub(super) struct ResolvedSkillRefEntry {
+    pub(super) requested_ref: String,
+    pub(super) resolved: ResolvedSkillRef,
 }
 
 struct SkillIdentity {
@@ -209,124 +206,7 @@ impl CliService {
         ))
     }
 
-    /// `aiwc skill backup <SKILL_REF>...`
-    pub async fn backup_skills(&self, skill_refs: Vec<String>) -> Result<SkillBackupViewModel> {
-        let entries = self.resolve_skill_refs_dedup(&skill_refs).await?;
-        if entries.is_empty() {
-            return Err(
-                CliError::new("INVALID_PARAMETER", "at least one SKILL_REF is required").into(),
-            );
-        }
-        let asset_ids = entries
-            .iter()
-            .map(|entry| entry.resolved.asset.asset.id.clone())
-            .collect::<Vec<_>>();
-        let backed_up = self
-            .app_service
-            .backup_skills(asset_ids.clone())
-            .await
-            .context("failed to backup skills")?;
-        let sources = self.list_sources().await?;
-        let source_names = sources
-            .into_iter()
-            .map(|source| (source.id, source.name))
-            .collect::<HashMap<_, _>>();
-        let items = backed_up
-            .iter()
-            .enumerate()
-            .map(|(index, asset)| {
-                let entry = entries.get(index);
-                let requested_ref = entry
-                    .map(|entry| entry.requested_ref.clone())
-                    .unwrap_or_default();
-                let source_name = source_names
-                    .get(&asset.asset.source_id)
-                    .cloned()
-                    .or_else(|| entry.map(|entry| entry.resolved.source_name.clone()))
-                    .unwrap_or_else(|| asset.asset.source_id.clone());
-                SkillBackupItemView {
-                    requested_ref,
-                    asset_id: asset.asset.id.clone(),
-                    name: asset.asset.name.clone(),
-                    source_id: asset.asset.source_id.clone(),
-                    source_name,
-                    display_path: asset.display_path.clone(),
-                    backup_state: asset
-                        .backup_status
-                        .as_ref()
-                        .map(|status| skill_backup_state_label(status.state)),
-                    display_backup_path: asset
-                        .backup_status
-                        .as_ref()
-                        .and_then(|status| status.display_backup_path.clone()),
-                }
-            })
-            .collect::<Vec<_>>();
-        Ok(SkillBackupViewModel {
-            requested_count: asset_ids.len(),
-            backed_up_count: backed_up.len(),
-            items,
-        })
-    }
-
-    /// `aiwc skill delete <SKILL_REF> [--yes] [--unmount] [--dry-run]`
-    pub async fn delete_skill(
-        &self,
-        asset_ref: String,
-        profile_id: Option<String>,
-        dry_run: bool,
-        yes: bool,
-        unmount: bool,
-    ) -> Result<SkillDeleteViewModel> {
-        if !dry_run && !yes {
-            return Err(
-                CliError::new("INVALID_PARAMETER", "skill.delete requires --yes")
-                    .with_hint("re-run with --yes to delete, or add --dry-run to preview")
-                    .into(),
-            );
-        }
-        let entries = self.resolve_skill_refs_dedup(&[asset_ref]).await?;
-        let entry = entries.into_iter().next().ok_or_else(|| {
-            CliError::new(
-                "INVALID_PARAMETER",
-                "skill reference is required for delete",
-            )
-        })?;
-        let asset = &entry.resolved.asset.asset;
-        let params = AssetRefParams {
-            asset_ref: asset.id.clone(),
-            profile_id,
-            dry_run,
-            yes,
-            unmount,
-        };
-        let value = self
-            .app_service
-            .delete_skill(params)
-            .await
-            .context("failed to delete skill")?;
-        let deleted = value
-            .get("deleted")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(!dry_run);
-        let enabled_mounts = value
-            .get("enabled_mounts")
-            .and_then(|mounts| serde_json::from_value::<Vec<AssetMount>>(mounts.clone()).ok())
-            .unwrap_or_default();
-        Ok(SkillDeleteViewModel {
-            dry_run,
-            deleted,
-            asset_id: asset.id.clone(),
-            asset_name: asset.name.clone(),
-            source_id: asset.source_id.clone(),
-            source_name: entry.resolved.source_name,
-            display_path: entry.resolved.asset.display_path,
-            unmount,
-            enabled_mounts,
-        })
-    }
-
-    async fn resolve_skill_refs_dedup(
+    pub(super) async fn resolve_skill_refs_dedup(
         &self,
         references: &[String],
     ) -> Result<Vec<ResolvedSkillRefEntry>> {
@@ -576,12 +456,5 @@ fn physical_state_label(state: PhysicalMountStateDto) -> &'static str {
         PhysicalMountStateDto::NotMounted => "not_mounted",
         PhysicalMountStateDto::Conflict => "conflict",
         PhysicalMountStateDto::Broken => "broken",
-    }
-}
-
-fn skill_backup_state_label(state: SkillBackupState) -> String {
-    match state {
-        SkillBackupState::BackedUp => "backed_up".to_string(),
-        SkillBackupState::Downloaded => "downloaded".to_string(),
     }
 }

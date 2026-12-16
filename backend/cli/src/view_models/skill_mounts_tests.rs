@@ -1,6 +1,7 @@
 use super::*;
 use crate::args::OutputFormat;
 use crate::render::core::{CommandOutput, OutputContext, OutputRenderer};
+use asset_core::domain::PhysicalMountStateDto;
 
 fn status(
     state: PhysicalMountStateDto,

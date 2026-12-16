@@ -15,7 +15,8 @@ use crate::render::core::CommandOutput;
 use crate::render::OutputRenderer;
 use crate::service::skill_group::{
     SkillGroupCreateInput, SkillGroupMemberAddInput, SkillGroupMemberRemoveInput,
-    SkillGroupMemberSetInput, SkillGroupRulesInput, SkillGroupUpdateInput,
+    SkillGroupMemberSetInput, SkillGroupRulesInput, SkillGroupRulesPatchInput,
+    SkillGroupUpdateInput,
 };
 use crate::service::CliService;
 use anyhow::Result;
@@ -77,9 +78,18 @@ pub async fn handle_group_update(
         .into());
     }
     let rules = if args.clear_rules {
-        Some(SkillGroupRulesInput::default())
+        Some(SkillGroupRulesPatchInput {
+            clear: true,
+            ..SkillGroupRulesPatchInput::default()
+        })
     } else if rules_provided {
-        Some(rules_input(args.rules))
+        let rules = args.rules;
+        Some(SkillGroupRulesPatchInput {
+            clear: false,
+            source_refs: (!rules.sources.is_empty()).then_some(rules.sources),
+            globs: (!rules.globs.is_empty()).then_some(rules.globs),
+            name_contains: rules.name_contains,
+        })
     } else {
         None
     };

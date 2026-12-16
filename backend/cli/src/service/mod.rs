@@ -5,9 +5,7 @@ use asset_core::application::{
     conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, AppService,
     ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams,
 };
-use asset_core::domain::{
-    AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfile,
-};
+use asset_core::domain::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
 use std::sync::Arc;
 
 pub mod account;
@@ -20,6 +18,7 @@ pub mod provider_plan;
 pub mod resolve;
 pub mod skill;
 pub mod skill_actions;
+pub mod skill_backup_delete;
 pub mod skill_group;
 mod skill_group_support;
 pub mod skill_mounts;
@@ -149,22 +148,6 @@ impl CliService {
             .await
             .context("failed to import skill")?;
         Ok(serde_json::to_value(result)?)
-    }
-
-    #[allow(dead_code)] // retained for T04 group mount/unmount reuse
-    pub async fn list_skill_groups(&self) -> Result<Vec<AssetGroupDetail>> {
-        self.app_service
-            .list_skill_groups()
-            .await
-            .context("failed to list skill groups")
-    }
-
-    #[allow(dead_code)] // retained for T04 group mount/unmount reuse
-    pub async fn get_skill_group(&self, group_id: String) -> Result<AssetGroupDetail> {
-        self.app_service
-            .get_skill_group(group_id)
-            .await
-            .context("failed to get skill group")
     }
 
     // --- Assets ---
