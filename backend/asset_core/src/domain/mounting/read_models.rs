@@ -22,7 +22,7 @@ impl From<PhysicalMountState> for PhysicalMountStateDto {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetMountStatus {
     pub asset_id: String,
     pub profile_id: String,
@@ -35,7 +35,7 @@ pub struct AssetMountStatus {
     pub linked_source: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetMountUpdateResult {
     pub mount: AssetMount,
     pub status: AssetMountStatus,
@@ -115,4 +115,67 @@ pub struct ApplySkillGroupExclusiveMountResult {
     pub preview: SkillGroupExclusiveMountPreview,
     pub statuses: Vec<AssetMountStatus>,
     pub errors: Vec<SkillGroupExclusiveMountError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillMountOperationError {
+    pub asset_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_name: Option<String>,
+    pub message: String,
+}
+
+/// Per-target-profile outcome of a batch skill mount/unmount operation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillBatchProfileOutcome {
+    pub profile_id: String,
+    pub profile_name: String,
+    pub asset_ids: Vec<String>,
+    pub requested_count: usize,
+    pub updated_count: usize,
+    pub error_count: usize,
+    #[serde(default)]
+    pub results: Vec<AssetMountUpdateResult>,
+    #[serde(default)]
+    pub preview: Vec<AssetMountStatus>,
+    #[serde(default)]
+    pub errors: Vec<SkillMountOperationError>,
+}
+
+/// Outcome of an explicit multi-skill x multi-profile batch mount/unmount.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillBatchMountOutcome {
+    pub dry_run: bool,
+    pub enabled: bool,
+    pub requested_count: usize,
+    pub updated_count: usize,
+    pub error_count: usize,
+    #[serde(default)]
+    pub results: Vec<SkillBatchProfileOutcome>,
+    #[serde(default)]
+    pub errors: Vec<SkillMountOperationError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillGroupUnionSummary {
+    pub group_id: String,
+    pub group_name: String,
+    pub member_count: usize,
+}
+
+/// Outcome of a multi-group union overlay mount/unmount across profiles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillGroupUnionMountOutcome {
+    pub dry_run: bool,
+    pub enabled: bool,
+    pub group_ids: Vec<String>,
+    #[serde(default)]
+    pub groups: Vec<SkillGroupUnionSummary>,
+    pub requested_count: usize,
+    pub updated_count: usize,
+    pub error_count: usize,
+    #[serde(default)]
+    pub results: Vec<SkillBatchProfileOutcome>,
+    #[serde(default)]
+    pub errors: Vec<SkillMountOperationError>,
 }

@@ -186,7 +186,7 @@ fn seed_custom_profile(
         "supported_kinds": ["skill"],
         "deployment_strategy": strategy,
         "enabled": enabled,
-        "include": {"kinds": [], "tags": [], "groups": [], "sources": [], "path_patterns": []},
+        "include": {"kinds": ["skill"], "tags": [], "groups": [], "sources": [], "path_patterns": []},
         "exclude": {"kinds": [], "tags": [], "groups": [], "sources": [], "path_patterns": []},
         "safety": {"allow_remove": false, "allow_overwrite": false}
     })
@@ -549,4 +549,791 @@ fn profile_list_reads_persisted_profiles_with_custom_profile_and_mount_count() {
         "footer:\n{table}"
     );
     assert!(!table.contains("\"ok\""));
+}
+
+// --- #465 / T04: batch mount/unmount, group mount/unmount, backup, delete ---
+
+fn dir_entries(path: &Path) -> Vec<String> {
+    let mut names = std::fs::read_dir(path)
+        .unwrap_or_else(|err| panic!("read_dir {}: {err}", path.display()))
+        .map(|entry| {
+            entry
+                .expect("dir entry")
+                .file_name()
+                .to_string_lossy()
+                .to_string()
+        })
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+fn assert_symlink_to(link: &Path, source: &Path) {
+    let metadata = std::fs::symlink_metadata(link)
+        .unwrap_or_else(|err| panic!("missing symlink {}: {err}", link.display()));
+    assert!(
+        metadata.file_type().is_symlink(),
+        "{} is not a symlink",
+        link.display()
+    );
+    let target = std::fs::read_link(link).expect("read symlink target");
+    let resolved = if target.is_absolute() {
+        target
+    } else {
+        link.parent().expect("link parent").join(target)
+    };
+    assert_eq!(
+        resolved.canonicalize().expect("canonical link target"),
+        source.canonicalize().expect("canonical source"),
+        "symlink {} must point directly at {}",
+        link.display(),
+        source.display()
+    );
+}
+
+fn collect_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return files;
+    };
+    for entry in entries {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            files.extend(collect_files(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
+fn asset_mount_states(sandbox: &Sandbox) -> Vec<(String, String, bool)> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let url = format!("sqlite://{}", sandbox.db.display());
+    runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url)
+            .await
+            .expect("connect isolated sqlite db");
+        let rows = sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT asset_id, profile_id, enabled FROM asset_mounts ORDER BY asset_id, profile_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("query asset_mounts");
+        rows.into_iter()
+            .map(|(asset_id, profile_id, enabled)| (asset_id, profile_id, enabled != 0))
+            .collect()
+    })
+}
+
+fn seed_group_with_members(sandbox: &Sandbox, group_id: &str, name: &str, member_ids: &[&str]) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let url = format!("sqlite://{}", sandbox.db.display());
+    runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url)
+            .await
+            .expect("connect isolated sqlite db");
+        sqlx::query(
+            "INSERT INTO asset_groups (id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload, created_at, updated_at) \
+             VALUES (?1, ?2, NULL, '#10b981', 'skill', NULL, NULL, 1, 0, ?3, ?4, ?4)",
+        )
+        .bind(group_id)
+        .bind(name)
+        .bind(r#"{"source_ids":[],"relative_path_globs":[],"name_contains":null}"#)
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .expect("insert asset group");
+        for member_id in member_ids {
+            sqlx::query(
+                "INSERT INTO asset_group_members (group_id, asset_id, created_at) VALUES (?1, ?2, ?3)",
+            )
+            .bind(group_id)
+            .bind(*member_id)
+            .bind("2026-01-01T00:00:00Z")
+            .execute(&pool)
+            .await
+            .expect("insert asset group member");
+        }
+    });
+}
+
+fn seed_mountable_profile(sandbox: &Sandbox, root: &Path, id: &str, name: &str) -> PathBuf {
+    let target_dir = root.join(format!("target-{id}"));
+    std::fs::create_dir_all(&target_dir).expect("create target dir");
+    seed_custom_profile(
+        sandbox,
+        id,
+        name,
+        true,
+        "symlink_to_source",
+        target_dir.to_str().expect("utf8 target dir"),
+    );
+    target_dir
+}
+
+fn skill_id(sandbox: &Sandbox, name: &str, source_name: &str) -> String {
+    let skills = sandbox.run_json_ok(&["skill", "list"]);
+    find_skill(&skills, name, source_name)["id"]
+        .as_str()
+        .expect("skill asset id")
+        .to_string()
+}
+
+#[test]
+fn skill_mount_single_and_batch_across_profiles_with_dry_run() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source = root.join("skills-src");
+    write_skill(&source, "alpha-skill", "Alpha");
+    write_skill(&source, "beta-skill", "Beta");
+    add_source(&sandbox, "Local Source", &source);
+    scan_skills(&sandbox);
+    let alpha_id = skill_id(&sandbox, "alpha-skill", "Local Source");
+    let beta_id = skill_id(&sandbox, "beta-skill", "Local Source");
+    let target_one = seed_mountable_profile(&sandbox, root, "custom-one", "Custom One");
+    let target_two = seed_mountable_profile(&sandbox, root, "custom-two", "Custom Two");
+
+    // Legacy single-skill single-profile invocation keeps working.
+    let single = sandbox.run_json_ok(&["skill", "mount", "alpha-skill", "--profile", "custom-one"]);
+    assert_eq!(single["action"], "mount");
+    assert_eq!(single["requested_count"], 1);
+    assert_eq!(single["updated_count"], 1);
+    assert_eq!(single["error_count"], 0);
+    assert_symlink_to(&target_one.join("alpha-skill"), &source.join("alpha-skill"));
+    assert_eq!(dir_entries(&target_one), vec!["alpha-skill"]);
+    let states = asset_mount_states(&sandbox);
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0].0, alpha_id);
+    assert_eq!(states[0].1, "custom-one");
+    assert!(states[0].2);
+
+    // Table mode renders a readable plan/result, not raw JSON.
+    let table =
+        sandbox.run_table_stdout(&["skill", "unmount", "alpha-skill", "--profile", "custom-one"]);
+    assert!(table.contains("Profile"), "table:\n{table}");
+    assert!(table.contains("Skill"), "table:\n{table}");
+    assert!(table.contains("State"), "table:\n{table}");
+    assert!(table.contains("Unmount result"), "table:\n{table}");
+    assert!(
+        !table.contains("\"ok\""),
+        "table must not dump json:\n{table}"
+    );
+    assert!(!target_one.join("alpha-skill").exists());
+
+    // Batch dry-run previews four pairs without touching filesystem or DB.
+    let preview = sandbox.run_json_ok(&[
+        "skill",
+        "mount",
+        "alpha-skill",
+        "beta-skill",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--dry-run",
+    ]);
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(preview["requested_count"], 4);
+    assert_eq!(preview["updated_count"], 0);
+    assert_eq!(preview["error_count"], 0);
+    let preview_targets = preview["results"].as_array().expect("results array");
+    assert_eq!(preview_targets.len(), 2);
+    for target in preview_targets {
+        let items = target["items"].as_array().expect("items array");
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|item| item["state"] == "not_mounted"));
+        assert!(items.iter().all(|item| item["mount_enabled"].is_null()));
+    }
+    assert!(dir_entries(&target_one).is_empty());
+    assert!(dir_entries(&target_two).is_empty());
+    assert!(asset_mount_states(&sandbox)
+        .iter()
+        .all(|(_, _, enabled)| !*enabled));
+
+    // Real batch mount creates single-layer direct symlinks on both profiles.
+    let applied = sandbox.run_json_ok(&[
+        "skill",
+        "mount",
+        "alpha-skill",
+        "beta-skill",
+        "--profile",
+        "custom-one",
+        "custom-two",
+    ]);
+    assert_eq!(applied["requested_count"], 4);
+    assert_eq!(applied["updated_count"], 4);
+    assert_eq!(applied["error_count"], 0);
+    for target_dir in [&target_one, &target_two] {
+        assert_eq!(
+            dir_entries(target_dir),
+            vec!["alpha-skill".to_string(), "beta-skill".to_string()]
+        );
+        for skill in ["alpha-skill", "beta-skill"] {
+            assert_symlink_to(&target_dir.join(skill), &source.join(skill));
+        }
+    }
+    let states = asset_mount_states(&sandbox);
+    assert_eq!(states.len(), 4);
+    assert!(states.iter().all(|(_, _, enabled)| *enabled));
+    assert!(states
+        .iter()
+        .any(|(asset, profile, _)| asset == &alpha_id && profile == "custom-one"));
+    assert!(states
+        .iter()
+        .any(|(asset, profile, _)| asset == &beta_id && profile == "custom-two"));
+
+    let table =
+        sandbox.run_table_stdout(&["skill", "mount", "alpha-skill", "--profile", "custom-one"]);
+    assert!(table.contains("Mount result"), "table:\n{table}");
+    assert!(
+        table.contains("Requested: 1  Updated: 1  Errors: 0"),
+        "table:\n{table}"
+    );
+    assert!(!table.contains("\"ok\""));
+
+    // Explicit batch unmount previews then removes without --yes gate.
+    let unmount_preview = sandbox.run_json_ok(&[
+        "skill",
+        "unmount",
+        "alpha-skill",
+        "beta-skill",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--dry-run",
+    ]);
+    assert_eq!(unmount_preview["action"], "unmount");
+    assert_eq!(unmount_preview["requested_count"], 4);
+    assert_eq!(unmount_preview["updated_count"], 0);
+    assert_eq!(dir_entries(&target_one).len(), 2);
+    let unmounted = sandbox.run_json_ok(&[
+        "skill",
+        "unmount",
+        "alpha-skill",
+        "beta-skill",
+        "--profile",
+        "custom-one",
+        "custom-two",
+    ]);
+    assert_eq!(unmounted["requested_count"], 4);
+    assert_eq!(unmounted["updated_count"], 4);
+    assert_eq!(unmounted["error_count"], 0);
+    assert!(dir_entries(&target_one).is_empty());
+    assert!(dir_entries(&target_two).is_empty());
+    assert!(asset_mount_states(&sandbox)
+        .iter()
+        .all(|(_, _, enabled)| !*enabled));
+}
+
+#[test]
+fn skill_mount_same_name_conflict_rejects_atomically() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source_a = root.join("src-a");
+    let source_b = root.join("src-b");
+    write_skill(&source_a, "same-name", "Source A copy");
+    write_skill(&source_a, "unique-skill", "Unique");
+    write_skill(&source_b, "same-name", "Source B copy");
+    add_source(&sandbox, "Source A", &source_a);
+    add_source(&sandbox, "Source B", &source_b);
+    scan_skills(&sandbox);
+    let target_one = seed_mountable_profile(&sandbox, root, "custom-one", "Custom One");
+    let target_two = seed_mountable_profile(&sandbox, root, "custom-two", "Custom Two");
+
+    for dry_run in [false, true] {
+        let mut args = vec![
+            "skill",
+            "mount",
+            "Source A:same-name",
+            "Source B:same-name",
+            "unique-skill",
+            "--profile",
+            "custom-one",
+            "custom-two",
+        ];
+        if dry_run {
+            args.push("--dry-run");
+        }
+        let failure = sandbox.run_failure_json(&args);
+        assert_eq!(failure["error"]["code"], "NAME_CONFLICT");
+        let conflicts = failure["error"]["details"]["conflicts"]
+            .as_array()
+            .expect("conflict details");
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0]["link_name"], "same-name");
+        let members = conflicts[0]["members"].as_array().expect("members");
+        assert_eq!(members.len(), 2);
+        assert!(dir_entries(&target_one).is_empty());
+        assert!(dir_entries(&target_two).is_empty());
+        assert!(asset_mount_states(&sandbox).is_empty());
+    }
+}
+
+#[test]
+fn skill_unmount_all_gates_conflicts_and_clears_profiles() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source = root.join("skills-src");
+    write_skill(&source, "alpha-skill", "Alpha");
+    write_skill(&source, "beta-skill", "Beta");
+    add_source(&sandbox, "Local Source", &source);
+    scan_skills(&sandbox);
+    let target_one = seed_mountable_profile(&sandbox, root, "custom-one", "Custom One");
+    let target_two = seed_mountable_profile(&sandbox, root, "custom-two", "Custom Two");
+    sandbox.run_json_ok(&[
+        "skill",
+        "mount",
+        "alpha-skill",
+        "beta-skill",
+        "--profile",
+        "custom-one",
+        "custom-two",
+    ]);
+
+    // `--all` without `--yes` must fail validation and leave everything intact.
+    let failure =
+        sandbox.run_failure_json(&["skill", "unmount", "--all", "--profile", "custom-one"]);
+    assert_eq!(failure["error"]["code"], "INVALID_PARAMETER");
+    assert!(failure["error"]["message"]
+        .as_str()
+        .expect("message")
+        .contains("--yes"));
+    assert_eq!(dir_entries(&target_one).len(), 2);
+
+    // `--all` is mutually exclusive with explicit skill references (clap).
+    let output = sandbox
+        .command(&[
+            "skill",
+            "unmount",
+            "alpha-skill",
+            "--all",
+            "--profile",
+            "custom-one",
+            "--yes",
+        ])
+        .output()
+        .expect("run aiwc");
+    assert!(
+        !output.status.success(),
+        "clap must reject --all + explicit refs"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--all") || stderr.contains("cannot be used with"),
+        "unexpected stderr: {stderr}"
+    );
+    assert_eq!(dir_entries(&target_one).len(), 2);
+
+    // Dry-run preview works without `--yes` and does not remove symlinks.
+    let preview = sandbox.run_json_ok(&[
+        "skill",
+        "unmount",
+        "--all",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--dry-run",
+    ]);
+    assert_eq!(preview["action"], "unmount_all");
+    assert_eq!(preview["requested_count"], 4);
+    assert_eq!(preview["updated_count"], 0);
+    assert_eq!(preview["error_count"], 0);
+    assert_eq!(dir_entries(&target_one).len(), 2);
+    assert_eq!(dir_entries(&target_two).len(), 2);
+
+    // `--all --yes` clears every enabled managed mount on both profiles.
+    let cleared = sandbox.run_json_ok(&[
+        "skill",
+        "unmount",
+        "--all",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--yes",
+    ]);
+    assert_eq!(cleared["requested_count"], 4);
+    assert_eq!(cleared["updated_count"], 4);
+    assert_eq!(cleared["error_count"], 0);
+    assert!(dir_entries(&target_one).is_empty());
+    assert!(dir_entries(&target_two).is_empty());
+    assert!(asset_mount_states(&sandbox)
+        .iter()
+        .all(|(_, _, enabled)| !*enabled));
+}
+
+#[test]
+fn skill_group_mount_and_unmount_multi_group_multi_profile() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source = root.join("skills-src");
+    write_skill(&source, "alpha-skill", "Alpha");
+    write_skill(&source, "beta-skill", "Beta");
+    write_skill(&source, "gamma-skill", "Gamma");
+    add_source(&sandbox, "Local Source", &source);
+    scan_skills(&sandbox);
+    let alpha_id = skill_id(&sandbox, "alpha-skill", "Local Source");
+    let beta_id = skill_id(&sandbox, "beta-skill", "Local Source");
+    let gamma_id = skill_id(&sandbox, "gamma-skill", "Local Source");
+    seed_group_with_members(&sandbox, "grp-one", "Group One", &[&alpha_id]);
+    seed_group_with_members(&sandbox, "grp-two", "Group Two", &[&alpha_id, &beta_id]);
+    let target_one = seed_mountable_profile(&sandbox, root, "custom-one", "Custom One");
+    let target_two = seed_mountable_profile(&sandbox, root, "custom-two", "Custom Two");
+
+    // Dry-run union preview by group names: alpha + beta deduped across both groups.
+    let preview = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "mount",
+        "Group One",
+        "Group Two",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--dry-run",
+    ]);
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(preview["requested_count"], 4);
+    assert_eq!(preview["updated_count"], 0);
+    assert_eq!(preview["error_count"], 0);
+    let groups = preview["groups"].as_array().expect("groups");
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0]["group_name"], "Group One");
+    assert_eq!(groups[0]["member_count"], 1);
+    assert_eq!(groups[1]["group_name"], "Group Two");
+    assert_eq!(groups[1]["member_count"], 2);
+    assert!(dir_entries(&target_one).is_empty());
+    assert!(dir_entries(&target_two).is_empty());
+    assert!(asset_mount_states(&sandbox).is_empty());
+
+    // Real union mount.
+    let mounted = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "mount",
+        "Group One",
+        "Group Two",
+        "--profile",
+        "custom-one",
+        "custom-two",
+    ]);
+    assert_eq!(mounted["requested_count"], 4);
+    assert_eq!(mounted["updated_count"], 4);
+    assert_eq!(mounted["error_count"], 0);
+    for target_dir in [&target_one, &target_two] {
+        assert_eq!(
+            dir_entries(target_dir),
+            vec!["alpha-skill".to_string(), "beta-skill".to_string()]
+        );
+        for skill in ["alpha-skill", "beta-skill"] {
+            assert_symlink_to(&target_dir.join(skill), &source.join(skill));
+        }
+    }
+    let states = asset_mount_states(&sandbox);
+    assert_eq!(states.len(), 4);
+    assert!(states.iter().all(|(_, _, enabled)| *enabled));
+    assert!(states.iter().all(|(asset, _, _)| asset != &gamma_id));
+
+    // `group unmount` without `--yes` refuses destructive write.
+    let failure = sandbox.run_failure_json(&[
+        "skill",
+        "group",
+        "unmount",
+        "Group One",
+        "Group Two",
+        "--profile",
+        "custom-one",
+    ]);
+    assert_eq!(failure["error"]["code"], "INVALID_PARAMETER");
+    assert!(failure["error"]["message"]
+        .as_str()
+        .expect("message")
+        .contains("--yes"));
+    assert_eq!(dir_entries(&target_one).len(), 2);
+
+    // Dry-run preview does not require --yes and keeps symlinks.
+    let preview_unmount = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "unmount",
+        "Group One",
+        "Group Two",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--dry-run",
+    ]);
+    assert_eq!(preview_unmount["action"], "group_unmount");
+    assert_eq!(preview_unmount["requested_count"], 4);
+    assert_eq!(preview_unmount["updated_count"], 0);
+    assert_eq!(dir_entries(&target_one).len(), 2);
+
+    // `--yes` unmounts the union from both profiles.
+    let unmounted = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "unmount",
+        "Group One",
+        "Group Two",
+        "--profile",
+        "custom-one",
+        "custom-two",
+        "--yes",
+    ]);
+    assert_eq!(unmounted["requested_count"], 4);
+    assert_eq!(unmounted["updated_count"], 4);
+    assert_eq!(unmounted["error_count"], 0);
+    assert!(dir_entries(&target_one).is_empty());
+    assert!(dir_entries(&target_two).is_empty());
+    assert!(asset_mount_states(&sandbox)
+        .iter()
+        .all(|(_, _, enabled)| !*enabled));
+
+    // Table mode renders readable group plan.
+    let table = sandbox.run_table_stdout(&[
+        "skill",
+        "group",
+        "mount",
+        "Group One",
+        "--profile",
+        "custom-one",
+        "--dry-run",
+    ]);
+    assert!(
+        table.contains("Group mount plan (dry-run)"),
+        "table:\n{table}"
+    );
+    assert!(table.contains("Group One"), "table:\n{table}");
+    assert!(table.contains("Skill"), "table:\n{table}");
+    assert!(
+        !table.contains("\"ok\""),
+        "table must not dump json:\n{table}"
+    );
+}
+
+#[test]
+fn skill_group_mount_same_name_conflict_rejects_union_atomically() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source_a = root.join("src-a");
+    let source_b = root.join("src-b");
+    write_skill(&source_a, "same-name", "Source A copy");
+    write_skill(&source_b, "same-name", "Source B copy");
+    add_source(&sandbox, "Source A", &source_a);
+    add_source(&sandbox, "Source B", &source_b);
+    scan_skills(&sandbox);
+    let id_a = skill_id(&sandbox, "same-name", "Source A");
+    let id_b = skill_id(&sandbox, "same-name", "Source B");
+    seed_group_with_members(&sandbox, "grp-conflict-a", "Conflict One", &[&id_a]);
+    seed_group_with_members(&sandbox, "grp-conflict-b", "Conflict Two", &[&id_b]);
+    let target_one = seed_mountable_profile(&sandbox, root, "custom-one", "Custom One");
+    let target_two = seed_mountable_profile(&sandbox, root, "custom-two", "Custom Two");
+
+    let failure = sandbox.run_failure_json(&[
+        "skill",
+        "group",
+        "mount",
+        "Conflict One",
+        "Conflict Two",
+        "--profile",
+        "custom-one",
+        "custom-two",
+    ]);
+    assert_eq!(failure["error"]["code"], "NAME_CONFLICT");
+    let conflicts = failure["error"]["details"]["conflicts"]
+        .as_array()
+        .expect("conflict details");
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["link_name"], "same-name");
+    assert_eq!(conflicts[0]["members"].as_array().unwrap().len(), 2);
+    assert!(dir_entries(&target_one).is_empty());
+    assert!(dir_entries(&target_two).is_empty());
+    assert!(asset_mount_states(&sandbox).is_empty());
+}
+
+#[test]
+fn skill_backup_batch_and_delete_gates() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source = root.join("skills-src");
+    write_skill(&source, "alpha-skill", "Alpha");
+    write_skill(&source, "beta-skill", "Beta");
+    add_source(&sandbox, "Local Source", &source);
+    scan_skills(&sandbox);
+
+    // Batch backup resolves friendly refs and copies both skills into the library.
+    let backed = sandbox.run_json_ok(&["skill", "backup", "alpha-skill", "beta-skill"]);
+    assert_eq!(backed["requested_count"], 2);
+    assert_eq!(backed["backed_up_count"], 2);
+    let items = backed["items"].as_array().expect("backup items");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["requested_ref"], "alpha-skill");
+    assert_eq!(items[0]["name"], "alpha-skill");
+    assert!(items.iter().all(|item| item["backup_state"] == "backed_up"));
+    assert!(items
+        .iter()
+        .all(|item| item["display_backup_path"].as_str().is_some()));
+    // Backup copies are physically present under the isolated home backup root.
+    let backup_root = sandbox.home.join("skills");
+    let backup_skill_md = collect_files(&backup_root)
+        .into_iter()
+        .filter(|path| path.file_name().and_then(|name| name.to_str()) == Some("SKILL.md"))
+        .map(|path| path.to_string_lossy().to_string())
+        .collect::<Vec<_>>();
+    assert!(
+        backup_skill_md
+            .iter()
+            .any(|path| path.contains("alpha-skill")),
+        "missing alpha-skill backup under {}: {backup_skill_md:?}",
+        backup_root.display()
+    );
+    assert!(
+        backup_skill_md
+            .iter()
+            .any(|path| path.contains("beta-skill")),
+        "missing beta-skill backup under {}: {backup_skill_md:?}",
+        backup_root.display()
+    );
+    let table = sandbox.run_table_stdout(&["skill", "backup", "alpha-skill"]);
+    assert!(table.contains("Name"), "table:\n{table}");
+    assert!(table.contains("Backed up: 1"), "table:\n{table}");
+    assert!(!table.contains("\"ok\""));
+
+    // Import a fresh skill into the library so delete gates can be verified.
+    let import_dir = root.join("import-src");
+    write_skill(&root, "lib-skill", "Library skill");
+    std::fs::rename(root.join("lib-skill"), &import_dir).expect("move skill dir");
+    let imported = sandbox.run_json_ok(&[
+        "skill",
+        "import",
+        "--from",
+        import_dir.to_str().expect("utf8 import dir"),
+        "--name",
+        "lib-skill",
+    ]);
+    let lib_id = imported["asset"]["id"]
+        .as_str()
+        .expect("imported asset id")
+        .to_string();
+
+    // Dry-run preview works without --yes.
+    let preview = sandbox.run_json_ok(&["skill", "delete", "lib-skill", "--dry-run"]);
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(preview["deleted"], false);
+    assert_eq!(preview["asset_id"], lib_id);
+    assert_eq!(preview["asset_name"], "lib-skill");
+    assert_eq!(preview["enabled_mounts"].as_array().unwrap().len(), 0);
+
+    // Without --yes deletion is rejected.
+    let failure = sandbox.run_failure_json(&["skill", "delete", "lib-skill"]);
+    assert_eq!(failure["error"]["code"], "INVALID_PARAMETER");
+    assert!(failure["error"]["message"]
+        .as_str()
+        .expect("message")
+        .contains("--yes"));
+    let library_after = sandbox.run_json_ok(&["skill", "list", "--origin", "assetiweave_library"]);
+    assert!(library_after
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|record| record["name"] == "lib-skill"));
+
+    // Mount the library skill on a profile: --yes without --unmount must reject.
+    let target = seed_mountable_profile(&sandbox, root, "custom-del", "Custom Del");
+    let mounted = sandbox.run_json_ok(&["skill", "mount", "lib-skill", "--profile", "custom-del"]);
+    assert_eq!(mounted["updated_count"], 1);
+    let library_link = target.join("lib-skill");
+    assert!(std::fs::symlink_metadata(&library_link)
+        .expect("library symlink")
+        .file_type()
+        .is_symlink());
+
+    let failure = sandbox.run_failure_json(&["skill", "delete", "lib-skill", "--yes"]);
+    let message = failure["error"]["message"].as_str().expect("message");
+    assert!(
+        message.contains("--unmount") || message.contains("enabled mounts"),
+        "unexpected delete error message: {message}"
+    );
+    assert!(std::fs::symlink_metadata(&library_link).is_ok());
+
+    // `--dry-run --unmount` previews the enabled mount.
+    let preview_unmount =
+        sandbox.run_json_ok(&["skill", "delete", "lib-skill", "--dry-run", "--unmount"]);
+    assert_eq!(preview_unmount["deleted"], false);
+    let enabled_mounts = preview_unmount["enabled_mounts"].as_array().unwrap();
+    assert_eq!(enabled_mounts.len(), 1);
+    assert_eq!(enabled_mounts[0]["profile_id"], "custom-del");
+
+    let table =
+        sandbox.run_table_stdout(&["skill", "delete", "lib-skill", "--dry-run", "--unmount"]);
+    assert!(table.contains("Delete plan (dry-run)"), "table:\n{table}");
+    assert!(table.contains("Asset: lib-skill"), "table:\n{table}");
+    assert!(!table.contains("\"ok\""));
+
+    // `--yes --unmount` unmounts the symlink and deletes the library skill.
+    let deleted = sandbox.run_json_ok(&["skill", "delete", "lib-skill", "--yes", "--unmount"]);
+    assert_eq!(deleted["deleted"], true);
+    assert!(!std::fs::symlink_metadata(&library_link).is_ok());
+    let library_final = sandbox.run_json_ok(&["skill", "list", "--origin", "assetiweave_library"]);
+    assert!(library_final
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|record| record["name"] != "lib-skill"));
+}
+
+#[test]
+fn skill_mount_partial_item_failure_returns_nonzero_error_state() {
+    let sandbox = Sandbox::new();
+    let root = sandbox._dir.path();
+    let source = root.join("skills-src");
+    write_skill(&source, "alpha-skill", "Alpha");
+    write_skill(&source, "beta-skill", "Beta");
+    add_source(&sandbox, "Local Source", &source);
+    scan_skills(&sandbox);
+    let target = seed_mountable_profile(&sandbox, root, "custom-one", "Custom One");
+    let occupied = target.join("alpha-skill");
+    std::fs::write(&occupied, "occupied by ordinary file").expect("write occupied path");
+
+    let failure = sandbox.run_failure_json(&[
+        "skill",
+        "mount",
+        "alpha-skill",
+        "beta-skill",
+        "--profile",
+        "custom-one",
+    ]);
+    assert_eq!(failure["error"]["code"], "PARTIAL_FAILURE");
+    let details = &failure["error"]["details"];
+    assert_eq!(details["requested_count"], 2);
+    assert_eq!(details["updated_count"], 1);
+    assert_eq!(details["error_count"], 1);
+    assert_eq!(
+        details["results"][0]["errors"][0]["asset_id"]
+            .as_str()
+            .is_some(),
+        true
+    );
+    assert!(details["results"][0]["errors"][0]["message"]
+        .as_str()
+        .expect("error message")
+        .contains("not available for mounting"));
+
+    // The occupied plain file is preserved; the non-conflicting member applied.
+    assert_eq!(
+        std::fs::read_to_string(&occupied).expect("occupied file preserved"),
+        "occupied by ordinary file"
+    );
+    assert_symlink_to(&target.join("beta-skill"), &source.join("beta-skill"));
+    let states = asset_mount_states(&sandbox);
+    assert!(states
+        .iter()
+        .all(|(asset_id, _, _)| asset_id != "alpha-skill"));
+    assert_eq!(states.len(), 1);
+    assert!(states[0].2);
 }

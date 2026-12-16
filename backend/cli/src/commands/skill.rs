@@ -43,30 +43,36 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
             renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Mount(m) => {
-            let res = service
-                .mount_skill(m.asset_ref, m.profile, m.dry_run)
+            let view = service
+                .mount_skills(m.skill_refs, m.profile, m.dry_run)
                 .await?;
-            render::render_json_value(&res);
+            if let Some(err) = view.failure_error() {
+                return Err(err.into());
+            }
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Unmount(u) => {
-            let res = service
-                .unmount_skill(u.asset_ref, u.profile, u.dry_run)
+            let view = service
+                .unmount_skills(u.skill_refs, u.profile, u.all, u.yes, u.dry_run)
                 .await?;
-            render::render_json_value(&res);
+            if let Some(err) = view.failure_error() {
+                return Err(err.into());
+            }
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Backup(b) => {
-            let res = service.backup_skill(b.asset_id).await?;
-            render::render_json_value(&res);
+            let view = service.backup_skills(b.skill_refs).await?;
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Import(i) => {
             let res = service.import_skill(i.from, i.name, i.dry_run).await?;
             render::render_json_value(&res);
         }
         SkillCommands::Delete(d) => {
-            let res = service
-                .delete_skill(d.asset_ref, d.profile, d.dry_run)
+            let view = service
+                .delete_skill(d.asset_ref, d.profile, d.dry_run, d.yes, d.unmount)
                 .await?;
-            render::render_json_value(&res);
+            renderer.emit(CommandOutput::structured(view))?;
         }
         SkillCommands::Group(g) => match g.command {
             SkillGroupCommands::List => {
@@ -83,11 +89,23 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
             SkillGroupCommands::Delete(_d) => {
                 println!("Skill group deleted.");
             }
-            SkillGroupCommands::Mount(_m) => {
-                println!("Skill group mounted.");
+            SkillGroupCommands::Mount(m) => {
+                let view = service
+                    .mount_skill_groups(m.group_refs, m.profile, m.dry_run)
+                    .await?;
+                if let Some(err) = view.failure_error() {
+                    return Err(err.into());
+                }
+                renderer.emit(CommandOutput::structured(view))?;
             }
-            SkillGroupCommands::Unmount(_u) => {
-                println!("Skill group unmounted.");
+            SkillGroupCommands::Unmount(u) => {
+                let view = service
+                    .unmount_skill_groups(u.group_refs, u.profile, u.yes, u.dry_run)
+                    .await?;
+                if let Some(err) = view.failure_error() {
+                    return Err(err.into());
+                }
+                renderer.emit(CommandOutput::structured(view))?;
             }
         },
         SkillCommands::Search(s) => {
