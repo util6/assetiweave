@@ -10,6 +10,7 @@ import {
   ALL_WORKSPACE_CRATES,
   GITHUB_OUTPUT_KEYS,
   analyzeImpact,
+  classifyWindowsSensitivity,
   collectGitChangedFiles,
   formatGithubOutputs,
   resolveImpactFromGit,
@@ -156,6 +157,24 @@ test("ordinary backend changes defer Windows verification from pull_request to p
   assert.equal(push.run_rust, true);
   assert.equal(push.run_windows, true);
   assert.deepEqual(push.affected_crates, pr.affected_crates);
+});
+
+test("classifyWindowsSensitivity resolves rule names from the shared rule table", () => {
+  const cases = [
+    ["frontend/src/services/windowChrome.ts", "frontend-native-window-chrome"],
+    ["desktop/src/adapters/platform.rs", "desktop-platform-glue"],
+    ["backend/asset_core/src/store/path_codec.rs", "mount-deployment-implementation"],
+    ["desktop/tauri.windows.conf.json", "desktop-native-window-config"],
+    ["desktop/src/main.rs", "desktop-main-entry"],
+    [".config/nextest.toml", "workspace-build-toolchain-config"],
+    ["workspace-hack/Cargo.toml", "workspace-build-toolchain-config"],
+    ["builtin-assets/adapters/codex/src/adapter.mjs", "conversation-adapter-or-helper-script"],
+    ["scripts/codex-t3code-host.test.mjs", "conversation-adapter-or-helper-script"],
+    ["README.md", null],
+  ];
+  for (const [file, rule] of cases) {
+    assert.equal(classifyWindowsSensitivity(file), rule, `${file} must classify as ${rule}`);
+  }
 });
 
 test("cross-platform sensitive paths trigger the Windows fast track on pull_request", () => {

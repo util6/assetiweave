@@ -120,11 +120,9 @@ requireEqual("desktop/tauri.conf.json version", tauriConfig.version, packageJSON
 requireEqual("backend/cli/Cargo.toml version", cliCargoVersion, packageJSON.version);
 
 const ciWorkflow = read(".github/workflows/ci.yml");
-if (
-  !ciWorkflow.includes("pnpm cli:test") &&
-  !ciWorkflow.includes("cargo nextest run --profile ci -p cli")
-) {
-  fail("CI workflow must run CLI tests (pnpm cli:test or cargo nextest run --profile ci -p cli)");
+// #440 migrated the CI CLI suite from `pnpm cli:test` to the explicit nextest command.
+if (!ciWorkflow.includes("cargo nextest run --profile ci -p cli")) {
+  fail("CI workflow must run CLI tests via `cargo nextest run --profile ci -p cli` (#440)");
 }
 const windowsCiJob = workflowJob(ciWorkflow, "windows");
 requireIncludes("Windows CI job", windowsCiJob, "pnpm typecheck");

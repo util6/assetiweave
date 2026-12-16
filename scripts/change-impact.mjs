@@ -107,6 +107,13 @@ const FULL_TRIGGER_FILES = new Set([
 // 工作区构建与工具链配置目录（hakari/nextest 等）一律 fail-open 全量检查。
 const FULL_TRIGGER_PREFIXES = [".config/", "workspace-hack/"];
 
+function isFullTriggerPath(filePath) {
+  return (
+    FULL_TRIGGER_FILES.has(filePath) ||
+    FULL_TRIGGER_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  );
+}
+
 const DOCS_ONLY_FILES = new Set([
   "README.md",
   "CHANGELOG.md",
@@ -277,8 +284,6 @@ const DESKTOP_ENTRY_FILES = new Set([
 ]);
 const DESKTOP_ENTRY_PREFIXES = ["desktop/src/bin/"];
 
-const WORKSPACE_BUILD_TOOLCHAIN_PREFIXES = [".config/", "workspace-hack/"];
-
 const ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS = [
   /^scripts\/conversation-adapter-/,
   /^scripts\/.*-conversation-adapter/,
@@ -290,62 +295,65 @@ const ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS = [
   /^scripts\/export-plugins-repo/,
 ];
 
+function isAdapterPackagePath(filePath) {
+  return filePath.startsWith("builtin-assets/adapters/");
+}
+
+function isConversationAdapterOrHelperPath(filePath) {
+  return (
+    isAdapterPackagePath(filePath) ||
+    ADAPTER_TEST_SCRIPTS.has(filePath) ||
+    ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS.some((pattern) => pattern.test(filePath))
+  );
+}
+
+// 跨平台敏感路径的唯一规则表：按声明顺序匹配，首个命中即决定 windowsRule。
+// 工作区全量触发与适配器判定复用与 classifySinglePath 相同的事实源，避免两处前缀级联漂移。
+const WINDOWS_SENSITIVITY_RULES = [
+  {
+    rule: "frontend-native-window-chrome",
+    matches: (filePath) =>
+      filePath.startsWith("frontend/") &&
+      FRONTEND_WINDOW_CHROME_PREFIXES.some((prefix) => filePath.startsWith(prefix)),
+  },
+  {
+    rule: "desktop-platform-glue",
+    matches: (filePath) =>
+      DESKTOP_PLATFORM_GLUE_FILES.has(filePath) ||
+      DESKTOP_PLATFORM_GLUE_PREFIXES.some((prefix) => filePath.startsWith(prefix)),
+  },
+  {
+    rule: "mount-deployment-implementation",
+    matches: (filePath) =>
+      MOUNT_DEPLOYMENT_FILES.has(filePath) ||
+      MOUNT_DEPLOYMENT_PREFIXES.some((prefix) => filePath.startsWith(prefix)),
+  },
+  {
+    rule: "desktop-native-window-config",
+    matches: (filePath) =>
+      DESKTOP_NATIVE_WINDOW_CONFIG_FILES.has(filePath) ||
+      DESKTOP_NATIVE_WINDOW_CONFIG_PREFIXES.some((prefix) => filePath.startsWith(prefix)),
+  },
+  {
+    rule: "desktop-main-entry",
+    matches: (filePath) =>
+      DESKTOP_ENTRY_FILES.has(filePath) ||
+      DESKTOP_ENTRY_PREFIXES.some((prefix) => filePath.startsWith(prefix)),
+  },
+  {
+    rule: "workspace-build-toolchain-config",
+    matches: isFullTriggerPath,
+  },
+  {
+    rule: "conversation-adapter-or-helper-script",
+    matches: isConversationAdapterOrHelperPath,
+  },
+];
+
 export function classifyWindowsSensitivity(rawPath) {
   const filePath = normalizeRepoPath(rawPath);
   if (!filePath) return null;
-
-  if (
-    filePath.startsWith("frontend/") &&
-    FRONTEND_WINDOW_CHROME_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
-    return "frontend-native-window-chrome";
-  }
-
-  if (
-    DESKTOP_PLATFORM_GLUE_FILES.has(filePath) ||
-    DESKTOP_PLATFORM_GLUE_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
-    return "desktop-platform-glue";
-  }
-
-  if (
-    MOUNT_DEPLOYMENT_FILES.has(filePath) ||
-    MOUNT_DEPLOYMENT_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
-    return "mount-deployment-implementation";
-  }
-
-  if (
-    DESKTOP_NATIVE_WINDOW_CONFIG_FILES.has(filePath) ||
-    DESKTOP_NATIVE_WINDOW_CONFIG_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
-    return "desktop-native-window-config";
-  }
-
-  if (
-    DESKTOP_ENTRY_FILES.has(filePath) ||
-    DESKTOP_ENTRY_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
-    return "desktop-main-entry";
-  }
-
-  if (
-    FULL_TRIGGER_FILES.has(filePath) ||
-    FULL_TRIGGER_PREFIXES.some((prefix) => filePath.startsWith(prefix)) ||
-    WORKSPACE_BUILD_TOOLCHAIN_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
-    return "workspace-build-toolchain-config";
-  }
-
-  if (
-    filePath.startsWith("builtin-assets/adapters/") ||
-    ADAPTER_TEST_SCRIPTS.has(filePath) ||
-    ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS.some((pattern) => pattern.test(filePath))
-  ) {
-    return "conversation-adapter-or-helper-script";
-  }
-
-  return null;
+  return WINDOWS_SENSITIVITY_RULES.find(({ matches }) => matches(filePath))?.rule ?? null;
 }
 
 export function normalizeEventName(event) {
@@ -406,10 +414,7 @@ function classifySinglePath(rawPath) {
   const filePath = normalizeRepoPath(rawPath);
   if (!filePath) return null;
 
-  if (
-    FULL_TRIGGER_FILES.has(filePath) ||
-    FULL_TRIGGER_PREFIXES.some((prefix) => filePath.startsWith(prefix))
-  ) {
+  if (isFullTriggerPath(filePath)) {
     return { path: filePath, category: "full", rule: "shared-root-or-ci-config" };
   }
 
@@ -518,7 +523,7 @@ function classifySinglePath(rawPath) {
     };
   }
 
-  if (filePath.startsWith("builtin-assets/adapters/")) {
+  if (isAdapterPackagePath(filePath)) {
     const fileName = path.posix.basename(filePath);
     const touchesCoreManifest =
       fileName === "conversation-adapter.json" || fileName === "conversation-adapter-package.json";

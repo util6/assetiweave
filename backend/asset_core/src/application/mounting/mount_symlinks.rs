@@ -18,6 +18,8 @@ use std::{
 pub(crate) trait MountLinkFs {
     fn read_link(&self, path: &Path) -> AppResult<PathBuf>;
     fn symlink_kind(&self, path: &Path) -> AppResult<SymlinkKind>;
+    /// Reports whether `path` is a symlink without following it; missing paths report `false`.
+    fn is_symlink(&self, path: &Path) -> AppResult<bool>;
     fn remove_symlink(&self, path: &Path) -> AppResult<()>;
     fn create_symlink(&self, source: &Path, target: &Path) -> AppResult<()>;
     fn create_symlink_with_kind(
@@ -42,11 +44,15 @@ impl HostMountLinkFs {
 
 impl MountLinkFs for HostMountLinkFs {
     fn read_link(&self, path: &Path) -> AppResult<PathBuf> {
-        fs::read_link(path).map_err(AppError::external)
+        self.filesystem.read_link(path).map_err(AppError::from)
     }
 
     fn symlink_kind(&self, path: &Path) -> AppResult<SymlinkKind> {
         self.filesystem.symlink_kind(path).map_err(AppError::from)
+    }
+
+    fn is_symlink(&self, path: &Path) -> AppResult<bool> {
+        self.filesystem.is_symlink(path).map_err(AppError::from)
     }
 
     fn remove_symlink(&self, path: &Path) -> AppResult<()> {
@@ -241,9 +247,7 @@ where
 {
     filesystem.remove_symlink(target_path)?;
     if let Err(error) = filesystem.create_symlink(expected_source_path, target_path) {
-        filesystem
-            .create_symlink_with_kind(previous_link, target_path, previous_kind)
-            .ok();
+        restore_previous_link(filesystem, target_path, previous_link, previous_kind);
         return Err(error);
     }
 
@@ -251,23 +255,30 @@ where
         Ok(verified) => verified,
         Err(error) => {
             filesystem.remove_symlink(target_path).ok();
-            filesystem
-                .create_symlink_with_kind(previous_link, target_path, previous_kind)
-                .ok();
+            restore_previous_link(filesystem, target_path, previous_link, previous_kind);
             return Err(error);
         }
     };
     if !verified {
         filesystem.remove_symlink(target_path).ok();
-        filesystem
-            .create_symlink_with_kind(previous_link, target_path, previous_kind)
-            .ok();
+        restore_previous_link(filesystem, target_path, previous_link, previous_kind);
         return Err(AppError::Conflict(format!(
             "ghost symlink repair verification failed: {}",
             target_path.display()
         )));
     }
     Ok(())
+}
+
+fn restore_previous_link(
+    filesystem: &dyn MountLinkFs,
+    target_path: &Path,
+    previous_link: &Path,
+    previous_kind: SymlinkKind,
+) {
+    filesystem
+        .create_symlink_with_kind(previous_link, target_path, previous_kind)
+        .ok();
 }
 
 pub fn ensure_target_within_profile(profile: &TargetProfile, target_path: &Path) -> AppResult<()> {
@@ -291,12 +302,7 @@ pub(crate) fn remove_created_mount_symlink_with_fs(
     filesystem: &dyn MountLinkFs,
     target_path: &Path,
 ) -> AppResult<()> {
-    let metadata = match fs::symlink_metadata(target_path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(AppError::external(error)),
-    };
-    if !metadata.file_type().is_symlink() {
+    if !filesystem.is_symlink(target_path)? {
         return Ok(());
     }
     filesystem.remove_symlink(target_path)

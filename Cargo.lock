@@ -305,6 +305,7 @@ dependencies = [
  "agent_providers",
  "anyhow",
  "arc-swap",
+ "asset_core",
  "async-trait",
  "axum",
  "base64 0.22.1",

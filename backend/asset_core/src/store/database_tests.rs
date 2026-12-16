@@ -1281,7 +1281,7 @@ async fn zero_byte_native_migration_matches_template_clone_schema_and_ledger() {
 #[tokio::test]
 async fn template_clone_only_applies_to_fresh_or_zero_byte_databases() {
     let absent_path = temp_database_path("template-absent");
-    let cloned = template::try_open_template_pool(&absent_path)
+    let cloned = crate::backend::store::test_support::try_open_template_pool(&absent_path)
         .await
         .expect("template dispatch on absent path")
         .expect("absent database should use template clone");
@@ -1293,7 +1293,7 @@ async fn template_clone_only_applies_to_fresh_or_zero_byte_databases() {
         .await
         .expect("native database");
     native_pool.close().await;
-    let existing = template::try_open_template_pool(&populated_path)
+    let existing = crate::backend::store::test_support::try_open_template_pool(&populated_path)
         .await
         .expect("template dispatch on populated path");
     assert!(
@@ -1303,7 +1303,7 @@ async fn template_clone_only_applies_to_fresh_or_zero_byte_databases() {
 
     let zero_byte_path = temp_database_path("template-zero-byte");
     std::fs::write(&zero_byte_path, b"").expect("create zero-byte db");
-    let zero_byte = template::try_open_template_pool(&zero_byte_path)
+    let zero_byte = crate::backend::store::test_support::try_open_template_pool(&zero_byte_path)
         .await
         .expect("template dispatch on zero-byte path")
         .expect("zero-byte database should use template clone");
