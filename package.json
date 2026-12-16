@@ -23,7 +23,7 @@
     "check:surface-matrix": "bash scripts/gen-surface-matrix.sh --check",
     "check:boundaries": "bash scripts/check-module-boundaries.sh",
     "test:boundaries": "bash scripts/check-module-boundaries.test.sh",
-    "lint": "eslint frontend/src",
+    "lint": "eslint frontend/src --cache",
     "lint:architecture": "node scripts/lint-architecture.mjs",
     "format": "prettier --write \"frontend/**/*.{ts,tsx,css,json}\" \"eslint.config.mjs\" \"package.json\" \".prettierrc.json\"",
     "format:check": "prettier --check \"frontend/**/*.{ts,tsx,css,json}\" \"eslint.config.mjs\" \"package.json\" \".prettierrc.json\"",
