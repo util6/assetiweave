@@ -123,7 +123,7 @@ fn test_collect_derives_risk_profile() {
 #[test]
 fn test_other_domain_lists_stay_read_only() {
     // #422 只翻转 `conversation list` 的完整路径，其他域的 `list` 仍是纯只读。
-    for domain in ["account", "source"] {
+    for domain in ["account", "source", "skill", "profile"] {
         let subtree = collect_domain(domain);
         let list = subtree
             .flatten()
@@ -135,6 +135,129 @@ fn test_other_domain_lists_stay_read_only() {
             "`{domain} list` 必须保持只读（mutates_state=false）"
         );
     }
+}
+
+#[test]
+fn test_skill_domain_risk_profiles() {
+    let domain = collect_domain("skill");
+    let by_path = |path: &str| {
+        domain
+            .flatten()
+            .into_iter()
+            .find(|node| node.path == path)
+            .unwrap_or_else(|| panic!("missing {path}"))
+    };
+
+    // 写叶子：mutates_state 必须为 true。
+    for path in [
+        "skill mount",
+        "skill unmount",
+        "skill mounts",
+        "skill backup",
+        "skill delete",
+        "skill import",
+        "skill acquire",
+        "skill group create",
+        "skill group update",
+        "skill group delete",
+        "skill group mount",
+        "skill group unmount",
+        "skill group switch",
+        "skill group member add",
+        "skill group member remove",
+        "skill group member set",
+    ] {
+        assert!(
+            by_path(path).risk.mutates_state,
+            "`{path}` 必须标记为 mutates_state=true"
+        );
+    }
+
+    // 纯读叶子：不得被新增写动词或 `skill mounts` 路径特判波及。
+    for path in [
+        "skill list",
+        "skill builtin list",
+        "skill builtin read",
+        "skill read",
+        "skill search",
+        "skill remote list",
+        "skill remote check",
+        "skill group list",
+        "skill group show",
+        "skill group member list",
+    ] {
+        assert!(
+            !by_path(path).risk.mutates_state,
+            "`{path}` 必须保持只读（mutates_state=false）"
+        );
+    }
+
+    // 支持 dry-run 的叶子。
+    for path in [
+        "skill mount",
+        "skill unmount",
+        "skill delete",
+        "skill import",
+        "skill acquire",
+        "skill group delete",
+        "skill group mount",
+        "skill group unmount",
+        "skill group switch",
+    ] {
+        assert!(
+            by_path(path).risk.supports_dry_run,
+            "`{path}` 必须声明 supports_dry_run=true"
+        );
+    }
+    for path in [
+        "skill list",
+        "skill mounts",
+        "skill backup",
+        "skill group create",
+        "skill group member add",
+        "skill group member set",
+        "skill group member list",
+    ] {
+        assert!(
+            !by_path(path).risk.supports_dry_run,
+            "`{path}` 不得被误判为 supports_dry_run=true"
+        );
+    }
+
+    // 带 --yes 的叶子。
+    for path in [
+        "skill unmount",
+        "skill delete",
+        "skill acquire",
+        "skill group delete",
+        "skill group unmount",
+        "skill group switch",
+    ] {
+        assert!(
+            by_path(path).risk.requires_confirmation,
+            "`{path}` 必须声明 requires_confirmation=true"
+        );
+    }
+    for path in [
+        "skill mount",
+        "skill mounts",
+        "skill backup",
+        "skill group mount",
+        "skill group create",
+        "skill group member add",
+        "skill group member list",
+    ] {
+        assert!(
+            !by_path(path).risk.requires_confirmation,
+            "`{path}` 不得被误判为 requires_confirmation=true"
+        );
+    }
+
+    // `skill mounts` 仅因 `--refresh` 归类为写叶子（与 `account quota` 同先例）。
+    let mounts = by_path("skill mounts");
+    assert!(mounts.options.iter().any(|arg| arg.id == "refresh"));
+    assert!(!mounts.risk.supports_dry_run);
+    assert!(!mounts.risk.requires_confirmation);
 }
 
 #[test]

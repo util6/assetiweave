@@ -2,6 +2,10 @@ use asset_core::domain::SourceOrigin;
 use clap::{Args, Subcommand, ValueEnum};
 
 #[derive(Args, Debug)]
+#[command(
+    about = "Manage skills and mounting relationships",
+    after_long_help = crate::affordance::skill::help("skill")
+)]
 pub struct SkillArgs {
     #[command(subcommand)]
     pub command: SkillCommands,
@@ -9,43 +13,83 @@ pub struct SkillArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillCommands {
-    #[command(about = "List installed skills with source, group, origin and keyword filters")]
+    #[command(
+        about = "List installed skills with source, group, origin and keyword filters",
+        after_long_help = crate::affordance::skill::help("list")
+    )]
     List(SkillListArgs),
 
-    #[command(alias = "b", about = "Inspect built-in skills")]
+    #[command(
+        alias = "b",
+        about = "Inspect built-in skills",
+        after_long_help = crate::affordance::skill::help("builtin")
+    )]
     Builtin(SkillBuiltinArgs),
 
-    #[command(about = "Read raw markdown content of a built-in skill")]
+    #[command(
+        about = "Read raw markdown content of a built-in skill",
+        after_long_help = crate::affordance::skill::help("read")
+    )]
     Read(SkillReadArgs),
 
-    #[command(about = "Mount one or more skills to one or more target profiles")]
+    #[command(
+        about = "Mount one or more skills to one or more target profiles",
+        after_long_help = crate::affordance::skill::help("mount")
+    )]
     Mount(SkillMountArgs),
 
-    #[command(about = "Unmount one or more skills from target profiles, or all managed mounts")]
+    #[command(
+        about = "Unmount one or more skills from target profiles, or all managed mounts",
+        after_long_help = crate::affordance::skill::help("unmount")
+    )]
     Unmount(SkillUnmountArgs),
 
-    #[command(about = "Inspect physical skill mount status across target profiles")]
+    #[command(
+        about = "Inspect physical skill mount status across target profiles",
+        after_long_help = crate::affordance::skill::help("mounts")
+    )]
     Mounts(SkillMountsArgs),
 
-    #[command(about = "Import a local skill directory into the backup library")]
+    #[command(
+        about = "Import a local skill directory into the backup library",
+        after_long_help = crate::affordance::skill::help("import")
+    )]
     Import(SkillImportArgs),
 
-    #[command(about = "Back up one or more indexed skills into the library")]
+    #[command(
+        about = "Back up one or more indexed skills into the library",
+        after_long_help = crate::affordance::skill::help("backup")
+    )]
     Backup(SkillBackupArgs),
 
-    #[command(about = "Delete a skill from the library")]
+    #[command(
+        about = "Delete a skill from the library",
+        after_long_help = crate::affordance::skill::help("delete")
+    )]
     Delete(SkillDeleteArgs),
 
-    #[command(about = "Manage skill groups")]
+    #[command(
+        about = "Manage skill groups",
+        after_long_help = crate::affordance::skill::help("group")
+    )]
     Group(SkillGroupArgs),
 
-    #[command(about = "Search internet providers for skills")]
+    #[command(
+        about = "Search internet providers for skills",
+        after_long_help = crate::affordance::skill::help("search")
+    )]
     Search(SkillSearchArgs),
 
-    #[command(about = "Download and import a skill candidate")]
+    #[command(
+        about = "Download and import a skill candidate",
+        after_long_help = crate::affordance::skill::help("acquire")
+    )]
     Acquire(SkillAcquireArgs),
 
-    #[command(about = "Inspect acquired skill remote sources")]
+    #[command(
+        about = "Inspect acquired skill remote sources",
+        after_long_help = crate::affordance::skill::help("remote")
+    )]
     Remote(SkillRemoteArgs),
 }
 
@@ -123,10 +167,16 @@ pub struct SkillBuiltinArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillBuiltinCommands {
-    #[command(about = "List built-in skills with descriptions")]
+    #[command(
+        about = "List built-in skills with descriptions",
+        after_long_help = crate::affordance::skill::help("builtin list")
+    )]
     List,
 
-    #[command(about = "Read raw markdown content of a built-in skill")]
+    #[command(
+        about = "Read raw markdown content of a built-in skill",
+        after_long_help = crate::affordance::skill::help("builtin read")
+    )]
     Read(SkillReadArgs),
 }
 
@@ -177,10 +227,16 @@ pub struct SkillRemoteArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillRemoteCommands {
-    #[command(about = "List acquired skill remote sources")]
+    #[command(
+        about = "List acquired skill remote sources",
+        after_long_help = crate::affordance::skill::help("remote list")
+    )]
     List,
 
-    #[command(about = "Check acquired skill remote sources for updates")]
+    #[command(
+        about = "Check acquired skill remote sources for updates",
+        after_long_help = crate::affordance::skill::help("remote check")
+    )]
     Check,
 }
 
@@ -325,33 +381,58 @@ pub struct SkillGroupArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillGroupCommands {
-    #[command(about = "List skill groups with member counts and optional profile mount coverage")]
+    #[command(
+        about = "List skill groups with member counts and optional profile mount coverage",
+        after_long_help = crate::affordance::skill::help("group list")
+    )]
     List(SkillGroupListArgs),
 
-    #[command(about = "Show a skill group with rules, resolved members, and name conflicts")]
+    #[command(
+        about = "Show a skill group with rules, resolved members, and name conflicts",
+        after_long_help = crate::affordance::skill::help("group show")
+    )]
     Show(SkillGroupShowArgs),
 
-    #[command(about = "Create a skill group with dynamic rules and optional initial members")]
+    #[command(
+        about = "Create a skill group with dynamic rules and optional initial members",
+        after_long_help = crate::affordance::skill::help("group create")
+    )]
     Create(SkillGroupCreateArgs),
 
-    #[command(about = "Update a skill group's fields and dynamic rules")]
+    #[command(
+        about = "Update a skill group's fields and dynamic rules",
+        after_long_help = crate::affordance::skill::help("group update")
+    )]
     Update(SkillGroupUpdateArgs),
 
-    #[command(about = "Preview or delete a skill group (requires --yes to delete)")]
+    #[command(
+        about = "Preview or delete a skill group (requires --yes to delete)",
+        after_long_help = crate::affordance::skill::help("group delete")
+    )]
     Delete(SkillGroupDeleteArgs),
 
-    #[command(about = "Overlay-mount one or more skill groups to one or more target profiles")]
+    #[command(
+        about = "Overlay-mount one or more skill groups to one or more target profiles",
+        after_long_help = crate::affordance::skill::help("group mount")
+    )]
     Mount(SkillGroupMountArgs),
 
-    #[command(about = "Unmount one or more skill groups from one or more target profiles")]
+    #[command(
+        about = "Unmount one or more skill groups from one or more target profiles",
+        after_long_help = crate::affordance::skill::help("group unmount")
+    )]
     Unmount(SkillGroupUnmountArgs),
 
     #[command(
-        about = "Switch a target profile's exclusive mount scene to the union of skill groups"
+        about = "Switch a target profile's exclusive mount scene to the union of skill groups",
+        after_long_help = crate::affordance::skill::help("group switch")
     )]
     Switch(SkillGroupSwitchArgs),
 
-    #[command(about = "Manage manual members of a skill group")]
+    #[command(
+        about = "Manage manual members of a skill group",
+        after_long_help = crate::affordance::skill::help("group member")
+    )]
     Member(SkillGroupMemberArgs),
 }
 
@@ -497,16 +578,28 @@ pub struct SkillGroupMemberArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillGroupMemberCommands {
-    #[command(about = "List resolved members of a skill group")]
+    #[command(
+        about = "List resolved members of a skill group",
+        after_long_help = crate::affordance::skill::help("group member list")
+    )]
     List(SkillGroupShowArgs),
 
-    #[command(about = "Add manual members to a skill group (idempotent)")]
+    #[command(
+        about = "Add manual members to a skill group (idempotent)",
+        after_long_help = crate::affordance::skill::help("group member add")
+    )]
     Add(SkillGroupMemberAddArgs),
 
-    #[command(about = "Remove manual members from a skill group")]
+    #[command(
+        about = "Remove manual members from a skill group",
+        after_long_help = crate::affordance::skill::help("group member remove")
+    )]
     Remove(SkillGroupMemberRemoveArgs),
 
-    #[command(about = "Declaratively replace all manual members of a skill group")]
+    #[command(
+        about = "Declaratively replace all manual members of a skill group",
+        after_long_help = crate::affordance::skill::help("group member set")
+    )]
     Set(SkillGroupMemberSetArgs),
 }
 

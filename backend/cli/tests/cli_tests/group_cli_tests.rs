@@ -790,8 +790,18 @@ fn group_delete_preview_gate_and_confirm() {
     ]);
     let group_id = created["group"]["id"].as_str().unwrap().to_string();
 
-    // 默认（无 --yes 无 --dry-run）：预览成功，零副作用。
-    let preview = sandbox.run_json_ok(&["skill", "group", "delete", "doomed"]);
+    // 裸调用（无 --yes 无 --dry-run）：校验失败非零退出，零副作用。
+    let bare = sandbox.run_failure_json(&["skill", "group", "delete", "doomed"]);
+    assert_eq!(bare["error"]["code"], "INVALID_PARAMETER");
+    let bare_message = bare["error"]["message"]
+        .as_str()
+        .expect("error message string");
+    assert!(bare_message.contains("--yes"), "{bare}");
+    let after_bare = sandbox.run_json_ok(&["skill", "group", "list"]);
+    assert_eq!(after_bare.as_array().unwrap().len(), 1);
+
+    // --dry-run（无需 --yes）：只读预览成功，零副作用。
+    let preview = sandbox.run_json_ok(&["skill", "group", "delete", "doomed", "--dry-run"]);
     assert_eq!(preview["dry_run"], true);
     assert_eq!(preview["deleted"], false);
     assert_eq!(preview["group"]["id"], group_id);
@@ -809,7 +819,8 @@ fn group_delete_preview_gate_and_confirm() {
     assert_eq!(after_dry.as_array().unwrap().len(), 1);
 
     // 表格预览。
-    let preview_table = sandbox.run_table_stdout(&["skill", "group", "delete", &group_id]);
+    let preview_table =
+        sandbox.run_table_stdout(&["skill", "group", "delete", &group_id, "--dry-run"]);
     assert!(
         preview_table.contains("Deletion preview"),
         "{preview_table}"
