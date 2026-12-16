@@ -13,14 +13,19 @@ use crate::args::json_only;
 
 /// 会改变持久状态的动词（末段命令名）。
 const MUTATING_VERBS: &[&str] = &[
+    "acquire",
+    "add",
     "advance",
+    "backup",
     "cleanup",
     "compact",
     "commit",
+    "create",
     "delete",
     "import",
     "install",
     "migrate",
+    "mount",
     "prune",
     "refresh",
     "register",
@@ -31,8 +36,10 @@ const MUTATING_VERBS: &[&str] = &[
     "scan",
     "set",
     "status",
+    "switch",
     "sync",
     "uninstall",
+    "unmount",
     "unregister",
     "update",
     "upgrade",
@@ -54,6 +61,9 @@ const MUTATING_PATHS: &[&str] = &[
     // #420：只有 `quota --refresh` 会读上游并落库，但该叶子整体按写命令分级，
     // 因为自省层无法区分「带不带 --refresh」。
     "account quota",
+    // #462 / #467：`skill mounts` 默认只读巡检，但 `--refresh` 会持久化物理挂载快照；
+    // 自省层按叶子整体分级，因此与 `account quota` 同一先例。
+    "skill mounts",
 ];
 
 /// 单个参数（选项或位置参数）的语法事实。

@@ -246,18 +246,26 @@ impl CliService {
         })
     }
 
-    /// `aiwc skill group delete <GROUP_REF>`：默认 / `--dry-run` 预览，仅 `--yes` 持久删除。
+    /// `aiwc skill group delete <GROUP_REF>`：`--dry-run` 只读预览（零副作用），
+    /// 裸调用未带 `--yes` 且未带 `--dry-run` 时校验失败，仅显式 `--yes` 持久删除。
     pub async fn delete_skill_group_view(
         &self,
         group_ref: &str,
         dry_run: bool,
         yes: bool,
     ) -> Result<SkillGroupDeleteViewModel> {
+        if !dry_run && !yes {
+            return Err(
+                CliError::new("INVALID_PARAMETER", "skill group delete requires --yes")
+                    .with_hint("re-run with --yes to delete, or add --dry-run to preview")
+                    .into(),
+            );
+        }
         let (assets, sources) = load_skill_snapshot(self).await?;
         let groups = load_groups(self).await?;
         let detail = resolve_group_ref(&groups, group_ref).map_err(anyhow::Error::new)?;
         let view = build_detail_view(&detail, &assets, &sources);
-        if dry_run || !yes {
+        if dry_run {
             return Ok(SkillGroupDeleteViewModel {
                 dry_run: true,
                 deleted: false,
