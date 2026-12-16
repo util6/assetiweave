@@ -2,9 +2,50 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertWindowsGuiSubsystemFile } from "./pe-subsystem.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const staticOnly = process.argv.includes("--static-only");
+
+function parseCliOptions(argv) {
+  const options = { staticOnly: false, windowsExe: null };
+  const args = argv.slice(2);
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--static-only") {
+      options.staticOnly = true;
+    } else if (arg === "--windows-exe" || arg === "--assert-windows-gui") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        fail(`${arg} requires a path to a Windows PE executable`);
+      }
+      options.windowsExe = resolve(value);
+      index += 1;
+    } else if (arg.startsWith("--windows-exe=")) {
+      const value = arg.slice("--windows-exe=".length);
+      if (!value) fail("--windows-exe requires a path to a Windows PE executable");
+      options.windowsExe = resolve(value);
+    } else if (arg.startsWith("--assert-windows-gui=")) {
+      const value = arg.slice("--assert-windows-gui=".length);
+      if (!value) fail("--assert-windows-gui requires a path to a Windows PE executable");
+      options.windowsExe = resolve(value);
+    } else {
+      fail(`unknown argument: ${arg}`);
+    }
+  }
+  return options;
+}
+
+function assertWindowsExeGui(windowsExe) {
+  if (!windowsExe) return;
+  try {
+    const parsed = assertWindowsGuiSubsystemFile(windowsExe);
+    console.log(
+      `Windows PE GUI subsystem check passed: ${windowsExe} (${parsed.format}, subsystem=${parsed.subsystem} ${parsed.subsystemName})`,
+    );
+  } catch (error) {
+    fail(error.message);
+  }
+}
 
 function read(path) {
   return readFileSync(join(root, path), "utf8");
@@ -36,6 +77,10 @@ function requireNotIncludes(label, text, needle) {
     fail(`${label} must not include ${needle}`);
   }
 }
+
+// `fail` is a hoisted function declaration used during option parsing above.
+const options = parseCliOptions(process.argv);
+const staticOnly = options.staticOnly;
 
 function workflowJob(text, jobName) {
   const marker = `\n  ${jobName}:\n`;
@@ -75,7 +120,12 @@ requireEqual("desktop/tauri.conf.json version", tauriConfig.version, packageJSON
 requireEqual("backend/cli/Cargo.toml version", cliCargoVersion, packageJSON.version);
 
 const ciWorkflow = read(".github/workflows/ci.yml");
-requireIncludes("CI workflow", ciWorkflow, "pnpm cli:test");
+if (
+  !ciWorkflow.includes("pnpm cli:test") &&
+  !ciWorkflow.includes("cargo nextest run --profile ci -p cli")
+) {
+  fail("CI workflow must run CLI tests (pnpm cli:test or cargo nextest run --profile ci -p cli)");
+}
 const windowsCiJob = workflowJob(ciWorkflow, "windows");
 requireIncludes("Windows CI job", windowsCiJob, "pnpm typecheck");
 requireIncludes("Windows CI job", windowsCiJob, "pnpm test");
@@ -101,6 +151,9 @@ requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools.rs"), '"ai
 requireNotIncludes("release workflow", releaseWorkflow, "macOS app archive");
 requireNotIncludes("release workflow", releaseWorkflow, ".app.zip");
 requireNotIncludes("release workflow", releaseWorkflow, " libfuse2 rpm");
+
+// Optional Windows release artifact audit: assert PE Optional Header Subsystem == GUI (2).
+assertWindowsExeGui(options.windowsExe);
 
 if (!staticOnly) {
   run("cargo", ["test", "-p", "cli", "--test", "cli_tests"]);
