@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { link, mkdir, mkdtemp, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,10 @@ import {
   pruneStaleArtifacts,
   runGuard,
 } from "./build-artifacts.mjs";
+
+const packageJson = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
 
 test("artifactUsage totals target and dist without counting dependencies", async () => {
   const root = await mkdtemp(join(tmpdir(), "assetiweave-artifacts-"));
@@ -122,6 +127,22 @@ test("pruneStaleArtifacts prunes stale incremental sessions and dist while prese
   assert.equal((await stat(depsFile)).isFile(), true);
   assert.equal((await stat(staleDepFile)).isFile(), true);
   assert.equal((await stat(join(root, "dist"))).isDirectory(), true);
+});
+
+test("pretauri:dev ensures Tauri resources without synchronously scanning build artifacts", () => {
+  const script = packageJson.scripts["pretauri:dev"];
+  assert.match(script, /node scripts\/ensure-tauri-resources\.mjs/);
+  assert.doesNotMatch(script, /artifacts:guard/);
+});
+
+test("explicit build gates keep the artifact budget guard", () => {
+  for (const hook of ["prebuild", "preengine:build", "precli:build", "precli:test"]) {
+    assert.match(
+      packageJson.scripts[hook],
+      /pnpm artifacts:guard/,
+      `${hook} must keep the explicit artifacts:guard budget gate`,
+    );
+  }
 });
 
 test("runGuard prunes stale incremental sessions without deleting active target when over budget", async () => {

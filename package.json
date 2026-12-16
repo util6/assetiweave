@@ -57,7 +57,7 @@
     "plugin-guards:check": "node scripts/check-plugin-architecture-guards.mjs",
     "preview": "vite preview --config frontend/vite.config.ts --host 127.0.0.1",
     "tauri": "tauri",
-    "pretauri:dev": "pnpm artifacts:guard && node scripts/ensure-tauri-resources.mjs",
+    "pretauri:dev": "node scripts/ensure-tauri-resources.mjs",
     "tauri:dev": "tauri dev",
     "test": "vitest run --config frontend/vite.config.ts",
     "typecheck": "tsc --noEmit -p frontend/tsconfig.json",
