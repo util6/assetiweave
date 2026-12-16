@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.opencode-session",
   "name": "OpenCode Session Parser",
-  "version": "1.7.6",
+  "version": "1.7.8",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.7.8",
+      "date": "2026-12-15",
+      "notes": [
+        "Support OpenCode v2 SQLite tables (session_v2, session_message, session_part), normalize Unix epoch timestamps to ISO 8601, and extract real ses_ IDs and URL-encoded runIds from T3 Code provider turns."
+      ]
+    },
     {
       "version": "1.7.6",
       "date": "2026-12-10",

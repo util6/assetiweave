@@ -1067,3 +1067,164 @@ test("opencode live source with ~/.local/share/opencode/opencode.db still discov
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("opencode T3 host handles real T3 v2 msg_t3_turn_ / bare msg_ turns backed by OpenCode v2 tables", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-v2-real-shape-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    writeSettings(stateRoot, [{ instanceId: "opencode", environment: [] }]);
+
+    const repo = path.join(sandbox, "repos", "t3-v2-oc");
+    mkdirSync(repo, { recursive: true });
+
+    const nativeDbPath = defaultNativeDbPath(sandbox);
+    mkdirSync(path.dirname(nativeDbPath), { recursive: true });
+    const nativeDb = new DatabaseSync(nativeDbPath);
+    const t1 = Date.parse("2026-12-15T01:31:40.516Z");
+    const t1End = Date.parse("2026-12-15T01:33:39.248Z");
+    const t2 = Date.parse("2026-12-15T01:35:59.525Z");
+    const t2End = Date.parse("2026-12-15T01:36:47.442Z");
+    nativeDb.exec(`
+      CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+      CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
+      CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY (message_id, ordinal));
+    `);
+    nativeDb.prepare("INSERT INTO session_v2 VALUES (?, 'p1', NULL, 'T3 V2 Native', ?, ?, ?)").run(NATIVE_A, repo, t1, t2End);
+    nativeDb.prepare("INSERT INTO session_message VALUES (?, ?, 'user', 1, ?, ?, ?)").run(
+      `msg_t3_turn_${NATIVE_A}:run-attempt:run:run%3Athread%3Atest%3Aordinal%3A1:attempt:1`,
+      NATIVE_A,
+      t1,
+      t1,
+      JSON.stringify({ time: { created: t1 }, text: "<t3_code_instructions>wrap</t3_code_instructions>\nfirst raw prompt" }),
+    );
+    nativeDb.prepare("INSERT INTO session_message VALUES (?, ?, 'assistant', 2, ?, ?, ?)").run(
+      "msg_a1",
+      NATIVE_A,
+      t1 + 50,
+      t1End,
+      JSON.stringify({
+        time: { created: t1 + 50, completed: t1End },
+        model: { id: "deepseek-v4.1-flash-free", providerID: "opencode" },
+        tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 50, write: 0 } },
+        content: [],
+      }),
+    );
+    nativeDb.prepare("INSERT INTO session_part VALUES ('msg_a1', ?, 0, 'text', NULL, ?, ?, ?)").run(
+      NATIVE_A,
+      t1 + 100,
+      t1End,
+      JSON.stringify({ type: "text", text: "First v2 answer" }),
+    );
+    nativeDb.prepare("INSERT INTO session_message VALUES (?, ?, 'user', 3, ?, ?, ?)").run(
+      "msg_24fc5137a001eSXYvJgX7J9ve3",
+      NATIVE_A,
+      t2,
+      t2,
+      JSON.stringify({ time: { created: t2 }, text: "second raw prompt" }),
+    );
+    nativeDb.prepare("INSERT INTO session_message VALUES (?, ?, 'assistant', 4, ?, ?, ?)").run(
+      "msg_a2",
+      NATIVE_A,
+      t2 + 50,
+      t2End,
+      JSON.stringify({
+        time: { created: t2 + 50, completed: t2End },
+        model: { id: "deepseek-v4.1-flash-free", providerID: "opencode" },
+        tokens: { input: 80, output: 30, reasoning: 0, cache: { read: 100, write: 0 } },
+        content: [],
+      }),
+    );
+    nativeDb.prepare("INSERT INTO session_part VALUES ('msg_a2', ?, 0, 'text', NULL, ?, ?, ?)").run(
+      NATIVE_A,
+      t2 + 100,
+      t2End,
+      JSON.stringify({ type: "text", text: "Second v2 answer" }),
+    );
+    nativeDb.close();
+
+    const tid = "0ca71fae-4a4c-4a8f-b7ed-036a6159309a";
+    const t3Db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    insertThread(t3Db, {
+      threadId: tid,
+      title: "推荐技术选型入门解析",
+      providerInstanceId: "opencode",
+      worktreePath: repo,
+      createdAt: "2026-12-15T01:31:34.432Z",
+      updatedAt: "2026-12-15T01:36:47.484Z",
+    });
+    const ptId = `provider-thread:provider:opencode:native-thread:pending%3Arun%3Athread%3A${tid}%3Aordinal%3A1`;
+    insertOpencodeProviderThread(t3Db, {
+      threadId: tid,
+      instanceId: "opencode",
+      nativeId: NATIVE_A,
+      providerThreadId: ptId,
+    });
+    const encodedTid = tid;
+    const node1 = `node:run:run%3Athread%3A${encodedTid}%3Aordinal%3A1:root`;
+    const node2 = `node:run:run%3Athread%3A${encodedTid}%3Aordinal%3A2:root`;
+    t3Db.prepare(`INSERT INTO orchestration_v2_projection_provider_turns
+      (provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at, completed_at, payload_json)
+      VALUES (?, ?, ?, ?, 1, 'completed', '2026-12-15T01:31:39.180Z', '2026-12-15T01:33:39.262Z', ?)`).run(
+      `provider-turn:provider:opencode:native-turn:${NATIVE_A}%3Aattempt%3Arun-attempt%3Arun%3Arun%253Athread%253A${encodedTid}%253Aordinal%253A1%3Aattempt%3A1`,
+      tid,
+      ptId,
+      node1,
+      JSON.stringify({
+        nodeId: node1,
+        nativeTurnRef: {
+          driver: "opencode",
+          nativeId: `msg_t3_turn_${NATIVE_A}:run-attempt:run:run%3Athread%3A${encodedTid}%3Aordinal%3A1:attempt:1`,
+          strength: "weak",
+        },
+      }),
+    );
+    t3Db.prepare(`INSERT INTO orchestration_v2_projection_provider_turns
+      (provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at, completed_at, payload_json)
+      VALUES (?, ?, ?, ?, 2, 'completed', '2026-12-15T01:35:59.520Z', '2026-12-15T01:36:47.460Z', ?)`).run(
+      `provider-turn:provider:opencode:native-turn:${NATIVE_A}%3Aattempt%3Arun-attempt%3Arun%3Arun%253Athread%253A${encodedTid}%253Aordinal%253A2%3Aattempt%3A1`,
+      tid,
+      ptId,
+      node2,
+      JSON.stringify({
+        nodeId: node2,
+        nativeTurnRef: {
+          driver: "opencode",
+          nativeId: "msg_24fc5137a001eSXYvJgX7J9ve3",
+          strength: "weak",
+        },
+      }),
+    );
+    insertUserMessage(t3Db, { messageId: "m1", threadId: tid, ordinal: 1, nodeId: node1, text: "Clean prompt 1" });
+    insertUserMessage(t3Db, { messageId: "m2", threadId: tid, ordinal: 2, nodeId: node2, text: "Clean prompt 2" });
+    t3Db.close();
+
+    const listEvents = runAdapter(
+      { method: "list_sessions", source: { kind: "live", location: "~/.local/share/opencode/opencode.db" }, params: {} },
+      { homeDir: sandbox },
+    );
+    const descriptors = descriptorsOf(listEvents);
+    assert.deepEqual(descriptors.map((d) => d.external_id), [`t3code:${tid}`], "must claim NATIVE_A and emit only t3code:<tid>");
+    assert.equal(descriptors[0].updated_at, "2026-12-15T01:36:47.484Z");
+
+    const readEvents = runAdapter(
+      { method: "read_session", source: { kind: "live", location: "~/.local/share/opencode/opencode.db" }, params: { session_id: `t3code:${tid}` } },
+      { homeDir: sandbox },
+    );
+    assert.equal(readEvents.filter((ev) => ev.type === "warning" || ev.type === "error").length, 0, "must emit zero warnings");
+    const sessions = sessionsOf(readEvents);
+    assert.equal(sessions.length, 1);
+    const [session] = sessions;
+    assert.equal(session.title, "推荐技术选型入门解析");
+    assert.equal(session.started_at, "2026-12-15T01:31:40.516Z");
+    assert.equal(session.updated_at, "2026-12-15T01:36:47.442Z");
+    assert.deepEqual(session.turns.map((t) => t.user_text), ["Clean prompt 1", "Clean prompt 2"]);
+    assert.deepEqual(session.turns.map((t) => t.model), ["deepseek-v4.1-flash-free", "deepseek-v4.1-flash-free"]);
+    assert.deepEqual(
+      session.turns.map((t) => t.parts.find((p) => p.content_card?.kind === "opencode.answer")?.text),
+      ["First v2 answer", "Second v2 answer"],
+    );
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

@@ -1,9 +1,23 @@
 import { existsSync } from "node:fs";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
-import { sessionVersionToken } from "../../lib/protocol.mjs";
-import { pick, quoteIdent, sqliteJson, sqlString } from "../../lib/sqlite.mjs";
+import { normalizeTimestamp, sessionVersionToken } from "../../lib/protocol.mjs";
+import { listTables, pick, quoteIdent, sqliteJson, sqlString } from "../../lib/sqlite.mjs";
 
-export function sessionQueryContext(dbPath) {
+function parseTimestampScore(value) {
+  if (value == null) return Number.NEGATIVE_INFINITY;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const text = String(value).trim();
+  if (!text) return Number.NEGATIVE_INFINITY;
+  if (/^\d{10,16}$/.test(text)) {
+    const num = Number(text);
+    return Number.isFinite(num) ? (num >= 1e11 ? num : num * 1000) : Number.NEGATIVE_INFINITY;
+  }
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function buildV1Context(dbPath, tables) {
+  if (!tables.has("session") || !tables.has("message") || !tables.has("part")) return null;
   const sessionColumns = sqliteJson(dbPath, "PRAGMA table_info(session)").map((row) => row.name);
   const messageColumns = sqliteJson(dbPath, "PRAGMA table_info(message)").map((row) => row.name);
   const partColumns = sqliteJson(dbPath, "PRAGMA table_info(part)").map((row) => row.name);
@@ -14,6 +28,9 @@ export function sessionQueryContext(dbPath) {
   const partSessionCol = pick(partColumns, ["session_id", "sessionID", "session"]);
   const partMessageCol = pick(partColumns, ["message_id", "messageID", "message"]);
   return {
+    table: "session",
+    schemaVersion: "v1",
+    sessionColumns,
     messageColumns,
     partColumns,
     idCol,
@@ -27,40 +44,181 @@ export function sessionQueryContext(dbPath) {
       : messageIdCol && partMessageCol
         ? `(SELECT COALESCE(MAX(p.rowid), 0) FROM part p JOIN message m ON p.${quoteIdent(partMessageCol)} = m.${quoteIdent(messageIdCol)} WHERE m.${quoteIdent(messageSessionCol)} = s.${quoteIdent(idCol)})`
         : "0",
+    msgCountExpr: "0",
+    partCountExpr: "0",
   };
 }
 
-export function sessionSelectSql(context) {
-  const { idCol, titleCol, projectCol, updatedCol, parentCol, messageVersionExpr, partVersionExpr } = context;
+function buildV2Context(dbPath, tables) {
+  if (!tables.has("session_v2") || !tables.has("session_message")) return null;
+  const sessionColumns = sqliteJson(dbPath, "PRAGMA table_info(session_v2)").map((row) => row.name);
+  const messageColumns = sqliteJson(dbPath, "PRAGMA table_info(session_message)").map((row) => row.name);
+  const hasPartTable = tables.has("session_part");
+  const partColumns = hasPartTable
+    ? sqliteJson(dbPath, "PRAGMA table_info(session_part)").map((row) => row.name)
+    : [];
+  const idCol = pick(sessionColumns, ["id", "session_id"]);
+  const msgSessionCol = pick(messageColumns, ["session_id", "sessionID", "session"]);
+  if (!idCol || !messageColumns.length || !msgSessionCol) return null;
+  const msgTimeCol = pick(messageColumns, ["time_updated", "updated_at", "time_created", "created_at"]);
+  const partSessionCol = pick(partColumns, ["session_id", "sessionID", "session"]);
+  const partTimeCol = pick(partColumns, ["time_updated", "updated_at", "time_created", "created_at"]);
+  const msgMaxExpr = msgTimeCol ? `MAX(sm.${quoteIdent(msgTimeCol)})` : "MAX(sm.rowid)";
+  const partMaxExpr = partTimeCol ? `MAX(sp.${quoteIdent(partTimeCol)})` : "MAX(sp.rowid)";
+  return {
+    table: "session_v2",
+    schemaVersion: "v2",
+    sessionColumns,
+    messageColumns,
+    partColumns,
+    idCol,
+    titleCol: pick(sessionColumns, ["title", "name"]),
+    projectCol: pick(sessionColumns, ["directory", "project", "project_path", "cwd", "path"]),
+    updatedCol: pick(sessionColumns, ["time_updated", "updated_at", "time_created", "created_at"]),
+    parentCol: pick(sessionColumns, ["parent_id", "parentID", "parent_session_id", "parent"]),
+    messageVersionExpr: `(SELECT COALESCE(${msgMaxExpr}, 0) || ':' || COUNT(*) FROM session_message sm WHERE sm.${quoteIdent(msgSessionCol)} = s.${quoteIdent(idCol)})`,
+    partVersionExpr: hasPartTable && partSessionCol
+      ? `(SELECT COALESCE(${partMaxExpr}, 0) || ':' || COUNT(*) FROM session_part sp WHERE sp.${quoteIdent(partSessionCol)} = s.${quoteIdent(idCol)})`
+      : "0",
+    msgCountExpr: `(SELECT COUNT(*) FROM session_message sm WHERE sm.${quoteIdent(msgSessionCol)} = s.${quoteIdent(idCol)})`,
+    partCountExpr: hasPartTable && partSessionCol
+      ? `(SELECT COUNT(*) FROM session_part sp WHERE sp.${quoteIdent(partSessionCol)} = s.${quoteIdent(idCol)})`
+      : "0",
+  };
+}
+
+export function sessionQueryContext(dbPath) {
+  const tables = listTables(dbPath);
+  const v1 = buildV1Context(dbPath, tables);
+  const v2 = buildV2Context(dbPath, tables);
+  if (!v1 && !v2) return null;
+  return {
+    v1,
+    v2,
+    idCol: v2?.idCol ?? v1.idCol,
+    parentCol: v2?.parentCol ?? v1?.parentCol ?? null,
+    messageColumns: v1?.messageColumns ?? [],
+    partColumns: v1?.partColumns ?? [],
+  };
+}
+
+export function sessionSelectSql(subCtx) {
+  const {
+    table,
+    schemaVersion,
+    idCol,
+    titleCol,
+    projectCol,
+    updatedCol,
+    parentCol,
+    messageVersionExpr,
+    partVersionExpr,
+    msgCountExpr,
+    partCountExpr,
+  } = subCtx;
   const parentExpr = parentCol ? `s.${quoteIdent(parentCol)}` : "NULL";
-  return `SELECT s.${quoteIdent(idCol)} AS id, ${titleCol ? `s.${quoteIdent(titleCol)}` : "NULL"} AS title, ${projectCol ? `s.${quoteIdent(projectCol)}` : "NULL"} AS project_path, ${updatedCol ? `s.${quoteIdent(updatedCol)}` : "NULL"} AS updated_at, ${parentExpr} AS parent_id, ${messageVersionExpr} AS message_version, ${partVersionExpr} AS part_version FROM session s`;
+  return `SELECT s.${quoteIdent(idCol)} AS id, ${titleCol ? `s.${quoteIdent(titleCol)}` : "NULL"} AS title, ${projectCol ? `s.${quoteIdent(projectCol)}` : "NULL"} AS project_path, ${updatedCol ? `s.${quoteIdent(updatedCol)}` : "NULL"} AS updated_at, ${parentExpr} AS parent_id, ${messageVersionExpr} AS message_version, ${partVersionExpr} AS part_version, ${sqlString(schemaVersion)} AS schema_version, ${msgCountExpr} AS v2_msg_count, ${partCountExpr} AS v2_part_count FROM ${quoteIdent(table)} s`;
+}
+
+function shouldPreferV2OverV1(v1Row, v2Row) {
+  const v2Time = parseTimestampScore(v2Row.updated_at);
+  const v1Time = parseTimestampScore(v1Row.updated_at);
+  if (Number.isFinite(v2Time) && Number.isFinite(v1Time) && v2Time > v1Time) {
+    return true;
+  }
+  if (Number(v2Row.v2_part_count ?? 0) > 0) {
+    return true;
+  }
+  if (Number(v1Row.message_version ?? 0) === 0 && Number(v2Row.v2_msg_count ?? 0) > 0) {
+    return true;
+  }
+  return false;
+}
+
+export function mergeSessionRows(v1Rows, v2Rows, sortDirection = "DESC") {
+  if (v2Rows.length === 0) return v1Rows;
+  if (v1Rows.length === 0) return v2Rows;
+  const merged = new Map();
+  for (const row of v1Rows) {
+    merged.set(String(row.id), row);
+  }
+  for (const row of v2Rows) {
+    const key = String(row.id);
+    const existing = merged.get(key);
+    if (!existing || shouldPreferV2OverV1(existing, row)) {
+      merged.set(key, row);
+    }
+  }
+  const list = [...merged.values()];
+  list.sort((a, b) => {
+    const scoreA = parseTimestampScore(a.updated_at);
+    const scoreB = parseTimestampScore(b.updated_at);
+    if (scoreA !== scoreB) {
+      return sortDirection === "ASC" ? scoreA - scoreB : scoreB - scoreA;
+    }
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return list;
+}
+
+function querySubContext(subCtx, dbPath, whereClause, orderDir) {
+  if (!subCtx) return [];
+  return sqliteJson(dbPath, `${sessionSelectSql(subCtx)}${whereClause} ORDER BY s.rowid ${orderDir}`);
 }
 
 export function allSessionRows(context, dbPath) {
-  return sqliteJson(dbPath, `${sessionSelectSql(context)} ORDER BY s.rowid DESC`);
+  if (context.table) {
+    return querySubContext(context, dbPath, "", "DESC");
+  }
+  const v1Rows = querySubContext(context.v1, dbPath, "", "DESC");
+  const v2Rows = querySubContext(context.v2, dbPath, "", "DESC");
+  return mergeSessionRows(v1Rows, v2Rows, "DESC");
 }
 
 export function sessionRowsById(context, dbPath, sessionId) {
-  const sql = `${sessionSelectSql(context)} WHERE s.${quoteIdent(context.idCol)} = ${sqlString(sessionId)} ORDER BY s.rowid DESC`;
-  return sqliteJson(dbPath, sql);
+  if (context.table) {
+    const where = ` WHERE s.${quoteIdent(context.idCol)} = ${sqlString(sessionId)}`;
+    return querySubContext(context, dbPath, where, "DESC");
+  }
+  const v1Rows = context.v1
+    ? querySubContext(context.v1, dbPath, ` WHERE s.${quoteIdent(context.v1.idCol)} = ${sqlString(sessionId)}`, "DESC")
+    : [];
+  const v2Rows = context.v2
+    ? querySubContext(context.v2, dbPath, ` WHERE s.${quoteIdent(context.v2.idCol)} = ${sqlString(sessionId)}`, "DESC")
+    : [];
+  return mergeSessionRows(v1Rows, v2Rows, "DESC");
 }
 
 export function topLevelSessionRows(context, dbPath) {
-  const where = context.parentCol
-    ? ` WHERE (s.${quoteIdent(context.parentCol)} IS NULL OR s.${quoteIdent(context.parentCol)} = '')`
+  const topWhere = (subCtx) => subCtx?.parentCol
+    ? ` WHERE (s.${quoteIdent(subCtx.parentCol)} IS NULL OR s.${quoteIdent(subCtx.parentCol)} = '')`
     : "";
-  return sqliteJson(dbPath, `${sessionSelectSql(context)}${where} ORDER BY s.rowid DESC`);
+  if (context.table) {
+    return querySubContext(context, dbPath, topWhere(context), "DESC");
+  }
+  const v1Rows = querySubContext(context.v1, dbPath, topWhere(context.v1), "DESC");
+  const v2Rows = querySubContext(context.v2, dbPath, topWhere(context.v2), "DESC");
+  return mergeSessionRows(v1Rows, v2Rows, "DESC");
 }
 
 export function childRowsForParents(context, dbPath, parentIds) {
-  if (!context.parentCol || parentIds.length === 0) return [];
+  if (parentIds.length === 0) return [];
   const ids = parentIds.map(sqlString).join(", ");
-  const sql = `${sessionSelectSql(context)} WHERE s.${quoteIdent(context.parentCol)} IN (${ids}) ORDER BY s.rowid ASC`;
-  try {
-    return sqliteJson(dbPath, sql);
-  } catch {
-    return [];
+  const queryChildren = (subCtx) => {
+    if (!subCtx?.parentCol) return [];
+    const where = ` WHERE s.${quoteIdent(subCtx.parentCol)} IN (${ids})`;
+    try {
+      return querySubContext(subCtx, dbPath, where, "ASC");
+    } catch {
+      return [];
+    }
+  };
+  if (context.table) {
+    return queryChildren(context);
   }
+  const v1Rows = queryChildren(context.v1);
+  const v2Rows = queryChildren(context.v2);
+  return mergeSessionRows(v1Rows, v2Rows, "ASC");
 }
 
 export function listSessions(sourceLocation, options = {}) {
@@ -78,7 +236,7 @@ export function listSessions(sourceLocation, options = {}) {
     .filter((row) => !excludeIds.has(String(row.id)))
     .map((row) => ({
       external_id: String(row.id),
-      updated_at: row.updated_at == null ? null : String(row.updated_at),
+      updated_at: normalizeTimestamp(row.updated_at),
       source_locator: dbPath,
       version_token: sessionVersionToken(row),
     }));

@@ -1,15 +1,11 @@
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
-import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
+import { expandPath } from "../../lib/paths.mjs";
+import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, normalizeTimestamp, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
 import { readSession as readNativeSession } from "../opencode/opencode-host.mjs";
-import {
-  childRowsForParents,
-  sessionQueryContext,
-  sessionRowsById,
-} from "../opencode/sqlite-sessions.mjs";
 import { collectOpencodeDataDbs } from "./instances.mjs";
+import { createNativeLocator } from "./native-locator.mjs";
 import {
   alignCleanUserMessages,
   buildT3CodeDelegatePurpose,
@@ -129,49 +125,6 @@ function sliceSegmentTurns(segTurns, group, usageCount, consumed) {
 
 function buildDelegatePurpose(thread) {
   return buildT3CodeDelegatePurpose(thread.delegation, makeT3CodeExternalId);
-}
-
-function createNativeLocator(dataDbs) {
-  const contexts = new Map();
-
-  function contextFor(dbPath) {
-    if (!contexts.has(dbPath)) {
-      let context = null;
-      try {
-        context = sessionQueryContext(dbPath);
-      } catch {
-        context = null;
-      }
-      contexts.set(dbPath, context);
-    }
-    return contexts.get(dbPath);
-  }
-
-  function locate(nativeSessionId) {
-    if (!nativeSessionId) return null;
-    for (const dbPath of dataDbs) {
-      const context = contextFor(dbPath);
-      if (!context) continue;
-      try {
-        const rows = sessionRowsById(context, dbPath, String(nativeSessionId));
-        if (rows.length > 0) return { dbPath, context, row: rows[0] };
-      } catch {}
-    }
-    return null;
-  }
-
-  function childrenOf(nativeSessionId) {
-    const located = locate(nativeSessionId);
-    if (!located?.context) return [];
-    try {
-      return childRowsForParents(located.context, located.dbPath, [String(nativeSessionId)])
-        .filter((row) => !isInternalExecutionPath(row.project_path));
-    } catch {
-      return [];
-    }
-  }
-
-  return { locate, childrenOf, contextFor };
 }
 
 function computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath) {
@@ -369,8 +322,8 @@ export function createT3CodeHost() {
       external_id: threadExternalId,
       title,
       project_path: projectPath,
-      started_at: stitchedTurns[0]?.started_at ?? thread.createdAt ?? null,
-      updated_at: stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt ?? null,
+      started_at: normalizeTimestamp(stitchedTurns[0]?.started_at ?? thread.createdAt) ?? null,
+      updated_at: normalizeTimestamp(stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt) ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
       source_fingerprint: computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath),
       execution_origin: ORIGIN,
@@ -385,6 +338,7 @@ export function createT3CodeHost() {
     const state = loadState(activeSource(sourceLocation));
     if (!state) return new Set();
     if (state.claims) return state.claims;
+    state.locator.preloadAll();
     const claims = new Set();
     for (const thread of state.threads) {
       if (thread.creationSource === "provider" && thread.relationshipToParent === "subagent") continue;
@@ -406,6 +360,7 @@ export function createT3CodeHost() {
   function listSessions({ sourceLocation = null } = {}) {
     const state = loadState(activeSource(sourceLocation));
     if (!state) return [];
+    state.locator.preloadAll();
     const descriptors = [];
     for (const thread of state.threads) {
       if (thread.deletedAt) continue;
@@ -415,14 +370,14 @@ export function createT3CodeHost() {
       descriptors.push({
         external_id: makeT3CodeExternalId(thread.threadId),
         title: thread.title?.trim() || undefined,
-        updated_at: thread.updatedAt ?? thread.createdAt ?? new Date().toISOString(),
+        updated_at: normalizeTimestamp(thread.updatedAt ?? thread.createdAt) ?? new Date().toISOString(),
         source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
         version_token: computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath),
       });
       for (const child of childRows) {
         descriptors.push({
           external_id: makeT3CodeExternalId(thread.threadId, String(child.id)),
-          updated_at: child.updated_at == null ? new Date().toISOString() : String(child.updated_at),
+          updated_at: child.updated_at == null ? new Date().toISOString() : (normalizeTimestamp(child.updated_at) ?? String(child.updated_at)),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, String(child.id)),
           version_token: `${child.message_version ?? 0}:${child.part_version ?? 0}:${child.updated_at ?? ""}`,
         });

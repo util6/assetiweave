@@ -1082,3 +1082,195 @@ test("OpenCode compacts consecutive read, grep, and safe piped bash into one amb
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("OpenCode reads v2 session_v2/session_message/session_part schema with ISO timestamps, tools, and edit diffs", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-v2-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const hugeBase64 = "A".repeat(4096);
+    const createdMs = Date.parse("2026-12-15T01:30:00.000Z");
+    const completedMs = Date.parse("2026-12-15T01:36:47.442Z");
+    runSqlite(dbPath, [
+      "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);",
+      "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);",
+      "CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY (message_id, ordinal));",
+      `INSERT INTO session_v2 VALUES ('ses_v2_only', 'p1', NULL, 'OpenCode v2 会话', '/tmp/v2-proj', ${createdMs}, ${completedMs});`,
+      `INSERT INTO session_message VALUES ('m-u1', 'ses_v2_only', 'user', 1, ${createdMs}, ${createdMs}, '${sqlString(JSON.stringify({
+        time: { created: createdMs },
+        text: "请检查并更新入口文件",
+        files: [{ data: hugeBase64, mime: "image/png" }],
+      }))}');`,
+      `INSERT INTO session_message VALUES ('m-a1', 'ses_v2_only', 'assistant', 2, ${createdMs + 1000}, ${completedMs}, '${sqlString(JSON.stringify({
+        time: { created: createdMs + 1000, completed: completedMs },
+        model: { id: "deepseek-v4.1-flash-free", providerID: "opencode" },
+        tokens: { input: 120, output: 45, reasoning: 10, cache: { read: 300, write: 0 } },
+        content: [],
+      }))}');`,
+      `INSERT INTO session_message VALUES ('m-idle', 'ses_v2_only', 'idle', 3, ${completedMs}, ${completedMs}, '${sqlString(JSON.stringify({ outcome: "succeeded" }))}');`,
+      `INSERT INTO session_part VALUES ('m-a1', 'ses_v2_only', 0, 'reasoning', NULL, ${createdMs + 1100}, ${createdMs + 1200}, '${sqlString(JSON.stringify({ type: "reasoning", text: "internal thought" }))}');`,
+      `INSERT INTO session_part VALUES ('m-a1', 'ses_v2_only', 1, 'tool', 'call-read', ${createdMs + 1300}, ${createdMs + 1400}, '${sqlString(JSON.stringify({
+        type: "tool",
+        id: "call-read",
+        name: "read",
+        state: { status: "completed", input: { path: "/tmp/v2-proj/src/index.ts", limit: 50 }, content: [{ type: "text", text: "console.log(1);" }] },
+      }))}');`,
+      `INSERT INTO session_part VALUES ('m-a1', 'ses_v2_only', 2, 'tool', 'call-shell', ${createdMs + 1500}, ${createdMs + 1600}, '${sqlString(JSON.stringify({
+        type: "tool",
+        id: "call-shell",
+        name: "shell",
+        state: {
+          status: "completed",
+          input: { command: "pnpm test", workdir: "/tmp/v2-proj" },
+          content: [{ type: "text", text: "all tests passed" }],
+          metadata: { exit: 0 },
+        },
+      }))}');`,
+      `INSERT INTO session_part VALUES ('m-a1', 'ses_v2_only', 3, 'tool', 'call-edit', ${createdMs + 1700}, ${createdMs + 1800}, '${sqlString(JSON.stringify({
+        type: "tool",
+        id: "call-edit",
+        name: "edit",
+        state: {
+          status: "completed",
+          input: { path: "/tmp/v2-proj/src/index.ts", oldString: "1", newString: "2" },
+          content: [{ type: "text", text: "Edited src/index.ts" }],
+          metadata: {
+            files: [{
+              file: "src/index.ts",
+              status: "modified",
+              patch: "Index: src/index.ts\n===================================================================\n--- src/index.ts\n+++ src/index.ts\n@@ -1 +1 @@\n-console.log(1);\n+console.log(2);\n",
+            }],
+          },
+        },
+      }))}');`,
+      `INSERT INTO session_part VALUES ('m-a1', 'ses_v2_only', 4, 'tool', 'call-err', ${createdMs + 1900}, ${createdMs + 2000}, '${sqlString(JSON.stringify({
+        type: "tool",
+        id: "call-err",
+        name: "question",
+        state: { status: "error", input: { questions: [] }, error: { type: "aborted", message: "Tool execution interrupted" } },
+      }))}');`,
+      `INSERT INTO session_part VALUES ('m-a1', 'ses_v2_only', 5, 'text', NULL, ${createdMs + 2100}, ${completedMs}, '${sqlString(JSON.stringify({
+        type: "text",
+        text: "已完成更新。",
+      }))}');`,
+    ].join("\n"));
+
+    const listResult = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "list_sessions", source: { location: dbPath }, params: {} }),
+    });
+    assert.equal(listResult.status, 0, listResult.stderr);
+    const descriptors = listResult.stdout.trim().split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item);
+    assert.equal(descriptors.length, 1);
+    assert.equal(descriptors[0].external_id, "ses_v2_only");
+    assert.equal(descriptors[0].updated_at, "2026-12-15T01:36:47.442Z");
+
+    const session = readFixtureSession(dbPath, { session_id: "ses_v2_only" });
+    assert.equal(session.external_id, "ses_v2_only");
+    assert.equal(session.project_path, "/tmp/v2-proj");
+    assert.equal(session.started_at, "2026-12-15T01:30:00.000Z");
+    assert.equal(session.updated_at, "2026-12-15T01:36:47.442Z");
+    assert.equal(session.turns.length, 1);
+
+    const [turn] = session.turns;
+    assert.equal(turn.user_text, "请检查并更新入口文件");
+    assert.equal(turn.model, "deepseek-v4.1-flash-free");
+    assert.deepEqual(turn.usage, {
+      input_tokens: 120,
+      output_tokens: 45,
+      cache_read_tokens: 300,
+      cache_write_tokens: 0,
+      reasoning_tokens: 10,
+      provider: "opencode",
+    });
+    const ambient = turn.parts.find((p) => p.content_card?.kind === "opencode.ambient");
+    assert.ok(ambient, "v2 read tool must project to opencode.ambient");
+    assert.equal(ambient.text, "Read /tmp/v2-proj/src/index.ts");
+
+    const cmd = turn.parts.find((p) => p.kind === "command");
+    assert.ok(cmd);
+    assert.equal(cmd.command, "pnpm test");
+    assert.equal(cmd.cwd, "/tmp/v2-proj");
+
+    const fileChange = turn.parts.find((p) => p.kind === "file_change");
+    assert.ok(fileChange, "v2 edit tool must produce opencode.file-change");
+    assert.equal(fileChange.content_card?.kind, "opencode.file-change");
+    assert.equal(fileChange.content_card?.renderer, "diff");
+    assert.match(fileChange.text, /^diff --git a\/src\/index\.ts b\/src\/index\.ts/m);
+    assert.ok(!fileChange.text.includes("Index: src/index.ts"), "redundant jsdiff Index header should be stripped");
+
+    const errPart = turn.parts.find((p) => p.source_execution_id === "call-err");
+    assert.ok(errPart);
+    assert.equal(errPart.status, "error");
+    assert.equal(errPart.text, "Tool execution interrupted");
+
+    const answer = turn.parts.find((p) => p.content_card?.kind === "opencode.answer");
+    assert.equal(answer?.text, "已完成更新。");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("OpenCode merges mixed v1 and v2 tables without regressing untouched v1 sessions", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-mixed-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, project TEXT, updated_at TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);",
+      "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);",
+      "CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY (message_id, ordinal));",
+
+      // 1. only_v1
+      "INSERT INTO session VALUES ('ses_only_v1', 'Only V1', '/tmp/p', '1796000000000', NULL);",
+      `INSERT INTO message VALUES ('m-v1-u', 'ses_only_v1', '${sqlString(JSON.stringify({ role: "user", time: { created: 1796000000000 } }))}');`,
+      `INSERT INTO part VALUES ('p-v1-u', 'm-v1-u', 'ses_only_v1', '${sqlString(JSON.stringify({ type: "text", text: "v1 question" }))}');`,
+      `INSERT INTO message VALUES ('m-v1-a', 'ses_only_v1', '${sqlString(JSON.stringify({ role: "assistant", time: { created: 1796000005000 } }))}');`,
+      `INSERT INTO part VALUES ('p-v1-a', 'm-v1-a', 'ses_only_v1', '${sqlString(JSON.stringify({ type: "text", text: "v1 answer" }))}');`,
+
+      // 2. untouched in_both (same updated_at, 0 session_part -> must preserve v1 parts)
+      "INSERT INTO session VALUES ('ses_both_v1', 'Untouched Both', '/tmp/p', '1796100000000', NULL);",
+      `INSERT INTO message VALUES ('m-b1-u', 'ses_both_v1', '${sqlString(JSON.stringify({ role: "user", time: { created: 1796100000000 } }))}');`,
+      `INSERT INTO part VALUES ('p-b1-u', 'm-b1-u', 'ses_both_v1', '${sqlString(JSON.stringify({ type: "text", text: "both v1 question" }))}');`,
+      `INSERT INTO message VALUES ('m-b1-a', 'ses_both_v1', '${sqlString(JSON.stringify({ role: "assistant", time: { created: 1796100005000 } }))}');`,
+      `INSERT INTO part VALUES ('p-b1-a', 'm-b1-a', 'ses_both_v1', '${sqlString(JSON.stringify({ type: "text", text: "both v1 rich part answer" }))}');`,
+      "INSERT INTO session_v2 VALUES ('ses_both_v1', 'p1', NULL, 'Untouched Both', '/tmp/p', 1796100000000, 1796100000000);",
+      `INSERT INTO session_message VALUES ('m-b1-u', 'ses_both_v1', 'user', 1, 1796100000000, 1796100000000, '${sqlString(JSON.stringify({ text: "both v1 question" }))}');`,
+      `INSERT INTO session_message VALUES ('m-b1-a', 'ses_both_v1', 'assistant', 2, 1796100005000, 1796100005000, '${sqlString(JSON.stringify({ content: [] }))}');`,
+
+      // 3. resumed in_both (v2 newer + has session_part -> must prefer v2)
+      "INSERT INTO session VALUES ('ses_both_v2', 'Resumed Both', '/tmp/p', '1796200000000', NULL);",
+      `INSERT INTO message VALUES ('m-r1-u', 'ses_both_v2', '${sqlString(JSON.stringify({ role: "user", time: { created: 1796200000000 } }))}');`,
+      `INSERT INTO part VALUES ('p-r1-u', 'm-r1-u', 'ses_both_v2', '${sqlString(JSON.stringify({ type: "text", text: "stale v1" }))}');`,
+      "INSERT INTO session_v2 VALUES ('ses_both_v2', 'p1', NULL, 'Resumed Both', '/tmp/p', 1796200000000, 1796300000000);",
+      `INSERT INTO session_message VALUES ('m-r2-u', 'ses_both_v2', 'user', 1, 1796300000000, 1796300000000, '${sqlString(JSON.stringify({ text: "resumed v2 prompt" }))}');`,
+      `INSERT INTO session_message VALUES ('m-r2-a', 'ses_both_v2', 'assistant', 2, 1796300001000, 1796300005000, '${sqlString(JSON.stringify({ content: [] }))}');`,
+      `INSERT INTO session_part VALUES ('m-r2-a', 'ses_both_v2', 0, 'text', NULL, 1796300001000, 1796300005000, '${sqlString(JSON.stringify({ type: "text", text: "resumed v2 answer" }))}');`,
+
+      // 4. only_v2
+      "INSERT INTO session_v2 VALUES ('ses_only_v2', 'p1', NULL, 'Only V2', '/tmp/p', 1796400000000, 1796400005000);",
+      `INSERT INTO session_message VALUES ('m-v2-u', 'ses_only_v2', 'user', 1, 1796400000000, 1796400000000, '${sqlString(JSON.stringify({ text: "only v2 prompt" }))}');`,
+      `INSERT INTO session_message VALUES ('m-v2-a', 'ses_only_v2', 'assistant', 2, 1796400001000, 1796400005000, '${sqlString(JSON.stringify({ content: [] }))}');`,
+      `INSERT INTO session_part VALUES ('m-v2-a', 'ses_only_v2', 0, 'text', NULL, 1796400001000, 1796400005000, '${sqlString(JSON.stringify({ type: "text", text: "only v2 answer" }))}');`,
+    ].join("\n"));
+
+    const sessions = readFixtureSessions(dbPath);
+    assert.deepEqual(sessions.map((s) => s.external_id), [
+      "ses_only_v2",
+      "ses_both_v2",
+      "ses_both_v1",
+      "ses_only_v1",
+    ]);
+    assert.equal(sessions[0].turns[0].parts[0].text, "only v2 answer");
+    assert.equal(sessions[1].turns[0].user_text, "resumed v2 prompt");
+    assert.equal(sessions[1].turns[0].parts[0].text, "resumed v2 answer");
+    assert.equal(sessions[2].turns[0].parts[0].text, "both v1 rich part answer");
+    assert.equal(sessions[3].turns[0].parts[0].text, "v1 answer");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

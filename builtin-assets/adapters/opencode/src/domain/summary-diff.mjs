@@ -21,7 +21,9 @@ export function canonicalSummaryDiff(entries) {
     if (!entry || typeof entry !== "object" || typeof entry.patch !== "string" || !entry.patch.trim()) continue;
     const filePath = String(entry.file ?? entry.path ?? "").replace(/^[./\\]+/, "").replaceAll("\\", "/");
     if (!filePath) continue;
-    const patch = entry.patch.replace(/\r\n?/g, "\n").trim();
+    let patch = entry.patch.replace(/\r\n?/g, "\n").trim();
+    patch = patch.replace(/^Index:[^\n]*\n=+\n(?:---[^\n]*\n\+\+\+[^\n]*\n)?/, "").trim();
+    if (!patch) continue;
     totalBytes += Buffer.byteLength(patch, "utf8");
     validEntries.push({ filePath, patch, status: entry.status });
   }
@@ -60,12 +62,8 @@ export function canonicalSummaryDiff(entries) {
   };
 }
 
-export function attachSummaryDiff(parts, summaryDiffs) {
-  const result = canonicalSummaryDiff(summaryDiffs);
-  if (!result) return false;
-  const target = parts.find((part) => part?.kind === "file_change" && !part.text);
-  if (!target) return false;
-
+export function applySummaryDiffResult(part, result) {
+  if (!part || !result) return false;
   if (result.reduced) {
     const textLines = [
       "# File changes reduced: patch payload exceeded safety budget",
@@ -78,15 +76,15 @@ export function attachSummaryDiff(parts, summaryDiffs) {
       "",
       "[Content truncated]",
     ];
-    target.text = textLines.join("\n");
-    const meta = parseStructuredMetadata(target.metadata_json);
+    part.text = textLines.join("\n");
+    const meta = parseStructuredMetadata(part.metadata_json);
     meta.truncated = true;
     meta.content_reduced = true;
     meta.original_file_count = result.fileCount;
     meta.original_bytes = result.originalBytes;
     meta.retained_representation = "file_paths_and_statistics";
     meta.truncation_reason = "patch_payload_exceeded_safety_budget";
-    target.metadata_json = JSON.stringify(meta);
+    part.metadata_json = JSON.stringify(meta);
 
     emitWarning(
       `OpenCode summary diff content reduced (${result.fileCount} files, ${result.originalBytes} bytes): exceeded safety budget`,
@@ -94,6 +92,14 @@ export function attachSummaryDiff(parts, summaryDiffs) {
     return true;
   }
 
-  target.text = result.text;
+  part.text = result.text;
   return true;
+}
+
+export function attachSummaryDiff(parts, summaryDiffs) {
+  const result = canonicalSummaryDiff(summaryDiffs);
+  if (!result) return false;
+  const target = parts.find((part) => part?.kind === "file_change" && !part.text);
+  if (!target) return false;
+  return applySummaryDiffResult(target, result);
 }

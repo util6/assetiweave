@@ -1,4 +1,4 @@
-import { parseJson, resolvePrompt } from "../lib/protocol.mjs";
+import { normalizeTimestamp, parseJson, resolvePrompt } from "../lib/protocol.mjs";
 import {
   jsonExtract,
   pick,
@@ -9,6 +9,7 @@ import {
 } from "../lib/sqlite.mjs";
 import { attachSummaryDiff } from "../domain/summary-diff.mjs";
 import { normalizePart, valueText } from "./part-parser.mjs";
+import { readV2TurnsBySession } from "./session-turns-v2.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
 import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 
@@ -24,7 +25,37 @@ export function turnsForSession(turnsBySession, sessionId) {
   return turns;
 }
 
-export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
+export function readTurnsBySession(dbPath, contextOrMsgCols, partColsOrRows, maybeSessionIds) {
+  if (Array.isArray(contextOrMsgCols)) {
+    return readV1TurnsBySession(dbPath, contextOrMsgCols, partColsOrRows, maybeSessionIds ?? []);
+  }
+  const context = contextOrMsgCols;
+  const rows = Array.isArray(partColsOrRows) ? partColsOrRows : [];
+  if (!context || !rows.length) return new Map();
+
+  const v1Ids = [];
+  const v2Ids = [];
+  for (const row of rows) {
+    const id = String(row.id);
+    if (row.schema_version === "v2" || !context.v1) v2Ids.push(id);
+    else v1Ids.push(id);
+  }
+
+  const combined = new Map();
+  if (v1Ids.length && context.v1) {
+    for (const [id, turns] of readV1TurnsBySession(dbPath, context.v1.messageColumns, context.v1.partColumns, v1Ids)) {
+      combined.set(id, turns);
+    }
+  }
+  if (v2Ids.length && context.v2) {
+    for (const [id, turns] of readV2TurnsBySession(dbPath, context.v2, v2Ids)) {
+      combined.set(id, turns);
+    }
+  }
+  return combined;
+}
+
+function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
   const turnsBySession = new Map();
   if (!sessionIds.length) return turnsBySession;
   const msgId = pick(messageColumns, ["id", "message_id"]);
@@ -186,7 +217,9 @@ export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionI
     const data = parseJson(message.data);
     const role = message.role ?? valueText(data, ["role", "author"]) ?? "";
     const timestamp = message.timestamp ?? valueText(data, ["time", "created_at"]);
-    const model = valueText(data, ["modelID", "model", "model_id"]);
+    const model = valueText(data, ["modelID", "model_id"])
+      ?? (typeof data?.model === "string" ? data.model : data?.model?.id || data?.model?.modelID)
+      ?? null;
     const partKey = partSession
       ? messageKey(sessionId, String(message.id))
       : String(message.id);
@@ -214,7 +247,7 @@ export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionI
         turn_index: turns.length,
         user_text: classification.prompt,
         title: classification.title,
-        started_at: timestamp == null ? null : String(timestamp),
+        started_at: normalizeTimestamp(timestamp),
         ended_at: null,
         model: null,
         parts: [
@@ -235,7 +268,7 @@ export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionI
         summaryDiffsBySession.delete(sessionId);
       }
       current.parts.push(...parts);
-      current.ended_at = timestamp == null ? current.ended_at : String(timestamp);
+      current.ended_at = normalizeTimestamp(timestamp) ?? current.ended_at;
     }
   }
   for (const [sessionId, current] of currentBySession) {

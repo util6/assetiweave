@@ -47,9 +47,12 @@ export function extractNativeSessionId(...values) {
     }
     candidate = candidate
       .replace(/^provider-instance:[^:]+:/i, "")
+      .replace(/^msg_t3_turn_/i, "")
+      .replace(/:(?:run-attempt|attempt):.*$/i, "")
       .replace(/:turn:\d+$/i, "")
       .trim();
-    if (!candidate || candidate.toLowerCase().startsWith("pending:")) continue;
+    const lower = candidate.toLowerCase();
+    if (!candidate || lower.startsWith("pending:") || lower.startsWith("msg_")) continue;
     return candidate;
   }
   return null;
@@ -63,7 +66,9 @@ export function extractInstanceFromText(value) {
 
 export function extractRunIdFromText(value) {
   if (typeof value !== "string") return null;
-  const match = decodeSafe(value).match(/(run:thread:[^:]+:ordinal:\d+)/);
+  let decoded = decodeSafe(value);
+  if (decoded.includes("%")) decoded = decodeSafe(decoded);
+  const match = decoded.match(/(run:thread:[^:]+:ordinal:\d+)/);
   return match?.[1] ?? null;
 }
 
@@ -201,6 +206,7 @@ function loadTurns(dbPath, tables, providerThreads, threadId) {
     columnOrNull(columns, "thread_id", "thread_id", "tn"),
     columnOrNull(columns, "provider_thread_id", "provider_thread_id", "tn"),
     columnOrNull(columns, "node_id", "node_id", "tn"),
+    columnOrNull(columns, "run_attempt_id", "run_attempt_id", "tn"),
     columnOrNull(columns, "ordinal", "ordinal", "tn"),
     columnOrNull(columns, "started_at", "started_at", "tn"),
     columnOrNull(columns, "completed_at", "completed_at", "tn"),
@@ -227,7 +233,7 @@ function loadTurns(dbPath, tables, providerThreads, threadId) {
       nativeSessionId,
       providerInstanceId: firstNonEmpty(row.provider_instance_id, row.payload_instance_id, pt?.providerInstanceId, extractInstanceFromText(row.provider_turn_id)),
       nodeId: firstNonEmpty(row.node_id, row.payload_node_id),
-      runId: extractRunIdFromText(firstNonEmpty(row.payload_run_id, row.payload_node_id)),
+      runId: extractRunIdFromText(firstNonEmpty(row.payload_run_id, row.node_id, row.payload_node_id, row.run_attempt_id)),
       startedAt: row.started_at ?? row.payload_started_at ?? null,
       completedAt: row.completed_at ?? row.payload_completed_at ?? null,
     });

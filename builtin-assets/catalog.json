@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-12T00:00:00Z",
+  "updated_at": "2026-12-15T00:00:00Z",
   "items": [
     {
       "id": "com.assetiweave.codex-session",
@@ -26,7 +26,7 @@
     {
       "id": "com.assetiweave.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.7.6",
+      "version": "1.7.8",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -38,8 +38,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "c65021323e033296b25361f4e834b57d73dbad08343160e29f1d40059cfb7e21",
-      "expected_content_hash": "8fca6e030d792d589bad2642e59421d89465b59c7de266629788be803b866340",
+      "expected_package_hash": "c7fe9bc913c0901fd276b34652bd83a5bd78d4686df2f1de67c2477363dc4889",
+      "expected_content_hash": "904aec17d4f97d103badd849a06a2955af29c0fb85fc3369901e77cf2c6d9005",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"

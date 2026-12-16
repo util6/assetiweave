@@ -31,7 +31,13 @@ export function accumulateTurnUsage(turn, data) {
       cache_read_tokens: 0,
       cache_write_tokens: 0,
       reasoning_tokens: 0,
-      provider: String(data?.providerID || data?.provider || "opencode"),
+      provider: String(
+        data?.providerID
+        || data?.provider
+        || data?.model?.providerID
+        || data?.model?.provider
+        || "opencode",
+      ),
     };
   }
   for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
@@ -44,6 +50,8 @@ export function accumulateTurnUsage(turn, data) {
     }
   }
   if (!turn.model) {
-    turn.model = data?.modelID || data?.model || null;
+    turn.model = data?.modelID
+      || (typeof data?.model === "string" ? data.model : data?.model?.id || data?.model?.modelID)
+      || null;
   }
 }

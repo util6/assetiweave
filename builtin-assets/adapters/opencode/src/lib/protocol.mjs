@@ -1,6 +1,28 @@
 import { createHash } from "node:crypto";
 
-export const CONTENT_CARD_SCHEMA_VERSION = "opencode-content-cards-v8";
+export const CONTENT_CARD_SCHEMA_VERSION = "opencode-content-cards-v9";
+
+export function normalizeTimestamp(value) {
+  if (value == null) return null;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    const ms = Math.abs(value) >= 1e11 ? value : Math.abs(value) >= 1e9 ? value * 1000 : null;
+    if (ms === null) return String(value);
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+  }
+  const text = String(value).trim();
+  if (!text) return null;
+  if (/^\d{10,16}$/.test(text)) {
+    const num = Number(text);
+    if (Number.isFinite(num)) {
+      const ms = num >= 1e11 ? num : num * 1000;
+      const date = new Date(ms);
+      if (!Number.isNaN(date.getTime())) return date.toISOString();
+    }
+  }
+  return text;
+}
 
 export function emit(type, payload = {}) {
   process.stdout.write(`${JSON.stringify({ type, ...payload })}\n`);

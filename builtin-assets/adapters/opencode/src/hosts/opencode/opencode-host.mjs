@@ -3,6 +3,7 @@ import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
 import {
   compactObject,
   displayTurns,
+  normalizeTimestamp,
   sanitizeSessionShortTitle,
   sessionVersionToken,
 } from "../../lib/protocol.mjs";
@@ -49,8 +50,8 @@ export function childSessionEntry(childRow, childTurns, dbPath, parentExternalId
       external_id: String(childRow.id),
       title,
       project_path: childRow.project_path == null ? null : String(childRow.project_path),
-      started_at: turns[0]?.started_at ?? null,
-      updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? (childRow.updated_at == null ? null : String(childRow.updated_at)),
+      started_at: normalizeTimestamp(turns[0]?.started_at) ?? null,
+      updated_at: normalizeTimestamp(turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? childRow.updated_at),
       source_locator: dbPath,
       source_fingerprint: sessionVersionToken(childRow),
       user_visible: false,
@@ -85,9 +86,8 @@ export function buildSessionBundles(rootRows, context, dbPath, excludeIds = new 
   }
   const turnsBySession = readTurnsBySession(
     dbPath,
-    context.messageColumns,
-    context.partColumns,
-    [...rootIds, ...childRows.map((row) => String(row.id))],
+    context,
+    [...roots, ...childRows],
   );
 
   const bundles = [];
@@ -108,8 +108,8 @@ export function buildSessionBundles(rootRows, context, dbPath, excludeIds = new 
         ? (sanitizeSessionShortTitle(parentTurns[0]?.user_text) || null)
         : String(row.title).trim(),
       project_path: row.project_path == null ? null : String(row.project_path),
-      started_at: parentTurns[0]?.started_at ?? null,
-      updated_at: parentTurns.at(-1)?.ended_at ?? parentTurns.at(-1)?.started_at ?? (row.updated_at == null ? null : String(row.updated_at)),
+      started_at: normalizeTimestamp(parentTurns[0]?.started_at) ?? null,
+      updated_at: normalizeTimestamp(parentTurns.at(-1)?.ended_at ?? parentTurns.at(-1)?.started_at ?? row.updated_at),
       source_locator: dbPath,
       source_fingerprint: sessionVersionToken(row),
       user_visible: true,
@@ -163,7 +163,7 @@ export function readSession({ sourceLocation = null, sessionId = null, excludeId
     }
   }
   const childTurns = displayTurns(
-    readTurnsBySession(dbPath, context.messageColumns, context.partColumns, [String(target.id)])
+    readTurnsBySession(dbPath, context, [target])
       .get(String(target.id)) ?? [],
   );
   return [buildOrphanChildSession(target, childTurns, dbPath, parentId)];

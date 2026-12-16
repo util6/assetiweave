@@ -7,6 +7,7 @@ import {
   smallMetadata,
 } from "../lib/protocol.mjs";
 import { textPart } from "../domain/content-cards.mjs";
+import { applySummaryDiffResult, canonicalSummaryDiff } from "../domain/summary-diff.mjs";
 import { subagentAnchorPart, summarizeReport } from "../domain/subagents.mjs";
 import { formatAmbientToolAction } from "../../payload-policy.mjs";
 
@@ -45,11 +46,39 @@ export function nestedInteger(value, paths) {
   return null;
 }
 
+function extractContentBlocksText(raw) {
+  let items = raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith("[")) return raw;
+    const parsed = parseJson(trimmed);
+    if (!Array.isArray(parsed)) return raw;
+    items = parsed;
+  }
+  if (!Array.isArray(items)) return null;
+  const lines = [];
+  for (const item of items) {
+    if (typeof item === "string") {
+      if (item.trim()) lines.push(item);
+    } else if (item && typeof item === "object") {
+      const piece = valueText(item, ["text", "content", "output", "message"]);
+      if (typeof piece === "string" && piece.trim()) lines.push(piece);
+    }
+  }
+  return lines.join("\n");
+}
+
 export function partText(kind, value, fallback) {
-  if (fallback) return fallback;
+  if (fallback != null && String(fallback) !== "") {
+    const extracted = extractContentBlocksText(fallback);
+    if (extracted !== null) return extracted;
+    return String(fallback);
+  }
   if (!value) return "";
+  const contentBlocks = extractContentBlocksText(nestedValue(value, ["state", "content"]));
+  if (contentBlocks) return contentBlocks;
   return valueText(value, ["text", "content", "output", "message"])
-    ?? nestedText(value, [["state", "output"], ["state", "metadata", "output"]])
+    ?? nestedText(value, [["state", "output"], ["state", "metadata", "output"], ["state", "error", "message"], ["error", "message"]])
     ?? "";
 }
 
@@ -72,10 +101,14 @@ export function normalizePart(row, role) {
   });
   const kind = row.kind ?? valueText(data, ["type", "kind"]) ?? "text";
   const text = partText(kind, data, row.text);
-  if (!text && (!data || Object.keys(data).length === 0)) return null;
+  const editDiffs = parseJson(row.edit_diffs);
+  const editDiffResult = Array.isArray(editDiffs) && editDiffs.length > 0
+    ? canonicalSummaryDiff(editDiffs)
+    : null;
+  if (!text && !editDiffResult && (!data || Object.keys(data).length === 0)) return null;
   if (["reasoning", "step-start", "step-finish", "step_finish", "compaction", "retry", "snapshot"].includes(kind)) return null;
   const lowerRole = String(role || "").toLowerCase();
-  const toolName = String(valueText(data, ["tool", "tool_name"]) ?? "").trim().toLowerCase();
+  const toolName = String(row.tool ?? valueText(data, ["tool", "tool_name", "toolName", "name"]) ?? "").trim().toLowerCase();
   const declaredType = String(valueText(data, ["type", "kind"]) ?? kind).trim().toLowerCase();
   // OpenCode 的 `task` 工具调用就是子代理派发步：这一步原位产出轻量锚点，
   // 不落普通 tool Part，也不带 content_card（后端映射成 opencode.subagent）。
@@ -137,8 +170,8 @@ export function normalizePart(row, role) {
     const part = textPart(normalizedRole, text);
     return part ? [part] : [];
   }
-  const cwd = valueText(data, ["cwd", "directory"])
-    ?? nestedText(data, [["state", "input", "cwd"], ["input", "cwd"]])
+  const cwd = valueText(data, ["cwd", "directory", "workdir"])
+    ?? nestedText(data, [["state", "input", "workdir"], ["state", "input", "cwd"], ["input", "workdir"], ["input", "cwd"]])
     ?? null;
   const status = valueText(data, ["status"])
     ?? nestedText(data, [["state", "status"]])
@@ -149,8 +182,27 @@ export function normalizePart(row, role) {
   const sourceExecutionId = typeof row.source_execution_id === "string" && row.source_execution_id.trim()
     ? row.source_execution_id.trim()
     : null;
+  const rawStatus = String(status ?? "").trim().toLowerCase();
+  const isFailed = /^(error|failed|failure|cancelled|canceled|interrupted|timeout|timed_out)$/.test(rawStatus)
+    || (typeof exitCode === "number" && exitCode !== 0);
+  if (editDiffResult && !isFailed) {
+    const filePart = {
+      role: "assistant",
+      kind: "file_change",
+      text: null,
+      language: null,
+      command: null,
+      cwd,
+      status,
+      exit_code: exitCode,
+      source_execution_id: sourceExecutionId,
+      metadata_json: metadata({ type: "result", format: "plain" }, smallMetadata(data)),
+    };
+    applySummaryDiffResult(filePart, editDiffResult);
+    return [filePart];
+  }
   const resultText = String(text ?? "").trim();
-  const rawLabel = valueText(data, ["title", "description", "tool"]);
+  const rawLabel = valueText(data, ["title", "description", "tool", "name"]);
   const commandLabel = rawLabel?.trim() || null;
   if (normalizedKind === "command" || command) {
     const parts = [];
@@ -188,10 +240,7 @@ export function normalizePart(row, role) {
     }
     return parts;
   }
-  const rawToolName = valueText(data, ["tool", "tool_name", "toolName"]);
-  const rawStatus = String(status ?? "").trim().toLowerCase();
-  const isFailed = /^(error|failed|failure|cancelled|canceled|interrupted|timeout|timed_out)$/.test(rawStatus)
-    || (typeof exitCode === "number" && exitCode !== 0);
+  const rawToolName = row.tool ?? valueText(data, ["tool", "tool_name", "toolName", "name"]);
   if (normalizedKind === "tool" && !isFailed && rawToolName) {
     const toolInput = nestedValue(data, ["state", "input"])
       ?? nestedValue(data, ["input"])
