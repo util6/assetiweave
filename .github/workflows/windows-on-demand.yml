@@ -1,0 +1,184 @@
+name: Windows On-Demand
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_crate:
+        description: "Optional backend crate to test (for example asset_core); leave empty for the default workspace scope"
+        required: false
+        default: ""
+        type: string
+      test_filter:
+        description: "Optional nextest filter expression passed with -E (for example \"test(my_case)\"); leave empty to run all tests in scope"
+        required: false
+        default: ""
+        type: string
+      run_conversation_adapters:
+        description: "Run the conversation adapter check and test suites on Windows"
+        required: false
+        default: false
+        type: boolean
+      build_preview:
+        description: "Build and upload an unsigned portable Windows preview package (no signing secrets required)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-on-demand-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  verify:
+    name: Windows on-demand verification
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            desktop -> target
+
+      - name: Validate dispatch inputs
+        shell: bash
+        env:
+          TARGET_CRATE: ${{ inputs.target_crate }}
+          TEST_FILTER: ${{ inputs.test_filter }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$TARGET_CRATE" && ! "$TARGET_CRATE" =~ ^[a-z][a-z0-9_-]*$ ]]; then
+            echo "::error::target_crate must match ^[a-z][a-z0-9_-]*$"
+            exit 1
+          fi
+          if [[ "$TEST_FILTER" == *$'\n'* || "$TEST_FILTER" == *$'\r'* ]]; then
+            echo "::error::test_filter must be a single-line nextest filter expression"
+            exit 1
+          fi
+          if [[ -n "$TARGET_CRATE" ]]; then
+            cargo metadata --no-deps --format-version 1 > cargo-metadata.json
+            node -e '
+              const fs = require("node:fs");
+              const metadata = JSON.parse(fs.readFileSync("cargo-metadata.json", "utf8"));
+              if (!metadata.packages.some((pkg) => pkg.name === process.env.TARGET_CRATE)) {
+                console.error(`target_crate ${process.env.TARGET_CRATE} is not a workspace package`);
+                process.exit(1);
+              }
+            '
+            rm -f cargo-metadata.json
+          fi
+
+      - name: Test Rust scope
+        shell: bash
+        env:
+          TARGET_CRATE: ${{ inputs.target_crate }}
+          TEST_FILTER: ${{ inputs.test_filter }}
+        run: |
+          set -euo pipefail
+          args=(run --profile ci)
+          if [[ -n "$TARGET_CRATE" ]]; then
+            args+=(-p "$TARGET_CRATE")
+          fi
+          if [[ -n "$TEST_FILTER" ]]; then
+            args+=(-E "$TEST_FILTER")
+          fi
+          cargo nextest "${args[@]}"
+
+      - name: Check and test conversation adapters
+        if: ${{ inputs.run_conversation_adapters }}
+        run: |
+          pnpm conversation-adapters:check
+          pnpm conversation-adapters:test
+
+      - name: Build frontend for portable preview
+        if: ${{ inputs.build_preview }}
+        run: pnpm build
+
+      - name: Bundle CLI and engine for portable preview
+        if: ${{ inputs.build_preview }}
+        run: pnpm bundle:cli
+
+      - name: Build Windows release executable for portable preview
+        if: ${{ inputs.build_preview }}
+        run: cargo build --release -p assetiweave --bin assetiweave
+
+      - name: Assemble portable preview directory
+        if: ${{ inputs.build_preview }}
+        shell: pwsh
+        run: |
+          $stageRoot = Join-Path $env:GITHUB_WORKSPACE "dist\windows-portable\AssetIWeave-Windows-portable"
+          if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageRoot "bundled-cli\cli") | Out-Null
+          Copy-Item "target\release\assetiweave.exe" (Join-Path $stageRoot "assetiweave.exe") -Force
+          Copy-Item "desktop\bundled-cli\cli\*" (Join-Path $stageRoot "bundled-cli\cli") -Recurse -Force
+          @"
+          AssetIWeave Windows portable preview
+          - Unsigned development preview package; not a release artifact.
+          - Run assetiweave.exe from this folder. Keep bundled-cli next to the executable.
+          - Requires Microsoft Edge WebView2 Runtime on Windows.
+          "@ | Set-Content -Encoding UTF8 (Join-Path $stageRoot "PREVIEW-README.txt")
+
+      - name: Verify preview executable uses Windows GUI subsystem
+        if: ${{ inputs.build_preview }}
+        run: node scripts/release-audit.js --static-only --windows-exe dist/windows-portable/AssetIWeave-Windows-portable/assetiweave.exe
+
+      - name: Cold-start smoke test portable preview
+        if: ${{ inputs.build_preview }}
+        shell: pwsh
+        run: |
+          $checkRoot = Join-Path $env:RUNNER_TEMP "assetiweave-windows-preview-self-check"
+          if (Test-Path $checkRoot) { Remove-Item -Recurse -Force $checkRoot }
+          New-Item -ItemType Directory -Force -Path $checkRoot | Out-Null
+          $env:ASSETIWEAVE_HOME = Join-Path $checkRoot "home"
+          $env:ASSETIWEAVE_DB_PATH = Join-Path $checkRoot "app.db"
+          $env:ASSETIWEAVE_LOG_DIR = Join-Path $checkRoot "logs"
+          New-Item -ItemType Directory -Force -Path $env:ASSETIWEAVE_HOME, $env:ASSETIWEAVE_LOG_DIR | Out-Null
+          & ".\dist\windows-portable\AssetIWeave-Windows-portable\assetiweave.exe" --startup-self-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package portable preview zip
+        if: ${{ inputs.build_preview }}
+        shell: pwsh
+        run: |
+          $previewRoot = Join-Path $env:GITHUB_WORKSPACE "dist\windows-portable\AssetIWeave-Windows-portable"
+          $zipPath = Join-Path $env:GITHUB_WORKSPACE "dist\assetiweave-windows-portable-preview.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path $previewRoot -DestinationPath $zipPath
+
+      - name: Upload portable preview artifact
+        if: ${{ inputs.build_preview }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: assetiweave-windows-portable-preview
+          path: dist/assetiweave-windows-portable-preview.zip
+          if-no-files-found: error
+          retention-days: 14
