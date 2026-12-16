@@ -49,6 +49,8 @@
     "guards:test": "node --test scripts/app-icons.test.mjs scripts/check-frontend-line-limits.test.mjs scripts/check-plugin-architecture-guards.test.mjs scripts/check-no-conversation-sources.test.mjs scripts/check-no-tenants.test.mjs scripts/check-rust-integration-entries.test.mjs scripts/change-impact.test.mjs scripts/verify-changed.test.mjs scripts/worktree-runner.test.mjs scripts/verify-hook.test.mjs scripts/ci-workflow-consistency.test.mjs scripts/verify-providers-live.test.mjs && node scripts/check-no-conversation-sources.mjs && node scripts/check-no-tenants.mjs && node scripts/check-rust-integration-entries.mjs",
     "verify:changed": "node scripts/verify-changed.mjs",
     "verify:impact": "node scripts/change-impact.mjs",
+    "workspace-hack:check": "node scripts/check-workspace-hack.mjs",
+    "workspace-hack:test": "node --test scripts/check-workspace-hack.test.mjs",
     "worktree:create": "node scripts/worktree-runner.mjs create",
     "worktree:acquire": "node scripts/worktree-runner.mjs acquire",
     "worktree:release": "node scripts/worktree-runner.mjs release",
