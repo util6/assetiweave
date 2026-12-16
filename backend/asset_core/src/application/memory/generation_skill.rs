@@ -6,6 +6,31 @@ use sha2::{Digest, Sha256};
 pub const MEMORY_GENERATION_SKILL_ID: &str = "assetiweave.memory-generation";
 pub const MAX_SKILL_FILE_SIZE_BYTES: u64 = 131_072; // 128 KB
 
+fn validate_generation_skill_frontmatter_text(raw_content: &str) -> AppResult<()> {
+    let content = crate::backend::domain::normalize_markdown_text(raw_content);
+    if !content.starts_with("---") {
+        return Err(AppError::Validation(
+            "MEMORY_SKILL_INVALID_FRONTMATTER: missing opening frontmatter delimiter".to_string(),
+        ));
+    }
+
+    let rest = &content[3..];
+    let Some(end_idx) = rest.find("\n---") else {
+        return Err(AppError::Validation(
+            "MEMORY_SKILL_INVALID_FRONTMATTER: missing closing frontmatter delimiter".to_string(),
+        ));
+    };
+
+    let frontmatter = &rest[..end_idx];
+    if !frontmatter.contains("name:") || !frontmatter.contains("description:") {
+        return Err(AppError::Validation(
+            "MEMORY_SKILL_INVALID_FRONTMATTER: frontmatter must contain name and description"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 impl AppService {
     pub async fn load_active_generation_skill_text(&self) -> AppResult<String> {
         let settings = self.app_settings_value();
@@ -105,30 +130,7 @@ impl AppService {
                 "MEMORY_SKILL_ENTRY_UNREADABLE: cannot read SKILL.md content: {e}"
             ))
         })?;
-
-        // 验证 frontmatter
-        if !content.starts_with("---") {
-            return Err(AppError::Validation(
-                "MEMORY_SKILL_INVALID_FRONTMATTER: missing opening frontmatter delimiter"
-                    .to_string(),
-            ));
-        }
-
-        let rest = &content[3..];
-        let Some(end_idx) = rest.find("\n---") else {
-            return Err(AppError::Validation(
-                "MEMORY_SKILL_INVALID_FRONTMATTER: missing closing frontmatter delimiter"
-                    .to_string(),
-            ));
-        };
-
-        let frontmatter = &rest[..end_idx];
-        if !frontmatter.contains("name:") || !frontmatter.contains("description:") {
-            return Err(AppError::Validation(
-                "MEMORY_SKILL_INVALID_FRONTMATTER: frontmatter must contain name and description"
-                    .to_string(),
-            ));
-        }
+        validate_generation_skill_frontmatter_text(&content)?;
 
         Ok(asset)
     }

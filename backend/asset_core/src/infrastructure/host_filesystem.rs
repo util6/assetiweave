@@ -168,6 +168,19 @@ impl HostFilesystem {
         create_symlink_with_kind(source, target, kind)
     }
 
+    pub fn read_link(&self, path: &Path) -> InfraResult<PathBuf> {
+        fs::read_link(path).map_err(InfraError::Io)
+    }
+
+    /// Returns whether `path` is a symlink without following it; a missing path reports `false`.
+    pub fn is_symlink(&self, path: &Path) -> InfraResult<bool> {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) => Ok(metadata.file_type().is_symlink()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(InfraError::Io(error)),
+        }
+    }
+
     pub fn symlink_kind(&self, path: &Path) -> InfraResult<SymlinkKind> {
         let metadata = fs::symlink_metadata(path)?;
         symlink_kind(path, &metadata)

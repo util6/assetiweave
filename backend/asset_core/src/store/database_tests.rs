@@ -1188,6 +1188,140 @@ fn cleanup_database(db_path: &std::path::Path) {
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
 }
 
+type SchemaSnapshot = Vec<(String, String, String, String)>;
+type LedgerSnapshot = Vec<(i64, String, i64, String)>;
+
+fn schema_and_ledger_snapshot(db_path: &std::path::Path) -> (SchemaSnapshot, LedgerSnapshot) {
+    let conn = Connection::open(db_path).expect("open snapshot database");
+    let mut schema_statement = conn
+        .prepare(
+            "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_master \
+             WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+        )
+        .expect("prepare schema query");
+    let schema = schema_statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .expect("query schema")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect schema");
+    let mut ledger_statement = conn
+        .prepare(
+            "SELECT version, description, success, lower(hex(checksum)) \
+             FROM _sqlx_migrations ORDER BY version",
+        )
+        .expect("prepare ledger query");
+    let ledger = ledger_statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .expect("query ledger")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect ledger");
+    (schema, ledger)
+}
+
+/// #457 guard: bypassing the template cache and replaying every historical
+/// migration from a zero-byte database must produce exactly the same schema
+/// and `_sqlx_migrations` ledger as the cached template clone.
+#[tokio::test]
+async fn zero_byte_native_migration_matches_template_clone_schema_and_ledger() {
+    let native_path = temp_database_path("native-zero-byte");
+    std::fs::write(&native_path, b"").expect("create zero-byte database file");
+    assert_eq!(
+        std::fs::metadata(&native_path)
+            .expect("zero-byte metadata")
+            .len(),
+        0
+    );
+
+    let native_pool = open_migrated_pool_native(&native_path)
+        .await
+        .expect("native zero-byte migration");
+    native_pool.close().await;
+
+    let clone_path = temp_database_path("template-clone");
+    assert!(!clone_path.exists());
+    let clone_pool = open_migrated_pool(&clone_path)
+        .await
+        .expect("template clone database");
+    clone_pool.close().await;
+
+    let (native_schema, native_ledger) = schema_and_ledger_snapshot(&native_path);
+    let (clone_schema, clone_ledger) = schema_and_ledger_snapshot(&clone_path);
+    assert_eq!(
+        native_ledger.len(),
+        MIGRATOR.migrations.len(),
+        "native path must replay every bundled migration"
+    );
+    assert_eq!(
+        clone_ledger, native_ledger,
+        "template clone ledger must match zero-byte native migration ledger"
+    );
+    assert_eq!(
+        clone_schema, native_schema,
+        "template clone schema must match zero-byte native migration schema"
+    );
+
+    cleanup_database(&native_path);
+    cleanup_database(&clone_path);
+}
+
+#[tokio::test]
+async fn template_clone_only_applies_to_fresh_or_zero_byte_databases() {
+    let absent_path = temp_database_path("template-absent");
+    let cloned = crate::backend::store::test_support::try_open_template_pool(&absent_path)
+        .await
+        .expect("template dispatch on absent path")
+        .expect("absent database should use template clone");
+    cloned.close().await;
+    assert!(absent_path.exists());
+
+    let populated_path = temp_database_path("template-populated");
+    let native_pool = open_migrated_pool_native(&populated_path)
+        .await
+        .expect("native database");
+    native_pool.close().await;
+    let existing = crate::backend::store::test_support::try_open_template_pool(&populated_path)
+        .await
+        .expect("template dispatch on populated path");
+    assert!(
+        existing.is_none(),
+        "existing non-empty database must keep native migration / repair path"
+    );
+
+    let zero_byte_path = temp_database_path("template-zero-byte");
+    std::fs::write(&zero_byte_path, b"").expect("create zero-byte db");
+    let zero_byte = crate::backend::store::test_support::try_open_template_pool(&zero_byte_path)
+        .await
+        .expect("template dispatch on zero-byte path")
+        .expect("zero-byte database should use template clone");
+    zero_byte.close().await;
+
+    let populated_conn = Connection::open(&populated_path).expect("open populated db");
+    let populated_ledger: i64 = populated_conn
+        .query_row("SELECT COUNT(*) FROM _sqlx_migrations", [], |row| {
+            row.get(0)
+        })
+        .expect("count populated ledger");
+    assert_eq!(populated_ledger, MIGRATOR.migrations.len() as i64);
+
+    cleanup_database(&absent_path);
+    cleanup_database(&populated_path);
+    cleanup_database(&zero_byte_path);
+}
+
 #[tokio::test]
 async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
     let db_path = temp_database_path("spec-126-turn-triad");

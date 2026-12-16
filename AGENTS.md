@@ -27,12 +27,22 @@
 ## 3. 开发、契约与验证命令 (Commands & Baseline)
 
 - **分级验证矩阵 (Tiered Verification Matrix)**：
-  - **本地开发与子工作树循环（默认）**：统一优先使用 `pnpm verify:changed`（可选 `--compact` 紧凑诊断、`--dry-run` 预览路由、`--no-cache` 强制重跑），底层与 CI 共用 `scripts/change-impact.mjs`（可通过 `pnpm verify:impact` 查看受影响域与 crate 集合）：
+  - **本地开发与子工作树循环（默认）**：统一优先使用 `pnpm verify:changed`（可选 `--full` 强制完整前端套件/构建与全阶段检查、`--compact` 紧凑诊断、`--dry-run` 预览路由、`--no-cache` 强制重跑），底层与 CI 共用 `scripts/change-impact.mjs`（可通过 `pnpm verify:impact` 查看受影响域与 crate 集合；CI 通过 `--event "${{ github.event_name }}"` 传入 PR/主干事件）：
     - 纯文档改动：仅运行轻量规范守卫（`pnpm guards:test`），跳过前后端编译与测试。
-    - 纯前端改动：仅运行前端 lint / knip / format / typecheck / test / build 与守卫，**严禁**触发 Rust 或 Windows 检查。
-    - 后端 crate 改动：按依赖图自动推导受影响 crate 及其上游传递依赖，仅对受影响集合运行 `cargo clippy` 与 `cargo nextest run`。
-    - 对话适配器脚本改动：运行 `pnpm conversation-adapters:check && pnpm conversation-adapters:test` 与守卫（若修改 `builtin-assets/adapters/common/` 内嵌脚本或清单，同步推导 `asset_core` 上游）。
+    - 纯前端改动：本地开发快轨仅运行前端 lint / format / typecheck / 关联单测（`--full`、全量触发或 CI 才跑完整 Vitest / knip / artifacts / build）与守卫，**严禁**触发 Rust 或 Windows 检查。
+    - 后端 crate 改动：按依赖图自动推导受影响 crate 及其上游传递依赖，仅对受影响集合运行 `cargo clippy` 与 `cargo nextest run`；变更 `Cargo.toml` / `Cargo.lock` 等构建输入时追加 `pnpm workspace-hack:check`。
+    - 对话适配器脚本改动：运行 `pnpm conversation-adapters:check && pnpm conversation-adapters:test` 与守卫（若修改 `builtin-assets/adapters/common/` 内嵌脚本或清单，同步推导 `asset_core` 上游）；对话适配器属于跨平台敏感路径，PR 阶段即触发 Windows 快轨。
     - 未知或共享根配置改动：按 fail-open 原则回退全量检查。
+  - **跨平台敏感路径路由与 Windows 快轨**：`pull_request` 下仅命中敏感路径或对话适配器时置 `run_windows=true`，纯前端（非窗口标题栏）、文档与普通后端 crate 改动跳过 Windows（普通后端收敛至主干合入后验证）；`push` 保留后端改动触发 Windows 的既有行为，未知/共享根配置仍 fail-open 全量：
+    - 桌面平台系统胶水：`desktop/src/adapters/platform*.rs`、`cli_tools*.rs`、`mod.rs`、`prompt_clipboard*.rs`、`desktop/src/state_invalidation/host*`。
+    - 挂载与部署实现：`backend/asset_core/src/application/mounting/**`、`domain/mounting/**`、`store/mounting/**`、`infrastructure/host_filesystem*`、`host_paths*`、`host_process*`、`path_utils*`、`project_path*`、`filesystem.rs`、`store/path_codec*`、`store/path_convergence.rs` 及桌面运行期挂载注册文件。
+    - 桌面主入口与原生窗口配置：`desktop/src/main.rs`、`desktop/src/bin/**`、`desktop/tauri.conf.json`、`desktop/tauri.windows.conf.json`、`desktop/capabilities/**`。
+    - 前端窗口标题栏/原生标题桥：`frontend/src/layouts/app/WindowTitleBar*`、`frontend/src/components/ui/NativeTitleBridge*`、`frontend/src/services/windowChrome.ts`、`frontend/src/services/appWindowIcon*`。
+    - 工作区构建与工具链配置：`Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`deny.toml`、`.config/**`、`workspace-hack/**`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`。
+    - 对话适配器与公共辅助脚本：`builtin-assets/adapters/**`（含 `common/`）以及 `scripts/conversation-adapter-*`、`scripts/*-conversation-adapter*`、`scripts/*-t3code-host*`、`scripts/conversation-payload-policy*` 等适配器校验/构建脚本。
+    - `run_windows` 是主 CI Windows 任务的唯一开关；主 `windows` 任务同时执行 Node 侧对话适配器校验与测试套件 `pnpm conversation-adapters:check && pnpm conversation-adapters:test`（Node 套件不受 nextest 测试组调度），而 Rust 测试仍沿用 `.config/nextest.toml` 中 `windows-process-heavy` 测试组的并发限流，消除此前只在 Linux 覆盖适配器套件的盲区。
+- **按需云端 Windows 验证与发布预检**：`.github/workflows/windows-on-demand.yml` 仅支持 `workflow_dispatch` 手工触发，输入 `target_crate`（后端 crate 名，如 `asset_core`）、`test_filter`（nextest `-E` 过滤表达式）、`run_conversation_adapters` 与 `build_preview`；`build_preview=true` 时构建并上传未签名便携预览包 `assetiweave-windows-portable-preview.zip`（`actions/upload-artifact`，不依赖发布签名私钥、不写入 Release），用于 Windows 真机验收自绘标题栏、拖拽与窗口缩放。发布流水线 `.github/workflows/release.yml` 由 `v*` 标签触发，支持稳定版与合法预发布标签（如 `v0.7.0-rc.1`，预发布发布不抢占 `latest`），并在 Windows / macOS / Linux 真实打包产物上执行 PE GUI 子系统断言与 `--startup-self-check` 冷启动冒烟。
+- **工作区依赖特性统一（workspace-hack）**：由 `cargo-hakari >= 0.9.22`（`dep-format-version = "4"`）维护 `workspace-hack/` 内部 crate 与 `.config/hakari.toml`，覆盖 Linux x86_64、macOS x86_64/aarch64 与 Windows x86_64，统一第三方依赖特性并集以消除切包重复编译。新增或调整依赖、工作区成员后运行 `cargo hakari generate` 与 `cargo hakari manage-deps --yes`，提交生成的 `workspace-hack/Cargo.toml` 及各成员 `Cargo.toml` 的依赖接线；**严禁手工编辑 `### BEGIN HAKARI SECTION` 与 `### END HAKARI SECTION` 之间的生成内容**。使用 `pnpm workspace-hack:check`（执行 `cargo hakari generate --diff`、`manage-deps --dry-run` 与 `verify`）防止漂移；修改 `Cargo.toml` / `Cargo.lock` 等工作区构建输入时 `verify:changed` 会纳入该检查，CI Rust 任务安装 `cargo-hakari` 并执行同一检查。
   - **最终集成与全量兜底**：子工作树与常规开发循环**禁止**无条件运行全工作区重型检查（`.claude/settings.json` 中的 `scripts/verify-hook.mjs` 默认拦截纯前端改动下的 Cargo 命令及未带放行变量的全工作区检查）；仅在最终集成收口或跨仓全量验证时显式携带 `ASSETIWEAVE_ALLOW_FULL_CHECK=1` 放行。
   - **Rust 集成测试入口白名单（防反弹守卫）**：全仓顶层集成测试二进制已物理收口为 `backend/asset_core/tests/{integration_tests.rs,providers_live_verify.rs}`、`backend/cli/tests/cli_tests.rs`、`backend/agent_providers/tests/real_host_probe.rs`（由 `scripts/check-rust-integration-entries.mjs` 纳入 `pnpm guards:test` 强校验）。新增集成测试必须下沉为对应聚合套件的子模块，严禁在 `tests/` 根目录新增散落入口。
 - **Worktree 本地 Runner 与多树隔离规范**：
@@ -42,11 +52,12 @@
 - **常用命令**：
   - 同源变更验证与工作树：`pnpm verify:changed`、`pnpm verify:impact`、`pnpm worktree:create` / `acquire` / `release` / `clean` / `list`。
   - 前端开发/校验：`pnpm dev`（纯前端预览，1420 端口）、`pnpm typecheck && pnpm test && pnpm build`。
-  - 桌面端联调：`pnpm tauri:dev`。
+  - 桌面端联调：`pnpm tauri:dev`（`pretauri:dev` 仅生成必要资源，不再递归扫描构建产物目录；预算与发布产物门禁仍通过 `pnpm artifacts:check` / `pnpm artifacts:guard` 显式执行）。
   - Rust 校验：`pnpm rust:fmt && pnpm rust:clippy && pnpm rust:test`（nextest 并行运行，禁止再用 `--test-threads=1` 串行压制；开发期配合 `ASSETIWEAVE_ALLOW_FULL_CHECK=1` 仅在最终集成使用）。
   - Rust 依赖门禁：`pnpm rust:deny`（cargo-deny advisories/bans）。
+  - 工作区特性统一校验：`pnpm workspace-hack:check`（需 `cargo-hakari >= 0.9.22`；自测 `pnpm workspace-hack:test`）。
   - 前端无用代码门禁：`pnpm knip`。
-  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、集成测试入口白名单与验证脚本自测）。
+  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、集成测试入口白名单、跨平台静态守卫（GUI 子系统属性/裸脚本执行/LF 行尾/分平台窗口配置）、PE 子系统校验与发布审计、workspace-hack 特性防漂移单测及验证脚本自测）。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
   - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机开发态升级 `aiwc conversation adapter upgrade --developer`、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。

@@ -2,6 +2,7 @@ use crate::backend::application::catalog::catalog_ops::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::Asset;
 use crate::backend::domain::mounting::{AssetMountStatus, PhysicalMountStateDto, TargetProfile};
+use crate::backend::infrastructure::host_filesystem::{HostFilesystem, SymlinkKind};
 use crate::backend::infrastructure::path_utils::display_path_or_original;
 use sqlx::SqlitePool;
 use std::{
@@ -9,7 +10,83 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Minimal symlink operations needed by mount deploy / repair / cleanup.
+///
+/// Production delegates to [`HostFilesystem`]; unit tests inject failures such
+/// as Windows unprivileged symlink creation (os error 1314) without needing an
+/// elevated host or real symlink privileges.
+pub(crate) trait MountLinkFs {
+    fn read_link(&self, path: &Path) -> AppResult<PathBuf>;
+    fn symlink_kind(&self, path: &Path) -> AppResult<SymlinkKind>;
+    /// Reports whether `path` is a symlink without following it; missing paths report `false`.
+    fn is_symlink(&self, path: &Path) -> AppResult<bool>;
+    fn remove_symlink(&self, path: &Path) -> AppResult<()>;
+    fn create_symlink(&self, source: &Path, target: &Path) -> AppResult<()>;
+    fn create_symlink_with_kind(
+        &self,
+        source: &Path,
+        target: &Path,
+        kind: SymlinkKind,
+    ) -> AppResult<()>;
+}
+
+pub(crate) struct HostMountLinkFs {
+    filesystem: HostFilesystem,
+}
+
+impl HostMountLinkFs {
+    fn current() -> Self {
+        Self {
+            filesystem: HostFilesystem::current(),
+        }
+    }
+}
+
+impl MountLinkFs for HostMountLinkFs {
+    fn read_link(&self, path: &Path) -> AppResult<PathBuf> {
+        self.filesystem.read_link(path).map_err(AppError::from)
+    }
+
+    fn symlink_kind(&self, path: &Path) -> AppResult<SymlinkKind> {
+        self.filesystem.symlink_kind(path).map_err(AppError::from)
+    }
+
+    fn is_symlink(&self, path: &Path) -> AppResult<bool> {
+        self.filesystem.is_symlink(path).map_err(AppError::from)
+    }
+
+    fn remove_symlink(&self, path: &Path) -> AppResult<()> {
+        self.filesystem.remove_symlink(path).map_err(AppError::from)
+    }
+
+    fn create_symlink(&self, source: &Path, target: &Path) -> AppResult<()> {
+        self.filesystem
+            .create_symlink(source, target)
+            .map_err(AppError::from)
+    }
+
+    fn create_symlink_with_kind(
+        &self,
+        source: &Path,
+        target: &Path,
+        kind: SymlinkKind,
+    ) -> AppResult<()> {
+        self.filesystem
+            .create_symlink_with_kind(source, target, kind)
+            .map_err(AppError::from)
+    }
+}
+
 pub fn create_mount_symlink(
+    asset: &Asset,
+    profile: &TargetProfile,
+    target_path: &Path,
+) -> AppResult<()> {
+    create_mount_symlink_with_fs(&HostMountLinkFs::current(), asset, profile, target_path)
+}
+
+pub(crate) fn create_mount_symlink_with_fs(
+    filesystem: &dyn MountLinkFs,
     asset: &Asset,
     profile: &TargetProfile,
     target_path: &Path,
@@ -29,10 +106,7 @@ pub fn create_mount_symlink(
         })
         .map_err(AppError::external)?;
     fs::create_dir_all(parent).map_err(AppError::external)?;
-    Ok(
-        crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
-            .create_symlink(&source_path, target_path)?,
-    )
+    filesystem.create_symlink(&source_path, target_path)
 }
 
 pub fn prepare_target_for_mount_symlink(asset: &Asset, target_path: &Path) -> AppResult<()> {
@@ -132,32 +206,79 @@ pub fn repair_mounted_symlink_to_real_source(
         return Ok(inspection);
     }
 
-    let previous_link = fs::read_link(&target_path).map_err(AppError::external)?;
-    let filesystem = crate::backend::infrastructure::host_filesystem::HostFilesystem::current();
+    let filesystem = HostMountLinkFs::current();
+    let previous_link = filesystem.read_link(&target_path)?;
     let previous_kind = filesystem.symlink_kind(&target_path)?;
-    filesystem.remove_symlink(&target_path)?;
-    if let Err(error) = filesystem.create_symlink(&expected_source_path, &target_path) {
-        filesystem
-            .create_symlink_with_kind(&previous_link, &target_path, previous_kind)
-            .ok();
-        return Err(AppError::from(error));
+    replace_mounted_symlink_with(
+        &filesystem,
+        &target_path,
+        &expected_source_path,
+        &previous_link,
+        previous_kind,
+        || {
+            let repaired =
+                crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
+            Ok(matches!(
+                repaired.state,
+                crate::backend::domain::PhysicalMountState::Mounted
+            ))
+        },
+    )?;
+
+    crate::backend::application::mounting::targeting::inspect_mount(profile, asset)
+}
+
+/// Replaces a mounted symlink with rollback on creation or verification failure.
+///
+/// If creating the expected link fails (for example Windows returns os error
+/// 1314 without Developer Mode / elevation), the previous link is restored so
+/// the mount target is never left in a broken state. A link that is created
+/// but fails verification is removed before restoring the previous link.
+pub(crate) fn replace_mounted_symlink_with<Verify>(
+    filesystem: &dyn MountLinkFs,
+    target_path: &Path,
+    expected_source_path: &Path,
+    previous_link: &Path,
+    previous_kind: SymlinkKind,
+    verify: Verify,
+) -> AppResult<()>
+where
+    Verify: FnOnce() -> AppResult<bool>,
+{
+    filesystem.remove_symlink(target_path)?;
+    if let Err(error) = filesystem.create_symlink(expected_source_path, target_path) {
+        restore_previous_link(filesystem, target_path, previous_link, previous_kind);
+        return Err(error);
     }
 
-    let repaired = crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
-    if !matches!(
-        repaired.state,
-        crate::backend::domain::PhysicalMountState::Mounted
-    ) {
-        filesystem.remove_symlink(&target_path).ok();
-        filesystem
-            .create_symlink_with_kind(&previous_link, &target_path, previous_kind)
-            .ok();
+    let verified = match verify() {
+        Ok(verified) => verified,
+        Err(error) => {
+            filesystem.remove_symlink(target_path).ok();
+            restore_previous_link(filesystem, target_path, previous_link, previous_kind);
+            return Err(error);
+        }
+    };
+    if !verified {
+        filesystem.remove_symlink(target_path).ok();
+        restore_previous_link(filesystem, target_path, previous_link, previous_kind);
         return Err(AppError::Conflict(format!(
             "ghost symlink repair verification failed: {}",
-            repaired.target_path
+            target_path.display()
         )));
     }
-    Ok(repaired)
+    Ok(())
+}
+
+fn restore_previous_link(
+    filesystem: &dyn MountLinkFs,
+    target_path: &Path,
+    previous_link: &Path,
+    previous_kind: SymlinkKind,
+) {
+    filesystem
+        .create_symlink_with_kind(previous_link, target_path, previous_kind)
+        .ok();
 }
 
 pub fn ensure_target_within_profile(profile: &TargetProfile, target_path: &Path) -> AppResult<()> {
@@ -174,22 +295,28 @@ pub fn ensure_target_within_profile(profile: &TargetProfile, target_path: &Path)
 }
 
 pub fn remove_created_mount_symlink(target_path: &Path) -> AppResult<()> {
-    let metadata = fs::symlink_metadata(target_path).map_err(AppError::external)?;
-    if !metadata.file_type().is_symlink() {
+    remove_created_mount_symlink_with_fs(&HostMountLinkFs::current(), target_path)
+}
+
+pub(crate) fn remove_created_mount_symlink_with_fs(
+    filesystem: &dyn MountLinkFs,
+    target_path: &Path,
+) -> AppResult<()> {
+    if !filesystem.is_symlink(target_path)? {
         return Ok(());
     }
-    Ok(
-        crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
-            .remove_symlink(target_path)?,
-    )
+    filesystem.remove_symlink(target_path)
 }
 
 pub fn remove_mounted_symlink(target_path: &str) -> AppResult<()> {
-    let path = Path::new(target_path);
-    Ok(
-        crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
-            .remove_symlink(path)?,
-    )
+    remove_mounted_symlink_with_fs(&HostMountLinkFs::current(), Path::new(target_path))
+}
+
+pub(crate) fn remove_mounted_symlink_with_fs(
+    filesystem: &dyn MountLinkFs,
+    target_path: &Path,
+) -> AppResult<()> {
+    filesystem.remove_symlink(target_path)
 }
 
 pub async fn sync_asset_mount_observations(
@@ -286,3 +413,7 @@ pub fn asset_mount_status(
         linked_source: inspection.linked_source,
     }
 }
+
+#[cfg(test)]
+#[path = "mount_symlinks_tests.rs"]
+mod tests;

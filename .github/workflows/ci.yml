@@ -52,12 +52,14 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             node scripts/change-impact.mjs \
+              --event "${{ github.event_name }}" \
               --base "${{ github.event.pull_request.base.sha }}" \
               --head "${{ github.sha }}" \
               --github-output "$GITHUB_OUTPUT" \
               --format text
           else
             node scripts/change-impact.mjs \
+              --event "${{ github.event_name }}" \
               --base "${{ github.event.before }}" \
               --head "${{ github.sha }}" \
               --github-output "$GITHUB_OUTPUT" \
@@ -220,11 +222,11 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      - name: Install cargo-nextest and cargo-deny
+      - name: Install cargo-nextest, cargo-deny, and cargo-hakari
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
         uses: taiki-e/install-action@v2
         with:
-          tool: nextest,cargo-deny
+          tool: nextest,cargo-deny,cargo-hakari
 
       - name: Cache Rust
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
@@ -233,6 +235,10 @@ jobs:
           workspaces: |
             . -> target
             desktop -> target
+
+      - name: Check workspace-hack feature unification
+        if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_cli_e2e == 'true'
+        run: pnpm workspace-hack:check
 
       - name: Check Rust formatting
         if: needs.changes.outputs.run_rust == 'true'
@@ -357,6 +363,12 @@ jobs:
 
       - name: Test frontend
         run: pnpm test
+
+      - name: Check conversation adapter packages
+        run: pnpm conversation-adapters:check
+
+      - name: Test conversation adapters
+        run: pnpm conversation-adapters:test
 
       - name: Build frontend
         run: pnpm build
