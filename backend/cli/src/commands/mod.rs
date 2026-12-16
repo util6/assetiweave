@@ -3,6 +3,7 @@ mod conversation;
 mod memory;
 mod provider;
 mod skill;
+mod skill_group;
 mod source;
 mod system;
 
