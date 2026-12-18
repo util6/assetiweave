@@ -80,14 +80,14 @@ async fn application_profile_persistence_normalizes_paths_around_store_access() 
     crate::backend::store::upsert_profile_sqlx(database.pool(), &profile)
         .await
         .expect("seed an existing profile with an absolute path");
-    let loaded = load_target_profile_sqlx(database.pool(), "default", &profile.id)
+    let loaded = load_target_profile_sqlx(database.pool(), &profile.id)
         .await
         .expect("load profile through application")
         .expect("profile exists");
     assert_eq!(loaded.target_paths, vec!["~/.codex/skills"]);
 
     profile.target_paths = vec![home_target];
-    upsert_target_profile_sqlx(database.pool(), "default", &profile)
+    upsert_target_profile_sqlx(database.pool(), &profile)
         .await
         .expect("upsert profile through application");
     let persisted = crate::backend::store::load_profile_sqlx(database.pool(), &profile.id)
@@ -249,11 +249,12 @@ async fn update_profile_never_persists_display_target_paths() {
         .await
         .expect("save round-tripped profile");
 
-    let payload: String = sqlx::query_scalar("SELECT payload FROM profiles WHERE id = ?1")
-        .bind("custom-app")
-        .fetch_one(service.db.pool())
-        .await
-        .expect("read raw profile payload");
+    let payload: String =
+        sqlx::query_scalar("SELECT config_json FROM skill_mount_targets WHERE id = ?1")
+            .bind("custom-app")
+            .fetch_one(service.db.pool())
+            .await
+            .expect("read raw target config_json");
 
     assert!(
         !payload.contains("display_target_paths"),
@@ -296,9 +297,9 @@ async fn unchanged_profile_with_display_paths_does_not_bump_asset_sources() {
     let after = service.state_revisions().await.expect("read revisions");
 
     assert_eq!(
-        after.revision(StateDomain::AssetSources),
-        baseline.revision(StateDomain::AssetSources),
-        "an unchanged save carrying a derived display path must not advance asset_sources"
+        after.revision(StateDomain::Skills),
+        baseline.revision(StateDomain::Skills),
+        "an unchanged save carrying a derived display path must not advance skills"
     );
 
     drop(service);
@@ -312,7 +313,7 @@ async fn unchanged_profile_with_display_paths_does_not_bump_asset_sources() {
 async fn profile_create_update_delete_each_bump_asset_sources_once() {
     let (service, root) = open_isolated_service("lifecycle").await;
     let baseline = service.state_revisions().await.expect("read baseline");
-    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+    let asset_baseline = baseline.revision(StateDomain::Skills);
 
     let created = service
         .create_profile(display_profile_input(
@@ -323,9 +324,9 @@ async fn profile_create_update_delete_each_bump_asset_sources_once() {
         .expect("create profile");
     let after_create = service.state_revisions().await.expect("read revisions");
     assert_eq!(
-        after_create.revision(StateDomain::AssetSources),
+        after_create.revision(StateDomain::Skills),
         asset_baseline + 1,
-        "create_profile advances asset_sources exactly once"
+        "create_profile advances skills exactly once"
     );
 
     // Saving byte-identical content is a no-op: the stored row did not change,
@@ -336,9 +337,9 @@ async fn profile_create_update_delete_each_bump_asset_sources_once() {
         .expect("re-save identical profile");
     let after_identical = service.state_revisions().await.expect("read revisions");
     assert_eq!(
-        after_identical.revision(StateDomain::AssetSources),
+        after_identical.revision(StateDomain::Skills),
         asset_baseline + 1,
-        "an unchanged update must not advance asset_sources"
+        "an unchanged update must not advance skills"
     );
 
     let mut renamed = created.clone();
@@ -349,9 +350,9 @@ async fn profile_create_update_delete_each_bump_asset_sources_once() {
         .expect("update profile");
     let after_update = service.state_revisions().await.expect("read revisions");
     assert_eq!(
-        after_update.revision(StateDomain::AssetSources),
+        after_update.revision(StateDomain::Skills),
         asset_baseline + 2,
-        "a real content change advances asset_sources exactly once"
+        "a real content change advances skills exactly once"
     );
 
     service
@@ -360,9 +361,9 @@ async fn profile_create_update_delete_each_bump_asset_sources_once() {
         .expect("delete profile");
     let after_delete = service.state_revisions().await.expect("read revisions");
     assert_eq!(
-        after_delete.revision(StateDomain::AssetSources),
+        after_delete.revision(StateDomain::Skills),
         asset_baseline + 3,
-        "delete_profile advances asset_sources exactly once"
+        "delete_profile advances skills exactly once"
     );
 
     for domain in [
@@ -419,9 +420,9 @@ async fn failed_profile_write_leaves_asset_sources_revision_unchanged() {
 
     let after = service.state_revisions().await.expect("read revisions");
     assert_eq!(
-        after.revision(StateDomain::AssetSources),
-        baseline.revision(StateDomain::AssetSources),
-        "a rejected profile write must not advance asset_sources"
+        after.revision(StateDomain::Skills),
+        baseline.revision(StateDomain::Skills),
+        "a rejected profile write must not advance skills"
     );
 
     drop(service);
@@ -437,7 +438,7 @@ async fn ensure_profile_can_be_deleted_allows_unmounted_profile() {
     let database = Database::open_async(&db_path).await.expect("open database");
 
     // Deleting default profile should be rejected:
-    let default_err = ensure_profile_can_be_deleted_sqlx(database.pool(), "default", "codex")
+    let default_err = ensure_profile_can_be_deleted_sqlx(database.pool(), "codex")
         .await
         .expect_err("default profile cannot be deleted");
     assert!(default_err
@@ -446,7 +447,7 @@ async fn ensure_profile_can_be_deleted_allows_unmounted_profile() {
 
     // Deleting custom unmounted profile should succeed:
     let result =
-        ensure_profile_can_be_deleted_sqlx(database.pool(), "default", "custom-profile").await;
+        ensure_profile_can_be_deleted_sqlx(database.pool(), "custom-profile").await;
     assert!(
         result.is_ok(),
         "unmounted profile must be allowed to be deleted"

@@ -6,7 +6,7 @@ fn domain_identifiers_are_stable_and_round_trip() {
         (StateDomain::Conversations, "conversations"),
         (StateDomain::Adapters, "adapters"),
         (StateDomain::Accounts, "accounts"),
-        (StateDomain::AssetSources, "asset_sources"),
+        (StateDomain::Skills, "skills"),
         (StateDomain::Settings, "settings"),
     ];
     assert_eq!(StateDomain::ALL.len(), expected.len());
@@ -37,7 +37,7 @@ fn snapshot_reports_missing_domains_as_zero() {
             (StateDomain::Conversations, 0),
             (StateDomain::Adapters, 7),
             (StateDomain::Accounts, 0),
-            (StateDomain::AssetSources, 0),
+            (StateDomain::Skills, 0),
             (StateDomain::Settings, 0),
         ]
     );

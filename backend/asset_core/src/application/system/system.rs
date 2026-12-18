@@ -87,13 +87,13 @@ impl AppService {
     pub async fn overview(&self) -> AppResult<AppOverview> {
         let pool = self.db.pool();
         Ok(AppOverview {
-            source_count: crate::backend::store::count_rows_sqlx(pool, "sources")
+            source_count: crate::backend::store::count_rows_sqlx(pool, "skill_sources")
                 .await
                 .map_err(AppError::external)?,
-            asset_count: crate::backend::store::count_rows_sqlx(pool, "assets")
+            asset_count: crate::backend::store::count_rows_sqlx(pool, "skills")
                 .await
                 .map_err(AppError::external)?,
-            profile_count: crate::backend::store::count_rows_sqlx(pool, "profiles")
+            profile_count: crate::backend::store::count_rows_sqlx(pool, "skill_mount_targets")
                 .await
                 .map_err(AppError::external)?,
             last_scan_status: crate::backend::store::latest_scan_status_sqlx(pool)
@@ -292,7 +292,6 @@ impl AppService {
         let backup_root =
             crate::backend::application::catalog::catalog_ops::skill_backup_root_with_home_sqlx(
                 self.db.pool(),
-                "default",
                 Some(&home),
             )
             .await?;
@@ -300,7 +299,7 @@ impl AppService {
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
         let pool = self.db.pool();
-        let source_count = crate::backend::store::count_rows_sqlx(pool, "sources")
+        let source_count = crate::backend::store::count_rows_sqlx(pool, "skill_sources")
             .await
             .map_err(AppError::external)?;
         Ok(json!({

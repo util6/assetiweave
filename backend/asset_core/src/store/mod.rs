@@ -51,5 +51,9 @@ mod migrations_254_tests;
 mod migrations_389_tests;
 
 #[cfg(test)]
+#[path = "migrations_476_tests.rs"]
+mod migrations_476_tests;
+
+#[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;

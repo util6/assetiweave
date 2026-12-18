@@ -128,8 +128,8 @@ fn seed_group(sandbox: &Sandbox, group_id: &str, name: &str, member_asset_id: &s
             .await
             .expect("connect isolated sqlite db");
         sqlx::query(
-            "INSERT INTO asset_groups (id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload, created_at, updated_at) \
-             VALUES (?1, ?2, NULL, '#10b981', 'skill', NULL, NULL, 1, 0, ?3, ?4, ?4)",
+            "INSERT INTO skill_groups (id, name, description, color, display_icon, icon_svg, enabled, sort_order, rules_json, created_at, updated_at) \
+             VALUES (?1, ?2, NULL, '#10b981', NULL, NULL, 1, 0, ?3, ?4, ?4)",
         )
         .bind(group_id)
         .bind(name)
@@ -139,7 +139,7 @@ fn seed_group(sandbox: &Sandbox, group_id: &str, name: &str, member_asset_id: &s
         .await
         .expect("insert asset group");
         sqlx::query(
-            "INSERT INTO asset_group_members (group_id, asset_id, created_at) VALUES (?1, ?2, ?3)",
+            "INSERT INTO skill_group_members (group_id, skill_id, created_at) VALUES (?1, ?2, ?3)",
         )
         .bind(group_id)
         .bind(member_asset_id)
@@ -160,7 +160,7 @@ fn rename_group(sandbox: &Sandbox, group_id: &str, name: &str) {
         let pool = sqlx::SqlitePool::connect(&url)
             .await
             .expect("connect isolated sqlite db");
-        sqlx::query("UPDATE asset_groups SET name = ?1 WHERE id = ?2")
+        sqlx::query("UPDATE skill_groups SET name = ?1 WHERE id = ?2")
             .bind(name)
             .bind(group_id)
             .execute(&pool)
@@ -191,6 +191,11 @@ fn seed_custom_profile(
         "safety": {"allow_remove": false, "allow_overwrite": false}
     })
     .to_string();
+    let column_strategy = match strategy {
+        "copy_to_target" | "copy" => "copy_to_target",
+        "manifest_reference" | "config_merge" => "manifest_reference",
+        _ => "symlink_to_source",
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -200,12 +205,22 @@ fn seed_custom_profile(
         let pool = sqlx::SqlitePool::connect(&url)
             .await
             .expect("connect isolated sqlite db");
-        sqlx::query("INSERT INTO profiles (id, payload) VALUES (?1, ?2)")
-            .bind(id)
-            .bind(payload)
-            .execute(&pool)
-            .await
-            .expect("insert custom profile");
+        sqlx::query(
+            "INSERT INTO skill_mount_targets (
+                id, name, provider_id, strategy, target_dir,
+                enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
+             ) VALUES (?1, ?2, 'custom', ?3, ?4, ?5, 0, 0, ?6, ?7, ?7)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(column_strategy)
+        .bind(target_path)
+        .bind(if enabled { 1_i64 } else { 0_i64 })
+        .bind(payload)
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .expect("insert custom profile");
     });
 }
 
@@ -220,8 +235,8 @@ fn seed_mount(sandbox: &Sandbox, asset_id: &str, profile_id: &str) {
             .await
             .expect("connect isolated sqlite db");
         sqlx::query(
-            "INSERT INTO asset_mounts (asset_id, profile_id, enabled, strategy, created_at, updated_at) \
-             VALUES (?1, ?2, 1, 'symlink_to_source', ?3, ?3)",
+            "INSERT INTO skill_mounts (skill_id, target_id, enabled, created_at, updated_at) \
+             VALUES (?1, ?2, 1, ?3, ?3)",
         )
         .bind(asset_id)
         .bind(profile_id)
@@ -485,7 +500,7 @@ fn profile_list_reads_persisted_profiles_with_custom_profile_and_mount_count() {
         "custom-disabled",
         "Dormant Custom",
         false,
-        "render",
+        "config_merge",
         "~/dormant-skills",
     );
     seed_mount(&sandbox, &asset_id, "custom-team");
@@ -512,7 +527,7 @@ fn profile_list_reads_persisted_profiles_with_custom_profile_and_mount_count() {
         .find(|row| row["id"] == "custom-disabled")
         .expect("disabled custom profile present");
     assert_eq!(dormant["enabled"], false);
-    assert_eq!(dormant["deployment_strategy"], "render");
+    assert_eq!(dormant["deployment_strategy"], "config_merge");
     assert!(!dormant["display_target_paths"]
         .as_array()
         .unwrap()
@@ -618,11 +633,11 @@ fn asset_mount_states(sandbox: &Sandbox) -> Vec<(String, String, bool)> {
             .await
             .expect("connect isolated sqlite db");
         let rows = sqlx::query_as::<_, (String, String, i64)>(
-            "SELECT asset_id, profile_id, enabled FROM asset_mounts ORDER BY asset_id, profile_id",
+            "SELECT skill_id, target_id, enabled FROM skill_mounts ORDER BY skill_id, target_id",
         )
         .fetch_all(&pool)
         .await
-        .expect("query asset_mounts");
+        .expect("query skill_mounts");
         rows.into_iter()
             .map(|(asset_id, profile_id, enabled)| (asset_id, profile_id, enabled != 0))
             .collect()
@@ -640,8 +655,8 @@ fn seed_group_with_members(sandbox: &Sandbox, group_id: &str, name: &str, member
             .await
             .expect("connect isolated sqlite db");
         sqlx::query(
-            "INSERT INTO asset_groups (id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload, created_at, updated_at) \
-             VALUES (?1, ?2, NULL, '#10b981', 'skill', NULL, NULL, 1, 0, ?3, ?4, ?4)",
+            "INSERT INTO skill_groups (id, name, description, color, display_icon, icon_svg, enabled, sort_order, rules_json, created_at, updated_at) \
+             VALUES (?1, ?2, NULL, '#10b981', NULL, NULL, 1, 0, ?3, ?4, ?4)",
         )
         .bind(group_id)
         .bind(name)
@@ -652,7 +667,7 @@ fn seed_group_with_members(sandbox: &Sandbox, group_id: &str, name: &str, member
         .expect("insert asset group");
         for member_id in member_ids {
             sqlx::query(
-                "INSERT INTO asset_group_members (group_id, asset_id, created_at) VALUES (?1, ?2, ?3)",
+                "INSERT INTO skill_group_members (group_id, skill_id, created_at) VALUES (?1, ?2, ?3)",
             )
             .bind(group_id)
             .bind(*member_id)
@@ -1429,7 +1444,7 @@ fn skill_backup_succeeds_for_app_local_skill_when_library_wins_dedup() {
             .await
             .expect("connect isolated sqlite db");
         sqlx::query(
-            "UPDATE sources SET source_origin = 'app_local', origin_app_kind = 'codex' WHERE id = ?1",
+            "UPDATE skill_sources SET origin_type = 'app_import', provider_id = 'codex' WHERE id = ?1",
         )
         .bind(&source_id)
         .execute(&pool)

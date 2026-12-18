@@ -57,7 +57,7 @@ async fn reading_unwritten_domains_reports_zero_for_every_domain() {
     assert_eq!(revisions.revision(StateDomain::Conversations), 0);
     assert_eq!(revisions.revision(StateDomain::Adapters), 0);
     assert_eq!(revisions.revision(StateDomain::Accounts), 0);
-    assert_eq!(revisions.revision(StateDomain::AssetSources), 0);
+    assert_eq!(revisions.revision(StateDomain::Skills), 0);
     assert_eq!(revisions.revision(StateDomain::Settings), 0);
     assert_eq!(revisions.entries().count(), 5);
 }
@@ -176,10 +176,31 @@ async fn a_rolled_back_business_write_never_advances_the_revision() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn mount_intent_writes_bump_only_asset_sources() {
+async fn mount_intent_writes_bump_only_skills() {
     use crate::backend::domain::DeploymentStrategy;
 
     let pool = create_test_pool().await;
+    sqlx::query(
+        "INSERT INTO skill_sources (id, name, origin_type, root_path, created_at, updated_at)
+         VALUES ('source-a', 'source-a', 'local_folder', '/tmp/source-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed skill source");
+    sqlx::query(
+        "INSERT INTO skills (id, source_id, slug, name, relative_path, stored_path, discovered_at, updated_at)
+         VALUES ('asset-a', 'source-a', 'asset-a', 'asset-a', 'asset-a', '/tmp/source-a/asset-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed skill");
+    sqlx::query(
+        "INSERT INTO skill_mount_targets (id, name, provider_id, strategy, target_dir, created_at, updated_at)
+         VALUES ('profile-a', 'Profile A', 'generic', 'symlink_to_source', '/tmp/target-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed mount target");
     let baseline = load_state_revisions_sqlx(&pool).await.unwrap();
     crate::backend::store::set_asset_mount_sqlx(
         &pool,
@@ -193,8 +214,8 @@ async fn mount_intent_writes_bump_only_asset_sources() {
 
     let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     assert_eq!(
-        revisions.revision(StateDomain::AssetSources),
-        baseline.revision(StateDomain::AssetSources) + 1
+        revisions.revision(StateDomain::Skills),
+        baseline.revision(StateDomain::Skills) + 1
     );
     for domain in [
         StateDomain::Conversations,

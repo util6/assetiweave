@@ -19,8 +19,10 @@ use super::path_codec::normalize_path_for_storage;
 use crate::backend::store::{StoreError, StoreResult};
 
 /// 「应用状态」语义的单值路径列。
-const SCALAR_PATH_COLUMNS: [(&str, &str); 4] = [
-    ("assets", "stored_path"),
+const SCALAR_PATH_COLUMNS: [(&str, &str); 6] = [
+    ("skills", "stored_path"),
+    ("skill_sources", "root_path"),
+    ("skill_mount_targets", "target_dir"),
     ("conversation_sessions", "project_path"),
     ("conversation_sessions", "last_cwd"),
     ("conversation_sessions", "source_locator"),

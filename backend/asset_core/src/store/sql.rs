@@ -1,238 +1,233 @@
 pub const LIST_SOURCES: &str = r#"
-SELECT id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_root,
-       origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
+SELECT id, name, origin_type, provider_id, root_path, repo_root, scan_subpath,
+       include_globs_json, exclude_globs_json, enabled, priority,
        last_scanned_at, last_scan_status
-FROM sources
+FROM skill_sources
 ORDER BY priority ASC, name ASC
 "#;
 
-pub const LIST_SKILL_SOURCES: &str = r#"
-SELECT id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_root,
-       origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
-       last_scanned_at, last_scan_status
-FROM sources
-WHERE scanner_kind = 'skill'
-ORDER BY priority ASC, name ASC
-"#;
+pub const LIST_SKILL_SOURCES: &str = LIST_SOURCES;
 
 pub const LOAD_SOURCE: &str = r#"
-SELECT id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_root,
-       origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
+SELECT id, name, origin_type, provider_id, root_path, repo_root, scan_subpath,
+       include_globs_json, exclude_globs_json, enabled, priority,
        last_scanned_at, last_scan_status
-FROM sources
+FROM skill_sources
 WHERE id = ?1
 "#;
 
 pub const LIST_ASSETS: &str = r#"
-SELECT id, source_id, name, kind, format, relative_path, stored_path,
-       entry_file, description, content_hash, discovered_at, updated_at,
-       detector_id, detector_version
-FROM assets
-ORDER BY name ASC
-"#;
-
-pub const LIST_ASSETS_BY_KIND: &str = r#"
-SELECT id, source_id, name, kind, format, relative_path, stored_path,
-       entry_file, description, content_hash, discovered_at, updated_at,
-       detector_id, detector_version
-FROM assets
-WHERE kind = ?1
+SELECT id, source_id, name, relative_path, stored_path,
+       entry_file, description, content_hash, discovered_at, updated_at
+FROM skills
 ORDER BY name ASC
 "#;
 
 pub const LOAD_ASSET: &str = r#"
-SELECT id, source_id, name, kind, format, relative_path, stored_path,
-       entry_file, description, content_hash, discovered_at, updated_at,
-       detector_id, detector_version
-FROM assets
+SELECT id, source_id, name, relative_path, stored_path,
+       entry_file, description, content_hash, discovered_at, updated_at
+FROM skills
 WHERE id = ?1
 "#;
 
-pub const LIST_PROFILES: &str = "SELECT payload FROM profiles ORDER BY id ASC";
-pub const LOAD_PROFILE: &str = "SELECT payload FROM profiles WHERE id = ?1";
+pub const LIST_SKILL_IDS_BY_SOURCE: &str = "SELECT id FROM skills WHERE source_id = ?1";
+
+pub const DELETE_SKILL_BY_ID: &str = "DELETE FROM skills WHERE id = ?1";
+
+pub const UPSERT_SKILL: &str = r#"
+INSERT INTO skills (
+    id, source_id, slug, name, relative_path, stored_path,
+    entry_file, description, invocation_mode, content_hash, metadata_json,
+    discovered_at, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'auto', ?9, '{}', ?10, ?11)
+ON CONFLICT(id) DO UPDATE SET
+    source_id = excluded.source_id,
+    slug = excluded.slug,
+    name = excluded.name,
+    relative_path = excluded.relative_path,
+    stored_path = excluded.stored_path,
+    entry_file = excluded.entry_file,
+    description = excluded.description,
+    content_hash = excluded.content_hash,
+    updated_at = excluded.updated_at
+"#;
+
+pub const LIST_PROFILES: &str = r#"
+SELECT id, name, provider_id, strategy, target_dir, enabled, allow_remove, allow_overwrite, config_json
+FROM skill_mount_targets
+ORDER BY id ASC
+"#;
+
+pub const LOAD_PROFILE: &str = r#"
+SELECT id, name, provider_id, strategy, target_dir, enabled, allow_remove, allow_overwrite, config_json
+FROM skill_mount_targets
+WHERE id = ?1
+"#;
 
 pub use super::sql_system::*;
 
 pub const LIST_ASSET_MOUNTS: &str = r#"
-SELECT asset_id, profile_id, enabled, strategy, created_at, updated_at
-FROM asset_mounts
-WHERE (?1 IS NULL OR asset_id = ?1)
-ORDER BY asset_id ASC, profile_id ASC
+SELECT m.skill_id, m.target_id, m.enabled, t.strategy, m.created_at, m.updated_at
+FROM skill_mounts m
+JOIN skill_mount_targets t ON t.id = m.target_id
+WHERE (?1 IS NULL OR m.skill_id = ?1)
+ORDER BY m.skill_id ASC, m.target_id ASC
 "#;
 
 pub const LIST_ENABLED_ASSET_MOUNTS: &str = r#"
-SELECT asset_id, profile_id, enabled, strategy, created_at, updated_at
-FROM asset_mounts
-WHERE enabled = 1 AND (?1 IS NULL OR profile_id = ?1)
-ORDER BY profile_id ASC, asset_id ASC
-"#;
-
-pub const DELETE_ORPHAN_ASSET_MOUNTS: &str = r#"
-DELETE FROM asset_mounts
-WHERE NOT EXISTS (
-    SELECT 1 FROM assets
-    WHERE assets.id = asset_mounts.asset_id
-)
+SELECT m.skill_id, m.target_id, m.enabled, t.strategy, m.created_at, m.updated_at
+FROM skill_mounts m
+JOIN skill_mount_targets t ON t.id = m.target_id
+WHERE m.enabled = 1 AND (?1 IS NULL OR m.target_id = ?1)
+ORDER BY m.target_id ASC, m.skill_id ASC
 "#;
 
 pub const GET_ASSET_MOUNT: &str = r#"
-SELECT asset_id, profile_id, enabled, strategy, created_at, updated_at
-FROM asset_mounts
-WHERE asset_id = ?1 AND profile_id = ?2
+SELECT m.skill_id, m.target_id, m.enabled, t.strategy, m.created_at, m.updated_at
+FROM skill_mounts m
+JOIN skill_mount_targets t ON t.id = m.target_id
+WHERE m.skill_id = ?1 AND m.target_id = ?2
 "#;
 
 pub const GET_ASSET_MOUNT_CREATED_AT: &str = r#"
 SELECT created_at
-FROM asset_mounts
-WHERE asset_id = ?1 AND profile_id = ?2
+FROM skill_mounts
+WHERE skill_id = ?1 AND target_id = ?2
 "#;
 
 pub const UPSERT_ASSET_MOUNT: &str = r#"
-INSERT INTO asset_mounts (
-    asset_id, profile_id, enabled, strategy, created_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-ON CONFLICT(asset_id, profile_id) DO UPDATE SET
+INSERT INTO skill_mounts (
+    skill_id, target_id, enabled, created_at, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT(skill_id, target_id) DO UPDATE SET
     enabled = excluded.enabled,
-    strategy = excluded.strategy,
     updated_at = excluded.updated_at
 "#;
 
 pub const DISABLE_ASSET_MOUNT_IF_ENABLED: &str = r#"
-UPDATE asset_mounts
+UPDATE skill_mounts
 SET enabled = 0, updated_at = ?3
-WHERE asset_id = ?1 AND profile_id = ?2 AND enabled = 1
+WHERE skill_id = ?1 AND target_id = ?2 AND enabled = 1
 "#;
 
-pub const LIST_ASSET_GROUPS_BY_KIND: &str = r#"
-SELECT id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload,
+pub const LIST_ASSET_GROUPS: &str = r#"
+SELECT id, name, description, color, display_icon, icon_svg, enabled, sort_order, rules_json,
        created_at, updated_at
-FROM asset_groups
-WHERE asset_kind = ?1
+FROM skill_groups
 ORDER BY sort_order ASC, name ASC
 "#;
 
 pub const GET_ASSET_GROUP: &str = r#"
-SELECT id, name, description, color, asset_kind, display_icon, icon_svg, enabled, sort_order, rules_payload,
+SELECT id, name, description, color, display_icon, icon_svg, enabled, sort_order, rules_json,
        created_at, updated_at
-FROM asset_groups
+FROM skill_groups
 WHERE id = ?1
 "#;
 
 pub const UPSERT_ASSET_GROUP: &str = r#"
-INSERT INTO asset_groups (
-    id, name, description, color, asset_kind, display_icon, icon_svg, enabled,
-    sort_order, rules_payload, created_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+INSERT INTO skill_groups (
+    id, name, description, color, display_icon, icon_svg, enabled,
+    sort_order, rules_json, created_at, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     description = excluded.description,
     color = excluded.color,
-    asset_kind = excluded.asset_kind,
     display_icon = excluded.display_icon,
     icon_svg = excluded.icon_svg,
     enabled = excluded.enabled,
     sort_order = excluded.sort_order,
-    rules_payload = excluded.rules_payload,
+    rules_json = excluded.rules_json,
     updated_at = excluded.updated_at
 "#;
 
-pub const DELETE_ASSET_GROUP: &str = "DELETE FROM asset_groups WHERE id = ?1";
+pub const DELETE_ASSET_GROUP: &str = "DELETE FROM skill_groups WHERE id = ?1";
 
-pub const DELETE_ASSET_GROUP_MEMBERS: &str = "DELETE FROM asset_group_members WHERE group_id = ?1";
+pub const DELETE_ASSET_GROUP_MEMBERS: &str = "DELETE FROM skill_group_members WHERE group_id = ?1";
 
 pub const INSERT_ASSET_GROUP_MEMBER: &str = r#"
-INSERT INTO asset_group_members (group_id, asset_id, created_at)
+INSERT INTO skill_group_members (group_id, skill_id, created_at)
 VALUES (?1, ?2, ?3)
-ON CONFLICT(group_id, asset_id) DO NOTHING
+ON CONFLICT(group_id, skill_id) DO NOTHING
 "#;
 
 pub const LIST_ASSET_GROUP_MEMBERS: &str = r#"
-SELECT group_id, asset_id
-FROM asset_group_members
-ORDER BY group_id ASC, asset_id ASC
-"#;
-
-pub const DELETE_ORPHAN_ASSET_GROUP_MEMBERS: &str = r#"
-DELETE FROM asset_group_members
-WHERE NOT EXISTS (
-    SELECT 1 FROM asset_groups
-    WHERE asset_groups.id = asset_group_members.group_id
-) OR NOT EXISTS (
-    SELECT 1 FROM assets
-    WHERE assets.id = asset_group_members.asset_id
-)
+SELECT group_id, skill_id
+FROM skill_group_members
+ORDER BY group_id ASC, skill_id ASC
 "#;
 
 pub const UPSERT_SOURCE: &str = r#"
-INSERT INTO sources (
-    id, name, kind, root_path, scanner_kind, source_origin, repo_root, scan_root,
-    origin_app_kind, origin_provider_id, include_globs, exclude_globs, default_kind, enabled, priority,
-    last_scanned_at, last_scan_status
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+INSERT INTO skill_sources (
+    id, name, origin_type, provider_id, root_path, repo_root, scan_subpath,
+    include_globs_json, exclude_globs_json, enabled, priority,
+    last_scanned_at, last_scan_status, created_at, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
-    kind = excluded.kind,
+    origin_type = excluded.origin_type,
+    provider_id = excluded.provider_id,
     root_path = excluded.root_path,
-    scanner_kind = excluded.scanner_kind,
-    source_origin = excluded.source_origin,
     repo_root = excluded.repo_root,
-    scan_root = excluded.scan_root,
-    origin_app_kind = excluded.origin_app_kind,
-    origin_provider_id = excluded.origin_provider_id,
-    include_globs = excluded.include_globs,
-    exclude_globs = excluded.exclude_globs,
-    default_kind = excluded.default_kind,
+    scan_subpath = excluded.scan_subpath,
+    include_globs_json = excluded.include_globs_json,
+    exclude_globs_json = excluded.exclude_globs_json,
     enabled = excluded.enabled,
     priority = excluded.priority,
     last_scanned_at = excluded.last_scanned_at,
-    last_scan_status = excluded.last_scan_status
+    last_scan_status = excluded.last_scan_status,
+    updated_at = excluded.updated_at
 "#;
 
-pub const DELETE_SOURCE: &str = "DELETE FROM sources WHERE id = ?1";
+pub const DELETE_SOURCE: &str = "DELETE FROM skill_sources WHERE id = ?1";
 
 pub const UPSERT_PROFILE: &str = r#"
-INSERT INTO profiles (id, payload)
-VALUES (?1, ?2)
-ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+INSERT INTO skill_mount_targets (
+    id, name, provider_id, scope, workspace_root, strategy, target_dir,
+    enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
+) VALUES (?1, ?2, ?3, 'global', NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+ON CONFLICT(id) DO UPDATE SET
+    name = excluded.name,
+    provider_id = excluded.provider_id,
+    strategy = excluded.strategy,
+    target_dir = excluded.target_dir,
+    enabled = excluded.enabled,
+    allow_remove = excluded.allow_remove,
+    allow_overwrite = excluded.allow_overwrite,
+    config_json = excluded.config_json,
+    updated_at = excluded.updated_at
 "#;
 
-pub const DELETE_PROFILE: &str = "DELETE FROM profiles WHERE id = ?1";
-
-pub const DELETE_APP_SHORTCUT_BY_PROFILE: &str =
-    "DELETE FROM app_shortcut_items WHERE profile_id = ?1";
-
-pub const DELETE_ASSET_MOUNTS_BY_PROFILE: &str = "DELETE FROM asset_mounts WHERE profile_id = ?1";
-
-pub const DELETE_ASSETS_BY_SOURCE: &str = "DELETE FROM assets WHERE source_id = ?1";
+pub const DELETE_PROFILE: &str = "DELETE FROM skill_mount_targets WHERE id = ?1";
 
 pub const LIST_SKILL_REMOTE_SOURCES: &str = r#"
-SELECT asset_id, provider, source_url, repo_url, branch, path, acquired_at,
+SELECT skill_id, provider, source_url, repo_url, branch, subpath, acquired_at,
        acquired_tree_sha, local_content_hash, last_checked_at, latest_tree_sha,
        status, message
-FROM skill_remote_sources
-ORDER BY acquired_at DESC, asset_id ASC
+FROM skill_upstreams
+ORDER BY acquired_at DESC, skill_id ASC
 "#;
 
 pub const GET_SKILL_REMOTE_SOURCE: &str = r#"
-SELECT asset_id, provider, source_url, repo_url, branch, path, acquired_at,
+SELECT skill_id, provider, source_url, repo_url, branch, subpath, acquired_at,
        acquired_tree_sha, local_content_hash, last_checked_at, latest_tree_sha,
        status, message
-FROM skill_remote_sources
-WHERE asset_id = ?1
+FROM skill_upstreams
+WHERE skill_id = ?1
 "#;
 
 pub const UPSERT_SKILL_REMOTE_SOURCE: &str = r#"
-INSERT INTO skill_remote_sources (
-    asset_id, provider, source_url, repo_url, branch, path, acquired_at,
+INSERT INTO skill_upstreams (
+    skill_id, provider, source_url, repo_url, branch, subpath, acquired_at,
     acquired_tree_sha, local_content_hash, last_checked_at, latest_tree_sha,
     status, message
 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-ON CONFLICT(asset_id) DO UPDATE SET
+ON CONFLICT(skill_id) DO UPDATE SET
     provider = excluded.provider,
     source_url = excluded.source_url,
     repo_url = excluded.repo_url,
     branch = excluded.branch,
-    path = excluded.path,
+    subpath = excluded.subpath,
     acquired_at = excluded.acquired_at,
     acquired_tree_sha = excluded.acquired_tree_sha,
     local_content_hash = excluded.local_content_hash,
@@ -243,32 +238,16 @@ ON CONFLICT(asset_id) DO UPDATE SET
 "#;
 
 pub const UPDATE_SKILL_REMOTE_CHECK: &str = r#"
-UPDATE skill_remote_sources
+UPDATE skill_upstreams
 SET last_checked_at = ?2,
     latest_tree_sha = ?3,
     status = ?4,
     message = ?5
-WHERE asset_id = ?1
-"#;
-
-pub const DELETE_ORPHAN_SKILL_REMOTE_SOURCES: &str = r#"
-DELETE FROM skill_remote_sources
-WHERE NOT EXISTS (
-    SELECT 1 FROM assets
-    WHERE assets.id = skill_remote_sources.asset_id
-)
+WHERE skill_id = ?1
 "#;
 
 pub const UPDATE_ASSET_DESCRIPTION: &str = r#"
-UPDATE assets
+UPDATE skills
 SET description = ?1, updated_at = ?2
 WHERE id = ?3
-"#;
-
-pub const INSERT_ASSET: &str = r#"
-INSERT INTO assets (
-    id, source_id, name, kind, format, relative_path, stored_path,
-    entry_file, description, content_hash, discovered_at, updated_at,
-    detector_id, detector_version
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 "#;

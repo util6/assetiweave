@@ -66,7 +66,6 @@ impl AppService {
                 enabled,
             } => super::groups::apply_skill_group_mount_record_with_progress(
                 self.db.pool(),
-                "default",
                 &group_id,
                 &profile_id,
                 enabled,
@@ -79,7 +78,6 @@ impl AppService {
                 profile_id,
             } => super::groups::apply_skill_group_exclusive_mount_record_with_progress(
                 self.db.pool(),
-                "default",
                 &SkillGroupExclusiveMountInput {
                     group_ids,
                     profile_id,
@@ -115,9 +113,8 @@ impl AppService {
         }
 
         let pool = self.db.pool();
-        let tenant_id = "default";
         let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
-            pool, tenant_id, profile_id,
+            pool, profile_id,
         )
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
@@ -155,7 +152,6 @@ impl AppService {
                     if !enabled {
                         super::mount_ops::unmount_preloaded_asset_mount_record(
                             self.db.pool(),
-                            "default",
                             asset,
                             &profile,
                         )
@@ -165,7 +161,6 @@ impl AppService {
                             Some(source) => {
                                 super::mount_ops::mount_preloaded_asset_mount_record(
                                     self.db.pool(),
-                                    "default",
                                     asset,
                                     source,
                                     &profile,
@@ -202,7 +197,6 @@ impl AppService {
 
 pub async fn load_mount_asset_and_profile(
     pool: &sqlx::SqlitePool,
-    tenant_id: &str,
     asset_id: &str,
     profile_id: &str,
 ) -> AppResult<(Asset, TargetProfile)> {
@@ -210,7 +204,7 @@ pub async fn load_mount_asset_and_profile(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
-        pool, tenant_id, profile_id,
+        pool, profile_id,
     )
     .await?
     .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;

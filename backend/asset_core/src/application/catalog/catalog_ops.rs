@@ -18,14 +18,45 @@ use crate::backend::infrastructure::path_utils::{
 
 pub const SKILL_BACKUP_SOURCE_ID: &str = "assetiweave-library-skills";
 
-pub fn assetiweave_library_source_for_tenant(tenant_id: &str) -> Source {
-    assetiweave_library_source_for_tenant_at(tenant_id, None)
+pub fn is_os_temp_dir_path(raw_path: &str) -> bool {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let normalized = trimmed.replace('\\', "/");
+    let lower = normalized.to_ascii_lowercase();
+    if normalized == "/tmp"
+        || normalized.starts_with("/tmp/")
+        || normalized == "/private/tmp"
+        || normalized.starts_with("/private/tmp/")
+        || normalized.starts_with("/var/folders/")
+        || lower.contains("/appdata/local/temp/")
+        || lower.ends_with("/appdata/local/temp")
+    {
+        return true;
+    }
+    let system_temp = std::env::temp_dir();
+    let candidate = expand_path(trimmed).unwrap_or_else(|_| PathBuf::from(trimmed));
+    crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
+        .is_within(&candidate, &system_temp)
 }
 
-pub fn assetiweave_library_source_for_tenant_at(
-    _tenant_id: &str,
-    explicit_home: Option<&Path>,
-) -> Source {
+pub fn validate_library_backup_root(db_path: &Path, next_root: &Path) -> AppResult<()> {
+    if !is_os_temp_dir_path(&db_path.to_string_lossy())
+        && is_os_temp_dir_path(&next_root.to_string_lossy())
+    {
+        return Err(AppError::Validation(
+            "skill backup root cannot be placed inside an OS temporary directory".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn assetiweave_library_source() -> Source {
+    assetiweave_library_source_at(None)
+}
+
+pub fn assetiweave_library_source_at(explicit_home: Option<&Path>) -> Source {
     let default_root = match explicit_home {
         Some(home) => Ok(default_skill_backup_root_at(home)),
         None => default_skill_backup_root(),
@@ -64,43 +95,34 @@ pub fn assetiweave_library_source_with_root(root_path: String) -> Source {
     }
 }
 
-pub async fn skill_backup_root_sqlx(pool: &SqlitePool, tenant_id: &str) -> AppResult<PathBuf> {
-    skill_backup_root_with_home_sqlx(pool, tenant_id, None).await
+pub async fn skill_backup_root_sqlx(pool: &SqlitePool) -> AppResult<PathBuf> {
+    skill_backup_root_with_home_sqlx(pool, None).await
 }
 
 pub async fn skill_backup_root_with_home_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     explicit_home: Option<&Path>,
 ) -> AppResult<PathBuf> {
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
-    let root_path = skill_backup_root_path(tenant_id, sources, explicit_home);
+    let root_path = skill_backup_root_path(sources, explicit_home);
     let root = expand_path(&root_path)?;
     fs::create_dir_all(&root).map_err(AppError::external)?;
     Ok(root)
 }
 
-pub async fn skill_backup_settings_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> AppResult<SkillBackupSettings> {
-    skill_backup_settings_with_home_sqlx(pool, tenant_id, None).await
+pub async fn skill_backup_settings_sqlx(pool: &SqlitePool) -> AppResult<SkillBackupSettings> {
+    skill_backup_settings_with_home_sqlx(pool, None).await
 }
 
 pub async fn skill_backup_settings_with_home_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     explicit_home: Option<&Path>,
 ) -> AppResult<SkillBackupSettings> {
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
-    build_skill_backup_settings(tenant_id, sources, explicit_home)
+    build_skill_backup_settings(sources, explicit_home)
 }
 
-fn skill_backup_root_path(
-    _tenant_id: &str,
-    sources: Vec<Source>,
-    explicit_home: Option<&Path>,
-) -> String {
+fn skill_backup_root_path(sources: Vec<Source>, explicit_home: Option<&Path>) -> String {
     sources
         .into_iter()
         .find(|source| source.id == SKILL_BACKUP_SOURCE_ID)
@@ -117,7 +139,6 @@ fn skill_backup_root_path(
 }
 
 fn build_skill_backup_settings(
-    tenant_id: &str,
     sources: Vec<Source>,
     explicit_home: Option<&Path>,
 ) -> AppResult<SkillBackupSettings> {
@@ -128,7 +149,7 @@ fn build_skill_backup_settings(
     let source = sources
         .into_iter()
         .find(|source| source.id == SKILL_BACKUP_SOURCE_ID)
-        .unwrap_or_else(|| assetiweave_library_source_for_tenant_at(tenant_id, explicit_home));
+        .unwrap_or_else(|| assetiweave_library_source_at(explicit_home));
     let expanded_root = expand_path(&source.root_path)?;
     let default_root_path = normalize_path_for_storage(&default_root.to_string_lossy())?;
     Ok(SkillBackupSettings {
@@ -144,7 +165,6 @@ fn build_skill_backup_settings(
 
 pub async fn catalog_assets_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     kind: Option<AssetKind>,
 ) -> AppResult<Vec<CatalogAsset>> {
     let assets = crate::backend::store::load_assets_sqlx(pool, kind).await?;
@@ -155,7 +175,6 @@ pub async fn catalog_assets_sqlx(
 
 pub async fn source_assets_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     kind: Option<AssetKind>,
 ) -> AppResult<Vec<CatalogAsset>> {
     let assets = crate::backend::store::load_assets_sqlx(pool, kind).await?;
@@ -166,7 +185,6 @@ pub async fn source_assets_sqlx(
 
 pub async fn catalog_visible_assets_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     kind: Option<AssetKind>,
 ) -> AppResult<Vec<Asset>> {
     let assets = crate::backend::store::load_assets_sqlx(pool, kind).await?;

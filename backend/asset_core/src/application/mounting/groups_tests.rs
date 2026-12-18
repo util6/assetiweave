@@ -239,7 +239,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
 
     // 1. Preview exclusive mount
     let preview =
-        build_skill_group_exclusive_mount_preview_sqlx(database.pool(), "default", &input)
+        build_skill_group_exclusive_mount_preview_sqlx(database.pool(), &input)
             .await
             .expect("preview exclusive mount");
 
@@ -262,7 +262,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
     );
 
     // 2. Apply exclusive mount
-    let result = apply_skill_group_exclusive_mount_record(database.pool(), "default", &input)
+    let result = apply_skill_group_exclusive_mount_record(database.pool(), &input)
         .await
         .expect("apply exclusive mount");
 
@@ -312,7 +312,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
 
     // 3. Second preview: context is now completely clean
     let second_preview =
-        build_skill_group_exclusive_mount_preview_sqlx(database.pool(), "default", &input)
+        build_skill_group_exclusive_mount_preview_sqlx(database.pool(), &input)
             .await
             .expect("second preview");
 

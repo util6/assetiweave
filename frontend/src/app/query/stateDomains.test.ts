@@ -24,10 +24,10 @@ describe("stateDomains", () => {
     expect([...STATE_DOMAINS].sort()).toEqual([
       "accounts",
       "adapters",
-      "asset_sources",
       "conversations",
       "providers",
       "settings",
+      "skills",
     ]);
   });
 
@@ -53,7 +53,7 @@ describe("stateDomains", () => {
         domain: "accounts" as const,
         key: accountKeys.list({ domain: "web" }),
       },
-      { domain: "asset_sources" as const, key: catalogKeys.sources() },
+      { domain: "skills" as const, key: catalogKeys.sources() },
       { domain: "settings" as const, key: appSettingsKey },
       { domain: "settings" as const, key: brandIconRegistryKey },
       { domain: "settings" as const, key: iconRegistrySettingsKey },
@@ -117,7 +117,7 @@ describe("stateDomains", () => {
 
   it("reverse-maps keys to their owning domain and leaves non-state keys unmapped", () => {
     expect(stateDomainOfQueryKey(["accounts", "list"])).toBe("accounts");
-    expect(stateDomainOfQueryKey(["catalog", "assets"])).toBe("asset_sources");
+    expect(stateDomainOfQueryKey(["catalog", "assets"])).toBe("skills");
     expect(stateDomainOfQueryKey(["conversations", "adapters"])).toBe(
       "adapters",
     );

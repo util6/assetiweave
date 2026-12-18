@@ -3,8 +3,9 @@ use crate::backend::{
     domain::system::{AppShortcut, AppShortcutIconSvg},
     store::{StoreError, StoreResult},
 };
+use chrono::Utc;
 use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use super::{
     codec::{decode_json_app, encode_enum_app, encode_json_app},
@@ -15,16 +16,18 @@ pub async fn seed_app_shortcuts_sqlx(
     pool: &SqlitePool,
     shortcuts: &[(&str, &str, &str, bool)],
 ) -> StoreResult<()> {
+    let now = Utc::now().to_rfc3339();
     for (sort_order, (profile_id, display_icon, accent_color, enabled)) in
         shortcuts.iter().enumerate()
     {
-        sqlx::query(sql::UPSERT_APP_SHORTCUT)
+        sqlx::query(sql::UPDATE_TARGET_SHORTCUT)
             .bind(profile_id)
             .bind(display_icon)
             .bind(Option::<String>::None)
             .bind(accent_color)
             .bind(if *enabled { 1 } else { 0 })
             .bind(sort_order as i32)
+            .bind(&now)
             .execute(pool)
             .await
             .map_err(|error| StoreError::External(error.to_string()))?;
@@ -36,31 +39,48 @@ pub async fn ensure_default_app_shortcuts_sqlx(
     pool: &SqlitePool,
     shortcuts: &[(&str, &str, &str, bool)],
 ) -> StoreResult<()> {
-    let existing_ids = sqlx::query_scalar::<_, String>("SELECT profile_id FROM app_shortcut_items")
-        .fetch_all(pool)
-        .await
-        .map_err(|error| StoreError::External(error.to_string()))?
-        .into_iter()
-        .collect::<HashSet<_>>();
-    let mut next_sort_order =
-        sqlx::query_scalar::<_, Option<i32>>("SELECT MAX(sort_order) FROM app_shortcut_items")
-            .fetch_one(pool)
-            .await
-            .map_err(|error| StoreError::External(error.to_string()))?
-            .unwrap_or(-1)
-            + 1;
+    let rows = sqlx::query(
+        "SELECT id, display_icon, shortcut_sort_order FROM skill_mount_targets",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| StoreError::External(error.to_string()))?;
 
+    let mut current_icons = HashMap::with_capacity(rows.len());
+    let mut max_order: i32 = -1;
+    for row in rows {
+        let id: String = row
+            .try_get(0)
+            .map_err(|error| StoreError::External(error.to_string()))?;
+        let display_icon: String = row
+            .try_get(1)
+            .map_err(|error| StoreError::External(error.to_string()))?;
+        let sort_order: i32 = row
+            .try_get(2)
+            .map_err(|error| StoreError::External(error.to_string()))?;
+        if !display_icon.is_empty() && sort_order < 9999 && sort_order > max_order {
+            max_order = sort_order;
+        }
+        current_icons.insert(id, display_icon);
+    }
+
+    let mut next_sort_order = max_order + 1;
+    let now = Utc::now().to_rfc3339();
     for (profile_id, display_icon, accent_color, enabled) in shortcuts {
-        if existing_ids.contains(*profile_id) {
+        let Some(existing_icon) = current_icons.get(*profile_id) else {
+            continue;
+        };
+        if !existing_icon.is_empty() {
             continue;
         }
-        sqlx::query(sql::UPSERT_APP_SHORTCUT)
+        sqlx::query(sql::UPDATE_TARGET_SHORTCUT)
             .bind(profile_id)
             .bind(display_icon)
             .bind(Option::<String>::None)
             .bind(accent_color)
             .bind(if *enabled { 1 } else { 0 })
             .bind(next_sort_order)
+            .bind(&now)
             .execute(pool)
             .await
             .map_err(|error| StoreError::External(error.to_string()))?;
@@ -89,6 +109,7 @@ pub async fn save_app_shortcuts_sqlx(
     pool: &SqlitePool,
     shortcuts: &[AppShortcut],
 ) -> StoreResult<()> {
+    let now = Utc::now().to_rfc3339();
     let mut tx = pool
         .begin()
         .await
@@ -99,13 +120,14 @@ pub async fn save_app_shortcuts_sqlx(
             .as_ref()
             .map(encode_json_app)
             .transpose()?;
-        sqlx::query(sql::UPSERT_APP_SHORTCUT)
+        sqlx::query(sql::UPDATE_TARGET_SHORTCUT)
             .bind(&shortcut.profile_id)
             .bind(&shortcut.display_icon)
             .bind(icon_svg)
             .bind(&shortcut.accent_color)
-            .bind(shortcut.enabled)
+            .bind(if shortcut.enabled { 1 } else { 0 })
             .bind(sort_order as i32)
+            .bind(&now)
             .execute(&mut *tx)
             .await
             .map_err(|error| StoreError::External(error.to_string()))?;
@@ -120,61 +142,105 @@ fn decode_icon_svg_sqlx(value: Option<String>) -> StoreResult<Option<AppShortcut
     value.map(decode_json_app).transpose()
 }
 
+fn resolve_app_kind(provider_id: &str, config_json: &str) -> StoreResult<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(config_json) {
+        if value
+            .as_object()
+            .is_some_and(|map| map.contains_key("id") && map.contains_key("supported_kinds"))
+        {
+            if let Ok(profile) = serde_json::from_value::<TargetProfile>(value) {
+                return encode_enum_app(profile.app_kind.unwrap_or(AppKind::Custom));
+            }
+        }
+    }
+    let kind = serde_json::from_value::<AppKind>(serde_json::Value::String(
+        provider_id.to_string(),
+    ))
+    .unwrap_or(AppKind::Custom);
+    encode_enum_app(kind)
+}
+
 fn map_sqlx_app_shortcut(row: &SqliteRow) -> StoreResult<AppShortcut> {
-    let profile: TargetProfile = decode_json_app(
-        row.try_get::<String, _>(5)
+    let profile_id: String = row
+        .try_get(0)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let display_icon: String = row
+        .try_get(1)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let icon_svg = decode_icon_svg_sqlx(
+        row.try_get(2)
             .map_err(|error| StoreError::External(error.to_string()))?,
     )?;
+    let accent_color: String = row
+        .try_get(3)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let enabled = row
+        .try_get::<i64, _>(4)
+        .map_err(|error| StoreError::External(error.to_string()))?
+        == 1;
+    let profile_name: String = row
+        .try_get(5)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let provider_id: String = row
+        .try_get(6)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let config_json: String = row
+        .try_get(7)
+        .map_err(|error| StoreError::External(error.to_string()))?;
     Ok(AppShortcut {
-        profile_id: row
-            .try_get(0)
-            .map_err(|error| StoreError::External(error.to_string()))?,
-        profile_name: profile.name,
-        app_kind: encode_enum_app(profile.app_kind.unwrap_or(AppKind::Custom))?,
-        display_icon: row
-            .try_get(1)
-            .map_err(|error| StoreError::External(error.to_string()))?,
-        icon_svg: decode_icon_svg_sqlx(
-            row.try_get(2)
-                .map_err(|error| StoreError::External(error.to_string()))?,
-        )?,
-        accent_color: row
-            .try_get(3)
-            .map_err(|error| StoreError::External(error.to_string()))?,
-        enabled: row
-            .try_get::<i64, _>(4)
-            .map_err(|error| StoreError::External(error.to_string()))?
-            == 1,
+        profile_id,
+        profile_name,
+        app_kind: resolve_app_kind(&provider_id, &config_json)?,
+        display_icon,
+        icon_svg,
+        accent_color,
+        enabled,
     })
 }
 
 fn map_sqlx_app_shortcut_setting(row: &SqliteRow) -> StoreResult<AppShortcut> {
-    let profile: TargetProfile = decode_json_app(
-        row.try_get::<String, _>(1)
+    let profile_id: String = row
+        .try_get(0)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let profile_name: String = row
+        .try_get(1)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let provider_id: String = row
+        .try_get(2)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let config_json: String = row
+        .try_get(3)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let display_icon_raw: String = row
+        .try_get(4)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let icon_svg = decode_icon_svg_sqlx(
+        row.try_get(5)
             .map_err(|error| StoreError::External(error.to_string()))?,
     )?;
-    let profile_name = profile.name;
+    let accent_color_raw: String = row
+        .try_get(6)
+        .map_err(|error| StoreError::External(error.to_string()))?;
+    let enabled = row
+        .try_get::<i64, _>(7)
+        .map_err(|error| StoreError::External(error.to_string()))?
+        == 1;
+
     Ok(AppShortcut {
-        profile_id: row
-            .try_get(0)
-            .map_err(|error| StoreError::External(error.to_string()))?,
-        app_kind: encode_enum_app(profile.app_kind.unwrap_or(AppKind::Custom))?,
-        display_icon: row
-            .try_get::<Option<String>, _>(2)
-            .map_err(|error| StoreError::External(error.to_string()))?
-            .unwrap_or_else(|| profile_name.chars().next().unwrap_or('?').to_string()),
-        icon_svg: decode_icon_svg_sqlx(
-            row.try_get(3)
-                .map_err(|error| StoreError::External(error.to_string()))?,
-        )?,
-        accent_color: row
-            .try_get::<Option<String>, _>(4)
-            .map_err(|error| StoreError::External(error.to_string()))?
-            .unwrap_or_else(|| "#8c909f".to_string()),
-        enabled: row
-            .try_get::<i64, _>(5)
-            .map_err(|error| StoreError::External(error.to_string()))?
-            == 1,
+        profile_id,
+        app_kind: resolve_app_kind(&provider_id, &config_json)?,
+        display_icon: if display_icon_raw.is_empty() {
+            profile_name.chars().next().unwrap_or('?').to_string()
+        } else {
+            display_icon_raw
+        },
+        icon_svg,
+        accent_color: if accent_color_raw.is_empty() {
+            "#8c909f".to_string()
+        } else {
+            accent_color_raw
+        },
+        enabled,
         profile_name,
     })
 }

@@ -63,13 +63,6 @@ pub async fn update_skill_remote_check_result_sqlx(
     Ok(())
 }
 
-pub async fn delete_orphan_skill_remote_sources_sqlx(pool: &SqlitePool) -> StoreResult<()> {
-    sqlx::query(sql::DELETE_ORPHAN_SKILL_REMOTE_SOURCES)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 fn map_sqlx_skill_remote_source(row: &SqliteRow) -> StoreResult<SkillRemoteSource> {
     Ok(SkillRemoteSource {
         asset_id: row.try_get(0)?,

@@ -24,8 +24,8 @@ pub enum StateDomain {
     Adapters,
     /// Account creation, status changes, login/logout.
     Accounts,
-    /// Asset source scanning and mount intent changes.
-    AssetSources,
+    /// Skill source scanning, group management, target and mount intent changes.
+    Skills,
     /// Application settings saves.
     Settings,
 }
@@ -36,7 +36,7 @@ impl StateDomain {
         StateDomain::Conversations,
         StateDomain::Adapters,
         StateDomain::Accounts,
-        StateDomain::AssetSources,
+        StateDomain::Skills,
         StateDomain::Settings,
     ];
 
@@ -50,7 +50,7 @@ impl StateDomain {
             StateDomain::Conversations => "conversations",
             StateDomain::Adapters => "adapters",
             StateDomain::Accounts => "accounts",
-            StateDomain::AssetSources => "asset_sources",
+            StateDomain::Skills => "skills",
             StateDomain::Settings => "settings",
         }
     }

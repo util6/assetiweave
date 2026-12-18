@@ -179,7 +179,7 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
     for domain in [
         StateDomain::Adapters,
         StateDomain::Accounts,
-        StateDomain::AssetSources,
+        StateDomain::Skills,
         StateDomain::Settings,
     ] {
         assert_eq!(

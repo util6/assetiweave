@@ -285,7 +285,7 @@ async fn load_profiles_in_order(
     let mut profiles = Vec::with_capacity(profile_ids.len());
     for profile_id in profile_ids {
         let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
-            pool, "default", profile_id,
+            pool, profile_id,
         )
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
@@ -340,7 +340,7 @@ async fn build_profile_outcome(
                 match source_by_id.get(asset.source_id.as_str()) {
                     Some(source) => {
                         crate::backend::application::mounting::mount_ops::mount_preloaded_asset_mount_record(
-                            pool, "default", asset, source, profile,
+                            pool, asset, source, profile,
                         )
                         .await
                     }
@@ -351,7 +351,7 @@ async fn build_profile_outcome(
                 }
             } else {
                 crate::backend::application::mounting::mount_ops::unmount_preloaded_asset_mount_record(
-                    pool, "default", asset, profile,
+                    pool, asset, profile,
                 )
                 .await
             };

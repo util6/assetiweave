@@ -13,7 +13,6 @@ use crate::backend::domain::mounting::{
 
 pub async fn build_skill_group_exclusive_mount_preview_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     input: &SkillGroupExclusiveMountInput,
 ) -> AppResult<SkillGroupExclusiveMountPreview> {
     let profile_id = &input.profile_id;
@@ -25,7 +24,7 @@ pub async fn build_skill_group_exclusive_mount_preview_sqlx(
         .map(str::to_string)
         .collect::<BTreeSet<_>>();
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
-        pool, tenant_id, profile_id,
+        pool, profile_id,
     )
     .await?
     .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;

@@ -10,8 +10,8 @@ use crate::backend::{
     infrastructure::target_catalog::TargetCatalog,
     store::{
         count_rows_sqlx, ensure_default_app_shortcuts_sqlx, ensure_navigation_model_items_sqlx,
-        load_profiles_sqlx, load_source_sqlx, load_sources_sqlx, seed_app_shortcuts_sqlx,
-        seed_navigation_model_sqlx, upsert_profile_sqlx, upsert_source_sqlx,
+        load_profiles_sqlx, load_source_sqlx, load_sources_sqlx, seed_navigation_model_sqlx,
+        upsert_profile_sqlx, upsert_source_sqlx,
     },
 };
 use sqlx::SqlitePool;
@@ -22,7 +22,7 @@ pub async fn seed_defaults_with_catalog(
     pool: &SqlitePool,
     catalog: &TargetCatalog,
 ) -> AppResult<()> {
-    if count_rows_sqlx(pool, "sources").await? == 0 {
+    if count_rows_sqlx(pool, "skill_sources").await? == 0 {
         for source in active_default_sources() {
             upsert_source_sqlx(pool, &source).await?;
         }
@@ -31,7 +31,7 @@ pub async fn seed_defaults_with_catalog(
     ensure_system_skill_source_sqlx(pool).await?;
     normalize_existing_sources_sqlx(pool).await?;
 
-    if count_rows_sqlx(pool, "profiles").await? == 0 {
+    if count_rows_sqlx(pool, "skill_mount_targets").await? == 0 {
         for profile in default_profiles_from_catalog(catalog) {
             let profile = normalize_profile_paths(profile)?;
             upsert_profile_sqlx(pool, &profile).await?;
@@ -53,11 +53,7 @@ pub async fn seed_defaults_with_catalog(
         ensure_navigation_model_items_sqlx(pool, &default_navigation_model).await?;
     }
 
-    if count_rows_sqlx(pool, "app_shortcut_items").await? == 0 {
-        seed_app_shortcuts_sqlx(pool, &default_app_shortcuts()).await?;
-    } else {
-        ensure_default_app_shortcuts_sqlx(pool, &default_app_shortcuts()).await?;
-    }
+    ensure_default_app_shortcuts_sqlx(pool, &default_app_shortcuts()).await?;
 
     Ok(())
 }
@@ -78,10 +74,20 @@ async fn ensure_default_profiles_sqlx(pool: &SqlitePool, catalog: &TargetCatalog
 }
 
 async fn ensure_library_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
-    if load_source_sqlx(pool, "assetiweave-library-skills")
-        .await?
-        .is_some()
-    {
+    let default_root = crate::backend::infrastructure::path_utils::default_skill_backup_root()
+        .and_then(|path| {
+            crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(&path)
+        })
+        .unwrap_or_else(|_| "~/.assetiweave/skills".to_string());
+    if let Some(mut existing) = load_source_sqlx(pool, "assetiweave-library-skills").await? {
+        if !crate::backend::application::catalog::catalog_ops::is_os_temp_dir_path(&default_root)
+            && crate::backend::application::catalog::catalog_ops::is_os_temp_dir_path(
+                &existing.root_path,
+            )
+        {
+            existing.root_path = default_root;
+            upsert_source_sqlx(pool, &existing).await?;
+        }
         return Ok(());
     }
     if let Some(source) = default_sources()
@@ -112,7 +118,7 @@ async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
 /// `store::catalog::source_repo::upsert_source_sqlx` 的「只有行真的变化才
 /// 写库 / 推进修订」保持一致，这里先比较归一化结果与库中当前值，实质相同
 /// 就直接跳过。稳态（所有路径已是合法便携锚点）下不产生任何写入，也不会
-/// 推进 `asset_sources` 修订号。
+/// 推进 `skills` 修订号。
 async fn normalize_existing_profiles_sqlx(pool: &SqlitePool) -> AppResult<()> {
     for profile in load_profiles_sqlx(pool).await? {
         let normalized = normalize_profile_paths(profile.clone())?;

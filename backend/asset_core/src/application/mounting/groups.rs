@@ -13,25 +13,18 @@ use crate::backend::domain::mounting::{
 
 pub async fn apply_skill_group_mount_record(
     pool: &SqlitePool,
-    tenant_id: &str,
     group_id: &str,
     profile_id: &str,
     enabled: bool,
 ) -> AppResult<ApplyAssetGroupMountResult> {
-    apply_skill_group_mount_record_with_progress(
-        pool,
-        tenant_id,
-        group_id,
-        profile_id,
-        enabled,
-        |_, _, _| Ok(()),
-    )
+    apply_skill_group_mount_record_with_progress(pool, group_id, profile_id, enabled, |_, _, _| {
+        Ok(())
+    })
     .await
 }
 
 pub async fn apply_skill_group_mount_record_with_progress<BeforeItem>(
     pool: &SqlitePool,
-    tenant_id: &str,
     group_id: &str,
     profile_id: &str,
     enabled: bool,
@@ -45,7 +38,7 @@ where
         crate::backend::store::load_skill_group_detail_sqlx(pool, group_id, &assets).await?;
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
-        pool, tenant_id, profile_id,
+        pool, profile_id,
     )
     .await?
     .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
@@ -85,17 +78,14 @@ where
         let result = match asset_by_id.get(member.asset_id.as_str()) {
             Some(asset) if enabled => match source_by_id.get(asset.source_id.as_str()) {
                 Some(source) => {
-                    mount_preloaded_asset_mount_record(pool, tenant_id, asset, source, &profile)
-                        .await
+                    mount_preloaded_asset_mount_record(pool, asset, source, &profile).await
                 }
                 None => Err(AppError::NotFound(format!(
                     "source not found: {}",
                     asset.source_id
                 ))),
             },
-            Some(asset) => {
-                unmount_preloaded_asset_mount_record(pool, tenant_id, asset, &profile).await
-            }
+            Some(asset) => unmount_preloaded_asset_mount_record(pool, asset, &profile).await,
             None => Err(AppError::NotFound(format!(
                 "asset not found: {}",
                 member.asset_id
@@ -129,28 +119,25 @@ where
 
 pub async fn apply_skill_group_exclusive_mount_record(
     pool: &SqlitePool,
-    tenant_id: &str,
     input: &SkillGroupExclusiveMountInput,
 ) -> AppResult<ApplySkillGroupExclusiveMountResult> {
-    apply_skill_group_exclusive_mount_record_with_progress(pool, tenant_id, input, |_, _, _| Ok(()))
-        .await
+    apply_skill_group_exclusive_mount_record_with_progress(pool, input, |_, _, _| Ok(())).await
 }
 
 pub async fn apply_skill_group_exclusive_mount_record_with_progress<BeforeItem>(
     pool: &SqlitePool,
-    tenant_id: &str,
     input: &SkillGroupExclusiveMountInput,
     mut before_item: BeforeItem,
 ) -> AppResult<ApplySkillGroupExclusiveMountResult>
 where
     BeforeItem: FnMut(usize, usize, &str) -> AppResult<()>,
 {
-    let preview = build_skill_group_exclusive_mount_preview_sqlx(pool, tenant_id, input).await?;
+    let preview = build_skill_group_exclusive_mount_preview_sqlx(pool, input).await?;
     let profile_id = &preview.profile_id;
     let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
     let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
-        pool, tenant_id, profile_id,
+        pool, profile_id,
     )
     .await?
     .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
@@ -181,9 +168,7 @@ where
         before_item(change_index, total_changes, &item.asset_id)?;
         change_index += 1;
         let result = match asset_by_id.get(item.asset_id.as_str()) {
-            Some(asset) => {
-                unmount_preloaded_asset_mount_record(pool, tenant_id, asset, &profile).await
-            }
+            Some(asset) => unmount_preloaded_asset_mount_record(pool, asset, &profile).await,
             None => Err(AppError::NotFound(format!(
                 "asset not found: {}",
                 item.asset_id
@@ -205,8 +190,7 @@ where
         let result = match asset_by_id.get(item.asset_id.as_str()) {
             Some(asset) => match source_by_id.get(asset.source_id.as_str()) {
                 Some(source) => {
-                    mount_preloaded_asset_mount_record(pool, tenant_id, asset, source, &profile)
-                        .await
+                    mount_preloaded_asset_mount_record(pool, asset, source, &profile).await
                 }
                 None => Err(AppError::NotFound(format!(
                     "source not found: {}",

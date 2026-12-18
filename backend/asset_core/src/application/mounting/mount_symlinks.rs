@@ -152,10 +152,9 @@ pub fn prepare_target_for_mount_symlink(asset: &Asset, target_path: &Path) -> Ap
 
 pub async fn repair_ghost_mount_symlinks_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: Option<&str>,
 ) -> AppResult<()> {
-    let (assets, profiles) = load_mount_status_inputs_sqlx(pool, tenant_id).await?;
+    let (assets, profiles) = load_mount_status_inputs_sqlx(pool).await?;
     repair_ghost_mount_symlinks_for_assets(&assets, &profiles, asset_id)
 }
 
@@ -321,46 +320,38 @@ pub(crate) fn remove_mounted_symlink_with_fs(
 
 pub async fn sync_asset_mount_observations(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: Option<&str>,
 ) -> AppResult<Vec<AssetMountStatus>> {
-    repair_ghost_mount_symlinks_sqlx(pool, tenant_id, asset_id).await?;
-    let statuses = scan_asset_mount_statuses_sqlx(pool, tenant_id, asset_id).await?;
-    persist_asset_mount_observation_snapshot(pool, tenant_id, &statuses).await?;
+    repair_ghost_mount_symlinks_sqlx(pool, asset_id).await?;
+    let statuses = scan_asset_mount_statuses_sqlx(pool, asset_id).await?;
+    persist_asset_mount_observation_snapshot(pool, &statuses).await?;
     Ok(statuses)
 }
 
 pub async fn scan_asset_mount_statuses_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     asset_id: Option<&str>,
 ) -> AppResult<Vec<AssetMountStatus>> {
-    let (assets, profiles) = load_mount_status_inputs_sqlx(pool, tenant_id).await?;
+    let (assets, profiles) = load_mount_status_inputs_sqlx(pool).await?;
     inspect_asset_mount_statuses(&assets, &profiles, asset_id)
 }
 
 pub async fn load_mount_status_inputs_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
 ) -> AppResult<(Vec<Asset>, Vec<TargetProfile>)> {
-    let assets = catalog_visible_assets_sqlx(pool, tenant_id, None).await?;
-    let profiles = crate::backend::application::mounting::profile_ops::load_target_profiles_sqlx(
-        pool, tenant_id,
-    )
-    .await?;
+    let assets = catalog_visible_assets_sqlx(pool, None).await?;
+    let profiles =
+        crate::backend::application::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
     Ok((assets, profiles))
 }
 
 pub async fn persist_asset_mount_observation_snapshot(
     pool: &SqlitePool,
-    tenant_id: &str,
     statuses: &[AssetMountStatus],
 ) -> AppResult<()> {
     let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
-    let profiles = crate::backend::application::mounting::profile_ops::load_target_profiles_sqlx(
-        pool, tenant_id,
-    )
-    .await?;
+    let profiles =
+        crate::backend::application::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
     Ok(
         crate::backend::store::persist_asset_mount_snapshot_sqlx(
             pool, &assets, &profiles, statuses,

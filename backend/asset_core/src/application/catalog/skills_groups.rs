@@ -35,7 +35,7 @@ impl AppService {
     }
 
     /// Create a skill group and its initial manual members atomically in one
-    /// SQLite transaction with a single `asset_sources` revision bump.
+    /// SQLite transaction with a single `skills` revision bump.
     pub async fn create_skill_group_with_members(
         &self,
         input: AssetGroupInput,
@@ -185,7 +185,6 @@ impl AppService {
     ) -> AppResult<SkillGroupExclusiveMountPreview> {
         crate::backend::application::mounting::groups::build_skill_group_exclusive_mount_preview_sqlx(
             self.db.pool(),
-            "default",
             &input,
         )
         .await

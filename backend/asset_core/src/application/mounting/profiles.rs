@@ -3,7 +3,7 @@ use crate::backend::application::{AppError, AppResult as RuntimeAppResult};
 
 impl AppService {
     pub async fn list_profiles(&self) -> RuntimeAppResult<Vec<TargetProfile>> {
-        super::profile_ops::load_target_profiles_sqlx(self.db.pool(), "default").await
+        super::profile_ops::load_target_profiles_sqlx(self.db.pool()).await
     }
 
     pub async fn create_profile(
@@ -22,7 +22,7 @@ impl AppService {
                 profile.id
             )));
         }
-        super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), "default", &profile).await?;
+        super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), &profile).await?;
         Ok(super::profile_ops::attach_display_target_paths(profile))
     }
 
@@ -41,7 +41,7 @@ impl AppService {
             )));
         };
         super::profile_ops::ensure_default_profile_update_is_allowed(&existing_profile, &profile)?;
-        super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), "default", &profile).await?;
+        super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), &profile).await?;
         Ok(super::profile_ops::attach_display_target_paths(profile))
     }
 
@@ -54,8 +54,7 @@ impl AppService {
         {
             return Err(AppError::NotFound(format!("profile not found: {id}")));
         }
-        super::profile_ops::ensure_profile_can_be_deleted_sqlx(self.db.pool(), "default", &id)
-            .await?;
+        super::profile_ops::ensure_profile_can_be_deleted_sqlx(self.db.pool(), &id).await?;
         Ok(crate::backend::store::delete_profile_sqlx(self.db.pool(), &id).await?)
     }
 

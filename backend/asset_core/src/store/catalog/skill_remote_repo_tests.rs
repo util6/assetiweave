@@ -10,6 +10,7 @@ async fn sqlx_skill_remote_source_round_trips_and_updates_check_result() {
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
+    seed_source_and_skill(database.pool()).await;
     let mut source = test_remote_source();
 
     upsert_skill_remote_source_sqlx(database.pool(), &source)
@@ -39,7 +40,7 @@ async fn sqlx_skill_remote_source_round_trips_and_updates_check_result() {
 }
 
 #[tokio::test]
-async fn sqlx_deletes_orphan_skill_remote_sources() {
+async fn sqlx_rejects_orphan_skill_remote_source_and_cascades_on_skill_delete() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-skill-remote-orphan-sqlx-{}.sqlite",
         uuid::Uuid::new_v4()
@@ -47,37 +48,51 @@ async fn sqlx_deletes_orphan_skill_remote_sources() {
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
-    let asset = test_asset();
+    seed_source_and_skill(database.pool()).await;
     let retained = test_remote_source();
     let mut orphan = test_remote_source();
     orphan.asset_id = "missing-asset".to_string();
 
+    upsert_skill_remote_source_sqlx(database.pool(), &retained)
+        .await
+        .expect("upsert retained");
+    let orphan_err = upsert_skill_remote_source_sqlx(database.pool(), &orphan)
+        .await
+        .expect_err("FK must reject orphan skill_upstreams row");
+    assert!(orphan_err.to_string().contains("FOREIGN KEY") || orphan_err.to_string().contains("constraint"));
+
+    sqlx::query("DELETE FROM skills WHERE id = 'asset-a'")
+        .execute(database.pool())
+        .await
+        .expect("delete parent skill");
+    let listed = list_skill_remote_sources_sqlx(database.pool())
+        .await
+        .expect("list remaining remote sources");
+
+    assert!(listed.is_empty(), "ON DELETE CASCADE must remove upstream row");
+    drop(database);
+    let _ = std::fs::remove_file(&db_path);
+    let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
+    let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
+}
+
+async fn seed_source_and_skill(pool: &sqlx::SqlitePool) {
+    let asset = test_asset();
+    sqlx::query(
+        "INSERT INTO skill_sources (id, name, origin_type, root_path, created_at, updated_at)
+         VALUES (?1, ?1, 'local_folder', '/tmp/source-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .bind(&asset.source_id)
+    .execute(pool)
+    .await
+    .expect("seed skill source");
     crate::backend::store::replace_source_assets_sqlx(
-        database.pool(),
+        pool,
         &asset.source_id,
         std::slice::from_ref(&asset),
     )
     .await
     .expect("replace source assets");
-    upsert_skill_remote_source_sqlx(database.pool(), &retained)
-        .await
-        .expect("upsert retained");
-    upsert_skill_remote_source_sqlx(database.pool(), &orphan)
-        .await
-        .expect("upsert orphan");
-    delete_orphan_skill_remote_sources_sqlx(database.pool())
-        .await
-        .expect("delete orphan remote sources");
-    let listed = list_skill_remote_sources_sqlx(database.pool())
-        .await
-        .expect("list remaining remote sources");
-
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].asset_id, retained.asset_id);
-    drop(database);
-    let _ = std::fs::remove_file(&db_path);
-    let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
-    let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
 }
 
 fn test_asset() -> Asset {

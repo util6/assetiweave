@@ -9,6 +9,13 @@ async fn sqlx_asset_repo_replaces_filters_and_updates_descriptions() {
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
+    sqlx::query(
+        "INSERT INTO skill_sources (id, name, origin_type, root_path, created_at, updated_at)
+         VALUES ('source-a', 'source-a', 'local_folder', '/tmp/source-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(database.pool())
+    .await
+    .expect("seed skill source");
     let mut skill = test_asset("skill-a", AssetKind::Skill);
     let rule = test_asset("design", AssetKind::Rule);
 

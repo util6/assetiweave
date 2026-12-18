@@ -70,33 +70,26 @@ ON CONFLICT(parent_tab_id, id) DO UPDATE SET
 "#;
 
 pub const LIST_APP_SHORTCUTS: &str = r#"
-SELECT shortcut.profile_id, shortcut.display_icon, shortcut.icon_svg, shortcut.accent_color,
-       shortcut.enabled, profile.payload
-FROM app_shortcut_items shortcut
-JOIN profiles profile ON profile.id = shortcut.profile_id
-WHERE shortcut.enabled = 1
-ORDER BY shortcut.sort_order ASC, shortcut.profile_id ASC
+SELECT id, display_icon, icon_svg, accent_color, shortcut_enabled, name, provider_id, config_json
+FROM skill_mount_targets
+WHERE shortcut_enabled = 1
+ORDER BY shortcut_sort_order ASC, id ASC
 "#;
 
 pub const LIST_APP_SHORTCUT_SETTINGS: &str = r#"
-SELECT profile.id, profile.payload, shortcut.display_icon, shortcut.icon_svg, shortcut.accent_color,
-       COALESCE(shortcut.enabled, 1) AS enabled,
-       COALESCE(shortcut.sort_order, 9999) AS sort_order
-FROM profiles profile
-LEFT JOIN app_shortcut_items shortcut
-    ON shortcut.profile_id = profile.id
-ORDER BY sort_order ASC, profile.id ASC
+SELECT id, name, provider_id, config_json, display_icon, icon_svg, accent_color,
+       shortcut_enabled, shortcut_sort_order
+FROM skill_mount_targets
+ORDER BY shortcut_sort_order ASC, id ASC
 "#;
 
-pub const UPSERT_APP_SHORTCUT: &str = r#"
-INSERT INTO app_shortcut_items (
-    profile_id, display_icon, icon_svg, accent_color, enabled, sort_order
-)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-ON CONFLICT(profile_id) DO UPDATE SET
-    display_icon = excluded.display_icon,
-    icon_svg = excluded.icon_svg,
-    accent_color = excluded.accent_color,
-    enabled = excluded.enabled,
-    sort_order = excluded.sort_order
+pub const UPDATE_TARGET_SHORTCUT: &str = r#"
+UPDATE skill_mount_targets
+SET display_icon = ?2,
+    icon_svg = ?3,
+    accent_color = ?4,
+    shortcut_enabled = ?5,
+    shortcut_sort_order = ?6,
+    updated_at = ?7
+WHERE id = ?1
 "#;

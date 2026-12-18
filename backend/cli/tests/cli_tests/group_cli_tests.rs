@@ -207,12 +207,20 @@ fn seed_custom_profile(sandbox: &Sandbox, id: &str, name: &str, target_path: &st
         let pool = sqlx::SqlitePool::connect(&url)
             .await
             .expect("connect isolated sqlite db");
-        sqlx::query("INSERT INTO profiles (id, payload) VALUES (?1, ?2)")
-            .bind(id)
-            .bind(payload)
-            .execute(&pool)
-            .await
-            .expect("insert custom profile");
+        sqlx::query(
+            "INSERT INTO skill_mount_targets (
+                id, name, provider_id, strategy, target_dir,
+                enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
+             ) VALUES (?1, ?2, 'custom', 'symlink_to_source', ?3, 1, 0, 0, ?4, ?5, ?5)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(target_path)
+        .bind(payload)
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .expect("insert custom profile");
     });
 }
 
@@ -227,8 +235,8 @@ fn seed_mount(sandbox: &Sandbox, asset_id: &str, profile_id: &str, enabled: bool
             .await
             .expect("connect isolated sqlite db");
         sqlx::query(
-            "INSERT INTO asset_mounts (asset_id, profile_id, enabled, strategy, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, 'symlink_to_source', ?4, ?4)",
+            "INSERT INTO skill_mounts (skill_id, target_id, enabled, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?4)",
         )
         .bind(asset_id)
         .bind(profile_id)
@@ -1260,12 +1268,20 @@ fn group_show_and_mounts_preserve_identical_content_cross_source_members() {
     let url = format!("sqlite://{}", sandbox.db.display());
     runtime.block_on(async {
         let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
-        sqlx::query("INSERT INTO profiles (id, payload) VALUES (?1, ?2)")
-            .bind("custom-identical")
-            .bind(profile_payload)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO skill_mount_targets (
+                id, name, provider_id, strategy, target_dir,
+                enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
+             ) VALUES (?1, ?2, 'custom', 'symlink_to_source', ?3, 1, 0, 0, ?4, ?5, ?5)",
+        )
+        .bind("custom-identical")
+        .bind("Custom Identical")
+        .bind(target_dir.to_string_lossy().as_ref())
+        .bind(profile_payload)
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .unwrap();
     });
 
     sandbox.run_json_ok(&[

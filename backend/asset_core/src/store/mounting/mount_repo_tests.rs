@@ -2,16 +2,22 @@ use super::*;
 use uuid::Uuid;
 
 #[tokio::test]
-async fn sqlx_mount_repo_sets_lists_filters_and_cleans_orphans() {
+async fn sqlx_mount_repo_sets_lists_filters_and_cascades() {
     let db_path =
         std::env::temp_dir().join(format!("assetiweave-mount-sqlx-{}.sqlite", Uuid::new_v4()));
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
 
-    insert_asset(database.pool(), "asset-a")
+    insert_skill(database.pool(), "asset-a")
         .await
-        .expect("insert asset");
+        .expect("insert asset-a");
+    insert_skill(database.pool(), "asset-b")
+        .await
+        .expect("insert asset-b");
+    insert_target(database.pool(), "profile-a", "copy_to_target")
+        .await
+        .expect("insert target");
     let initial = set_asset_mount_sqlx(
         database.pool(),
         "asset-a",
@@ -46,21 +52,23 @@ async fn sqlx_mount_repo_sets_lists_filters_and_cleans_orphans() {
     let enabled = load_enabled_asset_mounts_sqlx(database.pool(), Some("profile-a"))
         .await
         .expect("load enabled mounts");
-    delete_orphan_asset_mounts_sqlx(database.pool())
-        .await
-        .expect("delete orphan mounts");
-    let all_after_cleanup = load_asset_mounts_sqlx(database.pool(), None)
-        .await
-        .expect("load all mounts after cleanup");
-
     assert_eq!(initial.created_at, updated.created_at);
     assert!(!updated.enabled);
     assert_eq!(updated.strategy, DeploymentStrategy::CopyToTarget);
     assert_eq!(scoped, vec![updated]);
     assert_eq!(enabled.len(), 1);
     assert_eq!(enabled[0].asset_id, "asset-b");
-    assert_eq!(all_after_cleanup.len(), 1);
-    assert_eq!(all_after_cleanup[0].asset_id, "asset-a");
+
+    sqlx::query("DELETE FROM skills WHERE id = 'asset-b'")
+        .execute(database.pool())
+        .await
+        .expect("delete asset-b");
+    let all_after_cascade = load_asset_mounts_sqlx(database.pool(), None)
+        .await
+        .expect("load all mounts after cascade");
+
+    assert_eq!(all_after_cascade.len(), 1);
+    assert_eq!(all_after_cascade[0].asset_id, "asset-a");
 
     drop(database);
     cleanup_database(&db_path);
@@ -76,15 +84,18 @@ async fn sqlx_verified_mount_persistence_updates_mount_atomically() {
         .await
         .expect("open database");
 
-    insert_asset(database.pool(), "asset-a")
+    insert_skill(database.pool(), "asset-a")
         .await
         .expect("insert asset");
+    insert_target(database.pool(), "profile-a", "copy_to_target")
+        .await
+        .expect("insert target");
 
     let mounted = persist_verified_mount_sqlx(
         database.pool(),
         "asset-a",
         "profile-a",
-        DeploymentStrategy::SymlinkToSource,
+        DeploymentStrategy::CopyToTarget,
     )
     .await
     .expect("persist verified mount");
@@ -110,16 +121,42 @@ async fn sqlx_verified_mount_persistence_updates_mount_atomically() {
     cleanup_database(&db_path);
 }
 
-async fn insert_asset(pool: &SqlitePool, asset_id: &str) -> StoreResult<()> {
+async fn insert_skill(pool: &SqlitePool, asset_id: &str) -> StoreResult<()> {
     sqlx::query(
         r#"
-        INSERT INTO assets (
-            id, source_id, name, kind, format, relative_path, stored_path,
+        INSERT OR IGNORE INTO skill_sources (
+            id, name, origin_type, root_path, created_at, updated_at
+        ) VALUES ('source-a', 'source-a', 'local_folder', '/tmp/source-a', ?1, ?1)
+        "#,
+    )
+    .bind("2026-06-18T00:00:00Z")
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        r#"
+        INSERT INTO skills (
+            id, source_id, slug, name, relative_path, stored_path,
             entry_file, description, content_hash, discovered_at, updated_at
-        ) VALUES (?1, 'source-a', ?1, 'skill', 'markdown', ?1, ?1, NULL, NULL, NULL, ?2, ?2)
+        ) VALUES (?1, 'source-a', ?1, ?1, ?1, ?1, 'SKILL.md', NULL, NULL, ?2, ?2)
         "#,
     )
     .bind(asset_id)
+    .bind("2026-06-18T00:00:00Z")
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn insert_target(pool: &SqlitePool, target_id: &str, strategy: &str) -> StoreResult<()> {
+    sqlx::query(
+        r#"
+        INSERT INTO skill_mount_targets (
+            id, name, provider_id, strategy, target_dir, created_at, updated_at
+        ) VALUES (?1, ?1, 'generic', ?2, '/target', ?3, ?3)
+        "#,
+    )
+    .bind(target_id)
+    .bind(strategy)
     .bind("2026-06-18T00:00:00Z")
     .execute(pool)
     .await?;

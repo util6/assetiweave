@@ -15,12 +15,7 @@ impl SourceScanWorkflow {
             return Err(AppError::Cancelled("source scan cancelled".to_string()));
         }
         if params.dry_run {
-            return super::catalog_ops::catalog_assets_sqlx(
-                service.db.pool(),
-                "default",
-                params.kind,
-            )
-            .await;
+            return super::catalog_ops::catalog_assets_sqlx(service.db.pool(), params.kind).await;
         }
 
         // 阶段 1: 发现资产来源
@@ -48,7 +43,6 @@ impl SourceScanWorkflow {
             let mut scanned_count = 0u64;
             super::source_scanner::scan_selected_sources_with_progress(
                 service.db.pool(),
-                "default",
                 sources,
                 scan,
                 |index, total, source| {
@@ -78,7 +72,6 @@ impl SourceScanWorkflow {
                 cx.enter_stage(crate::backend::infrastructure::tasks::stages::PERSIST_INDEX);
             let result = super::catalog_ops::catalog_assets_sqlx(
                 service.db.pool(),
-                "default",
                 if skill_sources_only {
                     Some(AssetKind::Skill)
                 } else {
@@ -104,7 +97,7 @@ pub struct SourceScanSummary {
 
 impl AppService {
     pub async fn refresh_recorded_assets(&self) -> AppResult<Vec<Asset>> {
-        super::source_scanner::refresh_recorded_assets(self.db.pool(), "default").await
+        super::source_scanner::refresh_recorded_assets(self.db.pool()).await
     }
 
     pub async fn list_sources(&self) -> AppResult<Vec<Source>> {
@@ -119,7 +112,7 @@ impl AppService {
         &self,
         kind: Option<AssetKind>,
     ) -> AppResult<Vec<CatalogAsset>> {
-        super::catalog_ops::source_assets_sqlx(self.db.pool(), "default", kind).await
+        super::catalog_ops::source_assets_sqlx(self.db.pool(), kind).await
     }
 
     pub async fn add_source(&self, source: SourceInput) -> AppResult<Source> {
@@ -192,7 +185,6 @@ impl AppService {
             return Ok(json!({ "removed": false, "dry_run": true, "source": source }));
         }
         crate::backend::store::delete_source_sqlx(self.db.pool(), &source.id).await?;
-        super::source_scanner::cleanup_orphan_asset_records(self.db.pool(), "default").await?;
         Ok(json!({ "removed": true, "source_id": source.id }))
     }
 

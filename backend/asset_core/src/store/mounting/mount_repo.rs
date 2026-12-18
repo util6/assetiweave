@@ -1,12 +1,9 @@
 use crate::backend::domain::{AssetMount, DeploymentStrategy};
-use crate::backend::store::StoreResult;
+use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{sqlite::SqliteRow, Row as SqlxRow, Sqlite, SqlitePool, Transaction};
 
-use super::{
-    codec::{decode_enum_app, encode_enum_app},
-    sql,
-};
+use super::sql;
 
 pub async fn load_asset_mounts_sqlx(
     pool: &SqlitePool,
@@ -32,13 +29,6 @@ pub async fn load_enabled_asset_mounts_sqlx(
     rows.iter().map(map_sqlx_mount).collect()
 }
 
-pub async fn delete_orphan_asset_mounts_sqlx(pool: &SqlitePool) -> StoreResult<()> {
-    sqlx::query(sql::DELETE_ORPHAN_ASSET_MOUNTS)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 pub async fn set_asset_mount_sqlx(
     pool: &SqlitePool,
     asset_id: &str,
@@ -46,7 +36,7 @@ pub async fn set_asset_mount_sqlx(
     enabled: bool,
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
-    // #345: mount intent changes are `asset_sources` writes; the bump shares
+    // #345 / ADR-0028: mount intent changes are `skills` writes; the bump shares
     // this transaction so a failed write cannot advance the revision.
     let mut tx = pool.begin().await?;
     let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, enabled, strategy).await?;
@@ -97,44 +87,55 @@ async fn set_asset_mount_tx(
     asset_id: &str,
     profile_id: &str,
     enabled: bool,
-    strategy: DeploymentStrategy,
+    fallback_strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let now = Utc::now().to_rfc3339();
-    let created_at = load_asset_mount_tx(tx, asset_id, profile_id)
-        .await?
-        .map(|mount| mount.created_at)
+    let existing = load_asset_mount_tx(tx, asset_id, profile_id).await?;
+    let created_at = existing
+        .as_ref()
+        .map(|mount| mount.created_at.clone())
         .unwrap_or_else(|| now.clone());
-    let mount = AssetMount {
+
+    sqlx::query(sql::UPSERT_ASSET_MOUNT)
+        .bind(asset_id)
+        .bind(profile_id)
+        .bind(if enabled { 1_i64 } else { 0_i64 })
+        .bind(&created_at)
+        .bind(&now)
+        .execute(&mut **tx)
+        .await?;
+
+    crate::backend::store::bump_state_revision_sqlx(
+        tx,
+        crate::backend::domain::StateDomain::Skills,
+    )
+    .await?;
+
+    if let Some(mount) = load_asset_mount_tx(tx, asset_id, profile_id).await? {
+        return Ok(mount);
+    }
+
+    Ok(AssetMount {
         asset_id: asset_id.to_string(),
         profile_id: profile_id.to_string(),
         enabled,
-        strategy,
+        strategy: fallback_strategy,
         created_at,
         updated_at: now,
-    };
-    upsert_asset_mount_tx(tx, &mount).await?;
-    crate::backend::store::bump_state_revision_sqlx(
-        tx,
-        crate::backend::domain::StateDomain::AssetSources,
-    )
-    .await?;
-    Ok(mount)
+    })
 }
 
-async fn upsert_asset_mount_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    mount: &AssetMount,
-) -> StoreResult<()> {
-    sqlx::query(sql::UPSERT_ASSET_MOUNT)
-        .bind(&mount.asset_id)
-        .bind(&mount.profile_id)
-        .bind(if mount.enabled { 1_i64 } else { 0_i64 })
-        .bind(encode_enum_app(mount.strategy)?)
-        .bind(&mount.created_at)
-        .bind(&mount.updated_at)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+fn decode_target_strategy(value: &str) -> StoreResult<DeploymentStrategy> {
+    match value {
+        "manifest_reference" | "config_merge" => Ok(DeploymentStrategy::ConfigMerge),
+        "symlink_to_source" | "symlink" => Ok(DeploymentStrategy::SymlinkToSource),
+        "copy_to_target" | "copy" => Ok(DeploymentStrategy::CopyToTarget),
+        "render" => Ok(DeploymentStrategy::Render),
+        "append" => Ok(DeploymentStrategy::Append),
+        other => Err(StoreError::Validation(format!(
+            "unsupported skill_mount_targets.strategy: {other}"
+        ))),
+    }
 }
 
 fn map_sqlx_mount(row: &SqliteRow) -> StoreResult<AssetMount> {
@@ -142,7 +143,7 @@ fn map_sqlx_mount(row: &SqliteRow) -> StoreResult<AssetMount> {
         asset_id: row.try_get(0)?,
         profile_id: row.try_get(1)?,
         enabled: row.try_get::<i64, _>(2)? == 1,
-        strategy: decode_enum_app(row.try_get::<String, _>(3)?)?,
+        strategy: decode_target_strategy(&row.try_get::<String, _>(3)?)?,
         created_at: row.try_get(4)?,
         updated_at: row.try_get(5)?,
     })

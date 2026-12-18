@@ -1178,14 +1178,14 @@ async fn set_test_asset_mount(
         .expect("persist mount preference");
 }
 
-async fn count_asset_rows(service: &AppService, table: &str, asset_id: &str) -> i64 {
-    let statement = format!("SELECT COUNT(*) FROM {table} WHERE asset_id = ?");
+async fn count_asset_rows(service: &AppService, table: &str, skill_id: &str) -> i64 {
+    let statement = format!("SELECT COUNT(*) FROM {table} WHERE skill_id = ?");
     sqlx::query_scalar::<_, i64>(AssertSqlSafe(statement))
-        .bind(asset_id)
+        .bind(skill_id)
         .fetch_one(service.db.pool())
         .await
         .map_err(|error| error.to_string())
-        .expect("count asset rows")
+        .expect("count skill rows")
 }
 
 #[cfg(unix)]
@@ -3375,7 +3375,7 @@ async fn scan_skill_sources_reads_sqlx_sources() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     service
         .add_source(SourceInput {
             id: Some("sqlx-skill-source".to_string()),
@@ -3418,7 +3418,12 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
         .expect("open application service");
     clear_test_tables(
         &service,
-        &["asset_group_members", "asset_groups", "assets", "sources"],
+        &[
+            "skill_group_members",
+            "skill_groups",
+            "skills",
+            "skill_sources",
+        ],
     )
     .await;
 
@@ -3574,7 +3579,12 @@ async fn skill_group_queries_are_read_only_and_keep_orphan_member_rows() {
         .expect("open application service");
     clear_test_tables(
         &service,
-        &["asset_group_members", "asset_groups", "assets", "sources"],
+        &[
+            "skill_group_members",
+            "skill_groups",
+            "skills",
+            "skill_sources",
+        ],
     )
     .await;
     let source = Source {
@@ -3640,20 +3650,19 @@ async fn skill_group_queries_are_read_only_and_keep_orphan_member_rows() {
         .await
         .expect("create group");
     sqlx::query(
-        "INSERT INTO asset_group_members (group_id, asset_id, created_at) VALUES (?1, ?2, ?3)",
+        "INSERT INTO skill_group_members (group_id, skill_id, created_at) VALUES (?1, ?2, ?3)",
     )
     .bind("readonly-group")
-    .bind("orphan-skill")
+    .bind("skill-ro")
     .bind("2026-01-01T00:00:00Z")
     .execute(service.db.pool())
     .await
-    .expect("seed orphan group member");
+    .expect("seed manual group member");
 
     let baseline = crate::backend::store::load_state_revisions_sqlx(service.db.pool())
         .await
         .expect("read baseline revisions");
-    let baseline_asset_sources =
-        baseline.revision(crate::backend::domain::StateDomain::AssetSources);
+    let baseline_skills = baseline.revision(crate::backend::domain::StateDomain::Skills);
 
     let listed = service
         .list_skill_groups()
@@ -3667,25 +3676,25 @@ async fn skill_group_queries_are_read_only_and_keep_orphan_member_rows() {
     assert!(detail
         .manual_asset_ids
         .iter()
-        .any(|asset_id| asset_id == "orphan-skill"));
+        .any(|asset_id| asset_id == "skill-ro"));
 
     let after = crate::backend::store::load_state_revisions_sqlx(service.db.pool())
         .await
         .expect("read revisions after reads");
     assert_eq!(
-        after.revision(crate::backend::domain::StateDomain::AssetSources),
-        baseline_asset_sources,
-        "read-only group queries must not advance asset_sources"
+        after.revision(crate::backend::domain::StateDomain::Skills),
+        baseline_skills,
+        "read-only group queries must not advance skills"
     );
-    let orphan_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM asset_group_members WHERE asset_id = ?1")
-            .bind("orphan-skill")
+    let member_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM skill_group_members WHERE skill_id = ?1")
+            .bind("skill-ro")
             .fetch_one(service.db.pool())
             .await
-            .expect("count orphan members");
+            .expect("count manual members");
     assert_eq!(
-        orphan_count, 1,
-        "read-only group queries must not prune orphan member rows"
+        member_count, 1,
+        "read-only group queries must preserve manual member rows"
     );
 
     drop(service);
@@ -3702,7 +3711,7 @@ async fn delete_skill_validates_optional_profile_reference() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     let source = Source {
         id: "source-del".to_string(),
         name: "Delete Source".to_string(),
@@ -3783,9 +3792,9 @@ async fn delete_skill_validates_optional_profile_reference() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
+async fn deleting_skill_cascades_dependent_records_via_foreign_keys() {
     let root = std::env::temp_dir().join(format!(
-        "assetiweave-sqlx-orphan-cleanup-{}",
+        "assetiweave-sqlx-cascade-cleanup-{}",
         Uuid::new_v4()
     ));
     fs::create_dir_all(&root).expect("create test root");
@@ -3795,49 +3804,63 @@ async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
     execute_test_sql(
         &service,
         r#"
-                INSERT INTO asset_mounts (
-                    asset_id, profile_id, enabled, strategy, created_at, updated_at
+                INSERT INTO skill_sources (
+                    id, name, origin_type, root_path, created_at, updated_at
                 ) VALUES (
-                    'orphan-asset', 'codex', 1, 'symlink_to_source',
+                    'cascade-source', 'Cascade Source', 'local_folder', '/tmp/cascade-source',
                     '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 );
-                INSERT INTO skill_remote_sources (
-                    asset_id, provider, source_url, repo_url, branch,
+                INSERT INTO skills (
+                    id, source_id, slug, name, relative_path, stored_path,
+                    discovered_at, updated_at
+                ) VALUES (
+                    'cascade-asset', 'cascade-source', 'cascade-asset', 'Cascade Asset',
+                    'cascade-asset', '/tmp/cascade-source/cascade-asset',
+                    '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                );
+                INSERT INTO skill_mounts (
+                    skill_id, target_id, enabled, created_at, updated_at
+                ) VALUES (
+                    'cascade-asset', 'codex', 1,
+                    '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                );
+                INSERT INTO skill_upstreams (
+                    skill_id, provider, source_url, repo_url, branch,
                     acquired_at, status
                 ) VALUES (
-                    'orphan-asset', 'github',
+                    'cascade-asset', 'github',
                     'https://github.com/example/repo/tree/main/skill',
                     'https://github.com/example/repo.git',
                     'main', '2026-01-01T00:00:00Z', 'unknown'
                 );
-                INSERT INTO asset_groups (
-                    id, name, color, asset_kind, enabled, sort_order,
-                    rules_payload, created_at, updated_at
+                INSERT INTO skill_groups (
+                    id, name, color, enabled, sort_order,
+                    rules_json, created_at, updated_at
                 ) VALUES (
-                    'orphan-group', 'Orphan Group', '#10b981', 'skill', 1, 0,
+                    'cascade-group', 'Cascade Group', '#10b981', 1, 0,
                     '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 );
-                INSERT INTO asset_group_members (group_id, asset_id, created_at)
-                VALUES ('orphan-group', 'orphan-asset', '2026-01-01T00:00:00Z');
+                INSERT INTO skill_group_members (group_id, skill_id, created_at)
+                VALUES ('cascade-group', 'cascade-asset', '2026-01-01T00:00:00Z');
                 "#,
     )
     .await
-    .expect("seed orphan records");
+    .expect("seed cascade records");
 
-    crate::backend::application::catalog::source_scanner::cleanup_orphan_asset_records(
-        service.db.pool(),
-        "default",
-    )
-    .await
-    .expect("cleanup orphan records");
+    execute_test_sql(&service, "DELETE FROM skill_sources WHERE id = 'cascade-source'")
+        .await
+        .expect("delete parent skill_source");
 
-    for table in [
-        "asset_mounts",
-        "skill_remote_sources",
-        "asset_group_members",
-    ] {
-        let count = count_asset_rows(&service, table, "orphan-asset").await;
-        assert_eq!(count, 0, "orphan row remained in {table}");
+    for table in ["skills", "skill_upstreams", "skill_mounts", "skill_group_members"] {
+        let count: i64 = if table == "skills" {
+            sqlx::query_scalar("SELECT COUNT(*) FROM skills WHERE id = 'cascade-asset'")
+                .fetch_one(service.db.pool())
+                .await
+                .expect("count skills")
+        } else {
+            count_asset_rows(&service, table, "cascade-asset").await
+        };
+        assert_eq!(count, 0, "cascaded row remained in {table}");
     }
 
     drop(service);
@@ -3845,9 +3868,9 @@ async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn list_skill_remote_sources_prunes_orphans_through_sqlx_path() {
+async fn skill_upstreams_rejects_missing_skill_via_foreign_key() {
     let root = std::env::temp_dir().join(format!(
-        "assetiweave-sqlx-skill-remote-cleanup-{}",
+        "assetiweave-sqlx-skill-remote-fk-{}",
         Uuid::new_v4()
     ));
     fs::create_dir_all(&root).expect("create test root");
@@ -3870,10 +3893,13 @@ async fn list_skill_remote_sources_prunes_orphans_through_sqlx_path() {
         message: None,
     };
     let pool = service.db.pool().clone();
-    let _tenant_id = "default".to_string();
-    crate::backend::store::upsert_skill_remote_source_sqlx(&pool, &orphan)
+    let error = crate::backend::store::upsert_skill_remote_source_sqlx(&pool, &orphan)
         .await
-        .expect("save orphan remote source");
+        .expect_err("FK must reject missing skill_id");
+    assert!(
+        error.to_string().contains("FOREIGN KEY") || error.to_string().contains("constraint"),
+        "unexpected error: {error}"
+    );
 
     assert!(service
         .list_skill_remote_sources()
@@ -3905,7 +3931,7 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["asset_mounts", "assets", "sources"]).await;
+    clear_test_tables(&service, &["skill_mounts", "skills", "skill_sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -3954,7 +3980,7 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
             target_provider_id: None,
             target_paths: Some(vec![target_root.to_string_lossy().to_string()]),
             supported_kinds: None,
-            deployment_strategy: Some(DeploymentStrategy::SymlinkToSource),
+            deployment_strategy: Some(DeploymentStrategy::CopyToTarget),
             enabled: Some(true),
             include: None,
             exclude: None,
@@ -4003,7 +4029,7 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["asset_mounts", "assets", "sources"]).await;
+    clear_test_tables(&service, &["skill_mounts", "skills", "skill_sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -4111,7 +4137,7 @@ async fn batch_skill_backup_deduplicates_assets_and_reports_copy_progress() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -4201,7 +4227,7 @@ async fn backed_up_duplicate_skill_is_hidden_from_plan_and_mount_statuses() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -4316,7 +4342,7 @@ async fn deleted_backup_library_copy_clears_source_backup_status() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -4404,7 +4430,7 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Git Source".to_string(),
@@ -4499,7 +4525,7 @@ async fn app_target_backup_copy_does_not_report_identical_target_as_conflict() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(&service, &["assets", "sources"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources"]).await;
     let source = Source {
         id: "codex-source".to_string(),
         name: "Codex Source".to_string(),
@@ -4802,7 +4828,7 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
     execute_test_sql(
         &service,
         &format!(
-            "INSERT INTO asset_mounts (asset_id, profile_id, enabled, strategy, created_at, updated_at) VALUES ('fixture-asset', '{}', 1, 'symlink_to_source', '2026-08-21T00:00:00Z', '2026-08-21T00:00:00Z')",
+            "INSERT INTO skill_mounts (skill_id, target_id, enabled, created_at, updated_at) VALUES ('fixture-asset', '{}', 1, '2026-08-21T00:00:00Z', '2026-08-21T00:00:00Z')",
             profile.id,
         ),
     ).await.expect("record fixture mount intent");
@@ -6190,7 +6216,7 @@ async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    clear_test_tables(&service, &["assets", "sources", "asset_groups"]).await;
+    clear_test_tables(&service, &["skills", "skill_sources", "skill_groups"]).await;
 
     let now = Utc::now().to_rfc3339();
     for (source_id, name, root_dir) in [

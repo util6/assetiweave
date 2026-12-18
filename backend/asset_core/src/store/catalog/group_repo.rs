@@ -9,7 +9,7 @@ use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    codec::{decode_enum_app, decode_json_app, encode_enum_app, encode_json_app},
+    codec::{decode_json_app, encode_json_app},
     sql,
 };
 
@@ -62,13 +62,13 @@ pub async fn load_skill_group_detail_sqlx(
 pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
     upsert_asset_group_tx(&mut tx, group).await?;
-    bump_asset_sources_revision_tx(&mut tx).await?;
+    bump_skills_revision_tx(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Create (or upsert) an asset group together with its manual skill members
-/// in a single SQLite transaction and a single `asset_sources` revision bump.
+/// Create (or upsert) a skill group together with its manual skill members
+/// in a single SQLite transaction and a single `skills` revision bump.
 /// Any invalid member rolls the whole write back without moving the revision.
 pub async fn create_asset_group_with_members_sqlx(
     pool: &SqlitePool,
@@ -81,7 +81,7 @@ pub async fn create_asset_group_with_members_sqlx(
     let mut tx = pool.begin().await?;
     upsert_asset_group_tx(&mut tx, group).await?;
     replace_group_members_tx(&mut tx, &group.id, &member_asset_ids, &now).await?;
-    bump_asset_sources_revision_tx(&mut tx).await?;
+    bump_skills_revision_tx(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -103,7 +103,6 @@ async fn upsert_asset_group_tx(
                 .filter(|value| !value.is_empty()),
         )
         .bind(group.color.trim())
-        .bind(encode_enum_app(group.asset_kind)?)
         .bind(
             group
                 .display_icon
@@ -122,14 +121,14 @@ async fn upsert_asset_group_tx(
     Ok(())
 }
 
-async fn bump_asset_sources_revision_tx(
+async fn bump_skills_revision_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
 ) -> StoreResult<()> {
-    // ADR-0025: asset-group writes are `asset_sources` writes; bump once in the
+    // ADR-0025 / ADR-0028: skill-group writes are `skills` writes; bump once in the
     // same transaction so a rolled-back write never moves the revision.
     crate::backend::store::bump_state_revision_sqlx(
         tx,
-        crate::backend::domain::StateDomain::AssetSources,
+        crate::backend::domain::StateDomain::Skills,
     )
     .await?;
     Ok(())
@@ -183,15 +182,11 @@ async fn replace_group_members_tx(
 
 pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
-    sqlx::query(sql::DELETE_ASSET_GROUP_MEMBERS)
-        .bind(group_id)
-        .execute(&mut *tx)
-        .await?;
     sqlx::query(sql::DELETE_ASSET_GROUP)
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
-    bump_asset_sources_revision_tx(&mut tx).await?;
+    bump_skills_revision_tx(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -215,15 +210,8 @@ pub async fn replace_asset_group_members_sqlx(
     let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await?;
     replace_group_members_tx(&mut tx, group_id, &deduped, &now).await?;
-    bump_asset_sources_revision_tx(&mut tx).await?;
+    bump_skills_revision_tx(&mut tx).await?;
     tx.commit().await?;
-    Ok(())
-}
-
-pub async fn delete_orphan_asset_group_members_sqlx(pool: &SqlitePool) -> StoreResult<()> {
-    sqlx::query(sql::DELETE_ORPHAN_ASSET_GROUP_MEMBERS)
-        .execute(pool)
-        .await?;
     Ok(())
 }
 
@@ -297,8 +285,10 @@ async fn load_asset_groups_by_kind_sqlx(
     pool: &SqlitePool,
     kind: AssetKind,
 ) -> StoreResult<Vec<AssetGroup>> {
-    let rows = sqlx::query(sql::LIST_ASSET_GROUPS_BY_KIND)
-        .bind(encode_enum_app(kind)?)
+    if kind != AssetKind::Skill {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(sql::LIST_ASSET_GROUPS)
         .fetch_all(pool)
         .await?;
     rows.iter().map(map_sqlx_asset_group_row).collect()
@@ -334,23 +324,23 @@ async fn load_group_members_sqlx(
 }
 
 fn map_sqlx_asset_group_row(row: &SqliteRow) -> StoreResult<AssetGroup> {
-    let rules_payload: String = row.try_get(9)?;
+    let rules_json: String = row.try_get(8)?;
     Ok(AssetGroup {
         id: row.try_get(0)?,
         name: row.try_get(1)?,
         description: row.try_get(2)?,
         color: row.try_get(3)?,
-        asset_kind: decode_enum_app(row.try_get::<String, _>(4)?)?,
-        display_icon: row.try_get(5)?,
+        asset_kind: AssetKind::Skill,
+        display_icon: row.try_get(4)?,
         icon_svg: row
-            .try_get::<Option<String>, _>(6)?
+            .try_get::<Option<String>, _>(5)?
             .map(decode_json_app)
             .transpose()?,
-        enabled: row.try_get::<i64, _>(7)? == 1,
-        sort_order: row.try_get(8)?,
-        rules: decode_json_app(rules_payload)?,
-        created_at: row.try_get(10)?,
-        updated_at: row.try_get(11)?,
+        enabled: row.try_get::<i64, _>(6)? == 1,
+        sort_order: row.try_get(7)?,
+        rules: decode_json_app(rules_json)?,
+        created_at: row.try_get(9)?,
+        updated_at: row.try_get(10)?,
     })
 }
 

@@ -92,7 +92,7 @@
   - **严禁单阶段黑盒与字符串漂移**：任务必须前置声明至少 2 个阶段的 `PipelineDescriptor`；阶段标识必须使用 `stages::*` 编译期常量，禁止手写裸字符串；阶段生命周期必须使用 `let mut stage = cx.enter_stage(...)` RAII 守卫，严禁手动维护孤立状态。
   - **严禁无理由逃逸**：`TaskContext::untracked()` 仅限 `#[cfg(test)]`；生产环境中内部无状态任务必须显式使用 `TaskContext::detached(reason)`。
   - **严禁私造事件轨道**：严禁定义 `*-task-updated` 私有事件，统一发射 `task-updated`（附带 `TaskChangeClass { Structural, Cosmetic }` 信封），高频数值帧 150ms 节流，结构帧即刻保序冲刷。
-  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025 / ADR-0027）**：五个存储域（`conversations` / `adapters` / `accounts` / `asset_sources` / `settings`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
+  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025 / ADR-0027）**：五个存储域（`conversations` / `adapters` / `accounts` / `skills` / `settings`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
   - **大产物轻量引用**：`snapshot.result` 仅允许存放状态摘要或文件路径/行 ID 引用，严禁回传数百 KB 以上的大列表。
   - **黄金参考样板**：以 `ADR-0017` 与 `scan_sources` 实现为全仓标准实现样板。
   - 前端必须通过统一 `TaskCenterProvider` 管理任务状态，结合事件订阅与轮询兜底，领域模块通过 `taskInvalidationRegistry` 自主注册缓存失效。
@@ -132,4 +132,3 @@
 ### 活跃专项执行路由 (Active Feature Routers)
 
 - **新规格与进行中工单**：统一以 GitHub Issues 为准（`gh issue list --state open`），不再在 `agent-docs/feature-plans/` 长期堆积已留档 Spec。
-- **T3 控制面并行执行总图 (Issues #274–#284)**：推进 Wave 2–4（`#279`–`#284`）时，先读取 [00-parallel-execution-map.md](agent-docs/feature-plans/t3-control-plane/00-parallel-execution-map.md)，并结合对应 Issue（`gh issue view <n> --comments`）执行。

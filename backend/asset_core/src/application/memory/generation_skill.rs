@@ -207,13 +207,9 @@ impl AppService {
     /// 复制内置模板到用户 Skill Library，成为普通可编辑副本 (M35-SKILL-02)
     pub async fn duplicate_generation_skill_to_library(&self) -> AppResult<CatalogAsset> {
         let pool = self.db.pool();
-        let tenant_id = "default";
 
         let library_root =
-            crate::backend::application::catalog::catalog_ops::skill_backup_root_sqlx(
-                pool, tenant_id,
-            )
-            .await?;
+            crate::backend::application::catalog::catalog_ops::skill_backup_root_sqlx(pool).await?;
         let unique_suffix = uuid::Uuid::new_v4().simple().to_string();
         let target_dir_name = format!("assetiweave-memory-generation-{}", &unique_suffix[..8]);
         let target_dir = library_root.join(&target_dir_name);
@@ -256,8 +252,7 @@ impl AppService {
         .map_err(AppError::external)?;
 
         // 重新扫描来源
-        crate::backend::application::catalog::source_scanner::refresh_all_sources(pool, tenant_id)
-            .await?;
+        crate::backend::application::catalog::source_scanner::refresh_all_sources(pool).await?;
 
         // 在资产目录中查找新入库的 Asset
         let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
@@ -298,7 +293,6 @@ impl AppService {
         let catalog_assets =
             crate::backend::application::catalog::catalog_ops::catalog_assets_sqlx(
                 pool,
-                tenant_id,
                 Some(AssetKind::Skill),
             )
             .await?;

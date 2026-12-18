@@ -81,7 +81,7 @@ fn rule_resolution_only_matches_skills() {
 }
 
 #[tokio::test]
-async fn sqlx_group_repo_round_trips_members_and_cleans_orphans() {
+async fn sqlx_group_repo_round_trips_members_and_cascades_deletes() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-group-sqlx-{}.sqlite",
         uuid::Uuid::new_v4()
@@ -89,6 +89,7 @@ async fn sqlx_group_repo_round_trips_members_and_cleans_orphans() {
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
+    seed_skill_source(database.pool(), "source-a").await;
     let assets = vec![
         test_asset("frontend-ui", "source-a", "frontend/frontend-ui"),
         test_asset("tampermonkey", "source-a", "scripts/tampermonkey"),
@@ -129,20 +130,27 @@ async fn sqlx_group_repo_round_trips_members_and_cleans_orphans() {
     let detail = load_skill_group_detail_sqlx(database.pool(), &group.id, &assets)
         .await
         .expect("load skill group detail");
-    sqlx::query(sql::INSERT_ASSET_GROUP_MEMBER)
-        .bind("default")
-        .bind(&group.id)
-        .bind("missing-skill")
-        .bind("2026-01-01T00:00:00Z")
+    let orphan_err = sqlx::query(
+        "INSERT INTO skill_group_members (group_id, skill_id, created_at) VALUES (?1, ?2, ?3)",
+    )
+    .bind(&group.id)
+    .bind("missing-skill")
+    .bind("2026-01-01T00:00:00Z")
+    .execute(database.pool())
+    .await
+    .expect_err("FK must reject missing skill_id");
+    assert!(
+        orphan_err.to_string().contains("FOREIGN KEY")
+            || orphan_err.to_string().contains("constraint")
+    );
+
+    sqlx::query("DELETE FROM skills WHERE id = 'tampermonkey'")
         .execute(database.pool())
         .await
-        .expect("insert asset group member");
-    delete_orphan_asset_group_members_sqlx(database.pool())
+        .expect("delete member skill");
+    let cascaded_detail = load_skill_group_detail_sqlx(database.pool(), &group.id, &assets)
         .await
-        .expect("delete orphan asset group members");
-    let cleaned_detail = load_skill_group_detail_sqlx(database.pool(), &group.id, &assets)
-        .await
-        .expect("load cleaned skill group detail");
+        .expect("load cascaded skill group detail");
     delete_asset_group_sqlx(database.pool(), &group.id)
         .await
         .expect("delete asset group");
@@ -163,10 +171,10 @@ async fn sqlx_group_repo_round_trips_members_and_cleans_orphans() {
             .map(|member| member.origin),
         Some(AssetGroupMemberOrigin::ManualAndRule)
     );
-    assert!(!cleaned_detail
+    assert!(!cascaded_detail
         .manual_asset_ids
         .iter()
-        .any(|asset_id| asset_id == "missing-skill"));
+        .any(|asset_id| asset_id == "tampermonkey"));
     assert!(after_delete.is_empty());
 
     drop(database);
@@ -174,7 +182,7 @@ async fn sqlx_group_repo_round_trips_members_and_cleans_orphans() {
 }
 
 #[tokio::test]
-async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction() {
+async fn sqlx_group_repo_writes_bump_skills_revision_in_same_transaction() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-group-revisions-{}.sqlite",
         uuid::Uuid::new_v4()
@@ -182,6 +190,7 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
+    seed_skill_source(database.pool(), "source-a").await;
     let assets = vec![
         test_asset("frontend-ui", "source-a", "frontend/frontend-ui"),
         test_asset("tampermonkey", "source-a", "scripts/tampermonkey"),
@@ -192,7 +201,7 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
     let baseline = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read baseline revisions");
-    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+    let asset_baseline = baseline.revision(StateDomain::Skills);
 
     let mut group = test_group(AssetGroupRules {
         source_ids: vec![],
@@ -206,9 +215,9 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
         .await
         .expect("read revisions after create");
     assert_eq!(
-        after_create.revision(StateDomain::AssetSources),
+        after_create.revision(StateDomain::Skills),
         asset_baseline + 1,
-        "creating an asset group must advance asset_sources exactly once"
+        "creating an asset group must advance skills exactly once"
     );
 
     group.name = "Frontend Renamed".to_string();
@@ -219,9 +228,9 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
         .await
         .expect("read revisions after update");
     assert_eq!(
-        after_update.revision(StateDomain::AssetSources),
+        after_update.revision(StateDomain::Skills),
         asset_baseline + 2,
-        "updating an asset group must advance asset_sources exactly once"
+        "updating an asset group must advance skills exactly once"
     );
 
     replace_asset_group_members_sqlx(
@@ -236,9 +245,9 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
         .await
         .expect("read revisions after replace");
     assert_eq!(
-        after_replace.revision(StateDomain::AssetSources),
+        after_replace.revision(StateDomain::Skills),
         asset_baseline + 3,
-        "replacing manual members must advance asset_sources exactly once"
+        "replacing manual members must advance skills exactly once"
     );
 
     delete_asset_group_sqlx(database.pool(), &group.id)
@@ -248,9 +257,9 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
         .await
         .expect("read revisions after delete");
     assert_eq!(
-        after_delete.revision(StateDomain::AssetSources),
+        after_delete.revision(StateDomain::Skills),
         asset_baseline + 4,
-        "deleting an asset group must advance asset_sources exactly once"
+        "deleting an asset group must advance skills exactly once"
     );
 
     // A rejected write must leave the revision untouched (same transaction).
@@ -266,9 +275,9 @@ async fn sqlx_group_repo_writes_bump_asset_sources_revision_in_same_transaction(
         .await
         .expect("read revisions after failed write");
     assert_eq!(
-        after_failed.revision(StateDomain::AssetSources),
+        after_failed.revision(StateDomain::Skills),
         asset_baseline + 4,
-        "a rejected group write must not advance asset_sources"
+        "a rejected group write must not advance skills"
     );
     for domain in [
         StateDomain::Conversations,
@@ -296,6 +305,7 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
     let database = crate::backend::store::Database::open_async(&db_path)
         .await
         .expect("open database");
+    seed_skill_source(database.pool(), "source-a").await;
     let mut rule_asset = test_asset("rule-only", "source-a", "rules/rule-only");
     rule_asset.kind = AssetKind::Rule;
     let assets = vec![
@@ -309,7 +319,7 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
     let baseline = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read baseline revisions");
-    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+    let asset_baseline = baseline.revision(StateDomain::Skills);
 
     let invalid_group = AssetGroup {
         id: "atomic-invalid".to_string(),
@@ -335,13 +345,13 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
         ));
 
         let group_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM asset_groups WHERE id = ?1")
+            sqlx::query_scalar("SELECT COUNT(*) FROM skill_groups WHERE id = ?1")
                 .bind(&invalid_group.id)
                 .fetch_one(database.pool())
                 .await
                 .expect("count groups");
         let member_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM asset_group_members WHERE group_id = ?1")
+            sqlx::query_scalar("SELECT COUNT(*) FROM skill_group_members WHERE group_id = ?1")
                 .bind(&invalid_group.id)
                 .fetch_one(database.pool())
                 .await
@@ -355,9 +365,9 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
             .await
             .expect("read revisions after failed create");
         assert_eq!(
-            after_failed.revision(StateDomain::AssetSources),
+            after_failed.revision(StateDomain::Skills),
             asset_baseline,
-            "rejected atomic create must not advance asset_sources"
+            "rejected atomic create must not advance skills"
         );
     }
 
@@ -385,9 +395,9 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
         .await
         .expect("read revisions after create");
     assert_eq!(
-        after_create.revision(StateDomain::AssetSources),
+        after_create.revision(StateDomain::Skills),
         asset_baseline + 1,
-        "atomic group + members create must advance asset_sources exactly once"
+        "atomic group + members create must advance skills exactly once"
     );
     let detail = load_skill_group_detail_sqlx(database.pool(), &valid_group.id, &assets)
         .await
@@ -399,6 +409,17 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
 
     drop(database);
     cleanup_database(&db_path);
+}
+
+async fn seed_skill_source(pool: &sqlx::SqlitePool, source_id: &str) {
+    sqlx::query(
+        "INSERT OR IGNORE INTO skill_sources (id, name, origin_type, root_path, created_at, updated_at)
+         VALUES (?1, ?1, 'local_folder', '/tmp/source-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .bind(source_id)
+    .execute(pool)
+    .await
+    .expect("seed skill source");
 }
 
 fn test_group(rules: AssetGroupRules) -> AssetGroup {

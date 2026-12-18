@@ -95,10 +95,7 @@ pub fn attach_display_target_paths(mut profile: TargetProfile) -> TargetProfile 
     profile
 }
 
-pub async fn load_target_profiles_sqlx(
-    pool: &SqlitePool,
-    _tenant_id: &str,
-) -> AppResult<Vec<TargetProfile>> {
+pub async fn load_target_profiles_sqlx(pool: &SqlitePool) -> AppResult<Vec<TargetProfile>> {
     crate::backend::store::load_profiles_sqlx(pool)
         .await?
         .into_iter()
@@ -108,7 +105,6 @@ pub async fn load_target_profiles_sqlx(
 
 pub async fn load_target_profile_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     profile_id: &str,
 ) -> AppResult<Option<TargetProfile>> {
     crate::backend::store::load_profile_sqlx(pool, profile_id)
@@ -119,7 +115,6 @@ pub async fn load_target_profile_sqlx(
 
 pub async fn upsert_target_profile_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     profile: &TargetProfile,
 ) -> AppResult<()> {
     let profile = normalize_target_profile_paths(profile.clone())?;
@@ -128,7 +123,6 @@ pub async fn upsert_target_profile_sqlx(
 
 pub async fn ensure_profile_can_be_deleted_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
     profile_id: &str,
 ) -> AppResult<()> {
     if crate::backend::application::system::default_data::is_default_app_profile_id(profile_id) {
@@ -137,7 +131,7 @@ pub async fn ensure_profile_can_be_deleted_sqlx(
         )));
     }
 
-    if scan_asset_mount_statuses_sqlx(pool, tenant_id, None)
+    if scan_asset_mount_statuses_sqlx(pool, None)
         .await?
         .iter()
         .any(|status| {

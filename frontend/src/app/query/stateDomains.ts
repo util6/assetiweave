@@ -26,7 +26,7 @@ export type StateDomain =
   | "conversations"
   | "adapters"
   | "accounts"
-  | "asset_sources"
+  | "skills"
   | "settings"
   | "providers";
 
@@ -35,7 +35,7 @@ export const STATE_DOMAINS = [
   "conversations",
   "adapters",
   "accounts",
-  "asset_sources",
+  "skills",
   "settings",
   "providers",
 ] as const satisfies readonly StateDomain[];
@@ -67,8 +67,8 @@ export const STATE_DOMAIN_PREFIXES: Record<
     prefixes: [conversationKeys.adaptersPrefix()],
   }),
   accounts: () => ({ prefixes: [accountKeys.root()] }),
-  // 资产源（asset_sources）住在 catalog 域下，没有自己的 domain 字面量。
-  asset_sources: () => ({ prefixes: [catalogKeys.root()] }),
+  // Skill 域（skills）在前端暂挂于 catalog 查询前缀下。
+  skills: () => ({ prefixes: [catalogKeys.root()] }),
   // 图标中心（#391）复用既有 `settings` 域：后端写事务同事务推进 `settings`
   // 修订，前端据此精准失效，绝不引入第 6 个存储域或无参全量刷新。
   settings: () => ({

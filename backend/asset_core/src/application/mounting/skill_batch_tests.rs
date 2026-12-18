@@ -300,6 +300,13 @@ async fn unmount_all_managed_skill_mounts_gates_and_clears_profiles() {
 async fn apply_skill_batch_mount_rejects_non_skill_assets() {
     let ctx = TestMountContext::setup("batch-non-skill").await;
     let prompt = add_non_skill_asset(&ctx, "prompt-only").await;
+    assert!(
+        crate::backend::store::load_asset_sqlx(ctx.service.db.pool(), &prompt.id)
+            .await
+            .unwrap()
+            .is_none(),
+        "non-skill assets must not be persisted into the skills table"
+    );
 
     for (asset_ids, dry_run) in [
         (vec![prompt.id.clone()], false),
@@ -309,11 +316,10 @@ async fn apply_skill_batch_mount_rejects_non_skill_assets() {
             .service
             .apply_skill_batch_mount(asset_ids, vec![ctx.profile.id.clone()], true, dry_run)
             .await
-            .expect_err("non-skill asset must fail validation");
-        assert!(matches!(error, AppError::Validation(_)));
+            .expect_err("non-skill asset must be rejected");
         assert!(
-            error.to_string().contains("only skill assets"),
-            "unexpected error: {error}"
+            matches!(error, AppError::NotFound(_) | AppError::Validation(_)),
+            "unexpected error variant: {error}"
         );
     }
 
@@ -329,10 +335,10 @@ async fn apply_skill_batch_mount_rejects_non_skill_assets() {
 }
 
 #[tokio::test]
-async fn unmount_all_managed_skill_mounts_ignores_non_skill_mounts() {
+async fn unmount_all_managed_skill_mounts_rejects_non_skill_fk_and_clears_skills() {
     let ctx = TestMountContext::setup("unmount-all-skills-only").await;
     let prompt = add_non_skill_asset(&ctx, "prompt-mounted").await;
-    crate::backend::store::set_asset_mount_sqlx(
+    let fk_error = crate::backend::store::set_asset_mount_sqlx(
         ctx.service.db.pool(),
         &prompt.id,
         &ctx.profile.id,
@@ -340,7 +346,11 @@ async fn unmount_all_managed_skill_mounts_ignores_non_skill_mounts() {
         DeploymentStrategy::SymlinkToSource,
     )
     .await
-    .expect("seed non-skill mount intent");
+    .expect_err("non-skill mount intent must be rejected by FK on skills");
+    assert!(
+        fk_error.to_string().contains("FOREIGN KEY") || fk_error.to_string().contains("constraint"),
+        "unexpected FK error: {fk_error}"
+    );
     ctx.service
         .apply_skill_batch_mount(
             vec![ctx.asset_a.id.clone()],
@@ -362,13 +372,6 @@ async fn unmount_all_managed_skill_mounts_ignores_non_skill_mounts() {
     assert_eq!(outcome.results.len(), 1);
     assert_eq!(outcome.results[0].asset_ids, vec![ctx.asset_a.id.clone()]);
 
-    let prompt_mounts = ctx
-        .service
-        .list_asset_mounts(Some(&prompt.id))
-        .await
-        .unwrap();
-    assert_eq!(prompt_mounts.len(), 1);
-    assert!(prompt_mounts[0].enabled);
     assert!(fs::symlink_metadata(ctx.target_dir.join(&ctx.asset_a.id)).is_err());
 }
 

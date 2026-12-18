@@ -172,12 +172,20 @@ fn seed_custom_profile(sandbox: &Sandbox, id: &str, name: &str, target_path: &st
         let pool = sqlx::SqlitePool::connect(&url)
             .await
             .expect("connect isolated sqlite db");
-        sqlx::query("INSERT INTO profiles (id, payload) VALUES (?1, ?2)")
-            .bind(id)
-            .bind(payload)
-            .execute(&pool)
-            .await
-            .expect("insert custom profile");
+        sqlx::query(
+            "INSERT INTO skill_mount_targets (
+                id, name, provider_id, strategy, target_dir,
+                enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
+             ) VALUES (?1, ?2, 'custom', 'symlink_to_source', ?3, 1, 0, 0, ?4, ?5, ?5)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(target_path)
+        .bind(payload)
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .expect("insert custom profile");
     });
 }
 
@@ -242,11 +250,11 @@ fn asset_mount_states(sandbox: &Sandbox) -> Vec<(String, String, bool)> {
             .await
             .expect("connect isolated sqlite db");
         let rows = sqlx::query_as::<_, (String, String, i64)>(
-            "SELECT asset_id, profile_id, enabled FROM asset_mounts ORDER BY asset_id, profile_id",
+            "SELECT skill_id, target_id, enabled FROM skill_mounts ORDER BY skill_id, target_id",
         )
         .fetch_all(&pool)
         .await
-        .expect("query asset_mounts");
+        .expect("query skill_mounts");
         rows.into_iter()
             .map(|(asset_id, profile_id, enabled)| (asset_id, profile_id, enabled != 0))
             .collect()

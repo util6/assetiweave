@@ -9,7 +9,7 @@ use crate::backend::store::{StoreError, StoreResult};
 
 pub async fn latest_scan_status(pool: &SqlitePool) -> StoreResult<String> {
     let status: Option<String> = sqlx::query_scalar(
-        "SELECT last_scan_status FROM sources ORDER BY last_scanned_at DESC NULLS LAST LIMIT 1",
+        "SELECT last_scan_status FROM skill_sources ORDER BY last_scanned_at DESC NULLS LAST LIMIT 1",
     )
     .fetch_optional(pool)
     .await
@@ -20,23 +20,19 @@ pub async fn latest_scan_status(pool: &SqlitePool) -> StoreResult<String> {
 
 pub async fn count_rows(pool: &SqlitePool, table: &str) -> StoreResult<usize> {
     let count: i64 = match table {
-        "sources" => sqlx::query_scalar("SELECT COUNT(*) FROM sources")
+        "skill_sources" => sqlx::query_scalar("SELECT COUNT(*) FROM skill_sources")
             .fetch_one(pool)
             .await
             .map_err(StoreError::external)?,
-        "assets" => sqlx::query_scalar("SELECT COUNT(*) FROM assets")
+        "skills" => sqlx::query_scalar("SELECT COUNT(*) FROM skills")
             .fetch_one(pool)
             .await
             .map_err(StoreError::external)?,
-        "profiles" => sqlx::query_scalar("SELECT COUNT(*) FROM profiles")
+        "skill_mount_targets" => sqlx::query_scalar("SELECT COUNT(*) FROM skill_mount_targets")
             .fetch_one(pool)
             .await
             .map_err(StoreError::external)?,
         "navigation_state" => sqlx::query_scalar("SELECT COUNT(*) FROM navigation_state")
-            .fetch_one(pool)
-            .await
-            .map_err(StoreError::external)?,
-        "app_shortcut_items" => sqlx::query_scalar("SELECT COUNT(*) FROM app_shortcut_items")
             .fetch_one(pool)
             .await
             .map_err(StoreError::external)?,

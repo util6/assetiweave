@@ -103,7 +103,7 @@ impl AppService {
             .or_else(|| location.skill_name_hint())
             .unwrap_or_else(|| location.repo.clone());
         let name = slug_path_segment(&raw_name);
-        let staging_dir = super::catalog_ops::skill_backup_root_sqlx(self.db.pool(), "default")
+        let staging_dir = super::catalog_ops::skill_backup_root_sqlx(self.db.pool())
             .await?
             .join(".staging")
             .join(format!("{}-{}", slug_path_segment(&name), short_uuid()));
@@ -207,12 +207,7 @@ impl AppService {
     }
 
     pub async fn list_skill_remote_sources(&self) -> AppResult<Vec<SkillRemoteSource>> {
-        let pool = self.db.pool();
-        let _tenant_id = "default";
-        crate::backend::store::delete_orphan_skill_remote_sources_sqlx(pool)
-            .await
-            .map_err(AppError::external)?;
-        crate::backend::store::list_skill_remote_sources_sqlx(pool)
+        crate::backend::store::list_skill_remote_sources_sqlx(self.db.pool())
             .await
             .map_err(AppError::external)
     }
@@ -227,13 +222,8 @@ impl AppService {
             .map(str::trim)
             .filter(|id| !id.is_empty())
         {
-            let pool = self.db.pool();
-            let _tenant_id = "default";
-            crate::backend::store::delete_orphan_skill_remote_sources_sqlx(pool)
-                .await
-                .map_err(AppError::external)?;
             vec![
-                crate::backend::store::load_skill_remote_source_sqlx(pool, asset_id)
+                crate::backend::store::load_skill_remote_source_sqlx(self.db.pool(), asset_id)
                     .await
                     .map_err(AppError::external)?
                     .ok_or_else(|| {

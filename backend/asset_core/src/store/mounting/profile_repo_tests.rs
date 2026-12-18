@@ -64,14 +64,17 @@ async fn sqlx_profile_repo_round_trips_and_deletes_related_rows() {
         .await
         .expect("upsert profile");
     sqlx::query(
-        "INSERT INTO app_shortcut_items (
-        profile_id, display_icon, accent_color, enabled, sort_order
-    ) VALUES (?1, 'C', '#000000', 1, 0)",
+        "UPDATE skill_mount_targets
+         SET shortcut_enabled = 1,
+             display_icon = 'C',
+             accent_color = '#000000',
+             shortcut_sort_order = 0
+         WHERE id = ?1",
     )
     .bind(&profile.id)
     .execute(database.pool())
     .await
-    .expect("insert shortcut");
+    .expect("update shortcut metadata");
     let profiles = load_profiles_sqlx(database.pool())
         .await
         .expect("load profiles");
@@ -87,11 +90,12 @@ async fn sqlx_profile_repo_round_trips_and_deletes_related_rows() {
     let remaining_profiles = load_profiles_sqlx(database.pool())
         .await
         .expect("load remaining profiles");
-    let shortcut_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_shortcut_items")
-        .fetch_one(database.pool())
-        .await
-        .map_err(StoreError::external)
-        .expect("count shortcuts");
+    let shortcut_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM skill_mount_targets WHERE shortcut_enabled = 1")
+            .fetch_one(database.pool())
+            .await
+            .map_err(StoreError::external)
+            .expect("count shortcuts");
 
     assert_eq!(profiles, vec![profile.clone()]);
     assert_eq!(loaded_profile.expect("load profile by id").id, profile.id);
@@ -130,12 +134,12 @@ async fn sqlx_profile_repo_preserves_target_paths_without_host_normalization() {
     cleanup_database(&db_path);
 }
 
-/// ADR-0025 + ADR-0020: pure store-level revision & zero-write invariants.
-/// Insert/change/delete bump `asset_sources` once in the same transaction;
+/// ADR-0025 + ADR-0020 + ADR-0028: pure store-level revision & zero-write invariants.
+/// Insert/change/delete bump `skills` once in the same transaction;
 /// unchanged upserts (even with `display_target_paths`) and no-op deletes
-/// neither write `profiles` nor move any domain revision.
+/// neither write `skill_mount_targets` nor move any domain revision.
 #[tokio::test]
-async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes() {
+async fn sqlx_profile_repo_only_writes_and_bumps_skills_on_real_changes() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-profile-repo-revisions-{}.sqlite",
         Uuid::new_v4()
@@ -150,14 +154,14 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         .await
         .expect("init probe count");
     sqlx::query(
-        "CREATE TRIGGER profiles_write_probe_insert AFTER INSERT ON profiles \
+        "CREATE TRIGGER profiles_write_probe_insert AFTER INSERT ON skill_mount_targets \
          BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
     )
     .execute(database.pool())
     .await
     .expect("create insert trigger");
     sqlx::query(
-        "CREATE TRIGGER profiles_write_probe_update AFTER UPDATE ON profiles \
+        "CREATE TRIGGER profiles_write_probe_update AFTER UPDATE ON skill_mount_targets \
          BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
     )
     .execute(database.pool())
@@ -167,7 +171,7 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
     let baseline = load_state_revisions_sqlx(database.pool())
         .await
         .expect("read baseline");
-    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+    let asset_baseline = baseline.revision(StateDomain::Skills);
     let profile = test_profile("profile-store-bump");
 
     upsert_profile_sqlx(database.pool(), &profile)
@@ -182,7 +186,7 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         .expect("read write count");
     assert_eq!(writes_after_insert, 1);
     assert_eq!(
-        after_insert.revision(StateDomain::AssetSources),
+        after_insert.revision(StateDomain::Skills),
         asset_baseline + 1
     );
 
@@ -200,10 +204,10 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         .expect("read write count");
     assert_eq!(
         writes_after_noop, 1,
-        "unchanged profile upsert must not write to profiles table"
+        "unchanged profile upsert must not write to skill_mount_targets table"
     );
     assert_eq!(
-        after_noop.revision(StateDomain::AssetSources),
+        after_noop.revision(StateDomain::Skills),
         asset_baseline + 1
     );
 
@@ -221,7 +225,7 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         .expect("read write count");
     assert_eq!(writes_after_update, 2);
     assert_eq!(
-        after_update.revision(StateDomain::AssetSources),
+        after_update.revision(StateDomain::Skills),
         asset_baseline + 2
     );
 
@@ -232,7 +236,7 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         .await
         .expect("read revisions after noop delete");
     assert_eq!(
-        after_noop_delete.revision(StateDomain::AssetSources),
+        after_noop_delete.revision(StateDomain::Skills),
         asset_baseline + 2
     );
 
@@ -243,7 +247,7 @@ async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes()
         .await
         .expect("read revisions after delete");
     assert_eq!(
-        after_delete.revision(StateDomain::AssetSources),
+        after_delete.revision(StateDomain::Skills),
         asset_baseline + 3
     );
 

@@ -128,7 +128,7 @@ async fn saving_settings_bumps_only_the_settings_domain() {
         StateDomain::Conversations,
         StateDomain::Adapters,
         StateDomain::Accounts,
-        StateDomain::AssetSources,
+        StateDomain::Skills,
     ] {
         assert_eq!(
             view.revision(domain),

@@ -34,11 +34,11 @@ fn profile_write_probe_statements() -> [&'static str; 6] {
         "DROP TABLE IF EXISTS profiles_write_probe",
         "CREATE TABLE profiles_write_probe (writes INTEGER NOT NULL)",
         "INSERT INTO profiles_write_probe (writes) VALUES (0)",
-        "CREATE TRIGGER profiles_write_probe_insert AFTER INSERT ON profiles \
+        "CREATE TRIGGER profiles_write_probe_insert AFTER INSERT ON skill_mount_targets \
          BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
-        "CREATE TRIGGER profiles_write_probe_update AFTER UPDATE ON profiles \
+        "CREATE TRIGGER profiles_write_probe_update AFTER UPDATE ON skill_mount_targets \
          BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
-        "CREATE TRIGGER profiles_write_probe_delete AFTER DELETE ON profiles \
+        "CREATE TRIGGER profiles_write_probe_delete AFTER DELETE ON skill_mount_targets \
          BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
     ]
 }
@@ -70,7 +70,7 @@ async fn converged_restart_never_writes_existing_profiles() {
         .state_revisions()
         .await
         .expect("read state revisions")
-        .revision(crate::backend::domain::StateDomain::AssetSources);
+        .revision(crate::backend::domain::StateDomain::Skills);
     drop(service);
     drop(runtime);
 
@@ -103,7 +103,7 @@ async fn converged_restart_never_writes_existing_profiles() {
         .state_revisions()
         .await
         .expect("read state revisions")
-        .revision(crate::backend::domain::StateDomain::AssetSources);
+        .revision(crate::backend::domain::StateDomain::Skills);
 
     assert_eq!(
         read_profile_write_probe(&watcher).await,

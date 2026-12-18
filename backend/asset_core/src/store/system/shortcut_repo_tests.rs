@@ -31,6 +31,7 @@ async fn sqlx_app_shortcuts_round_trip_settings_and_enabled_list() {
     settings[0].display_icon = "X".to_string();
     settings[0].accent_color = "#123456".to_string();
     settings[0].enabled = false;
+    settings[1].enabled = true;
     settings[0].icon_svg = Some(AppShortcutIconSvg {
         paths: vec![AppShortcutIconPath {
             clip_rule: None,

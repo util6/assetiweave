@@ -20,6 +20,9 @@ async fn sqlx_mount_snapshot_persists_mounts_directly() {
         .expect("insert asset");
     let asset = test_asset("asset-a");
     let profile = test_profile("profile-a");
+    crate::backend::store::upsert_profile_sqlx(database.pool(), &profile)
+        .await
+        .expect("insert target");
     let status = test_status(
         "asset-a",
         "profile-a",
@@ -83,6 +86,9 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
         .expect("insert asset");
     let asset = test_asset("asset-unmounted");
     let profile = test_profile("profile-a");
+    crate::backend::store::upsert_profile_sqlx(database.pool(), &profile)
+        .await
+        .expect("insert target");
     let unmounted_status = test_status(
         "asset-unmounted",
         "profile-a",
@@ -279,10 +285,20 @@ fn test_profile(profile_id: &str) -> TargetProfile {
 async fn insert_asset(pool: &SqlitePool, asset_id: &str) -> StoreResult<()> {
     sqlx::query(
         r#"
-        INSERT INTO assets (
-            id, source_id, name, kind, format, relative_path, stored_path,
+        INSERT OR IGNORE INTO skill_sources (
+            id, name, origin_type, root_path, created_at, updated_at
+        ) VALUES ('source-a', 'source-a', 'local_folder', '/tmp/source-a', ?1, ?1)
+        "#,
+    )
+    .bind("2026-06-18T00:00:00Z")
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        r#"
+        INSERT INTO skills (
+            id, source_id, slug, name, relative_path, stored_path,
             entry_file, description, content_hash, discovered_at, updated_at
-        ) VALUES (?1, 'source-a', ?1, 'skill', 'markdown', ?1, ?1, NULL, NULL, NULL, ?2, ?2)
+        ) VALUES (?1, 'source-a', ?1, ?1, ?1, ?1, 'SKILL.md', NULL, NULL, ?2, ?2)
         "#,
     )
     .bind(asset_id)

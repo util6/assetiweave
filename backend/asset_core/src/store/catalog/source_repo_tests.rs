@@ -31,8 +31,7 @@ async fn sqlx_source_repo_upserts_lists_and_filters_skill_sources() {
         .expect("load missing source");
 
     assert_eq!(all_sources.len(), 2);
-    assert_eq!(skill_sources.len(), 1);
-    assert_eq!(skill_sources[0].id, "skill");
+    assert_eq!(skill_sources.len(), 2);
     assert_eq!(
         loaded_skill_source.expect("load source by id").id,
         skill_source.id
@@ -87,8 +86,8 @@ async fn sqlx_source_repo_decodes_source_row_and_detects_invalid_json() {
     assert_eq!(loaded.exclude_globs, vec!["node_modules/**"]);
     assert_eq!(loaded.repo_root, None);
 
-    // Now corrupt include_globs with invalid JSON
-    sqlx::query("UPDATE sources SET include_globs = '{not_valid_json' WHERE id = ?1")
+    // Now corrupt include_globs_json with invalid JSON
+    sqlx::query("UPDATE skill_sources SET include_globs_json = '{not_valid_json' WHERE id = ?1")
         .bind(&source.id)
         .execute(database.pool())
         .await

@@ -2,7 +2,7 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 
-use crate::backend::application::{AppError, AppResult};
+use crate::backend::application::AppResult;
 use crate::backend::domain::{Asset, AssetKind, Source};
 use crate::backend::infrastructure::path_utils::expand_path;
 
@@ -20,16 +20,14 @@ pub fn scan_skill_source(source: &Source) -> AppResult<Vec<Asset>> {
 
 pub async fn scan_selected_sources(
     pool: &SqlitePool,
-    tenant_id: &str,
     sources: Vec<Source>,
     scan: fn(&Source) -> AppResult<Vec<Asset>>,
 ) -> AppResult<Vec<Asset>> {
-    scan_selected_sources_with_progress(pool, tenant_id, sources, scan, |_, _, _| Ok(())).await
+    scan_selected_sources_with_progress(pool, sources, scan, |_, _, _| Ok(())).await
 }
 
 pub async fn scan_selected_sources_with_progress<F>(
     pool: &SqlitePool,
-    tenant_id: &str,
     sources: Vec<Source>,
     scan: fn(&Source) -> AppResult<Vec<Asset>>,
     mut before_source: F,
@@ -37,7 +35,7 @@ pub async fn scan_selected_sources_with_progress<F>(
 where
     F: FnMut(usize, usize, &Source) -> AppResult<()>,
 {
-    let sources = prune_missing_sources(pool, tenant_id, sources).await?;
+    let sources = prune_missing_sources(pool, sources).await?;
     let total = sources.len();
     for (index, mut source) in sources.into_iter().enumerate() {
         before_source(index, total, &source)?;
@@ -64,7 +62,7 @@ where
             Ok(assets) => {
                 source.last_scanned_at = Some(now);
                 source.last_scan_status = Some(format!("ok: {} assets", assets.len()));
-                persist_source_scan_result_sqlx(pool, tenant_id, &source, &assets).await?;
+                persist_source_scan_result_sqlx(pool, &source, &assets).await?;
                 tracing::info!(
                     action = "source.scan.success",
                     source_id = %source.id,
@@ -117,18 +115,17 @@ where
         }
     }
 
-    cleanup_orphan_asset_records(pool, tenant_id).await?;
     Ok(crate::backend::store::load_assets_sqlx(pool, None).await?)
 }
 
-pub async fn refresh_all_sources(pool: &SqlitePool, tenant_id: &str) -> AppResult<Vec<Asset>> {
+pub async fn refresh_all_sources(pool: &SqlitePool) -> AppResult<Vec<Asset>> {
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
-    scan_selected_sources(pool, tenant_id, sources, scan_source).await
+    scan_selected_sources(pool, sources, scan_source).await
 }
 
-pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppResult<Vec<Asset>> {
+pub async fn refresh_recorded_assets(pool: &SqlitePool) -> AppResult<Vec<Asset>> {
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
-    let sources = prune_missing_sources(pool, tenant_id, sources).await?;
+    let sources = prune_missing_sources(pool, sources).await?;
     let source_map: HashMap<&str, &Source> = sources
         .iter()
         .map(|source| (source.id.as_str(), source))
@@ -185,7 +182,7 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppR
         source.last_scan_status = Some(format!(
             "validated: {retained_count} assets, {removed_count} removed, {updated_count} updated"
         ));
-        persist_source_scan_result_sqlx(pool, tenant_id, &source, &retained_assets).await?;
+        persist_source_scan_result_sqlx(pool, &source, &retained_assets).await?;
     }
 
     orphan_source_ids.sort();
@@ -194,23 +191,10 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppR
         replace_source_assets_sqlx(pool, &source_id, &[]).await?;
     }
 
-    cleanup_orphan_asset_records(pool, tenant_id).await?;
     Ok(crate::backend::store::load_assets_sqlx(pool, None).await?)
 }
 
-pub async fn cleanup_orphan_asset_records(pool: &SqlitePool, _tenant_id: &str) -> AppResult<()> {
-    crate::backend::store::delete_orphan_asset_mounts_sqlx(pool).await?;
-    crate::backend::store::delete_orphan_skill_remote_sources_sqlx(pool)
-        .await
-        .map_err(AppError::external)?;
-    Ok(crate::backend::store::delete_orphan_asset_group_members_sqlx(pool).await?)
-}
-
-async fn prune_missing_sources(
-    pool: &SqlitePool,
-    _tenant_id: &str,
-    sources: Vec<Source>,
-) -> AppResult<Vec<Source>> {
+async fn prune_missing_sources(pool: &SqlitePool, sources: Vec<Source>) -> AppResult<Vec<Source>> {
     let mut retained_sources = Vec::new();
     let now = Utc::now().to_rfc3339();
     for mut source in sources {
@@ -234,7 +218,6 @@ async fn prune_missing_sources(
 
 async fn persist_source_scan_result_sqlx(
     pool: &SqlitePool,
-    _tenant_id: &str,
     source: &Source,
     assets: &[Asset],
 ) -> AppResult<()> {

@@ -6,7 +6,7 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 
-use super::{codec::encode_enum_app, sql};
+use super::sql;
 
 pub async fn persist_asset_mount_snapshot_sqlx(
     pool: &SqlitePool,
@@ -45,7 +45,6 @@ pub async fn persist_asset_mount_snapshot_sqlx(
                 .bind(&asset.id)
                 .bind(&profile.id)
                 .bind(true)
-                .bind(encode_enum_app(profile.deployment_strategy)?)
                 .bind(created_at.unwrap_or_else(|| now.clone()))
                 .bind(now)
                 .execute(&mut *tx)
