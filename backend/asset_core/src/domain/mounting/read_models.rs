@@ -206,3 +206,33 @@ pub struct SkillGroupUnionMountOutcome {
     #[serde(default)]
     pub errors: Vec<SkillMountOperationError>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDoctorIssue {
+    pub category: String,
+    pub severity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub message: String,
+    pub remediation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDoctorReport {
+    pub healthy: bool,
+    pub issue_count: usize,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub checked_targets: usize,
+    pub checked_sources: usize,
+    pub checked_skills: usize,
+    pub issues: Vec<SkillDoctorIssue>,
+}

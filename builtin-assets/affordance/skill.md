@@ -30,6 +30,9 @@ conflicting Skill to make a mount succeed.
 - `aiwc skill mounts --issues-only`
 - `aiwc skill group list --profile codex`
 - `aiwc skill mount alpha-skill --profile codex --dry-run`
+- `aiwc skill reconcile --dry-run --format json`
+- `aiwc skill doctor --format json`
+- `aiwc skill rehydrate --lock-sha --format json`
 
 ### Output notes
 - All new/modified commands (`list`, `mounts`, `mount`, `unmount`, `backup`, `delete`,
@@ -51,13 +54,13 @@ conflicting Skill to make a mount succeed.
 
 ### Risk
 Observation commands `list`, `mounts` (without `--refresh`), `group list`, `group show`,
-`group member list`, `builtin *`, `read`, `search`, `remote *` and `profile list` are
+`group member list`, `builtin *`, `read`, `search`, `remote *`, `doctor` and `profile list` are
 read-only. `mounts --refresh` persists a new physical-mount snapshot and is therefore
 state-mutating. `mount`, `unmount`, `backup`, `delete`, `group create`, `group update`,
 `group delete`, `group mount`, `group unmount`, `group switch`, `group member add/remove/set`,
-`import` and `acquire` mutate catalog, group or mount state; destructive commands require
-`--yes` or only preview under `--dry-run`, and same-name conflicts abort the whole batch
-atomically.
+`reconcile`, `rehydrate`, `import` and `acquire` mutate catalog, group, source or mount state;
+destructive commands require `--yes` or only preview under `--dry-run`, and same-name
+conflicts abort the whole batch atomically.
 
 ## list
 
@@ -955,3 +958,85 @@ Check acquired Skill remote sources for updates.
 
 ### Risk
 Read-only against local catalog state: queries upstream metadata and reports differences.
+
+## reconcile
+
+Reconcile manifest projections and physical symlinks for one or all enabled target profiles.
+
+### Use this when
+- Repairing drift such as a missing `inherits` entry in a target manifest (`~/.gemini/config/skills.json`) or missing physical symlinks.
+- Previewing pending projection or symlink changes with `--dry-run --format json`.
+
+### Avoid when
+- You want a strictly read-only cross-domain diagnosis including git sources and loose `app_import` copies (use `aiwc skill doctor`).
+
+### Examples
+- `aiwc skill reconcile --dry-run --format json`
+- `aiwc skill reconcile --target antigravity`
+- `aiwc skill reconcile --format json`
+
+### Output notes
+- Dual-mode output: `--format json` emits `{"ok":true,"data":{"dry_run":...,"target_count":...,"changed_count":...,"applied_count":...,"removed_count":...,"results":[...]}}`.
+- Table mode prints per-target strategy, change flag, applied count, removed count, and skipped conflicts.
+
+### Related skills
+- `aiwc skill doctor`
+- `aiwc skill mounts --issues-only`
+- `aiwc profile list`
+
+### Risk
+Writes target manifest projection files, target entry `inherits` links, or symlinks, and updates `last_reconciled_*` on targets. `--dry-run` performs zero disk or database writes.
+
+## doctor
+
+Run a strictly read-only health diagnosis across Skill sources, manifests, and mounts.
+
+### Use this when
+- Checking for missing `inherits` manifest links, residual legacy symlinks, broken or conflicted mounts, `missing_local` Git sources, polluted library paths, or unmanaged `app_import` loose Skills.
+- Integrating health checks into scripts or pre-flight automation with `--format json`.
+
+### Avoid when
+- You want to apply repairs immediately (run `aiwc skill reconcile` or `aiwc skill rehydrate` after reviewing doctor issues).
+
+### Examples
+- `aiwc skill doctor`
+- `aiwc skill doctor --format json`
+
+### Output notes
+- Dual-mode output: `--format json` emits `{"ok":true,"data":{"healthy":...,"issueCount":...,"errorCount":...,"warningCount":...,"checkedTargets":...,"checkedSources":...,"checkedSkills":...,"issues":[...]}}`.
+- Each issue includes `category`, `severity`, `message`, `remediation`, and optional `targetId` / `sourceId` / `skillId` / `path`.
+
+### Related skills
+- `aiwc skill reconcile`
+- `aiwc skill rehydrate`
+
+### Risk
+Strictly read-only: performs zero filesystem modifications and zero SQLite writes.
+
+## rehydrate
+
+Rehydrate missing local `git_repo` checkouts and loose `skill_upstreams` downloads, rescan with zero ID drift, and reconcile targets.
+
+### Use this when
+- Restoring an entire workspace on a new machine or after a local repository checkout was removed (`missing_local`).
+- Recovering pinned commits using `--lock-sha` (or `--mode commit_sha`) or previewing recovery steps with `--dry-run`.
+
+### Avoid when
+- The local repositories are already present and you only need to repair target links (use `aiwc skill reconcile`).
+
+### Examples
+- `aiwc skill rehydrate --dry-run --format json`
+- `aiwc skill rehydrate --source my-git-skills --lock-sha --format json`
+- `aiwc skill rehydrate --format json`
+
+### Output notes
+- Dual-mode output: `--format json` emits `{"ok":true,"data":{"dryRun":...,"mode":...,"sources":[...],"upstreams":[...],"rescannedSkillCount":...,"reconcileResults":[...]}}`.
+- Pass `--no-reconcile` to skip automatic target reconciliation after cloning and rescanning.
+
+### Related skills
+- `aiwc skill doctor`
+- `aiwc skill reconcile`
+- `aiwc source list`
+
+### Risk
+Clones remote repositories to local checkout paths, updates source git metadata in SQLite, rescans skills, and reconciles enabled targets unless `--no-reconcile` or `--dry-run` is passed.

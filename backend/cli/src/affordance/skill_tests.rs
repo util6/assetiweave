@@ -118,6 +118,9 @@ fn nested_paths_resolve_for_routing_and_risk() {
         "remote",
         "remote list",
         "remote check",
+        "reconcile",
+        "doctor",
+        "rehydrate",
     ] {
         let rendered = help(key);
         assert!(

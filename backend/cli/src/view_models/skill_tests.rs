@@ -5,7 +5,9 @@ use crate::render::core::{CommandOutput, OutputRenderer};
 fn row() -> SkillListRow {
     SkillListRow {
         id: "abcdef0123456789".to_string(),
+        slug: "alpha-skill".to_string(),
         name: "alpha-skill".to_string(),
+        invocation_mode: "auto".to_string(),
         source_id: "src-alpha".to_string(),
         source_name: "Alpha Source".to_string(),
         description: Some("Alpha description".to_string()),

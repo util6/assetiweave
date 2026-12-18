@@ -155,6 +155,25 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
                 render::render_json_value(&res);
             }
         },
+        SkillCommands::Reconcile(r) => {
+            let view = service.reconcile_skills(r.target, r.dry_run).await?;
+            renderer.emit(CommandOutput::structured(view))?;
+        }
+        SkillCommands::Doctor => {
+            let view = service.doctor_skills().await?;
+            renderer.emit(CommandOutput::structured(view))?;
+        }
+        SkillCommands::Rehydrate(r) => {
+            let mode = if r.lock_sha {
+                asset_core::domain::RehydrateMode::CommitSha
+            } else {
+                r.mode.into_domain()
+            };
+            let view = service
+                .rehydrate_skills(r.source, mode, !r.no_reconcile, r.dry_run)
+                .await?;
+            renderer.emit(CommandOutput::structured(view))?;
+        }
     }
     Ok(())
 }

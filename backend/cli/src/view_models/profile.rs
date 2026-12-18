@@ -30,8 +30,16 @@ pub struct ProfileListRow {
     pub name: String,
     #[serde(default)]
     pub app_kind: Option<String>,
+    #[serde(default)]
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_root: Option<String>,
     pub enabled: bool,
     pub deployment_strategy: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_path: Option<String>,
     #[serde(default)]
     pub display_target_paths: Vec<String>,
     /// 该 Profile 上启用的受管 Skill 挂载数量。
@@ -56,6 +64,7 @@ impl Renderable for ProfileListViewModel {
                 "Profile ID",
                 "Name",
                 "App Kind",
+                "Scope",
                 "Enabled",
                 "Deployment Strategy",
                 "Display Target Paths",
@@ -72,6 +81,11 @@ impl Renderable for ProfileListViewModel {
                 Cell::new(&row.id),
                 Cell::new(&row.name),
                 Cell::new(row.app_kind.as_deref().unwrap_or("—")),
+                Cell::new(if row.scope.is_empty() {
+                    "global"
+                } else {
+                    row.scope.as_str()
+                }),
                 if row.enabled {
                     kit::status_cell("enabled", Tone::Ok)
                 } else {

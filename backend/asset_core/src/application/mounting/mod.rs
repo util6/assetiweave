@@ -1,4 +1,5 @@
 pub mod batch_apply;
+pub mod doctor;
 pub mod drivers;
 pub mod groups;
 pub mod groups_exclusive_preview;

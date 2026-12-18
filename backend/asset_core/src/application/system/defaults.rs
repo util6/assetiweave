@@ -100,6 +100,12 @@ async fn ensure_library_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
 }
 
 async fn ensure_system_skill_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
+    if load_source_sqlx(pool, crate::backend::domain::SYSTEM_SKILL_SOURCE_ID)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
     let source =
         crate::backend::domain::system_skill_source("~/.assetiweave/skills/.system".to_string());
     Ok(upsert_source_sqlx(pool, &source).await?)

@@ -162,7 +162,9 @@ impl CliService {
             .into_iter()
             .map(|item| SkillListRow {
                 id: item.asset.id.clone(),
+                slug: item.asset.effective_slug().to_string(),
                 name: item.asset.name.clone(),
+                invocation_mode: item.asset.invocation_mode.as_str().to_string(),
                 source_id: item.asset.source_id.clone(),
                 source_name: source_name_for(&sources, &item.asset.source_id),
                 description: item.asset.description.clone(),
@@ -208,9 +210,13 @@ impl CliService {
                 id: profile.id.clone(),
                 name: profile.name.clone(),
                 app_kind: profile.app_kind.map(app_kind_label).map(str::to_string),
+                scope: profile.scope.as_str().to_string(),
+                workspace_root: profile.workspace_root.clone(),
                 enabled: profile.enabled,
                 deployment_strategy: deployment_strategy_label(profile.deployment_strategy)
                     .to_string(),
+                manifest_path: profile.manifest_path.clone(),
+                projection_path: profile.projection_path.clone(),
                 display_target_paths: profile.display_target_paths.clone(),
                 mounted_skill_count: mounted_counts.get(&profile.id).copied().unwrap_or(0),
             })

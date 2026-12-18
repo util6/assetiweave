@@ -126,14 +126,20 @@ pub fn render_sources(sources: &[Source], format: OutputFormat) {
                 Cell::new("ID").fg(Color::Cyan),
                 Cell::new("Name").fg(Color::Cyan),
                 Cell::new("Kind").fg(Color::Cyan),
+                Cell::new("Git Sync").fg(Color::Cyan),
                 Cell::new("Root Path").fg(Color::Cyan),
                 Cell::new("Status").fg(Color::Cyan),
             ]);
             for s in sources {
+                let git_sync = s
+                    .git_sync_status
+                    .map(|status| status.as_str())
+                    .unwrap_or("—");
                 table.add_row(vec![
                     Cell::new(&s.id),
                     Cell::new(&s.name),
                     Cell::new(format!("{:?}", s.kind)),
+                    Cell::new(git_sync),
                     Cell::new(&s.root_path),
                     Cell::new(s.last_scan_status.as_deref().unwrap_or("Never scanned")),
                 ]);

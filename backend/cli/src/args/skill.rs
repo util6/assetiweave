@@ -1,4 +1,4 @@
-use asset_core::domain::SourceOrigin;
+use asset_core::domain::{RehydrateMode, SourceOrigin};
 use clap::{Args, Subcommand, ValueEnum};
 
 pub use super::skill_group::*;
@@ -93,6 +93,24 @@ pub enum SkillCommands {
         after_long_help = crate::affordance::skill::help("remote")
     )]
     Remote(SkillRemoteArgs),
+
+    #[command(
+        about = "Reconcile manifest projections and symlinks for target profiles",
+        after_long_help = crate::affordance::skill::help("reconcile")
+    )]
+    Reconcile(SkillReconcileArgs),
+
+    #[command(
+        about = "Run strictly read-only health diagnosis on skill sources, manifests, and mounts",
+        after_long_help = crate::affordance::skill::help("doctor")
+    )]
+    Doctor,
+
+    #[command(
+        about = "Rehydrate missing git_repo sources and loose remote skills and reconcile targets",
+        after_long_help = crate::affordance::skill::help("rehydrate")
+    )]
+    Rehydrate(SkillRehydrateArgs),
 }
 
 #[derive(Args, Debug)]
@@ -376,4 +394,69 @@ pub struct SkillDeleteArgs {
 
     #[arg(long, help = "Unmount from profiles before deleting")]
     pub unmount: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SkillReconcileArgs {
+    #[arg(
+        long = "target",
+        alias = "profile",
+        value_name = "PROFILE_REF",
+        help = "Reconcile only the specified target profile ID, app kind, or unique name"
+    )]
+    pub target: Option<String>,
+
+    #[arg(long, help = "Preview reconcile plan without modifying manifests or symlinks")]
+    pub dry_run: bool,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RehydrateModeArg {
+    #[default]
+    #[value(name = "branch")]
+    Branch,
+    #[value(name = "commit_sha")]
+    CommitSha,
+}
+
+impl RehydrateModeArg {
+    pub fn into_domain(self) -> RehydrateMode {
+        match self {
+            Self::Branch => RehydrateMode::Branch,
+            Self::CommitSha => RehydrateMode::CommitSha,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct SkillRehydrateArgs {
+    #[arg(
+        long = "source",
+        value_name = "SOURCE_REF",
+        help = "Rehydrate only the specified source ID or unique name"
+    )]
+    pub source: Option<String>,
+
+    #[arg(
+        long = "mode",
+        value_enum,
+        default_value_t = RehydrateModeArg::Branch,
+        help = "Checkout mode: branch (track branch tip) or commit_sha (checkout recorded commit SHA)"
+    )]
+    pub mode: RehydrateModeArg,
+
+    #[arg(
+        long = "lock-sha",
+        help = "Lock git_repo checkouts to their recorded commit SHA (equivalent to --mode commit_sha)"
+    )]
+    pub lock_sha: bool,
+
+    #[arg(
+        long = "no-reconcile",
+        help = "Skip running target reconcile after rehydration and rescanning"
+    )]
+    pub no_reconcile: bool,
+
+    #[arg(long, help = "Preview rehydration plan without cloning repositories or writing files")]
+    pub dry_run: bool,
 }

@@ -28,7 +28,11 @@ pub struct SkillMountedProfileView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillListRow {
     pub id: String,
+    #[serde(default)]
+    pub slug: String,
     pub name: String,
+    #[serde(default)]
+    pub invocation_mode: String,
     pub source_id: String,
     pub source_name: String,
     #[serde(default)]

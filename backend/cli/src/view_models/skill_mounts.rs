@@ -31,6 +31,8 @@ pub struct SkillMountStatusRow {
     pub linked_source: Option<String>,
     #[serde(default)]
     pub display_linked_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_reason: Option<String>,
 }
 
 impl SkillMountStatusRow {
@@ -72,6 +74,7 @@ impl SkillMountStatusRow {
             display_target_path: status.display_target_path.clone(),
             linked_source: status.linked_source.clone(),
             display_linked_source: status.display_linked_source.clone(),
+            drift_reason: status.drift_reason.clone(),
         }
     }
 

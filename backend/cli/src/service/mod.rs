@@ -22,6 +22,7 @@ pub mod skill_backup_delete;
 pub mod skill_group;
 mod skill_group_support;
 pub mod skill_mounts;
+pub mod skill_ops;
 pub mod skill_switch;
 pub mod system;
 

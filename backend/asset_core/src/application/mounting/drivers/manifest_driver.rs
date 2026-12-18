@@ -137,7 +137,7 @@ fn projection_contains_skill(projection: &ProjectionManifestFile, parent_dir: &P
     })
 }
 
-fn read_json_object_or_empty(path: &Path) -> AppResult<(Map<String, Value>, Option<String>)> {
+pub(crate) fn read_json_object_or_empty(path: &Path) -> AppResult<(Map<String, Value>, Option<String>)> {
     match fs::read_to_string(path) {
         Ok(raw) => {
             let value: Value = serde_json::from_str(&raw).map_err(|error| {
@@ -159,7 +159,7 @@ fn read_json_object_or_empty(path: &Path) -> AppResult<(Map<String, Value>, Opti
     }
 }
 
-fn inherits_includes_projection(manifest_obj: &Map<String, Value>, projection_path: &Path) -> bool {
+pub(crate) fn inherits_includes_projection(manifest_obj: &Map<String, Value>, projection_path: &Path) -> bool {
     let Some(inherits) = manifest_obj.get("inherits").and_then(Value::as_array) else {
         return false;
     };

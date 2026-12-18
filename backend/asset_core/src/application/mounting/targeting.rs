@@ -71,6 +71,26 @@ fn inspect_symlink_mount_at_dir(
     let target_path = target_dir_path.join(target_link_name(asset));
     let target_dir_label = target_dir_path.to_string_lossy().to_string();
 
+    let raw_source = crate::backend::infrastructure::path_utils::resolve_asset_path(asset)?;
+    if !raw_source.exists() {
+        let linked_source = fs::symlink_metadata(&target_path).ok().and_then(|meta| {
+            if meta.file_type().is_symlink() {
+                fs::read_link(&target_path)
+                    .ok()
+                    .map(|linked| resolve_link_target(&target_path, &linked).to_string_lossy().to_string())
+            } else {
+                None
+            }
+        });
+        return Ok(MountInspection {
+            target_dir: target_dir_label,
+            target_path: target_path.to_string_lossy().to_string(),
+            state: PhysicalMountState::Broken,
+            linked_source,
+            drift_reason: Some("source_path_missing".to_string()),
+        });
+    }
+
     let source_path = canonical_source_path(asset)?;
     let metadata = match fs::symlink_metadata(&target_path) {
         Ok(metadata) => metadata,

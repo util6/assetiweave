@@ -1464,3 +1464,231 @@ fn skill_backup_succeeds_for_app_local_skill_when_library_wins_dedup() {
     // Library copy becomes canonical, so the returned asset_id differs from the original AppLocal id.
     assert_ne!(item["asset_id"], original_id);
 }
+
+fn run_git_cli(dir: Option<&Path>, args: &[&str]) -> String {
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(args)
+        .env("GIT_AUTHOR_NAME", "Test User")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test User")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(cwd) = dir {
+        cmd.current_dir(cwd);
+    }
+    let output = cmd.output().expect("execute git");
+    assert!(
+        output.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[test]
+fn skill_doctor_reconcile_rehydrate_and_enriched_list_contracts_work_end_to_end() {
+    let sandbox = Sandbox::new();
+    let work = sandbox._dir.path();
+    let bare = work.join("remote.git");
+    let seed = work.join("seed-repo");
+    let checkout = work.join("git-skills-checkout");
+    std::fs::create_dir_all(&bare).unwrap();
+    run_git_cli(Some(&bare), &["init", "--bare"]);
+    run_git_cli(
+        None,
+        &[
+            "clone",
+            &bare.to_string_lossy(),
+            &seed.to_string_lossy(),
+        ],
+    );
+    run_git_cli(Some(&seed), &["checkout", "-b", "main"]);
+    let skill_dir = seed.join("cli-rehydrate-skill");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: CLI Rehydrate Skill\ndescription: end-to-end test\ndisable-model-invocation: true\n---\n",
+    )
+    .unwrap();
+    run_git_cli(Some(&seed), &["add", "."]);
+    run_git_cli(Some(&seed), &["commit", "-m", "v1"]);
+    run_git_cli(Some(&seed), &["push", "-u", "origin", "main"]);
+    let sha1 = run_git_cli(Some(&seed), &["rev-parse", "HEAD"]);
+
+    run_git_cli(
+        None,
+        &[
+            "clone",
+            "--branch",
+            "main",
+            &bare.to_string_lossy(),
+            &checkout.to_string_lossy(),
+        ],
+    );
+
+    let source_id = add_source(&sandbox, "Git Rehydrate Src", &checkout);
+    scan_skills(&sandbox);
+
+    // 1. Enriched `skill list` exposes `slug` and `invocation_mode`
+    let list = sandbox.run_json_ok(&["skill", "list", "--source", &source_id]);
+    let rows = list.as_array().expect("skill list array");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["slug"], "cli-rehydrate-skill");
+    assert_eq!(rows[0]["invocation_mode"], "manual_only");
+    let skill_id_val = rows[0]["id"].as_str().expect("skill id").to_string();
+
+    // 2. Enriched `profile list` exposes `scope` and `deployment_strategy`
+    let profiles = sandbox.run_json_ok(&["profile", "list"]);
+    let profile_rows = profiles.as_array().expect("profile list array");
+    let ag_profile = profile_rows
+        .iter()
+        .find(|p| p["id"] == "antigravity")
+        .expect("antigravity profile");
+    assert_eq!(ag_profile["scope"], "global");
+    assert_eq!(ag_profile["deployment_strategy"], "manifest_reference");
+
+    // Mount onto codex and inspect enriched `skill mounts` (includes optional drift_reason when drifted)
+    let _mounted = sandbox.run_json_ok(&["skill", "mount", &skill_id_val, "--profile", "codex"]);
+    let ag_mount =
+        sandbox.run_json_ok(&["skill", "mount", &skill_id_val, "--profile", "antigravity"]);
+    assert_eq!(ag_mount["updated_count"], 1);
+
+    // Simulate Antigravity manifest inherits removal & verify drift_reason on mounts
+    let ag_manifest = sandbox.home.join(".gemini/config/skills.json");
+    std::fs::write(&ag_manifest, r#"{"entries": [], "inherits": []}"#).unwrap();
+    let mounts_before_delete = sandbox.run_json_ok(&["skill", "mounts", "--profile", "antigravity"]);
+    let ag_row_before = mounts_before_delete
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["asset_id"] == skill_id_val)
+        .expect("ag mount row");
+    assert_eq!(ag_row_before["drift_reason"], "missing_inherits");
+
+    // Also add an unmanaged app_import source
+    let app_import_dir = work.join("unmanaged-app-skills");
+    write_skill(&app_import_dir, "loose-app-skill", "Unmanaged app import");
+    let app_src_id = add_source(&sandbox, "Loose App", &app_import_dir);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let url = format!("sqlite://{}", sandbox.db.display());
+    runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query("UPDATE skill_sources SET origin_type = 'app_import', provider_id = 'codex' WHERE id = ?1")
+            .bind(&app_src_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    });
+    scan_skills(&sandbox);
+
+    // Delete local git checkout so `missing_local` triggers after scan
+    std::fs::remove_dir_all(&checkout).unwrap();
+    scan_skills(&sandbox);
+
+    // Record `skills` revision before read-only `doctor` and `--dry-run` reconcile
+    let rev_before = runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query_scalar::<_, i64>(
+            "SELECT revision FROM state_revisions WHERE domain = 'skills'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    });
+
+    // 3. `aiwc skill doctor --format json` detects issues with zero DB writes
+    let doctor = sandbox.run_json_ok(&["skill", "doctor"]);
+    assert_eq!(doctor["healthy"], false);
+    let cats: Vec<&str> = doctor["issues"]
+        .as_array()
+        .expect("issues")
+        .iter()
+        .filter_map(|item| item["category"].as_str())
+        .collect();
+    assert!(cats.contains(&"missing_inherits"), "{cats:?}");
+    assert!(cats.contains(&"missing_local_git_source"), "{cats:?}");
+    assert!(cats.contains(&"unmanaged_app_import"), "{cats:?}");
+
+    // `aiwc skill mounts --format json` exposes drift_reason when source path is missing
+    let mounts = sandbox.run_json_ok(&["skill", "mounts", "--profile", "antigravity"]);
+    let ag_row = mounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["asset_id"] == skill_id_val)
+        .expect("ag mount row");
+    assert_eq!(ag_row["drift_reason"], "source_path_missing");
+
+    // 4. `aiwc skill reconcile --dry-run --format json` performs zero DB or disk writes
+    let reconcile_dry =
+        sandbox.run_json_ok(&["skill", "reconcile", "--target", "antigravity", "--dry-run"]);
+    assert_eq!(reconcile_dry["dry_run"], true);
+    assert_eq!(reconcile_dry["changed_count"], 1);
+    assert_eq!(
+        std::fs::read_to_string(&ag_manifest).unwrap(),
+        r#"{"entries": [], "inherits": []}"#
+    );
+
+    let rev_after_readonly = runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query_scalar::<_, i64>(
+            "SELECT revision FROM state_revisions WHERE domain = 'skills'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    });
+    assert_eq!(
+        rev_before, rev_after_readonly,
+        "doctor and --dry-run reconcile must perform zero DB writes"
+    );
+
+    // 5. Real `aiwc skill reconcile` restores Antigravity inherits
+    let reconcile_live = sandbox.run_json_ok(&["skill", "reconcile", "--target", "antigravity"]);
+    assert_eq!(reconcile_live["dry_run"], false);
+    assert_eq!(reconcile_live["changed_count"], 1);
+
+    // Push v2 commit so `--lock-sha` proves pinned SHA checkout
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: CLI Rehydrate Skill\ndescription: v2\ndisable-model-invocation: true\n---\n",
+    )
+    .unwrap();
+    run_git_cli(Some(&seed), &["add", "."]);
+    run_git_cli(Some(&seed), &["commit", "-m", "v2"]);
+    run_git_cli(Some(&seed), &["push", "origin", "main"]);
+
+    // 6. `aiwc skill rehydrate --dry-run` previews without cloning
+    let rehydrate_dry = sandbox.run_json_ok(&["skill", "rehydrate", "--dry-run"]);
+    assert_eq!(rehydrate_dry["dryRun"], true);
+    assert!(!checkout.exists());
+
+    // 7. `aiwc skill rehydrate --source ... --lock-sha` clones sha1 and reconciles targets
+    let rehydrate_live =
+        sandbox.run_json_ok(&["skill", "rehydrate", "--source", &source_id, "--lock-sha"]);
+    assert_eq!(rehydrate_live["dryRun"], false);
+    assert_eq!(rehydrate_live["sources"][0]["action"], "cloned");
+    assert_eq!(rehydrate_live["sources"][0]["checkedOutSha"], sha1);
+    assert_eq!(run_git_cli(Some(&checkout), &["rev-parse", "HEAD"]), sha1);
+
+    // 8. `aiwc skill --help-all --format json` exposes reconcile/doctor/rehydrate metadata
+    let help_all = sandbox.run_json_ok(&["skill", "--help-all"]);
+    let subcommands = help_all["command"]["subcommands"]
+        .as_array()
+        .expect("skill subcommands");
+    let find_sub = |name: &str| {
+        subcommands
+            .iter()
+            .find(|cmd| cmd["name"] == name)
+            .unwrap_or_else(|| panic!("missing `{name}` in skill --help-all"))
+    };
+    assert_eq!(find_sub("doctor")["derived"]["mutates_state"], false);
+    assert_eq!(find_sub("reconcile")["derived"]["mutates_state"], true);
+    assert_eq!(find_sub("reconcile")["derived"]["supports_dry_run"], true);
+    assert_eq!(find_sub("rehydrate")["derived"]["mutates_state"], true);
+    assert_eq!(find_sub("rehydrate")["derived"]["supports_dry_run"], true);
+}
