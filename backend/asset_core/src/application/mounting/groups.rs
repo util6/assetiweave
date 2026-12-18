@@ -28,7 +28,7 @@ pub async fn apply_skill_group_mount_record_with_progress<BeforeItem>(
     group_id: &str,
     profile_id: &str,
     enabled: bool,
-    mut before_item: BeforeItem,
+    before_item: BeforeItem,
 ) -> AppResult<ApplyAssetGroupMountResult>
 where
     BeforeItem: FnMut(usize, usize, &str) -> AppResult<()>,
@@ -72,35 +72,48 @@ where
             .collect::<Vec<_>>();
         super::name_conflicts::ensure_no_asset_name_conflicts(&candidates, &sources)?;
     }
-    let total = detail.members.len();
-    for (index, member) in detail.members.iter().enumerate() {
-        before_item(index, total, &member.asset_id)?;
-        let result = match asset_by_id.get(member.asset_id.as_str()) {
-            Some(asset) if enabled => match source_by_id.get(asset.source_id.as_str()) {
-                Some(source) => {
-                    mount_preloaded_asset_mount_record(pool, asset, source, &profile).await
-                }
-                None => Err(AppError::NotFound(format!(
-                    "source not found: {}",
-                    asset.source_id
-                ))),
+    let mut unmount_assets = Vec::new();
+    let mut mount_assets = Vec::new();
+    for member in &detail.members {
+        match asset_by_id.get(member.asset_id.as_str()) {
+            Some(&asset) if enabled => match source_by_id.get(asset.source_id.as_str()) {
+                Some(&source) => mount_assets.push((asset, source)),
+                None => errors.push(AssetGroupMountError {
+                    asset_id: member.asset_id.clone(),
+                    message: format!("source not found: {}", asset.source_id),
+                }),
             },
-            Some(asset) => unmount_preloaded_asset_mount_record(pool, asset, &profile).await,
-            None => Err(AppError::NotFound(format!(
-                "asset not found: {}",
-                member.asset_id
-            ))),
-        };
-
-        match result {
-            Ok(update) => {
-                mounts.push(update.mount);
-                statuses.push(update.status);
-            }
-            Err(message) => errors.push(AssetGroupMountError {
+            Some(&asset) => unmount_assets.push(asset),
+            None => errors.push(AssetGroupMountError {
                 asset_id: member.asset_id.clone(),
-                message: message.to_string(),
+                message: format!("asset not found: {}", member.asset_id),
             }),
+        }
+    }
+
+    let plans = vec![super::batch_apply::ProfileBatchPlan {
+        profile: &profile,
+        unmount_assets,
+        mount_assets,
+    }];
+    let mut applied = super::batch_apply::execute_multi_profile_batch(
+        pool,
+        &plans,
+        &assets,
+        &sources,
+        before_item,
+    )
+    .await?;
+    if let Some(batch) = applied.pop() {
+        for update in batch.updates {
+            mounts.push(update.mount);
+            statuses.push(update.status);
+        }
+        for error in batch.errors {
+            errors.push(AssetGroupMountError {
+                asset_id: error.asset_id,
+                message: error.message,
+            });
         }
     }
 
@@ -127,7 +140,7 @@ pub async fn apply_skill_group_exclusive_mount_record(
 pub async fn apply_skill_group_exclusive_mount_record_with_progress<BeforeItem>(
     pool: &SqlitePool,
     input: &SkillGroupExclusiveMountInput,
-    mut before_item: BeforeItem,
+    before_item: BeforeItem,
 ) -> AppResult<ApplySkillGroupExclusiveMountResult>
 where
     BeforeItem: FnMut(usize, usize, &str) -> AppResult<()>,
@@ -160,55 +173,71 @@ where
         }
     }
 
-    let total_changes = preview.mount.len() + preview.unmount.len();
-    let mut change_index = 0;
-    // Unmount outgoing skills before mounting incoming ones so a cross-source
-    // same-name replacement (e.g. SourceA:tdd -> SourceB:tdd) succeeds in one pass.
+    let mut unmount_assets = Vec::new();
     for item in &preview.unmount {
-        before_item(change_index, total_changes, &item.asset_id)?;
-        change_index += 1;
-        let result = match asset_by_id.get(item.asset_id.as_str()) {
-            Some(asset) => unmount_preloaded_asset_mount_record(pool, asset, &profile).await,
-            None => Err(AppError::NotFound(format!(
-                "asset not found: {}",
-                item.asset_id
-            ))),
-        };
-        match result {
-            Ok(update) => statuses.push(update.status),
-            Err(message) => errors.push(SkillGroupExclusiveMountError {
+        match asset_by_id.get(item.asset_id.as_str()) {
+            Some(&asset) => unmount_assets.push(asset),
+            None => errors.push(SkillGroupExclusiveMountError {
                 asset_id: item.asset_id.clone(),
                 name: item.name.clone(),
-                message: message.to_string(),
+                message: format!("asset not found: {}", item.asset_id),
             }),
         }
     }
 
+    let mut mount_assets = Vec::new();
     for item in &preview.mount {
-        before_item(change_index, total_changes, &item.asset_id)?;
-        change_index += 1;
-        let result = match asset_by_id.get(item.asset_id.as_str()) {
-            Some(asset) => match source_by_id.get(asset.source_id.as_str()) {
-                Some(source) => {
-                    mount_preloaded_asset_mount_record(pool, asset, source, &profile).await
-                }
-                None => Err(AppError::NotFound(format!(
-                    "source not found: {}",
-                    asset.source_id
-                ))),
+        match asset_by_id.get(item.asset_id.as_str()) {
+            Some(&asset) => match source_by_id.get(asset.source_id.as_str()) {
+                Some(&source) => mount_assets.push((asset, source)),
+                None => errors.push(SkillGroupExclusiveMountError {
+                    asset_id: item.asset_id.clone(),
+                    name: item.name.clone(),
+                    message: format!("source not found: {}", asset.source_id),
+                }),
             },
-            None => Err(AppError::NotFound(format!(
-                "asset not found: {}",
-                item.asset_id
-            ))),
-        };
-        match result {
-            Ok(update) => statuses.push(update.status),
-            Err(message) => errors.push(SkillGroupExclusiveMountError {
+            None => errors.push(SkillGroupExclusiveMountError {
                 asset_id: item.asset_id.clone(),
                 name: item.name.clone(),
-                message: message.to_string(),
+                message: format!("asset not found: {}", item.asset_id),
             }),
+        }
+    }
+
+    let name_by_id: HashMap<&str, &str> = preview
+        .unmount
+        .iter()
+        .chain(preview.mount.iter())
+        .map(|item| (item.asset_id.as_str(), item.name.as_str()))
+        .collect();
+    let plans = vec![super::batch_apply::ProfileBatchPlan {
+        profile: &profile,
+        unmount_assets,
+        mount_assets,
+    }];
+    let mut applied = super::batch_apply::execute_multi_profile_batch(
+        pool,
+        &plans,
+        &assets,
+        &sources,
+        before_item,
+    )
+    .await?;
+    if let Some(batch) = applied.pop() {
+        for update in batch.updates {
+            statuses.push(update.status);
+        }
+        for error in batch.errors {
+            let name = name_by_id
+                .get(error.asset_id.as_str())
+                .map(|v| (*v).to_string())
+                .or(error.asset_name)
+                .unwrap_or_else(|| error.asset_id.clone());
+            errors.push(SkillGroupExclusiveMountError {
+                asset_id: error.asset_id,
+                name,
+                message: error.message,
+            });
         }
     }
 

@@ -3,8 +3,9 @@ use crate::backend::application::mounting::name_conflicts::ensure_no_asset_name_
 use crate::backend::application::mounting::targeting::{resolve_link_target, same_path, MountInspection};
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
-    Asset, PhysicalMountState, Source, TargetProfile, TargetReconcileResult,
+    Asset, PhysicalMountState, Source, TargetProfile, TargetReconcileResult, TargetScope,
 };
+use crate::backend::infrastructure::host_filesystem::HostFilesystem;
 use crate::backend::infrastructure::path_utils::{app_home_dir, expand_path, resolve_asset_path};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -38,6 +39,18 @@ pub(crate) fn resolve_manifest_paths(target: &TargetProfile) -> AppResult<(PathB
         .or_else(|| {
             if target.target_provider_id == "antigravity" || target.id == "antigravity" {
                 Some("~/.gemini/config/skills.json".to_string())
+            } else if target.scope == TargetScope::Workspace {
+                target
+                    .workspace_root
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|ws| !ws.is_empty())
+                    .map(|ws| {
+                        format!(
+                            "{}/.agents/skills.json",
+                            ws.trim_end_matches(['/', '\\'])
+                        )
+                    })
             } else {
                 None
             }
@@ -58,8 +71,12 @@ pub(crate) fn resolve_manifest_paths(target: &TargetProfile) -> AppResult<(PathB
     {
         expand_path(raw)?
     } else if let Ok(home) = app_home_dir() {
-        home.join("projections")
-            .join(format!("{}.skills.json", target.id))
+        let filename = if target.scope == TargetScope::Workspace {
+            format!("workspace-{}.skills.json", target.id)
+        } else {
+            format!("{}.skills.json", target.id)
+        };
+        home.join("projections").join(filename)
     } else {
         manifest_path
             .parent()
@@ -152,6 +169,53 @@ fn inherits_includes_projection(manifest_obj: &Map<String, Value>, projection_pa
             candidate == projection_path || same_path(&candidate, projection_path)
         })
     })
+}
+
+fn remove_inherits_registration(
+    manifest_obj: &mut Map<String, Value>,
+    projection_path: &Path,
+) {
+    let Some(Value::Array(list)) = manifest_obj.get_mut("inherits") else {
+        return;
+    };
+    list.retain(|item| {
+        !item.as_str().is_some_and(|raw| {
+            let candidate = expand_path(raw).unwrap_or_else(|_| PathBuf::from(raw));
+            candidate == projection_path || same_path(&candidate, projection_path)
+        })
+    });
+    if list.is_empty() {
+        manifest_obj.remove("inherits");
+    }
+}
+
+fn manifest_is_otherwise_empty(manifest_obj: &Map<String, Value>) -> bool {
+    manifest_obj.iter().all(|(key, value)| match key.as_str() {
+        "entries" => value.as_array().is_some_and(|items| items.is_empty()),
+        "inherits" => value.as_array().is_some_and(|items| items.is_empty()),
+        _ => false,
+    })
+}
+
+fn cleanup_empty_workspace_parent(target: &TargetProfile, child_dir: Option<&Path>) {
+    let Some(dir) = child_dir else {
+        return;
+    };
+    let Some(ws_raw) = target
+        .workspace_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    let Ok(ws_root) = expand_path(ws_raw) else {
+        return;
+    };
+    let filesystem = HostFilesystem::current();
+    if dir != ws_root && filesystem.is_within(dir, &ws_root) {
+        let _ = fs::remove_dir(dir);
+    }
 }
 
 fn ensure_inherits_registered(
@@ -346,6 +410,10 @@ impl MountDriver for AntigravityManifestDriver {
         ensure_no_asset_name_conflicts(enabled_assets, sources)?;
         let (manifest_path, projection_path) = resolve_manifest_paths(target)?;
 
+        if target.scope == TargetScope::Workspace && enabled_assets.is_empty() {
+            return cleanup_workspace_manifest_target(target, &manifest_path, &projection_path, dry_run);
+        }
+
         let projection = build_projection_payload(enabled_assets)?;
         let mut projection_text = serde_json::to_string_pretty(&projection)
             .map_err(|error| AppError::External(error.to_string()))?;
@@ -387,3 +455,55 @@ impl MountDriver for AntigravityManifestDriver {
 #[cfg(test)]
 #[path = "manifest_driver_tests.rs"]
 mod tests;
+
+fn cleanup_workspace_manifest_target(
+    target: &TargetProfile,
+    manifest_path: &Path,
+    projection_path: &Path,
+    dry_run: bool,
+) -> AppResult<TargetReconcileResult> {
+    let projection_exists = projection_path.exists();
+    let (mut manifest_obj, existing_manifest_raw) = read_json_object_or_empty(manifest_path)?;
+    let manifest_existed = existing_manifest_raw.is_some();
+    remove_inherits_registration(&mut manifest_obj, projection_path);
+
+    let remove_manifest_file = manifest_existed && manifest_is_otherwise_empty(&manifest_obj);
+    let mut updated_manifest_text = None;
+    let mut manifest_changed = false;
+    if remove_manifest_file {
+        manifest_changed = true;
+    } else if manifest_existed {
+        let mut text = serde_json::to_string_pretty(&Value::Object(manifest_obj))
+            .map_err(|error| AppError::External(error.to_string()))?;
+        text.push('\n');
+        manifest_changed = existing_manifest_raw.as_deref() != Some(text.as_str());
+        if manifest_changed {
+            updated_manifest_text = Some(text);
+        }
+    }
+
+    let changed = projection_exists || manifest_changed;
+    if !dry_run {
+        if projection_exists {
+            let _ = fs::remove_file(projection_path);
+        }
+        if remove_manifest_file {
+            let _ = fs::remove_file(manifest_path);
+            cleanup_empty_workspace_parent(target, manifest_path.parent());
+        } else if let Some(text) = updated_manifest_text {
+            atomic_write_text(manifest_path, &text)?;
+        }
+    }
+
+    Ok(TargetReconcileResult {
+        target_id: target.id.clone(),
+        strategy: target.deployment_strategy,
+        dry_run,
+        manifest_path: Some(manifest_path.to_string_lossy().to_string()),
+        projection_path: Some(projection_path.to_string_lossy().to_string()),
+        applied_count: 0,
+        removed_count: 0,
+        skipped_conflicts: Vec::new(),
+        changed,
+    })
+}

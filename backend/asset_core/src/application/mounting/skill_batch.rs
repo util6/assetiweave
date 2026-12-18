@@ -42,13 +42,14 @@ impl AppService {
         let pool = self.db.pool();
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
-            .into_iter()
-            .map(|asset| (asset.id.clone(), asset))
+            .iter()
+            .map(|asset| (asset.id.as_str(), asset))
             .collect::<HashMap<_, _>>();
         let mut candidates = Vec::with_capacity(asset_ids.len());
         for asset_id in &asset_ids {
             let asset = asset_by_id
                 .get(asset_id.as_str())
+                .copied()
                 .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
             if asset.kind != AssetKind::Skill {
                 return Err(AppError::Validation(format!(
@@ -66,15 +67,12 @@ impl AppService {
             super::name_conflicts::ensure_no_asset_name_conflicts(&candidates, &sources)?;
         }
 
-        let source_by_id = sources
-            .into_iter()
-            .map(|source| (source.id.clone(), source))
-            .collect::<HashMap<_, _>>();
         let results = run_profiles_batch(
             pool,
             &profiles,
             &candidates,
-            &source_by_id,
+            &all_assets,
+            &sources,
             enabled,
             dry_run,
         )
@@ -115,12 +113,17 @@ impl AppService {
         let profiles = load_profiles_in_order(pool, &profile_ids).await?;
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
-            .into_iter()
-            .map(|asset| (asset.id.clone(), asset))
+            .iter()
+            .map(|asset| (asset.id.as_str(), asset))
             .collect::<HashMap<_, _>>();
-        let empty_sources = HashMap::new();
+        let all_sources = if dry_run {
+            Vec::new()
+        } else {
+            crate::backend::store::load_sources_sqlx(pool).await?
+        };
 
-        let mut results = Vec::with_capacity(profiles.len());
+        let mut per_profile_assets = Vec::with_capacity(profiles.len());
+        let mut per_profile_orphans = Vec::with_capacity(profiles.len());
         for profile in &profiles {
             let enabled_mounts =
                 crate::backend::store::load_enabled_asset_mounts_sqlx(pool, Some(&profile.id))
@@ -129,7 +132,7 @@ impl AppService {
             let mut orphan_errors = Vec::new();
             for mount in enabled_mounts {
                 match asset_by_id.get(mount.asset_id.as_str()) {
-                    Some(asset) if asset.kind == AssetKind::Skill => assets.push(asset.clone()),
+                    Some(&asset) if asset.kind == AssetKind::Skill => assets.push(asset),
                     Some(_) => {}
                     None => orphan_errors.push(SkillMountOperationError {
                         asset_id: mount.asset_id.clone(),
@@ -138,13 +141,68 @@ impl AppService {
                     }),
                 }
             }
-            let mut outcome =
-                build_profile_outcome(pool, profile, &assets, &empty_sources, false, dry_run)
-                    .await?;
-            outcome.requested_count += orphan_errors.len();
-            outcome.error_count += orphan_errors.len();
-            outcome.errors.extend(orphan_errors);
-            results.push(outcome);
+            per_profile_assets.push(assets);
+            per_profile_orphans.push(orphan_errors);
+        }
+
+        let mut results = Vec::with_capacity(profiles.len());
+        if dry_run {
+            for (profile, assets) in profiles.iter().zip(per_profile_assets.iter()) {
+                let mut outcome = build_dry_run_profile_outcome(profile, assets)?;
+                let orphan_errors = per_profile_orphans[results.len()].clone();
+                outcome.requested_count += orphan_errors.len();
+                outcome.error_count += orphan_errors.len();
+                outcome.errors.extend(orphan_errors);
+                results.push(outcome);
+            }
+        } else {
+            let plans = profiles
+                .iter()
+                .zip(per_profile_assets.iter())
+                .map(|(profile, assets)| super::batch_apply::ProfileBatchPlan {
+                    profile,
+                    unmount_assets: assets.clone(),
+                    mount_assets: Vec::new(),
+                })
+                .collect::<Vec<_>>();
+            let applied = super::batch_apply::execute_multi_profile_batch(
+                pool,
+                &plans,
+                &all_assets,
+                &all_sources,
+                |_, _, _| Ok(()),
+            )
+            .await?;
+
+            for (((profile, assets), orphan_errors), batch_outcome) in profiles
+                .iter()
+                .zip(per_profile_assets)
+                .zip(per_profile_orphans)
+                .zip(applied)
+            {
+                let mut errors: Vec<SkillMountOperationError> = batch_outcome
+                    .errors
+                    .into_iter()
+                    .map(|err| SkillMountOperationError {
+                        asset_id: err.asset_id,
+                        asset_name: err.asset_name,
+                        message: err.message,
+                    })
+                    .collect();
+                errors.extend(orphan_errors);
+                let requested_count = batch_outcome.updates.len() + errors.len();
+                results.push(SkillBatchProfileOutcome {
+                    profile_id: profile.id.clone(),
+                    profile_name: profile.name.clone(),
+                    asset_ids: assets.iter().map(|asset| asset.id.clone()).collect(),
+                    requested_count,
+                    updated_count: batch_outcome.updates.len(),
+                    error_count: errors.len(),
+                    results: batch_outcome.updates,
+                    preview: Vec::new(),
+                    errors,
+                });
+            }
         }
         let summary = summarize_profile_outcomes(&results);
         Ok(SkillBatchMountOutcome {
@@ -232,15 +290,12 @@ impl AppService {
             super::name_conflicts::ensure_no_asset_name_conflicts(&candidates, &sources)?;
         }
 
-        let source_by_id = sources
-            .into_iter()
-            .map(|source| (source.id.clone(), source))
-            .collect::<HashMap<_, _>>();
         let results = run_profiles_batch(
             pool,
             &profiles,
             &candidates,
-            &source_by_id,
+            &skill_assets,
+            &sources,
             enabled,
             dry_run,
         )
@@ -298,83 +353,119 @@ async fn run_profiles_batch(
     pool: &sqlx::SqlitePool,
     profiles: &[TargetProfile],
     assets: &[Asset],
-    source_by_id: &HashMap<String, Source>,
+    all_assets: &[Asset],
+    all_sources: &[Source],
     enabled: bool,
     dry_run: bool,
 ) -> AppResult<Vec<SkillBatchProfileOutcome>> {
-    let mut results = Vec::with_capacity(profiles.len());
+    if dry_run {
+        let mut results = Vec::with_capacity(profiles.len());
+        let asset_refs: Vec<&Asset> = assets.iter().collect();
+        for profile in profiles {
+            results.push(build_dry_run_profile_outcome(profile, &asset_refs)?);
+        }
+        return Ok(results);
+    }
+
+    let source_by_id: HashMap<&str, &Source> = all_sources
+        .iter()
+        .map(|source| (source.id.as_str(), source))
+        .collect();
+    let mut missing_source_errors: HashMap<String, Vec<SkillMountOperationError>> = HashMap::new();
+    let mut plans = Vec::with_capacity(profiles.len());
     for profile in profiles {
-        let outcome =
-            build_profile_outcome(pool, profile, assets, source_by_id, enabled, dry_run).await?;
-        results.push(outcome);
+        if enabled {
+            let mut mount_assets = Vec::new();
+            let mut profile_missing = Vec::new();
+            for asset in assets {
+                match source_by_id.get(asset.source_id.as_str()) {
+                    Some(&source) => mount_assets.push((asset, source)),
+                    None => profile_missing.push(SkillMountOperationError {
+                        asset_id: asset.id.clone(),
+                        asset_name: Some(asset.name.clone()),
+                        message: format!("source not found: {}", asset.source_id),
+                    }),
+                }
+            }
+            missing_source_errors.insert(profile.id.clone(), profile_missing);
+            plans.push(super::batch_apply::ProfileBatchPlan {
+                profile,
+                unmount_assets: Vec::new(),
+                mount_assets,
+            });
+        } else {
+            plans.push(super::batch_apply::ProfileBatchPlan {
+                profile,
+                unmount_assets: assets.iter().collect(),
+                mount_assets: Vec::new(),
+            });
+        }
+    }
+
+    let applied = super::batch_apply::execute_multi_profile_batch(
+        pool,
+        &plans,
+        all_assets,
+        all_sources,
+        |_, _, _| Ok(()),
+    )
+    .await?;
+
+    let mut results = Vec::with_capacity(profiles.len());
+    for (profile, batch_outcome) in profiles.iter().zip(applied) {
+        let mut errors: Vec<SkillMountOperationError> = batch_outcome
+            .errors
+            .into_iter()
+            .map(|err| SkillMountOperationError {
+                asset_id: err.asset_id,
+                asset_name: err.asset_name,
+                message: err.message,
+            })
+            .collect();
+        if let Some(missing) = missing_source_errors.remove(&profile.id) {
+            errors.extend(missing);
+        }
+        results.push(SkillBatchProfileOutcome {
+            profile_id: profile.id.clone(),
+            profile_name: profile.name.clone(),
+            asset_ids: assets.iter().map(|asset| asset.id.clone()).collect(),
+            requested_count: assets.len(),
+            updated_count: batch_outcome.updates.len(),
+            error_count: errors.len(),
+            results: batch_outcome.updates,
+            preview: Vec::new(),
+            errors,
+        });
     }
     Ok(results)
 }
 
-async fn build_profile_outcome(
-    pool: &sqlx::SqlitePool,
+fn build_dry_run_profile_outcome(
     profile: &TargetProfile,
-    assets: &[Asset],
-    source_by_id: &HashMap<String, Source>,
-    enabled: bool,
-    dry_run: bool,
+    assets: &[&Asset],
 ) -> AppResult<SkillBatchProfileOutcome> {
-    let mut results = Vec::new();
-    let mut preview = Vec::new();
-    let mut errors = Vec::new();
-    if dry_run {
-        for asset in assets {
-            let inspection =
-                crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
-            preview.push(
-                crate::backend::application::mounting::mount_ops::asset_mount_status(
-                    &asset.id,
-                    &profile.id,
-                    inspection,
-                ),
-            );
-        }
-    } else {
-        for asset in assets {
-            let item_result = if enabled {
-                match source_by_id.get(asset.source_id.as_str()) {
-                    Some(source) => {
-                        crate::backend::application::mounting::mount_ops::mount_preloaded_asset_mount_record(
-                            pool, asset, source, profile,
-                        )
-                        .await
-                    }
-                    None => Err(AppError::NotFound(format!(
-                        "source not found: {}",
-                        asset.source_id
-                    ))),
-                }
-            } else {
-                crate::backend::application::mounting::mount_ops::unmount_preloaded_asset_mount_record(
-                    pool, asset, profile,
-                )
-                .await
-            };
-            match item_result {
-                Ok(update) => results.push(update),
-                Err(error) => errors.push(SkillMountOperationError {
-                    asset_id: asset.id.clone(),
-                    asset_name: Some(asset.name.clone()),
-                    message: error.to_string(),
-                }),
-            }
-        }
+    let mut preview = Vec::with_capacity(assets.len());
+    for asset in assets {
+        let inspection =
+            crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
+        preview.push(
+            crate::backend::application::mounting::mount_ops::asset_mount_status(
+                &asset.id,
+                &profile.id,
+                inspection,
+            ),
+        );
     }
     Ok(SkillBatchProfileOutcome {
         profile_id: profile.id.clone(),
         profile_name: profile.name.clone(),
         asset_ids: assets.iter().map(|asset| asset.id.clone()).collect(),
         requested_count: assets.len(),
-        updated_count: results.len(),
-        error_count: errors.len(),
-        results,
+        updated_count: 0,
+        error_count: 0,
+        results: Vec::new(),
         preview,
-        errors,
+        errors: Vec::new(),
     })
 }
 

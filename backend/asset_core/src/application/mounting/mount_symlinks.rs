@@ -318,6 +318,39 @@ pub fn remove_mounted_symlink(target_path: &str) -> AppResult<()> {
     remove_mounted_symlink_with_fs(&HostMountLinkFs::current(), Path::new(target_path))
 }
 
+/// Remove empty target directory (and empty parent `.agents` dir if applicable)
+/// strictly inside `workspace_root` when cleaning up a workspace-scoped target.
+pub fn cleanup_empty_workspace_target_dir(profile: &TargetProfile) {
+    if profile.scope != crate::backend::domain::TargetScope::Workspace {
+        return;
+    }
+    let Some(ws_raw) = profile
+        .workspace_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    let Ok(ws_root) = crate::backend::infrastructure::path_utils::expand_path(ws_raw) else {
+        return;
+    };
+    let Ok(target_root) = crate::backend::application::mounting::targeting::target_dir(profile) else {
+        return;
+    };
+    let filesystem = HostFilesystem::current();
+    let mut current = target_root;
+    while current != ws_root && filesystem.is_within(&current, &ws_root) {
+        if fs::remove_dir(&current).is_err() {
+            break;
+        }
+        let Some(parent) = current.parent() else {
+            break;
+        };
+        current = parent.to_path_buf();
+    }
+}
+
 pub(crate) fn remove_mounted_symlink_with_fs(
     filesystem: &dyn MountLinkFs,
     target_path: &Path,

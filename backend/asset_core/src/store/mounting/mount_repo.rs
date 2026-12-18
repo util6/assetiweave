@@ -68,6 +68,58 @@ pub async fn persist_verified_unmount_sqlx(
     Ok(mount)
 }
 
+#[derive(Debug, Clone)]
+pub struct BatchAssetMountWrite {
+    pub asset_id: String,
+    pub profile_id: String,
+    pub enabled: bool,
+    pub fallback_strategy: DeploymentStrategy,
+}
+
+pub async fn set_asset_mounts_batch_sqlx(
+    pool: &SqlitePool,
+    writes: &[BatchAssetMountWrite],
+    reconciled_targets: &[(&str, &str)],
+) -> StoreResult<Vec<AssetMount>> {
+    if writes.is_empty() && reconciled_targets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut tx = pool.begin().await?;
+    let mut persisted = Vec::with_capacity(writes.len());
+    for write in writes {
+        let mount = upsert_asset_mount_row_tx(
+            &mut tx,
+            &write.asset_id,
+            &write.profile_id,
+            write.enabled,
+            write.fallback_strategy,
+        )
+        .await?;
+        persisted.push(mount);
+    }
+
+    if !reconciled_targets.is_empty() {
+        let now = Utc::now().to_rfc3339();
+        for (target_id, status) in reconciled_targets {
+            sqlx::query(sql::UPDATE_TARGET_RECONCILE_STATUS)
+                .bind(target_id)
+                .bind(&now)
+                .bind(status)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::Skills,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(persisted)
+}
+
 async fn load_asset_mount_tx(
     tx: &mut Transaction<'_, Sqlite>,
     asset_id: &str,
@@ -89,6 +141,22 @@ async fn set_asset_mount_tx(
     enabled: bool,
     fallback_strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
+    let mount = upsert_asset_mount_row_tx(tx, asset_id, profile_id, enabled, fallback_strategy).await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        tx,
+        crate::backend::domain::StateDomain::Skills,
+    )
+    .await?;
+    Ok(mount)
+}
+
+async fn upsert_asset_mount_row_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    asset_id: &str,
+    profile_id: &str,
+    enabled: bool,
+    fallback_strategy: DeploymentStrategy,
+) -> StoreResult<AssetMount> {
     let now = Utc::now().to_rfc3339();
     let existing = load_asset_mount_tx(tx, asset_id, profile_id).await?;
     let created_at = existing
@@ -104,12 +172,6 @@ async fn set_asset_mount_tx(
         .bind(&now)
         .execute(&mut **tx)
         .await?;
-
-    crate::backend::store::bump_state_revision_sqlx(
-        tx,
-        crate::backend::domain::StateDomain::Skills,
-    )
-    .await?;
 
     if let Some(mount) = load_asset_mount_tx(tx, asset_id, profile_id).await? {
         return Ok(mount);

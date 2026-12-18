@@ -143,7 +143,11 @@ async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
 async fn normalize_existing_profiles_sqlx(pool: &SqlitePool) -> AppResult<()> {
     for profile in load_profiles_sqlx(pool).await? {
         let normalized = normalize_profile_paths(profile.clone())?;
-        if normalized.target_paths == profile.target_paths {
+        if normalized.target_paths == profile.target_paths
+            && normalized.workspace_root == profile.workspace_root
+            && normalized.manifest_path == profile.manifest_path
+            && normalized.projection_path == profile.projection_path
+        {
             continue;
         }
         upsert_profile_sqlx(pool, &normalized).await?;
@@ -157,6 +161,27 @@ fn normalize_profile_paths(mut profile: TargetProfile) -> AppResult<TargetProfil
         .iter()
         .map(|path| crate::backend::infrastructure::path_utils::normalize_path_for_storage(path))
         .collect::<Result<Vec<_>, _>>()?;
+    profile.workspace_root = profile
+        .workspace_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(crate::backend::infrastructure::path_utils::normalize_path_for_storage)
+        .transpose()?;
+    profile.manifest_path = profile
+        .manifest_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(crate::backend::infrastructure::path_utils::normalize_path_for_storage)
+        .transpose()?;
+    profile.projection_path = profile
+        .projection_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(crate::backend::infrastructure::path_utils::normalize_path_for_storage)
+        .transpose()?;
     Ok(profile)
 }
 

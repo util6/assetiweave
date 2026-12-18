@@ -96,7 +96,7 @@ impl AppService {
         asset_ids: Vec<String>,
         profile_id: &str,
         enabled: bool,
-        mut before_item: BeforeItem,
+        before_item: BeforeItem,
     ) -> AppResult<BatchMountWorkflowResult>
     where
         BeforeItem: FnMut(usize, usize, &str) -> AppResult<()>,
@@ -121,8 +121,8 @@ impl AppService {
 
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
-            .into_iter()
-            .map(|asset| (asset.id.clone(), asset))
+            .iter()
+            .map(|asset| (asset.id.as_str(), asset))
             .collect::<std::collections::HashMap<_, _>>();
 
         let all_sources = crate::backend::store::load_sources_sqlx(pool).await?;
@@ -131,7 +131,7 @@ impl AppService {
             let mut seen = std::collections::BTreeSet::new();
             let candidates = asset_ids
                 .iter()
-                .filter_map(|asset_id| asset_by_id.get(asset_id.as_str()))
+                .filter_map(|asset_id| asset_by_id.get(asset_id.as_str()).copied())
                 .filter(|asset| seen.insert(asset.id.as_str()))
                 .cloned()
                 .collect::<Vec<_>>();
@@ -139,49 +139,56 @@ impl AppService {
         }
 
         let source_by_id = all_sources
-            .into_iter()
-            .map(|source| (source.id.clone(), source))
+            .iter()
+            .map(|source| (source.id.as_str(), source))
             .collect::<std::collections::HashMap<_, _>>();
 
         let mut results = Vec::new();
         let mut errors = Vec::new();
-        for (index, asset_id) in asset_ids.iter().enumerate() {
-            before_item(index, total, asset_id)?;
-            let item_res = match asset_by_id.get(asset_id.as_str()) {
-                Some(asset) => {
+        let mut unmount_assets = Vec::new();
+        let mut mount_assets = Vec::new();
+        for asset_id in &asset_ids {
+            match asset_by_id.get(asset_id.as_str()) {
+                Some(&asset) => {
                     if !enabled {
-                        super::mount_ops::unmount_preloaded_asset_mount_record(
-                            self.db.pool(),
-                            asset,
-                            &profile,
-                        )
-                        .await
+                        unmount_assets.push(asset);
                     } else {
                         match source_by_id.get(asset.source_id.as_str()) {
-                            Some(source) => {
-                                super::mount_ops::mount_preloaded_asset_mount_record(
-                                    self.db.pool(),
-                                    asset,
-                                    source,
-                                    &profile,
-                                )
-                                .await
-                            }
-                            None => Err(AppError::NotFound(format!(
-                                "source not found: {}",
-                                asset.source_id
-                            ))),
+                            Some(&source) => mount_assets.push((asset, source)),
+                            None => errors.push(BatchMountItemError {
+                                asset_id: asset_id.clone(),
+                                message: format!("source not found: {}", asset.source_id),
+                            }),
                         }
                     }
                 }
-                None => Err(AppError::NotFound(format!("asset not found: {asset_id}"))),
-            };
-            match item_res {
-                Ok(result) => results.push(result),
-                Err(error) => errors.push(BatchMountItemError {
+                None => errors.push(BatchMountItemError {
                     asset_id: asset_id.clone(),
-                    message: error.to_string(),
+                    message: format!("asset not found: {asset_id}"),
                 }),
+            }
+        }
+
+        let plans = vec![super::batch_apply::ProfileBatchPlan {
+            profile: &profile,
+            unmount_assets,
+            mount_assets,
+        }];
+        let mut applied = super::batch_apply::execute_multi_profile_batch(
+            pool,
+            &plans,
+            &all_assets,
+            &all_sources,
+            before_item,
+        )
+        .await?;
+        if let Some(batch) = applied.pop() {
+            results.extend(batch.updates);
+            for err in batch.errors {
+                errors.push(BatchMountItemError {
+                    asset_id: err.asset_id,
+                    message: err.message,
+                });
             }
         }
 

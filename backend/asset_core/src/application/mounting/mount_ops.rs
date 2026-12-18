@@ -67,7 +67,7 @@ pub async fn set_asset_mount_record(
     Ok(result?)
 }
 
-fn validate_mount_target(
+pub(super) fn validate_mount_target(
     source: &Source,
     profile: &TargetProfile,
 ) -> AppResult<DeploymentStrategy> {
@@ -231,7 +231,8 @@ pub async fn unmount_preloaded_asset_mount_record(
 
         match inspection.state {
             crate::backend::domain::PhysicalMountState::Mounted => {
-                remove_mounted_symlink(&inspection.target_path)?
+                remove_mounted_symlink(&inspection.target_path)?;
+                cleanup_empty_workspace_target_dir(profile);
             }
             crate::backend::domain::PhysicalMountState::NotMounted => {}
             crate::backend::domain::PhysicalMountState::Conflict
@@ -352,7 +353,7 @@ async fn load_mount_target_sqlx(
     Ok((asset, source, profile))
 }
 
-fn validate_immediate_mount_support(asset: &Asset, profile: &TargetProfile) -> AppResult<()> {
+pub(super) fn validate_immediate_mount_support(asset: &Asset, profile: &TargetProfile) -> AppResult<()> {
     if !profile.enabled {
         return Err(AppError::Validation(format!(
             "profile is disabled: {}",

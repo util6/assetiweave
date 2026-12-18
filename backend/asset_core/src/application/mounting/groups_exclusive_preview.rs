@@ -278,9 +278,12 @@ fn validate_exclusive_skill_profile(profile: &TargetProfile) -> AppResult<()> {
     if !matches!(
         profile.deployment_strategy,
         DeploymentStrategy::SymlinkToSource
+            | DeploymentStrategy::ManifestReference
+            | DeploymentStrategy::ConfigMerge
     ) {
         return Err(AppError::Validation(
-            "exclusive skill group mount only supports symlink_to_source profiles".to_string(),
+            "exclusive skill group mount only supports symlink_to_source or manifest_reference profiles"
+                .to_string(),
         ));
     }
     Ok(())

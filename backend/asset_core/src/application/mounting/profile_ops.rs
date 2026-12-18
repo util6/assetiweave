@@ -24,7 +24,29 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
         return Err(AppError::Validation("profile id is required".to_string()));
     }
 
-    let target_paths = input
+    let scope = input.scope.unwrap_or(TargetScope::Global);
+    let deployment_strategy = input
+        .deployment_strategy
+        .unwrap_or(DeploymentStrategy::SymlinkToSource);
+
+    let workspace_root = match scope {
+        TargetScope::Global => None,
+        TargetScope::Workspace => {
+            let raw = input
+                .workspace_root
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| {
+                    AppError::Validation(
+                        "workspace_root is required for workspace-scoped targets".to_string(),
+                    )
+                })?;
+            Some(crate::backend::infrastructure::path_utils::normalize_path_for_storage(raw)?)
+        }
+    };
+
+    let mut target_paths = input
         .target_paths
         .unwrap_or_default()
         .into_iter()
@@ -33,9 +55,13 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
         .map(|path| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&path))
         .collect::<Result<Vec<_>, _>>()?;
     if target_paths.is_empty() {
-        return Err(AppError::Validation(
-            "profile target path is required".to_string(),
-        ));
+        if let Some(ws_root) = workspace_root.as_deref() {
+            target_paths.push(join_portable_subpath(ws_root, ".agents/skills"));
+        } else {
+            return Err(AppError::Validation(
+                "profile target path is required".to_string(),
+            ));
+        }
     }
 
     let app_kind = input.app_kind.or_else(|| {
@@ -50,38 +76,48 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
         .filter(|value| !value.is_empty())
         .or_else(|| app_kind.map(|kind| format!("{kind:?}").to_lowercase()))
         .unwrap_or_else(|| id.clone());
+
+    let mut manifest_path = input
+        .manifest_path
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
+        .transpose()?;
+    let mut projection_path = input
+        .projection_path
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
+        .transpose()?;
+
+    if scope == TargetScope::Workspace
+        && deployment_strategy == DeploymentStrategy::ManifestReference
+    {
+        if manifest_path.is_none() {
+            if let Some(ws_root) = workspace_root.as_deref() {
+                manifest_path = Some(join_portable_subpath(ws_root, ".agents/skills.json"));
+            }
+        }
+        if projection_path.is_none() {
+            projection_path = Some(format!("~/.assetiweave/projections/workspace-{id}.skills.json"));
+        }
+    }
+
     let profile = TargetProfile {
         id,
         name,
         app_kind,
         target_provider_id,
-        scope: input.scope.unwrap_or(TargetScope::Global),
-        workspace_root: input
-            .workspace_root
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
-            .transpose()?,
+        scope,
+        workspace_root,
         target_paths,
         display_target_paths: Vec::new(),
         supported_kinds: input
             .supported_kinds
             .unwrap_or_else(|| vec![AssetKind::Skill]),
-        deployment_strategy: input
-            .deployment_strategy
-            .unwrap_or(DeploymentStrategy::SymlinkToSource),
-        manifest_path: input
-            .manifest_path
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
-            .transpose()?,
-        projection_path: input
-            .projection_path
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
-            .transpose()?,
+        deployment_strategy,
+        manifest_path,
+        projection_path,
         last_reconciled_at: None,
         last_reconcile_status: None,
         enabled: input.enabled.unwrap_or(true),
@@ -211,6 +247,17 @@ pub fn validate_target_profile(profile: &TargetProfile) -> AppResult<()> {
     if profile.name.trim().is_empty() {
         return Err(AppError::Validation("profile name is required".to_string()));
     }
+    if profile.scope == TargetScope::Workspace
+        && profile
+            .workspace_root
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+    {
+        return Err(AppError::Validation(
+            "workspace_root is required for workspace-scoped targets".to_string(),
+        ));
+    }
     if profile
         .target_paths
         .iter()
@@ -222,6 +269,16 @@ pub fn validate_target_profile(profile: &TargetProfile) -> AppResult<()> {
         ));
     }
     Ok(())
+}
+
+fn join_portable_subpath(root: &str, subpath: &str) -> String {
+    let base = root.trim_end_matches(['/', '\\']);
+    let sub = subpath.trim_start_matches(['/', '\\']);
+    if base.is_empty() {
+        sub.to_string()
+    } else {
+        format!("{base}/{sub}")
+    }
 }
 
 fn default_profile_include() -> RuleSet {

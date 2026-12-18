@@ -1,6 +1,7 @@
 use super::MountDriver;
 use crate::backend::application::mounting::mount_symlinks::{
-    create_mount_symlink, remove_mounted_symlink, repair_mounted_symlink_to_real_source,
+    cleanup_empty_workspace_target_dir, create_mount_symlink, remove_mounted_symlink,
+    repair_mounted_symlink_to_real_source,
 };
 use crate::backend::application::mounting::name_conflicts::ensure_no_asset_name_conflicts;
 use crate::backend::application::mounting::targeting::{
@@ -106,6 +107,10 @@ impl MountDriver for SymlinkMountDriver {
                     skipped_conflicts.push(inspection.target_path);
                 }
             }
+        }
+
+        if !dry_run && removed_count > 0 {
+            cleanup_empty_workspace_target_dir(target);
         }
 
         Ok(TargetReconcileResult {

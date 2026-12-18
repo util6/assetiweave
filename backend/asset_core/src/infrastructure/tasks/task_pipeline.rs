@@ -106,6 +106,11 @@ pub mod stages {
     // 握手把身份与协议能力真相写回控制面缓存。
     pub const ACCOUNT_IMPORT_PROBE_PASSIVE: &str = "account_import_probe_passive";
     pub const ACCOUNT_IMPORT_PROBE_HANDSHAKE: &str = "account_import_probe_handshake";
+
+    // Skill 批量挂载、旧软链迁移与换机恢复流水线 (#480 / ADR-0017)
+    pub const SKILL_MOUNT_PREFLIGHT: &str = "preflight";
+    pub const SKILL_MOUNT_APPLY: &str = "apply";
+    pub const SKILL_MOUNT_VERIFY: &str = "verify";
 }
 
 /// 开放任务分类。
