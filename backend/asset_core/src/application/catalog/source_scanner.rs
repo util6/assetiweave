@@ -1,10 +1,10 @@
 use chrono::Utc;
 use sqlx::SqlitePool;
-use std::collections::HashMap;
 
 use crate::backend::application::AppResult;
-use crate::backend::domain::{Asset, AssetKind, Source};
+use crate::backend::domain::{Asset, AssetKind, GitSyncStatus, Source, SourceOrigin};
 use crate::backend::infrastructure::path_utils::expand_path;
+use std::collections::{HashMap, HashSet};
 
 pub fn scan_source(source: &Source) -> AppResult<Vec<Asset>> {
     Ok(crate::backend::infrastructure::scanner::scan_source(
@@ -60,6 +60,9 @@ where
         let now = Utc::now().to_rfc3339();
         match scan(&source) {
             Ok(assets) => {
+                if source.source_origin == SourceOrigin::GitRepo {
+                    super::sources::populate_git_metadata_for_source(&mut source);
+                }
                 source.last_scanned_at = Some(now);
                 source.last_scan_status = Some(format!("ok: {} assets", assets.len()));
                 persist_source_scan_result_sqlx(pool, &source, &assets).await?;
@@ -87,6 +90,21 @@ where
             Err(error) => {
                 let error_message = error.to_string();
                 if should_remove_source_on_scan_error(&error_message) {
+                    if is_recoverable_git_source(&source) {
+                        tracing::warn!(
+                            action = "source.scan.missing_local",
+                            source_id = %source.id,
+                            source_name = %source.name,
+                            root_path = %source.root_path,
+                            "Git 仓库来源本地目录缺失，标记 missing_local 并保留技能与挂载意图"
+                        );
+                        source.git_sync_status = Some(GitSyncStatus::MissingLocal);
+                        source.last_scanned_at = Some(now);
+                        source.last_scan_status =
+                            Some("missing_local: local repository checkout not found".to_string());
+                        upsert_source_sqlx(pool, &source).await?;
+                        continue;
+                    }
                     tracing::warn!(
                         action = "source.scan.missing",
                         source_id = %source.id,
@@ -125,6 +143,8 @@ pub async fn refresh_all_sources(pool: &SqlitePool) -> AppResult<Vec<Asset>> {
 
 pub async fn refresh_recorded_assets(pool: &SqlitePool) -> AppResult<Vec<Asset>> {
     let sources = crate::backend::store::load_sources_sqlx(pool).await?;
+    let existing_source_ids: HashSet<String> =
+        sources.iter().map(|source| source.id.clone()).collect();
     let sources = prune_missing_sources(pool, sources).await?;
     let source_map: HashMap<&str, &Source> = sources
         .iter()
@@ -142,7 +162,11 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool) -> AppResult<Vec<Asset>>
     let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
     for asset in assets {
         let Some(source) = source_map.get(asset.source_id.as_str()) else {
-            orphan_source_ids.push(asset.source_id.clone());
+            // Preserve skills for sources that still exist in `skill_sources`
+            // (including `missing_local` git repos waiting for rehydration).
+            if !existing_source_ids.contains(&asset.source_id) {
+                orphan_source_ids.push(asset.source_id.clone());
+            }
             continue;
         };
 
@@ -199,21 +223,44 @@ async fn prune_missing_sources(pool: &SqlitePool, sources: Vec<Source>) -> AppRe
     let now = Utc::now().to_rfc3339();
     for mut source in sources {
         if source_root_is_missing(&source) {
-            tracing::warn!(
-                action = "source.missing",
-                source_id = %source.id,
-                source_name = %source.name,
-                root_path = %source.root_path,
-                "来源路径不存在，标记失效并跳过扫描"
-            );
-            source.last_scanned_at = Some(now.clone());
-            source.last_scan_status = Some("error: source path does not exist".to_string());
-            upsert_source_sqlx(pool, &source).await?;
+            if is_recoverable_git_source(&source) {
+                tracing::warn!(
+                    action = "source.missing_local",
+                    source_id = %source.id,
+                    source_name = %source.name,
+                    root_path = %source.root_path,
+                    "Git 仓库来源本地目录不存在，标记为 missing_local 并保留资产与挂载意图"
+                );
+                source.git_sync_status = Some(GitSyncStatus::MissingLocal);
+                source.last_scanned_at = Some(now.clone());
+                source.last_scan_status =
+                    Some("missing_local: local repository checkout not found".to_string());
+                upsert_source_sqlx(pool, &source).await?;
+            } else {
+                tracing::warn!(
+                    action = "source.missing",
+                    source_id = %source.id,
+                    source_name = %source.name,
+                    root_path = %source.root_path,
+                    "来源路径不存在，标记失效并跳过扫描"
+                );
+                source.last_scanned_at = Some(now.clone());
+                source.last_scan_status = Some("error: source path does not exist".to_string());
+                upsert_source_sqlx(pool, &source).await?;
+            }
         } else {
             retained_sources.push(source);
         }
     }
     Ok(retained_sources)
+}
+
+pub(crate) fn is_recoverable_git_source(source: &Source) -> bool {
+    source.source_origin == SourceOrigin::GitRepo
+        && source
+            .git_remote_url
+            .as_deref()
+            .is_some_and(|url| !url.trim().is_empty())
 }
 
 async fn persist_source_scan_result_sqlx(

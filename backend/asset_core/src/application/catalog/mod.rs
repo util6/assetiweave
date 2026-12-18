@@ -2,6 +2,7 @@ pub mod assets;
 pub mod builtin_skills;
 pub mod catalog_ops;
 pub mod params;
+pub mod rehydrate;
 pub mod skill_remote;
 pub mod skill_remote_client;
 pub mod skill_remote_search;

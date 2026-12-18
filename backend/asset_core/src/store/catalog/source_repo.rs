@@ -1,4 +1,6 @@
-use crate::backend::domain::{AssetKind, Source, SourceKind, SourceOrigin, SourceScannerKind};
+use crate::backend::domain::{
+    AssetKind, GitSyncStatus, Source, SourceKind, SourceOrigin, SourceScannerKind,
+};
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::SqlitePool;
@@ -17,6 +19,11 @@ struct SourceRow {
     root_path: String,
     repo_root: Option<String>,
     scan_subpath: String,
+    git_remote_url: Option<String>,
+    git_branch: Option<String>,
+    git_commit_sha: Option<String>,
+    git_last_fetched_at: Option<String>,
+    git_sync_status: Option<String>,
     include_globs_json: String,
     exclude_globs_json: String,
     enabled: i64,
@@ -72,6 +79,11 @@ struct PersistedSourceProjection {
     root_path: String,
     repo_root: Option<String>,
     scan_subpath: String,
+    git_remote_url: Option<String>,
+    git_branch: Option<String>,
+    git_commit_sha: Option<String>,
+    git_last_fetched_at: Option<String>,
+    git_sync_status: Option<&'static str>,
     include_globs: Vec<String>,
     exclude_globs: Vec<String>,
     enabled: bool,
@@ -89,6 +101,11 @@ fn persisted_projection(source: &Source) -> StoreResult<PersistedSourceProjectio
         root_path: source.root_path.clone(),
         repo_root: source.repo_root.clone(),
         scan_subpath: source.scan_root.clone(),
+        git_remote_url: source.git_remote_url.clone(),
+        git_branch: source.git_branch.clone(),
+        git_commit_sha: source.git_commit_sha.clone(),
+        git_last_fetched_at: source.git_last_fetched_at.clone(),
+        git_sync_status: source.git_sync_status.map(|status| status.as_str()),
         include_globs: source.include_globs.clone(),
         exclude_globs: source.exclude_globs.clone(),
         enabled: source.enabled,
@@ -113,6 +130,18 @@ impl TryFrom<SourceRow> for Source {
             .as_deref()
             .and_then(|provider| serde_json::from_value(serde_json::Value::String(provider.to_string())).ok());
 
+        let git_sync_status = row
+            .git_sync_status
+            .as_deref()
+            .map(|raw| {
+                GitSyncStatus::from_db_str(raw).ok_or_else(|| {
+                    StoreError::Validation(format!(
+                        "unsupported skill_sources.git_sync_status: {raw}"
+                    ))
+                })
+            })
+            .transpose()?;
+
         Ok(Source {
             id: row.id,
             name: row.name,
@@ -122,6 +151,11 @@ impl TryFrom<SourceRow> for Source {
             source_origin,
             repo_root: row.repo_root,
             scan_root: row.scan_subpath,
+            git_remote_url: row.git_remote_url,
+            git_branch: row.git_branch,
+            git_commit_sha: row.git_commit_sha,
+            git_last_fetched_at: row.git_last_fetched_at,
+            git_sync_status,
             origin_app_kind,
             origin_provider_id: row.provider_id,
             include_globs: decode_json_app(row.include_globs_json)?,
@@ -188,6 +222,11 @@ pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResu
         .bind(&source.root_path)
         .bind(&source.repo_root)
         .bind(&source.scan_root)
+        .bind(&source.git_remote_url)
+        .bind(&source.git_branch)
+        .bind(&source.git_commit_sha)
+        .bind(&source.git_last_fetched_at)
+        .bind(incoming_projection.git_sync_status)
         .bind(encode_json_app(&source.include_globs)?)
         .bind(encode_json_app(&source.exclude_globs)?)
         .bind(if source.enabled { 1 } else { 0 })

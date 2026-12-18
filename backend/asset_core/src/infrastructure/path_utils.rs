@@ -1,6 +1,6 @@
 use crate::backend::domain::{
     AppKind, Asset, ConversationAdapter, ConversationAdapterPackage,
-    ConversationAdapterPackageVersion, GitRepositoryInfo,
+    ConversationAdapterPackageVersion, GitRepositoryInfo, GitSyncStatus,
 };
 use crate::backend::infrastructure::host_paths::HostPathResolver;
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
@@ -168,6 +168,48 @@ pub fn find_git_root(path: &Path) -> Option<PathBuf> {
             return None;
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRepoMetadata {
+    pub repo_root: PathBuf,
+    pub remote_url: Option<String>,
+    pub branch: Option<String>,
+    pub commit_sha: Option<String>,
+    pub sync_status: GitSyncStatus,
+}
+
+pub fn inspect_git_repo_metadata(path: &Path) -> Option<GitRepoMetadata> {
+    let repo_root = find_git_root(path)?;
+    let remote_url = git_remote_url(&repo_root);
+    let branch = git_current_branch(&repo_root);
+    let commit_sha = git_output(&repo_root, &["rev-parse", "HEAD"]);
+    let sync_status = inspect_git_sync_status(&repo_root);
+    Some(GitRepoMetadata {
+        repo_root,
+        remote_url,
+        branch,
+        commit_sha,
+        sync_status,
+    })
+}
+
+fn inspect_git_sync_status(root: &Path) -> GitSyncStatus {
+    if git_output(root, &["status", "--porcelain"]).is_some() {
+        return GitSyncStatus::Dirty;
+    }
+    if let Some(counts) = git_output(root, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]) {
+        let mut parts = counts.split_whitespace();
+        let ahead = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let behind = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        return match (ahead, behind) {
+            (0, 0) => GitSyncStatus::Clean,
+            (a, 0) if a > 0 => GitSyncStatus::Ahead,
+            (0, b) if b > 0 => GitSyncStatus::Behind,
+            _ => GitSyncStatus::Diverged,
+        };
+    }
+    GitSyncStatus::Clean
 }
 
 pub fn git_repository_for_path(path: &Path) -> Option<GitRepositoryInfo> {

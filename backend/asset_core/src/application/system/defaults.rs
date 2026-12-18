@@ -106,7 +106,28 @@ async fn ensure_system_skill_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
 }
 
 async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
-    for source in load_sources_sqlx(pool).await? {
+    for mut source in load_sources_sqlx(pool).await? {
+        if matches!(
+            source.source_origin,
+            crate::backend::domain::SourceOrigin::GitRepo
+                | crate::backend::domain::SourceOrigin::LocalFolder
+        ) && (source.repo_root.is_none()
+            || source.git_remote_url.is_none()
+            || source.git_branch.is_none()
+            || source.git_commit_sha.is_none())
+        {
+            let is_app_or_library = crate::backend::infrastructure::path_utils::expand_path(
+                &source.root_path,
+            )
+            .is_ok_and(|path| {
+                crate::backend::infrastructure::path_utils::is_app_library_path(&path)
+            });
+            if !is_app_or_library {
+                crate::backend::application::catalog::sources::populate_git_metadata_for_source(
+                    &mut source,
+                );
+            }
+        }
         upsert_source_sqlx(pool, &source).await?;
     }
     Ok(())

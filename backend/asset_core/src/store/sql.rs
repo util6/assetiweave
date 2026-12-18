@@ -1,5 +1,6 @@
 pub const LIST_SOURCES: &str = r#"
 SELECT id, name, origin_type, provider_id, root_path, repo_root, scan_subpath,
+       git_remote_url, git_branch, git_commit_sha, git_last_fetched_at, git_sync_status,
        include_globs_json, exclude_globs_json, enabled, priority,
        last_scanned_at, last_scan_status
 FROM skill_sources
@@ -10,6 +11,7 @@ pub const LIST_SKILL_SOURCES: &str = LIST_SOURCES;
 
 pub const LOAD_SOURCE: &str = r#"
 SELECT id, name, origin_type, provider_id, root_path, repo_root, scan_subpath,
+       git_remote_url, git_branch, git_commit_sha, git_last_fetched_at, git_sync_status,
        include_globs_json, exclude_globs_json, enabled, priority,
        last_scanned_at, last_scan_status
 FROM skill_sources
@@ -168,9 +170,10 @@ ORDER BY group_id ASC, skill_id ASC
 pub const UPSERT_SOURCE: &str = r#"
 INSERT INTO skill_sources (
     id, name, origin_type, provider_id, root_path, repo_root, scan_subpath,
+    git_remote_url, git_branch, git_commit_sha, git_last_fetched_at, git_sync_status,
     include_globs_json, exclude_globs_json, enabled, priority,
     last_scanned_at, last_scan_status, created_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     origin_type = excluded.origin_type,
@@ -178,6 +181,11 @@ ON CONFLICT(id) DO UPDATE SET
     root_path = excluded.root_path,
     repo_root = excluded.repo_root,
     scan_subpath = excluded.scan_subpath,
+    git_remote_url = excluded.git_remote_url,
+    git_branch = excluded.git_branch,
+    git_commit_sha = excluded.git_commit_sha,
+    git_last_fetched_at = excluded.git_last_fetched_at,
+    git_sync_status = excluded.git_sync_status,
     include_globs_json = excluded.include_globs_json,
     exclude_globs_json = excluded.exclude_globs_json,
     enabled = excluded.enabled,

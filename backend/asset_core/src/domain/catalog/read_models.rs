@@ -70,3 +70,74 @@ pub struct SkillRemoteSource {
     pub status: String,
     pub message: Option<String>,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RehydrateMode {
+    #[default]
+    Branch,
+    CommitSha,
+}
+
+fn default_rehydrate_reconcile() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RehydrateParams {
+    #[serde(default, alias = "source_id")]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub mode: RehydrateMode,
+    #[serde(default, alias = "dry_run")]
+    pub dry_run: bool,
+    #[serde(default = "default_rehydrate_reconcile")]
+    pub reconcile: bool,
+}
+
+impl Default for RehydrateParams {
+    fn default() -> Self {
+        Self {
+            source_id: None,
+            mode: RehydrateMode::Branch,
+            dry_run: false,
+            reconcile: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RehydrateSourceOutcome {
+    pub source_id: String,
+    pub source_name: String,
+    pub root_path: String,
+    pub repo_root: Option<String>,
+    pub remote_url: Option<String>,
+    pub action: String,
+    pub checked_out_sha: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RehydrateUpstreamOutcome {
+    pub skill_id: String,
+    pub repo_url: String,
+    pub branch: String,
+    pub subpath: Option<String>,
+    pub action: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RehydrateResult {
+    pub dry_run: bool,
+    pub mode: RehydrateMode,
+    pub sources: Vec<RehydrateSourceOutcome>,
+    pub upstreams: Vec<RehydrateUpstreamOutcome>,
+    pub rescanned_skill_count: usize,
+    pub reconcile_results: Vec<super::super::mounting::TargetReconcileResult>,
+}

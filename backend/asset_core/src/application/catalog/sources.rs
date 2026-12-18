@@ -339,6 +339,11 @@ fn source_from_input(
         source_origin: source.source_origin.unwrap_or(SourceOrigin::LocalFolder),
         repo_root: source.repo_root,
         scan_root: source.scan_root.unwrap_or_default(),
+        git_remote_url: None,
+        git_branch: None,
+        git_commit_sha: None,
+        git_last_fetched_at: None,
+        git_sync_status: None,
         origin_app_kind: source.origin_app_kind,
         origin_provider_id: source.origin_provider_id,
         include_globs: source.include_globs,
@@ -417,18 +422,44 @@ fn normalize_source_inner(
         }
     }
 
-    if let Some(git_root) = crate::backend::infrastructure::path_utils::find_git_root(&root_path) {
-        source.source_origin = SourceOrigin::GitRepo;
-        source.repo_root =
-            crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(&git_root)
-                .ok();
-        source.scan_root = root_path
-            .strip_prefix(&git_root)
-            .ok()
-            .map(crate::backend::infrastructure::path_utils::normalize_relative_path)
-            .unwrap_or_default();
+    if let Some(_git_root) = crate::backend::infrastructure::path_utils::find_git_root(&root_path) {
+        populate_git_metadata_for_source(&mut source);
     }
     source
+}
+
+pub fn populate_git_metadata_for_source(source: &mut Source) {
+    let Ok(root_path) = crate::backend::infrastructure::path_utils::expand_path(&source.root_path)
+    else {
+        return;
+    };
+    let Some(metadata) =
+        crate::backend::infrastructure::path_utils::inspect_git_repo_metadata(&root_path)
+    else {
+        return;
+    };
+    source.source_origin = SourceOrigin::GitRepo;
+    source.repo_root =
+        crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(
+            &metadata.repo_root,
+        )
+        .ok()
+        .or_else(|| source.repo_root.clone());
+    source.scan_root = root_path
+        .strip_prefix(&metadata.repo_root)
+        .ok()
+        .map(crate::backend::infrastructure::path_utils::normalize_relative_path)
+        .unwrap_or_default();
+    if let Some(remote_url) = metadata.remote_url {
+        source.git_remote_url = Some(remote_url);
+    }
+    if let Some(branch) = metadata.branch {
+        source.git_branch = Some(branch);
+    }
+    if let Some(commit_sha) = metadata.commit_sha {
+        source.git_commit_sha = Some(commit_sha);
+    }
+    source.git_sync_status = Some(metadata.sync_status);
 }
 
 fn normalize_source_paths(source: &mut Source) {

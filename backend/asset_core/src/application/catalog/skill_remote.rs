@@ -347,7 +347,7 @@ async fn git_output(repo: &Path, args: &[&str]) -> Option<String> {
     }
 }
 
-fn resolve_cloned_skill_dir(staging_dir: &Path, skill_path: Option<&str>) -> AppResult<PathBuf> {
+pub(super) fn resolve_cloned_skill_dir(staging_dir: &Path, skill_path: Option<&str>) -> AppResult<PathBuf> {
     if let Some(skill_path) = skill_path {
         let candidate = staging_dir.join(skill_path);
         if candidate.join("SKILL.md").is_file() {

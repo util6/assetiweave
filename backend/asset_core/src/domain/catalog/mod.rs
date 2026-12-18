@@ -74,6 +74,45 @@ pub enum SourceOrigin {
     Custom,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSyncStatus {
+    Clean,
+    Dirty,
+    Ahead,
+    Behind,
+    Diverged,
+    Unreachable,
+    MissingLocal,
+}
+
+impl GitSyncStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::Dirty => "dirty",
+            Self::Ahead => "ahead",
+            Self::Behind => "behind",
+            Self::Diverged => "diverged",
+            Self::Unreachable => "unreachable",
+            Self::MissingLocal => "missing_local",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "clean" => Some(Self::Clean),
+            "dirty" => Some(Self::Dirty),
+            "ahead" => Some(Self::Ahead),
+            "behind" => Some(Self::Behind),
+            "diverged" => Some(Self::Diverged),
+            "unreachable" => Some(Self::Unreachable),
+            "missing_local" => Some(Self::MissingLocal),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Source {
     pub id: String,
@@ -84,6 +123,16 @@ pub struct Source {
     pub source_origin: SourceOrigin,
     pub repo_root: Option<String>,
     pub scan_root: String,
+    #[serde(default)]
+    pub git_remote_url: Option<String>,
+    #[serde(default)]
+    pub git_branch: Option<String>,
+    #[serde(default)]
+    pub git_commit_sha: Option<String>,
+    #[serde(default)]
+    pub git_last_fetched_at: Option<String>,
+    #[serde(default)]
+    pub git_sync_status: Option<GitSyncStatus>,
     pub origin_app_kind: Option<AppKind>,
     #[serde(default)]
     pub origin_provider_id: Option<String>,
@@ -108,6 +157,11 @@ pub fn system_skill_source(root_path: String) -> Source {
         source_origin: SourceOrigin::AssetiweaveSystem,
         repo_root: None,
         scan_root: String::new(),
+        git_remote_url: None,
+        git_branch: None,
+        git_commit_sha: None,
+        git_last_fetched_at: None,
+        git_sync_status: None,
         origin_app_kind: None,
         origin_provider_id: None,
         include_globs: vec!["**/SKILL.md".to_string()],
