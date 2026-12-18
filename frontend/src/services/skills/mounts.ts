@@ -176,8 +176,8 @@ export async function migrateTargetToManifest(
     return {
       target_id: targetId,
       dry_run: dryRun,
-      manifest_path: "~/.gemini/config/skills/manifest.json",
-      projection_path: "~/.gemini/config/skills",
+      manifest_path: "~/.gemini/config/skills.json",
+      projection_path: "~/.assetiweave/projections/antigravity.skills.json",
       migrated_skills: [],
       removed_symlinks: [],
       skipped_entries: [],

@@ -25,10 +25,19 @@ pub async fn set_asset_mount_record(
     let default_strategy = validate_mount_target(&source, &profile)?;
     let inspection =
         crate::backend::application::mounting::targeting::inspect_mount(&profile, &asset)?;
+    let is_manifest_target = matches!(
+        profile.deployment_strategy,
+        DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge
+    );
     if matches!(
         inspection.state,
         crate::backend::domain::PhysicalMountState::Mounted
-    ) {
+    ) || (is_manifest_target
+        && matches!(
+            inspection.state,
+            crate::backend::domain::PhysicalMountState::Broken
+        ))
+    {
         return unmount_asset_mount_record(pool, asset_id, profile_id)
             .await
             .map(|result| result.mount);
@@ -446,19 +455,37 @@ async fn mount_manifest_reference_record(
     let (previous_assets, sources, next_assets) =
         load_enabled_manifest_assets(pool, &profile.id, Some(asset), None).await?;
     let driver = crate::backend::application::mounting::drivers::driver_for_target(profile);
-    driver.reconcile_target(profile, &next_assets, &sources, false)?;
+    let reconcile = driver.reconcile_target(profile, &next_assets, &sources, false)?;
+    let status_label = if reconcile.skipped_conflicts.is_empty() {
+        "ok"
+    } else {
+        "partial_conflicts"
+    };
 
-    let mount = match persist_verified_mount(pool, asset, profile, strategy).await {
-        Ok(mount) => mount,
+    let writes = [crate::backend::store::BatchAssetMountWrite {
+        asset_id: asset.id.clone(),
+        profile_id: profile.id.clone(),
+        enabled: true,
+        fallback_strategy: strategy,
+    }];
+    let persisted = match crate::backend::store::set_asset_mounts_batch_sqlx(
+        pool,
+        &writes,
+        &[(profile.id.as_str(), status_label)],
+    )
+    .await
+    {
+        Ok(mut mounts) => mounts.pop().ok_or_else(|| {
+            AppError::External("manifest mount write returned empty result".to_string())
+        })?,
         Err(error) => {
             let _ = driver.reconcile_target(profile, &previous_assets, &sources, false);
-            return Err(error);
+            return Err(error.into());
         }
     };
-    let _ = crate::backend::store::update_target_reconcile_status_sqlx(pool, &profile.id, "ok").await;
     let inspection = driver.inspect_skill(profile, asset, &[])?;
     Ok(AssetMountUpdateResult {
-        mount,
+        mount: persisted,
         status: asset_mount_status(&asset.id, &profile.id, inspection),
     })
 }
@@ -471,19 +498,37 @@ async fn unmount_manifest_reference_record(
     let (previous_assets, sources, next_assets) =
         load_enabled_manifest_assets(pool, &profile.id, None, Some(&asset.id)).await?;
     let driver = crate::backend::application::mounting::drivers::driver_for_target(profile);
-    driver.reconcile_target(profile, &next_assets, &sources, false)?;
+    let reconcile = driver.reconcile_target(profile, &next_assets, &sources, false)?;
+    let status_label = if reconcile.skipped_conflicts.is_empty() {
+        "ok"
+    } else {
+        "partial_conflicts"
+    };
 
-    let mount = match persist_verified_unmount(pool, asset, profile).await {
-        Ok(mount) => mount,
+    let writes = [crate::backend::store::BatchAssetMountWrite {
+        asset_id: asset.id.clone(),
+        profile_id: profile.id.clone(),
+        enabled: false,
+        fallback_strategy: profile.deployment_strategy,
+    }];
+    let persisted = match crate::backend::store::set_asset_mounts_batch_sqlx(
+        pool,
+        &writes,
+        &[(profile.id.as_str(), status_label)],
+    )
+    .await
+    {
+        Ok(mut mounts) => mounts.pop().ok_or_else(|| {
+            AppError::External("manifest unmount write returned empty result".to_string())
+        })?,
         Err(error) => {
             let _ = driver.reconcile_target(profile, &previous_assets, &sources, false);
-            return Err(error);
+            return Err(error.into());
         }
     };
-    let _ = crate::backend::store::update_target_reconcile_status_sqlx(pool, &profile.id, "ok").await;
     let inspection = driver.inspect_skill(profile, asset, &[])?;
     Ok(AssetMountUpdateResult {
-        mount,
+        mount: persisted,
         status: asset_mount_status(&asset.id, &profile.id, inspection),
     })
 }

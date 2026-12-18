@@ -125,6 +125,24 @@ impl MountDriver for SymlinkMountDriver {
             changed,
         })
     }
+
+    fn cleanup_target(
+        &self,
+        target: &TargetProfile,
+        dry_run: bool,
+    ) -> AppResult<TargetReconcileResult> {
+        Ok(TargetReconcileResult {
+            target_id: target.id.clone(),
+            strategy: target.deployment_strategy,
+            dry_run,
+            manifest_path: None,
+            projection_path: None,
+            applied_count: 0,
+            removed_count: 0,
+            skipped_conflicts: Vec::new(),
+            changed: false,
+        })
+    }
 }
 
 #[cfg(test)]

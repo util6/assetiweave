@@ -131,6 +131,24 @@ async fn doctor_detects_all_issue_categories_and_performs_zero_writes() {
     assert!(categories.contains(&"missing_inherits"), "{categories:?}");
     assert!(categories.contains(&"legacy_symlink_residual"), "{categories:?}");
 
+    // 4. Delete projection_path after restoring inherits -> broken_mount must still report unhealthy
+    service.reconcile_target(&ag.id, false).await.unwrap();
+    let _ = fs::remove_file(legacy_dir.join("alpha-legacy"));
+    let reconciled_report = service.diagnose_skill_health().await.expect("reconciled doctor");
+    assert!(
+        !reconciled_report
+            .issues
+            .iter()
+            .any(|i| i.target_id.as_deref() == Some(ag.id.as_str())),
+        "{reconciled_report:?}"
+    );
+    fs::remove_file(&projection_path).unwrap();
+    let missing_proj = service.diagnose_skill_health().await.expect("missing proj doctor");
+    assert!(!missing_proj.healthy, "{missing_proj:?}");
+    assert!(missing_proj.issues.iter().any(|i| {
+        i.target_id.as_deref() == Some(ag.id.as_str()) && i.category == "broken_mount"
+    }));
+
     drop(service);
     let _ = fs::remove_dir_all(&root);
 }

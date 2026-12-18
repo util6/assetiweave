@@ -50,9 +50,12 @@ impl AppService {
         let mut sources_to_rescan: Vec<Source> = Vec::new();
 
         for mut source in selected_git_sources {
+            let was_missing = source.git_sync_status == Some(GitSyncStatus::MissingLocal);
             let outcome = rehydrate_single_git_source(&mut source, params.mode, params.dry_run).await;
             if outcome.action == "cloned" {
                 crate::backend::store::upsert_source_sqlx(pool, &source).await?;
+                sources_to_rescan.push(source);
+            } else if outcome.action == "already_present" && was_missing && !params.dry_run {
                 sources_to_rescan.push(source);
             }
             source_outcomes.push(outcome);
@@ -75,11 +78,19 @@ impl AppService {
                 .into_iter()
                 .map(|asset| (asset.id.clone(), asset))
                 .collect();
-            let backup_root = super::catalog_ops::skill_backup_root_with_home_sqlx(
-                pool,
-                Some(self.runtime.config().home_dir.as_path()),
-            )
-            .await?;
+            let backup_root = if params.dry_run {
+                super::catalog_ops::skill_backup_root_with_home_readonly_sqlx(
+                    pool,
+                    Some(self.runtime.config().home_dir.as_path()),
+                )
+                .await?
+            } else {
+                super::catalog_ops::skill_backup_root_with_home_sqlx(
+                    pool,
+                    Some(self.runtime.config().home_dir.as_path()),
+                )
+                .await?
+            };
 
             for upstream in upstreams {
                 let Some(asset) = asset_by_id.get(&upstream.asset_id) else {

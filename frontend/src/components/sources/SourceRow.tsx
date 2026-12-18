@@ -27,6 +27,7 @@ import type {
 import { abbreviateHomePath } from "../../utils/path";
 import { isManagedSkillSource } from "../../utils/sourcePolicy";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { Button } from "../ui/button";
 import { SourceBulkMountControls } from "./SourceBulkMountControls";
 
 export function SourceRow({
@@ -173,15 +174,17 @@ export function SourceRow({
                 </span>
               )}
               {source.git_sync_status === "missing_local" && onRehydrate && (
-                <button
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-status-conflict/40 bg-status-conflict/10 px-2.5 py-1 text-label-sm font-semibold text-status-conflict transition-[background-color,border-color,color] duration-200 hover:bg-status-conflict/20 disabled:cursor-not-allowed disabled:opacity-45"
+                <Button
+                  className="h-7 rounded-xl border-status-conflict/40 bg-status-conflict/10 px-2.5 text-label-sm font-semibold text-status-conflict hover:bg-status-conflict/20"
                   disabled={busy}
                   onClick={onRehydrate}
+                  size="sm"
                   type="button"
+                  variant="outline"
                 >
                   <RotateCcw size={13} />
                   <span>{t("source.action.rehydrate")}</span>
-                </button>
+                </Button>
               )}
             </div>
           )}

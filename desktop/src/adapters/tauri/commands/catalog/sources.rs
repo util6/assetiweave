@@ -373,6 +373,6 @@ pub(crate) async fn rehydrate_skills(
     params: Option<RehydrateParams>,
 ) -> RuntimeAppResult<RehydrateResult> {
     AppService::from_runtime(&state.runtime)
-        .rehydrate_skills(params.unwrap_or_default())
+        .run_rehydrate_skills_pipeline_task(params.unwrap_or_default())
         .await
 }

@@ -22,6 +22,13 @@ pub trait MountDriver: Send + Sync {
         sources: &[Source],
         dry_run: bool,
     ) -> AppResult<TargetReconcileResult>;
+
+    /// Remove managed target projection / registration when disabled or retired.
+    fn cleanup_target(
+        &self,
+        target: &TargetProfile,
+        dry_run: bool,
+    ) -> AppResult<TargetReconcileResult>;
 }
 
 pub fn driver_for_target(target: &TargetProfile) -> Box<dyn MountDriver> {

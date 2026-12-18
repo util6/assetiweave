@@ -184,7 +184,7 @@ pub(crate) async fn migrate_target_to_manifest(
     dry_run: Option<bool>,
 ) -> RuntimeAppResult<MigrateTargetToManifestResult> {
     AppService::from_runtime(&state.runtime)
-        .migrate_target_to_manifest(&target_id, dry_run.unwrap_or(false))
+        .run_migrate_target_pipeline_task(target_id, dry_run.unwrap_or(false))
         .await
 }
 

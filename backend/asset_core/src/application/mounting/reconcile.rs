@@ -32,8 +32,16 @@ impl AppService {
             crate::backend::store::load_enabled_asset_mounts_sqlx(pool, Some(&target.id)).await?;
 
         let enabled_assets = resolve_enabled_assets(&all_assets, &enabled_mounts);
-        let result =
-            driver_for_target(&target).reconcile_target(&target, &enabled_assets, &all_sources, dry_run)?;
+        let driver = driver_for_target(&target);
+        let result = if !target.enabled
+            && matches!(
+                target.deployment_strategy,
+                DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge
+            ) {
+            driver.cleanup_target(&target, dry_run)?
+        } else {
+            driver.reconcile_target(&target, &enabled_assets, &all_sources, dry_run)?
+        };
         if !dry_run {
             let status = if result.skipped_conflicts.is_empty() {
                 "ok"

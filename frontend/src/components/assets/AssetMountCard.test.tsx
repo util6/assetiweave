@@ -117,7 +117,7 @@ describe("AssetMountCard", () => {
     expect(html).toContain("清单投影");
     expect(html).toContain("工作区");
     expect(html).toContain("/workspace/.gemini/skills");
-    expect(html).toContain('title="legacy symlink detected"');
+    expect(html).not.toContain('title="legacy symlink detected"');
   });
 });
 

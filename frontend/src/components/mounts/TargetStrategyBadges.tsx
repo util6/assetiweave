@@ -30,9 +30,11 @@ export function needsAntigravityManifestMigration(
 export function TargetStrategyBadges({
   compact = false,
   profile,
+  showGlobalScope = true,
 }: {
   compact?: boolean;
   profile: TargetProfile;
+  showGlobalScope?: boolean;
 }) {
   const { t } = useI18n();
   const isManifest = profile.deployment_strategy === "manifest_reference";
@@ -52,17 +54,19 @@ export function TargetStrategyBadges({
       >
         {deploymentStrategyLabel(profile.deployment_strategy, t)}
       </span>
-      <span
-        className={clsx(
-          "rounded-full border text-label-caps uppercase",
-          pillPadding,
-          scope === "workspace"
-            ? "border-status-update/30 bg-status-update/10 text-status-update"
-            : "border-theme-control-border/70 bg-theme-control-hover/65 text-on-surface-variant",
-        )}
-      >
-        {targetScopeLabel(scope, t)}
-      </span>
+      {(showGlobalScope || scope === "workspace") && (
+        <span
+          className={clsx(
+            "rounded-full border text-label-caps uppercase",
+            pillPadding,
+            scope === "workspace"
+              ? "border-status-update/30 bg-status-update/10 text-status-update"
+              : "border-theme-control-border/70 bg-theme-control-hover/65 text-on-surface-variant",
+          )}
+        >
+          {targetScopeLabel(scope, t)}
+        </span>
+      )}
     </span>
   );
 }

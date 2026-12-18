@@ -132,6 +132,14 @@ pub async fn save_app_shortcuts_sqlx(
             .await
             .map_err(|error| StoreError::External(error.to_string()))?;
     }
+    if !shortcuts.is_empty() {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            crate::backend::domain::StateDomain::Skills,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
     tx.commit()
         .await
         .map_err(|error| StoreError::External(error.to_string()))?;

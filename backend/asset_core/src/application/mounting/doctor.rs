@@ -214,24 +214,22 @@ impl AppService {
                 }),
                 PhysicalMountState::Mounted => {}
                 PhysicalMountState::NotMounted => {
-                    if !matches!(target.deployment_strategy, DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge) {
-                        issues.push(SkillDoctorIssue {
-                            category: "broken_mount".to_string(),
-                            severity: "error".to_string(),
-                            target_id: Some(target.id.clone()),
-                            source_id: Some(asset.source_id.clone()),
-                            skill_id: Some(asset.id.clone()),
-                            path: Some(inspection.target_path),
-                            message: format!(
-                                "Enabled mount intent for skill '{}' on target '{}' is missing on disk",
-                                asset.name, target.name
-                            ),
-                            remediation: format!(
-                                "Run 'aiwc skill reconcile --target {}' to restore missing symlinks.",
-                                target.id
-                            ),
-                        });
-                    }
+                    issues.push(SkillDoctorIssue {
+                        category: "broken_mount".to_string(),
+                        severity: "error".to_string(),
+                        target_id: Some(target.id.clone()),
+                        source_id: Some(asset.source_id.clone()),
+                        skill_id: Some(asset.id.clone()),
+                        path: Some(inspection.target_path),
+                        message: format!(
+                            "Enabled mount intent for skill '{}' on target '{}' is missing on disk",
+                            asset.name, target.name
+                        ),
+                        remediation: format!(
+                            "Run 'aiwc skill reconcile --target {}' to restore manifest projection or symlinks.",
+                            target.id
+                        ),
+                    });
                 }
             }
         }

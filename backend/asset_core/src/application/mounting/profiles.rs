@@ -41,6 +41,15 @@ impl AppService {
             )));
         };
         super::profile_ops::ensure_default_profile_update_is_allowed(&existing_profile, &profile)?;
+        if existing_profile.enabled
+            && !profile.enabled
+            && matches!(
+                profile.deployment_strategy,
+                DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge
+            )
+        {
+            super::drivers::driver_for_target(&profile).cleanup_target(&profile, false)?;
+        }
         super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), &profile).await?;
         Ok(super::profile_ops::attach_display_target_paths(profile))
     }

@@ -355,8 +355,8 @@ export const fallbackProfiles: TargetProfile[] = [
     target_paths: ["~/.gemini/config/skills"],
     supported_kinds: ["skill", "prompt", "rule", "custom"],
     deployment_strategy: "manifest_reference",
-    manifest_path: "~/.gemini/config/skills/manifest.json",
-    projection_path: "~/.gemini/config/skills",
+    manifest_path: "~/.gemini/config/skills.json",
+    projection_path: "~/.assetiweave/projections/antigravity.skills.json",
     enabled: true,
     include: {
       groups: [],

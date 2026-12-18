@@ -478,4 +478,5 @@ export const catalogEn = {
   "asset.invocation.model_only": "Model only",
   "asset.metadata.budgetExceeded": "Budget warning",
   "asset.metadata.hasScripts": "scripts/",
+  "asset.metadata.hasReferences": "references/",
 } as const;

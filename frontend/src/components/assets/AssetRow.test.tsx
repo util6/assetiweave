@@ -42,7 +42,7 @@ describe("AssetRow", () => {
               exceeds_byte_budget: true,
               exceeds_preload_budget: true,
               has_scripts: true,
-              has_references: false,
+              has_references: true,
             },
           }}
           expanded={false}
@@ -58,6 +58,7 @@ describe("AssetRow", () => {
     expect(html).toContain("仅手动 / 触发");
     expect(html).toContain("体积超预算");
     expect(html).toContain("含 scripts/");
+    expect(html).toContain("含 references/");
   });
 
   it("omits optional skill badges for auto mode without budget/script flags", () => {

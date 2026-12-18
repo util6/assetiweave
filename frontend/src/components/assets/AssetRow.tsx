@@ -69,6 +69,7 @@ export function AssetRow({
         asset.metadata.exceeds_preload_budget),
   );
   const hasScripts = Boolean(asset.metadata?.has_scripts);
+  const hasReferences = Boolean(asset.metadata?.has_references);
 
   return (
     <article
@@ -119,6 +120,11 @@ export function AssetRow({
             {hasScripts && (
               <span className="rounded-full border border-theme-control-border/65 bg-theme-control/80 px-2.5 py-1 font-mono text-[10px] font-semibold text-on-surface-variant">
                 {t("asset.metadata.hasScripts")}
+              </span>
+            )}
+            {hasReferences && (
+              <span className="rounded-full border border-theme-control-border/65 bg-theme-control/80 px-2.5 py-1 font-mono text-[10px] font-semibold text-on-surface-variant">
+                {t("asset.metadata.hasReferences")}
               </span>
             )}
           </div>

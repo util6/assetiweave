@@ -3,7 +3,7 @@ use crate::backend::domain::{
 };
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use super::{
     codec::{decode_json_app, encode_enum_app, encode_json_app},
@@ -196,13 +196,42 @@ pub async fn load_source_sqlx(pool: &SqlitePool, source_id: &str) -> StoreResult
 }
 
 pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResult<()> {
-    // Adding / updating / scanning a skill source is a `skills` write; bump once,
-    // in the same transaction, and only when persisted fields actually changed so
-    // idempotent startup normalization does not write or ring the doorbell.
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    if !upsert_source_tx(&mut tx, source).await? {
+        return Ok(());
+    }
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::Skills,
+    )
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
+}
+
+pub async fn persist_source_scan_result_sqlx(
+    pool: &SqlitePool,
+    source: &Source,
+    assets: &[crate::backend::domain::Asset],
+) -> StoreResult<()> {
+    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    super::asset_repo::replace_source_assets_tx(&mut tx, &source.id, assets).await?;
+    let _ = upsert_source_tx(&mut tx, source).await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::Skills,
+    )
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
+}
+
+async fn upsert_source_tx(tx: &mut Transaction<'_, Sqlite>, source: &Source) -> StoreResult<bool> {
+    // Adding / updating / scanning a skill source is a `skills` write; only bump when
+    // persisted fields actually changed so idempotent normalization stays write-free.
     let existing = sqlx::query_as::<_, SourceRow>(sql::LOAD_SOURCE)
         .bind(&source.id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(StoreError::external)?
         .map(Source::try_from)
@@ -210,7 +239,7 @@ pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResu
     let incoming_projection = persisted_projection(source)?;
     let existing_projection = existing.as_ref().map(persisted_projection).transpose()?;
     if existing_projection.as_ref() == Some(&incoming_projection) {
-        return Ok(());
+        return Ok(false);
     }
 
     let now = Utc::now().to_rfc3339();
@@ -235,14 +264,10 @@ pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResu
         .bind(&source.last_scan_status)
         .bind(&now)
         .bind(&now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;
-
-    crate::backend::store::bump_state_revision_sqlx(&mut tx, crate::backend::domain::StateDomain::Skills)
-        .await
-        .map_err(StoreError::external)?;
-    tx.commit().await.map_err(StoreError::external)
+    Ok(true)
 }
 
 pub async fn delete_source_sqlx(pool: &SqlitePool, id: &str) -> StoreResult<()> {

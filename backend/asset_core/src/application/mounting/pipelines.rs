@@ -12,6 +12,28 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MigrateTargetPipelineSummary {
+    pub target_id: String,
+    pub dry_run: bool,
+    pub migrated_count: usize,
+    pub removed_symlink_count: usize,
+    pub skipped_count: usize,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RehydratePipelineSummary {
+    pub dry_run: bool,
+    pub source_count: usize,
+    pub upstream_count: usize,
+    pub rescanned_skill_count: usize,
+    pub reconciled_target_count: usize,
+    pub failed_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BatchMountPipelineSummary {
     pub mode: String,
     pub requested_count: usize,
@@ -214,7 +236,34 @@ impl AppService {
         &self,
         target_id: String,
         dry_run: bool,
-    ) -> AppResult<TaskHandle<MigrateTargetToManifestResult>> {
+    ) -> AppResult<TaskHandle<MigrateTargetPipelineSummary>> {
+        self.spawn_migrate_target_pipeline_inner(target_id, dry_run, None)
+    }
+
+    pub async fn run_migrate_target_pipeline_task(
+        &self,
+        target_id: String,
+        dry_run: bool,
+    ) -> AppResult<MigrateTargetToManifestResult> {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let handle = self.spawn_migrate_target_pipeline_inner(target_id, dry_run, Some(tx))?;
+        let task_id = handle.task_id().to_string();
+        let snapshot = handle.wait_until_finished(self.runtime.task_runtime()).await;
+        if let Ok(result) = rx.try_recv() {
+            return Ok(result);
+        }
+        let message = snapshot
+            .and_then(|s| s.error.map(|e| e.message))
+            .unwrap_or_else(|| format!("migrate_target_to_manifest pipeline task {task_id} failed"));
+        Err(AppError::External(message))
+    }
+
+    fn spawn_migrate_target_pipeline_inner(
+        &self,
+        target_id: String,
+        dry_run: bool,
+        result_tx: Option<tokio::sync::oneshot::Sender<MigrateTargetToManifestResult>>,
+    ) -> AppResult<TaskHandle<MigrateTargetPipelineSummary>> {
         let spec = TaskSpec::new(
             TaskKind::BatchMount,
             Some(format!("skill_mount:migrate:{target_id}:{dry_run}")),
@@ -265,19 +314,54 @@ impl AppService {
                 );
             }
 
+            let summary = MigrateTargetPipelineSummary {
+                target_id: result.target_id.clone(),
+                dry_run: result.dry_run,
+                migrated_count: result.migrated_skills.len(),
+                removed_symlink_count: result.removed_symlinks.len(),
+                skipped_count: result.skipped_entries.len(),
+                verified: result.verified,
+            };
             let text = format!(
                 "旧软链迁移完成：迁移 {} 个 Skill，清理 {} 个软链接",
-                result.migrated_skills.len(),
-                result.removed_symlinks.len()
+                summary.migrated_count, summary.removed_symlink_count
             );
-            Ok(TaskOutput::with_summary(result, text))
+            if let Some(tx) = result_tx {
+                let _ = tx.send(result);
+            }
+            Ok(TaskOutput::with_summary(summary, text))
         })
     }
 
     pub fn start_rehydrate_skills_pipeline(
         &self,
         params: RehydrateParams,
-    ) -> AppResult<TaskHandle<RehydrateResult>> {
+    ) -> AppResult<TaskHandle<RehydratePipelineSummary>> {
+        self.spawn_rehydrate_skills_pipeline_inner(params, None)
+    }
+
+    pub async fn run_rehydrate_skills_pipeline_task(
+        &self,
+        params: RehydrateParams,
+    ) -> AppResult<RehydrateResult> {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let handle = self.spawn_rehydrate_skills_pipeline_inner(params, Some(tx))?;
+        let task_id = handle.task_id().to_string();
+        let snapshot = handle.wait_until_finished(self.runtime.task_runtime()).await;
+        if let Ok(result) = rx.try_recv() {
+            return Ok(result);
+        }
+        let message = snapshot
+            .and_then(|s| s.error.map(|e| e.message))
+            .unwrap_or_else(|| format!("rehydrate_skills pipeline task {task_id} failed"));
+        Err(AppError::External(message))
+    }
+
+    fn spawn_rehydrate_skills_pipeline_inner(
+        &self,
+        params: RehydrateParams,
+        result_tx: Option<tokio::sync::oneshot::Sender<RehydrateResult>>,
+    ) -> AppResult<TaskHandle<RehydratePipelineSummary>> {
         let dedupe_key = format!(
             "skill_rehydrate:{}:{}",
             params.source_id.as_deref().unwrap_or("all"),
@@ -319,7 +403,7 @@ impl AppService {
                 res
             };
 
-            {
+            let failed_count = {
                 let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
                 let failed_sources = result
                     .sources
@@ -331,16 +415,27 @@ impl AppService {
                     .iter()
                     .filter(|item| item.action == "failed")
                     .count();
-                stage.record_metric("failed_count", (failed_sources + failed_upstreams) as u64);
-            }
+                let total_failed = failed_sources + failed_upstreams;
+                stage.record_metric("failed_count", total_failed as u64);
+                total_failed
+            };
 
+            let summary = RehydratePipelineSummary {
+                dry_run: result.dry_run,
+                source_count: result.sources.len(),
+                upstream_count: result.upstreams.len(),
+                rescanned_skill_count: result.rescanned_skill_count,
+                reconciled_target_count: result.reconcile_results.len(),
+                failed_count,
+            };
             let text = format!(
                 "换机恢复完成：处理 {} 个仓库来源、{} 个上游散装项，同步 {} 个目标",
-                result.sources.len(),
-                result.upstreams.len(),
-                result.reconcile_results.len()
+                summary.source_count, summary.upstream_count, summary.reconciled_target_count
             );
-            Ok(TaskOutput::with_summary(result, text))
+            if let Some(tx) = result_tx {
+                let _ = tx.send(result);
+            }
+            Ok(TaskOutput::with_summary(summary, text))
         })
     }
 }

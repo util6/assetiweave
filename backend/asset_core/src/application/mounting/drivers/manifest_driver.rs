@@ -450,6 +450,15 @@ impl MountDriver for AntigravityManifestDriver {
             changed,
         })
     }
+
+    fn cleanup_target(
+        &self,
+        target: &TargetProfile,
+        dry_run: bool,
+    ) -> AppResult<TargetReconcileResult> {
+        let (manifest_path, projection_path) = resolve_manifest_paths(target)?;
+        cleanup_workspace_manifest_target(target, &manifest_path, &projection_path, dry_run)
+    }
 }
 
 #[cfg(test)]

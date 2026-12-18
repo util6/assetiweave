@@ -108,11 +108,18 @@ pub async fn skill_backup_root_with_home_sqlx(
     pool: &SqlitePool,
     explicit_home: Option<&Path>,
 ) -> AppResult<PathBuf> {
-    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
-    let root_path = skill_backup_root_path(sources, explicit_home);
-    let root = expand_path(&root_path)?;
+    let root = skill_backup_root_with_home_readonly_sqlx(pool, explicit_home).await?;
     fs::create_dir_all(&root).map_err(AppError::external)?;
     Ok(root)
+}
+
+pub async fn skill_backup_root_with_home_readonly_sqlx(
+    pool: &SqlitePool,
+    explicit_home: Option<&Path>,
+) -> AppResult<PathBuf> {
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
+    let root_path = skill_backup_root_path(sources, explicit_home);
+    Ok(expand_path(&root_path)?)
 }
 
 pub async fn skill_backup_settings_sqlx(pool: &SqlitePool) -> AppResult<SkillBackupSettings> {

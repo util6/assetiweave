@@ -268,8 +268,7 @@ async fn persist_source_scan_result_sqlx(
     source: &Source,
     assets: &[Asset],
 ) -> AppResult<()> {
-    crate::backend::store::replace_source_assets_sqlx(pool, &source.id, assets).await?;
-    Ok(crate::backend::store::upsert_source_sqlx(pool, source).await?)
+    Ok(crate::backend::store::persist_source_scan_result_sqlx(pool, source, assets).await?)
 }
 
 async fn replace_source_assets_sqlx(

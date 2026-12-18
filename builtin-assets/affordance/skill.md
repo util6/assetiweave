@@ -229,7 +229,7 @@ Mount one or more Skills onto one or more target profiles.
 - `aiwc skill mounts`
 
 ### Risk
-State-mutating when executed: writes `asset_mounts` intents and creates one-level symlinks
+State-mutating when executed: writes `skill_mounts` intents and creates one-level symlinks or manifest projections
 in target profile directories. With `--dry-run` nothing is written. Same-name conflicts
 abort atomically before any change.
 
@@ -415,7 +415,7 @@ Compose and maintain Asset Groups over Skill assets.
 - `aiwc skill group --help-all`
 
 ### Output notes
-- Group write operations mutate SQLite and bump the `asset_sources` state revision so the
+- Group write operations mutate SQLite and bump the `skills` state revision so the
   desktop resident host hot-refreshes. Group detail views include `name_conflicts[]` when
   members share a link name.
 
@@ -514,7 +514,7 @@ Create an asset group with dynamic rules and optional initial manual members.
 
 ### Risk
 State-mutating: creates the group and manual member links in SQLite and bumps the
-`asset_sources` state revision. No `--dry-run`; name conflicts are reported in the receipt
+`skills` state revision. No `--dry-run`; name conflicts are reported in the receipt
 without blocking group creation, but the group cannot mount until conflicts are resolved.
 
 ## group update
@@ -546,7 +546,7 @@ Update an asset group's name, description, color, enabled state or dynamic rules
 - `aiwc skill group create`
 
 ### Risk
-State-mutating: rewrites group metadata/rules in SQLite and bumps the `asset_sources`
+State-mutating: rewrites group metadata/rules in SQLite and bumps the `skills`
 state revision. No `--dry-run`.
 
 ## group delete
@@ -698,7 +698,7 @@ Curate the manual membership of an asset group.
 
 ### Output notes
 - All member write receipts return structured counts and `name_conflicts[]`; group member
-  changes bump the `asset_sources` state revision for desktop hot refresh.
+  changes bump the `skills` state revision for desktop hot refresh.
 
 ### Related skills
 - `aiwc skill group show`
@@ -760,7 +760,7 @@ Add one or more manual members to a skill group idempotently.
 - `aiwc skill group show`
 
 ### Risk
-State-mutating: updates manual membership in SQLite and bumps the `asset_sources` state
+State-mutating: updates manual membership in SQLite and bumps the `skills` state
 revision. Same-name conflicts are reported in the receipt and do not block membership.
 
 ## group member remove
@@ -789,7 +789,7 @@ Remove one or more manual members from a skill group.
 - `aiwc skill group member set`
 
 ### Risk
-State-mutating: removes manual member rows in SQLite and bumps the `asset_sources` state
+State-mutating: removes manual member rows in SQLite and bumps the `skills` state
 revision.
 
 ## group member set
@@ -820,7 +820,7 @@ Declaratively replace all manual members of a skill group.
 - `aiwc skill group show`
 
 ### Risk
-State-mutating: replaces manual membership in SQLite and bumps the `asset_sources` state
+State-mutating: replaces manual membership in SQLite and bumps the `skills` state
 revision. Dynamic rules and rule-derived members are not modified.
 
 ## search

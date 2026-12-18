@@ -656,7 +656,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         RehydrateSkillsCommandParams,
-        ServiceAsync => |service, cmd| service.rehydrate_skills(cmd.params.unwrap_or_default()).await,
+        ServiceAsync => |service, cmd| service.run_rehydrate_skills_pipeline_task(cmd.params.unwrap_or_default()).await,
         &[param!("params", "Optional rehydrate parameters")],
         None,
         since: "0.7.0", deprecated: false

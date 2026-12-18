@@ -344,7 +344,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         true,
         MigrateTargetToManifestParams,
         ServiceAsync => |service, params| service
-            .migrate_target_to_manifest(&params.target_id, params.dry_run.unwrap_or(false))
+            .run_migrate_target_pipeline_task(params.target_id, params.dry_run.unwrap_or(false))
             .await,
         &[
             param!("target_id", "Target identifier", ["targetId"]),

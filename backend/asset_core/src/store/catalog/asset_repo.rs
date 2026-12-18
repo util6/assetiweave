@@ -1,8 +1,9 @@
 use crate::backend::domain::{
     normalize_skill_slug, Asset, AssetFormat, AssetKind, SkillInvocationMode, SkillMetadata,
+    StateDomain,
 };
-use crate::backend::store::{StoreError, StoreResult};
-use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
+use crate::backend::store::{bump_state_revision_sqlx, StoreError, StoreResult};
+use sqlx::{sqlite::SqliteRow, Row as SqlxRow, Sqlite, SqlitePool, Transaction};
 use std::collections::HashSet;
 
 use super::sql;
@@ -75,9 +76,20 @@ pub async fn replace_source_assets_sqlx(
     assets: &[Asset],
 ) -> StoreResult<()> {
     let mut tx = pool.begin().await?;
+    replace_source_assets_tx(&mut tx, source_id, assets).await?;
+    bump_state_revision_sqlx(&mut tx, StateDomain::Skills).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn replace_source_assets_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    source_id: &str,
+    assets: &[Asset],
+) -> StoreResult<()> {
     let existing_ids = sqlx::query_scalar::<_, String>(sql::LIST_SKILL_IDS_BY_SOURCE)
         .bind(source_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
 
     let skill_assets = assets
@@ -96,7 +108,7 @@ pub async fn replace_source_assets_sqlx(
         if !retained_ids.contains(existing_id.as_str()) {
             sqlx::query(sql::DELETE_SKILL_BY_ID)
                 .bind(&existing_id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
     }
@@ -125,19 +137,19 @@ pub async fn replace_source_assets_sqlx(
             .bind(&metadata_json)
             .bind(&asset.discovered_at)
             .bind(&asset.updated_at)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
-    tx.commit().await?;
     Ok(())
 }
 
 pub async fn update_asset_description_sqlx(pool: &SqlitePool, asset: &Asset) -> StoreResult<()> {
+    let mut tx = pool.begin().await?;
     let result = sqlx::query(sql::UPDATE_ASSET_DESCRIPTION)
         .bind(&asset.description)
         .bind(&asset.updated_at)
         .bind(&asset.id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     if result.rows_affected() == 0 {
         return Err(StoreError::NotFound(format!(
@@ -145,6 +157,8 @@ pub async fn update_asset_description_sqlx(pool: &SqlitePool, asset: &Asset) -> 
             asset.id
         )));
     }
+    bump_state_revision_sqlx(&mut tx, StateDomain::Skills).await?;
+    tx.commit().await?;
     Ok(())
 }
 

@@ -463,4 +463,5 @@ export const catalogZh = {
   "asset.invocation.model_only": "仅模型触发",
   "asset.metadata.budgetExceeded": "体积超预算",
   "asset.metadata.hasScripts": "含 scripts/",
+  "asset.metadata.hasReferences": "含 references/",
 } as const;
