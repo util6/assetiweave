@@ -10,6 +10,9 @@ pub use read_models::*;
 mod classifier_rules;
 pub use classifier_rules::*;
 
+pub mod skill_frontmatter;
+pub use skill_frontmatter::*;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
@@ -126,6 +129,8 @@ pub fn system_skill_source(root_path: String) -> Source {
 pub struct Asset {
     pub id: String,
     pub source_id: String,
+    #[serde(default)]
+    pub slug: String,
     pub name: String,
     pub kind: AssetKind,
     #[serde(default = "default_asset_detector_id")]
@@ -143,9 +148,24 @@ pub struct Asset {
     pub stored_path: String,
     pub entry_file: Option<String>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub invocation_mode: SkillInvocationMode,
     pub content_hash: Option<String>,
+    #[serde(default)]
+    pub metadata: SkillMetadata,
     pub discovered_at: String,
     pub updated_at: String,
+}
+
+impl Asset {
+    pub fn effective_slug(&self) -> &str {
+        let trimmed = self.slug.trim();
+        if trimmed.is_empty() {
+            self.name.trim()
+        } else {
+            trimmed
+        }
+    }
 }
 
 fn default_asset_detector_id() -> String {

@@ -34,6 +34,7 @@ fn asset(id: &str, source_id: &str, name: &str) -> CatalogAsset {
         asset: Asset {
             id: id.to_string(),
             source_id: source_id.to_string(),
+            slug: name.to_string(),
             name: name.to_string(),
             kind: AssetKind::Skill,
             detector_id: "builtin.skill".to_string(),
@@ -43,7 +44,9 @@ fn asset(id: &str, source_id: &str, name: &str) -> CatalogAsset {
             stored_path: format!("~/{name}"),
             entry_file: Some(format!("{name}/SKILL.md")),
             description: Some(format!("{name} description")),
+            invocation_mode: Default::default(),
             content_hash: Some("hash".to_string()),
+            metadata: Default::default(),
             discovered_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         },

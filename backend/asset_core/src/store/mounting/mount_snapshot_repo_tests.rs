@@ -235,6 +235,7 @@ fn test_asset(asset_id: &str) -> Asset {
     Asset {
         id: asset_id.to_string(),
         source_id: "source-a".to_string(),
+        slug: asset_id.to_string(),
         name: asset_id.to_string(),
         kind: AssetKind::Skill,
         detector_id: "builtin.skill".to_string(),
@@ -244,7 +245,9 @@ fn test_asset(asset_id: &str) -> Asset {
         stored_path: format!("/source/{asset_id}"),
         entry_file: None,
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-06-18T00:00:00Z".to_string(),
         updated_at: "2026-06-18T00:00:00Z".to_string(),
     }

@@ -14,17 +14,44 @@ pub fn refresh_recorded_asset(
     }
 
     let description_path = recorded_description_path(source, asset, asset_path);
+    let raw_entry = fs::read_to_string(&description_path).ok();
+    let parsed = raw_entry
+        .as_deref()
+        .map(crate::backend::domain::parse_skill_frontmatter)
+        .unwrap_or_default();
+    let skill_dir = if matches!(asset.format, AssetFormat::Directory) {
+        Some(asset_path)
+    } else {
+        asset_path.parent()
+    };
+    let metadata = raw_entry
+        .as_deref()
+        .map(|text| crate::backend::domain::compute_skill_metadata(skill_dir, text))
+        .unwrap_or_else(|| crate::backend::domain::compute_skill_metadata(skill_dir, ""));
+    let slug = if matches!(asset.format, AssetFormat::Directory) {
+        crate::backend::domain::normalize_skill_slug(&asset.name)
+    } else {
+        crate::backend::domain::normalize_skill_slug(
+            parsed.name.as_deref().unwrap_or(&asset.name),
+        )
+    };
     let content_path = if matches!(asset.format, AssetFormat::Directory) {
         asset_path
     } else {
         description_path.as_path()
     };
-    let description = extract_description(&description_path);
+    let description = parsed.description;
     let content_hash = hash_path(content_path)?;
     let changed = asset.content_hash.as_deref() != Some(content_hash.as_str())
-        || asset.description != description;
+        || asset.description != description
+        || asset.slug != slug
+        || asset.invocation_mode != parsed.invocation_mode
+        || asset.metadata != metadata;
 
     let mut refreshed = asset.clone();
+    refreshed.slug = slug;
+    refreshed.invocation_mode = parsed.invocation_mode;
+    refreshed.metadata = metadata;
     refreshed.description = description;
     refreshed.content_hash = Some(content_hash);
     if changed {
@@ -60,12 +87,31 @@ pub(super) fn build_asset(
             .to_string()
     };
     let description_path = entry_file.unwrap_or(asset_path);
+    let raw_entry = fs::read_to_string(description_path).ok();
+    let parsed = raw_entry
+        .as_deref()
+        .map(crate::backend::domain::parse_skill_frontmatter)
+        .unwrap_or_default();
+    let skill_dir = if matches!(format, AssetFormat::Directory) {
+        Some(asset_path)
+    } else {
+        asset_path.parent()
+    };
+    let metadata = raw_entry
+        .as_deref()
+        .map(|text| crate::backend::domain::compute_skill_metadata(skill_dir, text))
+        .unwrap_or_else(|| crate::backend::domain::compute_skill_metadata(skill_dir, ""));
+    let slug = if matches!(format, AssetFormat::Directory) {
+        crate::backend::domain::normalize_skill_slug(&name)
+    } else {
+        crate::backend::domain::normalize_skill_slug(parsed.name.as_deref().unwrap_or(&name))
+    };
     let content_path = if matches!(format, AssetFormat::Directory) {
         asset_path
     } else {
         description_path
     };
-    let description = extract_description(description_path);
+    let description = parsed.description;
     let content_hash = hash_path(content_path).ok();
     let id = stable_asset_id(&source.id, relative_path);
     let entry_file_relative = entry_file
@@ -75,6 +121,7 @@ pub(super) fn build_asset(
     Ok(Asset {
         id,
         source_id: source.id.clone(),
+        slug,
         name,
         kind,
         detector_id: detector_id.to_string(),
@@ -84,7 +131,9 @@ pub(super) fn build_asset(
         stored_path: normalize_std_path_for_storage(asset_path)?,
         entry_file: entry_file_relative,
         description,
+        invocation_mode: parsed.invocation_mode,
         content_hash,
+        metadata,
         discovered_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     })

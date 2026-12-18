@@ -17,15 +17,17 @@ WHERE id = ?1
 "#;
 
 pub const LIST_ASSETS: &str = r#"
-SELECT id, source_id, name, relative_path, stored_path,
-       entry_file, description, content_hash, discovered_at, updated_at
+SELECT id, source_id, slug, name, relative_path, stored_path,
+       entry_file, description, invocation_mode, content_hash, metadata_json,
+       discovered_at, updated_at
 FROM skills
 ORDER BY name ASC
 "#;
 
 pub const LOAD_ASSET: &str = r#"
-SELECT id, source_id, name, relative_path, stored_path,
-       entry_file, description, content_hash, discovered_at, updated_at
+SELECT id, source_id, slug, name, relative_path, stored_path,
+       entry_file, description, invocation_mode, content_hash, metadata_json,
+       discovered_at, updated_at
 FROM skills
 WHERE id = ?1
 "#;
@@ -39,7 +41,7 @@ INSERT INTO skills (
     id, source_id, slug, name, relative_path, stored_path,
     entry_file, description, invocation_mode, content_hash, metadata_json,
     discovered_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'auto', ?9, '{}', ?10, ?11)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
 ON CONFLICT(id) DO UPDATE SET
     source_id = excluded.source_id,
     slug = excluded.slug,
@@ -48,7 +50,9 @@ ON CONFLICT(id) DO UPDATE SET
     stored_path = excluded.stored_path,
     entry_file = excluded.entry_file,
     description = excluded.description,
+    invocation_mode = excluded.invocation_mode,
     content_hash = excluded.content_hash,
+    metadata_json = excluded.metadata_json,
     updated_at = excluded.updated_at
 "#;
 

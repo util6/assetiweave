@@ -16,6 +16,7 @@ pub(super) fn fixture_asset(id: &str, source_id: &str, dir: &Path) -> Asset {
     Asset {
         id: id.to_string(),
         source_id: source_id.to_string(),
+        slug: String::new(),
         name: id.to_string(),
         kind: AssetKind::Skill,
         detector_id: "test".to_string(),
@@ -25,7 +26,9 @@ pub(super) fn fixture_asset(id: &str, source_id: &str, dir: &Path) -> Asset {
         stored_path: dir.to_string_lossy().to_string(),
         entry_file: Some(dir.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: now.clone(),
         updated_at: now,
     }

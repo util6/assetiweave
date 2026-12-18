@@ -17,6 +17,17 @@ async fn sqlx_asset_repo_replaces_filters_and_updates_descriptions() {
     .await
     .expect("seed skill source");
     let mut skill = test_asset("skill-a", AssetKind::Skill);
+    skill.slug = "custom-skill-slug".to_string();
+    skill.invocation_mode = crate::backend::domain::SkillInvocationMode::ManualOnly;
+    skill.metadata = crate::backend::domain::SkillMetadata {
+        entry_bytes: 25 * 1024,
+        entry_lines: 810,
+        exceeds_line_budget: true,
+        exceeds_byte_budget: false,
+        exceeds_preload_budget: true,
+        has_scripts: true,
+        has_references: false,
+    };
     let rule = test_asset("design", AssetKind::Rule);
 
     replace_source_assets_sqlx(database.pool(), "source-a", &[skill.clone(), rule])
@@ -41,6 +52,15 @@ async fn sqlx_asset_repo_replaces_filters_and_updates_descriptions() {
 
     assert_eq!(scoped_assets.len(), 1);
     assert_eq!(scoped_assets[0].name, "skill-a");
+    assert_eq!(scoped_assets[0].slug, "custom-skill-slug");
+    assert_eq!(
+        scoped_assets[0].invocation_mode,
+        crate::backend::domain::SkillInvocationMode::ManualOnly
+    );
+    assert!(scoped_assets[0].metadata.exceeds_line_budget);
+    assert!(scoped_assets[0].metadata.exceeds_preload_budget);
+    assert!(scoped_assets[0].metadata.has_scripts);
+    assert!(!scoped_assets[0].metadata.has_references);
     assert_eq!(loaded_skill.expect("load asset by id").id, skill.id);
     assert!(missing_asset.is_none());
     let updated = all_assets
@@ -59,6 +79,7 @@ fn test_asset(name: &str, kind: AssetKind) -> Asset {
     Asset {
         id: format!("asset-{name}"),
         source_id: "source-a".to_string(),
+        slug: name.to_string(),
         name: name.to_string(),
         kind,
         detector_id: "legacy.classifier".to_string(),
@@ -68,7 +89,9 @@ fn test_asset(name: &str, kind: AssetKind) -> Asset {
         stored_path: format!("/tmp/{name}.md"),
         entry_file: None,
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

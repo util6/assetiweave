@@ -171,15 +171,16 @@ fn target_dir_for_profile_asset(profile: &TargetProfile, asset: &Asset) -> AppRe
 }
 
 pub(crate) fn target_link_name(asset: &Asset) -> String {
+    let base_name = asset.effective_slug();
     if matches!(asset.format, AssetFormat::Directory) {
-        return asset.name.clone();
+        return base_name.to_string();
     }
 
     Path::new(&asset.relative_path)
         .extension()
         .and_then(|extension| extension.to_str())
-        .map(|extension| format!("{}.{}", asset.name, extension))
-        .unwrap_or_else(|| asset.name.clone())
+        .map(|extension| format!("{base_name}.{extension}"))
+        .unwrap_or_else(|| base_name.to_string())
 }
 
 fn resolve_link_target(link_path: &Path, linked_path: &Path) -> PathBuf {

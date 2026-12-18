@@ -13,6 +13,7 @@ fn fixture_asset(
     Asset {
         id: id.to_string(),
         source_id: source_id.to_string(),
+        slug: name.to_string(),
         name: name.to_string(),
         kind: AssetKind::Skill,
         detector_id: "test".to_string(),
@@ -22,7 +23,9 @@ fn fixture_asset(
         stored_path: format!("/tmp/{relative_path}"),
         entry_file: None,
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -192,4 +195,28 @@ fn ensure_no_asset_name_conflicts_returns_structured_domain_error() {
     assert_eq!(conflicts[0]["members"][0]["asset_id"], "asset-a");
     assert_eq!(conflicts[0]["members"][0]["source_name"], "Source A");
     assert_eq!(conflicts[0]["members"][1]["asset_id"], "asset-b");
+}
+
+#[test]
+fn detects_conflicts_using_normalized_slug_even_when_display_names_differ() {
+    let mut alpha = fixture_asset(
+        "asset-a",
+        "Review Skill",
+        "source-a",
+        AssetFormat::Directory,
+        "a/review",
+    );
+    alpha.slug = "review-skill".to_string();
+    let mut beta = fixture_asset(
+        "asset-b",
+        "review skill!",
+        "source-b",
+        AssetFormat::Directory,
+        "b/review",
+    );
+    beta.slug = "review-skill".to_string();
+
+    let conflicts = detect_asset_name_conflicts(&[alpha, beta], &[]);
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].link_name, "review-skill");
 }

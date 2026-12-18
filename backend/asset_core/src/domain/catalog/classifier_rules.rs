@@ -32,6 +32,10 @@ pub fn normalize_markdown_text(text: &str) -> String {
 
 /// Pure business rules for extracting asset description from plain text content.
 pub fn extract_description_from_text(text: &str) -> Option<String> {
+    let parsed = super::skill_frontmatter::parse_skill_frontmatter(text);
+    if parsed.has_frontmatter || parsed.description.is_some() {
+        return parsed.description;
+    }
     let normalized = normalize_markdown_text(text);
     for line in normalized.lines().map(str::trim) {
         if line.is_empty()

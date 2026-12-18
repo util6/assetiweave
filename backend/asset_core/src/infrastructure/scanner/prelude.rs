@@ -1,5 +1,5 @@
 pub(super) use super::asset_builder::build_asset;
-pub(super) use super::classifier::{classify_asset, detect_format, extract_description};
+pub(super) use super::classifier::{classify_asset, detect_format};
 pub(super) use super::glob::build_glob_set;
 pub(super) use super::{mixed, skill};
 pub(super) use crate::backend::infrastructure::path_utils::{

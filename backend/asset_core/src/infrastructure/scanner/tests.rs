@@ -201,6 +201,60 @@ fn scan_mixed_source_parses_resource_bom_crlf_and_lone_cr_descriptions() {
     );
 }
 
+#[test]
+fn scan_skill_source_extracts_invocation_mode_slug_and_budget_metadata() {
+    let root = unique_temp_dir("assetiweave-scan-frontmatter-meta");
+    let manual_dir = root.join("manual-skill");
+    let model_dir = root.join("model-skill");
+    fs::create_dir_all(manual_dir.join("scripts")).unwrap();
+    fs::create_dir_all(model_dir.join("references")).unwrap();
+
+    let mut long_body = String::from(
+        "\u{feff}---\r\nname: manual-skill\r\ndescription: >\r\n  Manual workflow\r\n  multiline summary\r\ndisable-model-invocation: true\r\n---\r\n",
+    );
+    for idx in 0..805 {
+        long_body.push_str(&format!("line {idx}\r\n"));
+    }
+    fs::write(manual_dir.join("SKILL.md"), &long_body).unwrap();
+    fs::write(
+        model_dir.join("SKILL.md"),
+        "---\nname: model-skill\ndescription: Background helper\ndisable-slash-command: true\n---\n",
+    )
+    .unwrap();
+
+    let assets = scan_skill_source(&test_source(&root)).expect("scan skills");
+    fs::remove_dir_all(&root).ok();
+
+    let manual = assets
+        .iter()
+        .find(|asset| asset.name == "manual-skill")
+        .expect("manual skill scanned");
+    assert_eq!(manual.slug, "manual-skill");
+    assert_eq!(
+        manual.description.as_deref(),
+        Some("Manual workflow multiline summary")
+    );
+    assert_eq!(
+        manual.invocation_mode,
+        crate::backend::domain::SkillInvocationMode::ManualOnly
+    );
+    assert!(manual.metadata.exceeds_line_budget);
+    assert!(manual.metadata.has_scripts);
+    assert!(!manual.metadata.has_references);
+
+    let model = assets
+        .iter()
+        .find(|asset| asset.name == "model-skill")
+        .expect("model skill scanned");
+    assert_eq!(
+        model.invocation_mode,
+        crate::backend::domain::SkillInvocationMode::ModelOnly
+    );
+    assert!(!model.metadata.exceeds_line_budget);
+    assert!(!model.metadata.has_scripts);
+    assert!(model.metadata.has_references);
+}
+
 fn test_source(root: &Path) -> Source {
     Source {
         id: "source-a".to_string(),
@@ -232,6 +286,7 @@ fn test_skill_asset(path: &Path) -> Asset {
     Asset {
         id: format!("asset-{name}"),
         source_id: "source-a".to_string(),
+        slug: name.clone(),
         name: name.clone(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -241,7 +296,9 @@ fn test_skill_asset(path: &Path) -> Asset {
         stored_path: path.to_string_lossy().to_string(),
         entry_file: Some(format!("{name}/SKILL.md")),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

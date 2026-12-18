@@ -99,6 +99,7 @@ fn test_asset() -> Asset {
     Asset {
         id: "asset-a".to_string(),
         source_id: "source-a".to_string(),
+        slug: "Skill-A".to_string(),
         name: "Skill A".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -108,7 +109,9 @@ fn test_asset() -> Asset {
         stored_path: "/tmp/source-a/skill-a".to_string(),
         entry_file: Some("/tmp/source-a/skill-a/SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-a".to_string()),
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

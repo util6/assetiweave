@@ -449,6 +449,7 @@ fn test_asset(id: &str, source_id: &str, relative_path: &str) -> Asset {
     Asset {
         id: id.to_string(),
         source_id: source_id.to_string(),
+        slug: id.to_string(),
         name: id.to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -458,7 +459,9 @@ fn test_asset(id: &str, source_id: &str, relative_path: &str) -> Asset {
         stored_path: format!("/tmp/{relative_path}"),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

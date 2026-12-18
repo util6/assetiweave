@@ -235,26 +235,13 @@ fn validate_embedded_skills() -> AppResult<()> {
 }
 
 pub fn parse_embedded_skill_frontmatter(skill: &str) -> Option<(String, String)> {
-    let normalized = normalize_embedded_skill_text(skill);
-    let frontmatter = normalized.strip_prefix("---\n").and_then(|body| {
-        body.split_once("\n---\n")
-            .map(|(frontmatter, _)| frontmatter)
-    })?;
-
-    let mut name = None;
-    let mut description = None;
-    for line in frontmatter.lines() {
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        match key.trim() {
-            "name" => name = Some(value.trim().to_string()),
-            "description" => description = Some(value.trim().to_string()),
-            _ => {}
-        }
+    let parsed = crate::backend::domain::parse_skill_frontmatter(skill);
+    if !parsed.has_frontmatter {
+        return None;
     }
-
-    Some((name?, description?))
+    let name = parsed.name.filter(|v| !v.is_empty())?;
+    let description = parsed.description.filter(|v| !v.is_empty())?;
+    Some((name, description))
 }
 
 fn validate_embedded_skill_frontmatter(
@@ -274,10 +261,6 @@ fn validate_embedded_skill_frontmatter(
         )));
     }
     Ok(())
-}
-
-fn normalize_embedded_skill_text(skill: &str) -> String {
-    crate::backend::domain::normalize_markdown_text(skill)
 }
 
 fn embedded_fingerprint() -> String {

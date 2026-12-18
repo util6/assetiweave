@@ -12,6 +12,7 @@ fn catalog_assets_expose_portable_display_paths_without_replacing_runtime_paths(
     let asset = Asset {
         id: "review".to_string(),
         source_id: "codex".to_string(),
+        slug: "review".to_string(),
         name: "review".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -21,7 +22,9 @@ fn catalog_assets_expose_portable_display_paths_without_replacing_runtime_paths(
         stored_path: absolute_path.clone(),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-07-17T00:00:00Z".to_string(),
         updated_at: "2026-07-17T00:00:00Z".to_string(),
     };
@@ -93,6 +96,7 @@ fn test_skill_asset(id: &str, source_id: &str) -> Asset {
     Asset {
         id: id.to_string(),
         source_id: source_id.to_string(),
+        slug: "same-skill".to_string(),
         name: "same-skill".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -102,7 +106,9 @@ fn test_skill_asset(id: &str, source_id: &str) -> Asset {
         stored_path: format!("/tmp/{source_id}/same-skill"),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("same-content".to_string()),
+        metadata: Default::default(),
         discovered_at: "2026-07-22T00:00:00Z".to_string(),
         updated_at: "2026-07-22T00:00:00Z".to_string(),
     }

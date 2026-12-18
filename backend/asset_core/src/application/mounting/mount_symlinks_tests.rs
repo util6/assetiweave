@@ -328,6 +328,7 @@ fn test_asset(name: &str, dir: &Path) -> Asset {
     Asset {
         id: format!("asset-{name}"),
         source_id: "source-a".to_string(),
+        slug: name.to_string(),
         name: name.to_string(),
         kind: AssetKind::Skill,
         detector_id: "test".to_string(),
@@ -337,7 +338,9 @@ fn test_asset(name: &str, dir: &Path) -> Asset {
         stored_path: dir.to_string_lossy().to_string(),
         entry_file: Some(format!("{name}/SKILL.md")),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

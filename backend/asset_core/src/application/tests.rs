@@ -1079,6 +1079,7 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
     let asset = Asset {
         id: "system-skill-a".to_string(),
         source_id: source.id.clone(),
+        slug: "system-skill-a".to_string(),
         name: "system-skill-a".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -1088,7 +1089,9 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
         stored_path: root.join("system-skill-a").to_string_lossy().to_string(),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("system-skill-a-hash".to_string()),
+        metadata: Default::default(),
         discovered_at: now.clone(),
         updated_at: now,
     };
@@ -3451,6 +3454,7 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
         Asset {
             id: "skill-a".to_string(),
             source_id: source.id.clone(),
+            slug: "frontend-ui".to_string(),
             name: "Frontend UI".to_string(),
             kind: AssetKind::Skill,
             detector_id: "legacy.classifier".to_string(),
@@ -3463,13 +3467,16 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
                 .to_string(),
             entry_file: Some("SKILL.md".to_string()),
             description: None,
+            invocation_mode: Default::default(),
             content_hash: Some("hash-a".to_string()),
+            metadata: Default::default(),
             discovered_at: now.clone(),
             updated_at: now.clone(),
         },
         Asset {
             id: "skill-b".to_string(),
             source_id: source.id.clone(),
+            slug: "backend-api".to_string(),
             name: "Backend API".to_string(),
             kind: AssetKind::Skill,
             detector_id: "legacy.classifier".to_string(),
@@ -3482,7 +3489,9 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
                 .to_string(),
             entry_file: Some("SKILL.md".to_string()),
             description: None,
+            invocation_mode: Default::default(),
             content_hash: Some("hash-b".to_string()),
+            metadata: Default::default(),
             discovered_at: now.clone(),
             updated_at: now,
         },
@@ -3609,6 +3618,7 @@ async fn skill_group_queries_are_read_only_and_keep_orphan_member_rows() {
     let asset = Asset {
         id: "skill-ro".to_string(),
         source_id: source.id.clone(),
+        slug: "ReadOnly-Skill".to_string(),
         name: "ReadOnly Skill".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -3621,7 +3631,9 @@ async fn skill_group_queries_are_read_only_and_keep_orphan_member_rows() {
             .to_string(),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-ro".to_string()),
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -3734,6 +3746,7 @@ async fn delete_skill_validates_optional_profile_reference() {
     let asset = Asset {
         id: "skill-del".to_string(),
         source_id: source.id.clone(),
+        slug: "Delete-Skill".to_string(),
         name: "Delete Skill".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -3746,7 +3759,9 @@ async fn delete_skill_validates_optional_profile_reference() {
             .to_string(),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-del".to_string()),
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -3957,6 +3972,7 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
     let asset = Asset {
         id: "asset-a".to_string(),
         source_id: source.id.clone(),
+        slug: "skill-a".to_string(),
         name: "skill-a".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -3966,7 +3982,9 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
         stored_path: skill_root.to_string_lossy().to_string(),
         entry_file: Some(skill_root.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-a".to_string()),
+        metadata: Default::default(),
         discovered_at: now.clone(),
         updated_at: now,
     };
@@ -4055,6 +4073,7 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
     let asset = Asset {
         id: "asset-a".to_string(),
         source_id: source.id.clone(),
+        slug: "skill-a".to_string(),
         name: "skill-a".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -4064,7 +4083,9 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
         stored_path: skill_root.to_string_lossy().to_string(),
         entry_file: Some(skill_root.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-a".to_string()),
+        metadata: Default::default(),
         discovered_at: now.clone(),
         updated_at: now,
     };
@@ -4460,6 +4481,7 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
     let source_asset = Asset {
         id: "source-a-canvas-design".to_string(),
         source_id: source.id.clone(),
+        slug: "canvas-design".to_string(),
         name: "canvas-design".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -4469,13 +4491,16 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
         stored_path: source_skill_path.to_string_lossy().to_string(),
         entry_file: Some("skills/canvas-design/SKILL.md".to_string()),
         description: Some("Canvas design".to_string()),
+        invocation_mode: Default::default(),
         content_hash: Some("same-content".to_string()),
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
     let stale_backup_asset = Asset {
         id: "backup-canvas-design".to_string(),
         source_id: backup_source.id.clone(),
+        slug: "canvas-design".to_string(),
         name: "canvas-design".to_string(),
         kind: AssetKind::Skill,
         detector_id: "legacy.classifier".to_string(),
@@ -4485,7 +4510,9 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
         stored_path: stale_backup_path.to_string_lossy().to_string(),
         entry_file: Some("backed-up/source-a/canvas-design/SKILL.md".to_string()),
         description: Some("Canvas design".to_string()),
+        invocation_mode: Default::default(),
         content_hash: Some("same-content".to_string()),
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -4802,6 +4829,7 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
         &[Asset {
             id: "fixture-asset".to_string(),
             source_id: source.id.clone(),
+            slug: String::new(),
             name: "Fixture Skill".to_string(),
             kind: AssetKind::Skill,
             detector_id: "fixture.detector".to_string(),
@@ -4811,7 +4839,9 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
             stored_path: source_file.to_string_lossy().to_string(),
             entry_file: Some("SKILL.md".to_string()),
             description: Some("fixture".to_string()),
+            invocation_mode: Default::default(),
             content_hash: None,
+            metadata: Default::default(),
             discovered_at: Utc::now().to_rfc3339(),
             updated_at: Utc::now().to_rfc3339(),
         }],
@@ -6247,6 +6277,7 @@ async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
     let asset_a = Asset {
         id: "dup-a".to_string(),
         source_id: "src-a".to_string(),
+        slug: "dup-skill".to_string(),
         name: "dup-skill".to_string(),
         kind: AssetKind::Skill,
         detector_id: "test".to_string(),
@@ -6256,13 +6287,16 @@ async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
         stored_path: skill_one.to_string_lossy().to_string(),
         entry_file: Some(skill_one.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-a".to_string()),
+        metadata: Default::default(),
         discovered_at: now.clone(),
         updated_at: now.clone(),
     };
     let asset_b = Asset {
         id: "dup-b".to_string(),
         source_id: "src-b".to_string(),
+        slug: "dup-skill".to_string(),
         name: "dup-skill".to_string(),
         kind: AssetKind::Skill,
         detector_id: "test".to_string(),
@@ -6272,7 +6306,9 @@ async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
         stored_path: skill_two.to_string_lossy().to_string(),
         entry_file: Some(skill_two.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: Some("hash-b".to_string()),
+        metadata: Default::default(),
         discovered_at: now.clone(),
         updated_at: now,
     };

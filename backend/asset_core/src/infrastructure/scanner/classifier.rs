@@ -29,8 +29,3 @@ pub(super) fn detect_format(path: &Path) -> AssetFormat {
         .unwrap_or("");
     crate::backend::domain::catalog::detect_format_from_extension(extension)
 }
-
-pub(super) fn extract_description(path: &Path) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    crate::backend::domain::catalog::extract_description_from_text(&text)
-}

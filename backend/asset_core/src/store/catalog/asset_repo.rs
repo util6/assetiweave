@@ -1,4 +1,6 @@
-use crate::backend::domain::{Asset, AssetFormat, AssetKind};
+use crate::backend::domain::{
+    normalize_skill_slug, Asset, AssetFormat, AssetKind, SkillInvocationMode, SkillMetadata,
+};
 use crate::backend::store::{StoreError, StoreResult};
 use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
 use std::collections::HashSet;
@@ -29,26 +31,39 @@ pub async fn load_asset_sqlx(pool: &SqlitePool, asset_id: &str) -> StoreResult<O
 }
 
 fn map_sqlx_asset_row(row: &SqliteRow) -> StoreResult<Asset> {
-    let stored_path: String = row.try_get(4)?;
+    let raw_slug: String = row.try_get(2)?;
+    let name: String = row.try_get(3)?;
+    let stored_path: String = row.try_get(5)?;
+    let invocation_raw: String = row.try_get(8)?;
+    let metadata_raw: String = row.try_get(10)?;
     let lower = stored_path.to_ascii_lowercase();
     let format = if lower.ends_with(".md") || lower.ends_with(".mdx") {
         AssetFormat::Markdown
     } else {
         AssetFormat::Directory
     };
+    let slug = if raw_slug.trim().is_empty() {
+        normalize_skill_slug(&name)
+    } else {
+        raw_slug
+    };
+    let metadata = serde_json::from_str::<SkillMetadata>(&metadata_raw).unwrap_or_default();
     Ok(Asset {
         id: row.try_get(0)?,
         source_id: row.try_get(1)?,
-        name: row.try_get(2)?,
+        slug,
+        name,
         kind: AssetKind::Skill,
         format,
-        relative_path: row.try_get(3)?,
+        relative_path: row.try_get(4)?,
         stored_path,
-        entry_file: row.try_get(5)?,
-        description: row.try_get(6)?,
-        content_hash: row.try_get(7)?,
-        discovered_at: row.try_get(8)?,
-        updated_at: row.try_get(9)?,
+        entry_file: row.try_get(6)?,
+        description: row.try_get(7)?,
+        invocation_mode: SkillInvocationMode::from_db_str(&invocation_raw),
+        content_hash: row.try_get(9)?,
+        metadata,
+        discovered_at: row.try_get(11)?,
+        updated_at: row.try_get(12)?,
         detector_id: "legacy.classifier".to_string(),
         detector_version: 1,
     })
@@ -93,16 +108,21 @@ pub async fn replace_source_assets_sqlx(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or("SKILL.md");
+        let slug = asset.effective_slug();
+        let metadata_json =
+            serde_json::to_string(&asset.metadata).unwrap_or_else(|_| "{}".to_string());
         sqlx::query(sql::UPSERT_SKILL)
             .bind(&asset.id)
             .bind(&asset.source_id)
-            .bind(&asset.name)
+            .bind(slug)
             .bind(&asset.name)
             .bind(&asset.relative_path)
             .bind(&asset.stored_path)
             .bind(entry_file)
             .bind(&asset.description)
+            .bind(asset.invocation_mode.as_str())
             .bind(&asset.content_hash)
+            .bind(&metadata_json)
             .bind(&asset.discovered_at)
             .bind(&asset.updated_at)
             .execute(&mut *tx)

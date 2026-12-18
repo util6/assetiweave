@@ -14,6 +14,7 @@ fn fixture_asset() -> Asset {
     Asset {
         id: "asset-1".to_string(),
         source_id: "missing-source".to_string(),
+        slug: "fixture".to_string(),
         kind: AssetKind::Skill,
         name: "fixture".to_string(),
         detector_id: "fixture".to_string(),
@@ -23,7 +24,9 @@ fn fixture_asset() -> Asset {
         stored_path: "/fixture".to_string(),
         entry_file: None,
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -161,6 +164,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
     let make_asset = |id: &str, dir: &Path| Asset {
         id: id.to_string(),
         source_id: source.id.clone(),
+        slug: id.to_string(),
         name: id.to_string(),
         kind: AssetKind::Skill,
         detector_id: "test".to_string(),
@@ -170,7 +174,9 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
         stored_path: dir.to_string_lossy().to_string(),
         entry_file: Some(format!("{id}/SKILL.md")),
         description: None,
+        invocation_mode: Default::default(),
         content_hash: None,
+        metadata: Default::default(),
         discovered_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
