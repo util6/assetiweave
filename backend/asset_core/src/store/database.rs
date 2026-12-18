@@ -128,6 +128,7 @@ pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<Sql
     repair_known_modified_conversation_question_contract_migration(&pool).await?;
     repair_known_modified_cleanup_util6_orphans_migration(&pool).await?;
     repair_superseded_session_snapshot_migration(&pool).await?;
+    repair_superseded_skill_domain_convergence_migration(&pool).await?;
     normalize_legacy_part_ids(&pool).await?;
     MIGRATOR.run(&pool).await.map_err(StoreError::external)?;
     // 迁移脚本算不出 SHA-256，轮次位置主键必须由 Rust 在迁移后就地重算并级联 Parts / FTS / 父引用。
@@ -286,6 +287,75 @@ async fn repair_superseded_session_snapshot_migration(pool: &SqlitePool) -> Stor
     sqlx::query("UPDATE _sqlx_migrations SET checksum = ?1 WHERE version = ?2")
         .bind(current.checksum.to_vec())
         .bind(SESSION_SNAPSHOT_MIGRATION_VERSION)
+        .execute(pool)
+        .await
+        .map_err(StoreError::external)?;
+    Ok(())
+}
+
+/// `20261218000001` 开发期草稿曾在本地库先应用并写入旧 SHA-384，随后终稿微调。
+/// 仅识别该精确草稿校验和，且严格核验 7 张新 `skill_*` 表全部存在、8 张旧表已清空后才对齐校验和。
+const SUPERSEDED_SKILL_DOMAIN_CONVERGENCE_CHECKSUM: &str = "5DF930052D02DE84429D9E30FE9FA441F688F03A02C3CB1CF5772172889762382557728329514AABF12EA185F72EF1AC";
+
+const SKILL_DOMAIN_CONVERGENCE_MIGRATION_VERSION: i64 = 20261218000001;
+
+async fn repair_superseded_skill_domain_convergence_migration(
+    pool: &SqlitePool,
+) -> StoreResult<()> {
+    if !table_exists(pool, "_sqlx_migrations").await? {
+        return Ok(());
+    }
+    let checksum: Option<String> =
+        sqlx::query_scalar("SELECT upper(hex(checksum)) FROM _sqlx_migrations WHERE version = ?1")
+            .bind(SKILL_DOMAIN_CONVERGENCE_MIGRATION_VERSION)
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?;
+    if checksum.as_deref() != Some(SUPERSEDED_SKILL_DOMAIN_CONVERGENCE_CHECKSUM) {
+        return Ok(());
+    }
+
+    for table in [
+        "skill_sources",
+        "skills",
+        "skill_upstreams",
+        "skill_mount_targets",
+        "skill_mounts",
+        "skill_groups",
+        "skill_group_members",
+    ] {
+        if !table_exists(pool, table).await? {
+            return Err(StoreError::Validation(format!(
+                "cannot repair migration {SKILL_DOMAIN_CONVERGENCE_MIGRATION_VERSION} checksum: converged table `{table}` is missing"
+            )));
+        }
+    }
+    for legacy_table in [
+        "sources",
+        "assets",
+        "profiles",
+        "asset_mounts",
+        "asset_groups",
+        "asset_group_members",
+        "app_shortcut_items",
+        "skill_remote_sources",
+    ] {
+        if table_exists(pool, legacy_table).await? {
+            return Err(StoreError::Validation(format!(
+                "cannot repair migration {SKILL_DOMAIN_CONVERGENCE_MIGRATION_VERSION} checksum: legacy table `{legacy_table}` still exists"
+            )));
+        }
+    }
+
+    let Some(current) = MIGRATOR
+        .iter()
+        .find(|migration| migration.version == SKILL_DOMAIN_CONVERGENCE_MIGRATION_VERSION)
+    else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = ?1 WHERE version = ?2")
+        .bind(current.checksum.to_vec())
+        .bind(SKILL_DOMAIN_CONVERGENCE_MIGRATION_VERSION)
         .execute(pool)
         .await
         .map_err(StoreError::external)?;

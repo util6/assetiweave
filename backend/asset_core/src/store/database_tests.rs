@@ -78,6 +78,16 @@ fn session_snapshot_positional_turn_identity_migration_remains_immutable() {
     );
 }
 
+#[test]
+fn skill_domain_convergence_migration_remains_immutable() {
+    let migration =
+        include_str!("../../migrations/20261218000001_skill_domain_schema_convergence.sql");
+    assert_eq!(
+        format!("{:x}", Sha384::digest(migration.as_bytes())),
+        "364ed5dfe5f5dad071e71b517cef6516e8093547096ef6c3b28a088f0a5fc12ac55d043bf7b6292880007e82f0f7cd42"
+    );
+}
+
 #[tokio::test]
 async fn migrations_retain_recall_indexes_after_question_contract_rebuild() {
     let db_path = temp_database_path("memory-recall-index-upgrade");
@@ -3259,4 +3269,90 @@ async fn purge_legacy_agent_market_migration_preserves_conversation_adapters_and
     assert_eq!(fresh_bindings_table, 0);
     fresh_pool.close().await;
     cleanup_database(&fresh_db_path);
+}
+
+#[tokio::test]
+async fn open_migrated_pool_native_repairs_superseded_skill_domain_convergence_checksum() {
+    let db_path = temp_database_path("repair-skill-domain-convergence-checksum");
+    let pool = open_migrated_pool_native(&db_path)
+        .await
+        .expect("create migrated pool");
+    pool.close().await;
+
+    {
+        let conn = Connection::open(&db_path).expect("open sqlite for draft checksum injection");
+        conn.execute(
+            "UPDATE _sqlx_migrations SET checksum = X'5DF930052D02DE84429D9E30FE9FA441F688F03A02C3CB1CF5772172889762382557728329514AABF12EA185F72EF1AC' WHERE version = 20261218000001",
+            [],
+        )
+        .expect("inject superseded draft checksum");
+    }
+
+    let repaired_pool = open_migrated_pool_native(&db_path)
+        .await
+        .expect("reopen should repair superseded 20261218000001 checksum");
+    let repaired_checksum: String = sqlx::query_scalar(
+        "SELECT lower(hex(checksum)) FROM _sqlx_migrations WHERE version = 20261218000001",
+    )
+    .fetch_one(&repaired_pool)
+    .await
+    .expect("read repaired checksum");
+    assert_eq!(
+        repaired_checksum,
+        "364ed5dfe5f5dad071e71b517cef6516e8093547096ef6c3b28a088f0a5fc12ac55d043bf7b6292880007e82f0f7cd42"
+    );
+
+    repaired_pool.close().await;
+    cleanup_database(&db_path);
+}
+
+#[tokio::test]
+async fn open_migrated_pool_native_rejects_skill_domain_convergence_repair_on_drifted_schema() {
+    let missing_table_db = temp_database_path("reject-skill-domain-repair-missing-table");
+    let pool = open_migrated_pool_native(&missing_table_db)
+        .await
+        .expect("create migrated pool for missing table check");
+    pool.close().await;
+    {
+        let conn = Connection::open(&missing_table_db).expect("open sqlite");
+        conn.execute(
+            "UPDATE _sqlx_migrations SET checksum = X'5DF930052D02DE84429D9E30FE9FA441F688F03A02C3CB1CF5772172889762382557728329514AABF12EA185F72EF1AC' WHERE version = 20261218000001",
+            [],
+        )
+        .expect("inject superseded draft checksum");
+        conn.execute("DROP TABLE skill_mounts", [])
+            .expect("drop skill_mounts to simulate schema drift");
+    }
+    let err = open_migrated_pool_native(&missing_table_db)
+        .await
+        .expect_err("missing converged table must fail validation");
+    assert!(
+        matches!(err, StoreError::Validation(ref msg) if msg.contains("skill_mounts")),
+        "unexpected error: {err:?}"
+    );
+    cleanup_database(&missing_table_db);
+
+    let legacy_table_db = temp_database_path("reject-skill-domain-repair-legacy-table");
+    let pool = open_migrated_pool_native(&legacy_table_db)
+        .await
+        .expect("create migrated pool for legacy table check");
+    pool.close().await;
+    {
+        let conn = Connection::open(&legacy_table_db).expect("open sqlite");
+        conn.execute(
+            "UPDATE _sqlx_migrations SET checksum = X'5DF930052D02DE84429D9E30FE9FA441F688F03A02C3CB1CF5772172889762382557728329514AABF12EA185F72EF1AC' WHERE version = 20261218000001",
+            [],
+        )
+        .expect("inject superseded draft checksum");
+        conn.execute("CREATE TABLE sources (id TEXT)", [])
+            .expect("create legacy sources table");
+    }
+    let err = open_migrated_pool_native(&legacy_table_db)
+        .await
+        .expect_err("remaining legacy table must fail validation");
+    assert!(
+        matches!(err, StoreError::Validation(ref msg) if msg.contains("sources")),
+        "unexpected error: {err:?}"
+    );
+    cleanup_database(&legacy_table_db);
 }
