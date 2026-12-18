@@ -33,6 +33,33 @@ pub struct AssetMountStatus {
     pub display_linked_source: Option<String>,
     pub state: PhysicalMountStateDto,
     pub linked_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TargetReconcileResult {
+    pub target_id: String,
+    pub strategy: super::DeploymentStrategy,
+    pub dry_run: bool,
+    pub manifest_path: Option<String>,
+    pub projection_path: Option<String>,
+    pub applied_count: usize,
+    pub removed_count: usize,
+    pub skipped_conflicts: Vec<String>,
+    pub changed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MigrateTargetToManifestResult {
+    pub target_id: String,
+    pub dry_run: bool,
+    pub manifest_path: String,
+    pub projection_path: String,
+    pub migrated_skills: Vec<String>,
+    pub removed_symlinks: Vec<String>,
+    pub skipped_entries: Vec<String>,
+    pub verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

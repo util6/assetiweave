@@ -127,7 +127,8 @@ async fn set_asset_mount_tx(
 
 fn decode_target_strategy(value: &str) -> StoreResult<DeploymentStrategy> {
     match value {
-        "manifest_reference" | "config_merge" => Ok(DeploymentStrategy::ConfigMerge),
+        "manifest_reference" => Ok(DeploymentStrategy::ManifestReference),
+        "config_merge" => Ok(DeploymentStrategy::ConfigMerge),
         "symlink_to_source" | "symlink" => Ok(DeploymentStrategy::SymlinkToSource),
         "copy_to_target" | "copy" => Ok(DeploymentStrategy::CopyToTarget),
         "render" => Ok(DeploymentStrategy::Render),

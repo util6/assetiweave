@@ -57,13 +57,17 @@ ON CONFLICT(id) DO UPDATE SET
 "#;
 
 pub const LIST_PROFILES: &str = r#"
-SELECT id, name, provider_id, strategy, target_dir, enabled, allow_remove, allow_overwrite, config_json
+SELECT id, name, provider_id, scope, workspace_root, strategy, target_dir,
+       manifest_path, projection_path, enabled, allow_remove, allow_overwrite,
+       last_reconciled_at, last_reconcile_status, config_json
 FROM skill_mount_targets
 ORDER BY id ASC
 "#;
 
 pub const LOAD_PROFILE: &str = r#"
-SELECT id, name, provider_id, strategy, target_dir, enabled, allow_remove, allow_overwrite, config_json
+SELECT id, name, provider_id, scope, workspace_root, strategy, target_dir,
+       manifest_path, projection_path, enabled, allow_remove, allow_overwrite,
+       last_reconciled_at, last_reconcile_status, config_json
 FROM skill_mount_targets
 WHERE id = ?1
 "#;
@@ -188,18 +192,31 @@ pub const DELETE_SOURCE: &str = "DELETE FROM skill_sources WHERE id = ?1";
 pub const UPSERT_PROFILE: &str = r#"
 INSERT INTO skill_mount_targets (
     id, name, provider_id, scope, workspace_root, strategy, target_dir,
-    enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
-) VALUES (?1, ?2, ?3, 'global', NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+    manifest_path, projection_path, enabled, allow_remove, allow_overwrite,
+    config_json, created_at, updated_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     provider_id = excluded.provider_id,
+    scope = excluded.scope,
+    workspace_root = excluded.workspace_root,
     strategy = excluded.strategy,
     target_dir = excluded.target_dir,
+    manifest_path = excluded.manifest_path,
+    projection_path = excluded.projection_path,
     enabled = excluded.enabled,
     allow_remove = excluded.allow_remove,
     allow_overwrite = excluded.allow_overwrite,
     config_json = excluded.config_json,
     updated_at = excluded.updated_at
+"#;
+
+pub const UPDATE_TARGET_RECONCILE_STATUS: &str = r#"
+UPDATE skill_mount_targets
+SET last_reconciled_at = ?2,
+    last_reconcile_status = ?3,
+    updated_at = ?2
+WHERE id = ?1
 "#;
 
 pub const DELETE_PROFILE: &str = "DELETE FROM skill_mount_targets WHERE id = ?1";

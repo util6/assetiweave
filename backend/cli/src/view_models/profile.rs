@@ -14,6 +14,7 @@ use std::io::{self, Write};
 /// 部署策略的稳定 snake_case 标签（与 serde 序列化名一致）。
 pub fn deployment_strategy_label(strategy: DeploymentStrategy) -> &'static str {
     match strategy {
+        DeploymentStrategy::ManifestReference => "manifest_reference",
         DeploymentStrategy::SymlinkToSource => "symlink_to_source",
         DeploymentStrategy::CopyToTarget => "copy_to_target",
         DeploymentStrategy::Render => "render",

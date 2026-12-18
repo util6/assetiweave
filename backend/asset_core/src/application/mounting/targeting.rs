@@ -13,6 +13,7 @@ pub struct MountInspection {
     pub target_path: String,
     pub state: PhysicalMountState,
     pub linked_source: Option<String>,
+    pub drift_reason: Option<String>,
 }
 
 pub fn target_dir(profile: &TargetProfile) -> AppResult<PathBuf> {
@@ -28,58 +29,7 @@ pub fn target_path(profile: &TargetProfile, asset: &Asset) -> AppResult<PathBuf>
 }
 
 pub fn inspect_mount(profile: &TargetProfile, asset: &Asset) -> AppResult<MountInspection> {
-    let target_dir_path = target_dir_for_profile_asset(profile, asset)?;
-    let target_path = target_path(profile, asset)?;
-    let target_dir_label = target_dir_path.to_string_lossy().to_string();
-
-    let source_path = canonical_source_path(asset)?;
-    let metadata = match fs::symlink_metadata(&target_path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(MountInspection {
-                target_dir: target_dir_label,
-                target_path: target_path.to_string_lossy().to_string(),
-                state: PhysicalMountState::NotMounted,
-                linked_source: None,
-            });
-        }
-        Err(error) => return Err(AppError::External(error.to_string())),
-    };
-
-    if !metadata.file_type().is_symlink() {
-        let state = if same_path(&target_path, &source_path)
-            || target_content_matches_asset_source(asset, &source_path, &target_path, &metadata)
-                .unwrap_or(false)
-        {
-            PhysicalMountState::NotMounted
-        } else {
-            PhysicalMountState::Conflict
-        };
-        return Ok(MountInspection {
-            target_dir: target_dir_label,
-            target_path: target_path.to_string_lossy().to_string(),
-            state,
-            linked_source: None,
-        });
-    }
-
-    let linked_path =
-        fs::read_link(&target_path).map_err(|error| AppError::External(error.to_string()))?;
-    let resolved_link = resolve_link_target(&target_path, &linked_path);
-    let state = if same_path(&resolved_link, &source_path) {
-        PhysicalMountState::Mounted
-    } else if !resolved_link.exists() {
-        PhysicalMountState::Broken
-    } else {
-        PhysicalMountState::Conflict
-    };
-
-    Ok(MountInspection {
-        target_dir: target_dir_label,
-        target_path: target_path.to_string_lossy().to_string(),
-        state,
-        linked_source: Some(resolved_link.to_string_lossy().to_string()),
-    })
+    super::drivers::driver_for_target(profile).inspect_skill(profile, asset, &[])
 }
 
 pub fn inspect_mount_with_catalog(
@@ -87,7 +37,37 @@ pub fn inspect_mount_with_catalog(
     asset: &Asset,
     catalog: &crate::backend::application::mounting::target_catalog::TargetCatalog,
 ) -> AppResult<MountInspection> {
+    if matches!(
+        profile.deployment_strategy,
+        crate::backend::domain::DeploymentStrategy::ManifestReference
+            | crate::backend::domain::DeploymentStrategy::ConfigMerge
+    ) {
+        let legacy_paths = catalog
+            .descriptor(&profile.target_provider_id)
+            .map(|descriptor| descriptor.legacy_paths.as_slice())
+            .unwrap_or(&[]);
+        return super::drivers::driver_for_target(profile).inspect_skill(
+            profile,
+            asset,
+            legacy_paths,
+        );
+    }
     let target_dir_path = target_dir_for_asset(profile, asset, catalog)?;
+    inspect_symlink_mount_at_dir(target_dir_path, asset)
+}
+
+pub(crate) fn inspect_symlink_mount(
+    profile: &TargetProfile,
+    asset: &Asset,
+) -> AppResult<MountInspection> {
+    let target_dir_path = target_dir_for_profile_asset(profile, asset)?;
+    inspect_symlink_mount_at_dir(target_dir_path, asset)
+}
+
+fn inspect_symlink_mount_at_dir(
+    target_dir_path: PathBuf,
+    asset: &Asset,
+) -> AppResult<MountInspection> {
     let target_path = target_dir_path.join(target_link_name(asset));
     let target_dir_label = target_dir_path.to_string_lossy().to_string();
 
@@ -100,37 +80,48 @@ pub fn inspect_mount_with_catalog(
                 target_path: target_path.to_string_lossy().to_string(),
                 state: PhysicalMountState::NotMounted,
                 linked_source: None,
+                drift_reason: None,
             });
         }
         Err(error) => return Err(AppError::External(error.to_string())),
     };
 
     if !metadata.file_type().is_symlink() {
-        let state = if same_path(&target_path, &source_path)
+        let (state, drift_reason) = if same_path(&target_path, &source_path)
             || target_content_matches_asset_source(asset, &source_path, &target_path, &metadata)
                 .unwrap_or(false)
         {
-            PhysicalMountState::NotMounted
+            (PhysicalMountState::NotMounted, None)
         } else {
-            PhysicalMountState::Conflict
+            (
+                PhysicalMountState::Conflict,
+                Some("conflict_occupied".to_string()),
+            )
         };
         return Ok(MountInspection {
             target_dir: target_dir_label,
             target_path: target_path.to_string_lossy().to_string(),
             state,
             linked_source: None,
+            drift_reason,
         });
     }
 
     let linked_path =
         fs::read_link(&target_path).map_err(|error| AppError::External(error.to_string()))?;
     let resolved_link = resolve_link_target(&target_path, &linked_path);
-    let state = if same_path(&resolved_link, &source_path) {
-        PhysicalMountState::Mounted
+    let (state, drift_reason) = if same_path(&resolved_link, &source_path) {
+        (PhysicalMountState::Mounted, None)
     } else if !resolved_link.exists() {
-        PhysicalMountState::Broken
+        (
+            PhysicalMountState::Broken,
+            Some("broken_symlink".to_string()),
+        )
     } else {
-        PhysicalMountState::Conflict
+        (
+            PhysicalMountState::Conflict,
+            Some("conflict_occupied".to_string()),
+        )
     };
 
     Ok(MountInspection {
@@ -138,6 +129,7 @@ pub fn inspect_mount_with_catalog(
         target_path: target_path.to_string_lossy().to_string(),
         state,
         linked_source: Some(resolved_link.to_string_lossy().to_string()),
+        drift_reason,
     })
 }
 
@@ -158,7 +150,10 @@ fn target_dir_for_asset(
     Ok(expand_path(target_root)?)
 }
 
-fn target_dir_for_profile_asset(profile: &TargetProfile, asset: &Asset) -> AppResult<PathBuf> {
+pub(crate) fn target_dir_for_profile_asset(
+    profile: &TargetProfile,
+    asset: &Asset,
+) -> AppResult<PathBuf> {
     let target_index = profile
         .supported_kinds
         .iter()
@@ -183,7 +178,7 @@ pub(crate) fn target_link_name(asset: &Asset) -> String {
         .unwrap_or_else(|| base_name.to_string())
 }
 
-fn resolve_link_target(link_path: &Path, linked_path: &Path) -> PathBuf {
+pub(crate) fn resolve_link_target(link_path: &Path, linked_path: &Path) -> PathBuf {
     if linked_path.is_absolute() {
         return linked_path.to_path_buf();
     }
@@ -194,7 +189,7 @@ fn resolve_link_target(link_path: &Path, linked_path: &Path) -> PathBuf {
         .join(linked_path)
 }
 
-fn same_path(left: &Path, right: &Path) -> bool {
+pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
     crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
         .same_path(left, right)
 }

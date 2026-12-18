@@ -145,6 +145,8 @@ fn default_profiles_from_descriptors(
                 name: descriptor.name.clone(),
                 app_kind: descriptor.app_kind_compat,
                 target_provider_id: descriptor.id.clone(),
+                scope: crate::backend::domain::TargetScope::Global,
+                workspace_root: None,
                 target_paths: descriptor
                     .default_targets
                     .iter()
@@ -153,6 +155,10 @@ fn default_profiles_from_descriptors(
                 display_target_paths: Vec::new(),
                 supported_kinds,
                 deployment_strategy: descriptor.deployment_strategy,
+                manifest_path: descriptor.manifest_path.clone(),
+                projection_path: descriptor.projection_path.clone(),
+                last_reconciled_at: None,
+                last_reconcile_status: None,
                 enabled: true,
                 include: RuleSet {
                     kinds: vec![AssetKind::Skill, AssetKind::Prompt, AssetKind::Rule],

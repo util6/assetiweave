@@ -1,5 +1,5 @@
 use crate::backend::domain::{
-    AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, TargetProfile,
+    AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, TargetProfile, TargetScope,
 };
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
@@ -15,17 +15,25 @@ struct TargetProfileRow {
     id: String,
     name: String,
     provider_id: String,
+    scope: String,
+    workspace_root: Option<String>,
     strategy: String,
     target_dir: String,
+    manifest_path: Option<String>,
+    projection_path: Option<String>,
     enabled: i64,
     allow_remove: i64,
     allow_overwrite: i64,
+    last_reconciled_at: Option<String>,
+    last_reconcile_status: Option<String>,
     config_json: String,
 }
 
 fn encode_target_strategy(strategy: DeploymentStrategy) -> &'static str {
     match strategy {
-        DeploymentStrategy::ConfigMerge => "manifest_reference",
+        DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge => {
+            "manifest_reference"
+        }
         DeploymentStrategy::CopyToTarget => "copy_to_target",
         DeploymentStrategy::SymlinkToSource
         | DeploymentStrategy::Render
@@ -35,7 +43,8 @@ fn encode_target_strategy(strategy: DeploymentStrategy) -> &'static str {
 
 fn decode_target_strategy(value: &str) -> StoreResult<DeploymentStrategy> {
     match value {
-        "manifest_reference" | "config_merge" => Ok(DeploymentStrategy::ConfigMerge),
+        "manifest_reference" => Ok(DeploymentStrategy::ManifestReference),
+        "config_merge" => Ok(DeploymentStrategy::ConfigMerge),
         "symlink_to_source" | "symlink" => Ok(DeploymentStrategy::SymlinkToSource),
         "copy_to_target" | "copy" => Ok(DeploymentStrategy::CopyToTarget),
         "render" => Ok(DeploymentStrategy::Render),
@@ -50,7 +59,7 @@ impl TryFrom<TargetProfileRow> for TargetProfile {
     type Error = StoreError;
 
     fn try_from(row: TargetProfileRow) -> Result<Self, Self::Error> {
-        let deployment_strategy = decode_target_strategy(&row.strategy)?;
+        let row_strategy = decode_target_strategy(&row.strategy)?;
         let config_value: serde_json::Value = decode_json_app(row.config_json.clone())?;
         let has_full_profile = config_value
             .as_object()
@@ -69,6 +78,8 @@ impl TryFrom<TargetProfileRow> for TargetProfile {
                 name: row.name.clone(),
                 app_kind,
                 target_provider_id: row.provider_id.clone(),
+                scope: TargetScope::from_db_str(&row.scope),
+                workspace_root: row.workspace_root.clone(),
                 target_paths: if row.target_dir.is_empty() {
                     Vec::new()
                 } else {
@@ -76,7 +87,11 @@ impl TryFrom<TargetProfileRow> for TargetProfile {
                 },
                 display_target_paths: Vec::new(),
                 supported_kinds: vec![AssetKind::Skill],
-                deployment_strategy,
+                deployment_strategy: row_strategy,
+                manifest_path: row.manifest_path.clone(),
+                projection_path: row.projection_path.clone(),
+                last_reconciled_at: row.last_reconciled_at.clone(),
+                last_reconcile_status: row.last_reconcile_status.clone(),
                 enabled: row.enabled == 1,
                 include: RuleSet {
                     kinds: vec![AssetKind::Skill],
@@ -99,10 +114,32 @@ impl TryFrom<TargetProfileRow> for TargetProfile {
             }
         };
 
+        let effective_strategy = match (
+            has_full_profile.then_some(profile.deployment_strategy),
+            row_strategy,
+        ) {
+            (Some(DeploymentStrategy::ConfigMerge), DeploymentStrategy::ManifestReference) => {
+                DeploymentStrategy::ConfigMerge
+            }
+            (Some(DeploymentStrategy::Render), DeploymentStrategy::SymlinkToSource) => {
+                DeploymentStrategy::Render
+            }
+            (Some(DeploymentStrategy::Append), DeploymentStrategy::SymlinkToSource) => {
+                DeploymentStrategy::Append
+            }
+            _ => row_strategy,
+        };
+
         profile.id = row.id;
         profile.name = row.name;
         profile.target_provider_id = row.provider_id;
-        profile.deployment_strategy = deployment_strategy;
+        profile.scope = TargetScope::from_db_str(&row.scope);
+        profile.workspace_root = row.workspace_root;
+        profile.deployment_strategy = effective_strategy;
+        profile.manifest_path = row.manifest_path.or(profile.manifest_path);
+        profile.projection_path = row.projection_path.or(profile.projection_path);
+        profile.last_reconciled_at = row.last_reconciled_at;
+        profile.last_reconcile_status = row.last_reconcile_status;
         profile.enabled = row.enabled == 1;
         profile.safety.allow_remove = row.allow_remove == 1;
         profile.safety.allow_overwrite = row.allow_overwrite == 1;
@@ -135,22 +172,30 @@ pub async fn load_profile_sqlx(
         .transpose()
 }
 
+fn comparable_target_definition(mut profile: TargetProfile) -> TargetProfile {
+    profile.display_target_paths.clear();
+    profile.last_reconciled_at = None;
+    profile.last_reconcile_status = None;
+    profile
+}
+
 pub async fn upsert_profile_sqlx(pool: &SqlitePool, profile: &TargetProfile) -> StoreResult<()> {
     let mut profile = normalize_legacy_profile_provider_id(profile.clone());
     // #389 / ADR-0020: `display_target_paths` is a read-only projection resolved
-    // at read boundaries. Never let a round-tripped host path reach SQLite.
+    // at read boundaries, and `last_reconciled_*` are operational columns managed
+    // solely by reconcile updates.
     profile.display_target_paths.clear();
-    // #389 (ADR-0025 / ADR-0028): a target-profile write is a `skills` write.
-    // Check whether the normalized stored row actually changed before executing
-    // the UPSERT so an unchanged save or idempotent startup normalization neither
-    // writes SQLite nor bumps `skills`.
+    profile.last_reconciled_at = None;
+    profile.last_reconcile_status = None;
+
     let mut tx = pool.begin().await?;
     let existing = sqlx::query_as::<_, TargetProfileRow>(sql::LOAD_PROFILE)
         .bind(&profile.id)
         .fetch_optional(&mut *tx)
         .await?
         .map(TargetProfile::try_from)
-        .transpose()?;
+        .transpose()?
+        .map(comparable_target_definition);
     if existing.as_ref() == Some(&profile) {
         return Ok(());
     }
@@ -163,8 +208,12 @@ pub async fn upsert_profile_sqlx(pool: &SqlitePool, profile: &TargetProfile) -> 
         .bind(&profile.id)
         .bind(&profile.name)
         .bind(&profile.target_provider_id)
+        .bind(profile.scope.as_str())
+        .bind(&profile.workspace_root)
         .bind(strategy)
         .bind(&target_dir)
+        .bind(&profile.manifest_path)
+        .bind(&profile.projection_path)
         .bind(if profile.enabled { 1_i64 } else { 0_i64 })
         .bind(if profile.safety.allow_remove {
             1_i64
@@ -186,6 +235,31 @@ pub async fn upsert_profile_sqlx(pool: &SqlitePool, profile: &TargetProfile) -> 
         crate::backend::domain::StateDomain::Skills,
     )
     .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn update_target_reconcile_status_sqlx(
+    pool: &SqlitePool,
+    target_id: &str,
+    status: &str,
+) -> StoreResult<()> {
+    let now = Utc::now().to_rfc3339();
+    let mut tx = pool.begin().await?;
+    let updated = sqlx::query(sql::UPDATE_TARGET_RECONCILE_STATUS)
+        .bind(target_id)
+        .bind(&now)
+        .bind(status)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if updated > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            crate::backend::domain::StateDomain::Skills,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

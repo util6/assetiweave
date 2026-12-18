@@ -6,6 +6,7 @@ use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::AssetKind;
 use crate::backend::domain::mounting::{
     AppKind, DeploymentStrategy, PhysicalMountStateDto, ProfileSafety, RuleSet, TargetProfile,
+    TargetScope,
 };
 
 pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetProfile> {
@@ -54,6 +55,13 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
         name,
         app_kind,
         target_provider_id,
+        scope: input.scope.unwrap_or(TargetScope::Global),
+        workspace_root: input
+            .workspace_root
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
+            .transpose()?,
         target_paths,
         display_target_paths: Vec::new(),
         supported_kinds: input
@@ -62,6 +70,20 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
         deployment_strategy: input
             .deployment_strategy
             .unwrap_or(DeploymentStrategy::SymlinkToSource),
+        manifest_path: input
+            .manifest_path
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
+            .transpose()?,
+        projection_path: input
+            .projection_path
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .map(|p| crate::backend::infrastructure::path_utils::normalize_path_for_storage(&p))
+            .transpose()?,
+        last_reconciled_at: None,
+        last_reconcile_status: None,
         enabled: input.enabled.unwrap_or(true),
         include: input.include.unwrap_or_else(default_profile_include),
         exclude: input.exclude.unwrap_or_else(default_profile_exclude),
@@ -80,6 +102,27 @@ pub fn normalize_target_profile_paths(mut profile: TargetProfile) -> AppResult<T
         .iter()
         .map(|path| crate::backend::infrastructure::path_utils::normalize_path_for_storage(path))
         .collect::<Result<Vec<_>, _>>()?;
+    profile.workspace_root = profile
+        .workspace_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(crate::backend::infrastructure::path_utils::normalize_path_for_storage)
+        .transpose()?;
+    profile.manifest_path = profile
+        .manifest_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(crate::backend::infrastructure::path_utils::normalize_path_for_storage)
+        .transpose()?;
+    profile.projection_path = profile
+        .projection_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(crate::backend::infrastructure::path_utils::normalize_path_for_storage)
+        .transpose()?;
     Ok(profile)
 }
 

@@ -1,3 +1,4 @@
+pub mod drivers;
 pub mod groups;
 pub mod groups_exclusive_preview;
 pub mod mount_ops;
@@ -7,6 +8,7 @@ pub mod name_conflicts;
 pub mod params;
 pub mod profile_ops;
 pub mod profiles;
+pub mod reconcile;
 pub mod skill_batch;
 pub mod target_catalog;
 pub mod targeting;

@@ -228,6 +228,7 @@ fn test_status(
         display_linked_source: linked_source.map(str::to_string),
         state,
         linked_source: linked_source.map(str::to_string),
+        drift_reason: None,
     }
 }
 
@@ -259,10 +260,16 @@ fn test_profile(profile_id: &str) -> TargetProfile {
         name: profile_id.to_string(),
         app_kind: None,
         target_provider_id: "generic".to_string(),
+        scope: crate::backend::domain::TargetScope::Global,
+        workspace_root: None,
         target_paths: vec!["/target".to_string()],
         display_target_paths: Vec::new(),
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
+        manifest_path: None,
+        projection_path: None,
+        last_reconciled_at: None,
+        last_reconcile_status: None,
         enabled: true,
         include: RuleSet {
             kinds: Vec::new(),

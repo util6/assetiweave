@@ -5,15 +5,22 @@
   "default_targets": [
     {
       "asset_kind": "skill",
-      "path": "~/.antigravity/skills"
+      "path": "~/.gemini/config/skills"
     }
   ],
   "supported_kinds": [
-    "skill",
-    "prompt",
-    "rule",
-    "custom"
+    "skill"
   ],
-  "deployment_strategy": "symlink_to_source",
+  "deployment_strategy": "manifest_reference",
+  "supported_strategies": [
+    "manifest_reference",
+    "symlink_to_source"
+  ],
+  "manifest_path": "~/.gemini/config/skills.json",
+  "projection_path": "~/.assetiweave/projections/antigravity.skills.json",
+  "legacy_paths": [
+    "~/.antigravity/skills",
+    "~/.gemini/antigravity/skills"
+  ],
   "icon": null
 }

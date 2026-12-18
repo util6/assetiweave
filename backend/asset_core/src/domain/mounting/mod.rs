@@ -40,6 +40,7 @@ pub enum AppKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DeploymentStrategy {
+    ManifestReference,
     #[serde(alias = "symlink")]
     SymlinkToSource,
     #[serde(alias = "copy")]
@@ -47,6 +48,30 @@ pub enum DeploymentStrategy {
     Render,
     Append,
     ConfigMerge,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetScope {
+    #[default]
+    Global,
+    Workspace,
+}
+
+impl TargetScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Global => "global",
+            Self::Workspace => "workspace",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Self {
+        match raw.trim() {
+            "workspace" => Self::Workspace,
+            _ => Self::Global,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -63,6 +88,14 @@ pub struct TargetProfileDescriptor {
     pub default_targets: Vec<TargetPathRule>,
     pub supported_kinds: Vec<AssetKind>,
     pub deployment_strategy: DeploymentStrategy,
+    #[serde(default)]
+    pub supported_strategies: Vec<DeploymentStrategy>,
+    #[serde(default)]
+    pub manifest_path: Option<String>,
+    #[serde(default)]
+    pub projection_path: Option<String>,
+    #[serde(default)]
+    pub legacy_paths: Vec<String>,
     pub icon: Option<String>,
 }
 
@@ -89,6 +122,10 @@ pub struct TargetProfile {
     pub app_kind: Option<AppKind>,
     #[serde(default)]
     pub target_provider_id: String,
+    #[serde(default)]
+    pub scope: TargetScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_root: Option<String>,
     pub target_paths: Vec<String>,
     /// Read-only, derived projection resolved from `target_paths` at read/output
     /// boundaries (ADR-0020: never persisted — host paths stay out of SQLite).
@@ -96,6 +133,14 @@ pub struct TargetProfile {
     pub display_target_paths: Vec<String>,
     pub supported_kinds: Vec<AssetKind>,
     pub deployment_strategy: DeploymentStrategy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reconciled_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reconcile_status: Option<String>,
     pub enabled: bool,
     pub include: RuleSet,
     pub exclude: RuleSet,

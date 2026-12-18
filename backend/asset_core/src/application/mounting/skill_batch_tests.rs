@@ -33,6 +33,7 @@ async fn add_profile(ctx: &TestMountContext, suffix: &str) -> (TargetProfile, Pa
             include: None,
             exclude: None,
             safety: None,
+            ..Default::default()
         })
         .await
         .expect("create second profile");

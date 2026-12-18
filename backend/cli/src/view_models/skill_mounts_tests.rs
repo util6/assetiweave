@@ -18,6 +18,7 @@ fn status(
         display_linked_source: display.map(str::to_string),
         state,
         linked_source: linked.map(str::to_string),
+        drift_reason: None,
     }
 }
 
@@ -44,6 +45,7 @@ fn sample_view() -> SkillMountsViewModel {
             display_linked_source: None,
             state: PhysicalMountStateDto::Conflict,
             linked_source: None,
+            drift_reason: None,
         },
         "beta-skill".to_string(),
         "src-local".to_string(),

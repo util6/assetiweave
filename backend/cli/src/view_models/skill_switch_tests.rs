@@ -14,6 +14,7 @@ fn sample_view(applied: bool) -> SkillGroupSwitchViewModel {
         display_linked_source: Some("~/src/beta-skill".to_string()),
         state: PhysicalMountStateDto::Mounted,
         linked_source: Some("/abs/src/beta-skill".to_string()),
+        drift_reason: None,
     };
     SkillGroupSwitchViewModel {
         action: "group_switch".to_string(),

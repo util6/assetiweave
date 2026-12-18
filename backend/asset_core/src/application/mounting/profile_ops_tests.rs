@@ -28,6 +28,7 @@ fn target_profile_input_normalizes_absolute_home_paths_before_returning() {
         include: None,
         exclude: None,
         safety: None,
+        ..Default::default()
     })
     .expect("build target profile");
 
@@ -52,10 +53,16 @@ async fn application_profile_persistence_normalizes_paths_around_store_access() 
         name: "Home profile".to_string(),
         app_kind: Some(AppKind::Codex),
         target_provider_id: "codex".to_string(),
+        scope: crate::backend::domain::TargetScope::Global,
+        workspace_root: None,
         target_paths: vec![home_target.clone()],
         display_target_paths: Vec::new(),
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
+        manifest_path: None,
+        projection_path: None,
+        last_reconciled_at: None,
+        last_reconcile_status: None,
         enabled: true,
         include: RuleSet {
             kinds: Vec::new(),
@@ -127,6 +134,7 @@ fn display_profile_input(id: &str, target_paths: Vec<&str>) -> TargetProfileInpu
         include: None,
         exclude: None,
         safety: None,
+        ..Default::default()
     }
 }
 

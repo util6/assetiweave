@@ -76,9 +76,11 @@ impl AppService {
         &self,
         asset_id: Option<&str>,
     ) -> AppResult<Vec<AssetMountStatus>> {
-        crate::backend::application::mounting::mount_ops::scan_asset_mount_statuses_sqlx(
+        let catalog = self.runtime.target_catalog();
+        crate::backend::application::mounting::mount_ops::scan_asset_mount_statuses_with_catalog_sqlx(
             self.db.pool(),
             asset_id,
+            Some(catalog.as_ref()),
         )
         .await
     }

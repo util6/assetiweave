@@ -43,6 +43,10 @@ fn runtime_catalog_drives_target_detection_for_new_provider() {
         }],
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
+        supported_strategies: vec![],
+        manifest_path: None,
+        projection_path: None,
+        legacy_paths: vec![],
         icon: None,
     }])
     .expect("fixture target catalog");
@@ -72,6 +76,10 @@ fn target_detection_prefers_the_most_specific_matching_rule() {
         }],
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
+        supported_strategies: vec![],
+        manifest_path: None,
+        projection_path: None,
+        legacy_paths: vec![],
         icon: None,
     };
     let catalog = TargetCatalog::from_descriptors(vec![

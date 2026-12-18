@@ -41,6 +41,10 @@ fn a_new_provider_can_be_loaded_without_core_enum_changes() {
         }],
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: crate::backend::domain::DeploymentStrategy::SymlinkToSource,
+        supported_strategies: vec![],
+        manifest_path: None,
+        projection_path: None,
+        legacy_paths: vec![],
         icon: None,
     }])
     .expect("fixture descriptor");
@@ -62,6 +66,10 @@ fn invalid_provider_refresh_input_is_rejected_before_publication() {
         }],
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: crate::backend::domain::DeploymentStrategy::SymlinkToSource,
+        supported_strategies: vec![],
+        manifest_path: None,
+        projection_path: None,
+        legacy_paths: vec![],
         icon: None,
     }])
     .expect_err("empty provider target path must fail validation");
@@ -81,6 +89,10 @@ fn equal_specificity_target_paths_from_different_providers_are_rejected() {
         }],
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: crate::backend::domain::DeploymentStrategy::SymlinkToSource,
+        supported_strategies: vec![],
+        manifest_path: None,
+        projection_path: None,
+        legacy_paths: vec![],
         icon: None,
     };
 
@@ -108,6 +120,10 @@ fn app_owned_override_directory_extends_the_builtin_catalog() {
             }],
             supported_kinds: vec![AssetKind::Skill],
             deployment_strategy: crate::backend::domain::DeploymentStrategy::SymlinkToSource,
+            supported_strategies: vec![],
+            manifest_path: None,
+            projection_path: None,
+            legacy_paths: vec![],
             icon: None,
         })
         .expect("encode descriptor"),

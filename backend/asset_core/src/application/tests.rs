@@ -3350,6 +3350,7 @@ async fn profile_delete_guard_allows_delete_when_unmounted_and_blocks_when_mount
             include: None,
             exclude: None,
             safety: None,
+            ..Default::default()
         })
         .await
         .expect("create profile");
@@ -4003,6 +4004,7 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
             include: None,
             exclude: None,
             safety: None,
+            ..Default::default()
         })
         .await
         .expect("create target profile");
@@ -4104,6 +4106,7 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
             include: None,
             exclude: None,
             safety: None,
+            ..Default::default()
         })
         .await
         .expect("create target profile");
@@ -4282,6 +4285,7 @@ async fn backed_up_duplicate_skill_is_hidden_from_plan_and_mount_statuses() {
             include: None,
             exclude: None,
             safety: None,
+            ..Default::default()
         })
         .await
         .expect("create target profile");
@@ -4586,6 +4590,7 @@ async fn app_target_backup_copy_does_not_report_identical_target_as_conflict() {
             include: None,
             exclude: None,
             safety: None,
+            ..Default::default()
         })
         .await
         .expect("create codex target profile");
@@ -4691,6 +4696,10 @@ async fn refreshing_target_catalog_keeps_saved_paths_and_seeds_missing_profiles(
                 ],
                 supported_kinds: vec![AssetKind::Skill, AssetKind::Prompt],
                 deployment_strategy: DeploymentStrategy::SymlinkToSource,
+                supported_strategies: vec![],
+                manifest_path: None,
+                projection_path: None,
+                legacy_paths: vec![],
                 icon: None,
             },
             crate::backend::domain::TargetProfileDescriptor {
@@ -4703,6 +4712,10 @@ async fn refreshing_target_catalog_keeps_saved_paths_and_seeds_missing_profiles(
                 }],
                 supported_kinds: vec![AssetKind::Skill],
                 deployment_strategy: DeploymentStrategy::SymlinkToSource,
+                supported_strategies: vec![],
+                manifest_path: None,
+                projection_path: None,
+                legacy_paths: vec![],
                 icon: None,
             },
         ])
@@ -4764,6 +4777,10 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
         }],
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
+        supported_strategies: vec![],
+        manifest_path: None,
+        projection_path: None,
+        legacy_paths: vec![],
         icon: None,
     };
     service
@@ -4880,6 +4897,10 @@ async fn injected_target_catalog_drives_seed_detect_and_mount() {
             }],
             supported_kinds: vec![AssetKind::Skill],
             deployment_strategy: DeploymentStrategy::SymlinkToSource,
+            supported_strategies: vec![],
+            manifest_path: None,
+            projection_path: None,
+            legacy_paths: vec![],
             icon: None,
         }])
         .await;

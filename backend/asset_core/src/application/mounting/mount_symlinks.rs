@@ -167,7 +167,14 @@ pub fn repair_ghost_mount_symlinks_for_assets(
         .iter()
         .filter(|asset| asset_id.map(|id| asset.id == id).unwrap_or(true))
     {
-        for profile in profiles.iter().filter(|profile| profile.enabled) {
+        for profile in profiles.iter().filter(|profile| {
+            profile.enabled
+                && !matches!(
+                    profile.deployment_strategy,
+                    crate::backend::domain::DeploymentStrategy::ManifestReference
+                        | crate::backend::domain::DeploymentStrategy::ConfigMerge
+                )
+        }) {
             let inspection =
                 crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
             repair_mounted_symlink_to_real_source(asset, profile, inspection)?;
@@ -332,8 +339,16 @@ pub async fn scan_asset_mount_statuses_sqlx(
     pool: &SqlitePool,
     asset_id: Option<&str>,
 ) -> AppResult<Vec<AssetMountStatus>> {
+    scan_asset_mount_statuses_with_catalog_sqlx(pool, asset_id, None).await
+}
+
+pub async fn scan_asset_mount_statuses_with_catalog_sqlx(
+    pool: &SqlitePool,
+    asset_id: Option<&str>,
+    catalog: Option<&crate::backend::application::mounting::target_catalog::TargetCatalog>,
+) -> AppResult<Vec<AssetMountStatus>> {
     let (assets, profiles) = load_mount_status_inputs_sqlx(pool).await?;
-    inspect_asset_mount_statuses(&assets, &profiles, asset_id)
+    inspect_asset_mount_statuses_with_catalog(&assets, &profiles, asset_id, catalog)
 }
 
 pub async fn load_mount_status_inputs_sqlx(
@@ -360,10 +375,11 @@ pub async fn persist_asset_mount_observation_snapshot(
     )
 }
 
-fn inspect_asset_mount_statuses(
+fn inspect_asset_mount_statuses_with_catalog(
     assets: &[Asset],
     profiles: &[TargetProfile],
     asset_id: Option<&str>,
+    catalog: Option<&crate::backend::application::mounting::target_catalog::TargetCatalog>,
 ) -> AppResult<Vec<AssetMountStatus>> {
     let mut statuses = Vec::new();
 
@@ -372,8 +388,14 @@ fn inspect_asset_mount_statuses(
         .filter(|asset| asset_id.is_none_or(|requested| requested == asset.id))
     {
         for profile in profiles {
-            let inspection =
-                crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
+            let legacy_paths = catalog
+                .and_then(|cat| cat.descriptor(&profile.target_provider_id))
+                .map(|descriptor| descriptor.legacy_paths.as_slice())
+                .unwrap_or(&[]);
+            let inspection = crate::backend::application::mounting::drivers::driver_for_target(
+                profile,
+            )
+            .inspect_skill(profile, asset, legacy_paths)?;
             statuses.push(asset_mount_status(&asset.id, &profile.id, inspection));
         }
     }
@@ -402,6 +424,7 @@ pub fn asset_mount_status(
         display_linked_source,
         state: PhysicalMountStateDto::from(inspection.state),
         linked_source: inspection.linked_source,
+        drift_reason: inspection.drift_reason,
     }
 }
 

@@ -102,12 +102,20 @@ pub async fn mount_preloaded_asset_mount_record(
     let profile_id = profile.id.as_str();
     let result = (async {
         let strategy = validate_mount_target(source, profile)?;
-        if !matches!(strategy, DeploymentStrategy::SymlinkToSource) {
-            return Err(AppError::Validation(
-                "immediate mount only supports symlink_to_source profiles".to_string(),
-            ));
-        }
         validate_immediate_mount_support(asset, profile)?;
+
+        if matches!(
+            strategy,
+            DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge
+        ) {
+            return mount_manifest_reference_record(pool, asset, profile, strategy).await;
+        }
+        if !matches!(strategy, DeploymentStrategy::SymlinkToSource) {
+            return Err(AppError::Validation(format!(
+                "immediate mount does not support {:?} profiles",
+                strategy
+            )));
+        }
 
         let inspection =
             crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
@@ -206,6 +214,13 @@ pub async fn unmount_preloaded_asset_mount_record(
     let asset_id = asset.id.as_str();
     let profile_id = profile.id.as_str();
     let result = (async {
+        if matches!(
+            profile.deployment_strategy,
+            DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge
+        ) {
+            return unmount_manifest_reference_record(pool, asset, profile).await;
+        }
+
         let inspection =
             crate::backend::application::mounting::targeting::inspect_mount(profile, asset)?;
         let target_path = PathBuf::from(&inspection.target_path);
@@ -381,4 +396,93 @@ async fn persist_verified_unmount(
         profile.deployment_strategy,
     )
     .await?)
+}
+
+async fn load_enabled_manifest_assets(
+    pool: &SqlitePool,
+    profile_id: &str,
+    include_asset: Option<&Asset>,
+    exclude_asset_id: Option<&str>,
+) -> AppResult<(Vec<Asset>, Vec<Source>, Vec<Asset>)> {
+    let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
+    let all_sources = crate::backend::store::load_sources_sqlx(pool).await?;
+    let enabled_mounts =
+        crate::backend::store::load_enabled_asset_mounts_sqlx(pool, Some(profile_id)).await?;
+
+    let asset_by_id = all_assets
+        .into_iter()
+        .map(|item| (item.id.clone(), item))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut previous = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for mount in enabled_mounts {
+        if let Some(found) = asset_by_id.get(&mount.asset_id) {
+            if seen.insert(found.id.clone()) {
+                previous.push(found.clone());
+            }
+        }
+    }
+
+    let mut next = previous
+        .iter()
+        .filter(|item| exclude_asset_id != Some(item.id.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    if let Some(added) = include_asset {
+        if !next.iter().any(|item| item.id == added.id) {
+            next.push(added.clone());
+        }
+    }
+    Ok((previous, all_sources, next))
+}
+
+async fn mount_manifest_reference_record(
+    pool: &SqlitePool,
+    asset: &Asset,
+    profile: &TargetProfile,
+    strategy: DeploymentStrategy,
+) -> AppResult<AssetMountUpdateResult> {
+    let (previous_assets, sources, next_assets) =
+        load_enabled_manifest_assets(pool, &profile.id, Some(asset), None).await?;
+    let driver = crate::backend::application::mounting::drivers::driver_for_target(profile);
+    driver.reconcile_target(profile, &next_assets, &sources, false)?;
+
+    let mount = match persist_verified_mount(pool, asset, profile, strategy).await {
+        Ok(mount) => mount,
+        Err(error) => {
+            let _ = driver.reconcile_target(profile, &previous_assets, &sources, false);
+            return Err(error);
+        }
+    };
+    let _ = crate::backend::store::update_target_reconcile_status_sqlx(pool, &profile.id, "ok").await;
+    let inspection = driver.inspect_skill(profile, asset, &[])?;
+    Ok(AssetMountUpdateResult {
+        mount,
+        status: asset_mount_status(&asset.id, &profile.id, inspection),
+    })
+}
+
+async fn unmount_manifest_reference_record(
+    pool: &SqlitePool,
+    asset: &Asset,
+    profile: &TargetProfile,
+) -> AppResult<AssetMountUpdateResult> {
+    let (previous_assets, sources, next_assets) =
+        load_enabled_manifest_assets(pool, &profile.id, None, Some(&asset.id)).await?;
+    let driver = crate::backend::application::mounting::drivers::driver_for_target(profile);
+    driver.reconcile_target(profile, &next_assets, &sources, false)?;
+
+    let mount = match persist_verified_unmount(pool, asset, profile).await {
+        Ok(mount) => mount,
+        Err(error) => {
+            let _ = driver.reconcile_target(profile, &previous_assets, &sources, false);
+            return Err(error);
+        }
+    };
+    let _ = crate::backend::store::update_target_reconcile_status_sqlx(pool, &profile.id, "ok").await;
+    let inspection = driver.inspect_skill(profile, asset, &[])?;
+    Ok(AssetMountUpdateResult {
+        mount,
+        status: asset_mount_status(&asset.id, &profile.id, inspection),
+    })
 }

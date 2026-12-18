@@ -1,6 +1,6 @@
 use crate::backend::domain::{
     AppKind, AssetGroupIconSvg, AssetGroupRules, AssetKind, DeploymentStrategy, ProfileSafety,
-    RuleSet, SourceKind, SourceOrigin, SourceScannerKind,
+    RuleSet, SourceKind, SourceOrigin, SourceScannerKind, TargetScope,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -34,16 +34,24 @@ pub struct SourceInput {
     pub priority: i32,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct TargetProfileInput {
     pub id: Option<String>,
     pub name: String,
     pub app_kind: Option<AppKind>,
     #[serde(default, alias = "targetProviderId")]
     pub target_provider_id: Option<String>,
+    #[serde(default)]
+    pub scope: Option<TargetScope>,
+    #[serde(default, alias = "workspaceRoot")]
+    pub workspace_root: Option<String>,
     pub target_paths: Option<Vec<String>>,
     pub supported_kinds: Option<Vec<AssetKind>>,
     pub deployment_strategy: Option<DeploymentStrategy>,
+    #[serde(default, alias = "manifestPath")]
+    pub manifest_path: Option<String>,
+    #[serde(default, alias = "projectionPath")]
+    pub projection_path: Option<String>,
     pub enabled: Option<bool>,
     pub include: Option<RuleSet>,
     pub exclude: Option<RuleSet>,
