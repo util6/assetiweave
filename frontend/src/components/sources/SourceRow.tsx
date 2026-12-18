@@ -3,12 +3,15 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
+  GitBranch,
   GitFork,
   Pencil,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { AssetRow } from "../assets/AssetRow";
 import {
+  gitSyncStatusLabel,
   sourceKindLabel,
   sourceOriginLabel,
   translateScanStatus,
@@ -38,6 +41,7 @@ export function SourceRow({
   onEdit,
   onEditAsset,
   onAssetReveal,
+  onRehydrate,
   onReveal,
   onSetSourceMountProfile,
   onSplit,
@@ -58,6 +62,7 @@ export function SourceRow({
   onEdit: () => void;
   onEditAsset: (asset: Asset) => void;
   onAssetReveal: (path: string) => void;
+  onRehydrate?: () => void;
   onReveal: () => void;
   onSetSourceMountProfile: (
     assetIds: string[],
@@ -77,6 +82,15 @@ export function SourceRow({
     : source.last_scan_status?.startsWith("ok:")
       ? "create"
       : "idle";
+  const showGitMeta =
+    source.source_origin === "git_repo" ||
+    Boolean(source.git_remote_url) ||
+    Boolean(source.git_branch) ||
+    Boolean(source.git_sync_status);
+  const showUnmanagedArchiveHint =
+    source.kind === "import" ||
+    source.source_origin === "app_local" ||
+    source.source_origin === "app_target";
 
   return (
     <article
@@ -128,7 +142,49 @@ export function SourceRow({
             >
               {t("source.assetCount", { count: assets.length })}
             </span>
+            {showUnmanagedArchiveHint && (
+              <span className="rounded-full border border-status-update/30 bg-status-update/10 px-2.5 py-1 text-label-caps text-status-update">
+                {t("source.unmanagedArchiveHint")}
+              </span>
+            )}
           </div>
+
+          {showGitMeta && (
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-body-sm">
+              {source.git_remote_url && (
+                <TruncatedText className="max-w-md font-mono text-code-sm text-on-surface-variant">
+                  {source.git_remote_url}
+                </TruncatedText>
+              )}
+              {source.git_branch && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-theme-control-border/70 bg-theme-control px-2.5 py-0.5 font-mono text-label-caps text-on-surface-variant">
+                  <GitBranch size={12} />
+                  <span>{source.git_branch}</span>
+                </span>
+              )}
+              {source.git_sync_status && (
+                <span
+                  className={clsx(
+                    "rounded-full border px-2.5 py-0.5 text-label-caps uppercase",
+                    gitSyncStatusBadgeClass(source.git_sync_status),
+                  )}
+                >
+                  {gitSyncStatusLabel(source.git_sync_status, t)}
+                </span>
+              )}
+              {source.git_sync_status === "missing_local" && onRehydrate && (
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-status-conflict/40 bg-status-conflict/10 px-2.5 py-1 text-label-sm font-semibold text-status-conflict transition-[background-color,border-color,color] duration-200 hover:bg-status-conflict/20 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={busy}
+                  onClick={onRehydrate}
+                  type="button"
+                >
+                  <RotateCcw size={13} />
+                  <span>{t("source.action.rehydrate")}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             aria-label={t("source.action.reveal")}
@@ -245,6 +301,18 @@ export function SourceRow({
 
 function isProtectedSource(source: Source) {
   return isManagedSkillSource(source);
+}
+
+function gitSyncStatusBadgeClass(
+  status: NonNullable<Source["git_sync_status"]>,
+) {
+  if (status === "clean") {
+    return "border-status-create/30 bg-status-create/10 text-status-create";
+  }
+  if (status === "ahead" || status === "behind") {
+    return "border-status-update/30 bg-status-update/10 text-status-update";
+  }
+  return "border-status-conflict/35 bg-status-conflict/10 text-status-conflict";
 }
 
 function SourceIconButton({

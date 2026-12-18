@@ -25,9 +25,22 @@ export type AssetFormat =
   | "sqlite"
   | "unknown";
 
+export type SkillInvocationMode = "auto" | "manual_only" | "model_only";
+
+export interface SkillMetadata {
+  entry_bytes: number;
+  entry_lines: number;
+  exceeds_line_budget: boolean;
+  exceeds_byte_budget: boolean;
+  exceeds_preload_budget: boolean;
+  has_scripts: boolean;
+  has_references: boolean;
+}
+
 export interface Asset {
   id: string;
   source_id: string;
+  slug?: string;
   name: string;
   kind: AssetKind;
   format: AssetFormat;
@@ -36,7 +49,9 @@ export interface Asset {
   display_path?: string;
   entry_file?: string | null;
   description?: string | null;
+  invocation_mode?: SkillInvocationMode;
   content_hash?: string | null;
+  metadata?: SkillMetadata;
   discovered_at: string;
   updated_at: string;
   repository?: GitRepositoryInfo | null;
@@ -201,6 +216,15 @@ export type SourceOrigin =
   | "assetiweave_system"
   | "custom";
 
+export type GitSyncStatus =
+  | "clean"
+  | "dirty"
+  | "ahead"
+  | "behind"
+  | "diverged"
+  | "unreachable"
+  | "missing_local";
+
 export interface Source {
   id: string;
   name: string;
@@ -210,6 +234,11 @@ export interface Source {
   source_origin: SourceOrigin;
   repo_root?: string | null;
   scan_root: string;
+  git_remote_url?: string | null;
+  git_branch?: string | null;
+  git_commit_sha?: string | null;
+  git_last_fetched_at?: string | null;
+  git_sync_status?: GitSyncStatus | null;
   origin_app_kind?: AppKind | null;
   include_globs: string[];
   exclude_globs: string[];
@@ -620,7 +649,27 @@ export interface ConversationSearchResult {
 }
 
 export type DeploymentStrategy =
-  "symlink_to_source" | "copy_to_target" | "render" | "append" | "config_merge";
+  | "manifest_reference"
+  | "symlink_to_source"
+  | "copy_to_target"
+  | "render"
+  | "append"
+  | "config_merge";
+
+export type TargetScope = "global" | "workspace";
+
+export interface TargetProfileDescriptor {
+  id: string;
+  name: string;
+  app_kind_compat?: AppKind | null;
+  supported_kinds: AssetKind[];
+  deployment_strategy: DeploymentStrategy;
+  supported_strategies?: DeploymentStrategy[];
+  manifest_path?: string | null;
+  projection_path?: string | null;
+  legacy_paths?: string[];
+  icon?: string | null;
+}
 
 export interface TargetProfileRuleSet {
   kinds: AssetKind[];
@@ -639,10 +688,17 @@ export interface TargetProfile {
   id: string;
   name: string;
   app_kind: AppKind;
+  target_provider_id?: string;
+  scope?: TargetScope;
+  workspace_root?: string | null;
   target_paths: string[];
   display_target_paths?: string[];
   supported_kinds: AssetKind[];
   deployment_strategy: DeploymentStrategy;
+  manifest_path?: string | null;
+  projection_path?: string | null;
+  last_reconciled_at?: string | null;
+  last_reconcile_status?: string | null;
   enabled: boolean;
   include: TargetProfileRuleSet;
   exclude: TargetProfileRuleSet;
@@ -653,9 +709,14 @@ export interface TargetProfileInput {
   id?: string;
   name: string;
   app_kind?: AppKind;
+  target_provider_id?: string;
+  scope?: TargetScope;
+  workspace_root?: string | null;
   target_paths?: string[];
   supported_kinds?: AssetKind[];
   deployment_strategy?: DeploymentStrategy;
+  manifest_path?: string | null;
+  projection_path?: string | null;
   enabled?: boolean;
   include?: TargetProfileRuleSet;
   exclude?: TargetProfileRuleSet;
@@ -727,6 +788,90 @@ export interface AssetMountStatus {
   display_linked_source?: string | null;
   state: PhysicalMountState;
   linked_source?: string | null;
+  drift_reason?: string | null;
+}
+
+export interface TargetReconcileResult {
+  target_id: string;
+  strategy: DeploymentStrategy;
+  dry_run: boolean;
+  manifest_path?: string | null;
+  projection_path?: string | null;
+  applied_count: number;
+  removed_count: number;
+  skipped_conflicts: string[];
+  changed: boolean;
+}
+
+export interface MigrateTargetToManifestResult {
+  target_id: string;
+  dry_run: boolean;
+  manifest_path: string;
+  projection_path: string;
+  migrated_skills: string[];
+  removed_symlinks: string[];
+  skipped_entries: string[];
+  verified: boolean;
+}
+
+export type RehydrateMode = "branch" | "commit_sha";
+
+export interface RehydrateParams {
+  sourceId?: string | null;
+  mode?: RehydrateMode;
+  dryRun?: boolean;
+  reconcile?: boolean;
+}
+
+export interface RehydrateSourceOutcome {
+  sourceId: string;
+  sourceName: string;
+  rootPath: string;
+  repoRoot?: string | null;
+  remoteUrl?: string | null;
+  action: string;
+  checkedOutSha?: string | null;
+  error?: string | null;
+}
+
+export interface RehydrateUpstreamOutcome {
+  skillId: string;
+  repoUrl: string;
+  branch: string;
+  subpath?: string | null;
+  action: string;
+  error?: string | null;
+}
+
+export interface RehydrateResult {
+  dryRun: boolean;
+  mode: RehydrateMode;
+  sources: RehydrateSourceOutcome[];
+  upstreams: RehydrateUpstreamOutcome[];
+  rescannedSkillCount: number;
+  reconcileResults: TargetReconcileResult[];
+}
+
+export interface SkillDoctorIssue {
+  category: string;
+  severity: string;
+  targetId?: string | null;
+  sourceId?: string | null;
+  skillId?: string | null;
+  path?: string | null;
+  message: string;
+  remediation: string;
+}
+
+export interface SkillDoctorReport {
+  healthy: boolean;
+  issueCount: number;
+  errorCount: number;
+  warningCount: number;
+  checkedTargets: number;
+  checkedSources: number;
+  checkedSkills: number;
+  issues: SkillDoctorIssue[];
 }
 
 export interface AssetMountUpdateResult {

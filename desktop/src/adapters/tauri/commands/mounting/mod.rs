@@ -19,8 +19,9 @@ pub(crate) use groups::{
     set_skill_group_manual_members, update_skill_group,
 };
 pub(crate) use mounts::{
-    list_asset_mount_statuses, list_asset_mounts, mount_asset_mount, refresh_asset_mount_statuses,
-    set_asset_mount, toggle_asset_mount, unmount_asset_mount,
+    diagnose_skill_health, list_asset_mount_statuses, list_asset_mounts,
+    migrate_target_to_manifest, mount_asset_mount, reconcile_target,
+    refresh_asset_mount_statuses, set_asset_mount, toggle_asset_mount, unmount_asset_mount,
 };
 pub(crate) use profiles::{
     create_profile, delete_profile, list_profiles, list_target_profile_descriptors,

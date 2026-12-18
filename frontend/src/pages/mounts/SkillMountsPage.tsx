@@ -64,6 +64,11 @@ import {
   shortcutForProfile,
   type MountScope,
 } from "../../components/mounts/AppMountColumnView";
+import {
+  TargetLifecycleActions,
+  TargetProjectionPathLine,
+  TargetStrategyBadges,
+} from "../../components/mounts/TargetStrategyBadges";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { SimpleSelect } from "../../components/ui/select";
@@ -75,6 +80,8 @@ import { DEFAULT_ENTITY_ACCENT_HEX } from "../../theme/themes";
 import {
   createProfile,
   deleteProfile,
+  migrateTargetToManifest,
+  reconcileTarget,
   selectTargetDirectory,
   type SkillBackupTaskSnapshot,
   updateProfile,
@@ -370,6 +377,53 @@ export function SkillMountsPage({
     }
   }
 
+  async function handleMigrateTargetToManifest(profile: TargetProfile) {
+    setBusy(true);
+    try {
+      const result = await migrateTargetToManifest(profile.id, false);
+      await queryClient.invalidateQueries({ queryKey: catalogKeys.root() });
+      await onRefreshProfiles();
+      await onRefreshMountStatus();
+      notify.success(
+        t("target.migrate.success", {
+          migrated: result.migrated_skills.length,
+          name: profile.name,
+          removed: result.removed_symlinks.length,
+        }),
+      );
+    } catch (error) {
+      notify.error(
+        t("target.migrate.failed", { message: formatErrorMessage(error) }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReconcileTarget(profile: TargetProfile) {
+    setBusy(true);
+    try {
+      const results = await reconcileTarget(profile.id, false);
+      const summary = results[0];
+      await queryClient.invalidateQueries({ queryKey: catalogKeys.root() });
+      await onRefreshProfiles();
+      await onRefreshMountStatus();
+      notify.success(
+        t("target.reconcile.success", {
+          applied: summary?.applied_count ?? 0,
+          name: profile.name,
+          removed: summary?.removed_count ?? 0,
+        }),
+      );
+    } catch (error) {
+      notify.error(
+        t("target.reconcile.failed", { message: formatErrorMessage(error) }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleDeleteProfile(profile: TargetProfile) {
     if (isDefaultAppProfileId(profile.id)) {
       notify.error(
@@ -588,6 +642,12 @@ export function SkillMountsPage({
           }}
           onDeleteProfile={setDeletingProfile}
           onBackupSkill={handleBackupSkill}
+          onMigrateToManifest={(profile) => {
+            void handleMigrateTargetToManifest(profile);
+          }}
+          onReconcileTarget={(profile) => {
+            void handleReconcileTarget(profile);
+          }}
           onRevealPath={onRevealPath}
           onSelectProfile={setSelectedProfileId}
           onSelectScope={setSelectedScopeId}
@@ -638,6 +698,12 @@ export function SkillMountsPage({
                   onEdit={() => {
                     setDialogProfile(profile);
                     setDialogOpen(true);
+                  }}
+                  onMigrateToManifest={() => {
+                    void handleMigrateTargetToManifest(profile);
+                  }}
+                  onReconcileTarget={() => {
+                    void handleReconcileTarget(profile);
                   }}
                   onReveal={() => onRevealPath(profile.target_paths[0] ?? "")}
                   onSetSkillMountProfiles={onSetSkillMountProfiles}
@@ -756,6 +822,8 @@ function AppMountRow({
   onBackupSkill,
   onDelete,
   onEdit,
+  onMigrateToManifest,
+  onReconcileTarget,
   onReveal,
   onSetSkillMountProfiles,
   onToggleExpanded,
@@ -773,6 +841,8 @@ function AppMountRow({
   onBackupSkill: (asset: Asset) => Promise<void>;
   onDelete: () => void;
   onEdit: () => void;
+  onMigrateToManifest?: () => void;
+  onReconcileTarget?: () => void;
   onReveal: () => void;
   onSetSkillMountProfiles: (
     assetIds: string[],
@@ -803,6 +873,12 @@ function AppMountRow({
           ? "mounted"
           : "not_mounted";
   const defaultApp = isDefaultAppProfileId(profile.id);
+  const profileStatuses = [...mountStatusesByAssetId.values()]
+    .flat()
+    .filter((status) => status.profile_id === profile.id);
+  const hasDrift =
+    counts.conflict + counts.broken > 0 ||
+    profileStatuses.some((status) => Boolean(status.drift_reason));
 
   return (
     <article
@@ -851,6 +927,7 @@ function AppMountRow({
                   : t("appMount.status.disabled")}
               </span>
               <MountStatePill compact state={summaryState} />
+              <TargetStrategyBadges compact profile={profile} />
             </div>
             <button
               aria-label={t("appMount.action.reveal")}
@@ -860,6 +937,19 @@ function AppMountRow({
             >
               <TruncatedText>{displayProfilePath(profile)}</TruncatedText>
             </button>
+            <TargetProjectionPathLine profile={profile} />
+            {(onMigrateToManifest || onReconcileTarget) && (
+              <div className="mt-2">
+                <TargetLifecycleActions
+                  busy={busy}
+                  hasDrift={hasDrift}
+                  onMigrateToManifest={onMigrateToManifest}
+                  onReconcileTarget={onReconcileTarget}
+                  profile={profile}
+                  statuses={profileStatuses}
+                />
+              </div>
+            )}
           </div>
         </div>
 

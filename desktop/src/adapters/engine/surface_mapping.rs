@@ -371,6 +371,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "diagnose_skill_health",
+        tauri_command: Some("diagnose_skill_health"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "doctor.run",
         tauri_command: None,
         note: Some("engine-only capability"),
@@ -516,6 +521,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "migrate_target_to_manifest",
+        tauri_command: Some("migrate_target_to_manifest"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "mount_asset_mount",
         tauri_command: Some("mount_asset_mount"),
         note: None,
@@ -551,8 +561,18 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "reconcile_target",
+        tauri_command: Some("reconcile_target"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "refresh_asset_mount_statuses",
         tauri_command: Some("refresh_asset_mount_statuses"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "rehydrate_skills",
+        tauri_command: Some("rehydrate_skills"),
         note: None,
     },
     SurfaceMapping {

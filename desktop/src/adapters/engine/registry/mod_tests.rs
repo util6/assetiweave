@@ -152,6 +152,7 @@ fn deployment_strategy_contract_matches_backend_model() {
     assert_eq!(
         contract["params_schema"]["properties"]["strategy"]["enum"],
         json!([
+            "manifest_reference",
             "symlink_to_source",
             "copy_to_target",
             "render",

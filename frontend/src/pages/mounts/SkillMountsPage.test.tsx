@@ -207,7 +207,10 @@ function makeDefaultOpencodeProfile(): TargetProfile {
 
 function renderColumnView(
   profile: TargetProfile,
-  options: { onRevealPath?: (path: string) => void } = {},
+  options: {
+    onMigrateToManifest?: (profile: TargetProfile) => void;
+    onRevealPath?: (path: string) => void;
+  } = {},
 ) {
   const scope = {
     assetIds: [],
@@ -230,6 +233,7 @@ function renderColumnView(
           onBackupSkill={async () => {}}
           onDeleteProfile={vi.fn()}
           onEditProfile={vi.fn()}
+          onMigrateToManifest={options.onMigrateToManifest}
           onRevealPath={options.onRevealPath ?? vi.fn()}
           onSelectProfile={vi.fn()}
           onSelectScope={vi.fn()}
@@ -290,6 +294,29 @@ describe("SkillMountsPage target profile display paths", () => {
       "~/Library/Application Support/CustomApp/skills",
     );
     expect(container.textContent).not.toContain("@config/CustomApp/skills");
+  });
+
+  it("renders strategy/scope badges and one-click Antigravity manifest migration button", () => {
+    const onMigrate = vi.fn();
+    const legacyAntigravity: TargetProfile = {
+      ...makeCustomAppProfile(),
+      id: "antigravity",
+      name: "Antigravity",
+      app_kind: "antigravity",
+      scope: "global",
+      deployment_strategy: "symlink_to_source",
+      target_paths: ["~/.antigravity/skills"],
+      display_target_paths: ["~/.antigravity/skills"],
+    };
+
+    renderColumnView(legacyAntigravity, {
+      onMigrateToManifest: onMigrate,
+    });
+
+    expect(screen.getAllByText("直连源资产符号链接").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("全局").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "迁移至清单模式" }));
+    expect(onMigrate).toHaveBeenCalledWith(legacyAntigravity);
   });
 
   it("submits the original portable anchor when only the name changes", async () => {

@@ -1,8 +1,11 @@
 import type {
   AssetKind,
   DeploymentStrategy,
+  GitSyncStatus,
+  SkillInvocationMode,
   SourceKind,
   SourceOrigin,
+  TargetScope,
 } from "../types";
 import type { Translator } from "./I18nProvider";
 import type { TranslationKey } from "./messages";
@@ -16,6 +19,21 @@ export function deploymentStrategyLabel(
   t: Translator,
 ) {
   return t(`deploymentStrategy.${strategy}` as TranslationKey);
+}
+
+export function targetScopeLabel(scope: TargetScope, t: Translator) {
+  return t(`target.scope.${scope}` as TranslationKey);
+}
+
+export function gitSyncStatusLabel(status: GitSyncStatus, t: Translator) {
+  return t(`source.git.status.${status}` as TranslationKey);
+}
+
+export function skillInvocationModeLabel(
+  mode: Exclude<SkillInvocationMode, "auto">,
+  t: Translator,
+) {
+  return t(`asset.invocation.${mode}` as TranslationKey);
 }
 
 export function sourceKindLabel(kind: SourceKind, t: Translator) {

@@ -1,6 +1,9 @@
 import clsx from "clsx";
 import { Pencil, Trash2 } from "lucide-react";
-import { assetKindLabel } from "../../i18n/domain";
+import {
+  assetKindLabel,
+  skillInvocationModeLabel,
+} from "../../i18n/domain";
 import { useI18n } from "../../i18n/I18nProvider";
 import type {
   AppShortcut,
@@ -55,6 +58,17 @@ export function AssetRow({
     (shortcut) => shortcut.enabled,
   );
   const sourceHref = assetSourceHref(asset);
+  const invocationMode =
+    asset.invocation_mode && asset.invocation_mode !== "auto"
+      ? asset.invocation_mode
+      : null;
+  const budgetExceeded = Boolean(
+    asset.metadata &&
+      (asset.metadata.exceeds_line_budget ||
+        asset.metadata.exceeds_byte_budget ||
+        asset.metadata.exceeds_preload_budget),
+  );
+  const hasScripts = Boolean(asset.metadata?.has_scripts);
 
   return (
     <article
@@ -85,6 +99,28 @@ export function AssetRow({
             <span className="rounded-full border border-theme-control-border/65 bg-theme-control-hover/55 px-2.5 py-1 text-[10px] font-bold text-on-surface-variant">
               {t("asset.origin.local")}
             </span>
+            {invocationMode && (
+              <span className="rounded-full border border-status-update/30 bg-status-update/10 px-2.5 py-1 text-[10px] font-bold uppercase text-status-update">
+                {skillInvocationModeLabel(invocationMode, t)}
+              </span>
+            )}
+            {budgetExceeded && (
+              <span
+                aria-label={
+                  asset.metadata
+                    ? `${asset.metadata.entry_lines}L / ${asset.metadata.entry_bytes}B`
+                    : t("asset.metadata.budgetExceeded")
+                }
+                className="rounded-full border border-status-conflict/35 bg-status-conflict/10 px-2.5 py-1 text-[10px] font-bold uppercase text-status-conflict"
+              >
+                {t("asset.metadata.budgetExceeded")}
+              </span>
+            )}
+            {hasScripts && (
+              <span className="rounded-full border border-theme-control-border/65 bg-theme-control/80 px-2.5 py-1 font-mono text-[10px] font-semibold text-on-surface-variant">
+                {t("asset.metadata.hasScripts")}
+              </span>
+            )}
           </div>
           <button
             aria-label={t("asset.revealPath")}

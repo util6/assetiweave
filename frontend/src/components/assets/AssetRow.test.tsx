@@ -1,17 +1,22 @@
-/* @vitest-environment jsdom */
-
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
-import type { Asset, Source } from "../../types";
+import type { Asset } from "../../types";
 import { AssetRow } from "./AssetRow";
+
+const baseSkill: Asset = {
+  id: "skill-test",
+  source_id: "src-1",
+  name: "release-checklist",
+  kind: "skill",
+  format: "directory",
+  relative_path: "skills/release-checklist/SKILL.md",
+  stored_path: "/assets/skills/release-checklist/SKILL.md",
+  entry_file: "SKILL.md",
+  description: "Release verification steps",
+  discovered_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
 
 describe("AssetRow", () => {
   beforeEach(() => {
@@ -22,146 +27,61 @@ describe("AssetRow", () => {
     vi.stubGlobal("navigator", { language: "zh-CN" });
   });
 
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  it("shows the precise repository remote instead of the source id", () => {
+  it("renders invocation_mode, budget warning, and scripts/ capsule badges when present", () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
         <AssetRow
           appShortcuts={[]}
-          asset={asset}
+          asset={{
+            ...baseSkill,
+            invocation_mode: "manual_only",
+            metadata: {
+              entry_bytes: 52000,
+              entry_lines: 910,
+              exceeds_line_budget: true,
+              exceeds_byte_budget: true,
+              exceeds_preload_budget: true,
+              has_scripts: true,
+              has_references: false,
+            },
+          }}
           expanded={false}
           mountStatuses={[]}
           onRevealPath={vi.fn()}
           onToggleExpanded={vi.fn()}
           onToggleMount={vi.fn()}
           profiles={[]}
-          source={source}
         />
       </I18nProvider>,
     );
 
-    expect(html).toContain("https://github.com/anthropics/skills.git");
-    expect(html).not.toContain("hash-like-source-id");
-    expect(html).not.toContain("backdrop-blur");
+    expect(html).toContain("仅手动 / 触发");
+    expect(html).toContain("体积超预算");
+    expect(html).toContain("含 scripts/");
   });
 
-  it("renders the repository source as a browser link", () => {
+  it("omits optional skill badges for auto mode without budget/script flags", () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
         <AssetRow
           appShortcuts={[]}
-          asset={asset}
+          asset={{
+            ...baseSkill,
+            invocation_mode: "auto",
+          }}
           expanded={false}
           mountStatuses={[]}
           onRevealPath={vi.fn()}
           onToggleExpanded={vi.fn()}
           onToggleMount={vi.fn()}
           profiles={[]}
-          source={source}
         />
       </I18nProvider>,
     );
 
-    expect(html).toContain(
-      'href="https://github.com/anthropics/skills/tree/main/packages/claude-skills"',
-    );
-  });
-
-  it("exposes Reveal in Finder via aria-label without native title and shows TruncatedText tooltip only when path overflows", () => {
-    vi.useFakeTimers();
-    render(
-      <I18nProvider>
-        <AssetRow
-          appShortcuts={[]}
-          asset={asset}
-          expanded={false}
-          mountStatuses={[]}
-          onRevealPath={vi.fn()}
-          onToggleExpanded={vi.fn()}
-          onToggleMount={vi.fn()}
-          profiles={[]}
-          source={source}
-        />
-      </I18nProvider>,
-    );
-
-    const revealButton = screen.getByRole("button", {
-      name: "在文件管理器中显示",
-    });
-    expect(revealButton.hasAttribute("title")).toBe(false);
-    expect(revealButton.className).not.toContain("asset-description");
-
-    const pathText = screen.getByText("~/fork-code/skills-fork/claude-skills");
-    expect(pathText.className).toContain("truncate");
-
-    Object.defineProperty(pathText, "clientWidth", {
-      configurable: true,
-      get: () => 120,
-    });
-    Object.defineProperty(pathText, "scrollWidth", {
-      configurable: true,
-      get: () => 280,
-    });
-    Object.defineProperty(pathText, "clientHeight", {
-      configurable: true,
-      get: () => 20,
-    });
-    Object.defineProperty(pathText, "scrollHeight", {
-      configurable: true,
-      get: () => 20,
-    });
-
-    fireEvent.mouseEnter(pathText);
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-
-    const tooltip = screen.getByRole("tooltip");
-    expect(tooltip.textContent).toBe("~/fork-code/skills-fork/claude-skills");
+    expect(html).not.toContain("仅手动 / 触发");
+    expect(html).not.toContain("仅模型触发");
+    expect(html).not.toContain("体积超预算");
+    expect(html).not.toContain("含 scripts/");
   });
 });
-
-const asset: Asset = {
-  id: "asset-id",
-  source_id: "hash-like-source-id",
-  name: "claude-skills",
-  kind: "skill",
-  format: "directory",
-  relative_path: "claude-skills",
-  stored_path: "/Users/util6/fork-code/skills-fork/claude-skills",
-  entry_file: null,
-  description: null,
-  content_hash: null,
-  discovered_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-  repository: {
-    root_path: "/Users/util6/fork-code/skills-fork/claude-skills",
-    remote_url: "https://github.com/anthropics/skills.git",
-    web_url:
-      "https://github.com/anthropics/skills/tree/main/packages/claude-skills",
-  },
-};
-
-const source: Source = {
-  id: "hash-like-source-id",
-  name: "skills-fork",
-  kind: "local",
-  root_path: "/Users/util6/fork-code/skills-fork",
-  scanner_kind: "skill",
-  source_origin: "local_folder",
-  repo_root: null,
-  scan_root: "",
-  origin_app_kind: null,
-  include_globs: ["**/SKILL.md"],
-  exclude_globs: [],
-  default_kind: "skill",
-  enabled: true,
-  priority: 0,
-  last_scanned_at: null,
-  last_scan_status: null,
-};

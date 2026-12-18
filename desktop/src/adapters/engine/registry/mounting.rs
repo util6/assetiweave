@@ -3,6 +3,22 @@
 use super::types::*;
 use crate::backend::application::AppService;
 
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+pub(crate) struct ReconcileTargetParams {
+    #[serde(default, alias = "targetId")]
+    pub target_id: Option<String>,
+    #[serde(default, alias = "dryRun")]
+    pub dry_run: Option<bool>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub(crate) struct MigrateTargetToManifestParams {
+    #[serde(alias = "targetId")]
+    pub target_id: String,
+    #[serde(default, alias = "dryRun")]
+    pub dry_run: Option<bool>,
+}
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "profile.list",
@@ -290,5 +306,64 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("strategy", "Optional deployment strategy"),
         ],
         None
+    ),
+    command!(
+        "reconcile_target",
+        "reconcile_target",
+        "Reconcile a target profile or all target profiles with desired Skill mounts",
+        Write,
+        App,
+        true,
+        ReconcileTargetParams,
+        ServiceAsync => |service, params| {
+            let dry_run = params.dry_run.unwrap_or(false);
+            if let Some(id) = params
+                .target_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+            {
+                Ok(vec![service.reconcile_target(id, dry_run).await?])
+            } else {
+                service.reconcile_all_targets(dry_run).await
+            }
+        },
+        &[
+            param!("target_id", "Optional target identifier", ["targetId"]),
+            param!("dry_run", "Preview reconcile without writing filesystem", ["dryRun"]),
+        ],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "migrate_target_to_manifest",
+        "migrate_target_to_manifest",
+        "Migrate a legacy symlink target to manifest reference projection mode",
+        Write,
+        App,
+        true,
+        MigrateTargetToManifestParams,
+        ServiceAsync => |service, params| service
+            .migrate_target_to_manifest(&params.target_id, params.dry_run.unwrap_or(false))
+            .await,
+        &[
+            param!("target_id", "Target identifier", ["targetId"]),
+            param!("dry_run", "Preview migration without mutating filesystem", ["dryRun"]),
+        ],
+        None,
+        since: "0.7.0", deprecated: false
+    ),
+    command!(
+        "diagnose_skill_health",
+        "diagnose_skill_health",
+        "Diagnose Skill target, source, and metadata health",
+        Read,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.diagnose_skill_health().await,
+        &[],
+        None,
+        since: "0.7.0", deprecated: false
     ),
 ];

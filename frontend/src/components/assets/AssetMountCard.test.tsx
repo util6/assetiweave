@@ -89,6 +89,36 @@ describe("AssetMountCard", () => {
     expect(html).toContain("~/.codex/skills");
     expect(html).not.toContain("/tmp/codex/skills");
   });
+
+  it("renders manifest_reference strategy pill, workspace scope pill, and projection path", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <AssetMountCard
+          asset={skillAsset}
+          mountStatus={{
+            ...mountedStatus,
+            drift_reason: "legacy symlink detected",
+          }}
+          onToggle={vi.fn()}
+          profile={{
+            ...profile,
+            id: "antigravity",
+            name: "Antigravity",
+            app_kind: "antigravity",
+            scope: "workspace",
+            deployment_strategy: "manifest_reference",
+            projection_path: "/workspace/.gemini/skills",
+          }}
+          shortcut={shortcut}
+        />
+      </I18nProvider>,
+    );
+
+    expect(html).toContain("清单投影");
+    expect(html).toContain("工作区");
+    expect(html).toContain("/workspace/.gemini/skills");
+    expect(html).toContain('title="legacy symlink detected"');
+  });
 });
 
 const skillAsset: Asset = {

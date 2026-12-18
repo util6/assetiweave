@@ -1,32 +1,35 @@
 import { Code2, Save } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
+import { useI18n } from "../../i18n/I18nProvider";
+import type { SkillBackupTaskSnapshot } from "../../services/catalog";
+import { DEFAULT_GROUP_COLOR_HEX } from "../../theme/themes";
+import type { Asset, AssetGroup, AssetGroupDetail } from "../../types";
+import { getBackupableSkillAssetsByIds } from "../../utils/skillBackup";
 import {
   isSkillBackupRunning,
   SkillBackupButtonContent,
   SkillBackupInlineProgress,
 } from "../backup/SkillBackupProgress";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Switch } from "../ui/switch";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { TruncatedText } from "../foundation/TruncatedText";
-import { useI18n } from "../../i18n/I18nProvider";
-import type { SkillBackupTaskSnapshot } from "../../services/catalog";
-import { DEFAULT_GROUP_COLOR_HEX } from "../../theme/themes";
-import { isHexColor } from "../../theme/colorValidation";
-import type { Asset, AssetGroup, AssetGroupDetail } from "../../types";
-import { getBackupableSkillAssetsByIds } from "../../utils/skillBackup";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import {
-  AssetPickerHeader,
-  AssetPickerText,
-  GroupField,
-} from "./SkillGroupFormPrimitives";
+  filterGroupSkillAssets,
+  GroupAssetPickerList,
+  GroupColorPickerField,
+  GroupEnabledSwitchField,
+  GroupIconGlyphPreview,
+  GroupIconSvgEditorDialog,
+  GroupNameDescriptionFields,
+  useGroupIconSvgEditorState,
+} from "./SkillGroupFormFields";
+import { AssetPickerHeader, GroupField } from "./SkillGroupFormPrimitives";
 import {
   type GroupFormValues,
   groupFormResolver,
   groupValuesToInput,
-  parseGroupIconSvgInput,
 } from "./groupFormSchema";
 
 interface SkillGroupEditDialogProps {
@@ -76,47 +79,58 @@ export function SkillGroupEditDialog({
   const [manualAssetIds, setManualAssetIds] = useState<Set<string>>(
     () => new Set(detail?.manual_asset_ids ?? []),
   );
-  const [svgEditorOpen, setSvgEditorOpen] = useState(false);
-  const [svgDraft, setSvgDraft] = useState("");
-  const [svgError, setSvgError] = useState("");
 
   const name = watch("name");
   const description = watch("description");
   const color = watch("color");
   const displayIcon = watch("displayIcon");
   const iconSvg = watch("iconSvg");
-  const enabled = watch("enabled");
+
+  const {
+    svgEditorOpen,
+    svgDraft,
+    svgError,
+    setSvgDraft,
+    openSvgEditor,
+    closeSvgEditor,
+    saveIconSvg,
+    clearIconSvg,
+    resetSvgEditor,
+  } = useGroupIconSvgEditorState(iconSvg, setValue, t);
 
   const skillAssets = useMemo(
-    () => assets.filter((asset) => asset.kind === "skill"),
+    () =>
+      assets
+        .filter((asset) => asset.kind === "skill")
+        .sort((left, right) => left.name.localeCompare(right.name)),
     [assets],
   );
-  const skillAssetsById = useMemo(
-    () => new Map(skillAssets.map((asset) => [asset.id, asset])),
-    [skillAssets],
-  );
   const filteredAssets = useMemo(
-    () => filterAssets(skillAssets, query),
+    () => filterGroupSkillAssets(skillAssets, query),
     [query, skillAssets],
   );
   const ruleAssetIds = useMemo(
     () =>
       new Set(
-        detail?.members
+        (detail?.members ?? [])
           .filter(
             (member) =>
               member.origin === "rule" || member.origin === "manual_and_rule",
           )
-          .map((member) => member.asset_id) ?? [],
+          .map((member) => member.asset_id),
       ),
-    [detail],
+    [detail?.members],
+  );
+  const skillAssetsById = useMemo(
+    () => new Map(skillAssets.map((asset) => [asset.id, asset])),
+    [skillAssets],
   );
   const draftMemberAssetIds = useMemo(() => {
-    const assetIds = new Set<string>(ruleAssetIds);
-    for (const assetId of manualAssetIds) {
-      assetIds.add(assetId);
+    const memberIds = new Set<string>(manualAssetIds);
+    for (const assetId of ruleAssetIds) {
+      memberIds.add(assetId);
     }
-    return [...assetIds];
+    return [...memberIds];
   }, [manualAssetIds, ruleAssetIds]);
   const backupAssets = useMemo(
     () => getBackupableSkillAssetsByIds(skillAssetsById, draftMemberAssetIds),
@@ -137,10 +151,8 @@ export function SkillGroupEditDialog({
     });
     setManualAssetIds(new Set(detail.manual_asset_ids ?? []));
     setQuery("");
-    setSvgEditorOpen(false);
-    setSvgDraft("");
-    setSvgError("");
-  }, [detail, reset]);
+    resetSvgEditor();
+  }, [detail, reset, resetSvgEditor]);
 
   if (!detail) {
     return null;
@@ -150,41 +162,6 @@ export function SkillGroupEditDialog({
     backupAssetCount > 0
       ? t("backup.action.backupCount", { count: backupAssetCount })
       : t("backup.action.allInDirectory");
-
-  function openSvgEditor() {
-    setSvgDraft(iconSvg ? JSON.stringify(iconSvg, null, 2) : "");
-    setSvgError("");
-    setSvgEditorOpen(true);
-  }
-
-  function closeSvgEditor() {
-    setSvgEditorOpen(false);
-    setSvgDraft("");
-    setSvgError("");
-  }
-
-  function saveIconSvg() {
-    const input = svgDraft.trim();
-    if (!input) {
-      setValue("iconSvg", null, { shouldDirty: true });
-      closeSvgEditor();
-      return;
-    }
-
-    const result = parseGroupIconSvgInput(input);
-    if (result) {
-      setValue("iconSvg", result, { shouldDirty: true });
-      closeSvgEditor();
-      return;
-    }
-
-    setSvgError(t("group.icon.svgError"));
-  }
-
-  function clearIconSvg() {
-    setValue("iconSvg", null, { shouldDirty: true });
-    closeSvgEditor();
-  }
 
   const onSubmitValid = async (values: GroupFormValues) => {
     if (!detail) {
@@ -263,8 +240,6 @@ export function SkillGroupEditDialog({
     </>
   );
 
-  const { ref: nameFormRef, ...nameRegisterRest } = register("name");
-
   return (
     <>
       <DialogFrame
@@ -288,37 +263,13 @@ export function SkillGroupEditDialog({
             <div className="grid grid-cols-[17rem_minmax(0,1fr)] gap-4 max-[760px]:grid-cols-1">
               <div className="grid gap-3 rounded-xl border border-theme-card-border bg-theme-card-header/45 p-4">
                 <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="grid size-16 shrink-0 place-items-center rounded-xl border text-title-md font-bold shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.5)]"
-                    style={{
-                      borderColor: `${color}66`,
-                      backgroundColor: `${color}1f`,
-                      color,
-                    }}
-                  >
-                    {iconSvg && iconSvg.paths.length > 0 ? (
-                      <svg
-                        aria-hidden="true"
-                        className="size-8"
-                        fill="currentColor"
-                        viewBox={iconSvg.view_box ?? "0 0 24 24"}
-                      >
-                        {iconSvg.paths.map((path, index) => (
-                          <path
-                            clipRule={path.clip_rule}
-                            d={path.d}
-                            fillRule={path.fill_rule}
-                            key={`${path.d}-${index}`}
-                          />
-                        ))}
-                      </svg>
-                    ) : displayIcon.trim() ? (
-                      displayIcon.trim().slice(0, 4)
-                    ) : (
-                      <Save size={24} />
-                    )}
-                  </span>
+                  <GroupIconGlyphPreview
+                    color={color}
+                    displayIcon={displayIcon}
+                    fallbackIcon={<Save size={24} />}
+                    iconSvg={iconSvg}
+                    size="lg"
+                  />
                   <div className="min-w-0">
                     <TruncatedText
                       as="p"
@@ -336,90 +287,31 @@ export function SkillGroupEditDialog({
                     </TruncatedText>
                   </div>
                 </div>
-                <Controller
+                <GroupEnabledSwitchField
+                  busy={busy}
+                  className="flex h-10 w-full items-center justify-between gap-3 rounded-xl border border-theme-control-border bg-theme-control px-3"
                   control={control}
-                  name="enabled"
-                  render={({ field }) => (
-                    <label className="flex h-10 w-full items-center justify-between gap-3 rounded-xl border border-theme-control-border bg-theme-control px-3">
-                      <Switch
-                        checked={field.value}
-                        disabled={busy}
-                        onCheckedChange={field.onChange}
-                      />
-                      <span className="whitespace-nowrap text-body-sm text-on-surface-variant">
-                        {t("group.field.enabled")}
-                      </span>
-                    </label>
-                  )}
+                  label={t("group.field.enabled")}
                 />
               </div>
 
               <div className="grid min-w-0 gap-4">
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 max-[760px]:grid-cols-1">
-                  <GroupField
-                    error={
-                      errors.name
-                        ? t("group.form.error.nameRequired")
-                        : undefined
-                    }
-                    label={t("group.field.name")}
-                  >
-                    <Input
-                      {...nameRegisterRest}
-                      disabled={busy}
-                      ref={(element) => {
-                        nameFormRef(element);
-                        nameInputRef.current = element;
-                      }}
-                    />
-                  </GroupField>
-                  <GroupField label={t("group.field.description")}>
-                    <Input {...register("description")} disabled={busy} />
-                  </GroupField>
+                  <GroupNameDescriptionFields
+                    busy={busy}
+                    errors={errors}
+                    nameInputRef={nameInputRef}
+                    register={register}
+                    t={t}
+                  />
                 </div>
 
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(18rem,1.1fr)] items-end gap-3 max-[900px]:grid-cols-1">
-                  <Controller
+                  <GroupColorPickerField
+                    busy={busy}
                     control={control}
-                    name="color"
-                    render={({ field }) => (
-                      <GroupField
-                        error={
-                          errors.color
-                            ? t("group.form.error.colorInvalid")
-                            : undefined
-                        }
-                        label={t("group.field.colorCode")}
-                      >
-                        <div className="flex h-10 items-center gap-2 rounded-xl border border-theme-control-border bg-theme-control px-2 transition-[background-color,border-color,box-shadow,color] duration-200 focus-within:border-primary-strong/60">
-                          <input
-                            aria-label={t("group.field.color")}
-                            className="size-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
-                            disabled={busy}
-                            onChange={(event) => {
-                              field.onChange(event.target.value.toLowerCase());
-                            }}
-                            type="color"
-                            value={
-                              isHexColor(field.value)
-                                ? field.value
-                                : DEFAULT_GROUP_COLOR_HEX
-                            }
-                          />
-                          <Input
-                            aria-label={t("group.field.colorCode")}
-                            className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-code-md focus:border-transparent"
-                            disabled={busy}
-                            maxLength={7}
-                            onBlur={field.onBlur}
-                            onChange={(event) =>
-                              field.onChange(event.target.value)
-                            }
-                            value={field.value}
-                          />
-                        </div>
-                      </GroupField>
-                    )}
+                    errors={errors}
+                    t={t}
                   />
 
                   <GroupField label={t("group.field.icon")}>
@@ -461,113 +353,28 @@ export function SkillGroupEditDialog({
               totalCount={skillAssets.length}
             />
 
-            <div className="grid max-h-72 gap-2 overflow-y-auto">
-              {filteredAssets.length === 0 ? (
-                <div className="rounded-xl border border-theme-card-border bg-theme-card/35 px-4 py-8 text-center text-body-sm text-on-surface-variant">
-                  {t("group.assets.empty")}
-                </div>
-              ) : (
-                filteredAssets.map((asset) => {
-                  const isManual = manualAssetIds.has(asset.id);
-                  const isRule = ruleAssetIds.has(asset.id);
-                  const selected = isManual || isRule;
-                  return (
-                    <label
-                      className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-theme-card-border bg-theme-card/65 px-3 py-2 transition-[background-color,border-color,box-shadow,color] duration-200 hover:border-primary-strong/45"
-                      key={asset.id}
-                    >
-                      <span className="flex items-center gap-3">
-                        <input
-                          checked={selected}
-                          className="size-4 rounded border-theme-control-border accent-primary"
-                          disabled={busy}
-                          onChange={() => toggleManualAsset(asset.id)}
-                          type="checkbox"
-                        />
-                        <AssetPickerText asset={asset} />
-                      </span>
-                      {isRule && (
-                        <span className="rounded border border-primary-strong/35 bg-primary/10 px-2 py-0.5 text-label-sm font-semibold uppercase text-primary">
-                          {t("group.origin.rule")}
-                        </span>
-                      )}
-                    </label>
-                  );
-                })
-              )}
-            </div>
+            <GroupAssetPickerList
+              assets={filteredAssets}
+              busy={busy}
+              onToggleAsset={toggleManualAsset}
+              ruleAssetIds={ruleAssetIds}
+              selectedAssetIds={manualAssetIds}
+              t={t}
+            />
           </section>
         </form>
       </DialogFrame>
 
-      {svgEditorOpen && (
-        <DialogFrame
-          closeLabel={t("group.icon.closeSvg")}
-          footer={
-            <>
-              <Button onClick={clearIconSvg} type="button" variant="ghost">
-                {t("group.icon.clearSvg")}
-              </Button>
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={closeSvgEditor}
-                  type="button"
-                  variant="outline"
-                >
-                  {t("group.icon.cancelSvg")}
-                </Button>
-                <Button onClick={saveIconSvg} type="button">
-                  {t("group.icon.saveSvg")}
-                </Button>
-              </div>
-            </>
-          }
-          footerClassName="justify-between"
-          icon={<Code2 size={18} />}
-          iconClassName="border-primary-strong/25 bg-primary/15 text-primary"
-          onClose={closeSvgEditor}
-          containerClassName="px-6"
-          layer="nested"
-          size="xl"
-          title={t("group.icon.svgEditorTitle")}
-        >
-          <div className="flex min-h-0 flex-col gap-3">
-            <p className="text-body-sm text-on-surface-variant">
-              {t("group.icon.svgEditorDescription")}
-            </p>
-            <label className="flex min-h-0 flex-1 flex-col gap-2">
-              <span className="text-label-caps uppercase text-outline">
-                {t("group.icon.svgInput")}
-              </span>
-              <textarea
-                aria-label={t("group.icon.svgInput")}
-                className="min-h-80 resize-y rounded-xl border border-theme-control-border bg-theme-control px-3 py-3 font-mono text-code-md text-on-surface outline-none transition-[background-color,border-color,box-shadow,color] duration-200 placeholder:text-outline focus:border-primary-strong/60"
-                onChange={(event) => setSvgDraft(event.target.value)}
-                placeholder={t("group.icon.svgPlaceholder")}
-                spellCheck={false}
-                value={svgDraft}
-              />
-            </label>
-            {svgError && (
-              <p className="text-body-sm text-status-remove">{svgError}</p>
-            )}
-          </div>
-        </DialogFrame>
-      )}
+      <GroupIconSvgEditorDialog
+        onClear={clearIconSvg}
+        onClose={closeSvgEditor}
+        onDraftChange={setSvgDraft}
+        onSave={saveIconSvg}
+        open={svgEditorOpen}
+        svgDraft={svgDraft}
+        svgError={svgError}
+        t={t}
+      />
     </>
-  );
-}
-
-function filterAssets(assets: Asset[], query: string) {
-  const normalizedQuery = query.trim().toLowerCase();
-  if (!normalizedQuery) {
-    return assets;
-  }
-
-  return assets.filter((asset) =>
-    [asset.name, asset.description ?? "", asset.relative_path]
-      .join(" ")
-      .toLowerCase()
-      .includes(normalizedQuery),
   );
 }

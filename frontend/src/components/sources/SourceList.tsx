@@ -23,6 +23,7 @@ export function SourceList({
   onEdit,
   onEditAsset,
   onAssetReveal,
+  onRehydrate,
   onReveal,
   onSetSourceMountProfile,
   onSplit,
@@ -42,6 +43,7 @@ export function SourceList({
   onEdit: (source: Source) => void;
   onEditAsset: (asset: Asset) => void;
   onAssetReveal: (path: string) => void;
+  onRehydrate?: (source: Source) => void;
   onReveal: (path: string) => void;
   onSetSourceMountProfile: (
     assetIds: string[],
@@ -130,6 +132,7 @@ export function SourceList({
           onEdit={() => onEdit(source)}
           onEditAsset={onEditAsset}
           onAssetReveal={onAssetReveal}
+          onRehydrate={onRehydrate ? () => onRehydrate(source) : undefined}
           onReveal={() => onReveal(source.root_path)}
           onSetSourceMountProfile={onSetSourceMountProfile}
           onSplit={onSplit ? () => onSplit(source) : undefined}

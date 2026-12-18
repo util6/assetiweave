@@ -37,6 +37,11 @@ import { getAssetMountSummaryState } from "../../utils/mountState";
 import { displayAssetPath } from "../../utils/path";
 import { defaultAppShortcut, displayProfilePath } from "../../utils/profile";
 import { kindBadgeClass } from "../../utils/styles";
+import {
+  TargetLifecycleActions,
+  TargetProjectionPathLine,
+  TargetStrategyBadges,
+} from "./TargetStrategyBadges";
 
 export type MountScopeKind = "source" | "group";
 
@@ -88,6 +93,8 @@ export function AppMountColumnView({
   onBackupSkill,
   onDeleteProfile,
   onEditProfile,
+  onMigrateToManifest,
+  onReconcileTarget,
   onRevealPath,
   onSelectProfile,
   onSelectScope,
@@ -107,6 +114,8 @@ export function AppMountColumnView({
   onBackupSkill: (asset: Asset) => Promise<void>;
   onDeleteProfile: (profile: TargetProfile) => void;
   onEditProfile: (profile: TargetProfile) => void;
+  onMigrateToManifest?: (profile: TargetProfile) => void;
+  onReconcileTarget?: (profile: TargetProfile) => void;
   onRevealPath: (path: string) => void;
   onSelectProfile: (profileId: string) => void;
   onSelectScope: (scopeId: string) => void;
@@ -131,6 +140,15 @@ export function AppMountColumnView({
   });
   const shortcut = shortcutForProfile(selectedProfile, appShortcuts);
   const defaultSelectedApp = isDefaultAppProfileId(selectedProfile.id);
+  const selectedProfileStatuses = [...mountStatusesByAssetId.values()]
+    .flat()
+    .filter((status) => status.profile_id === selectedProfile.id);
+  const selectedHasDrift = selectedProfileStatuses.some(
+    (status) =>
+      status.state === "conflict" ||
+      status.state === "broken" ||
+      Boolean(status.drift_reason),
+  );
 
   return (
     <FoundationPanel
@@ -208,6 +226,9 @@ export function AppMountColumnView({
                     <TruncatedText className="mt-1 font-mono text-body-sm text-outline">
                       {displayProfilePath(profile)}
                     </TruncatedText>
+                    <div className="mt-1.5">
+                      <TargetStrategyBadges compact profile={profile} />
+                    </div>
                   </span>
                 </button>
               );
@@ -227,6 +248,18 @@ export function AppMountColumnView({
             onDangerAction={() => onDeleteProfile(selectedProfile)}
             title={selectedProfile.name}
           />
+          <div className="shrink-0 space-y-2 border-b border-theme-card-border/60 px-3 py-2.5">
+            <TargetStrategyBadges compact profile={selectedProfile} />
+            <TargetProjectionPathLine profile={selectedProfile} />
+            <TargetLifecycleActions
+              busy={busy}
+              hasDrift={selectedHasDrift}
+              onMigrateToManifest={onMigrateToManifest}
+              onReconcileTarget={onReconcileTarget}
+              profile={selectedProfile}
+              statuses={selectedProfileStatuses}
+            />
+          </div>
           <ScopeList
             mountStatusesByAssetId={mountStatusesByAssetId}
             onSelectScope={onSelectScope}

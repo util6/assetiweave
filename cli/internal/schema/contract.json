@@ -84,6 +84,9 @@
     "mount_asset_mount",
     "unmount_asset_mount",
     "set_asset_mount",
+    "reconcile_target",
+    "migrate_target_to_manifest",
+    "diagnose_skill_health",
     "source.list",
     "source.add",
     "source.remove",
@@ -129,6 +132,7 @@
     "delete_asset",
     "scan_sources",
     "scan_skill_sources",
+    "rehydrate_skills",
     "prompt.optimization.run",
     "prompt.optimization.availability",
     "list_agent_catalog",
@@ -2728,6 +2732,25 @@
                 ],
                 "default": null
               },
+              "scope": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "global",
+                  "workspace",
+                  null
+                ],
+                "default": null
+              },
+              "workspace_root": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
               "target_paths": {
                 "type": [
                   "array",
@@ -2765,6 +2788,7 @@
                   "null"
                 ],
                 "enum": [
+                  "manifest_reference",
                   "symlink_to_source",
                   "copy_to_target",
                   "render",
@@ -2772,6 +2796,20 @@
                   "config_merge",
                   null
                 ]
+              },
+              "manifest_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "projection_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
               },
               "enabled": {
                 "type": [
@@ -2978,6 +3016,20 @@
                 "type": "string",
                 "default": ""
               },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "global",
+                  "workspace"
+                ],
+                "default": "global"
+              },
+              "workspace_root": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "target_paths": {
                 "type": "array",
                 "items": {
@@ -3013,11 +3065,36 @@
               "deployment_strategy": {
                 "type": "string",
                 "enum": [
+                  "manifest_reference",
                   "symlink_to_source",
                   "copy_to_target",
                   "render",
                   "append",
                   "config_merge"
+                ]
+              },
+              "manifest_path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projection_path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_reconciled_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_reconcile_status": {
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
               "enabled": {
@@ -3992,6 +4069,7 @@
               "null"
             ],
             "enum": [
+              "manifest_reference",
               "symlink_to_source",
               "copy_to_target",
               "render",
@@ -4009,6 +4087,107 @@
       },
       "cli": null,
       "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "reconcile_target",
+      "canonical_method": "reconcile_target",
+      "description": "Reconcile a target profile or all target profiles with desired Skill mounts",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": true,
+      "params_schema": {
+        "properties": {
+          "target_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional target identifier",
+            "aliases": [
+              "targetId"
+            ]
+          },
+          "dry_run": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Preview reconcile without writing filesystem",
+            "aliases": [
+              "dryRun"
+            ]
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "migrate_target_to_manifest",
+      "canonical_method": "migrate_target_to_manifest",
+      "description": "Migrate a legacy symlink target to manifest reference projection mode",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": true,
+      "params_schema": {
+        "required": [
+          "target_id"
+        ],
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "description": "Target identifier",
+            "aliases": [
+              "targetId"
+            ]
+          },
+          "dry_run": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Preview migration without mutating filesystem",
+            "aliases": [
+              "dryRun"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "diagnose_skill_health",
+      "canonical_method": "diagnose_skill_health",
+      "description": "Diagnose Skill target, source, and metadata health",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.7.0",
       "deprecated": false
     },
     {
@@ -6051,6 +6230,51 @@
               "scan_root": {
                 "type": "string"
               },
+              "git_remote_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "git_branch": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "git_commit_sha": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "git_last_fetched_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "git_sync_status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "clean",
+                  "dirty",
+                  "ahead",
+                  "behind",
+                  "diverged",
+                  "unreachable",
+                  "missing_local",
+                  null
+                ],
+                "default": null
+              },
               "origin_app_kind": {
                 "type": [
                   "string",
@@ -6324,6 +6548,59 @@
       },
       "cli": null,
       "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "rehydrate_skills",
+      "canonical_method": "rehydrate_skills",
+      "description": "Rehydrate missing Git Skill sources and upstream acquisitions",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "sourceId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "branch",
+                  "commit_sha"
+                ],
+                "default": "branch"
+              },
+              "dryRun": {
+                "type": "boolean",
+                "default": false
+              },
+              "reconcile": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "default": null,
+            "description": "Optional rehydrate parameters"
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.7.0",
       "deprecated": false
     },
     {

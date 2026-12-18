@@ -5,7 +5,7 @@ use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::system::TaskView;
 use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::domain::Source;
+use crate::backend::domain::{RehydrateParams, RehydrateResult, Source};
 use crate::backend::infrastructure::tasks::{CancelOutcome, TaskFilter, TaskKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -365,4 +365,14 @@ pub(crate) fn cancel_git_source_pull(
         .cancel_git_source_pull_for_tenant(&tenant_id, &task_id)?;
     let _ = app.emit(GIT_SOURCE_PULL_TASK_UPDATED_EVENT, &snapshot);
     Ok(snapshot)
+}
+
+#[tauri::command]
+pub(crate) async fn rehydrate_skills(
+    state: State<'_, AppState>,
+    params: Option<RehydrateParams>,
+) -> RuntimeAppResult<RehydrateResult> {
+    AppService::from_runtime(&state.runtime)
+        .rehydrate_skills(params.unwrap_or_default())
+        .await
 }

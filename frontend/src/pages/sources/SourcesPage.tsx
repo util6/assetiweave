@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { catalogKeys } from "../../app/query/catalogQueries";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
 import { useCatalogTasks } from "../../app/backgroundTasks/CatalogTaskProvider";
 import { notify } from "../../store/notifications/notificationStore";
@@ -44,6 +46,7 @@ import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import {
   deleteAsset,
   listSkillGroups,
+  rehydrateSkills,
   selectSourceDirectory,
   setSkillGroupManualMembers,
   updateAssetDescription,
@@ -106,6 +109,7 @@ export function SourcesPage({
   refreshingMountStatus: boolean;
 }) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   const { startBackup, task: backupTask } = useSkillBackup();
   const { sourceScan, startSourceScan } = useCatalogTasks();
   const sources = useSourcesController(
@@ -379,18 +383,46 @@ export function SourcesPage({
     }
   }
 
+  async function handleRehydrateSource(source: Source) {
+    setAssetActionBusy(true);
+    try {
+      const result = await rehydrateSkills({
+        sourceId: source.id,
+        mode: "branch",
+        dryRun: false,
+        reconcile: true,
+      });
+      await queryClient.invalidateQueries({ queryKey: catalogKeys.root() });
+      await onCatalogRefresh();
+      await onRefreshMountStatus();
+      notify.success(
+        t("source.rehydrate.success", {
+          skills: result.rescannedSkillCount,
+          sources: result.sources.length,
+        }),
+      );
+    } catch (error) {
+      notify.error(
+        t("source.rehydrate.failed", { message: errorMessage(error) }),
+      );
+    } finally {
+      setAssetActionBusy(false);
+    }
+  }
+
   const sourceListNode = (
     <SourceList
       appShortcuts={appShortcuts}
       assetMountStatuses={assetMountStatuses}
       assets={sources.sourceAssets}
-      busy={sources.busy}
+      busy={sources.busy || assetActionBusy}
       expandedAssetIds={expandedAssetIds}
       onDelete={setDeletingSource}
       onDeleteAsset={setDeletingAsset}
       onEdit={setEditingSource}
       onEditAsset={setEditingAsset}
       onAssetReveal={onAssetReveal}
+      onRehydrate={(source) => void handleRehydrateSource(source)}
       onReveal={(path) => void sources.revealPath(path)}
       onSetSourceMountProfile={(assetIds, profileId, enabled) =>
         void onSetSourceMountProfile(assetIds, profileId, enabled)

@@ -3,6 +3,12 @@
 use super::types::*;
 use crate::backend::application::AppService;
 
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+pub(crate) struct RehydrateSkillsCommandParams {
+    #[serde(default)]
+    pub params: Option<crate::backend::domain::RehydrateParams>,
+}
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "source.list",
@@ -641,5 +647,18 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         ServiceAsync => |service, _params| service.scan_skill_sources().await,
         &[],
         None
+    ),
+    command!(
+        "rehydrate_skills",
+        "rehydrate_skills",
+        "Rehydrate missing Git Skill sources and upstream acquisitions",
+        Write,
+        App,
+        false,
+        RehydrateSkillsCommandParams,
+        ServiceAsync => |service, cmd| service.rehydrate_skills(cmd.params.unwrap_or_default()).await,
+        &[param!("params", "Optional rehydrate parameters")],
+        None,
+        since: "0.7.0", deprecated: false
     ),
 ];

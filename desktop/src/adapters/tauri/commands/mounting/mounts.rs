@@ -3,7 +3,10 @@ use tauri::State;
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::domain::PhysicalMountStateDto;
+use crate::backend::domain::{
+    MigrateTargetToManifestResult, PhysicalMountStateDto, SkillDoctorReport,
+    TargetReconcileResult,
+};
 
 #[tauri::command]
 pub(crate) async fn list_asset_mounts(
@@ -157,4 +160,39 @@ pub(crate) async fn set_asset_mount(
         );
     }
     result
+}
+
+#[tauri::command]
+pub(crate) async fn reconcile_target(
+    state: State<'_, AppState>,
+    target_id: Option<String>,
+    dry_run: Option<bool>,
+) -> RuntimeAppResult<Vec<TargetReconcileResult>> {
+    let dry_run = dry_run.unwrap_or(false);
+    let service = AppService::from_runtime(&state.runtime);
+    if let Some(id) = target_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        Ok(vec![service.reconcile_target(id, dry_run).await?])
+    } else {
+        service.reconcile_all_targets(dry_run).await
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn migrate_target_to_manifest(
+    state: State<'_, AppState>,
+    target_id: String,
+    dry_run: Option<bool>,
+) -> RuntimeAppResult<MigrateTargetToManifestResult> {
+    AppService::from_runtime(&state.runtime)
+        .migrate_target_to_manifest(&target_id, dry_run.unwrap_or(false))
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn diagnose_skill_health(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<SkillDoctorReport> {
+    AppService::from_runtime(&state.runtime)
+        .diagnose_skill_health()
+        .await
 }

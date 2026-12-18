@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
@@ -138,6 +140,79 @@ describe("SourceRow", () => {
     expect(html).toContain(
       '<button aria-label="显示来源目录" class="mt-2 block max-w-full text-left font-mono text-body-sm text-on-surface-variant transition-colors hover:text-primary" type="button"><span class="block min-w-0 truncate">~/code-space/skills</span></button>',
     );
+  });
+
+  it("renders git_repo remote URL, branch, sync status, missing_local rehydrate action, and app_local archive hint", () => {
+    const onRehydrate = vi.fn();
+    render(
+      <I18nProvider>
+        <SourceRow
+          appShortcuts={[]}
+          assets={[]}
+          busy={false}
+          expanded={false}
+          expandedAssetIds={new Set()}
+          mountStatusesByAssetId={new Map<string, AssetMountStatus[]>()}
+          onAssetReveal={vi.fn()}
+          onDelete={vi.fn()}
+          onDeleteAsset={vi.fn()}
+          onEdit={vi.fn()}
+          onEditAsset={vi.fn()}
+          onRehydrate={onRehydrate}
+          onReveal={vi.fn()}
+          onSetSourceMountProfile={vi.fn()}
+          onToggleAsset={vi.fn()}
+          onToggleExpanded={vi.fn()}
+          onToggleMount={vi.fn()}
+          profiles={[]}
+          source={{
+            ...source,
+            source_origin: "git_repo",
+            git_remote_url: "https://github.com/util6/agents.git",
+            git_branch: "main",
+            git_sync_status: "missing_local",
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByText("https://github.com/util6/agents.git"),
+    ).toBeDefined();
+    expect(screen.getByText("main")).toBeDefined();
+    expect(screen.getByText("本地目录缺失")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "一键恢复检出" }));
+    expect(onRehydrate).toHaveBeenCalledTimes(1);
+
+    const archiveHtml = renderToStaticMarkup(
+      <I18nProvider>
+        <SourceRow
+          appShortcuts={[]}
+          assets={[]}
+          busy={false}
+          expanded={false}
+          expandedAssetIds={new Set()}
+          mountStatusesByAssetId={new Map<string, AssetMountStatus[]>()}
+          onAssetReveal={vi.fn()}
+          onDelete={vi.fn()}
+          onDeleteAsset={vi.fn()}
+          onEdit={vi.fn()}
+          onEditAsset={vi.fn()}
+          onReveal={vi.fn()}
+          onSetSourceMountProfile={vi.fn()}
+          onToggleAsset={vi.fn()}
+          onToggleExpanded={vi.fn()}
+          onToggleMount={vi.fn()}
+          profiles={[]}
+          source={{
+            ...source,
+            kind: "import",
+            source_origin: "app_local",
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(archiveHtml).toContain("建议归档至仓库/备份库");
   });
 });
 

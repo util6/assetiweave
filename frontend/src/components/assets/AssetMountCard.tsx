@@ -1,5 +1,9 @@
 import clsx from "clsx";
 import { Check } from "lucide-react";
+import {
+  deploymentStrategyLabel,
+  targetScopeLabel,
+} from "../../i18n/domain";
 import { useI18n } from "../../i18n/I18nProvider";
 import { DEFAULT_ENTITY_ACCENT_HEX } from "../../theme/themes";
 import type { TranslationKey } from "../../i18n/messages";
@@ -45,9 +49,11 @@ export function AssetMountCard({
   const displayState = getMountDisplayState(mountStatus);
   const mounted = displayState === "mounted";
   const targetDir =
+    profile.projection_path ??
     mountStatus?.display_target_dir ??
     mountStatus?.target_dir ??
     displayProfilePath(profile);
+  const scope = profile.scope ?? "global";
 
   return (
     <button
@@ -71,7 +77,7 @@ export function AssetMountCard({
             }
           : undefined
       }
-      title={mountBlockedReason}
+      title={mountBlockedReason ?? mountStatus?.drift_reason ?? undefined}
       type="button"
     >
       {mounted && (
@@ -140,6 +146,23 @@ export function AssetMountCard({
           >
             {abbreviateHomePath(targetDir)}
           </TruncatedText>
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+            <span
+              className={clsx(
+                "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
+                profile.deployment_strategy === "manifest_reference"
+                  ? "border-primary-strong/30 bg-primary/10 text-primary"
+                  : "border-theme-control-border/65 bg-theme-control text-on-surface-variant",
+              )}
+            >
+              {deploymentStrategyLabel(profile.deployment_strategy, t)}
+            </span>
+            {scope === "workspace" && (
+              <span className="rounded-full border border-status-update/30 bg-status-update/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-status-update">
+                {targetScopeLabel(scope, t)}
+              </span>
+            )}
+          </div>
           <div className="mt-2 flex min-w-0 items-center gap-2">
             <span
               className={clsx(

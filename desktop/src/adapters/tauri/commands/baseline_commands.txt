@@ -78,6 +78,10 @@ toggle_asset_mount
 mount_asset_mount
 unmount_asset_mount
 set_asset_mount
+reconcile_target
+migrate_target_to_manifest
+diagnose_skill_health
+rehydrate_skills
 start_source_scan
 get_source_scan_task
 list_source_scan_tasks

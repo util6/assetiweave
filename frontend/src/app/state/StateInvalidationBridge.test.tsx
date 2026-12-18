@@ -143,6 +143,24 @@ describe("StateInvalidationBridge", () => {
     expect(invalidated(client, keys.settings)).toBe(false);
   });
 
+  it("invalidates only the skills/catalog cache for a skills event", async () => {
+    const { client, emit } = renderBridge().harness;
+    const keys = seedCaches(client);
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    await emit({ domains: ["skills"] });
+
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(invalidated(client, keys.catalog)).toBe(true));
+    expect(invalidated(client, keys.sessions)).toBe(false);
+    expect(invalidated(client, keys.usage)).toBe(false);
+    expect(invalidated(client, keys.adapters)).toBe(false);
+    expect(invalidated(client, keys.adapterPackages)).toBe(false);
+    expect(invalidated(client, keys.accounts)).toBe(false);
+    expect(invalidated(client, keys.settings)).toBe(false);
+    expect(invalidated(client, keys.providers)).toBe(false);
+  });
+
   it("ignores unknown domains without crashing and keeps serving later events", async () => {
     const { client, emit } = renderBridge().harness;
     const keys = seedCaches(client);
