@@ -89,7 +89,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
         && column_exists(pool, tables.parts, "content").await?;
 
     for chunk in parent_refs.chunks(REPAIR_BATCH_SIZE) {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = crate::backend::store::begin_immediate(pool).await?;
         for parent_ref in chunk {
             rewrite_parent_turn_reference_sqlx_tx(&mut tx, tables, parent_ref).await?;
         }
@@ -97,7 +97,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     }
 
     for chunk in pending.chunks(REPAIR_BATCH_SIZE) {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = crate::backend::store::begin_immediate(pool).await?;
         // 三段式推进：先把本批旧主键全部搬到临时值，再统一落终值，
         // 避免"某行的新主键正好是本批另一行还没让出的旧主键"这种换位冲突。
         for turn in chunk {

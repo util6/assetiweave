@@ -1,109 +1,14 @@
-use crate::backend::store::{StoreError, StoreResult};
-use sqlx::{
-    migrate::Migrator,
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
-    AssertSqlSafe, Row, SqlitePool,
+pub use super::database_pool::{
+    begin_immediate, begin_immediate_sqlx, begin_immediate_with_retry, open_migrated_database,
+    Database, DatabasePoolProfile,
 };
-use std::{path::Path, time::Duration};
+pub(super) use super::database_pool::connect_pool;
+use super::database_pool::run_optimizer_pragma;
+use crate::backend::store::{StoreError, StoreResult};
+use sqlx::{migrate::Migrator, AssertSqlSafe, Row, SqlitePool};
+use std::path::Path;
 
 pub(super) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
-
-/// 每连接页缓存：SQLite 的负值表示 KiB，即每连接约 16 MiB。
-const CONNECTION_CACHE_SIZE_KIB: i32 = -16_000;
-/// 每连接只读页映射上限 256 MiB。
-const CONNECTION_MMAP_SIZE_BYTES: u64 = 256 * 1024 * 1024;
-/// 单库 WAL 文件上限 64 MiB，超限截断而非无限增长。
-const CONNECTION_JOURNAL_SIZE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
-/// 每连接语句缓存条数。
-const CONNECTION_STATEMENT_CACHE_CAPACITY: usize = 256;
-/// `PRAGMA optimize=0x10002`：`0x00002` 只对缺统计或统计过期的表补跑 ANALYZE，
-/// `0x10000` 复用连接期间由查询规划器累积的「需要分析」标记，避免每次启动全库重扫。
-const OPTIMIZE_PRAGMA: &str = "PRAGMA optimize=0x10002";
-
-#[derive(Clone)]
-pub struct Database {
-    pool: SqlitePool,
-}
-
-impl Database {
-    pub fn from_pool(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
-    pub fn pool(&self) -> &SqlitePool {
-        &self.pool
-    }
-
-    #[cfg(test)]
-    pub async fn open_async(db_path: &Path) -> StoreResult<Self> {
-        let pool = open_migrated_pool(db_path).await?;
-        Ok(Self::from_pool(pool))
-    }
-
-    /// 开启 SQLite 原生立即写事务（`BEGIN IMMEDIATE`）。
-    pub async fn begin_immediate(&self) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
-        begin_immediate(&self.pool).await
-    }
-}
-
-/// 显式开启 SQLite 立即写事务（`BEGIN IMMEDIATE`）。
-///
-/// 在 WAL 模式下，默认 `BEGIN`（即 `BEGIN DEFERRED`）在先读后写时会遭遇快照过期与锁升级失败
-/// （`SQLITE_BUSY_SNAPSHOT (code: 517)`）。使用本函数可在事务第一条语句即申请 RESERVED 写锁，
-/// 锁定最新快照，彻底根除锁升级引发的快照冲突。
-pub async fn begin_immediate(
-    pool: &SqlitePool,
-) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
-    let conn = pool.acquire().await.map_err(StoreError::external)?;
-    sqlx::Transaction::begin(
-        conn,
-        Some(sqlx::SqlSafeStr::into_sql_str("BEGIN IMMEDIATE")),
-    )
-    .await
-    .map_err(StoreError::external)
-}
-
-#[cfg(test)]
-pub async fn migrate_database(db_path: &Path) -> StoreResult<()> {
-    let pool = open_migrated_pool(db_path).await?;
-    pool.close().await;
-    Ok(())
-}
-
-/// 构造连接池的连接选项。
-///
-/// 红线：`WAL` + `foreign_keys = ON` + `synchronous = NORMAL` 必须保持原值，
-/// 任何性能调优都不得以放宽持久性或引用完整性为代价。
-fn sqlite_pool_options(db_path: &Path) -> SqliteConnectOptions {
-    SqliteConnectOptions::new()
-        .filename(db_path)
-        .create_if_missing(true)
-        .foreign_keys(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(10))
-        .pragma("mmap_size", CONNECTION_MMAP_SIZE_BYTES.to_string())
-        .pragma("cache_size", CONNECTION_CACHE_SIZE_KIB.to_string())
-        .pragma(
-            "journal_size_limit",
-            CONNECTION_JOURNAL_SIZE_LIMIT_BYTES.to_string(),
-        )
-        .pragma("temp_store", "MEMORY")
-        .statement_cache_capacity(CONNECTION_STATEMENT_CACHE_CAPACITY)
-        // 连接关闭时顺手 `PRAGMA optimize`，把长时间运行累积的规划器标记落成统计。
-        .optimize_on_close(true, None)
-}
-
-/// 建池阶段累积一次优化器统计。
-///
-/// 必须在迁移与全部自愈路径跑完、schema 定型之后执行——统计只对最终形态有意义。
-async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
-    sqlx::query(OPTIMIZE_PRAGMA)
-        .execute(pool)
-        .await
-        .map_err(StoreError::external)?;
-    Ok(())
-}
 
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     #[cfg(any(test, feature = "test-support"))]
@@ -113,42 +18,39 @@ pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     open_migrated_pool_native(db_path).await
 }
 
-/// Native migration entry point that always replays every bundled migration.
-///
-/// Production binaries only use this path; test builds reach it directly to
-/// prove a from-zero database still converges to the same schema and ledger as
-/// the cached template clone.
+#[cfg(test)]
+pub async fn migrate_database(db_path: &Path) -> StoreResult<()> {
+    let pool = open_migrated_pool(db_path).await?;
+    pool.close().await;
+    Ok(())
+}
+
 pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<SqlitePool> {
     let pool = connect_pool(db_path).await?;
-
-    if is_untracked_legacy_database(&pool).await? {
-        upgrade_legacy_schema(&pool).await?;
-    }
-    repair_legacy_migration_ledger_versions(&pool).await?;
-    repair_known_modified_conversation_question_contract_migration(&pool).await?;
-    repair_known_modified_cleanup_util6_orphans_migration(&pool).await?;
-    repair_superseded_session_snapshot_migration(&pool).await?;
-    repair_superseded_skill_domain_convergence_migration(&pool).await?;
-    normalize_legacy_part_ids(&pool).await?;
-    MIGRATOR.run(&pool).await.map_err(StoreError::external)?;
-    // 迁移脚本算不出 SHA-256，轮次位置主键必须由 Rust 在迁移后就地重算并级联 Parts / FTS / 父引用。
-    crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(&pool)
-        .await?;
-    // ADR-0022：把存量 subagent / continuation 伪轮次原地折算成"完整父轮次 + 独立子代理会话"。
-    crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(&pool)
-        .await?;
-    super::path_convergence::converge_portable_paths(&pool).await?;
-    run_optimizer_pragma(&pool).await?;
+    run_migrations_and_repairs(&pool).await?;
     Ok(pool)
 }
 
-pub(super) async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
-    let options = sqlite_pool_options(db_path);
-    SqlitePoolOptions::new()
-        .max_connections(5)
-        .connect_with(options)
-        .await
-        .map_err(StoreError::external)
+pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult<()> {
+    if is_untracked_legacy_database(pool).await? {
+        upgrade_legacy_schema(pool).await?;
+    }
+    repair_legacy_migration_ledger_versions(pool).await?;
+    repair_known_modified_conversation_question_contract_migration(pool).await?;
+    repair_known_modified_cleanup_util6_orphans_migration(pool).await?;
+    repair_superseded_session_snapshot_migration(pool).await?;
+    repair_superseded_skill_domain_convergence_migration(pool).await?;
+    normalize_legacy_part_ids(pool).await?;
+    MIGRATOR.run(pool).await.map_err(StoreError::external)?;
+    // 迁移脚本算不出 SHA-256，轮次位置主键必须由 Rust 在迁移后就地重算并级联 Parts / FTS / 父引用。
+    crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(pool)
+        .await?;
+    // ADR-0022：把存量 subagent / continuation 伪轮次原地折算成"完整父轮次 + 独立子代理会话"。
+    crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(pool)
+        .await?;
+    super::path_convergence::converge_portable_paths(pool).await?;
+    run_optimizer_pragma(pool).await?;
+    Ok(())
 }
 
 async fn is_untracked_legacy_database(pool: &SqlitePool) -> StoreResult<bool> {
@@ -379,7 +281,7 @@ async fn repair_known_modified_cleanup_util6_orphans_migration(
         return Ok(());
     }
 
-    let mut transaction = pool.begin().await.map_err(StoreError::external)?;
+    let mut transaction = begin_immediate(pool).await?;
 
     // 自愈被旧版 0005 误伤的正常命令零件
     sqlx::query(
@@ -513,7 +415,7 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
     .map_err(StoreError::external)?;
 
     if !legacy_parts.is_empty() {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = begin_immediate(pool).await?;
         for (old_id, turn_id, part_index) in legacy_parts {
             let new_id =
                 crate::backend::domain::derive_part_id("conversation-part", &turn_id, part_index);
@@ -538,7 +440,7 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
         .map_err(StoreError::external)?;
 
         if !legacy_web_parts.is_empty() {
-            let mut tx = pool.begin().await.map_err(StoreError::external)?;
+            let mut tx = begin_immediate(pool).await?;
             for (old_id, turn_id, part_index) in legacy_web_parts {
                 let new_id =
                     crate::backend::domain::derive_part_id("web-record-part", &turn_id, part_index);

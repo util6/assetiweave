@@ -40,7 +40,7 @@ impl AppService {
         &self,
         params: ConversationSessionListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationSessionListItem>> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let adapter_id = params.adapter_id;
         let source_id = params.source_id;
         let query = params.query;
@@ -131,7 +131,7 @@ impl AppService {
         &self,
         params: ConversationSessionGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -211,7 +211,7 @@ impl AppService {
         &self,
         params: ConversationSessionListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationSessionListItem>> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let adapter_id = params.adapter_id;
         let source_id = params.source_id;
         let query = params.query;
@@ -278,7 +278,7 @@ impl AppService {
         &self,
         params: ConversationSessionGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let session_id = crate::backend::store::resolve_web_record_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -302,7 +302,7 @@ impl AppService {
         &self,
         session_id: &str,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let resolved_id =
             crate::backend::store::resolve_conversation_session_id_prefix_sqlx(pool, session_id)
                 .await?;
@@ -404,9 +404,11 @@ async fn resolve_body_match_session_ids(
         ConversationRecordKind::Web => "web",
     };
     // project_path 在 SQL 里是子串语义，交给外层的唯一筛选权威处理，索引侧不预先收窄。
-    if let Some(session_ids) = super::super::conversation_search::search_conversation_session_ids(
-        service.pool(),
-        &service.db_path,
+    if let Some(session_ids) =
+        super::super::conversation_search::search_conversation_session_ids_with_pools(
+            service.read_pool(),
+            service.db.write_pool().ok(),
+            &service.db_path,
         query,
         index_kind,
         adapter_id,

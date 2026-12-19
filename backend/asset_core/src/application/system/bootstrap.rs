@@ -77,7 +77,12 @@ impl AppService {
         }
         let _ = crate::backend::infrastructure::search::conversation::migrate_legacy_default_search_index_dir_if_needed(&db_path);
         purge_legacy_agent_market_cache_disk_files(&runtime_config.home_dir);
-        let pool = store::open_migrated_pool(&db_path).await?;
+        let profile = match role {
+            RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,
+            RuntimeRole::Cli => store::DatabasePoolProfile::Cli,
+        };
+        let db = store::open_migrated_database(&db_path, profile).await?;
+        let pool = db.write_pool()?.clone();
         ensure_app_library_dirs_at(&runtime_config.home_dir)?;
         // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
         // `open_migrated_pool` 内跑完（只改 id 与目录 url），这里补磁盘目录改名、
@@ -142,9 +147,9 @@ impl AppService {
             tracing::warn!(%error, "pricing ledger calibration skipped");
         }
 
-        let runtime = AppRuntime::bootstrap_with_config(
+        let runtime = AppRuntime::bootstrap_with_database(
             db_path.clone(),
-            pool,
+            db,
             target_catalog_dir,
             target_catalog,
             managed_conversation_adapters,

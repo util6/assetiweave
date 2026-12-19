@@ -196,7 +196,7 @@ pub async fn load_source_sqlx(pool: &SqlitePool, source_id: &str) -> StoreResult
 }
 
 pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResult<()> {
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     if !upsert_source_tx(&mut tx, source).await? {
         return Ok(());
     }
@@ -214,7 +214,7 @@ pub async fn persist_source_scan_result_sqlx(
     source: &Source,
     assets: &[crate::backend::domain::Asset],
 ) -> StoreResult<()> {
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     super::asset_repo::replace_source_assets_tx(&mut tx, &source.id, assets).await?;
     let _ = upsert_source_tx(&mut tx, source).await?;
     crate::backend::store::bump_state_revision_sqlx(
@@ -271,7 +271,7 @@ async fn upsert_source_tx(tx: &mut Transaction<'_, Sqlite>, source: &Source) -> 
 }
 
 pub async fn delete_source_sqlx(pool: &SqlitePool, id: &str) -> StoreResult<()> {
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let deleted = sqlx::query(sql::DELETE_SOURCE)
         .bind(id)
         .execute(&mut *tx)

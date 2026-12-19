@@ -10,7 +10,7 @@ impl AppService {
         &self,
         params: ConversationSessionExportParams,
     ) -> AppResult<Value> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -44,7 +44,7 @@ impl AppService {
         &self,
         params: ConversationSessionExportParams,
     ) -> AppResult<Value> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let session_id = crate::backend::store::resolve_web_record_session_id_prefix_sqlx(
             pool,
             &params.session_id,

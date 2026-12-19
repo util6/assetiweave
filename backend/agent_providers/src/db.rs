@@ -109,10 +109,14 @@ pub async fn open_control_plane_pool(
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(10));
+        .busy_timeout(Duration::from_secs(10))
+        .pragma("cache_size", "-1000")
+        .pragma("mmap_size", "0")
+        .pragma("temp_store", "MEMORY")
+        .statement_cache_capacity(32);
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(5)
+        .max_connections(1)
         .connect_with(options)
         .await?;
 
@@ -120,6 +124,45 @@ pub async fn open_control_plane_pool(
     MIGRATOR.run(&pool).await?;
     verify_foreign_key_integrity(&pool).await?;
     Ok(pool)
+}
+
+fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
+    let msg = err.to_string();
+    msg.contains("database is locked")
+        || msg.contains("code: 517")
+        || msg.contains("code: 5")
+        || msg.contains("busy")
+}
+
+/// Starts a WAL write transaction using `BEGIN IMMEDIATE` with lock-retry backoff.
+pub async fn begin_immediate(
+    pool: &SqlitePool,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {
+    const MAX_ATTEMPTS: usize = 5;
+    let mut attempt = 0usize;
+    loop {
+        attempt += 1;
+        let conn = match pool.acquire().await {
+            Ok(conn) => conn,
+            Err(err) if attempt < MAX_ATTEMPTS && is_retryable_lock_error(&err) => {
+                tokio::time::sleep(Duration::from_millis(50 + (attempt as u64) * 80)).await;
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+        match sqlx::Transaction::begin(
+            conn,
+            Some(sqlx::SqlSafeStr::into_sql_str("BEGIN IMMEDIATE")),
+        )
+        .await
+        {
+            Ok(tx) => return Ok(tx),
+            Err(err) if attempt < MAX_ATTEMPTS && is_retryable_lock_error(&err) => {
+                tokio::time::sleep(Duration::from_millis(50 + (attempt as u64) * 80)).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 /// Refuses to hand out a pool whose schema reports a dangling reference.

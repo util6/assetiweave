@@ -312,17 +312,48 @@ pub async fn search_conversation_session_ids(
     project_path: Option<&str>,
     aggregate_to_parent: bool,
 ) -> AppResult<Option<Vec<String>>> {
-    let state =
-        crate::backend::store::load_or_create_conversation_search_index_state_sqlx(pool).await?;
+    search_conversation_session_ids_with_pools(
+        pool,
+        Some(pool),
+        db_path,
+        query,
+        record_kind,
+        adapter_id,
+        source_id,
+        project_path,
+        aggregate_to_parent,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn search_conversation_session_ids_with_pools(
+    read_pool: &SqlitePool,
+    write_pool: Option<&SqlitePool>,
+    db_path: &Path,
+    query: &str,
+    record_kind: &str,
+    adapter_id: Option<&str>,
+    source_id: Option<&str>,
+    project_path: Option<&str>,
+    aggregate_to_parent: bool,
+) -> AppResult<Option<Vec<String>>> {
+    let Some(state) =
+        crate::backend::store::load_conversation_search_index_state_sqlx(read_pool).await?
+    else {
+        return Ok(None);
+    };
     if state.health.as_str() != "ready" || state.indexed_revision != Some(state.source_revision) {
         return Ok(None);
     }
     if !state.is_compatible() {
-        mark_index_unusable(
-            pool,
-            "conversation search index schema or tokenizer version is incompatible",
-        )
-        .await;
+        if let Some(wp) = write_pool {
+            mark_index_unusable(
+                wp,
+                "conversation search index schema or tokenizer version is incompatible",
+            )
+            .await;
+        }
         return Ok(None);
     }
     let Some(generation) = state.active_generation else {
@@ -331,11 +362,13 @@ pub async fn search_conversation_session_ids(
     let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
     let path = conversation_search_index_root(db_path).join(generation);
     if !path.is_dir() {
-        mark_index_unusable(
-            pool,
-            "active conversation search index generation is missing",
-        )
-        .await;
+        if let Some(wp) = write_pool {
+            mark_index_unusable(
+                wp,
+                "active conversation search index generation is missing",
+            )
+            .await;
+        }
         return Ok(None);
     }
     let request = ConversationSessionQuery {
@@ -354,11 +387,13 @@ pub async fn search_conversation_session_ids(
             Err(AppError::Validation(message))
         }
         Err(error) => {
-            mark_index_unusable(
-                pool,
-                &format!("cannot open conversation search index: {error}"),
-            )
-            .await;
+            if let Some(wp) = write_pool {
+                mark_index_unusable(
+                    wp,
+                    &format!("cannot open conversation search index: {error}"),
+                )
+                .await;
+            }
             Ok(None)
         }
     }
@@ -381,17 +416,60 @@ pub async fn search_ready_conversation_index(
     limit: usize,
     offset: usize,
 ) -> AppResult<Option<ConversationSearchMatches>> {
-    let state =
-        crate::backend::store::load_or_create_conversation_search_index_state_sqlx(pool).await?;
+    search_ready_conversation_index_with_pools(
+        pool,
+        Some(pool),
+        db_path,
+        query,
+        record_kind,
+        card_kinds,
+        semantic_roles,
+        include_prompts,
+        include_cards,
+        include_answers,
+        adapter_id,
+        source_id,
+        project_path,
+        limit,
+        offset,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn search_ready_conversation_index_with_pools(
+    read_pool: &SqlitePool,
+    write_pool: Option<&SqlitePool>,
+    db_path: &Path,
+    query: String,
+    record_kind: String,
+    card_kinds: Vec<String>,
+    semantic_roles: Vec<String>,
+    include_prompts: bool,
+    include_cards: bool,
+    include_answers: bool,
+    adapter_id: Option<String>,
+    source_id: Option<String>,
+    project_path: Option<String>,
+    limit: usize,
+    offset: usize,
+) -> AppResult<Option<ConversationSearchMatches>> {
+    let Some(state) =
+        crate::backend::store::load_conversation_search_index_state_sqlx(read_pool).await?
+    else {
+        return Ok(None);
+    };
     if state.health.as_str() != "ready" || state.indexed_revision != Some(state.source_revision) {
         return Ok(None);
     }
     if !state.is_compatible() {
-        mark_index_unusable(
-            pool,
-            "conversation search index schema or tokenizer version is incompatible",
-        )
-        .await;
+        if let Some(wp) = write_pool {
+            mark_index_unusable(
+                wp,
+                "conversation search index schema or tokenizer version is incompatible",
+            )
+            .await;
+        }
         return Ok(None);
     }
     let Some(generation) = state.active_generation else {
@@ -400,11 +478,13 @@ pub async fn search_ready_conversation_index(
     let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
     let path = conversation_search_index_root(db_path).join(generation);
     if !path.is_dir() {
-        mark_index_unusable(
-            pool,
-            "active conversation search index generation is missing",
-        )
-        .await;
+        if let Some(wp) = write_pool {
+            mark_index_unusable(
+                wp,
+                "active conversation search index generation is missing",
+            )
+            .await;
+        }
         return Ok(None);
     }
     let card_query = ConversationCardQuery {
@@ -427,11 +507,13 @@ pub async fn search_ready_conversation_index(
             Err(AppError::Validation(message))
         }
         Err(error) => {
-            mark_index_unusable(
-                pool,
-                &format!("cannot open conversation search index: {error}"),
-            )
-            .await;
+            if let Some(wp) = write_pool {
+                mark_index_unusable(
+                    wp,
+                    &format!("cannot open conversation search index: {error}"),
+                )
+                .await;
+            }
             Ok(None)
         }
     }

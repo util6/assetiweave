@@ -286,8 +286,25 @@ pub(crate) struct ExistingTurnSnapshot {
     pub parts: Vec<TriadPart>,
 }
 
+pub(crate) async fn load_existing_session_snapshot_sqlx(
+    pool: &sqlx::SqlitePool,
+    kind: ConversationRecordKind,
+    session_id: &str,
+) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
+    let mut conn = pool.acquire().await.map_err(StoreError::external)?;
+    load_existing_session_snapshot_with_conn(&mut conn, kind, session_id).await
+}
+
 pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
+    kind: ConversationRecordKind,
+    session_id: &str,
+) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
+    load_existing_session_snapshot_with_conn(tx, kind, session_id).await
+}
+
+pub(crate) async fn load_existing_session_snapshot_with_conn(
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
     session_id: &str,
 ) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
@@ -299,7 +316,7 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
             "SELECT source_fingerprint FROM conversation_sessions WHERE id = ?1",
         )
         .bind(session_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(StoreError::external)?
         .flatten()
@@ -320,7 +337,7 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
     );
     let turn_rows = sqlx::query(sqlx::AssertSqlSafe(turn_sql))
         .bind(session_id)
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
@@ -342,7 +359,7 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
         };
         let part_rows = sqlx::query(sqlx::AssertSqlSafe(part_sql))
             .bind(&turn_id)
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *conn)
             .await
             .map_err(StoreError::external)?;
 

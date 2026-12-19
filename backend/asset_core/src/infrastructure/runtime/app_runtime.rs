@@ -126,12 +126,32 @@ impl AppRuntime {
         builtin_conversation_adapters: Vec<ConversationAdapter>,
         config: Arc<super::config::RuntimeConfig>,
     ) -> InfraResult<Arc<Self>> {
+        Self::bootstrap_with_database(
+            db_path,
+            Database::from_pool(pool),
+            target_catalog_dir,
+            target_catalog,
+            builtin_conversation_adapters,
+            config,
+        )
+        .await
+    }
+
+    pub async fn bootstrap_with_database(
+        db_path: PathBuf,
+        db: Database,
+        target_catalog_dir: PathBuf,
+        target_catalog: TargetCatalog,
+        builtin_conversation_adapters: Vec<ConversationAdapter>,
+        config: Arc<super::config::RuntimeConfig>,
+    ) -> InfraResult<Arc<Self>> {
         let initial_settings =
-            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(&pool)
-                .await
-                .unwrap_or_else(|_| serde_json::json!({}));
+            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(
+                db.pool(),
+            )
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
-        let db = Database::from_pool(pool);
 
         let app_runtime = Arc::new(Self {
             db_path,
@@ -288,6 +308,12 @@ impl AppRuntime {
     }
     pub fn pool(&self) -> &sqlx::SqlitePool {
         self.db.pool()
+    }
+    pub fn read_pool(&self) -> &sqlx::SqlitePool {
+        self.db.read_pool()
+    }
+    pub fn write_pool(&self) -> crate::backend::store::StoreResult<&sqlx::SqlitePool> {
+        self.db.write_pool()
     }
     pub fn db_path(&self) -> &Path {
         &self.db_path

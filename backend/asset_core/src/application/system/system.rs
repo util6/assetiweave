@@ -84,8 +84,16 @@ impl AppService {
         self.db.pool()
     }
 
+    pub fn read_pool(&self) -> &sqlx::SqlitePool {
+        self.db.read_pool()
+    }
+
+    pub fn write_pool(&self) -> AppResult<&sqlx::SqlitePool> {
+        self.db.write_pool().map_err(AppError::from)
+    }
+
     pub async fn overview(&self) -> AppResult<AppOverview> {
-        let pool = self.db.pool();
+        let pool = self.read_pool();
         Ok(AppOverview {
             source_count: crate::backend::store::count_rows_sqlx(pool, "skill_sources")
                 .await

@@ -1,0 +1,184 @@
+use super::*;
+use sqlx::AssertSqlSafe;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn temp_db_path(label: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-db-pool-{label}-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    dir.join("app.db")
+}
+
+fn cleanup_db(db_path: &Path) {
+    if let Some(parent) = db_path.parent() {
+        let _ = std::fs::remove_dir_all(parent);
+    }
+}
+
+async fn pragma_i64(conn: &mut sqlx::SqliteConnection, name: &str) -> i64 {
+    sqlx::query_scalar(AssertSqlSafe(format!("PRAGMA {name}")))
+        .fetch_one(conn)
+        .await
+        .unwrap_or_else(|e| panic!("PRAGMA {name}: {e}"))
+}
+
+async fn pragma_text(conn: &mut sqlx::SqliteConnection, name: &str) -> String {
+    sqlx::query_scalar(AssertSqlSafe(format!("PRAGMA {name}")))
+        .fetch_one(conn)
+        .await
+        .unwrap_or_else(|e| panic!("PRAGMA {name}: {e}"))
+}
+
+#[tokio::test]
+async fn resident_host_profile_enforces_split_pool_pragmas_and_query_only() {
+    let db_path = temp_db_path("resident-pragmas");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::ResidentHost)
+        .await
+        .expect("open resident db");
+
+    // All 4 read connections carry query_only=1, 8 MiB cache, 64 MiB mmap.
+    let mut read_conns = Vec::new();
+    for _ in 0..4 {
+        read_conns.push(db.read_pool().acquire().await.expect("acquire read conn"));
+    }
+    for conn in &mut read_conns {
+        assert_eq!(pragma_i64(conn, "query_only").await, 1);
+        assert_eq!(pragma_i64(conn, "cache_size").await, -8_000);
+        assert_eq!(pragma_i64(conn, "mmap_size").await, 64 * 1024 * 1024);
+        assert_eq!(pragma_text(conn, "journal_mode").await.to_ascii_lowercase(), "wal");
+        assert_eq!(pragma_i64(conn, "foreign_keys").await, 1);
+        assert_eq!(pragma_i64(conn, "synchronous").await, 1);
+    }
+    drop(read_conns);
+
+    // Write pool has 8 MiB cache, 0 mmap, query_only=0.
+    let mut wconn = db.write_pool().expect("write pool").acquire().await.expect("acquire write");
+    assert_eq!(pragma_i64(&mut wconn, "query_only").await, 0);
+    assert_eq!(pragma_i64(&mut wconn, "cache_size").await, -8_000);
+    assert_eq!(pragma_i64(&mut wconn, "mmap_size").await, 0);
+    drop(wconn);
+
+    // Executing DML on read_pool must fail due to query_only=ON.
+    let err = sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) VALUES ('ro-test', 1, '{}', 'now')",
+    )
+    .execute(db.read_pool())
+    .await
+    .expect_err("read_pool must reject writes");
+    assert!(
+        err.to_string().to_ascii_lowercase().contains("readonly"),
+        "expected readonly error, got: {err}"
+    );
+
+    db.read_pool().close().await;
+    db.write_pool().expect("write pool").close().await;
+    cleanup_db(&db_path);
+}
+
+#[tokio::test]
+async fn cli_profile_enforces_compact_budget_and_readonly_handle_rejects_writes() {
+    let db_path = temp_db_path("cli-pragmas");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("open cli db");
+
+    let mut rconn = db.read_pool().acquire().await.expect("acquire read");
+    assert_eq!(pragma_i64(&mut rconn, "query_only").await, 1);
+    assert_eq!(pragma_i64(&mut rconn, "cache_size").await, -2_000);
+    assert_eq!(pragma_i64(&mut rconn, "mmap_size").await, 0);
+    drop(rconn);
+
+    let mut wconn = db.write_pool().expect("write pool").acquire().await.expect("acquire write");
+    assert_eq!(pragma_i64(&mut wconn, "cache_size").await, -2_000);
+    assert_eq!(pragma_i64(&mut wconn, "mmap_size").await, 0);
+    drop(wconn);
+
+    let ro = Database::from_readonly_pool(db.read_pool().clone());
+    assert!(ro.write_pool().is_err());
+    assert!(ro.begin_write().await.is_err());
+
+    db.read_pool().close().await;
+    db.write_pool().expect("write pool").close().await;
+    cleanup_db(&db_path);
+}
+
+#[tokio::test]
+async fn dual_pool_concurrent_writes_and_reads_have_zero_517_errors() {
+    let db_path = temp_db_path("concurrent-no-517");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::ResidentHost)
+        .await
+        .expect("open db");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut handles = Vec::new();
+    for worker in 0..2 {
+        let db_clone = db.clone();
+        let stop_clone = stop.clone();
+        handles.push(tokio::spawn(async move {
+            let mut ok = 0usize;
+            let mut err_517 = 0usize;
+            let mut seq = 0usize;
+            while !stop_clone.load(Ordering::Relaxed) {
+                seq += 1;
+                match db_clone.begin_write().await {
+                    Ok(mut tx) => {
+                        let key = format!("stress-{worker}-{seq}");
+                        let _ = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM app_settings")
+                            .fetch_one(&mut *tx)
+                            .await;
+                        sqlx::query(
+                            "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) VALUES (?1, 1, '{}', 'now')",
+                        )
+                        .bind(key)
+                        .execute(&mut *tx)
+                        .await
+                        .expect("write inside begin_write");
+                        tx.commit().await.expect("commit begin_write");
+                        ok += 1;
+                    }
+                    Err(e) => {
+                        if e.to_string().contains("517") {
+                            err_517 += 1;
+                        } else {
+                            panic!("unexpected write error: {e}");
+                        }
+                    }
+                }
+            }
+            (ok, err_517)
+        }));
+    }
+
+    let mut reads = 0usize;
+    let start = tokio::time::Instant::now();
+    let mut interval = tokio::time::interval(Duration::from_millis(20)); // ~50 QPS
+    while start.elapsed() < Duration::from_millis(600) {
+        interval.tick().await;
+        let _cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_settings")
+            .fetch_one(db.read_pool())
+            .await
+            .expect("concurrent read must succeed");
+        reads += 1;
+    }
+    stop.store(true, Ordering::Relaxed);
+
+    let mut total_writes = 0usize;
+    let mut total_517 = 0usize;
+    for h in handles {
+        let (w, e) = h.await.expect("writer join");
+        total_writes += w;
+        total_517 += e;
+    }
+
+    assert!(reads >= 15, "expected at least 15 reads, got {reads}");
+    assert!(total_writes >= 2, "expected writers to progress, got {total_writes}");
+    assert_eq!(total_517, 0, "must have zero SQLITE_BUSY_SNAPSHOT (517) errors");
+
+    db.read_pool().close().await;
+    db.write_pool().expect("write pool").close().await;
+    cleanup_db(&db_path);
+}

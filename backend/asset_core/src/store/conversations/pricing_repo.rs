@@ -46,10 +46,7 @@ pub async fn set_pricing_metadata_with_revision_sqlx(
     value: &str,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(crate::backend::store::StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO model_pricing_metadata (key, value, updated_at)
@@ -80,10 +77,7 @@ pub async fn delete_pricing_metadata_with_revision_sqlx(
     pool: &SqlitePool,
     key: &str,
 ) -> StoreResult<()> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(crate::backend::store::StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     sqlx::query("DELETE FROM model_pricing_metadata WHERE key = ?")
         .bind(key)
         .execute(&mut *tx)

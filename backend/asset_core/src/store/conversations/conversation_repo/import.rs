@@ -100,7 +100,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
 
     let mut completed_session_count = 0;
     for batch in sessions.chunks(CONVERSATION_IMPORT_BATCH_SIZE) {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = crate::backend::store::begin_immediate(pool).await?;
         let mut batch_changed_session_ids = Vec::new();
         for normalized in batch {
             ensure_sync_import_active(cancellation)?;
@@ -187,7 +187,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
     }
 
     ensure_sync_import_active(cancellation)?;
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let missing_or_restored_session_ids = mark_missing_conversation_sessions_sqlx_tx(
         &mut tx,
         &source.id,

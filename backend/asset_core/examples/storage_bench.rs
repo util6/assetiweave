@@ -14,7 +14,7 @@ use asset_core::store::conversations::conversation_repo::{
     resolve_conversation_turn_id_prefix_sqlx, resolve_outline_target_sqlx,
     upsert_conversation_stream_sqlx, ConversationSessionListFilter,
 };
-use asset_core::store::open_migrated_pool;
+use asset_core::store::{open_migrated_database, Database, DatabasePoolProfile};
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -462,14 +462,16 @@ async fn run_list_50(pool: &SqlitePool) -> Result<(), String> {
     Ok(())
 }
 
-async fn run_concurrency_stress(pool: &SqlitePool, duration: Duration) -> ConcurrencyMetrics {
+async fn run_concurrency_stress(db: &Database, duration: Duration) -> ConcurrencyMetrics {
+    let write_pool = db.write_pool().expect("write pool");
+    let read_pool = db.read_pool();
     let stream = make_synthetic_stream("bench-concurrency-stream");
-    let _ = upsert_conversation_stream_sqlx(pool, &stream).await;
+    let _ = upsert_conversation_stream_sqlx(write_pool, &stream).await;
 
     let stop = Arc::new(AtomicBool::new(false));
     let start = Instant::now();
 
-    let writer_pool_1 = pool.clone();
+    let writer_pool_1 = write_pool.clone();
     let writer_stop_1 = stop.clone();
     let stream_1 = stream.clone();
     let writer_1 = tokio::spawn(async move {
@@ -499,7 +501,7 @@ async fn run_concurrency_stress(pool: &SqlitePool, duration: Duration) -> Concur
         (writes, busy_517, busy_5, other)
     });
 
-    let writer_pool_2 = pool.clone();
+    let writer_pool_2 = write_pool.clone();
     let writer_stop_2 = stop.clone();
     let stream_2 = stream.clone();
     let writer_2 = tokio::spawn(async move {
@@ -535,7 +537,7 @@ async fn run_concurrency_stress(pool: &SqlitePool, duration: Duration) -> Concur
     while start.elapsed() < duration {
         interval.tick().await;
         let t0 = Instant::now();
-        match run_list_50(pool).await {
+        match run_list_50(read_pool).await {
             Ok(()) => read_samples.push(t0.elapsed().as_micros() as u64),
             Err(_) => read_errors += 1,
         }
@@ -566,11 +568,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(parent)?;
     }
 
-    let pool = open_migrated_pool(&args.db).await?;
+    let db = open_migrated_database(&args.db, DatabasePoolProfile::ResidentHost).await?;
+    let read_pool = db.read_pool();
+    let write_pool = db.write_pool()?;
 
     if args.mode == "synthetic" {
         let stream = make_synthetic_stream("bench-fixture-stream");
-        upsert_conversation_stream_sqlx(&pool, &stream).await?;
+        upsert_conversation_stream_sqlx(write_pool, &stream).await?;
         let sessions = build_synthetic_sessions(
             "fixture",
             args.scale * 100,
@@ -579,29 +583,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "v1",
         );
         for chunk in sessions.chunks(25) {
-            import_conversation_sessions_sqlx(&pool, &stream, chunk, false).await?;
+            import_conversation_sessions_sqlx(write_pool, &stream, chunk, false).await?;
         }
     }
 
-    let disk = collect_disk_metrics(&pool, &args.db, args.search_index.as_deref()).await?;
+    let disk = collect_disk_metrics(read_pool, &args.db, args.search_index.as_deref()).await?;
     let (session_sample, turn_id, part_id) =
-        pick_samples(&pool, args.session_id.as_deref(), args.part_id.as_deref()).await?;
+        pick_samples(read_pool, args.session_id.as_deref(), args.part_id.as_deref()).await?;
 
-    let _ = run_list_50(&pool).await?;
+    run_list_50(read_pool).await?;
     let mut list_samples = Vec::with_capacity(args.iterations);
     for _ in 0..args.iterations {
         let t0 = Instant::now();
-        run_list_50(&pool).await?;
+        run_list_50(read_pool).await?;
         list_samples.push(t0.elapsed().as_micros() as u64);
     }
 
     let prefix_session_8hex = if let Some((ref sid, _)) = session_sample {
         let frag = short_hex_8(sid);
-        let _ = resolve_conversation_session_id_prefix_sqlx(&pool, &frag).await;
+        let _ = resolve_conversation_session_id_prefix_sqlx(read_pool, &frag).await;
         let mut samples = Vec::with_capacity(args.iterations);
         for _ in 0..args.iterations {
             let t0 = Instant::now();
-            let _ = resolve_conversation_session_id_prefix_sqlx(&pool, &frag).await;
+            let _ = resolve_conversation_session_id_prefix_sqlx(read_pool, &frag).await;
             samples.push(t0.elapsed().as_micros() as u64);
         }
         Some(compute_stats(samples))
@@ -611,11 +615,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let prefix_turn_8hex = if let Some(ref tid) = turn_id {
         let frag = short_hex_8(tid);
-        let _ = resolve_conversation_turn_id_prefix_sqlx(&pool, &frag).await;
+        let _ = resolve_conversation_turn_id_prefix_sqlx(read_pool, &frag).await;
         let mut samples = Vec::with_capacity(args.iterations);
         for _ in 0..args.iterations {
             let t0 = Instant::now();
-            let _ = resolve_conversation_turn_id_prefix_sqlx(&pool, &frag).await;
+            let _ = resolve_conversation_turn_id_prefix_sqlx(read_pool, &frag).await;
             samples.push(t0.elapsed().as_micros() as u64);
         }
         Some(compute_stats(samples))
@@ -629,7 +633,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut samples = Vec::with_capacity(part_iters);
         for _ in 0..part_iters {
             let t0 = Instant::now();
-            let _ = resolve_outline_target_sqlx(&pool, &frag).await;
+            let _ = resolve_outline_target_sqlx(read_pool, &frag).await;
             samples.push(t0.elapsed().as_micros() as u64);
         }
         Some(compute_stats(samples))
@@ -638,11 +642,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let outline_session_detail = if let Some((ref sid, _)) = session_sample {
-        let _ = load_conversation_session_detail_sqlx(&pool, sid).await;
+        let _ = load_conversation_session_detail_sqlx(read_pool, sid).await;
         let mut samples = Vec::with_capacity(args.iterations);
         for _ in 0..args.iterations {
             let t0 = Instant::now();
-            let _ = load_conversation_session_detail_sqlx(&pool, sid).await;
+            let _ = load_conversation_session_detail_sqlx(read_pool, sid).await;
             samples.push(t0.elapsed().as_micros() as u64);
         }
         Some(compute_stats(samples))
@@ -651,11 +655,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let card_get = if let Some(ref pid) = part_id {
-        let _ = load_conversation_block_detail_sqlx(&pool, ConversationRecordKind::Session, pid).await;
+        let _ = load_conversation_block_detail_sqlx(read_pool, ConversationRecordKind::Session, pid).await;
         let mut samples = Vec::with_capacity(args.iterations);
         for _ in 0..args.iterations {
             let t0 = Instant::now();
-            let _ = load_conversation_block_detail_sqlx(&pool, ConversationRecordKind::Session, pid)
+            let _ = load_conversation_block_detail_sqlx(read_pool, ConversationRecordKind::Session, pid)
                 .await;
             samples.push(t0.elapsed().as_micros() as u64);
         }
@@ -711,7 +715,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Write benchmarks run last on the isolated clone / synthetic DB.
     let import_stream = make_synthetic_stream("bench-import-stream");
-    upsert_conversation_stream_sqlx(&pool, &import_stream).await?;
+    upsert_conversation_stream_sqlx(write_pool, &import_stream).await?;
     let import_sessions = build_synthetic_sessions("imp", args.synthetic_write_count, 5, 15, "imp1");
     let import_turns = import_sessions.iter().map(|s| s.turns.len()).sum::<usize>();
     let import_parts = import_sessions
@@ -720,11 +724,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|t| t.parts.len())
         .sum::<usize>();
     let t0 = Instant::now();
-    import_conversation_sessions_sqlx(&pool, &import_stream, &import_sessions, false).await?;
+    import_conversation_sessions_sqlx(write_pool, &import_stream, &import_sessions, false).await?;
     let import_elapsed = t0.elapsed();
     let import_secs = import_elapsed.as_secs_f64().max(1e-6);
 
-    let concurrency = run_concurrency_stress(&pool, Duration::from_secs(2)).await;
+    let concurrency = run_concurrency_stress(&db, Duration::from_secs(2)).await;
 
     let report = BenchReport {
         mode: args.mode,
@@ -756,6 +760,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     println!("{}", serde_json::to_string(&report)?);
-    pool.close().await;
+    read_pool.close().await;
+    write_pool.close().await;
     Ok(())
 }

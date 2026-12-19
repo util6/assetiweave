@@ -569,3 +569,43 @@ async fn m008_adds_plan_label_columns_and_driver_defaults_table() {
     assert!(table_exists.is_some());
     pool.close().await;
 }
+
+#[tokio::test]
+async fn control_plane_pool_applies_compact_single_writer_budget_and_begin_immediate() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let pool = open_control_plane_pool(&path).await.expect("open");
+
+    assert_eq!(pool.options().get_max_connections(), 1);
+    let cache_size: i64 = sqlx::query_scalar("PRAGMA cache_size")
+        .fetch_one(&pool)
+        .await
+        .expect("cache_size");
+    assert_eq!(cache_size, -1000);
+    let mmap_size: i64 = sqlx::query_scalar("PRAGMA mmap_size")
+        .fetch_one(&pool)
+        .await
+        .expect("mmap_size");
+    assert_eq!(mmap_size, 0);
+
+    let mut tx = begin_immediate(&pool).await.expect("begin immediate");
+    sqlx::query(
+        "INSERT INTO provider_instances (
+             instance_id, driver_kind, enabled, storage_layout, launch_args_json,
+             env_overrides_json, created_at, updated_at
+         ) VALUES ('tx-test', 'codex', 1, 'native_primary', '[]', '[]', 'now', 'now')",
+    )
+    .execute(&mut *tx)
+    .await
+    .expect("insert inside tx");
+    tx.commit().await.expect("commit tx");
+
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM provider_instances WHERE instance_id = 'tx-test'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("verify row");
+    assert_eq!(count, 1);
+    pool.close().await;
+}

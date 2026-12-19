@@ -21,7 +21,7 @@ impl AppService {
         &self,
         params: ConversationOutlineParams,
     ) -> AppResult<ConversationOutline> {
-        let pool = self.pool();
+        let pool = self.read_pool();
         let target = crate::backend::store::resolve_outline_target_sqlx(pool, &params.id)
             .await
             .map_err(AppError::from)?;

@@ -1,0 +1,292 @@
+use crate::backend::store::{StoreError, StoreResult};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
+    SqlitePool,
+};
+use std::{path::Path, time::Duration};
+
+/// 单库 WAL 文件上限 64 MiB，超限截断而非无限增长。
+pub(super) const CONNECTION_JOURNAL_SIZE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
+/// 常驻宿主每连接页缓存：约 8 MiB（负值表示 KiB）。
+pub(super) const RESIDENT_CACHE_SIZE_KIB: i32 = -8_000;
+/// 常驻宿主只读池页映射上限：64 MiB。
+pub(super) const RESIDENT_READ_MMAP_SIZE_BYTES: u64 = 64 * 1024 * 1024;
+/// 常驻宿主语句缓存条数。
+pub(super) const RESIDENT_STATEMENT_CACHE_CAPACITY: usize = 128;
+/// 常驻宿主只读池最大并发连接数。
+const RESIDENT_READ_MAX_CONNECTIONS: u32 = 4;
+
+/// 短命 CLI 每连接页缓存：约 2 MiB（负值表示 KiB）。
+const CLI_CACHE_SIZE_KIB: i32 = -2_000;
+/// 短命 CLI 语句缓存条数。
+const CLI_STATEMENT_CACHE_CAPACITY: usize = 32;
+
+const DEFAULT_WRITE_LOCK_ATTEMPTS: usize = 5;
+const OPTIMIZE_PRAGMA: &str = "PRAGMA optimize=0x10002";
+
+/// 数据库连接池预算角色，对齐 `RuntimeRole` 的生命周期与内存预算。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabasePoolProfile {
+    /// 桌面常驻宿主：4 只读连接（8 MiB cache + 64 MiB mmap）+ 1 串行写连接（8 MiB cache + 0 mmap）。
+    ResidentHost,
+    /// 短命 CLI：1 只读连接（2 MiB cache + 0 mmap + 32 stmt）+ 1 串行写连接。
+    Cli,
+}
+
+#[derive(Clone)]
+pub struct Database {
+    read_pool: SqlitePool,
+    write_pool: Option<SqlitePool>,
+}
+
+impl Database {
+    /// 使用物理分离的只读多连接池与单连接串行写池构造句柄。
+    pub fn from_pools(read_pool: SqlitePool, write_pool: SqlitePool) -> Self {
+        Self {
+            read_pool,
+            write_pool: Some(write_pool),
+        }
+    }
+
+    /// 构造仅允许只读访问的数据库句柄（写操作入口会显式返回错误）。
+    pub fn from_readonly_pool(read_pool: SqlitePool) -> Self {
+        Self {
+            read_pool,
+            write_pool: None,
+        }
+    }
+
+    /// 测试与存量兼容入口：将单一连接池同时绑定到读写槽位。
+    pub fn from_pool(pool: SqlitePool) -> Self {
+        Self {
+            read_pool: pool.clone(),
+            write_pool: Some(pool),
+        }
+    }
+
+    /// 返回只读连接池（生产双池模式下强制 `PRAGMA query_only = ON`）。
+    pub fn read_pool(&self) -> &SqlitePool {
+        &self.read_pool
+    }
+
+    /// 返回单连接串行写池；若以只读模式打开则显式报错。
+    pub fn write_pool(&self) -> StoreResult<&SqlitePool> {
+        self.write_pool
+            .as_ref()
+            .ok_or_else(|| StoreError::Validation("database opened in read-only mode".to_string()))
+    }
+
+    /// 兼容入口：优先返回写池，只读模式下回退到读池。
+    pub fn pool(&self) -> &SqlitePool {
+        self.write_pool.as_ref().unwrap_or(&self.read_pool)
+    }
+
+    /// 唯一推荐的写事务入口：走串行写池，强制 `BEGIN IMMEDIATE` 并内置跨进程锁退避重试。
+    pub async fn begin_write(&self) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
+        begin_immediate_with_retry(self.write_pool()?, DEFAULT_WRITE_LOCK_ATTEMPTS).await
+    }
+
+    /// 兼容别名：委派至 `begin_write`。
+    pub async fn begin_immediate(&self) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
+        self.begin_write().await
+    }
+
+    #[cfg(test)]
+    pub async fn open_async(db_path: &Path) -> StoreResult<Self> {
+        open_migrated_database(db_path, DatabasePoolProfile::ResidentHost).await
+    }
+}
+
+/// 判定是否为可重试的 SQLite 锁竞争错误（含 `SQLITE_BUSY (5)` 与 `SQLITE_BUSY_SNAPSHOT (517)`）。
+pub fn is_retryable_db_lock_message(msg: &str) -> bool {
+    msg.contains("database is locked")
+        || msg.contains("code: 517")
+        || msg.contains("code: 5")
+        || msg.contains("busy")
+        || msg.contains("Resource temporarily unavailable")
+        || msg.contains("timed out")
+}
+
+/// 显式开启 SQLite 立即写事务（`BEGIN IMMEDIATE`），返回 `sqlx::Error` 供底层仓储直接 `?` 传播。
+pub async fn begin_immediate_sqlx(
+    pool: &SqlitePool,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {
+    begin_immediate_sqlx_with_retry(pool, DEFAULT_WRITE_LOCK_ATTEMPTS).await
+}
+
+async fn begin_immediate_sqlx_with_retry(
+    pool: &SqlitePool,
+    max_attempts: usize,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {
+    let attempts_limit = max_attempts.max(1);
+    let mut attempt = 0usize;
+    loop {
+        attempt += 1;
+        let conn = match pool.acquire().await {
+            Ok(conn) => conn,
+            Err(err) if attempt < attempts_limit && is_retryable_db_lock_message(&err.to_string()) => {
+                let delay = Duration::from_millis(50 + (attempt as u64) * 80);
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+        match sqlx::Transaction::begin(
+            conn,
+            Some(sqlx::SqlSafeStr::into_sql_str("BEGIN IMMEDIATE")),
+        )
+        .await
+        {
+            Ok(tx) => return Ok(tx),
+            Err(err) if attempt < attempts_limit && is_retryable_db_lock_message(&err.to_string()) => {
+                let delay = Duration::from_millis(50 + (attempt as u64) * 80);
+                tokio::time::sleep(delay).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+/// 显式开启 SQLite 立即写事务（`BEGIN IMMEDIATE`），内置默认重试。
+pub async fn begin_immediate(
+    pool: &SqlitePool,
+) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
+    begin_immediate_with_retry(pool, DEFAULT_WRITE_LOCK_ATTEMPTS).await
+}
+
+/// 带显式重试上限的 `BEGIN IMMEDIATE` 入口。
+pub async fn begin_immediate_with_retry(
+    pool: &SqlitePool,
+    max_attempts: usize,
+) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
+    begin_immediate_sqlx_with_retry(pool, max_attempts)
+        .await
+        .map_err(StoreError::external)
+}
+
+fn base_sqlite_options(db_path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(Duration::from_secs(10))
+        .pragma(
+            "journal_size_limit",
+            CONNECTION_JOURNAL_SIZE_LIMIT_BYTES.to_string(),
+        )
+        .pragma("temp_store", "MEMORY")
+}
+
+/// 兼容 `open_migrated_pool` 的通用连接池选项，预算已与 `ResidentHost` 对齐。
+pub(super) fn sqlite_pool_options(db_path: &Path) -> SqliteConnectOptions {
+    base_sqlite_options(db_path)
+        .pragma("cache_size", RESIDENT_CACHE_SIZE_KIB.to_string())
+        .pragma("mmap_size", RESIDENT_READ_MMAP_SIZE_BYTES.to_string())
+        .statement_cache_capacity(RESIDENT_STATEMENT_CACHE_CAPACITY)
+        .optimize_on_close(true, None)
+}
+
+fn read_pool_options(db_path: &Path, profile: DatabasePoolProfile) -> (u32, SqliteConnectOptions) {
+    match profile {
+        DatabasePoolProfile::ResidentHost => (
+            RESIDENT_READ_MAX_CONNECTIONS,
+            base_sqlite_options(db_path)
+                .create_if_missing(false)
+                .pragma("query_only", "ON")
+                .pragma("cache_size", RESIDENT_CACHE_SIZE_KIB.to_string())
+                .pragma("mmap_size", RESIDENT_READ_MMAP_SIZE_BYTES.to_string())
+                .statement_cache_capacity(RESIDENT_STATEMENT_CACHE_CAPACITY)
+                .optimize_on_close(false, None),
+        ),
+        DatabasePoolProfile::Cli => (
+            1,
+            base_sqlite_options(db_path)
+                .create_if_missing(false)
+                .pragma("query_only", "ON")
+                .pragma("cache_size", CLI_CACHE_SIZE_KIB.to_string())
+                .pragma("mmap_size", "0")
+                .statement_cache_capacity(CLI_STATEMENT_CACHE_CAPACITY)
+                .optimize_on_close(false, None),
+        ),
+    }
+}
+
+fn write_pool_options(db_path: &Path, profile: DatabasePoolProfile) -> SqliteConnectOptions {
+    match profile {
+        DatabasePoolProfile::ResidentHost => base_sqlite_options(db_path)
+            .pragma("cache_size", RESIDENT_CACHE_SIZE_KIB.to_string())
+            .pragma("mmap_size", "0")
+            .statement_cache_capacity(RESIDENT_STATEMENT_CACHE_CAPACITY)
+            .optimize_on_close(true, None),
+        DatabasePoolProfile::Cli => base_sqlite_options(db_path)
+            .pragma("cache_size", CLI_CACHE_SIZE_KIB.to_string())
+            .pragma("mmap_size", "0")
+            .statement_cache_capacity(CLI_STATEMENT_CACHE_CAPACITY)
+            .optimize_on_close(false, None),
+    }
+}
+
+pub(super) async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
+    SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(sqlite_pool_options(db_path))
+        .await
+        .map_err(StoreError::external)
+}
+
+pub(super) async fn connect_write_pool(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+) -> StoreResult<SqlitePool> {
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(write_pool_options(db_path, profile))
+        .await
+        .map_err(StoreError::external)
+}
+
+pub(super) async fn connect_read_pool(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+) -> StoreResult<SqlitePool> {
+    let (max_connections, options) = read_pool_options(db_path, profile);
+    SqlitePoolOptions::new()
+        .max_connections(max_connections)
+        .connect_with(options)
+        .await
+        .map_err(StoreError::external)
+}
+
+pub(super) async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
+    sqlx::query(OPTIMIZE_PRAGMA)
+        .execute(pool)
+        .await
+        .map_err(StoreError::external)?;
+    Ok(())
+}
+
+/// 打开并迁移主数据库，返回按 `DatabasePoolProfile` 物理隔离的读写双池句柄。
+pub async fn open_migrated_database(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+) -> StoreResult<Database> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(template_pool) = super::test_support::try_open_template_pool(db_path).await? {
+        template_pool.close().await;
+        let write_pool = connect_write_pool(db_path, profile).await?;
+        let read_pool = connect_read_pool(db_path, profile).await?;
+        return Ok(Database::from_pools(read_pool, write_pool));
+    }
+    // Always run migration & repair checks on the single write connection so the
+    // role-specific budget (especially Cli's 2 MiB cache / 0 mmap) applies end-to-end.
+    let write_pool = connect_write_pool(db_path, profile).await?;
+    super::database::run_migrations_and_repairs(&write_pool).await?;
+    let read_pool = connect_read_pool(db_path, profile).await?;
+    Ok(Database::from_pools(read_pool, write_pool))
+}
+
+#[cfg(test)]
+#[path = "database_pool_tests.rs"]
+mod tests;

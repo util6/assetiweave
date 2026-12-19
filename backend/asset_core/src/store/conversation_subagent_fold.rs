@@ -135,7 +135,7 @@ pub(crate) async fn fold_legacy_subagent_pseudo_turns(
     report.converged_subagent_session_count = converge_flat_subagent_sessions(pool).await?;
 
     if changed {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = crate::backend::store::begin_immediate(pool).await?;
         bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
         tx.commit().await.map_err(StoreError::external)?;
     }
@@ -301,7 +301,7 @@ async fn fold_one_session(pool: &SqlitePool, session_id: &str) -> StoreResult<Op
         return Ok(None);
     }
 
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     for child in &folded.children {
         upsert_conversation_session_sqlx_tx(&mut tx, &child.session).await?;
         update_conversation_session_last_cwd_sqlx_tx(

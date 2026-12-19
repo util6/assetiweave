@@ -1,6 +1,9 @@
+use super::super::database_pool::sqlite_pool_options;
 use super::*;
 use rusqlite::Connection;
 use sha2::{Digest, Sha384};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use std::time::Duration;
 use uuid::Uuid;
 
 /// Open a pool whose schema stops just before `before_version`.
@@ -2681,8 +2684,8 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
     cleanup_database(&db_path);
 }
 
-const EXPECTED_CACHE_SIZE_KIB: i64 = -16_000;
-const EXPECTED_MMAP_SIZE_BYTES: i64 = 256 * 1024 * 1024;
+const EXPECTED_CACHE_SIZE_KIB: i64 = -8_000;
+const EXPECTED_MMAP_SIZE_BYTES: i64 = 64 * 1024 * 1024;
 const EXPECTED_JOURNAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 const TEMP_STORE_MEMORY: i64 = 2;
 const SYNCHRONOUS_NORMAL: i64 = 1;
@@ -2719,12 +2722,12 @@ async fn open_migrated_pool_applies_per_connection_pragma_tuning() {
         assert_eq!(
             read_pragma_i64(conn, "cache_size").await,
             EXPECTED_CACHE_SIZE_KIB,
-            "connection #{index} 的 cache_size 必须是每连接约 16 MiB 页缓存"
+            "connection #{index} 的 cache_size 必须是每连接约 8 MiB 页缓存"
         );
         assert_eq!(
             read_pragma_i64(conn, "mmap_size").await,
             EXPECTED_MMAP_SIZE_BYTES,
-            "connection #{index} 的 mmap_size 必须是 256 MiB"
+            "connection #{index} 的 mmap_size 必须是 64 MiB"
         );
         assert_eq!(
             read_pragma_i64(conn, "journal_size_limit").await,
@@ -2784,20 +2787,20 @@ fn sqlite_pool_options_enable_statement_cache_and_optimize_on_close() {
     let options = sqlite_pool_options(std::path::Path::new("pragma-options.sqlite"));
     let rendered = format!("{options:?}");
     assert!(
-        rendered.contains("statement_cache_capacity: 256"),
-        "连接选项必须把 statement cache 提升到 256 条：{rendered}"
+        rendered.contains("statement_cache_capacity: 128"),
+        "连接选项必须把 statement cache 配置为 128 条：{rendered}"
     );
     assert!(
         rendered.contains("optimize_on_close: Enabled"),
         "连接选项必须在连接关闭时启用 PRAGMA optimize：{rendered}"
     );
     assert!(
-        rendered.contains("\"mmap_size\": Some(\"268435456\")"),
-        "连接选项必须带 mmap_size=256MiB：{rendered}"
+        rendered.contains("\"mmap_size\": Some(\"67108864\")"),
+        "连接选项必须带 mmap_size=64MiB：{rendered}"
     );
     assert!(
-        rendered.contains("\"cache_size\": Some(\"-16000\")"),
-        "连接选项必须带 cache_size=-16000：{rendered}"
+        rendered.contains("\"cache_size\": Some(\"-8000\")"),
+        "连接选项必须带 cache_size=-8000：{rendered}"
     );
     assert!(
         rendered.contains("\"journal_size_limit\": Some(\"67108864\")"),

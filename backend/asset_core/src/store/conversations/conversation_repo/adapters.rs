@@ -101,7 +101,7 @@ pub async fn upsert_conversation_adapter_sqlx(
     // through this upsert. Bump `adapters` once per write, in the same
     // transaction, and only when business-visible fields actually moved so
     // idempotent startup seeds and path normalization do not ring the bell.
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let existing = sqlx::query(LOAD_CONVERSATION_ADAPTER_SQL)
         .bind(&adapter.id)
         .fetch_optional(&mut *tx)
@@ -198,7 +198,7 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
         return upsert_conversation_adapter_sqlx(pool, adapter).await;
     }
 
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     sqlx::query("DELETE FROM conversation_adapters WHERE id = ?1 AND trust_state != 'built_in'")
         .bind(adapter_id)
         .execute(&mut *tx)
@@ -233,7 +233,7 @@ pub async fn delete_conversation_adapter_registration_sqlx(
             "conversation adapter not found: {adapter_id}"
         )));
     }
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     if adapter.is_some() {
         sqlx::query(DELETE_CONVERSATION_ADAPTER_SQL)
             .bind(adapter_id)

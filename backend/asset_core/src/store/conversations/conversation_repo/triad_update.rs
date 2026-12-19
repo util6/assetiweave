@@ -89,7 +89,7 @@ pub async fn update_triad_part_translation(
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<bool> {
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let res =
         update_triad_part_translation_tx(&mut tx, record_kind, part_id, translated_text).await?;
     if res {

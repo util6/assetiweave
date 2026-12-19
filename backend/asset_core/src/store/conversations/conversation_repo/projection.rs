@@ -7,7 +7,7 @@ pub async fn update_conversation_part_translation_sqlx(
 ) -> StoreResult<()> {
     let id_key = crate::backend::domain::derive_part_id_key(part_id)
         .ok_or_else(|| StoreError::NotFound(format!("invalid conversation part id: {part_id}")))?;
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let result = sqlx::query(
         r#"
         UPDATE conversation_parts

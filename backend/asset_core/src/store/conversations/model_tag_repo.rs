@@ -39,7 +39,7 @@ pub async fn delete_model_tag_sqlx(
         return Err(StoreError::Validation("tag_id cannot be empty".to_string()));
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let existing_raw: Option<String> =
         sqlx::query_scalar("SELECT value FROM model_pricing_metadata WHERE key = ?")
             .bind(MODEL_TAGS_METADATA_KEY)

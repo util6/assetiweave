@@ -321,7 +321,7 @@ pub async fn apply_safe_conversation_repairs_sqlx(
     let deleted_questions = 0u64;
     let mut deleted_turns = 0u64;
     ensure_maintenance_not_cancelled(cancellation)?;
-    let mut tx = pool.begin().await.map_err(AppError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await.map_err(AppError::from)?;
     for (prefix, _) in families {
         ensure_maintenance_not_cancelled(cancellation)?;
         let sessions = format!("{prefix}_sessions");

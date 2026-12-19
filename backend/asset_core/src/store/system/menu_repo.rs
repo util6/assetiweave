@@ -76,7 +76,7 @@ pub async fn save_navigation_model_sqlx(
     pool: &SqlitePool,
     model: &NavigationModel,
 ) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     sqlx::query(sql::UPSERT_NAVIGATION_STATE)
         .bind(&model.active_rail_id)
         .bind(&model.active_header_tab_id)

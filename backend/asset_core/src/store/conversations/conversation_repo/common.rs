@@ -337,28 +337,7 @@ pub(super) async fn begin_immediate_with_retry(
     pool: &SqlitePool,
     max_attempts: usize,
 ) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        match crate::backend::store::begin_immediate(pool).await {
-            Ok(tx) => return Ok(tx),
-            Err(err) if attempts < max_attempts && is_retryable_db_lock_err(&err) => {
-                let delay = std::time::Duration::from_millis(50 + (attempts as u64) * 80);
-                tokio::time::sleep(delay).await;
-            }
-            Err(err) => return Err(err),
-        }
-    }
-}
-
-pub(super) fn is_retryable_db_lock_err(err: &StoreError) -> bool {
-    let msg = err.to_string();
-    msg.contains("database is locked")
-        || msg.contains("code: 517")
-        || msg.contains("code: 5")
-        || msg.contains("busy")
-        || msg.contains("Resource temporarily unavailable")
-        || msg.contains("timed out")
+    crate::backend::store::begin_immediate_with_retry(pool, max_attempts).await
 }
 
 pub(super) fn derive_session_last_cwd(

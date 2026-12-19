@@ -54,7 +54,7 @@ impl AppService {
             normalize_conversation_record_kind(params.record_kind.as_deref())?;
         let limit = params.limit.unwrap_or(50).clamp(1, 500);
         let offset = params.offset.unwrap_or(0);
-        let pool = self.pool();
+        let pool = self.read_pool();
         let adapter_id = params.adapter_id.clone();
         let source_id = params.source_id.clone();
         let (allowed_session_ids, incremental_match_by_session, incremental_scope) =
@@ -166,8 +166,9 @@ impl AppService {
             && until.is_none()
             && !timeline
         {
-            crate::backend::application::conversations::conversation_search::search_ready_conversation_index(
+            crate::backend::application::conversations::conversation_search::search_ready_conversation_index_with_pools(
                 pool,
+                self.db.write_pool().ok(),
                 &self.db_path,
                 search_query.clone(),
                 record_kind_label.clone(),

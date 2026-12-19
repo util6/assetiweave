@@ -6,7 +6,7 @@ use super::*;
 use crate::backend::domain::conversations::triad::{split_normalized_turn, TriadPart, TurnProcess};
 use crate::backend::domain::conversations::NormalizedConversationPart;
 use crate::backend::store::conversations::snapshot::{
-    fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx_tx,
+    fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx,
     prepare_session_snapshot, replace_session_snapshot_sqlx_tx, restore_turn_parts,
     ExistingTurnSnapshot, PreparedTurn,
 };
@@ -71,15 +71,14 @@ pub async fn load_sessions_for_reprojection_sqlx(
         .map(map_sqlx_conversation_session)
         .collect::<StoreResult<Vec<_>>>()?;
 
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
     let tables = ConversationRecordKind::Session.record_tables();
     let mut loaded = Vec::new();
     for session in sessions {
         if exclude_session_ids.contains(&session.id) {
             continue;
         }
-        let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
-            &mut tx,
+        let (_, existing_turns) = load_existing_session_snapshot_sqlx(
+            pool,
             ConversationRecordKind::Session,
             &session.id,
         )
@@ -123,7 +122,6 @@ pub async fn load_sessions_for_reprojection_sqlx(
             payload,
         });
     }
-    tx.commit().await.map_err(StoreError::external)?;
     Ok(loaded)
 }
 
@@ -339,7 +337,7 @@ pub async fn reproject_conversation_session_sqlx(
     projection_version: Option<u32>,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
 
     let session = conversation_session_from_normalized(source, normalized, &now);
     let prepared = prepare_session_snapshot(

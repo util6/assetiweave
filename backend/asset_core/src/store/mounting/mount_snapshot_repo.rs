@@ -22,7 +22,7 @@ pub async fn persist_asset_mount_snapshot_sqlx(
         .iter()
         .map(|profile| (profile.id.as_str(), profile))
         .collect::<HashMap<_, _>>();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
 
     for status in statuses {
         let asset = asset_by_id
