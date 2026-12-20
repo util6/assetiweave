@@ -586,10 +586,17 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
     let store_res =
         load_conversation_block_detail_sqlx(&pool, ConversationRecordKind::Session, "deadbeef")
             .await;
-    assert!(
-        matches!(store_res, Err(StoreError::Conflict(_))),
-        "Expected StoreError::Conflict on ambiguous short ID `deadbeef`, got: {store_res:?}"
-    );
+    match store_res {
+        Err(StoreError::AmbiguousId { candidates, .. }) => {
+            assert!(candidates.len() >= 2);
+            let distinct: std::collections::HashSet<_> =
+                candidates.iter().map(|c| c.min_unique_prefix.as_str()).collect();
+            assert_eq!(distinct.len(), candidates.len());
+        }
+        other => panic!(
+            "Expected StoreError::AmbiguousId on ambiguous short ID `deadbeef`, got: {other:?}"
+        ),
+    }
 
     let app = AppService::open_with_db_path(dir.db_path()).await.unwrap();
     let app_res = app
@@ -601,8 +608,8 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
         app_res
             .as_ref()
             .err()
-            .is_some_and(|e| e.to_string().contains("ambiguous")),
-        "Expected Conflict(ambiguous) from get_conversation_block, got: {app_res:?}"
+            .is_some_and(|e| e.code() == "ambiguous_id" && e.to_string().contains("ambiguous")),
+        "Expected ambiguous_id from get_conversation_block, got: {app_res:?}"
     );
 }
 

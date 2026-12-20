@@ -1,6 +1,9 @@
 use super::prefixes::{
     normalize_domain_prefix, query_id_session_pairs_by_prefix_range, query_ids_by_prefix_range,
 };
+use super::short_id::{
+    build_ambiguous_id_error_sqlx, validate_min_hex_prefix_len, RawAmbiguousCandidate,
+};
 use super::*;
 use crate::backend::domain::IdPrefixEntityKind;
 
@@ -28,11 +31,7 @@ pub async fn resolve_outline_target_sqlx(
     any_id: &str,
 ) -> StoreResult<ResolvedOutlineTarget> {
     let trimmed = any_id.trim();
-    if trimmed.is_empty() {
-        return Err(StoreError::Validation(
-            "identifier cannot be empty".to_string(),
-        ));
-    }
+    validate_min_hex_prefix_len(trimmed)?;
 
     let (explicit_kind, clean_hash) =
         if let Some(stripped) = trimmed.strip_prefix("conversation-session-") {
@@ -324,24 +323,16 @@ pub async fn resolve_outline_target_sqlx(
     }
 
     if rows.len() > 1 {
-        let max_display = std::cmp::min(rows.len(), 5);
-        let examples = rows[..max_display]
+        let raw_candidates: Vec<RawAmbiguousCandidate> = rows
             .iter()
-            .map(|(id, _, _, _, _)| id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let indicator = if rows.len() > 5 { "..." } else { "" };
-        return Err(StoreError::Conflict(format!(
-            "ambiguous identifier {:?}: {} items match (e.g. {}{})",
-            any_id,
-            if rows.len() > 10 {
-                "10+".to_string()
-            } else {
-                rows.len().to_string()
-            },
-            examples,
-            indicator
-        )));
+            .map(|(entity_id, session_id, _, level, kind_str)| RawAmbiguousCandidate {
+                kind: level.clone(),
+                full_id: entity_id.clone(),
+                session_id: session_id.clone(),
+                is_web: kind_str == "web",
+            })
+            .collect();
+        return Err(build_ambiguous_id_error_sqlx(pool, any_id, &raw_candidates).await);
     }
 
     let (entity_id, session_id, turn_id, level, kind_str) = &rows[0];

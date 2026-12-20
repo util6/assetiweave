@@ -1,31 +1,79 @@
 use super::ConversationTurn;
 
-pub fn conversation_id_fragment(value: &str) -> String {
+pub const SESSION_SHORT_ID_BASE_LEN: usize = 8;
+pub const TURN_SHORT_ID_BASE_LEN: usize = 8;
+pub const CARD_SHORT_ID_BASE_LEN: usize = 12;
+pub const MIN_ID_PREFIX_LEN: usize = 6;
+
+pub fn conversation_id_hex_digest(value: &str) -> Option<String> {
+    let normalized = value.trim().to_ascii_lowercase();
+    find_conversation_hash(&normalized)
+        .or_else(|| find_legacy_conversation_hash(&normalized))
+        .map(str::to_string)
+}
+
+pub fn conversation_id_fragment_len(value: &str, len: usize) -> String {
     let normalized = value.trim().to_ascii_lowercase();
     find_conversation_hash(&normalized)
         .or_else(|| find_legacy_conversation_hash(&normalized))
         .unwrap_or(normalized.as_str())
         .chars()
-        .take(8)
+        .take(len)
         .collect()
+}
+
+pub fn conversation_id_fragment(value: &str) -> String {
+    conversation_id_fragment_len(value, SESSION_SHORT_ID_BASE_LEN)
+}
+
+pub fn conversation_card_id_fragment(value: &str) -> String {
+    conversation_id_fragment_len(value, CARD_SHORT_ID_BASE_LEN)
+}
+
+/// Returns the lowercase hex prefix if `value` is a variable-length short-ID
+/// search term (`8..=32` bare hex chars, or a domain-prefixed ID with `8..=64`
+/// hex chars). Short 4–7 char English/hex words like `cafe` / `dead` return `None`.
+pub fn conversation_id_search_fragment(value: &str) -> Option<String> {
+    let normalized = value.trim().to_ascii_lowercase();
+    if (8..=32).contains(&normalized.len())
+        && normalized.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Some(normalized);
+    }
+    if let Some(prefix) = matched_conversation_domain_prefix(&normalized) {
+        let rest = &normalized[prefix.len()..];
+        if (8..=64).contains(&rest.len()) && rest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Some(rest.to_string());
+        }
+        if let Some(hash) = find_conversation_hash(&normalized)
+            .or_else(|| find_legacy_conversation_hash(&normalized))
+        {
+            return Some(hash.to_string());
+        }
+    }
+    None
 }
 
 pub fn conversation_id_search_term(value: &str) -> Option<String> {
     let normalized = value.trim().to_ascii_lowercase();
-    if normalized.len() == 8 && normalized.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if (8..=32).contains(&normalized.len())
+        && normalized.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
         return Some(normalized);
     }
-    if is_conversation_domain_id(&normalized)
-        && (find_conversation_hash(&normalized).is_some()
-            || find_legacy_conversation_hash(&normalized).is_some())
-    {
-        Some(normalized)
-    } else {
-        None
+    if let Some(prefix) = matched_conversation_domain_prefix(&normalized) {
+        let rest = &normalized[prefix.len()..];
+        if ((8..=64).contains(&rest.len()) && rest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            || find_conversation_hash(&normalized).is_some()
+            || find_legacy_conversation_hash(&normalized).is_some()
+        {
+            return Some(normalized);
+        }
     }
+    None
 }
 
-fn is_conversation_domain_id(value: &str) -> bool {
+fn matched_conversation_domain_prefix(value: &str) -> Option<&'static str> {
     [
         "conversation-session-",
         // 历史短 ID 引用可能仍带旧 `question` 前缀，识别后仅用于定位所属会话。
@@ -36,9 +84,13 @@ fn is_conversation_domain_id(value: &str) -> bool {
         "web-record-question-",
         "web-record-turn-",
         "web-record-part-",
+        "session-",
+        "question-",
+        "turn-",
+        "part-",
     ]
-    .iter()
-    .any(|prefix| value.starts_with(prefix))
+    .into_iter()
+    .find(|prefix| value.starts_with(prefix))
 }
 
 fn find_conversation_hash(value: &str) -> Option<&str> {

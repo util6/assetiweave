@@ -105,6 +105,7 @@ pub async fn load_conversation_block_detail_sqlx(
     let raw_part_id = conversation_part_id_for_block_id(block_id);
     let resolved_part_id = match resolve_conversation_part_id_prefix_sqlx(pool, raw_part_id).await {
         Ok(id) => id,
+        Err(e @ StoreError::AmbiguousId { .. }) => return Err(e),
         Err(StoreError::Conflict(e)) => return Err(StoreError::Conflict(e)),
         Err(_) => raw_part_id.to_string(),
     };

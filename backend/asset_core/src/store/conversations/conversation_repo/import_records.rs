@@ -70,6 +70,7 @@ impl ConversationSessionListItemRow {
             .and_then(|c| usize::try_from(c).ok());
         Ok(ConversationSessionListItem {
             session,
+            short_id: String::new(),
             turn_count,
             latest_prompt: self.latest_prompt,
             window_turn_count,
@@ -135,6 +136,7 @@ impl RecentConversationSessionRecordRow {
         Ok(RecentConversationSessionRecord {
             session: ConversationSessionListItem {
                 session,
+                short_id: String::new(),
                 turn_count,
                 latest_prompt: None,
                 window_turn_count: None,

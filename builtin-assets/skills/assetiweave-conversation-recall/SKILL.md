@@ -34,21 +34,21 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 
 4. 如果首次搜索命中不足，改写关键词或分别搜索方法名、命令名、错误文本。不要仅因一次零命中就断言历史中不存在。
 
-5. 对命中的目标会话或轮次，先读取轻量结构骨架：
+5. 对命中的目标会话或轮次，优先 1 跳直读 L1 自适应 QA（单行紧凑 JSON，自动剥离 `AGENTS.md` / `<codex_internal_context>` 等系统壳）：
 
    ```bash
-   aiwc conversation outline <id>
+   aiwc conversation outline <id1> [<id2> ...] --layer outline --format json
    ```
 
-   `outline` 支持 Session ID、Turn ID 或 Card ID（支持 8 字符短 ID），返回列式 Matrix JSON 紧凑骨架。先读 `prompt` 意图与 `activities` 连续去重摘要。
+   `outline` 支持混传 6–64 位变长 Session / Turn / Card 前缀（Session/Turn 默认 8 位、遇撞局部延伸至 9–10+ 位；Card 默认 12 位）。剥壳后总 QA ≤ 48 KiB 时全文不截断一次直出；超 48 KiB 时在省略标记旁附带 `answer_card_id`（12 位）与 `detail_chars`。若遇到 `AMBIGUOUS_ID`，按 `error.details.candidates[*].min_unique_prefix` 与 `title` 精确消歧重查，绝不猜测。
 
-6. 仅在确实需要代码 diff、错误堆栈、配置参数或模型精确回复细节时，依据卡片 ID 单点下钻：
+6. 仅在超长回答被裁剪或确实需要代码 diff、错误堆栈、配置参数时，在第 2 跳单点补查（或切换 `--layer process` 核实改动与命令）：
 
    ```bash
-   aiwc conversation card get <card-id>
+   aiwc conversation card get <card-id> --raw
    ```
 
-   加 `--raw` 开关可直接将原始文本输出到 stdout，便于代码/日志提取。**严禁全量 dump 会话正文**，每次仅查 1~2 张关键卡片，查完即止。
+   **严禁盲目全量 dump `--layer detail` 正文**，每次仅查 1~2 张关键卡片，查完即止。
 
 ## 同步边界
 

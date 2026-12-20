@@ -60,8 +60,18 @@ fn conversation_id_search_term_only_accepts_display_fragments_or_full_hash_ids()
         conversation_id_search_term("ABCDEF01"),
         Some("abcdef01".to_string())
     );
+    assert_eq!(conversation_id_search_term("cafe"), None);
     assert_eq!(conversation_id_search_term("dead"), None);
-    assert_eq!(conversation_id_search_term("abcdef123456"), None);
+    assert_eq!(conversation_id_search_term("deadbee"), None);
+    assert_eq!(
+        conversation_id_search_term("abcdef123456"),
+        Some("abcdef123456".to_string())
+    );
+    assert_eq!(
+        conversation_id_search_term(&"a".repeat(32)),
+        Some("a".repeat(32))
+    );
+    assert_eq!(conversation_id_search_term(&"a".repeat(33)), None);
     assert_eq!(conversation_id_search_term("session title"), None);
     assert_eq!(
         conversation_id_search_term(

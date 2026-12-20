@@ -3680,3 +3680,124 @@ fn conversation_data_compact_requires_confirmation_and_reports_health() {
         "{json}"
     );
 }
+
+#[test]
+fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_id() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&home).expect("create home");
+    let pool_path = temp.path().join("app.db");
+    let rt = tokio::runtime::Runtime::new().expect("rt");
+    let s1 = format!("conversation-session-cafe0001aa{}", "1".repeat(54));
+    let s2 = format!("conversation-session-cafe0001bb{}", "2".repeat(54));
+    let s3 = format!("conversation-session-9876543210{}", "3".repeat(54));
+
+    rt.block_on(async {
+        let db = asset_core::backend::store::database_pool::open_migrated_database(
+            &pool_path,
+            asset_core::backend::store::database_pool::DatabasePoolProfile::Cli,
+        )
+        .await
+        .expect("open db");
+        let w = db.write_pool().expect("write pool");
+        sqlx::query(
+            "INSERT INTO conversation_adapters \
+             (id, name, kind, version, enabled, trust_state, capabilities, input_kinds, card_kinds_json, created_at, updated_at) \
+             VALUES ('cli-ad', 'CLI', 'external', '1.0.0', 1, 'trusted', '[]', '[]', '[]', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z') \
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .execute(w)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_streams \
+             (id, adapter_id, name, kind, location, created_at, updated_at) \
+             VALUES ('cli-src', 'cli-ad', 'CLI', 'directory', '/tmp/cli', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z') \
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .execute(w)
+        .await
+        .unwrap();
+        for (id, ext, title) in [
+            (&s1, "e1", "Alpha Token Session"),
+            (&s2, "e2", "Beta SQL Session"),
+            (&s3, "e3", "Gamma Unique Session"),
+        ] {
+            sqlx::query(
+                "INSERT INTO conversation_sessions \
+                 (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at, execution_origin, user_visible) \
+                 VALUES (?1, 'cli-src', 'cli-ad', ?2, ?3, 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'user', 1)",
+            )
+            .bind(id)
+            .bind(ext)
+            .bind(title)
+            .execute(w)
+            .await
+            .unwrap();
+        }
+        db.read_pool().close().await;
+        w.close().await;
+    });
+
+    // 1. Mixed-length batch (6-char + 12-char + full canonical ID) returns single-line compact JSON.
+    let batch_out = Command::cargo_bin("aiwc")
+        .expect("aiwc")
+        .env("HOME", &home)
+        .env("ASSETIWEAVE_HOME", &home)
+        .env("ASSETIWEAVE_DB_PATH", &pool_path)
+        .args([
+            "conversation",
+            "outline",
+            "987654",
+            "cafe0001aa11",
+            &s2,
+            "--layer",
+            "outline",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let raw = String::from_utf8(batch_out.get_output().stdout.clone()).unwrap();
+    let trimmed = raw.trim();
+    assert!(!trimmed.contains('\n'), "outline JSON must be compact single-line: {trimmed}");
+    let json: Value = serde_json::from_str(trimmed).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["level"], "batch");
+    assert_eq!(json["data"]["items"].as_array().unwrap().len(), 3);
+    assert_eq!(json["data"]["items"][0]["session_id"], "98765432");
+    assert_eq!(json["data"]["items"][1]["session_id"], "cafe0001a");
+    assert_eq!(json["data"]["items"][2]["session_id"], "cafe0001b");
+
+    // 2. Ambiguous prefix returns structured AMBIGUOUS_ID with unredacted titles & unique prefixes.
+    let ambig_out = Command::cargo_bin("aiwc")
+        .expect("aiwc")
+        .env("HOME", &home)
+        .env("ASSETIWEAVE_HOME", &home)
+        .env("ASSETIWEAVE_DB_PATH", &pool_path)
+        .args([
+            "conversation",
+            "outline",
+            "cafe0001",
+            "--layer",
+            "outline",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+    let ambig: Value =
+        serde_json::from_slice(&ambig_out.get_output().stdout).expect("ambiguous json");
+    assert_eq!(ambig["error"]["code"], "AMBIGUOUS_ID", "{ambig}");
+    let cands = ambig["error"]["details"]["candidates"].as_array().unwrap();
+    assert_eq!(cands.len(), 2, "{ambig}");
+    let titles: Vec<&str> = cands.iter().filter_map(|c| c["title"].as_str()).collect();
+    assert!(titles.contains(&"Alpha Token Session"), "{ambig}");
+    assert!(titles.contains(&"Beta SQL Session"), "{ambig}");
+    let mut mins: Vec<&str> = cands
+        .iter()
+        .filter_map(|c| c["min_unique_prefix"].as_str())
+        .collect();
+    mins.sort();
+    assert_eq!(mins, vec!["cafe0001a", "cafe0001b"], "{ambig}");
+}

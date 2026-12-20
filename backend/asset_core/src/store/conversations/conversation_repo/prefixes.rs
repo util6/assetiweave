@@ -1,6 +1,9 @@
 use super::search_records::{
     load_search_session_ids_by_id_fragment_sqlx, load_search_sessions_sqlx,
 };
+use super::short_id::{
+    build_ambiguous_id_error_sqlx, validate_min_hex_prefix_len, RawAmbiguousCandidate,
+};
 use super::*;
 use crate::domain::conversations::{derive_conversation_part_id, parse_id_key_prefix, IdKeyLookup};
 
@@ -141,16 +144,11 @@ pub async fn list_conversation_sessions_by_id_fragment_sqlx(
     limit: usize,
     offset: usize,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
-    if query.trim().len() != 8 {
-        return Err(StoreError::Validation(
-            "conversation short ID must be exactly 8 hexadecimal characters".to_string(),
-        ));
-    }
-    let search_term =
-        crate::backend::domain::conversation_id_search_term(query).ok_or_else(|| {
-            StoreError::external("conversation short ID must be exactly 8 hexadecimal characters")
-        })?;
-    let fragment = crate::backend::domain::conversation_id_fragment(&search_term);
+    let fragment = crate::backend::domain::conversation_id_search_fragment(query).ok_or_else(|| {
+        StoreError::Validation(
+            "conversation short ID must be 8 to 32 hexadecimal characters".to_string(),
+        )
+    })?;
     let tables = record_kind.tables();
     let session_ids = load_search_session_ids_by_id_fragment_sqlx(pool, tables, &fragment).await?;
     if session_ids.is_empty() {
@@ -170,6 +168,7 @@ pub async fn resolve_conversation_session_id_prefix_sqlx(
     if prefix_or_id.len() >= 85 && prefix_or_id.starts_with("conversation-session-") {
         return Ok(prefix_or_id.to_string());
     }
+    validate_min_hex_prefix_len(prefix_or_id)?;
     let rows = resolve_entity_id_prefix_indexed(
         pool,
         "conversation_sessions",
@@ -185,20 +184,16 @@ pub async fn resolve_conversation_session_id_prefix_sqlx(
         )));
     }
     if rows.len() > 1 {
-        let max_display = std::cmp::min(rows.len(), 5);
-        let examples = rows[..max_display].join(", ");
-        let indicator = if rows.len() > 5 { "..." } else { "" };
-        return Err(StoreError::Conflict(format!(
-            "ambiguous prefix {:?}: {} sessions match (e.g. {}{})",
-            prefix_or_id,
-            if rows.len() > 10 {
-                "10+".to_string()
-            } else {
-                rows.len().to_string()
-            },
-            examples,
-            indicator
-        )));
+        let raw_candidates: Vec<RawAmbiguousCandidate> = rows
+            .iter()
+            .map(|id| RawAmbiguousCandidate {
+                kind: "session".to_string(),
+                full_id: id.clone(),
+                session_id: id.clone(),
+                is_web: false,
+            })
+            .collect();
+        return Err(build_ambiguous_id_error_sqlx(pool, prefix_or_id, &raw_candidates).await);
     }
     Ok(rows[0].clone())
 }
@@ -210,6 +205,7 @@ pub async fn resolve_conversation_turn_id_prefix_sqlx(
     if prefix_or_id.len() >= 82 && prefix_or_id.starts_with("conversation-turn-") {
         return Ok(prefix_or_id.to_string());
     }
+    validate_min_hex_prefix_len(prefix_or_id)?;
     let rows = resolve_entity_id_prefix_indexed(
         pool,
         "conversation_turns",
@@ -225,20 +221,25 @@ pub async fn resolve_conversation_turn_id_prefix_sqlx(
         )));
     }
     if rows.len() > 1 {
-        let max_display = std::cmp::min(rows.len(), 5);
-        let examples = rows[..max_display].join(", ");
-        let indicator = if rows.len() > 5 { "..." } else { "" };
-        return Err(StoreError::Conflict(format!(
-            "ambiguous prefix {:?}: {} turns match (e.g. {}{})",
-            prefix_or_id,
-            if rows.len() > 10 {
-                "10+".to_string()
-            } else {
-                rows.len().to_string()
-            },
-            examples,
-            indicator
-        )));
+        let ids_json = serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string());
+        let pairs: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, session_id FROM conversation_turns WHERE id IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(&ids_json)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+        let sess_map: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+        let raw_candidates: Vec<RawAmbiguousCandidate> = rows
+            .iter()
+            .map(|id| RawAmbiguousCandidate {
+                kind: "turn".to_string(),
+                full_id: id.clone(),
+                session_id: sess_map.get(id).cloned().unwrap_or_default(),
+                is_web: false,
+            })
+            .collect();
+        return Err(build_ambiguous_id_error_sqlx(pool, prefix_or_id, &raw_candidates).await);
     }
     Ok(rows[0].clone())
 }
@@ -278,11 +279,7 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
     prefix_or_id: &str,
 ) -> StoreResult<String> {
     let trimmed = prefix_or_id.trim();
-    if trimmed.is_empty() {
-        return Err(StoreError::Validation(
-            "part identifier cannot be empty".to_string(),
-        ));
-    }
+    validate_min_hex_prefix_len(trimmed)?;
 
     use crate::backend::domain::IdPrefixEntityKind;
     let (clean_hash, explicit_entity_kind) =
@@ -391,20 +388,16 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
         )));
     }
     if rows.len() > 1 {
-        let max_display = std::cmp::min(rows.len(), 5);
-        let examples = rows[..max_display].join(", ");
-        let indicator = if rows.len() > 5 { "..." } else { "" };
-        return Err(StoreError::Conflict(format!(
-            "ambiguous prefix {:?}: {} parts match (e.g. {}{})",
-            prefix_or_id,
-            if rows.len() > 10 {
-                "10+".to_string()
-            } else {
-                rows.len().to_string()
-            },
-            examples,
-            indicator
-        )));
+        let raw_candidates: Vec<RawAmbiguousCandidate> = rows
+            .iter()
+            .map(|id| RawAmbiguousCandidate {
+                kind: "card".to_string(),
+                full_id: id.clone(),
+                session_id: String::new(),
+                is_web: id.starts_with("web-record-"),
+            })
+            .collect();
+        return Err(build_ambiguous_id_error_sqlx(pool, prefix_or_id, &raw_candidates).await);
     }
     Ok(rows[0].clone())
 }

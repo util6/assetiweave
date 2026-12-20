@@ -26,8 +26,7 @@ async fn prepare_session_list_tag_plan(
     // 有标签过滤时不能走「只按短 ID 找会话」的快捷分支，否则会绕过过滤。
     let direct_id_query = matching_raw_models.is_none()
         && query.is_some_and(|value| {
-            value.trim().len() == 8
-                && crate::backend::domain::conversation_id_search_term(value).is_some()
+            crate::backend::domain::conversation_id_search_term(value).is_some()
         });
     Ok(Some(SessionListTagPlan {
         matching_raw_models,
@@ -83,6 +82,8 @@ impl AppService {
                 &mut items,
             )
             .await?;
+            hydrate_session_list_short_ids(pool, ConversationRecordKind::Session, &mut items)
+                .await?;
             Ok(items)
         } else {
             let (since, until) = resolve_time_window_bounds(
@@ -123,6 +124,8 @@ impl AppService {
                 &mut items,
             )
             .await?;
+            hydrate_session_list_short_ids(pool, ConversationRecordKind::Session, &mut items)
+                .await?;
             Ok(items)
         }
     }
@@ -242,6 +245,7 @@ impl AppService {
                 &mut items,
             )
             .await?;
+            hydrate_session_list_short_ids(pool, ConversationRecordKind::Web, &mut items).await?;
             Ok(items)
         } else {
             let body_match_session_ids = resolve_body_match_session_ids(
@@ -270,6 +274,7 @@ impl AppService {
                 &mut items,
             )
             .await?;
+            hydrate_session_list_short_ids(pool, ConversationRecordKind::Web, &mut items).await?;
             Ok(items)
         }
     }
@@ -389,6 +394,36 @@ impl AppService {
 ///
 /// 索引就绪时用 Tantivy；缺失/过期/构建中/损坏时退回 SQLite 事实上的完整高信号扫描。
 /// 两条路径共用同一份语料策略，因此命中口径一致，`None` 只在没有关键字时出现。
+async fn hydrate_session_list_short_ids(
+    pool: &sqlx::SqlitePool,
+    record_kind: ConversationRecordKind,
+    items: &mut [crate::backend::domain::conversations::ConversationSessionListItem],
+) -> AppResult<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let (table, prefix) = match record_kind {
+        ConversationRecordKind::Session => ("conversation_sessions", "conversation-session-"),
+        ConversationRecordKind::Web => ("web_record_sessions", "web-record-session-"),
+    };
+    let ids: Vec<String> = items.iter().map(|item| item.session.id.clone()).collect();
+    let short_map = crate::backend::store::resolve_unique_short_ids_for_table_sqlx(
+        pool,
+        table,
+        prefix,
+        &ids,
+        crate::backend::domain::SESSION_SHORT_ID_BASE_LEN,
+    )
+    .await?;
+    for item in items {
+        item.short_id = short_map
+            .get(&item.session.id)
+            .cloned()
+            .unwrap_or_else(|| crate::backend::domain::conversation_id_fragment(&item.session.id));
+    }
+    Ok(())
+}
+
 async fn resolve_body_match_session_ids(
     service: &AppService,
     record_kind: ConversationRecordKind,

@@ -64,6 +64,9 @@ impl AppService {
                     .await
                 {
                     Ok((kind, _)) => kind,
+                    Err(e @ crate::backend::store::StoreError::AmbiguousId { .. }) => {
+                        return Err(AppError::from(e));
+                    }
                     Err(crate::backend::store::StoreError::Conflict(e)) => {
                         return Err(crate::backend::application::AppError::Conflict(e));
                     }
@@ -79,7 +82,7 @@ impl AppService {
             &params.block_id,
         )
         .await
-        .map_err(AppError::external)
+        .map_err(AppError::from)
     }
 
     pub async fn update_conversation_part_translation(

@@ -73,6 +73,7 @@ fn list_item(session_id: &str) -> ConversationSessionListItem {
             user_visible: true,
             last_cwd: None,
         },
+        short_id: String::new(),
         turn_count: 0,
         latest_prompt: None,
         window_turn_count: None,

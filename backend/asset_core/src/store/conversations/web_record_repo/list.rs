@@ -107,6 +107,7 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
                     user_visible: true,
                     last_cwd: None,
                 },
+                short_id: String::new(),
                 turn_count,
                 latest_prompt: None,
                 window_turn_count: None,
@@ -169,13 +170,22 @@ pub async fn resolve_web_record_session_id_prefix_sqlx(
             "no web record session matches prefix \"{input}\""
         ))),
         1 => Ok(rows.into_iter().next().unwrap()),
-        n => {
-            let preview: Vec<&str> = rows.iter().take(5).map(|s| s.as_str()).collect();
-            Err(StoreError::Conflict(format!(
-                "ambiguous web record session prefix \"{input}\": {n} sessions match (e.g. {}). Use more characters to narrow down.",
-                preview.join(", ")
-            )))
+        n if n > 1 => {
+            let raw: Vec<crate::backend::store::conversations::conversation_repo::short_id::RawAmbiguousCandidate> =
+                rows.into_iter()
+                    .map(|id| crate::backend::store::conversations::conversation_repo::short_id::RawAmbiguousCandidate {
+                        kind: "session".to_string(),
+                        full_id: id.clone(),
+                        session_id: id,
+                        is_web: true,
+                    })
+                    .collect();
+            Err(crate::backend::store::conversations::conversation_repo::short_id::build_ambiguous_id_error_sqlx(
+                pool, input, &raw,
+            )
+            .await)
         }
+        _ => unreachable!(),
     }
 }
 
@@ -254,13 +264,22 @@ pub async fn resolve_web_record_part_id_prefix_sqlx(
             "no web record part matches prefix \"{input}\""
         ))),
         1 => Ok(rows.into_iter().next().unwrap()),
-        n => {
-            let preview: Vec<&str> = rows.iter().take(5).map(|s| s.as_str()).collect();
-            Err(StoreError::Conflict(format!(
-                "ambiguous web record part prefix \"{input}\": {n} parts match (e.g. {}). Use more characters to narrow down.",
-                preview.join(", ")
-            )))
+        n if n > 1 => {
+            let raw: Vec<crate::backend::store::conversations::conversation_repo::short_id::RawAmbiguousCandidate> =
+                rows.into_iter()
+                    .map(|id| crate::backend::store::conversations::conversation_repo::short_id::RawAmbiguousCandidate {
+                        kind: "card".to_string(),
+                        full_id: id,
+                        session_id: String::new(),
+                        is_web: true,
+                    })
+                    .collect();
+            Err(crate::backend::store::conversations::conversation_repo::short_id::build_ambiguous_id_error_sqlx(
+                pool, input, &raw,
+            )
+            .await)
         }
+        _ => unreachable!(),
     }
 }
 

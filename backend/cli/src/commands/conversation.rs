@@ -103,6 +103,10 @@ pub async fn handle_conversation(
             {
                 Ok(outline) => outline,
                 Err(err) => {
+                    let mapped = CliError::from_anyhow(&err);
+                    if mapped.code == "AMBIGUOUS_ID" || mapped.code == "INVALID_PARAMETER" {
+                        return Err(mapped.into());
+                    }
                     let full_err = format!("{err:#}");
                     if full_err.contains("not found")
                         || full_err.contains("NotFound")
@@ -124,13 +128,17 @@ pub async fn handle_conversation(
                     }
                 }
             };
-            render::render_json_value(&outline);
+            render::render_compact_json_value(&outline);
         }
         ConversationCommands::Card(c) => match c.command {
             ConversationCardCommands::Get(g) => {
                 let card = match service.conversation().get_card(g.card_id.clone()).await {
                     Ok(card) => card,
                     Err(err) => {
+                        let mapped = CliError::from_anyhow(&err);
+                        if mapped.code == "AMBIGUOUS_ID" || mapped.code == "INVALID_PARAMETER" {
+                            return Err(mapped.into());
+                        }
                         let full_err = format!("{err:#}");
                         if full_err.contains("not found") || full_err.contains("NotFound") {
                             return Err(CliError::card_not_found(&g.card_id).into());

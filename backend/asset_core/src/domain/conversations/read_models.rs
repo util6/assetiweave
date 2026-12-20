@@ -110,6 +110,8 @@ pub enum ConversationExportFormat {
 pub struct ConversationSessionListItem {
     #[serde(flatten)]
     pub session: ConversationSession,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub short_id: String,
     pub turn_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_prompt: Option<String>,

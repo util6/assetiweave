@@ -244,6 +244,48 @@ pub fn parse_id_key_prefix(input: &str) -> Option<ParsedIdPrefix> {
     }
 }
 
+/// Structured disambiguation candidate returned when a short-ID prefix matches
+/// more than one session, turn, or card (#491).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AmbiguousIdCandidate {
+    pub kind: String,
+    pub full_id: String,
+    pub min_unique_prefix: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Computes the minimal unique prefix length of `target` against `neighbor`,
+/// floored at `base_len` and capped at `target.len()`.
+pub fn minimal_unique_prefix_len(target: &str, neighbor: &str, base_len: usize) -> usize {
+    let common = target
+        .bytes()
+        .zip(neighbor.bytes())
+        .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+        .count();
+    base_len.max(common + 1).min(target.len())
+}
+
+/// Computes pairwise minimal unique prefixes for a slice of lowercase hex digests.
+/// Every returned prefix has length `>= min_len` (capped at each digest's length)
+/// and uniquely distinguishes its entry from every other distinct digest in `digests`.
+pub fn compute_minimal_unique_prefixes(digests: &[String], min_len: usize) -> Vec<String> {
+    digests
+        .iter()
+        .enumerate()
+        .map(|(i, target)| {
+            let mut needed = min_len.min(target.len());
+            for (j, other) in digests.iter().enumerate() {
+                if i == j || target.eq_ignore_ascii_case(other) {
+                    continue;
+                }
+                needed = needed.max(minimal_unique_prefix_len(target, other, min_len));
+            }
+            target.chars().take(needed).collect()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "id_tests.rs"]
 mod tests;

@@ -196,7 +196,7 @@ pub struct ConversationListArgs {
         long,
         hide = true,
         value_name = "SESSION_ID",
-        help = "List the Subagent Sessions dispatched under this parent session (accepts 8-hex short ID)"
+        help = "List the Subagent Sessions dispatched under this parent session (accepts 6–64 hex short ID)"
     )]
     pub parent: Option<String>,
 
@@ -212,7 +212,7 @@ pub struct ConversationListArgs {
 pub struct ConversationOutlineArgs {
     #[arg(
         num_args = 1..,
-        help = "Any identifier (session ID, turn ID, card ID or 8-hex prefix)"
+        help = "Any identifier (session ID, turn ID, card ID or 6–64 hex prefix; 8-char session/turn default, 12-char card default)"
     )]
     pub ids: Vec<String>,
 
@@ -269,7 +269,7 @@ pub enum ConversationCardCommands {
 
 #[derive(Args, Debug)]
 pub struct ConversationCardGetArgs {
-    #[arg(help = "Card ID or 8-hex prefix")]
+    #[arg(help = "Card ID or 6–64 hex prefix (12-char card default)")]
     pub card_id: String,
 
     #[arg(

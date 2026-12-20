@@ -287,9 +287,10 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         _ => panic!("expected ConversationOutline::Turn"),
     }
 
-    // Derive full part 2 (cargo test) ID
+    // Derive full part 2 (cargo test) ID (12-char default card short ID since #491)
     let full_part_id = crate::backend::domain::derive_conversation_part_id(&full_turn_id, 1);
-    let short_part_id = crate::backend::domain::conversation_id_fragment(&full_part_id);
+    let short_part_id = crate::backend::domain::conversation_card_id_fragment(&full_part_id);
+    assert_eq!(short_part_id.len(), 12);
 
     // 4. Query outline by Card ID
     let outline_card = service
@@ -1006,7 +1007,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
     .await
     .expect("load session 2 id");
 
-    // 1. outline 层：回答应被截断为摘要
+    // 1. outline 层：总 QA <= 48 KiB 时全文不截断一次直出（#491）
     let digest_outline = service
         .get_conversation_outline(ConversationOutlineParams {
             id: s1_id.clone(),
@@ -1020,7 +1021,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         ConversationOutline::Session(s) => {
             assert_eq!(s.turns.rows.len(), 1);
             let ans = s.turns.rows[0].answer().expect("has answer");
-            assert!(ans.contains("... [省略 100 字] ..."));
+            assert_eq!(ans.chars().count(), 600);
             assert!(ans.starts_with(&"A".repeat(200)));
             assert!(ans.ends_with(&"Z".repeat(300)));
             assert_eq!(s.turns.rows[0].prompt(), "Explain quantum computing");
@@ -1425,6 +1426,161 @@ async fn test_conversation_outline_layer_exploration() {
     assert!(err_msg.contains("outline"));
     assert!(err_msg.contains("process"));
     assert!(err_msg.contains("detail"));
+
+    drop(service);
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
+async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
+    let (service, root) = setup_fixture_service("outline-491").await;
+    let pool = service.pool();
+
+    let adapter = ConversationAdapter {
+        id: "ad-491".to_string(),
+        name: "AD 491".to_string(),
+        kind: ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["conversations.read".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: Some(1),
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: "2026-12-20T00:00:00Z".to_string(),
+        updated_at: "2026-12-20T00:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+        .await
+        .expect("upsert adapter");
+    let source = ConversationStream {
+        id: "src-491".to_string(),
+        adapter_id: "ad-491".to_string(),
+        name: "SRC 491".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: "/tmp/src-491".to_string(),
+        config_json: None,
+        created_at: "2026-12-20T00:00:00Z".to_string(),
+        updated_at: "2026-12-20T00:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &source)
+        .await
+        .expect("upsert stream");
+
+    let medium_answer = "M".repeat(2_000);
+    let small_session = NormalizedConversationSession {
+        external_id: "s-491-small".to_string(),
+        title: Some("Small Shell Session".to_string()),
+        source_locator: Some("fixture://s-491-small".to_string()),
+        turns: vec![
+            NormalizedConversationTurn {
+                external_id: Some("t-1".to_string()),
+                turn_index: 0,
+                prompt: "# AGENTS.md instructions for /Users/dev/repo\n\n<INSTRUCTIONS>\nUse Rust.\n</INSTRUCTIONS>\n\nReal question".to_string(),
+                parts: vec![make_text_part(&medium_answer)],
+                ..Default::default()
+            },
+            NormalizedConversationTurn {
+                external_id: Some("t-2".to_string()),
+                turn_index: 1,
+                prompt: "<codex_internal_context source=\"goal\">\nKeep going\n</codex_internal_context>".to_string(),
+                parts: vec![make_text_part("Short follow-up")],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let large_answer = "L".repeat(60 * 1024);
+    let large_session = NormalizedConversationSession {
+        external_id: "s-491-large".to_string(),
+        title: Some("Large Over-Budget Session".to_string()),
+        source_locator: Some("fixture://s-491-large".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("t-big-1".to_string()),
+            turn_index: 0,
+            prompt: "Analyze massive trace".to_string(),
+            parts: vec![
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Tool,
+                    kind: ConversationPartKind::Command,
+                    text: Some("cargo bench output 12345".to_string()),
+                    language: None,
+                    command: Some("cargo bench".to_string()),
+                    cwd: None,
+                    status: Some("success".to_string()),
+                    exit_code: Some(0),
+                    command_label: Some("bench".to_string()),
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                },
+                make_text_part(&large_answer),
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        &source,
+        &[small_session, large_session],
+        false,
+    )
+    .await
+    .expect("import 491 sessions");
+
+    let small_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = 's-491-small'")
+            .fetch_one(pool)
+            .await
+            .expect("small id");
+    let small_outline = service
+        .get_conversation_outline(ConversationOutlineParams::new(small_id).with_layer("outline"))
+        .await
+        .expect("small outline");
+    match small_outline {
+        ConversationOutline::Session(s) => {
+            assert_eq!(s.turns.rows[0].prompt(), "Real question");
+            assert_eq!(s.turns.rows[0].answer().unwrap().chars().count(), 2_000);
+            assert!(s.turns.rows[1].prompt().starts_with("[folded: codex_internal_context ("));
+        }
+        _ => panic!("expected session outline"),
+    }
+
+    let large_id: String =
+        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = 's-491-large'")
+            .fetch_one(pool)
+            .await
+            .expect("large id");
+    let large_outline = service
+        .get_conversation_outline(ConversationOutlineParams::new(large_id).with_layer("outline"))
+        .await
+        .expect("large outline");
+    match large_outline {
+        ConversationOutline::Session(s) => {
+            let ans = s.turns.rows[0].answer().expect("trimmed answer");
+            assert!(ans.contains("answer_card_id="), "missing answer_card_id: {ans}");
+            assert!(ans.contains("detail_chars=11"), "missing detail_chars (must exclude answer body): {ans}");
+            let start = ans.find("answer_card_id=").unwrap() + "answer_card_id=".len();
+            let cid = ans[start..].split([' ', '|', ']']).next().unwrap();
+            assert_eq!(cid.len(), 12, "answer_card_id must default to 12 chars: {cid}");
+            let card = service
+                .get_conversation_card(ConversationCardGetParams {
+                    card_id: cid.to_string(),
+                })
+                .await
+                .expect("answer_card_id must resolve via card get");
+            assert_eq!(card.content.len(), large_answer.len());
+        }
+        _ => panic!("expected session outline"),
+    }
 
     drop(service);
     std::fs::remove_dir_all(root).ok();

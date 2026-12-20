@@ -90,6 +90,7 @@ impl AppError {
             Self::Store(store_err) => match store_err {
                 StoreError::NotFound(_) => "not_found".to_string(),
                 StoreError::Conflict(_) => "conflict".to_string(),
+                StoreError::AmbiguousId { .. } => "ambiguous_id".to_string(),
                 StoreError::Validation(_) => "validation_error".to_string(),
                 StoreError::Cancelled(_) => "cancelled".to_string(),
                 StoreError::External(_) => "external_error".to_string(),
@@ -146,6 +147,7 @@ impl AppError {
                 }
                 StoreError::NotFound(message)
                 | StoreError::Conflict(message)
+                | StoreError::AmbiguousId { message, .. }
                 | StoreError::Validation(message) => sanitize_public_message(message),
                 StoreError::Cancelled(_) => "The operation was cancelled.".to_string(),
                 StoreError::External(_) => "An external operation failed.".to_string(),
@@ -183,7 +185,10 @@ impl AppError {
             Self::Validation(_) | Self::AgentDefinition(_) | Self::NotFound(_) => false,
             Self::Store(store_err) => !matches!(
                 store_err,
-                StoreError::NotFound(_) | StoreError::Validation(_) | StoreError::Projection(_)
+                StoreError::NotFound(_)
+                    | StoreError::AmbiguousId { .. }
+                    | StoreError::Validation(_)
+                    | StoreError::Projection(_)
             ),
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.retryable(),
@@ -236,6 +241,19 @@ impl From<StoreError> for AppError {
         match error {
             StoreError::NotFound(m) => Self::NotFound(m),
             StoreError::Conflict(m) => Self::Conflict(m),
+            StoreError::AmbiguousId {
+                input,
+                message,
+                candidates,
+            } => Self::Domain {
+                code: "ambiguous_id".to_string(),
+                message,
+                retryable: false,
+                details: Some(Box::new(serde_json::json!({
+                    "input": input,
+                    "candidates": candidates,
+                }))),
+            },
             StoreError::Validation(m) => Self::Validation(m),
             StoreError::Storage(m) => Self::Storage(m),
             StoreError::Db(e) => Self::Db(e),

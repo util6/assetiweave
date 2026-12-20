@@ -4,6 +4,9 @@ use super::prefixes::{
     normalize_domain_prefix, query_id_session_pairs_by_prefix_range, query_ids_by_prefix_range,
     query_parts_by_id_key,
 };
+use super::short_id::{
+    build_ambiguous_id_error_sqlx, validate_min_hex_prefix_len, RawAmbiguousCandidate,
+};
 use crate::backend::domain::{parse_id_key_prefix, ConversationRecordKind, IdPrefixEntityKind};
 use crate::backend::store::{StoreError, StoreResult};
 
@@ -18,11 +21,7 @@ pub async fn resolve_any_id_to_session_id_sqlx(
     any_id: &str,
 ) -> StoreResult<(ConversationRecordKind, String)> {
     let trimmed = any_id.trim();
-    if trimmed.is_empty() {
-        return Err(StoreError::Validation(
-            "identifier cannot be empty".to_string(),
-        ));
-    }
+    validate_min_hex_prefix_len(trimmed)?;
 
     let (explicit_kind, clean_hash) =
         if let Some(stripped) = trimmed.strip_prefix("conversation-session-") {
@@ -227,24 +226,16 @@ pub async fn resolve_any_id_to_session_id_sqlx(
     }
 
     if rows.len() > 1 {
-        let max_display = std::cmp::min(rows.len(), 5);
-        let examples = rows[..max_display]
+        let raw_candidates: Vec<RawAmbiguousCandidate> = rows
             .iter()
-            .map(|(id, _)| id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let indicator = if rows.len() > 5 { "..." } else { "" };
-        return Err(StoreError::Conflict(format!(
-            "ambiguous identifier {:?}: {} sessions match (e.g. {}{})",
-            any_id,
-            if rows.len() > 10 {
-                "10+".to_string()
-            } else {
-                rows.len().to_string()
-            },
-            examples,
-            indicator
-        )));
+            .map(|(sid, kind_str)| RawAmbiguousCandidate {
+                kind: "session".to_string(),
+                full_id: sid.clone(),
+                session_id: sid.clone(),
+                is_web: kind_str == "web",
+            })
+            .collect();
+        return Err(build_ambiguous_id_error_sqlx(pool, any_id, &raw_candidates).await);
     }
 
     let (session_id, kind_str) = &rows[0];

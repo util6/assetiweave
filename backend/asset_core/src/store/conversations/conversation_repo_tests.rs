@@ -3588,13 +3588,15 @@ async fn sqlx_question_short_id_prefix_reports_ambiguity_instead_of_guessing() {
     let error = resolve_turn_prefix(pool, &fragment)
         .await
         .expect_err("ambiguous prefix must not resolve to one group");
-    assert!(
-        matches!(error, StoreError::Conflict(_)),
-        "ambiguous prefix must be a conflict, got {error:?}"
-    );
+    match &error {
+        StoreError::AmbiguousId { candidates, .. } => {
+            assert_eq!(candidates.len(), 2, "expected 2 colliding turns: {error:?}");
+        }
+        other => panic!("ambiguous prefix must return StoreError::AmbiguousId, got {other:?}"),
+    }
     let message = error.to_string();
-    assert!(message.contains("ambiguous prefix"), "{message}");
-    assert!(message.contains("2 turns match"), "{message}");
+    assert!(message.contains("ambiguous"), "{message}");
+    assert!(message.contains("2 items match"), "{message}");
 
     drop(database);
     cleanup_database(&db_path);

@@ -37,6 +37,25 @@ pub fn render_json_value(val: &serde_json::Value) {
     render_ok_json(val);
 }
 
+/// Emits a single-line compact `{"ok":true,"data":...}` JSON envelope (used by
+/// token-sensitive commands such as `aiwc conversation outline`, #491).
+pub fn render_compact_ok_json<T: Serialize + ?Sized>(val: &T) {
+    let envelope = serde_json::json!({
+        "ok": true,
+        "data": val,
+    });
+    match serde_json::to_string(&envelope) {
+        Ok(line) => println!("{line}"),
+        Err(err) => {
+            eprintln!("Error: failed to serialize compact JSON: {err}");
+        }
+    }
+}
+
+pub fn render_compact_json_value(val: &serde_json::Value) {
+    render_compact_ok_json(val);
+}
+
 pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
     // 旧 `render_generic`：json 打信封、table 打不带信封的 pretty JSON。
     emit_legacy(val, format, LegacyMode::FormatAware);
