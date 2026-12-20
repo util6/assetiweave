@@ -24,22 +24,27 @@ async fn session_commit_creates_one_durable_phase1_job() {
     let session_id = "sess_1";
 
     // Setup an initial session record
-    sqlx::query(
-        "INSERT INTO conversation_sessions (id, adapter_id, source_id, external_id, title, missing, created_at, imported_at) VALUES (?1, 'test_adapter', ?2, ?3, ?4, 0, datetime('now'), datetime('now'))"
-    )
-    .bind(session_id)
-    .bind(source_id)
-    .bind("ext_1")
-    .bind("Session 1")
-    .execute(&pool)
-    .await
-    .expect("insert session");
+    let (canonical_session_id, _) =
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            &pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: session_id,
+                source_id,
+                adapter_id: "test_adapter",
+                external_id: "ext_1",
+                title: "Session 1",
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("insert session");
 
     let event = DomainEvent::conversation_source_committed(
         sync_run_id,
         source_id,
         1,
-        vec![session_id.to_string()],
+        vec![canonical_session_id],
     );
 
     let consumer = SessionMemoryConsumer;

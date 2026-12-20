@@ -7,13 +7,45 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "0.8.7",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.8.7-universal.zip",
+      "artifact_size": 157545,
+      "artifact_sha256": "e03c5963f650933320ebf0c6fe9a7a2816057969f4c0db356138c2c08a9dff63",
+      "changelog_markdown": "## 0.8.7\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
+      "version": "0.8.6",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.8.6-universal.zip",
+      "artifact_size": 157062,
+      "artifact_sha256": "849c8c929987f55100420e886b0f728ba0a65925e03a7f00bcbd853e2605047f",
+      "changelog_markdown": "## 0.8.6\n\n- Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
       "version": "0.8.5",
       "channel": "stable",
       "released_at": "2026-12-10T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.8.5-universal.zip",
-      "artifact_size": 148637,
-      "artifact_sha256": "ae200a35b80707204c4a2c06d301ab38f758b04c750531060a491a76b3d84a55",
+      "artifact_size": 156794,
+      "artifact_sha256": "4a0aced956a08ecb94dfbbf88c5ecdcb6353fe49b1bc83d6ca69d85dce90fb70",
       "changelog_markdown": "## 0.8.5\n\n- Ignore internal execution-scratch and assetiweave-probe workspaces, plus `<cache>/probe/<child>` probe directories, so host-internal probe runs no longer surface as user sessions.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

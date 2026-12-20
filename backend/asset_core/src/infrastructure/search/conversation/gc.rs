@@ -146,6 +146,7 @@ pub fn cleanup_old_generations_at(
             }
         }
         let bytes = directory_size(path, None).unwrap_or(0);
+        super::storage::evict_cached_index(path);
         if fs::remove_dir_all(path).is_ok() {
             report.removed_generations += 1;
             report.removed_bytes = report.removed_bytes.saturating_add(bytes);
@@ -191,6 +192,7 @@ pub fn cleanup_orphan_temporary_generations(
         }
         let path = entry.path();
         let bytes = directory_size(&path, None).unwrap_or(0);
+        super::storage::evict_cached_index(&path);
         if fs::remove_dir_all(&path).is_ok() {
             report.removed_generations += 1;
             report.removed_bytes = report.removed_bytes.saturating_add(bytes);

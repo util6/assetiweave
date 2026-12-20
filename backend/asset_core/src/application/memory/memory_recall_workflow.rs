@@ -216,37 +216,47 @@ impl AppService {
         scope: &MemoryScope,
         reference: &MemoryRecallSessionReference,
     ) -> AppResult<bool> {
+        use crate::backend::domain::conversations::id::parse_canonical_session_id_parts;
+        use crate::backend::domain::conversations::ConversationRecordKind;
+        use crate::backend::store::conversations::three_tier::resolve_turn_id_by_key_sqlx;
+
+        let Some((ref_sid, _)) = parse_canonical_session_id_parts(&reference.session_id) else {
+            return Ok(false);
+        };
+        let scope_sid: Option<Vec<u8>> = match scope.session_id.as_deref() {
+            Some(raw) => match parse_canonical_session_id_parts(raw) {
+                Some((head, _)) => Some(head.to_vec()),
+                None => return Ok(false),
+            },
+            None => None,
+        };
         let record_kind = match reference.record_kind {
-            MemoryRecordKind::Session => {
-                crate::backend::domain::conversations::ConversationRecordKind::Session
-            }
-            MemoryRecordKind::Web => {
-                crate::backend::domain::conversations::ConversationRecordKind::Web
-            }
+            MemoryRecordKind::Session => ConversationRecordKind::Session,
+            MemoryRecordKind::Web => ConversationRecordKind::Web,
         };
         let session_exists = match record_kind {
-            crate::backend::domain::conversations::ConversationRecordKind::Session => {
+            ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s WHERE s.id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.project_path=?4) AND (?5 IS NULL OR s.id=?5))",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s WHERE s.session_id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.project_path=?4) AND (?5 IS NULL OR s.session_id=?5))",
                 )
-                .bind(&reference.session_id)
+                .bind(ref_sid.as_slice())
                 .bind(&scope.app_id)
                 .bind(&scope.source_id)
                 .bind(&scope.project_path)
-                .bind(&scope.session_id)
-                .fetch_one(self.db.pool())
+                .bind(scope_sid.as_deref())
+                .fetch_one(self.db.read_pool())
                 .await
                 .map_err(AppError::external)?
             }
-            crate::backend::domain::conversations::ConversationRecordKind::Web => {
+            ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s WHERE s.id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.id=?4))",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s WHERE s.session_id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.session_id=?4))",
                 )
-                .bind(&reference.session_id)
+                .bind(ref_sid.as_slice())
                 .bind(&scope.app_id)
                 .bind(&scope.source_id)
-                .bind(&scope.session_id)
-                .fetch_one(self.db.pool())
+                .bind(scope_sid.as_deref())
+                .fetch_one(self.db.read_pool())
                 .await
                 .map_err(AppError::external)?
             }
@@ -257,24 +267,13 @@ impl AppService {
         let Some(ref turn_id) = reference.turn_id else {
             return Ok(true);
         };
-        let exists = match record_kind {
-            crate::backend::domain::conversations::ConversationRecordKind::Session => {
-                sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE (id=?1 OR (?1 LIKE 'conversation-question-%' AND id='conversation-turn-' || substr(?1, 23))) AND session_id=?2)",
-                )
-            }
-            crate::backend::domain::conversations::ConversationRecordKind::Web => {
-                sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_turns WHERE (id=?1 OR (?1 LIKE 'web-record-question-%' AND id='web-record-turn-' || substr(?1, 21))) AND session_id=?2)",
-                )
-            }
-        }
-        .bind(turn_id)
-        .bind(&reference.session_id)
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(AppError::external)?;
-        Ok(exists != 0)
+        let normalized_turn_id =
+            crate::backend::domain::memory::normalize_legacy_recall_turn_id(turn_id);
+        let found =
+            resolve_turn_id_by_key_sqlx(self.db.read_pool(), record_kind, &normalized_turn_id)
+                .await
+                .map_err(AppError::from)?;
+        Ok(found.is_some_and(|(sid, _, _)| sid == ref_sid))
     }
 
     pub async fn recall_content_reference_exists_for_scope(
@@ -282,36 +281,64 @@ impl AppService {
         scope: &MemoryScope,
         reference: &MemoryRecallContentReference,
     ) -> AppResult<bool> {
+        use crate::backend::domain::conversations::id::parse_canonical_session_id_parts;
+        use crate::backend::domain::conversations::ConversationRecordKind;
+        use crate::backend::store::conversations::three_tier::resolve_turn_id_by_key_sqlx;
+
+        let Some((ref_sid, _)) = parse_canonical_session_id_parts(&reference.session_id) else {
+            return Ok(false);
+        };
+        let scope_sid: Option<Vec<u8>> = match scope.session_id.as_deref() {
+            Some(raw) => match parse_canonical_session_id_parts(raw) {
+                Some((head, _)) => Some(head.to_vec()),
+                None => return Ok(false),
+            },
+            None => None,
+        };
         let record_kind = match reference.record_kind {
-            MemoryRecordKind::Session => {
-                crate::backend::domain::conversations::ConversationRecordKind::Session
+            MemoryRecordKind::Session => ConversationRecordKind::Session,
+            MemoryRecordKind::Web => ConversationRecordKind::Web,
+        };
+        let normalized_turn_id =
+            crate::backend::domain::memory::normalize_legacy_recall_turn_id(&reference.turn_id);
+        let Some((turn_sid, _, _)) =
+            resolve_turn_id_by_key_sqlx(self.db.read_pool(), record_kind, &normalized_turn_id)
+                .await
+                .map_err(AppError::from)?
+        else {
+            return Ok(false);
+        };
+        if turn_sid != ref_sid {
+            return Ok(false);
+        }
+        let session_exists = match record_kind {
+            ConversationRecordKind::Session => {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s WHERE s.session_id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.project_path=?4) AND (?5 IS NULL OR s.session_id=?5))",
+                )
+                .bind(ref_sid.as_slice())
+                .bind(&scope.app_id)
+                .bind(&scope.source_id)
+                .bind(&scope.project_path)
+                .bind(scope_sid.as_deref())
+                .fetch_one(self.db.read_pool())
+                .await
+                .map_err(AppError::external)?
             }
-            MemoryRecordKind::Web => {
-                crate::backend::domain::conversations::ConversationRecordKind::Web
+            ConversationRecordKind::Web => {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s WHERE s.session_id=?1 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?2 IS NULL OR s.adapter_id=?2) AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.session_id=?4))",
+                )
+                .bind(ref_sid.as_slice())
+                .bind(&scope.app_id)
+                .bind(&scope.source_id)
+                .bind(scope_sid.as_deref())
+                .fetch_one(self.db.read_pool())
+                .await
+                .map_err(AppError::external)?
             }
         };
-        let parent_exists = match record_kind {
-            crate::backend::domain::conversations::ConversationRecordKind::Session => {
-                sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_turns t JOIN conversation_sessions s ON s.id=t.session_id WHERE (t.id=?1 OR (?1 LIKE 'conversation-question-%' AND t.id='conversation-turn-' || substr(?1, 23))) AND t.session_id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.project_path=?5) AND (?6 IS NULL OR s.id=?6))",
-                )
-            }
-            crate::backend::domain::conversations::ConversationRecordKind::Web => {
-                sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_turns t JOIN web_record_sessions s ON s.id=t.session_id WHERE (t.id=?1 OR (?1 LIKE 'web-record-question-%' AND t.id='web-record-turn-' || substr(?1, 21))) AND t.session_id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?6 IS NULL OR s.id=?6))",
-                )
-            }
-        }
-        .bind(&reference.turn_id)
-        .bind(&reference.session_id)
-        .bind(&scope.app_id)
-        .bind(&scope.source_id)
-        .bind(&scope.project_path)
-        .bind(&scope.session_id)
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(AppError::external)?;
-        if parent_exists == 0 {
+        if session_exists == 0 {
             return Ok(false);
         }
         Ok(self

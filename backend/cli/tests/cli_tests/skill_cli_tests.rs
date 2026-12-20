@@ -461,7 +461,8 @@ fn skill_list_rejects_unknown_and_ambiguous_references() {
 fn profile_list_reads_persisted_profiles_with_custom_profile_and_mount_count() {
     let sandbox = Sandbox::new();
 
-    // 首次调用触发 bootstrap 并种入默认持久化 Profile。
+    // #487：只读命令不自动建库；先用可写命令初始化夹具并种入默认持久化 Profile。
+    let _ = sandbox.run_json_ok(&["doctor"]);
     let defaults = sandbox.run_json_ok(&["profile", "list"]);
     let default_rows = defaults.as_array().expect("profile list data array");
     assert!(!default_rows.is_empty());

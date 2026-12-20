@@ -129,11 +129,14 @@ fn usage_session(
 }
 
 async fn usage_rows(pool: &sqlx::SqlitePool, session_id: &str) -> Vec<(i64, Option<TurnUsage>)> {
+    let (sid_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+            .expect("canonical session id");
     let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
         "SELECT turn_index, usage_json FROM conversation_turns \
          WHERE session_id = ?1 ORDER BY turn_index",
     )
-    .bind(session_id)
+    .bind(sid_bytes.as_slice())
     .fetch_all(pool)
     .await
     .expect("load turn usage rows");
@@ -346,31 +349,29 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
         "位置身份在回滚前后保持不变"
     );
     assert_eq!(
-        after_parts[0].translated_text, None,
-        "整包替换必须物理清空局部翻译"
+        after_parts[0].translated_text.as_deref(),
+        Some("译文"),
+        "内容未变的轮次在 #492 内容寻址 Sidecar 下必须自动保留译文"
     );
     // 回滚后的内容事实必须只剩当前快照：被抹掉的轮次正文不得残留。
-    let rolled_back_content: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_turns \
-         WHERE session_id = ?1 \
-           AND (COALESCE(response, '') LIKE '%ghost answer epsilon%' \
-                OR COALESCE(response, '') LIKE '%ghost answer delta%')",
-    )
-    .bind(&session_id)
-    .fetch_one(pool)
-    .await
-    .expect("count rolled back content");
-    assert_eq!(rolled_back_content, 0, "被回滚掉的轮次正文必须消失");
-    let fresh_content: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_turns \
-         WHERE session_id = ?1 \
-           AND COALESCE(response, '') LIKE '%fresh answer%'",
-    )
-    .bind(&session_id)
-    .fetch_one(pool)
-    .await
-    .expect("count fresh content");
-    assert_eq!(fresh_content, 1, "新轮次内容必须立即成为事实");
+    let all_responses: Vec<String> = after_turns
+        .iter()
+        .filter_map(|t| t.response.clone())
+        .collect();
+    assert!(
+        all_responses
+            .iter()
+            .all(|r| !r.contains("ghost answer epsilon") && !r.contains("ghost answer delta")),
+        "被回滚掉的轮次正文必须消失: {all_responses:?}"
+    );
+    assert_eq!(
+        all_responses
+            .iter()
+            .filter(|r| r.contains("fresh answer"))
+            .count(),
+        1,
+        "新轮次内容必须立即成为事实: {all_responses:?}"
+    );
 
     // 整包替换后必须没有孤儿轮次 / 孤儿零件等结构异常。
     let audit = crate::backend::application::conversations::conversation_maintenance_ops::audit_conversation_data_sqlx(
@@ -438,22 +439,33 @@ async fn web_snapshot_import_matches_session_family_contract() {
 
     let session_id =
         crate::backend::domain::stable_id("web-record-session", &[&source.id, "web-session"]);
-    let rows: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT id, turn_index, started_at FROM web_record_turns WHERE session_id = ?1 ORDER BY turn_index",
+    let (web_sid, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .expect("canonical web session id");
+    let rows: Vec<(Vec<u8>, i64, String)> = sqlx::query_as(
+        "SELECT id_key, turn_index, started_at FROM web_record_turns WHERE session_id = ?1 ORDER BY turn_index",
     )
-    .bind(&session_id)
+    .bind(web_sid.as_slice())
     .fetch_all(pool)
     .await
     .expect("load web turns");
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].1, rows[1].1), (0, 1));
     assert_eq!(
-        rows[0].0,
-        crate::backend::domain::derive_web_record_turn_id(&session_id, 0)
+        rows[0].0.as_slice(),
+        crate::backend::domain::conversations::id::derive_turn_id_key(
+            &crate::backend::domain::derive_web_record_turn_id(&session_id, 0)
+        )
+        .unwrap()
+        .as_slice()
     );
     assert_eq!(
-        rows[1].0,
-        crate::backend::domain::derive_web_record_turn_id(&session_id, 1)
+        rows[1].0.as_slice(),
+        crate::backend::domain::conversations::id::derive_turn_id_key(
+            &crate::backend::domain::derive_web_record_turn_id(&session_id, 1)
+        )
+        .unwrap()
+        .as_slice()
     );
     assert_eq!(rows[0].2, "2026-11-06T01:00:00Z");
 
@@ -513,10 +525,13 @@ async fn usage_json_persists_only_for_turns_that_carry_tokens() {
     assert_eq!(rows[2].1, None, "全 0 usage 必须整列写 NULL");
 
     // 落库形态必须是短键紧凑 JSON，而不是长名对象。
+    let (persist_sid, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .expect("canonical persist session id");
     let raw: Option<String> = sqlx::query_scalar(
         "SELECT usage_json FROM conversation_turns WHERE session_id = ?1 AND turn_index = 0",
     )
-    .bind(&session_id)
+    .bind(persist_sid.as_slice())
     .fetch_one(pool)
     .await
     .expect("read raw usage json");

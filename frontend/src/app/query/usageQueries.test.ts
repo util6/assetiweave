@@ -1,6 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LOCAL_GC_TIME_MS, LOCAL_READ_STALE_TIME_MS } from "./cachePolicy";
+import {
+  HEAVY_QUERY_GC_TIME_MS,
+  LOCAL_READ_STALE_TIME_MS,
+} from "./cachePolicy";
 import { usageDashboardQueryOptions, usageKeys } from "./usageQueries";
 
 const getConversationUsageDashboardMock = vi.hoisted(() =>
@@ -60,7 +63,8 @@ describe("usageDashboardQueryOptions", () => {
       timeRange: "last_7_days",
     });
     expect(options.staleTime).toBe(LOCAL_READ_STALE_TIME_MS);
-    expect(options.gcTime).toBe(LOCAL_GC_TIME_MS);
+    expect(HEAVY_QUERY_GC_TIME_MS).toBe(5 * 60 * 1000);
+    expect(options.gcTime).toBe(HEAVY_QUERY_GC_TIME_MS);
     expect(options.placeholderData).toBeTypeOf("function");
     expect(options.retry).toBe(false);
   });

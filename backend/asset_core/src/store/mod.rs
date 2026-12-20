@@ -5,6 +5,7 @@ pub(crate) mod conversation_subagent_fold;
 pub(crate) mod conversation_turn_identity;
 pub mod conversations;
 pub mod database;
+pub mod database_pool;
 pub mod error;
 pub mod icons;
 pub mod memory;
@@ -24,7 +25,13 @@ pub use catalog::*;
 pub use codec::*;
 #[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
 pub use conversations::*;
-pub use database::{begin_immediate, open_migrated_pool, Database};
+pub use database::open_migrated_pool;
+pub use database_pool::{
+    begin_immediate, begin_immediate_on_connection, begin_immediate_with_retry,
+    begin_read_snapshot, begin_read_snapshot_on_connection, open_migrated_database,
+    open_readonly_database, run_idle_maintenance_on_write_pool, Database, DatabasePoolProfile,
+    IdleMaintenanceReport,
+};
 pub use error::*;
 pub use icons::*;
 pub use memory::*;

@@ -2,9 +2,9 @@ use super::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
-    MemoryRecordKind, MemoryScope, NormalizedConversationPart, NormalizedConversationSession,
-    NormalizedConversationTurn,
+    ConversationPartKind, ConversationPartRole, ConversationRecordKind, ConversationSourceKind,
+    ConversationStream, MemoryRecordKind, MemoryScope, NormalizedConversationPart,
+    NormalizedConversationSession, NormalizedConversationTurn,
 };
 use uuid::Uuid;
 
@@ -111,12 +111,14 @@ async fn insert_test_source_and_session(
     )
     .await
     .expect("import session");
-    let session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind(session_external_id)
-            .fetch_one(service.db.pool())
-            .await
-            .expect("load session id");
+    let session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            service.db.pool(),
+            ConversationRecordKind::Session,
+            session_external_id,
+        )
+        .await
+        .expect("load session id");
     (source, session_id)
 }
 

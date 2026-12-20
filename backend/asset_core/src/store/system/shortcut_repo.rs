@@ -110,10 +110,7 @@ pub async fn save_app_shortcuts_sqlx(
     shortcuts: &[AppShortcut],
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| StoreError::External(error.to_string()))?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     for (sort_order, shortcut) in shortcuts.iter().enumerate() {
         let icon_svg = shortcut
             .icon_svg

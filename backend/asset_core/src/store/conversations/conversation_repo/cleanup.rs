@@ -1,16 +1,16 @@
-//! 对话历史安全清理的存储原语（#305）。
-//!
-//! 三个能力在这里收口，供上层候选盘点与受控清理直接调用：
-//! 1. 清理墓碑：按「租户 + 来源 + 外部标识」记录人工清理，供导入路径跳过；
-//! 2. 候选查询：一次性取出正常会话与 `missing` 僵尸会话（现有列表语义不变）；
-//! 3. 级联删除：单事务内 parts → turns → 子代理会话（递归）→ sessions，并置索引待重建。
+//! 对话历史安全清理的存储原语（#305, #492）。
+
+use std::collections::HashMap;
+
+use sqlx::Row;
 
 use super::*;
+use crate::backend::domain::conversations::id::{
+    format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes, SessionIdTail,
+};
+use crate::backend::store::conversations::three_tier::decode_turn_qa_row;
 
 /// 一次人工清理的墓碑记录。
-///
-/// 身份是 `(source_id, external_id)`：会话主键会随来源重建而变化，
-/// 但「这条外部会话被人主动遗忘过」这个事实必须绑在外部身份上。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationCleanupTombstone {
     pub session_id: String,
@@ -21,10 +21,6 @@ pub struct ConversationCleanupTombstone {
     pub cleaned_at: String,
 }
 
-/// 写入（或刷新）一条清理墓碑。
-///
-/// 同一身份重复清理时只更新分类、原因与清理时间，不新增行——墓碑表的主键
-/// 就是外部身份本身。
 pub async fn upsert_conversation_cleanup_tombstone_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     tombstone: &ConversationCleanupTombstone,
@@ -54,22 +50,13 @@ pub async fn upsert_conversation_cleanup_tombstone_sqlx_tx(
     Ok(())
 }
 
-/// 清理候选行的筛选条件。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ConversationCleanupCandidateFilter<'a> {
     pub source_id: Option<&'a str>,
-    /// 是否把 `missing = 1` 的僵尸会话也纳入候选。
-    ///
-    /// 现有会话列表恒为 `false` 语义（永远看不到 missing）；候选盘点需要显式打开。
     pub include_missing: bool,
-    /// 是否纳入 `user_visible = 0` 的隐藏会话（子代理、运行时内部会话）。
     pub include_hidden: bool,
 }
 
-/// 一条清理候选会话。
-///
-/// `short_id` / `first_prompt` / `turn_count` / `estimated_bytes` 都是派生字段：
-/// 判定「低价值噪音」与「预估可回收空间」都不需要再去加载整条会话。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationCleanupCandidateRow {
     pub session_id: String,
@@ -90,7 +77,8 @@ pub struct ConversationCleanupCandidateRow {
 
 #[derive(Debug, FromRow)]
 struct ConversationCleanupCandidateRowSqlx {
-    id: String,
+    session_id: Vec<u8>,
+    id_hash_tail: Vec<u8>,
     external_id: String,
     title: String,
     source_id: String,
@@ -98,7 +86,6 @@ struct ConversationCleanupCandidateRowSqlx {
     missing: i64,
     execution_origin: String,
     user_visible: i64,
-    first_prompt: Option<String>,
     turn_count: i64,
     estimated_bytes: i64,
     updated_at: Option<String>,
@@ -107,52 +94,23 @@ struct ConversationCleanupCandidateRowSqlx {
 
 /// 一次性取出「正常会话 + `missing` 僵尸会话」的候选行。
 ///
-/// 刻意不复用 `list_conversation_sessions_filtered_sqlx`：那条路径硬编码
-/// `missing = 0` 且带检索命中、模型标签等列表语义，改它会污染用户可见列表。
+/// `estimated_bytes` 使用未压缩字符总量 `s.qa_chars + s.detail_chars`（而非压缩
+/// BLOB 字节数），保持 `low_value_max_bytes = 4096` 安全护栏语义不变 (#492)。
 pub async fn list_conversation_cleanup_candidates_sqlx(
     pool: &SqlitePool,
     filter: ConversationCleanupCandidateFilter<'_>,
 ) -> StoreResult<Vec<ConversationCleanupCandidateRow>> {
     let rows = sqlx::query_as::<_, ConversationCleanupCandidateRowSqlx>(
         r#"
-        SELECT s.id, s.external_id, s.title, s.source_id, s.adapter_id, s.missing,
-               s.execution_origin, s.user_visible, s.updated_at, s.imported_at,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-               ) AS turn_count,
-               (
-                   SELECT t.prompt
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                   ORDER BY t.turn_index ASC
-                   LIMIT 1
-               ) AS first_prompt,
-               COALESCE((
-                   SELECT SUM(
-                       length(CAST(COALESCE(t.prompt, '') AS BLOB))
-                       + length(CAST(COALESCE(t.process, '') AS BLOB))
-                       + length(CAST(COALESCE(t.response, '') AS BLOB))
-                   )
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-               ), 0) + COALESCE((
-                   SELECT SUM(
-                       length(CAST(COALESCE(p.content, '') AS BLOB))
-                       + length(CAST(COALESCE(p.attrs_json, '') AS BLOB))
-                       + length(CAST(COALESCE(p.translated_text, '') AS BLOB))
-                   )
-                   FROM conversation_parts p
-                   JOIN conversation_turns t
-                     ON t.id = p.turn_id
-                   WHERE t.session_id = s.id
-               ), 0) AS estimated_bytes
+        SELECT s.session_id, s.id_hash_tail, s.external_id, s.title, s.source_id,
+               s.adapter_id, s.missing, s.execution_origin, s.user_visible,
+               s.updated_at, s.imported_at, s.turn_count,
+               (s.qa_chars + s.detail_chars) AS estimated_bytes
         FROM conversation_sessions s
         WHERE (?1 IS NULL OR s.source_id = ?1)
           AND (?2 = 1 OR s.missing = 0)
           AND (?3 = 1 OR s.user_visible = 1)
-        ORDER BY s.source_id ASC, s.id ASC
+        ORDER BY s.source_id ASC, s.session_id ASC
         "#,
     )
     .bind(filter.source_id)
@@ -162,11 +120,52 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
     .await
     .map_err(StoreError::external)?;
 
-    Ok(rows
-        .into_iter()
-        .map(|row| ConversationCleanupCandidateRow {
-            short_id: crate::backend::domain::conversations::conversation_id_fragment(&row.id),
-            session_id: row.id,
+    let session_bytes: Vec<SessionIdBytes> = rows
+        .iter()
+        .filter_map(|r| SessionIdBytes::try_from(r.session_id.as_slice()).ok())
+        .collect();
+    let mut first_prompts: HashMap<SessionIdBytes, String> = HashMap::new();
+    for chunk in session_bytes.chunks(200) {
+        let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT session_id, codec, qa_blob FROM conversation_turn_qa \
+             WHERE turn_index = 0 AND session_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        for qa_row in qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = qa_row.try_get("session_id").map_err(StoreError::external)?;
+            if let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) {
+                if let Ok(qa) = decode_turn_qa_row(&qa_row) {
+                    first_prompts.insert(head, qa.p);
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(row.session_id.as_slice()),
+            SessionIdTail::try_from(row.id_hash_tail.as_slice()),
+        ) else {
+            continue;
+        };
+        let canonical_id =
+            format_canonical_session_id(ConversationRecordKind::Session, &head, &tail);
+        let first_prompt = first_prompts.remove(&head);
+        out.push(ConversationCleanupCandidateRow {
+            short_id: crate::backend::domain::conversations::conversation_id_fragment(
+                &canonical_id,
+            ),
+            session_id: canonical_id,
             external_id: row.external_id,
             title: row.title,
             source_id: row.source_id,
@@ -174,18 +173,16 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
             missing: row.missing == 1,
             execution_origin: row.execution_origin,
             user_visible: row.user_visible != 0,
-            first_prompt: row.first_prompt,
+            first_prompt,
             turn_count: row.turn_count,
             estimated_bytes: row.estimated_bytes,
             updated_at: row.updated_at,
             imported_at: row.imported_at,
-        })
-        .collect())
+        });
+    }
+    Ok(out)
 }
 
-/// 该外部会话是否已被人工清理。
-///
-/// 导入路径在写入会话前调用；命中即整会话跳过，未命中行为与今天完全一致。
 pub async fn conversation_cleanup_tombstone_exists_sqlx(
     pool: &SqlitePool,
     source_id: &str,
@@ -206,7 +203,6 @@ pub async fn conversation_cleanup_tombstone_exists_sqlx(
     .map_err(StoreError::external)
 }
 
-/// 事务内版本的墓碑判定，供导入路径在既有写事务里复用。
 pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     source_id: &str,
@@ -227,33 +223,23 @@ pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
     .map_err(StoreError::external)
 }
 
-/// 级联删除的各类删除计数。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ConversationCleanupDeleteCounts {
-    /// 删除的 `conversation_sessions` 行总数（含后代子代理会话）。
     pub sessions: usize,
-    /// 其中作为后代被连带删除的子代理会话数。
     pub subagent_sessions: usize,
     pub turns: usize,
     pub parts: usize,
 }
 
-/// 一次级联删除的事务结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConversationCleanupDeleteResult {
     pub deleted: ConversationCleanupDeleteCounts,
-    /// 实际写入的墓碑（只覆盖调用方显式点名的根会话）。
     pub tombstoned: Vec<ConversationCleanupTombstone>,
-    /// 调用方点名但库里不存在的会话标识。
     pub not_found_session_ids: Vec<String>,
     pub search_source_revision: i64,
     pub search_index_health: Option<String>,
 }
 
-/// 按会话标识集合做级联删除（自建立即写事务并提交）。
-///
-/// 顺序固定为 parts → turns → 递归子代理会话 → sessions，全部在单事务内完成；
-/// 同一事务内递增对话检索源修订号并写入墓碑，任何一步失败都整体回滚。
 pub async fn delete_conversation_sessions_cascade_sqlx(
     pool: &SqlitePool,
     session_ids: &[String],
@@ -271,7 +257,6 @@ pub async fn delete_conversation_sessions_cascade_sqlx(
     Ok(result)
 }
 
-/// 事务内版本的级联删除，供上层把清理并入更大的写事务。
 pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     session_ids: &[String],
@@ -282,21 +267,49 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         return Ok(ConversationCleanupDeleteResult::default());
     }
     let cleaned_at = Utc::now().to_rfc3339();
-    let requested = serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string());
+    let mut req_bytes: Vec<SessionIdBytes> = Vec::new();
+    let mut req_by_bytes: HashMap<SessionIdBytes, String> = HashMap::new();
+    for raw in session_ids {
+        if let Some((head, _)) = parse_canonical_session_id_parts(raw) {
+            if let std::collections::hash_map::Entry::Vacant(e) = req_by_bytes.entry(head) {
+                e.insert(raw.clone());
+                req_bytes.push(head);
+            }
+        }
+    }
 
-    // 只有真实存在的根会话才可能被删除或写墓碑；其余如实回报 not_found。
-    let root_rows = sqlx::query_as::<_, (String, String, String)>(
-        r#"
-        SELECT id, source_id, external_id
-        FROM conversation_sessions
-        WHERE id IN (SELECT value FROM json_each(?1))
-        ORDER BY id ASC
-        "#,
-    )
-    .bind(&requested)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
+    let mut root_rows: Vec<(String, String, String, SessionIdBytes)> = Vec::new();
+    if !req_bytes.is_empty() {
+        let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT session_id, id_hash_tail, source_id, external_id \
+             FROM conversation_sessions WHERE session_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for head in &req_bytes {
+            sep.push_bind(head.as_slice());
+        }
+        sep.push_unseparated(") ORDER BY session_id ASC");
+        for row in qb
+            .build()
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+            let (Ok(head), Ok(tail)) = (
+                SessionIdBytes::try_from(sid_vec.as_slice()),
+                SessionIdTail::try_from(tail_vec.as_slice()),
+            ) else {
+                continue;
+            };
+            let canonical =
+                format_canonical_session_id(ConversationRecordKind::Session, &head, &tail);
+            let source_id: String = row.try_get("source_id").map_err(StoreError::external)?;
+            let external_id: String = row.try_get("external_id").map_err(StoreError::external)?;
+            root_rows.push((canonical, source_id, external_id, head));
+        }
+    }
 
     let found_root_ids: BTreeSet<String> = root_rows.iter().map(|row| row.0.clone()).collect();
     let not_found_session_ids: Vec<String> = session_ids
@@ -312,74 +325,86 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         });
     }
 
-    // 递归收敛「父会话 + 全部后代子代理会话」。
-    //
-    // 子会话的父子关系只存在于 `execution_purpose.parent_session_id`，没有外键，
-    // 因此必须自己走闭包；`UNION`（而非 `UNION ALL`）顺带兜住异常数据的环。
-    let tree_ids: Vec<String> = sqlx::query_scalar(
-        r#"
-        WITH RECURSIVE tree(id) AS (
-            SELECT value FROM json_each(?1)
-            UNION
-            SELECT s.id
-            FROM conversation_sessions s
-            JOIN tree ON json_valid(s.execution_purpose)
-                     AND json_extract(s.execution_purpose, '$.parent_session_id') = tree.id
-        )
-        SELECT DISTINCT t.id
-        FROM tree t
-        JOIN conversation_sessions s ON s.id = t.id
-        ORDER BY t.id ASC
-        "#,
-    )
-    .bind(&requested)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
+    // Recursive closure over the indexed `parent_session_id BLOB(16)` column.
+    let mut tree_qb = sqlx::QueryBuilder::<Sqlite>::new("WITH RECURSIVE tree(sid) AS (");
+    for (idx, (_, _, _, head)) in root_rows.iter().enumerate() {
+        if idx > 0 {
+            tree_qb.push(" UNION ");
+        }
+        tree_qb.push("SELECT ").push_bind(head.to_vec());
+    }
+    tree_qb.push(
+        " UNION SELECT s.session_id FROM conversation_sessions s \
+          JOIN tree ON s.parent_session_id = tree.sid) \
+          SELECT DISTINCT t.sid FROM tree t \
+          JOIN conversation_sessions s ON s.session_id = t.sid",
+    );
+    let tree_rows = tree_qb
+        .build()
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(StoreError::external)?;
+    let tree_bytes: Vec<SessionIdBytes> = tree_rows
+        .into_iter()
+        .filter_map(|r| {
+            let v: Vec<u8> = r.try_get("sid").ok()?;
+            SessionIdBytes::try_from(v.as_slice()).ok()
+        })
+        .collect();
 
-    let tree_json = serde_json::to_string(&tree_ids).unwrap_or_else(|_| "[]".to_string());
+    let mut turns_deleted = 0u64;
+    let mut parts_deleted = 0u64;
+    for chunk in tree_bytes.chunks(200) {
+        let mut t_cnt = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT COUNT(*) FROM conversation_turns WHERE session_id IN (",
+        );
+        let mut sep = t_cnt.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        let c: i64 = t_cnt
+            .build_query_scalar()
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(StoreError::external)?;
+        turns_deleted += c.max(0) as u64;
 
-    let parts_deleted = sqlx::query(
-        r#"
-        DELETE FROM conversation_parts
-        WHERE turn_id IN (
-            SELECT id FROM conversation_turns
-            WHERE session_id IN (SELECT value FROM json_each(?1))
-        )
-        "#,
-    )
-    .bind(&tree_json)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?
-    .rows_affected();
+        let mut p_cnt = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT COUNT(*) FROM conversation_part_index WHERE session_id IN (",
+        );
+        let mut sep = p_cnt.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        let pc: i64 = p_cnt
+            .build_query_scalar()
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(StoreError::external)?;
+        parts_deleted += pc.max(0) as u64;
+    }
 
-    let turns_deleted = sqlx::query(
-        r#"
-        DELETE FROM conversation_turns
-        WHERE session_id IN (SELECT value FROM json_each(?1))
-        "#,
-    )
-    .bind(&tree_json)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?
-    .rows_affected();
+    // `ON DELETE CASCADE` removes `*_turns`, `*_turn_qa`, `*_turn_docs`, `*_part_index`, and `*_translations`.
+    let mut sessions_deleted = 0u64;
+    for chunk in tree_bytes.chunks(200) {
+        let mut del = sqlx::QueryBuilder::<Sqlite>::new(
+            "DELETE FROM conversation_sessions WHERE session_id IN (",
+        );
+        let mut sep = del.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        sessions_deleted += del
+            .build()
+            .execute(&mut **tx)
+            .await
+            .map_err(StoreError::external)?
+            .rows_affected();
+    }
 
-    let sessions_deleted = sqlx::query(
-        r#"
-        DELETE FROM conversation_sessions
-        WHERE id IN (SELECT value FROM json_each(?1))
-        "#,
-    )
-    .bind(&tree_json)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?
-    .rows_affected();
-
-    // #345: one cascade delete batch → exactly one `conversations` bump, and
-    // only when rows actually disappeared.
     if sessions_deleted > 0 {
         crate::backend::store::bump_state_revision_sqlx(
             &mut *tx,
@@ -400,7 +425,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     .map_err(StoreError::external)?;
 
     let mut tombstoned = Vec::with_capacity(root_rows.len());
-    for (session_id, source_id, external_id) in root_rows {
+    for (session_id, source_id, external_id, _) in root_rows {
         let tombstone = ConversationCleanupTombstone {
             session_id,
             source_id,

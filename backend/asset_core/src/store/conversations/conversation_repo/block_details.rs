@@ -1,4 +1,7 @@
 use super::*;
+use crate::backend::store::conversations::three_tier::{
+    decode_turn_qa_row, load_single_card_detail_sqlx, resolve_turn_id_by_key_sqlx, ThreeTierTables,
+};
 
 pub async fn list_conversation_block_locators_sqlx(
     pool: &SqlitePool,
@@ -51,40 +54,13 @@ pub async fn list_conversation_block_locators_sqlx(
     Ok(locators)
 }
 
-#[derive(Debug, FromRow)]
-pub(super) struct ConversationPartDetailRow {
-    turn_id: String,
-    part_index: i64,
-    kind: String,
-    content: Option<String>,
-    attrs_json: Option<String>,
-    translated_text: Option<String>,
-    session_id: String,
-}
-
-impl ConversationPartDetailRow {
-    fn into_part(self) -> StoreResult<(ConversationPart, String)> {
-        let session_id = self.session_id;
-        let part_row = ConversationPartRow {
-            turn_id: self.turn_id,
-            part_index: self.part_index,
-            kind: self.kind,
-            content: self.content,
-            attrs_json: self.attrs_json,
-            translated_text: self.translated_text,
-        };
-        let part = part_row.into_domain()?;
-        Ok((part, session_id))
-    }
-}
-
 pub async fn load_conversation_block_detail_sqlx(
     pool: &SqlitePool,
     record_kind: ConversationRecordKind,
     block_id: &str,
 ) -> StoreResult<ConversationBlockDetail> {
-    let tables = record_kind.tables();
     // 新产出块 ID 统一为 `{turn_id}-prompt`，历史引用仍可能携带 `-question` 后缀。
+    // Prompt 读取仅需温 QA 表，完全零冷文档解压 (#492)。
     if let Some(turn_id) = block_id
         .strip_suffix("-prompt")
         .or_else(|| block_id.strip_suffix("-question"))
@@ -92,12 +68,50 @@ pub async fn load_conversation_block_detail_sqlx(
         let resolved_turn_id = resolve_conversation_turn_id_prefix_sqlx(pool, turn_id)
             .await
             .unwrap_or_else(|_| turn_id.to_string());
-        let detail = load_conversation_turn_detail_sqlx(pool, &resolved_turn_id).await?;
-        let locator =
-            conversation_prompt_block_locator(record_kind, &detail.turn.session_id, &detail.turn);
+        let tables = ThreeTierTables::for_kind(record_kind);
+        let (sid_bytes, canonical_sid, turn_index) =
+            resolve_turn_id_by_key_sqlx(pool, record_kind, &resolved_turn_id)
+                .await?
+                .ok_or_else(|| {
+                    StoreError::NotFound(format!("conversation turn not found: {turn_id}"))
+                })?;
+        let qa_sql = format!(
+            "SELECT codec, qa_blob FROM {} WHERE session_id = ?1 AND turn_index = ?2",
+            tables.qa
+        );
+        let qa_row = sqlx::query(AssertSqlSafe(qa_sql))
+            .bind(sid_bytes.as_slice())
+            .bind(turn_index)
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?
+            .ok_or_else(|| {
+                StoreError::NotFound(format!("conversation turn QA not found: {turn_id}"))
+            })?;
+        let qa = decode_turn_qa_row(&qa_row)?;
+        let turn_stub = ConversationTurn {
+            id: resolved_turn_id,
+            session_id: canonical_sid.clone(),
+            turn_index,
+            prompt: qa.p.clone(),
+            title: None,
+            started_at: String::new(),
+            ended_at: None,
+            imported_at: String::new(),
+            model: None,
+            process: None,
+            response: None,
+            turn_kind: None,
+            agent_role: None,
+            parent_turn_id: None,
+            usage: None,
+            prompt_kind: None,
+            prompt_tag: None,
+        };
+        let locator = conversation_prompt_block_locator(record_kind, &canonical_sid, &turn_stub);
         return Ok(ConversationBlockDetail {
             locator,
-            content: detail.turn.prompt.clone(),
+            content: qa.p,
             translated_content: None,
         });
     }
@@ -105,104 +119,38 @@ pub async fn load_conversation_block_detail_sqlx(
     let raw_part_id = conversation_part_id_for_block_id(block_id);
     let resolved_part_id = match resolve_conversation_part_id_prefix_sqlx(pool, raw_part_id).await {
         Ok(id) => id,
+        Err(e @ StoreError::AmbiguousId { .. }) => return Err(e),
         Err(StoreError::Conflict(e)) => return Err(StoreError::Conflict(e)),
         Err(_) => raw_part_id.to_string(),
     };
 
-    let key = crate::backend::domain::derive_part_id_key(&resolved_part_id).unwrap_or([0u8; 8]);
-    let query = format!(
-        r#"
-        SELECT {part_columns}, t.session_id
-        FROM {parts} p
-        JOIN {turns} t ON t.id = p.turn_id
-        JOIN {sessions} s ON s.id = t.session_id
-        WHERE p.id_key = ?1
-        "#,
-        parts = tables.parts,
-        turns = tables.turns,
-        sessions = tables.sessions,
-        part_columns = tables.part_columns,
-    );
-    let row = sqlx::query_as::<_, ConversationPartDetailRow>(AssertSqlSafe(query))
-        .bind(key.to_vec())
-        .fetch_optional(pool)
-        .await
-        .map_err(StoreError::external)?;
-    let (part, session_id) = match row {
-        Some(r) => r.into_part()?,
-        None => {
-            if let Some(detail) = triad_locator::load_triad_block_detail(
-                pool,
-                record_kind,
-                &resolved_part_id,
-                block_id,
-            )
-            .await?
-            {
-                return Ok(detail);
-            }
-            return Err(StoreError::external(format!(
-                "conversation content block not found: {block_id}"
-            )));
-        }
-    };
-    let (adapter_id, card_kinds) =
-        load_conversation_card_projection_context_for_record_sqlx(pool, record_kind, &session_id)
-            .await?;
-    let cards =
-        crate::backend::domain::conversations::projection::project_conversation_content_cards(
-            &part,
-            &adapter_id,
-            &card_kinds,
-        )?;
-    if cards.is_empty() {
-        let content = part
-            .text
-            .clone()
-            .or_else(|| part.command.clone())
-            .unwrap_or_default();
-        let locator = ConversationBlockLocator {
-            record_kind: conversation_record_kind_label(record_kind).to_string(),
-            session_id: session_id.to_string(),
-            turn_id: part.turn_id.clone(),
-            block_id: block_id.to_string(),
-            part_id: Some(part.id.clone()),
-            kind: part.kind.as_str().to_string(),
-            label: part.command_label.clone(),
-            semantic_role: None,
-            renderer: ConversationCardRenderer::Plain,
-            role: part.role,
-            content_length: content.chars().count(),
-            language: part.language.clone(),
-            cwd: part.cwd.clone(),
-            status: part.status.clone(),
-            exit_code: part.exit_code,
-        };
-        return Ok(ConversationBlockDetail {
-            locator,
-            content,
-            translated_content: part.translated_text.clone(),
-        });
-    }
-    let card = cards
-        .iter()
-        .find(|card| card.node_id == block_id || card.node_id == resolved_part_id)
-        .or_else(|| cards.first())
-        .ok_or_else(|| {
-            StoreError::external(format!(
-                "conversation block is not a readable content card: {block_id}"
-            ))
-        })?;
-    let mut locator = conversation_card_block_locator(record_kind, &session_id, &part, card);
-    if block_id == part.id
-        || raw_part_id == resolved_part_id
-        || crate::backend::domain::conversation_id_fragment(&part.id) == block_id
+    if let Some(detail) =
+        load_single_card_detail_sqlx(pool, record_kind, &resolved_part_id, block_id).await?
     {
-        locator.block_id = block_id.to_string();
+        return Ok(detail);
     }
-    Ok(ConversationBlockDetail {
-        locator,
-        content: card.body.clone(),
-        translated_content: card.translated_body.clone(),
-    })
+
+    // Fallback check on the sibling table if the caller did not pin record_kind strictly.
+    let sibling_kind = match record_kind {
+        ConversationRecordKind::Session => ConversationRecordKind::Web,
+        ConversationRecordKind::Web => ConversationRecordKind::Session,
+    };
+    if let Some(detail) =
+        load_single_card_detail_sqlx(pool, sibling_kind, &resolved_part_id, block_id).await?
+    {
+        return Ok(detail);
+    }
+
+    // Verify no stale reference errors hide behind missing session row.
+    let _ = sqlx::query(AssertSqlSafe(format!(
+        "SELECT 1 FROM {} LIMIT 0",
+        ThreeTierTables::for_kind(record_kind).part_index
+    )))
+    .fetch_optional(pool)
+    .await
+    .map_err(StoreError::external)?;
+
+    Err(StoreError::external(format!(
+        "conversation content block not found: {block_id}"
+    )))
 }

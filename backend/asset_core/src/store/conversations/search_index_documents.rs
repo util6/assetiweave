@@ -1,8 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 
+use sqlx::{AssertSqlSafe, Row, Sqlite, SqlitePool};
+
+use crate::backend::domain::conversations::id::{
+    derive_turn_id, format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes,
+    SessionIdTail,
+};
 use crate::backend::domain::conversations::search_corpus::current_search_corpus_policy;
-use crate::backend::store::StoreResult;
-use sqlx::{AssertSqlSafe, SqlitePool};
+use crate::backend::domain::conversations::triad::{merge_turn_triad, TriadPart};
+use crate::backend::domain::conversations::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
+use crate::backend::domain::ConversationRecordKind;
+use crate::backend::store::conversations::three_tier::{
+    decode_turn_doc_row, decode_turn_qa_row, ThreeTierTables,
+};
+use crate::backend::store::{StoreError, StoreResult};
 
 #[derive(Debug, Clone)]
 pub struct ConversationSearchIndexDocumentRow {
@@ -25,21 +36,9 @@ pub struct ConversationSearchIndexDocumentRow {
     pub parent_session_id: String,
 }
 
-#[derive(Debug, sqlx::FromRow)]
-struct SearchIndexTurnRow {
-    session_id: String,
-    turn_id: String,
-    turn_index: i64,
-    prompt: String,
-    process: Option<String>,
-    response: Option<String>,
-    adapter_id: String,
-    source_id: String,
-    project_path: Option<String>,
-}
-
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone)]
 struct SearchIndexSessionRow {
+    sid_bytes: SessionIdBytes,
     session_id: String,
     title: String,
     adapter_id: String,
@@ -55,9 +54,36 @@ pub async fn load_conversation_search_index_documents_sqlx(
     load_conversation_search_index_documents_inner(pool, None).await
 }
 
+/// 轻量枚举全部可索引会话 ID（`conversation_sessions` 与 `web_record_sessions`），
+/// 供 50 会话分批流式重建使用（#490）。
+pub async fn load_all_conversation_search_session_ids_sqlx(
+    pool: &SqlitePool,
+) -> StoreResult<Vec<String>> {
+    let mut ids = Vec::new();
+    for kind in [ConversationRecordKind::Session, ConversationRecordKind::Web] {
+        let tables = ThreeTierTables::for_kind(kind);
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT session_id, id_hash_tail FROM {} ORDER BY session_id ASC",
+            tables.sessions
+        )))
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
+        for row in rows {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+            if let (Ok(head), Ok(tail)) = (
+                SessionIdBytes::try_from(sid_vec.as_slice()),
+                SessionIdTail::try_from(tail_vec.as_slice()),
+            ) {
+                ids.push(format_canonical_session_id(kind, &head, &tail));
+            }
+        }
+    }
+    Ok(ids)
+}
+
 /// 只装载指定会话的文档（事实提交后的增量推进使用）。
-///
-/// 未列出的会话完全不被读取，因此日常同步的索引成本只与实际变化的会话数成正比。
 pub async fn load_conversation_search_index_documents_for_sessions_sqlx(
     pool: &SqlitePool,
     session_ids: &[String],
@@ -69,60 +95,66 @@ async fn load_conversation_search_index_documents_inner(
     pool: &SqlitePool,
     session_ids: Option<&[String]>,
 ) -> StoreResult<Vec<ConversationSearchIndexDocumentRow>> {
-    let session_filter = session_ids.map(session_ids_json);
+    let filter_bytes: Option<Vec<SessionIdBytes>> = session_ids.map(|list| {
+        list.iter()
+            .filter_map(|id| parse_canonical_session_id_parts(id).map(|(h, _)| h))
+            .collect()
+    });
+    if matches!(filter_bytes.as_deref(), Some([])) {
+        return Ok(Vec::new());
+    }
+
     let mut documents = Vec::new();
-    for tables in [SearchDocumentTables::session(), SearchDocumentTables::web()] {
-        let session_rows = load_sessions_sqlx(pool, tables, session_filter.as_deref()).await?;
+    for kind in [ConversationRecordKind::Session, ConversationRecordKind::Web] {
+        let tables = ThreeTierTables::for_kind(kind);
+        let record_kind_label = if tables.is_web { "web" } else { "session" };
+        let session_rows = load_sessions_sqlx(pool, kind, filter_bytes.as_deref()).await?;
         if session_rows.is_empty() {
             continue;
         }
-        let turn_rows = load_turns_sqlx(pool, tables, session_filter.as_deref()).await?;
-        let mut parts_by_turn =
-            load_parts_by_turn_sqlx(pool, tables, session_filter.as_deref()).await?;
-
-        let mut turns_by_session = BTreeMap::<String, Vec<SearchIndexTurnRow>>::new();
-        for turn in turn_rows {
-            turns_by_session
-                .entry(turn.session_id.clone())
-                .or_default()
-                .push(turn);
-        }
+        let bin_ids: Vec<SessionIdBytes> = session_rows.iter().map(|s| s.sid_bytes).collect();
+        let (mut qa_map, mut doc_map, mut turn_indices_by_sid) =
+            load_turns_qa_docs_sqlx(pool, tables, &bin_ids).await?;
 
         for session in session_rows {
-            let Some(mut session_turns) = turns_by_session.remove(&session.session_id) else {
-                // 没有 Turn 的会话没有任何高信号正文，标题匹配仍由事实表承担。
+            let Some(mut indices) = turn_indices_by_sid.remove(&session.sid_bytes) else {
                 continue;
             };
-            session_turns.sort_by(|a, b| {
-                a.turn_index
-                    .cmp(&b.turn_index)
-                    .then_with(|| a.turn_id.cmp(&b.turn_id))
-            });
+            indices.sort_unstable();
             let mut session_documents = Vec::new();
             let mut first_prompt = String::new();
-            for turn in session_turns {
+            for turn_index in indices {
+                let qa: TurnQaV1 = qa_map
+                    .remove(&(session.sid_bytes, turn_index))
+                    .unwrap_or_default();
+                let doc: TurnDocV1 = doc_map
+                    .remove(&(session.sid_bytes, turn_index))
+                    .unwrap_or_default();
                 if first_prompt.is_empty() {
-                    first_prompt = turn.prompt.clone();
+                    first_prompt = qa.p.clone();
                 }
-                let prompt_title = search_prompt_title(None, &turn.prompt);
-                let turn_parts = parts_by_turn.remove(&turn.turn_id).unwrap_or_default();
-                let restored_parts =
-                    crate::backend::store::conversations::snapshot::restore_turn_parts(
-                        &turn.adapter_id,
-                        tables.prefix,
-                        &turn.turn_id,
-                        &turn.prompt,
-                        turn.process.as_deref(),
-                        turn.response.as_deref(),
-                        &turn_parts,
-                    );
-                // Prompt/Card 与 Session 文档共用同一份语料：只放行起始输入、最终回答、
-                // 变更文件路径与命令语义标签（ADR-0023）。
+                let turn_id =
+                    derive_turn_id(tables.turn_id_prefix, &session.session_id, turn_index);
+                let prompt_title = search_prompt_title(None, &qa.p);
+                let triad_parts: Vec<TriadPart> = doc
+                    .parts
+                    .iter()
+                    .map(StoredTurnPart::to_triad_part)
+                    .collect();
+                let restored_parts = merge_turn_triad(
+                    &session.adapter_id,
+                    tables.part_id_prefix,
+                    &turn_id,
+                    &qa.p,
+                    doc.process.as_ref(),
+                    qa.r.as_deref(),
+                    &triad_parts,
+                );
                 let corpus_documents = current_search_corpus_policy().extract(
                     &crate::backend::domain::conversations::search_corpus::CorpusTurnFacts {
-                        turn_id: &turn.turn_id,
-                        prompt: &turn.prompt,
-                        response: turn.response.as_deref(),
+                        turn_id: &turn_id,
+                        prompt: &qa.p,
+                        response: qa.r.as_deref(),
                         parts: &restored_parts,
                     },
                 );
@@ -130,12 +162,12 @@ async fn load_conversation_search_index_documents_inner(
                 for document in corpus_documents {
                     let (document_kind, card_kind, semantic_role) =
                         corpus_signal_scoping(document.signal);
-                    let block_id = prompt_block_id(&turn.turn_id, document.signal, &document);
+                    let block_id = prompt_block_id(&turn_id, document.signal, &document);
                     session_documents.push(ConversationSearchIndexDocumentRow {
                         document_kind,
-                        record_kind: tables.record_kind.to_string(),
-                        session_id: turn.session_id.clone(),
-                        turn_id: turn.turn_id.clone(),
+                        record_kind: record_kind_label.to_string(),
+                        session_id: session.session_id.clone(),
+                        turn_id: turn_id.clone(),
                         part_id: String::new(),
                         block_id,
                         card_kind,
@@ -143,9 +175,9 @@ async fn load_conversation_search_index_documents_inner(
                         prompt_title: prompt_title.clone(),
                         session_title: String::new(),
                         content: document.text,
-                        adapter_id: turn.adapter_id.clone(),
-                        source_id: turn.source_id.clone(),
-                        project_path: turn.project_path.clone().unwrap_or_default(),
+                        adapter_id: session.adapter_id.clone(),
+                        source_id: session.source_id.clone(),
+                        project_path: session.project_path.clone(),
                         parent_session_id: session.parent_session_id.clone(),
                     });
                 }
@@ -158,7 +190,7 @@ async fn load_conversation_search_index_documents_inner(
             };
             documents.push(session_document_row(
                 &session,
-                tables.record_kind,
+                record_kind_label,
                 &title,
                 &session_documents,
             ));
@@ -168,10 +200,6 @@ async fn load_conversation_search_index_documents_inner(
     Ok(documents)
 }
 
-/// 一个会话一行：标题可搜 + 该会话高信号正文的聚合。
-///
-/// 聚合正文让列表检索能"按会话命中"而不炸出成百上千条 Turn 级命中；
-/// 单文档大小做了上限，避免超长会话把一代索引撑成单个巨型段。
 fn session_document_row(
     session: &SearchIndexSessionRow,
     record_kind: &str,
@@ -211,7 +239,6 @@ fn session_document_row(
     }
 }
 
-/// 单个会话聚合正文的上限。超过部分由 Turn 级文档继续承载可检索性。
 const MAX_SESSION_DOCUMENT_BYTES: usize = 512 * 1024;
 
 fn truncate_on_char_boundary(text: &mut String, max_bytes: usize) {
@@ -227,117 +254,167 @@ fn truncate_on_char_boundary(text: &mut String, max_bytes: usize) {
 
 async fn load_sessions_sqlx(
     pool: &SqlitePool,
-    tables: SearchDocumentTables,
-    session_filter: Option<&str>,
+    kind: ConversationRecordKind,
+    filter_bytes: Option<&[SessionIdBytes]>,
 ) -> StoreResult<Vec<SearchIndexSessionRow>> {
-    let sql = format!(
-        r#"
-        SELECT s.id AS session_id, s.title AS title, s.external_id AS external_id,
-               s.adapter_id AS adapter_id, s.source_id AS source_id,
-               {project_path} AS project_path,
-               {parent_session_id} AS parent_session_id
-        FROM {sessions} s
-        WHERE s.missing = 0
-          AND (?1 IS NULL OR s.id IN (SELECT value FROM json_each(?1)))
-        ORDER BY s.id ASC
-        "#,
-        sessions = tables.sessions,
-        project_path = tables.project_path,
-        parent_session_id = tables.parent_session_id,
-    );
-    Ok(
-        sqlx::query_as::<_, SearchIndexSessionRow>(AssertSqlSafe(sql))
-            .bind(session_filter)
-            .fetch_all(pool)
-            .await?,
-    )
-}
-
-async fn load_turns_sqlx(
-    pool: &SqlitePool,
-    tables: SearchDocumentTables,
-    session_filter: Option<&str>,
-) -> StoreResult<Vec<SearchIndexTurnRow>> {
-    let sql = format!(
-        r#"
-        SELECT s.id AS session_id, t.id AS turn_id, t.turn_index AS turn_index, t.prompt AS prompt,
-               t.process AS process, t.response AS response,
-               s.adapter_id AS adapter_id, s.source_id AS source_id,
-               {project_path} AS project_path
-        FROM {sessions} s
-        JOIN {turns} t ON t.session_id = s.id
-        WHERE s.missing = 0
-          AND (?1 IS NULL OR s.id IN (SELECT value FROM json_each(?1)))
-        ORDER BY s.id ASC, t.turn_index ASC, t.id ASC
-        "#,
-        sessions = tables.sessions,
-        turns = tables.turns,
-        project_path = tables.project_path,
-    );
-    Ok(sqlx::query_as::<_, SearchIndexTurnRow>(AssertSqlSafe(sql))
-        .bind(session_filter)
-        .fetch_all(pool)
-        .await?)
-}
-
-type RawPartRow = (
-    String,
-    i64,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
-
-async fn load_parts_by_turn_sqlx(
-    pool: &SqlitePool,
-    tables: SearchDocumentTables,
-    session_filter: Option<&str>,
-) -> StoreResult<BTreeMap<String, Vec<crate::backend::domain::conversations::triad::TriadPart>>> {
-    // 轮次驱动 + CROSS JOIN 固定连接顺序：零件驱动会退化成"扫描全部零件"。
-    let sql = format!(
-        r#"
-        SELECT p.turn_id, p.part_index, p.kind, p.content, {attrs_expr} AS attrs_json, p.translated_text
-        FROM {sessions} s
-        CROSS JOIN {turns} t ON t.session_id = s.id
-        CROSS JOIN {parts} p ON p.turn_id = t.id
-        WHERE s.missing = 0
-          AND (?1 IS NULL OR s.id IN (SELECT value FROM json_each(?1)))
-        ORDER BY p.turn_id, p.part_index
-        "#,
-        parts = tables.parts,
-        turns = tables.turns,
-        sessions = tables.sessions,
-        attrs_expr = tables.attrs_expr,
-    );
-    let raw_part_rows = sqlx::query_as::<_, RawPartRow>(AssertSqlSafe(sql))
-        .bind(session_filter)
-        .fetch_all(pool)
-        .await?;
-
-    let mut parts_by_turn = BTreeMap::new();
-    for (turn_id, part_index, kind, content, attrs_json, translated_text) in raw_part_rows {
-        parts_by_turn.entry(turn_id).or_insert_with(Vec::new).push(
-            crate::backend::domain::conversations::triad::TriadPart {
-                part_index,
-                kind,
-                content,
-                attrs_json,
-                translated_text,
-            },
-        );
+    let tables = ThreeTierTables::for_kind(kind);
+    let mut qb = if tables.is_web {
+        sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT s.session_id, s.id_hash_tail, s.title, s.adapter_id, s.source_id, \
+                    '' AS project_path, NULL AS parent_sid, NULL AS parent_tail \
+             FROM web_record_sessions s WHERE s.missing = 0 ",
+        )
+    } else {
+        sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT s.session_id, s.id_hash_tail, s.title, s.adapter_id, s.source_id, \
+                    COALESCE(s.project_path, '') AS project_path, \
+                    p.session_id AS parent_sid, p.id_hash_tail AS parent_tail \
+             FROM conversation_sessions s \
+             LEFT JOIN conversation_sessions p \
+               ON s.execution_origin = 'subagent' AND p.session_id = s.parent_session_id \
+             WHERE s.missing = 0 ",
+        )
+    };
+    if let Some(ids) = filter_bytes {
+        qb.push("AND s.session_id IN (");
+        let mut sep = qb.separated(", ");
+        for sid in ids {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(") ");
     }
-    Ok(parts_by_turn)
+    qb.push("ORDER BY s.session_id ASC");
+    let rows = qb
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) else {
+            continue;
+        };
+        let parent_sid: Option<Vec<u8>> =
+            row.try_get("parent_sid").map_err(StoreError::external)?;
+        let parent_tail: Option<Vec<u8>> =
+            row.try_get("parent_tail").map_err(StoreError::external)?;
+        let parent_session_id = match (parent_sid, parent_tail) {
+            (Some(ps), Some(pt)) => match (
+                SessionIdBytes::try_from(ps.as_slice()),
+                SessionIdTail::try_from(pt.as_slice()),
+            ) {
+                (Ok(ph), Ok(ptail)) => format_canonical_session_id(kind, &ph, &ptail),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        out.push(SearchIndexSessionRow {
+            sid_bytes: head,
+            session_id: format_canonical_session_id(kind, &head, &tail),
+            title: row.try_get("title").map_err(StoreError::external)?,
+            adapter_id: row.try_get("adapter_id").map_err(StoreError::external)?,
+            source_id: row.try_get("source_id").map_err(StoreError::external)?,
+            project_path: row.try_get("project_path").map_err(StoreError::external)?,
+            parent_session_id,
+        });
+    }
+    Ok(out)
 }
 
-/// 索引不可用时的正确性回退：在已提交事实上按同一高信号语料做子串匹配。
-///
-/// 两段式：先用事实列做一次超集筛（正文语料只可能由这些列派生），
-/// 再用 [`current_search_corpus_policy`] 重算文档逐条确认。
-/// 因此回退的命中口径与索引完全一致，不会退化成"仅标题匹配"。
+async fn load_turns_qa_docs_sqlx(
+    pool: &SqlitePool,
+    tables: ThreeTierTables,
+    session_ids: &[SessionIdBytes],
+) -> StoreResult<(
+    HashMap<(SessionIdBytes, i64), TurnQaV1>,
+    HashMap<(SessionIdBytes, i64), TurnDocV1>,
+    HashMap<SessionIdBytes, Vec<i64>>,
+)> {
+    let mut qa_map = HashMap::new();
+    let mut doc_map = HashMap::new();
+    let mut indices_by_sid: HashMap<SessionIdBytes, Vec<i64>> = HashMap::new();
+
+    for chunk in session_ids.chunks(200) {
+        let mut t_qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+            "SELECT session_id, turn_index FROM {} WHERE session_id IN (",
+            tables.turns
+        ));
+        let mut sep = t_qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        for row in t_qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            if let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) {
+                let idx: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+                indices_by_sid.entry(head).or_default().push(idx);
+            }
+        }
+
+        let mut qa_qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+            "SELECT session_id, turn_index, codec, qa_blob FROM {} WHERE session_id IN (",
+            tables.qa
+        ));
+        let mut sep = qa_qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        for row in qa_qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            if let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) {
+                let idx: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+                qa_map.insert((head, idx), decode_turn_qa_row(&row)?);
+            }
+        }
+
+        let mut doc_qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+            "SELECT session_id, turn_index, codec, doc_blob FROM {} WHERE session_id IN (",
+            tables.docs
+        ));
+        let mut sep = doc_qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        for row in doc_qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            if let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) {
+                let idx: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+                doc_map.insert((head, idx), decode_turn_doc_row(&row)?);
+            }
+        }
+    }
+
+    Ok((qa_map, doc_map, indices_by_sid))
+}
+
+/// 索引不可用时的正确性回退：分批流式解压并按同一高信号语料做子串匹配（#492）。
+/// 不可在压缩 BLOB 上直接用 SQL `instr()` 筛选，否则会漏命中 zstd 压缩轮次。
 pub async fn search_session_ids_by_corpus_sqlx(
     pool: &SqlitePool,
-    record_kind: crate::backend::domain::ConversationRecordKind,
+    record_kind: ConversationRecordKind,
     needle: &str,
     aggregate_to_parent: bool,
 ) -> StoreResult<Vec<String>> {
@@ -345,105 +422,86 @@ pub async fn search_session_ids_by_corpus_sqlx(
     if needle.is_empty() {
         return Ok(Vec::new());
     }
-    let tables = match record_kind {
-        crate::backend::domain::ConversationRecordKind::Session => SearchDocumentTables::session(),
-        crate::backend::domain::ConversationRecordKind::Web => SearchDocumentTables::web(),
-    };
-    let candidates = load_corpus_candidate_session_ids_sqlx(pool, tables, &needle).await?;
-    if candidates.is_empty() {
-        return Ok(Vec::new());
-    }
-    let documents =
-        load_conversation_search_index_documents_for_sessions_sqlx(pool, &candidates).await?;
-    let mut matched = std::collections::BTreeSet::new();
-    for document in documents {
-        if document.record_kind == tables.record_kind
-            && document.content.to_lowercase().contains(&needle)
-        {
-            matched.insert(document.session_id);
+    let tables = ThreeTierTables::for_kind(record_kind);
+    let record_kind_label = if tables.is_web { "web" } else { "session" };
+    let rows = sqlx::query(AssertSqlSafe(format!(
+        "SELECT session_id, id_hash_tail FROM {} WHERE missing = 0 ORDER BY session_id ASC",
+        tables.sessions
+    )))
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+    let mut all_ids = Vec::with_capacity(rows.len());
+    for row in rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        if let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) {
+            all_ids.push(format_canonical_session_id(record_kind, &head, &tail));
         }
     }
-    if aggregate_to_parent && !matched.is_empty() {
-        // 与索引侧的归集规则保持一致：子代理会话的命中归到它的可见父会话。
-        let child_ids = serde_json::Value::Array(
-            matched
-                .iter()
-                .map(|id| serde_json::Value::String(id.clone()))
-                .collect(),
-        )
-        .to_string();
-        let parents: Vec<String> = sqlx::query_scalar(
-            r#"
-            SELECT json_extract(execution_purpose, '$.parent_session_id')
-            FROM conversation_sessions
-            WHERE id IN (SELECT value FROM json_each(?1))
-              AND execution_origin = 'subagent'
-              AND json_extract(execution_purpose, '$.parent_session_id') IS NOT NULL
-            "#,
-        )
-        .bind(child_ids)
-        .fetch_all(pool)
-        .await?;
-        matched.extend(parents);
+
+    let mut matched = BTreeSet::new();
+    for chunk in all_ids.chunks(50) {
+        let documents =
+            load_conversation_search_index_documents_for_sessions_sqlx(pool, chunk).await?;
+        for document in documents {
+            if document.record_kind == record_kind_label
+                && document.content.to_lowercase().contains(&needle)
+            {
+                matched.insert(document.session_id);
+            }
+        }
+    }
+    if aggregate_to_parent && !matched.is_empty() && !tables.is_web {
+        let child_bytes: Vec<SessionIdBytes> = matched
+            .iter()
+            .filter_map(|id| parse_canonical_session_id_parts(id).map(|(h, _)| h))
+            .collect();
+        for chunk in child_bytes.chunks(200) {
+            let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT p.session_id, p.id_hash_tail \
+                 FROM conversation_sessions c \
+                 JOIN conversation_sessions p ON p.session_id = c.parent_session_id \
+                 WHERE c.execution_origin = 'subagent' AND c.session_id IN (",
+            );
+            let mut sep = qb.separated(", ");
+            for sid in chunk {
+                sep.push_bind(sid.as_slice());
+            }
+            sep.push_unseparated(")");
+            for row in qb
+                .build()
+                .fetch_all(pool)
+                .await
+                .map_err(StoreError::external)?
+            {
+                let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+                let tail_vec: Vec<u8> =
+                    row.try_get("id_hash_tail").map_err(StoreError::external)?;
+                if let (Ok(head), Ok(tail)) = (
+                    SessionIdBytes::try_from(sid_vec.as_slice()),
+                    SessionIdTail::try_from(tail_vec.as_slice()),
+                ) {
+                    matched.insert(format_canonical_session_id(
+                        ConversationRecordKind::Session,
+                        &head,
+                        &tail,
+                    ));
+                }
+            }
+        }
     }
     Ok(matched.into_iter().collect())
 }
 
-/// 事实侧候选：任何语料文档的正文都只能由这些列派生，因此这里是安全超集。
-async fn load_corpus_candidate_session_ids_sqlx(
-    pool: &SqlitePool,
-    tables: SearchDocumentTables,
-    needle: &str,
-) -> StoreResult<Vec<String>> {
-    let attrs_match = if tables.attrs_expr == "NULL" {
-        "0".to_string()
-    } else {
-        format!(
-            "instr(lower(COALESCE({attrs}, '')), ?1) > 0",
-            attrs = tables.attrs_expr
-        )
-    };
-    let sql = format!(
-        r#"
-        SELECT DISTINCT t.session_id
-        FROM {turns} t
-        WHERE instr(lower(t.prompt), ?1) > 0
-           OR instr(lower(COALESCE(t.response, '')), ?1) > 0
-        UNION
-        SELECT DISTINCT t.session_id
-        FROM {turns} t
-        CROSS JOIN {parts} p ON p.turn_id = t.id
-        WHERE instr(lower(COALESCE(p.content, '')), ?1) > 0 OR {attrs_match}
-        "#,
-        turns = tables.turns,
-        parts = tables.parts,
-    );
-    Ok(sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-        .bind(needle)
-        .fetch_all(pool)
-        .await?)
-}
-
-fn session_ids_json(session_ids: &[String]) -> String {
-    serde_json::Value::Array(
-        session_ids
-            .iter()
-            .map(|id| serde_json::Value::String(id.clone()))
-            .collect(),
-    )
-    .to_string()
-}
-
-/// 把语料信号映射成独立索引的文档筛选维度。
-///
-/// 既有的 `include_prompts` / `card_kinds` / `semantic_roles` 过滤语义保持可用：
-/// 起始 Prompt 归入 `prompt`，其余三类归入 `card` 并沿用适配器作用域下的卡片种类。
 fn corpus_signal_scoping(
     signal: crate::backend::domain::conversations::search_corpus::SearchCorpusSignal,
 ) -> (String, String, String) {
     use crate::backend::domain::conversations::search_corpus::SearchCorpusSignal;
 
-    // 卡片种类统一用信号名，不带适配器前缀：两个检索后端必须给出同一套分类与筛选维度。
     match signal {
         SearchCorpusSignal::Prompt => (
             SearchCorpusSignal::Prompt.as_str().to_string(),
@@ -468,51 +526,6 @@ fn corpus_signal_scoping(
     }
 }
 
-#[derive(Clone, Copy)]
-struct SearchDocumentTables {
-    record_kind: &'static str,
-    prefix: &'static str,
-    sessions: &'static str,
-    turns: &'static str,
-    parts: &'static str,
-    project_path: &'static str,
-    attrs_expr: &'static str,
-    parent_session_id: &'static str,
-}
-
-impl SearchDocumentTables {
-    fn session() -> Self {
-        Self {
-            record_kind: "session",
-            prefix: "conversation-part",
-            sessions: "conversation_sessions",
-            turns: "conversation_turns",
-            parts: "conversation_parts",
-            project_path: "COALESCE(s.project_path, '')",
-            attrs_expr: "p.attrs_json",
-            parent_session_id: "CASE WHEN s.execution_origin = 'subagent' \
-                THEN COALESCE(json_extract(s.execution_purpose, '$.parent_session_id'), '') \
-                ELSE '' END",
-        }
-    }
-
-    fn web() -> Self {
-        Self {
-            record_kind: "web",
-            prefix: "web-record-part",
-            sessions: "web_record_sessions",
-            turns: "web_record_turns",
-            parts: "web_record_parts",
-            project_path: "''",
-            attrs_expr: "NULL",
-            parent_session_id: "''",
-        }
-    }
-}
-
-/// Prompt 文档的内容锚点与展示块保持一致：`{turn_id}-prompt`。
-///
-/// 其余信号沿用 `<turn_id>:<signal>` 的语料行键，历史卡片水合依赖这个后缀。
 fn prompt_block_id(
     turn_id: &str,
     signal: crate::backend::domain::conversations::search_corpus::SearchCorpusSignal,

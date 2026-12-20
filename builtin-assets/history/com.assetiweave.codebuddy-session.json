@@ -7,13 +7,45 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.8.9",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.9-universal.zip",
+      "artifact_size": 235365,
+      "artifact_sha256": "af1ee6985cbd4e91c9d1273f4b7519f142fbad5bd07169ae6669a581b69515ff",
+      "changelog_markdown": "## 1.8.9\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
+      "version": "1.8.8",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.8-universal.zip",
+      "artifact_size": 234882,
+      "artifact_sha256": "a6f7006c788876a2a3f963895fa989eab66560c5e840fa50645f4a64b5be489e",
+      "changelog_markdown": "## 1.8.8\n\n- Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.8.7",
       "channel": "stable",
       "released_at": "2026-12-10T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.7-universal.zip",
-      "artifact_size": 226457,
-      "artifact_sha256": "cbc5a8e8c3ef73181b813d752b9f2225329948f15cd8001c86340940f4c409ea",
+      "artifact_size": 234614,
+      "artifact_sha256": "4714e679e9e885e8c6d8b8186854cd31830af0646332bc74c14a395fc1703141",
       "changelog_markdown": "## 1.8.7\n\n- Deduplicate migrated WorkBuddy/CodeBuddy session and subagent files across project directories by external_id, align T3 Code subagent descriptor version_token with read_session source_fingerprint, and classify <teammate-message> agent-team callbacks as system turns with attribute-derived summary titles (card schema v3).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

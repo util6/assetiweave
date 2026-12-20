@@ -268,6 +268,13 @@ impl AppService {
         short_id: &str,
         full_session_id: Option<&str>,
     ) -> Option<SessionMeta> {
+        use crate::backend::domain::conversations::id::{
+            format_canonical_session_id, parse_session_id_prefix, SessionIdBytes, SessionIdTail,
+        };
+        use crate::backend::domain::ConversationRecordKind;
+        use crate::backend::store::conversations::conversation_repo::prefixes::query_sessions_by_binary_lookup;
+        use sqlx::Row;
+
         let lookup = full_session_id
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(short_id)
@@ -275,46 +282,63 @@ impl AppService {
         if lookup.is_empty() && short_id.trim().is_empty() {
             return None;
         }
-        let frag = if !short_id.trim().is_empty() {
-            short_id.trim().to_ascii_lowercase()
-        } else {
-            crate::backend::domain::conversation_id_fragment(lookup)
-        };
-        let domain_prefix = format!("conversation-session-{}%", frag);
-        let raw_prefix = format!("{}%", frag);
-
-        #[derive(sqlx::FromRow)]
-        struct SessionRow {
-            id: String,
-            title: String,
-            adapter_id: String,
-            project_path: Option<String>,
-            last_cwd: Option<String>,
-            missing: i64,
+        let mut candidate_heads: Vec<SessionIdBytes> = Vec::new();
+        for probe in [lookup, short_id.trim()] {
+            if let Some((bin_lookup, _, _)) = parse_session_id_prefix(probe) {
+                if let Ok(found) = query_sessions_by_binary_lookup(
+                    self.db.read_pool(),
+                    ConversationRecordKind::Session,
+                    &bin_lookup,
+                    10,
+                )
+                .await
+                {
+                    for (head, _, _) in found {
+                        if !candidate_heads.contains(&head) {
+                            candidate_heads.push(head);
+                        }
+                    }
+                    if !candidate_heads.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+        if candidate_heads.is_empty() {
+            return None;
         }
 
-        let row = sqlx::query_as::<_, SessionRow>(
-            "SELECT id, title, adapter_id, project_path, last_cwd, missing \
-             FROM conversation_sessions \
-             WHERE (id = ?1 OR id LIKE ?2 OR id LIKE ?3) \
-             ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, user_visible DESC, missing ASC \
-             LIMIT 1",
-        )
-        .bind(lookup)
-        .bind(&domain_prefix)
-        .bind(&raw_prefix)
-        .fetch_optional(self.db.pool())
-        .await
-        .ok()
-        .flatten()?;
+        let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT session_id, id_hash_tail, title, adapter_id, project_path, last_cwd, missing \
+             FROM conversation_sessions WHERE session_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for head in &candidate_heads {
+            sep.push_bind(head.as_slice());
+        }
+        sep.push_unseparated(") ORDER BY user_visible DESC, missing ASC LIMIT 1");
+        let row = qb
+            .build()
+            .fetch_optional(self.db.read_pool())
+            .await
+            .ok()
+            .flatten()?;
+        let sid_vec: Vec<u8> = row.try_get("session_id").ok()?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").ok()?;
+        let head = SessionIdBytes::try_from(sid_vec.as_slice()).ok()?;
+        let tail = SessionIdTail::try_from(tail_vec.as_slice()).ok()?;
+        let title: String = row.try_get("title").ok()?;
+        let adapter_id: String = row.try_get("adapter_id").ok()?;
+        let project_path: Option<String> = row.try_get("project_path").ok()?;
+        let last_cwd: Option<String> = row.try_get("last_cwd").ok()?;
+        let missing: i64 = row.try_get("missing").ok()?;
 
-        let resolved_path = row
-            .last_cwd
+        let resolved_path = last_cwd
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .or_else(|| {
-                row.project_path
+                project_path
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
@@ -322,11 +346,11 @@ impl AppService {
             .map(str::to_string);
 
         Some(SessionMeta {
-            id: row.id,
-            title: row.title,
-            adapter_id: row.adapter_id,
+            id: format_canonical_session_id(ConversationRecordKind::Session, &head, &tail),
+            title,
+            adapter_id,
             project_path: resolved_path,
-            available: row.missing == 0,
+            available: missing == 0,
         })
     }
 

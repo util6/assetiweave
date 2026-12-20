@@ -109,10 +109,14 @@ pub async fn open_control_plane_pool(
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(10));
+        .busy_timeout(Duration::from_secs(10))
+        .pragma("cache_size", "-1000")
+        .pragma("mmap_size", "0")
+        .pragma("temp_store", "MEMORY")
+        .statement_cache_capacity(32);
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(5)
+        .max_connections(1)
         .connect_with(options)
         .await?;
 
@@ -120,6 +124,75 @@ pub async fn open_control_plane_pool(
     MIGRATOR.run(&pool).await?;
     verify_foreign_key_integrity(&pool).await?;
     Ok(pool)
+}
+
+fn contains_exact_busy_code(msg: &str) -> bool {
+    const CODES: &[&str] = &["code: 5", "code: 261", "code: 517", "code: 773"];
+    for needle in CODES {
+        let mut rest = msg;
+        while let Some(pos) = rest.find(needle) {
+            let after = &rest[pos + needle.len()..];
+            if !after
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_digit)
+            {
+                return true;
+            }
+            rest = after;
+        }
+    }
+    false
+}
+
+fn is_retryable_lock_message(msg: &str) -> bool {
+    msg.contains("database is locked")
+        || msg.contains("database table is locked")
+        || msg.contains("SQLITE_BUSY")
+        || msg.contains("Resource temporarily unavailable")
+        || msg.contains("timed out")
+        || contains_exact_busy_code(msg)
+}
+
+fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
+    if let sqlx::Error::Database(db_err) = err {
+        if let Some(code) = db_err.code() {
+            return matches!(code.as_ref(), "5" | "261" | "517" | "773");
+        }
+        return is_retryable_lock_message(db_err.message());
+    }
+    is_retryable_lock_message(&err.to_string())
+}
+
+/// Starts a WAL write transaction using `BEGIN IMMEDIATE` with lock-retry backoff.
+pub async fn begin_immediate(
+    pool: &SqlitePool,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {
+    const MAX_ATTEMPTS: usize = 5;
+    let mut attempt = 0usize;
+    loop {
+        attempt += 1;
+        let conn = match pool.acquire().await {
+            Ok(conn) => conn,
+            Err(err) if attempt < MAX_ATTEMPTS && is_retryable_lock_error(&err) => {
+                tokio::time::sleep(Duration::from_millis(50 + (attempt as u64) * 80)).await;
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+        match sqlx::Transaction::begin(
+            conn,
+            Some(sqlx::SqlSafeStr::into_sql_str("BEGIN IMMEDIATE")),
+        )
+        .await
+        {
+            Ok(tx) => return Ok(tx),
+            Err(err) if attempt < MAX_ATTEMPTS && is_retryable_lock_error(&err) => {
+                tokio::time::sleep(Duration::from_millis(50 + (attempt as u64) * 80)).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 /// Refuses to hand out a pool whose schema reports a dangling reference.

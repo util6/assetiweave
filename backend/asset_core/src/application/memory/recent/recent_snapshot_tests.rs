@@ -382,13 +382,23 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
     .unwrap();
 
     let full_sess_id =
-        "conversation-session-098b0c4b11223344556677889900aabbccddeeff00112233445566778899001122";
-    sqlx::query(
-        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, project_path, last_cwd, missing, created_at, imported_at) \
-         VALUES (?1, 'src-1', 'claude-code', 'ext-1', 'Refactor Recent UI', '/Users/test/assetiweave', '/Users/test/assetiweave', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        "conversation-session-098b0c4b11223344556677889900aabbccddeeff001122334455667788990011";
+    crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        service.db.pool(),
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: crate::backend::domain::ConversationRecordKind::Session,
+            id_hint: full_sess_id,
+            source_id: "src-1",
+            adapter_id: "claude-code",
+            external_id: "ext-1",
+            title: "Refactor Recent UI",
+            project_path: Some("/Users/test/assetiweave"),
+            last_cwd: Some("/Users/test/assetiweave"),
+            created_at: "2026-11-01T00:00:00Z",
+            imported_at: "2026-11-01T00:00:00Z",
+            ..Default::default()
+        },
     )
-    .bind(full_sess_id)
-    .execute(service.db.pool())
     .await
     .unwrap();
 

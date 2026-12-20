@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.claude-code-session",
   "name": "Claude Code Session Parser",
-  "version": "1.7.6",
+  "version": "1.7.8",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,20 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.7.8",
+      "date": "2026-12-20",
+      "notes": [
+        "Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix)."
+      ]
+    },
+    {
+      "version": "1.7.7",
+      "date": "2026-12-20",
+      "notes": [
+        "Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486)."
+      ]
+    },
     {
       "version": "1.7.6",
       "date": "2026-12-10",

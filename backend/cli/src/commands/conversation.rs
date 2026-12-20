@@ -11,9 +11,12 @@ use crate::service::CliService;
 use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
 
-pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
+pub async fn handle_conversation(
+    args: ConversationArgs,
+    service: &CliService,
+    renderer: &OutputRenderer,
+) -> Result<()> {
     let format = renderer.format();
-    let service = CliService::bootstrap().await?;
     match args.command {
         ConversationCommands::Search(s) => {
             let query = match s.query {
@@ -69,7 +72,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
 
             let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
-            let last_sync = resolve_last_sync_view(&service, l.adapter.as_deref(), format).await;
+            let last_sync = resolve_last_sync_view(service, l.adapter.as_deref(), format).await;
             let vm = ConversationSessionsViewModel::new(
                 &sessions,
                 window_desc,
@@ -100,6 +103,10 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
             {
                 Ok(outline) => outline,
                 Err(err) => {
+                    let mapped = CliError::from_anyhow(&err);
+                    if mapped.code == "AMBIGUOUS_ID" || mapped.code == "INVALID_PARAMETER" {
+                        return Err(mapped.into());
+                    }
                     let full_err = format!("{err:#}");
                     if full_err.contains("not found")
                         || full_err.contains("NotFound")
@@ -121,13 +128,17 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                     }
                 }
             };
-            render::render_json_value(&outline);
+            render::render_compact_json_value(&outline);
         }
         ConversationCommands::Card(c) => match c.command {
             ConversationCardCommands::Get(g) => {
                 let card = match service.conversation().get_card(g.card_id.clone()).await {
                     Ok(card) => card,
                     Err(err) => {
+                        let mapped = CliError::from_anyhow(&err);
+                        if mapped.code == "AMBIGUOUS_ID" || mapped.code == "INVALID_PARAMETER" {
+                            return Err(mapped.into());
+                        }
                         let full_err = format!("{err:#}");
                         if full_err.contains("not found") || full_err.contains("NotFound") {
                             return Err(CliError::card_not_found(&g.card_id).into());
@@ -235,10 +246,10 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                 render::render_json_value(&res);
             }
             ConversationAdapterCommands::Enable(e) => {
-                render_adapter_toggle(&service, e.adapter_id, true, renderer).await?;
+                render_adapter_toggle(service, e.adapter_id, true, renderer).await?;
             }
             ConversationAdapterCommands::Disable(d) => {
-                render_adapter_toggle(&service, d.adapter_id, false, renderer).await?;
+                render_adapter_toggle(service, d.adapter_id, false, renderer).await?;
             }
         },
         ConversationCommands::Data(d) => match d.command {
@@ -277,6 +288,13 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
             ConversationDataCommands::Cleanup(c) => {
                 let res = service.conversation().cleanup_conversations(&c).await?;
                 render::render_conversation_cleanup(&res, format);
+            }
+            ConversationDataCommands::Merge(m) => {
+                let res = match service.conversation().merge_conversation_database(&m).await {
+                    Ok(res) => res,
+                    Err(err) => return Err(CliError::from_anyhow(&err).into()),
+                };
+                render::render_conversation_merge(&res, format);
             }
         },
     }

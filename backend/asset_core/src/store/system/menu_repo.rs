@@ -21,6 +21,7 @@ pub async fn ensure_navigation_model_items_sqlx(
     defaults: &NavigationModel,
 ) -> StoreResult<()> {
     let mut current = load_navigation_model_sqlx(pool).await?;
+    let original = current.clone();
     for item in &defaults.rail_items {
         if !current
             .rail_items
@@ -69,6 +70,9 @@ pub async fn ensure_navigation_model_items_sqlx(
             .map(|item| item.id.clone())
             .unwrap_or_default();
     }
+    if current == original {
+        return Ok(());
+    }
     save_navigation_model_sqlx(pool, &current).await
 }
 
@@ -76,7 +80,7 @@ pub async fn save_navigation_model_sqlx(
     pool: &SqlitePool,
     model: &NavigationModel,
 ) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     sqlx::query(sql::UPSERT_NAVIGATION_STATE)
         .bind(&model.active_rail_id)
         .bind(&model.active_header_tab_id)

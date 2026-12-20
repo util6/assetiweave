@@ -50,11 +50,10 @@ pub mod search_cards;
 pub mod search_records;
 pub mod search_snippets;
 pub mod sessions;
+pub mod short_id;
 pub mod sql_constants;
 pub mod streams;
 pub mod sync_cursors;
-pub mod triad_locator;
-pub mod triad_update;
 
 pub use adapters::*;
 pub use block_details::*;
@@ -73,10 +72,10 @@ pub use projection::*;
 pub use reproject::*;
 pub use search_cards::*;
 pub use sessions::*;
+pub use short_id::*;
 pub use sql_constants::*;
 pub use streams::*;
 pub use sync_cursors::*;
-pub use triad_locator::*;
 
 #[cfg(test)]
 #[path = "../conversation_repo_tests.rs"]

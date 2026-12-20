@@ -180,24 +180,43 @@ async fn test_auto_fill_turn_started_at_from_sqlite() {
     let _tenant_id = "default";
     let storage = service.memory_storage();
 
-    sqlx::query(
-        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
-         VALUES ('sess-autofill-1', 'src-1', 'claude-desktop', 'ext-1', 'Autofill Test', '2026-10-24T10:00:00Z', '2026-10-24T10:00:00Z', '', '', 0, '2026-10-24T10:00:00Z', '2026-10-24T10:00:00Z')",
-    )
-    .execute(service.db.pool())
-    .await
-    .unwrap();
+    let (autofill_canon, autofill_head) =
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            service.db.pool(),
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: "sess-autofill-1",
+                source_id: "src-1",
+                adapter_id: "claude-desktop",
+                external_id: "ext-1",
+                title: "Autofill Test",
+                started_at: Some("2026-10-24T10:00:00Z"),
+                updated_at: Some("2026-10-24T10:00:00Z"),
+                created_at: "2026-10-24T10:00:00Z",
+                imported_at: "2026-10-24T10:00:00Z",
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
 
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, started_at, imported_at) \
-         VALUES ('turn-autofill-1', 'sess-autofill-1', 1, '2026-10-24T10:05:00Z', '2026-10-24T10:05:00Z')",
+    crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        service.db.pool(),
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: crate::backend::domain::ConversationRecordKind::Session,
+            session_id: autofill_head,
+            canonical_session_id: &autofill_canon,
+            turn_index: 1,
+            started_at: "2026-10-24T10:05:00Z",
+            imported_at: "2026-10-24T10:05:00Z",
+            ..Default::default()
+        },
     )
-    .execute(service.db.pool())
     .await
     .unwrap();
 
     let mut node1 = make_test_node("sess1#T1", NodeStatus::Completed, None, "Turn 1 summary");
-    node1.source_session_id = "sess-autofill-1".to_string();
+    node1.source_session_id = autofill_canon.clone();
     node1.turn_index = 1;
 
     let mut sib1 = make_test_node(
@@ -206,7 +225,7 @@ async fn test_auto_fill_turn_started_at_from_sqlite() {
         None,
         "Sibling 1 summary",
     );
-    sib1.source_session_id = "sess-autofill-1".to_string();
+    sib1.source_session_id = autofill_canon.clone();
     sib1.turn_index = 2; // Not in turns, falls back to session
 
     let payload = TopicEvolutionCommitPayload {
@@ -777,12 +796,14 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
         .await
         .unwrap();
 
-    let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 's-wm-session-1'",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            crate::backend::domain::ConversationRecordKind::Session,
+            "s-wm-session-1",
+        )
+        .await
+        .unwrap();
     let short_id = crate::backend::domain::conversation_id_fragment(&session_id);
 
     // 初始状态：未处理列表应包含该会话（turn_count = 3, watermark = 0）

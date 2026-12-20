@@ -445,7 +445,9 @@ export interface SessionModelTagSummary {
 }
 
 export interface ConversationSessionListItem extends ConversationSession {
+  short_id?: string;
   turn_count: number;
+  latest_prompt?: string | null;
   /** 命中该会话的模型标签；未打标模型的租户不返回该字段。 */
   model_tags?: SessionModelTagSummary[];
 }
@@ -561,6 +563,7 @@ export interface ConversationTurnDetail {
 
 export interface ConversationSessionDetail {
   session: ConversationSession;
+  short_id?: string;
   turns: ConversationTurnDetail[];
   /** 按轮次模型名去重后的标签字典，键为去除首尾空白的原始模型名。 */
   resolved_model_tags?: Record<string, ModelTagDefinition[]>;

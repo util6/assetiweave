@@ -71,7 +71,7 @@ async fn save_app_settings_inner(
             END,
             updated_at = excluded.updated_at",
     );
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     query.build().execute(&mut *tx).await?;
     if bump_revision {
         crate::backend::store::bump_state_revision_sqlx(

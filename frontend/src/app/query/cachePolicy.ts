@@ -16,8 +16,11 @@ export const CONVERSATION_DETAIL_STALE_TIME_MS = 10 * 60 * 1000;
 /** 账号列表与详情（登录态、同步水位变化相对频繁）。 */
 export const ACCOUNT_STALE_TIME_MS = 2 * 60 * 1000;
 
-/** 全局回收窗口：避免用户切走几分钟后缓存就被回收。 */
+/** 全局回收窗口（轻量元数据）：避免用户切走几分钟后缓存就被回收。 */
 export const LOCAL_GC_TIME_MS = 30 * 60 * 1000;
 
+/** 重型查询回收窗口（会话列表/详情、记忆快照/全量状态、用量看板）：5 分钟后及时释放内存。 */
+export const HEAVY_QUERY_GC_TIME_MS = 5 * 60 * 1000;
+
 /** 会话详情缓存中允许保留的非活跃条目上限（超出按最久未更新淘汰）。 */
-export const CONVERSATION_DETAIL_MAX_CACHED = 20;
+export const CONVERSATION_DETAIL_MAX_CACHED = 6;

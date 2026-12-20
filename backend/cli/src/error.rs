@@ -68,8 +68,33 @@ impl CliError {
     /// `details`（含结构化 `file_diff`）原样透传，人类模式由
     /// [`crate::render::core::OutputRenderer`] 打印成 `Details:` 块。
     pub fn from_app_error(err: &AppError) -> Option<Self> {
+        // Preserve `AMBIGUOUS_ID` candidate titles verbatim for local CLI callers
+        // without running them through remote IPC keyword redaction (e.g. "SQL"/"token").
+        if let AppError::Domain {
+            code,
+            message,
+            details,
+            ..
+        } = err
+        {
+            if code == "ambiguous_id" {
+                let mut mapped = Self::new_with_hint(
+                    "AMBIGUOUS_ID",
+                    message.clone(),
+                    "pass a longer unambiguous `min_unique_prefix` from `error.details.candidates`",
+                );
+                if let Some(d) = details.as_deref() {
+                    mapped = mapped.with_details(d.clone());
+                }
+                return Some(mapped);
+            }
+        }
         let view = err.view();
         let (code, hint) = match view.code.as_str() {
+            "ambiguous_id" => (
+                "AMBIGUOUS_ID",
+                "pass a longer unambiguous `min_unique_prefix` from `error.details.candidates`",
+            ),
             "conversation_adapter_package_invalid" => (
                 "INVALID_ADAPTER_PACKAGE",
                 "run 'aiwc conversation adapter upgrade <package-dir> --dry-run' to see which file fails validation, then fix the package layout and rerun",

@@ -16,6 +16,28 @@ impl AppService {
         Ok(Self::from_runtime(&runtime))
     }
 
+    /// Opens an already-initialized database strictly read-only for CLI query commands.
+    /// Does not create directories/files, run migrations/seeds/repairs, or touch control plane.
+    pub async fn open_readonly_for_engine() -> AppResult<Self> {
+        let config = crate::backend::infrastructure::runtime::RuntimeConfig::from_environment()?;
+        let runtime = AppService::bootstrap_readonly_runtime(
+            config.db_path,
+            crate::backend::infrastructure::runtime::RuntimeRole::Cli,
+        )
+        .await?;
+        Ok(Self::from_runtime(&runtime))
+    }
+
+    #[cfg(test)]
+    pub async fn open_readonly_with_db_path(db_path: PathBuf) -> AppResult<Self> {
+        let runtime = AppService::bootstrap_readonly_runtime_isolated(
+            db_path,
+            crate::backend::infrastructure::runtime::RuntimeRole::Cli,
+        )
+        .await?;
+        Ok(Self::from_runtime(&runtime))
+    }
+
     /// Bind a request to the process-level runtime without I/O.
     pub fn from_runtime(
         runtime: &std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
@@ -84,8 +106,16 @@ impl AppService {
         self.db.pool()
     }
 
+    pub fn read_pool(&self) -> &sqlx::SqlitePool {
+        self.db.read_pool()
+    }
+
+    pub fn write_pool(&self) -> AppResult<&sqlx::SqlitePool> {
+        self.db.write_pool().map_err(AppError::from)
+    }
+
     pub async fn overview(&self) -> AppResult<AppOverview> {
-        let pool = self.db.pool();
+        let pool = self.read_pool();
         Ok(AppOverview {
             source_count: crate::backend::store::count_rows_sqlx(pool, "skill_sources")
                 .await
@@ -186,11 +216,19 @@ impl AppService {
         &self,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
-        let file = crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
-            self.db.pool(),
-            Some(&home),
-        )
-        .await?;
+        let file = if self.db.write_pool().is_err() {
+            crate::backend::infrastructure::app_settings::get_app_settings_readonly_with_home_sqlx(
+                self.read_pool(),
+                Some(&home),
+            )
+            .await?
+        } else {
+            crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
+                self.db.pool(),
+                Some(&home),
+            )
+            .await?
+        };
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
@@ -231,6 +269,29 @@ impl AppService {
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
+    }
+
+    /// Gentle non-blocking idle maintenance: passive WAL checkpoint + up to 500
+    /// incremental freelist pages. Immediately skips if opened read-only or while
+    /// a conversation import holds `conversation_import_gate`.
+    pub async fn run_idle_database_maintenance(
+        &self,
+    ) -> AppResult<crate::backend::store::IdleMaintenanceReport> {
+        let Ok(write_pool) = self.db.write_pool() else {
+            return Ok(crate::backend::store::IdleMaintenanceReport {
+                skipped_busy: true,
+                ..Default::default()
+            });
+        };
+        let Ok(_import_guard) = self.runtime.conversation_import_gate().try_lock() else {
+            return Ok(crate::backend::store::IdleMaintenanceReport {
+                skipped_busy: true,
+                ..Default::default()
+            });
+        };
+        crate::backend::store::run_idle_maintenance_on_write_pool(write_pool)
+            .await
+            .map_err(AppError::from)
     }
 
     /// Structural validation of the four AI business binding slots.
@@ -298,7 +359,7 @@ impl AppService {
         let runtime_statuses = self.list_conversation_adapter_runtime_statuses().await?;
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
-        let pool = self.db.pool();
+        let pool = self.read_pool();
         let source_count = crate::backend::store::count_rows_sqlx(pool, "skill_sources")
             .await
             .map_err(AppError::external)?;

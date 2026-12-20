@@ -5,40 +5,13 @@ pub async fn update_conversation_part_translation_sqlx(
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<()> {
-    let id_key = crate::backend::domain::derive_part_id_key(part_id)
-        .ok_or_else(|| StoreError::NotFound(format!("invalid conversation part id: {part_id}")))?;
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
-    let result = sqlx::query(
-        r#"
-        UPDATE conversation_parts
-        SET translated_text = ?1
-        WHERE id_key = ?2
-        "#,
+    crate::backend::store::conversations::three_tier::update_part_translation_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        part_id,
+        translated_text,
     )
-    .bind(translated_text)
-    .bind(id_key.as_slice())
-    .execute(&mut *tx)
     .await
-    .map_err(StoreError::external)?;
-
-    if result.rows_affected() == 0 {
-        let updated = triad_locator::update_triad_part_translation_tx(
-            &mut tx,
-            ConversationRecordKind::Session,
-            part_id,
-            translated_text,
-        )
-        .await?;
-        if !updated {
-            return Err(StoreError::NotFound(format!(
-                "conversation part not found: {part_id}"
-            )));
-        }
-    }
-
-    super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
-    tx.commit().await.map_err(StoreError::external)?;
-    Ok(())
 }
 
 /// 由内存中的动态分组即时派生轮次详情：主轮次在前，历史伪轮次的 parts 折叠进同一详情。
@@ -75,100 +48,20 @@ pub(super) async fn load_conversation_turn_details_for_session_sqlx(
     pool: &SqlitePool,
     session_id: &str,
 ) -> StoreResult<Vec<ConversationTurnDetail>> {
-    let (adapter_id, card_kinds) =
-        load_conversation_card_projection_context_sqlx(pool, session_id).await?;
-
-    let turn_rows = sqlx::query_as::<_, ConversationTurnRow>(
-        r#"
-        SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
-               t.started_at, t.ended_at, t.model, t.imported_at
-        FROM conversation_turns t INDEXED BY idx_conversation_turns_session
-        WHERE t.session_id = ?1
-        ORDER BY t.turn_index ASC, t.id ASC
-        "#,
-    )
-    .bind(session_id)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
-    let turns = turn_rows
-        .into_iter()
-        .map(ConversationTurnRow::into_turn)
-        .collect::<Vec<_>>();
-
-    let part_rows = sqlx::query_as::<
-        _,
-        (
-            String,
-            i64,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ),
-    >(
-        r#"
-        SELECT p.turn_id, p.part_index, p.kind, p.content, p.attrs_json, p.translated_text
-        FROM conversation_turns t INDEXED BY idx_conversation_turns_session
-        JOIN conversation_parts p
-          ON p.turn_id = t.id
-        WHERE t.session_id = ?1
-        ORDER BY t.turn_index ASC, p.part_index ASC
-        "#,
-    )
-    .bind(session_id)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
-
-    let mut triad_parts_by_turn: BTreeMap<
-        String,
-        Vec<crate::backend::domain::conversations::triad::TriadPart>,
-    > = BTreeMap::new();
-    for (turn_id, part_index, kind, content, attrs_json, translated_text) in part_rows {
-        triad_parts_by_turn.entry(turn_id).or_default().push(
-            crate::backend::domain::conversations::triad::TriadPart {
-                part_index,
-                kind,
-                content,
-                attrs_json,
-                translated_text,
-            },
-        );
-    }
-
-    let mut parts_by_turn = BTreeMap::<String, Vec<ConversationPart>>::new();
-    for turn in &turns {
-        let empty_vec = Vec::new();
-        let turn_parts = triad_parts_by_turn.get(&turn.id).unwrap_or(&empty_vec);
-        let process: Option<crate::backend::domain::conversations::triad::TurnProcess> = turn
-            .process
-            .as_deref()
-            .and_then(|s| serde_json::from_str(s).ok());
-        let restored = crate::backend::domain::conversations::triad::merge_turn_triad(
-            &adapter_id,
-            "conversation-part",
-            &turn.id,
-            &turn.prompt,
-            process.as_ref(),
-            turn.response.as_deref(),
-            turn_parts,
-        );
-        parts_by_turn.insert(turn.id.clone(), restored);
-    }
-
-    let groups = crate::backend::domain::conversations::fold_legacy_pseudo_turns(turns);
-    build_turn_details_from_groups(groups, parts_by_turn, &adapter_id, &card_kinds)
-}
-
-pub(super) async fn load_conversation_card_projection_context_sqlx(
-    pool: &SqlitePool,
-    session_id: &str,
-) -> StoreResult<(String, Vec<ConversationCardKindDefinition>)> {
-    load_conversation_card_projection_context_for_record_sqlx(
+    use crate::backend::store::conversations::three_tier::{
+        load_session_turns_hydrated_sqlx, resolve_session_row_by_canonical_id,
+    };
+    let (sid_bytes, _tail, session) =
+        resolve_session_row_by_canonical_id(pool, ConversationRecordKind::Session, session_id)
+            .await?
+            .ok_or_else(|| {
+                StoreError::NotFound(format!("conversation session not found: {session_id}"))
+            })?;
+    load_session_turns_hydrated_sqlx(
         pool,
         ConversationRecordKind::Session,
-        session_id,
+        &sid_bytes,
+        &session.id,
     )
     .await
 }
@@ -179,11 +72,14 @@ pub(super) async fn load_conversation_card_projection_context_for_record_sqlx(
     session_id: &str,
 ) -> StoreResult<(String, Vec<ConversationCardKindDefinition>)> {
     let tables = record_kind.tables();
+    let (sid_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+            .ok_or_else(|| StoreError::NotFound(format!("invalid session id: {session_id}")))?;
     let adapter_id = sqlx::query_scalar::<_, String>(AssertSqlSafe(format!(
-        "SELECT adapter_id FROM {} WHERE id = ?1",
+        "SELECT adapter_id FROM {} WHERE session_id = ?1",
         tables.sessions
     )))
-    .bind(session_id)
+    .bind(sid_bytes.as_slice())
     .fetch_one(pool)
     .await
     .map_err(StoreError::external)?;
@@ -222,7 +118,7 @@ pub(super) fn conversation_prompt_block_locator(
     }
 }
 
-pub(super) fn conversation_card_block_locator(
+pub(crate) fn conversation_card_block_locator(
     record_kind: ConversationRecordKind,
     session_id: &str,
     part: &ConversationPart,

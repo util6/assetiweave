@@ -256,7 +256,8 @@ impl AppService {
                 ))
             }
             Ok(read) => {
-                let pool = self.db.pool();
+                let read_pool = self.read_pool();
+                let write_pool = self.db.write_pool().map_err(conversation_storage_error)?;
                 let discovered_external_ids = read.incremental.then(|| {
                     read.session_descriptors
                         .iter()
@@ -269,24 +270,26 @@ impl AppService {
                         source.name, CONVERSATION_SYNC_PERSISTING_PHASE
                     ));
                 };
-                let result = crate::backend::store::import_conversation_sessions_advanced_sqlx(
-                    pool,
-                    source,
-                    &read.sessions,
-                    discovered_external_ids.as_ref(),
-                    read.session_failures.clone(),
-                    read.session_warnings.clone(),
-                    adapter_content_hash.as_deref(),
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
-                    params.mode,
-                    params.dry_run,
-                    cancellation,
-                    &mut on_import_progress,
-                )
-                .await
-                .map_err(conversation_storage_error)?;
+                let result =
+                    crate::backend::store::import_conversation_sessions_advanced_with_pools_sqlx(
+                        read_pool,
+                        write_pool,
+                        source,
+                        &read.sessions,
+                        discovered_external_ids.as_ref(),
+                        read.session_failures.clone(),
+                        read.session_warnings.clone(),
+                        adapter_content_hash.as_deref(),
+                        card_contract_version,
+                        payload_policy_version,
+                        projection_version,
+                        params.mode,
+                        params.dry_run,
+                        cancellation,
+                        &mut on_import_progress,
+                    )
+                    .await
+                    .map_err(conversation_storage_error)?;
                 let contract_stamp = SourceContractStamp {
                     adapter_content_hash: adapter_content_hash.as_deref(),
                     card_contract_version,
@@ -294,7 +297,7 @@ impl AppService {
                     projection_version,
                 };
                 let retained_session_count = stamp_source_contract_after_sync(
-                    pool,
+                    write_pool,
                     &source.id,
                     &source.adapter_id,
                     source_record_kind,

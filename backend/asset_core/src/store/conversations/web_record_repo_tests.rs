@@ -346,20 +346,24 @@ async fn sqlx_web_record_import_rewrites_when_normalized_parts_change() {
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
-        let refreshed_content = sqlx::query_scalar::<_, String>(
+        let qa_row = sqlx::query(
             r#"
-                    SELECT t.response
-                    FROM web_record_turns t
-                    JOIN web_record_sessions s ON s.id = t.session_id
-                    WHERE s.source_id = ?1
-                    ORDER BY t.turn_index ASC
-                    LIMIT 1
-                    "#,
+            SELECT q.codec, q.qa_blob
+            FROM web_record_turn_qa q
+            JOIN web_record_sessions s ON s.session_id = q.session_id
+            WHERE s.source_id = ?1
+            ORDER BY q.turn_index ASC
+            LIMIT 1
+            "#,
         )
         .bind(&source.id)
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
+        let refreshed_content =
+            crate::backend::store::conversations::three_tier::decode_turn_qa_row(&qa_row)?
+                .r
+                .unwrap_or_default();
         StoreResult::Ok((result, imported_at, refreshed_content))
     }
     .await
@@ -581,7 +585,7 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
         let initial = load_web_record_session_detail_sqlx(database.pool(), &session_id).await?;
         let part_id = initial.turns[0].parts[0].id.clone();
         update_web_record_part_translation_sqlx(database.pool(), &part_id, "网页译文").await?;
-        import_web_record_sessions_sqlx(database.pool(), &source, &[second], false).await?;
+        import_web_record_sessions_sqlx(database.pool(), &source, &[second.clone()], false).await?;
         let detail = load_web_record_session_detail_sqlx(database.pool(), &session_id).await?;
         StoreResult::Ok((part_id, detail))
     }
@@ -590,8 +594,21 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
 
     let part = &detail.turns[0].parts[0];
     assert_eq!(part.id, part_id);
-    // 整包替换不清洗历史局部翻译，旧译文随旧快照一起物理消失。
-    assert_eq!(part.translated_text, None);
+    // #492 内容寻址 Sidecar：正文未改时仍自动保留译文；正文改写后旧译文不误贴。
+    assert_eq!(part.translated_text.as_deref(), Some("网页译文"));
+    let mut third = second.clone();
+    third.turns[0].parts[0].text = Some("rewritten web answer".to_string());
+    let detail_after_rewrite = async {
+        import_web_record_sessions_sqlx(database.pool(), &source, &[third], false).await?;
+        load_web_record_session_detail_sqlx(
+            database.pool(),
+            &stable_id("web-record-session", &[&source.id, "web-session-1"]),
+        )
+        .await
+    }
+    .await
+    .expect("reimport web record with rewritten text");
+    assert_eq!(detail_after_rewrite.turns[0].parts[0].translated_text, None);
     assert_eq!(
         part.content_card.as_ref().map(|card| card.kind.as_str()),
         Some("qwen-web.answer")
@@ -631,13 +648,7 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
         .expect("import web record session");
 
     let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
-    let turn_id: String = sqlx::query_scalar(
-        "SELECT id FROM web_record_turns WHERE session_id = ?1 AND turn_index = 0",
-    )
-    .bind(&session_id)
-    .fetch_one(pool)
-    .await
-    .expect("load web turn id");
+    let turn_id = crate::backend::domain::derive_web_record_turn_id(&session_id, 0);
     let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
     let (kind, resolved_session_id) =
         super::super::conversation_repo::resolve_any_id_to_session_id_sqlx(pool, &fragment)
@@ -826,12 +837,14 @@ async fn sqlx_web_record_unchanged_session_keeps_part_index_rows() {
         .await?;
         let result =
             import_web_record_sessions_sqlx(database.pool(), &source, &[session], false).await?;
-        let stored_prompt = sqlx::query_scalar::<_, String>(
-            "SELECT prompt FROM web_record_turns ORDER BY turn_index ASC LIMIT 1",
+        let qa_row = sqlx::query(
+            "SELECT codec, qa_blob FROM web_record_turn_qa ORDER BY turn_index ASC LIMIT 1",
         )
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
+        let stored_prompt =
+            crate::backend::store::conversations::three_tier::decode_turn_qa_row(&qa_row)?.p;
         StoreResult::Ok((result.skipped_session_count, stored_prompt))
     }
     .await
@@ -1009,52 +1022,47 @@ async fn sqlx_web_record_model_tag_filter_matches_non_system_turns_before_fallin
     let database = Database::open_async(&db_path).await.expect("open database");
     let pool = database.pool();
 
-    for (session_id, title) in [("web-mixed", "Mixed"), ("web-system", "System")] {
-        sqlx::query(
-            "INSERT INTO web_record_sessions (
-                id, source_id, adapter_id, external_id, title, missing,
-                created_at, imported_at
-             ) VALUES (?1, 'src', 'adapter', ?1, ?2, 0,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    let mut canonical_by_ext = std::collections::HashMap::new();
+    for (ext, title) in [("web-mixed", "Mixed"), ("web-system", "System")] {
+        let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: ConversationRecordKind::Web,
+                source_id: "src",
+                adapter_id: "adapter",
+                external_id: ext,
+                title,
+                created_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(session_id)
-        .bind(title)
-        .execute(pool)
         .await
         .expect("insert web session");
+        canonical_by_ext.insert(ext, (canonical, head));
     }
 
-    for (turn_id, session_id, turn_index, model, prompt_kind) in [
-        ("wt-mixed-0", "web-mixed", 0_i64, "gpt-5", None),
-        (
-            "wt-mixed-1",
-            "web-mixed",
-            1,
-            "gemini-4-neon",
-            Some("system"),
-        ),
-        (
-            "wt-system-0",
-            "web-system",
-            0,
-            "gemini-4-neon",
-            Some("system"),
-        ),
+    for (ext, turn_index, model, prompt_kind) in [
+        ("web-mixed", 0_i64, "gpt-5", None),
+        ("web-mixed", 1, "gemini-4-neon", Some("system")),
+        ("web-system", 0, "gemini-4-neon", Some("system")),
     ] {
-        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
-        sqlx::query(
-            "INSERT INTO web_record_turns (
-                id, session_id, turn_index, prompt, process,
-                started_at, imported_at, model
-             ) VALUES (?1, ?2, ?3, 'q', ?4,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+        let (canonical, head) = &canonical_by_ext[ext];
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Web,
+                session_id: *head,
+                canonical_session_id: canonical,
+                turn_index,
+                prompt: "q",
+                started_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                model: Some(model),
+                prompt_kind,
+                ..Default::default()
+            },
         )
-        .bind(turn_id)
-        .bind(session_id)
-        .bind(turn_index)
-        .bind(process)
-        .bind(model)
-        .execute(pool)
         .await
         .expect("insert web turn");
     }
@@ -1076,7 +1084,7 @@ async fn sqlx_web_record_model_tag_filter_matches_non_system_turns_before_fallin
         .iter()
         .map(|item| item.session.id.as_str())
         .collect();
-    assert_eq!(ids, vec!["web-system"]);
+    assert_eq!(ids, vec![canonical_by_ext["web-system"].0.as_str()]);
 
     drop(database);
     cleanup_database(&db_path);

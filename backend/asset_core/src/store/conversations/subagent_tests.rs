@@ -112,33 +112,45 @@ async fn parent_anchor_resolves_child_session_id_regardless_of_import_order() {
         .await
         .unwrap();
 
-        let stored_child_id: String =
-            sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-                .bind(child_external_id)
-                .fetch_one(pool)
-                .await
-                .unwrap();
+        let stored_child_id =
+            crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+                pool,
+                crate::backend::domain::ConversationRecordKind::Session,
+                child_external_id,
+            )
+            .await
+            .unwrap();
         assert_eq!(stored_child_id, expected_child_id);
 
+        let (child_sid, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+                &expected_child_id,
+            )
+            .unwrap();
         let child_session_row: (i64, String) = sqlx::query_as(
-            "SELECT user_visible, execution_origin FROM conversation_sessions WHERE id = ?1",
+            "SELECT user_visible, execution_origin FROM conversation_sessions WHERE session_id = ?1",
         )
-        .bind(&expected_child_id)
+        .bind(child_sid.as_slice())
         .fetch_one(pool)
         .await
         .unwrap();
         assert_eq!(child_session_row.0, 0);
         assert_eq!(child_session_row.1, SUBAGENT_EXECUTION_ORIGIN);
 
-        let (process_json, response): (Option<String>, Option<String>) = sqlx::query_as(
-            "SELECT t.process, t.response FROM conversation_turns t \
-             JOIN conversation_sessions s ON s.id = t.session_id \
-             WHERE s.external_id = ?1 AND t.turn_index = 0",
-        )
-        .bind("parent-1")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+        let parent_id =
+            crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+                pool,
+                crate::backend::domain::ConversationRecordKind::Session,
+                "parent-1",
+            )
+            .await
+            .unwrap();
+        let parent_detail =
+            crate::backend::store::load_conversation_session_detail_sqlx(pool, &parent_id)
+                .await
+                .unwrap();
+        let process_json = parent_detail.turns[0].turn.process.clone();
+        let response = parent_detail.turns[0].turn.response.clone();
         let process: crate::backend::domain::conversations::triad::TurnProcess =
             serde_json::from_str(process_json.as_deref().expect("process json")).unwrap();
         let anchor = process
@@ -153,18 +165,26 @@ async fn parent_anchor_resolves_child_session_id_regardless_of_import_order() {
             "子代理派发不得截断父轮次，最终回答仍属于同一个父轮次"
         );
 
-        let anchor_attrs: Option<String> = sqlx::query_scalar(
-            "SELECT p.attrs_json FROM conversation_parts p \
-             JOIN conversation_turns t ON t.id = p.turn_id \
-             JOIN conversation_sessions s ON s.id = t.session_id \
-             WHERE s.external_id = ?1 AND p.kind LIKE '%.subagent'",
+        let (parent_sid, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&parent_id)
+                .unwrap();
+        let doc_row = sqlx::query(
+            "SELECT codec, doc_blob FROM conversation_turn_docs \
+             WHERE session_id = ?1 AND turn_index = 0",
         )
-        .bind("parent-1")
+        .bind(parent_sid.as_slice())
         .fetch_one(pool)
         .await
         .unwrap();
-        let anchor_attrs: serde_json::Value =
-            serde_json::from_str(anchor_attrs.as_deref().unwrap()).unwrap();
+        let doc = crate::backend::store::conversations::three_tier::decode_turn_doc_row(&doc_row)
+            .unwrap();
+        let anchor_attrs = doc
+            .parts
+            .iter()
+            .find(|p| p.kind.ends_with(".subagent"))
+            .and_then(|p| p.attrs_json.as_deref())
+            .expect("subagent anchor attrs");
+        let anchor_attrs: serde_json::Value = serde_json::from_str(anchor_attrs).unwrap();
         assert_eq!(
             anchor_attrs
                 .get("child_session_id")
@@ -245,11 +265,14 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
     .unwrap();
 
     for child_id in [&inline_child_id, &file_child_id] {
+        let (child_bytes, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(child_id)
+                .expect("canonical child id");
         let row: (i64, Option<String>) = sqlx::query_as(
             "SELECT missing, execution_purpose FROM conversation_sessions \
-             WHERE id = ?1",
+             WHERE session_id = ?1",
         )
-        .bind(child_id)
+        .bind(child_bytes.as_slice())
         .fetch_one(pool)
         .await
         .expect("subagent session must survive the parent rewind");
@@ -477,11 +500,17 @@ fn anchor_part(child_external_id: &str, title: &str, summary: &str) -> Normalize
 }
 
 async fn session_row_exists(pool: &sqlx::SqlitePool, session_id: &str) -> bool {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE id = ?1")
-        .bind(session_id)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let Some((head, _)) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+    else {
+        return false;
+    };
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE session_id = ?1")
+            .bind(head.as_slice())
+            .fetch_one(pool)
+            .await
+            .unwrap();
     count > 0
 }
 

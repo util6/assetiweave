@@ -12,6 +12,7 @@ pub mod conversation_last_sync;
 pub(crate) mod conversation_legacy_reprojection;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
+pub mod conversation_merge;
 pub(crate) mod conversation_plugin_enablement;
 pub mod conversation_pricing;
 pub(crate) mod conversation_pricing_calibration;
@@ -44,6 +45,7 @@ pub use conversation_cleanup_candidates::{
     DEFAULT_LOW_VALUE_KEYWORDS, DEFAULT_LOW_VALUE_MAX_CHARS, DEFAULT_LOW_VALUE_MAX_TURNS,
     DEFAULT_STALE_GRACE_DAYS, FIRST_PROMPT_SUMMARY_CHARS,
 };
+pub use conversation_merge::{ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION};
 pub use conversation_plugin_enablement::ConversationAdapterEnablement;
 pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time};
 pub use event_handlers::{SearchIndexAdvanceConsumer, SessionMemoryConsumer};

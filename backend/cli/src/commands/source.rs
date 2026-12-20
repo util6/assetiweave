@@ -4,8 +4,11 @@ use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
 
-pub async fn handle_source(args: SourceArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_source(
+    args: SourceArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
         SourceCommands::List => {
             let sources = service.list_sources().await?;

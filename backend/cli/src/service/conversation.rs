@@ -188,6 +188,26 @@ impl<'a> ConversationOperations<'a> {
             .context("failed to clean up conversation data")
     }
 
+    /// 跨设备本地库无冲突 `ATTACH DATABASE` 合并（默认干跑：不带 `--yes` 时零写入）。
+    pub async fn merge_conversation_database(
+        &self,
+        args: &crate::args::conversation::ConversationDataMergeArgs,
+    ) -> Result<asset_core::application::ConversationDatabaseMergeReport> {
+        let params = asset_core::application::ConversationDatabaseMergeParams {
+            peer_db_path: args.peer_db.clone(),
+            dry_run: args.dry_run,
+            yes: args.yes,
+        };
+        let handle = self
+            .app_service
+            .start_conversation_database_merge_task(params)
+            .context("failed to start conversation database merge task")?;
+        self.app_service
+            .wait_conversation_database_merge_task(&handle)
+            .await
+            .context("failed to merge conversation database")
+    }
+
     pub async fn repair_data(
         &self,
         source: Option<String>,

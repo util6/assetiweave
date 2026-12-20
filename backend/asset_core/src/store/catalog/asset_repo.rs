@@ -75,7 +75,7 @@ pub async fn replace_source_assets_sqlx(
     source_id: &str,
     assets: &[Asset],
 ) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     replace_source_assets_tx(&mut tx, source_id, assets).await?;
     bump_state_revision_sqlx(&mut tx, StateDomain::Skills).await?;
     tx.commit().await?;
@@ -144,7 +144,7 @@ pub async fn replace_source_assets_tx(
 }
 
 pub async fn update_asset_description_sqlx(pool: &SqlitePool, asset: &Asset) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let result = sqlx::query(sql::UPDATE_ASSET_DESCRIPTION)
         .bind(&asset.description)
         .bind(&asset.updated_at)

@@ -24,10 +24,66 @@ use crate::backend::store::{
 
 /// 单事务处理的轮次数。太大容易在升级首启时长时间持有写锁。
 const REPAIR_BATCH_SIZE: usize = 400;
+/// 一次性轮次身份修复标记，独立存于 `app_settings` 行（不推进 `state_revisions`）。
+const TURN_IDENTITY_REPAIR_MARKER_ID: &str = "conversation.turn_identity_repair_v1";
+const TURN_IDENTITY_REPAIR_VERSION: i64 = 1;
+
+async fn is_turn_identity_repair_done(pool: &SqlitePool) -> StoreResult<bool> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(false);
+    }
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT settings_json FROM app_settings WHERE settings_id = ?1")
+            .bind(TURN_IDENTITY_REPAIR_MARKER_ID)
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?;
+    Ok(raw
+        .as_deref()
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
+        .is_some_and(|json| {
+            json.get("status").and_then(|v| v.as_str()) == Some("done")
+                && json.get("version").and_then(|v| v.as_i64())
+                    == Some(TURN_IDENTITY_REPAIR_VERSION)
+        }))
+}
+
+async fn write_turn_identity_repair_marker(pool: &SqlitePool, repaired: usize) -> StoreResult<()> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(());
+    }
+    let payload = serde_json::json!({
+        "status": "done",
+        "version": TURN_IDENTITY_REPAIR_VERSION,
+        "repaired": repaired,
+        "completed_at": chrono::Utc::now().to_rfc3339(),
+    });
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET \
+            schema_version = excluded.schema_version, \
+            settings_json = excluded.settings_json, \
+            updated_at = excluded.updated_at",
+    )
+    .bind(TURN_IDENTITY_REPAIR_MARKER_ID)
+    .bind(payload.to_string())
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
+}
 
 pub(crate) async fn repair_positional_turn_identities(pool: &SqlitePool) -> StoreResult<usize> {
+    if is_turn_identity_repair_done(pool).await? {
+        return Ok(0);
+    }
     let repaired = repair_family(pool, ConversationRecordKind::Session).await?;
-    Ok(repaired + repair_family(pool, ConversationRecordKind::Web).await?)
+    let total = repaired + repair_family(pool, ConversationRecordKind::Web).await?;
+    write_turn_identity_repair_marker(pool, total).await?;
+    Ok(total)
 }
 
 #[derive(Debug)]
@@ -48,9 +104,11 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     if !table_exists(pool, tables.turns).await? {
         return Ok(0);
     }
-    // 只在 11 列终态结构上修复：还留着 external_id 说明这条库根本没跑到收缩迁移，
-    // 此时动主键只会破坏调用方自己维护的旧形态数据。
-    if column_exists(pool, tables.turns, "external_id").await? {
+    // 只在旧 11 列文本主键结构上修复：#492 三层存储没有 `id` 列，
+    // 仍带 `external_id` 说明尚未跑到收缩迁移。
+    if !column_exists(pool, tables.turns, "id").await?
+        || column_exists(pool, tables.turns, "external_id").await?
+    {
         return Ok(0);
     }
 
@@ -89,7 +147,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
         && column_exists(pool, tables.parts, "content").await?;
 
     for chunk in parent_refs.chunks(REPAIR_BATCH_SIZE) {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = crate::backend::store::begin_immediate(pool).await?;
         for parent_ref in chunk {
             rewrite_parent_turn_reference_sqlx_tx(&mut tx, tables, parent_ref).await?;
         }
@@ -97,7 +155,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     }
 
     for chunk in pending.chunks(REPAIR_BATCH_SIZE) {
-        let mut tx = pool.begin().await.map_err(StoreError::external)?;
+        let mut tx = crate::backend::store::begin_immediate(pool).await?;
         // 三段式推进：先把本批旧主键全部搬到临时值，再统一落终值，
         // 避免"某行的新主键正好是本批另一行还没让出的旧主键"这种换位冲突。
         for turn in chunk {

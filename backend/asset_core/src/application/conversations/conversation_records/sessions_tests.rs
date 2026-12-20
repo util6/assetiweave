@@ -181,12 +181,14 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
     .expect("import session");
 
     // Retrieve full session ID
-    let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'session-ext-001'",
-    )
-    .fetch_one(service.db.pool())
-    .await
-    .expect("load full session id");
+    let full_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            service.db.pool(),
+            ConversationRecordKind::Session,
+            "session-ext-001",
+        )
+        .await
+        .expect("load full session id");
 
     let short_session_id = crate::backend::domain::conversation_id_fragment(&full_session_id);
 
@@ -337,12 +339,14 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
     .await
     .expect("import session");
 
-    let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'session-ext-002'",
-    )
-    .fetch_one(service.db.pool())
-    .await
-    .expect("load full session id");
+    let full_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            service.db.pool(),
+            ConversationRecordKind::Session,
+            "session-ext-002",
+        )
+        .await
+        .expect("load full session id");
 
     // 1. Test get_conversation_session with roles = ["question", "answer"]
     let filtered_session = service
@@ -503,26 +507,39 @@ async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (St
     )
     .await
     .expect("import session");
-    let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'session-read-path'",
-    )
-    .fetch_one(service.db.pool())
-    .await
-    .expect("load session id");
+    let session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            service.db.pool(),
+            ConversationRecordKind::Session,
+            "session-read-path",
+        )
+        .await
+        .expect("load session id");
     (session_id, source.id)
 }
 
 /// 轮次列上的分组标识，作为「分组身份不变」的独立事实源。
 async fn turn_prompt_columns(service: &AppService, session_id: &str) -> Vec<(String, String)> {
-    let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_turns \
+    let (head, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+            .expect("canonical session id");
+    let indices: Vec<i64> = sqlx::query_scalar(
+        "SELECT turn_index FROM conversation_turns \
          WHERE session_id = ?1 ORDER BY turn_index ASC",
     )
-    .bind(session_id)
+    .bind(head.as_slice())
     .fetch_all(service.db.pool())
     .await
     .expect("load turn prompt columns");
-    rows.into_iter().map(|id| (id.clone(), id)).collect()
+    indices
+        .into_iter()
+        .map(|idx| {
+            let id = crate::backend::domain::conversations::id::derive_conversation_turn_id(
+                session_id, idx,
+            );
+            (id.clone(), id)
+        })
+        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -635,10 +652,11 @@ async fn import_web_read_path_session(service: &AppService, adapter_id: &str) ->
     )
     .await
     .expect("import web session");
-    sqlx::query_scalar(
-        "SELECT id FROM web_record_sessions WHERE external_id = 'web-session-read-path'",
+    crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        service.db.pool(),
+        ConversationRecordKind::Web,
+        "web-session-read-path",
     )
-    .fetch_one(service.db.pool())
     .await
     .expect("load web session id")
 }
@@ -649,14 +667,23 @@ async fn drop_legacy_web_grouping_rows(_service: &AppService, _tenant_id: &str) 
 async fn test_web_record_session_detail_derives_members_from_turn_columns() {
     let (service, root) = setup_fixture_service("web-turn-column-detail").await;
     let session_id = import_web_read_path_session(&service, "web-read-path-detail").await;
-    let turn_ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM web_record_turns \
+    let (head, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .expect("canonical web session id");
+    let turn_indices: Vec<i64> = sqlx::query_scalar(
+        "SELECT turn_index FROM web_record_turns \
          WHERE session_id = ?1 ORDER BY turn_index ASC",
     )
-    .bind(&session_id)
+    .bind(head.as_slice())
     .fetch_all(service.db.pool())
     .await
-    .expect("load web turn ids");
+    .expect("load web turn indices");
+    let turn_ids: Vec<String> = turn_indices
+        .into_iter()
+        .map(|idx| {
+            crate::backend::domain::conversations::id::derive_web_record_turn_id(&session_id, idx)
+        })
+        .collect();
     let expected_columns: Vec<(String, String)> =
         turn_ids.into_iter().map(|id| (id.clone(), id)).collect();
     assert_eq!(expected_columns.len(), 3);
@@ -857,28 +884,36 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
         .await
         .expect("tag base");
 
+    let mut session_map = std::collections::HashMap::new();
     for (session_id, title) in [
         ("session-mixed", "Mixed"),
         ("session-system", "System"),
         ("session-plain", "Plain"),
     ] {
-        sqlx::query(
-            "INSERT INTO conversation_sessions (
-                id, source_id, adapter_id, external_id, title,
-                started_at, updated_at, missing, created_at, imported_at, execution_origin,
-                user_visible
-             ) VALUES (?1, 'src', 'adapter', ?1, ?2,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
+        let seeded = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: ConversationRecordKind::Session,
+                id_hint: session_id,
+                source_id: "src",
+                adapter_id: "adapter",
+                external_id: session_id,
+                title,
+                started_at: Some("2026-11-01T00:00:00Z"),
+                updated_at: Some("2026-11-01T00:00:00Z"),
+                created_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(session_id)
-        .bind(title)
-        .execute(pool)
         .await
         .expect("insert session");
+        session_map.insert(session_id, seeded);
     }
+    let mixed_id = session_map["session-mixed"].0.clone();
+    let system_id = session_map["session-system"].0.clone();
 
-    for (turn_id, session_id, turn_index, model, prompt_kind) in [
+    for (_turn_id, session_id, turn_index, model, prompt_kind) in [
         ("t-mixed-0", "session-mixed", 0_i64, "gpt-5", None),
         (
             "t-mixed-1",
@@ -903,20 +938,24 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
         ),
         ("t-plain-0", "session-plain", 0, "gpt-5", None),
     ] {
+        let (canonical, head) = &session_map[session_id];
         let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
-        sqlx::query(
-            "INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, process,
-                started_at, imported_at, model
-             ) VALUES (?1, ?2, ?3, 'q', ?4,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: *head,
+                canonical_session_id: canonical,
+                turn_index,
+                prompt: "q",
+                process_json: process.as_deref(),
+                prompt_kind,
+                started_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                model: Some(model),
+                ..Default::default()
+            },
         )
-        .bind(turn_id)
-        .bind(session_id)
-        .bind(turn_index)
-        .bind(process)
-        .bind(model)
-        .execute(pool)
         .await
         .expect("insert turn");
     }
@@ -930,7 +969,7 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
         .await
         .expect("filtered list");
     assert_eq!(filtered.len(), 1);
-    assert_eq!(filtered[0].session.id, "session-system");
+    assert_eq!(filtered[0].session.id, system_id);
     assert_eq!(filtered[0].model_tags.len(), 1);
     assert_eq!(filtered[0].model_tags[0].id, "tag_plan");
     assert_eq!(filtered[0].model_tags[0].turn_count, 2);
@@ -946,12 +985,12 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
     assert_eq!(all.len(), 3);
     let mixed = all
         .iter()
-        .find(|item| item.session.id == "session-mixed")
+        .find(|item| item.session.id == mixed_id)
         .expect("mixed session");
     assert!(mixed.model_tags.is_empty());
     let system = all
         .iter()
-        .find(|item| item.session.id == "session-system")
+        .find(|item| item.session.id == system_id)
         .expect("system session");
     assert_eq!(system.model_tags.len(), 1);
 
@@ -968,7 +1007,7 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
 
     let detail = service
         .get_conversation_session(ConversationSessionGetParams {
-            session_id: "session-system".to_string(),
+            session_id: system_id,
             roles: None,
         })
         .await
@@ -1009,40 +1048,55 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
         .await
         .expect("tag base");
 
-    for (session_id, title) in [("web-tagged", "Tagged"), ("web-plain", "Plain")] {
-        sqlx::query(
-            "INSERT INTO web_record_sessions (
-                id, source_id, adapter_id, external_id, title, missing,
-                created_at, imported_at
-             ) VALUES (?1, 'src', 'adapter', ?1, ?2, 0,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    for (session_id, title, model) in [
+        ("web-tagged", "Tagged", "qwen3-max"),
+        ("web-plain", "Plain", "gpt-5"),
+    ] {
+        let (canon, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: ConversationRecordKind::Web,
+                id_hint: session_id,
+                source_id: "src",
+                adapter_id: "adapter",
+                external_id: session_id,
+                title,
+                created_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(session_id)
-        .bind(title)
-        .execute(pool)
         .await
         .expect("insert web session");
-    }
-
-    for (turn_id, session_id, model) in [
-        ("wt-1", "web-tagged", "qwen3-max"),
-        ("wt-2", "web-plain", "gpt-5"),
-    ] {
-        sqlx::query(
-            "INSERT INTO web_record_turns (
-                id, session_id, turn_index, prompt,
-                started_at, imported_at, model
-             ) VALUES (?1, ?2, 0, 'q',
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?3)",
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Web,
+                session_id: head,
+                canonical_session_id: &canon,
+                turn_index: 0,
+                prompt: "q",
+                started_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                model: Some(model),
+                ..Default::default()
+            },
         )
-        .bind(turn_id)
-        .bind(session_id)
-        .bind(model)
-        .execute(pool)
         .await
         .expect("insert web turn");
     }
 
+    let (web_tagged_head, web_tagged_tail) =
+        crate::backend::domain::conversations::id::split_session_id_for_storage(
+            "web-tagged",
+            "src",
+            "web-tagged",
+        );
+    let web_tagged_id = crate::backend::domain::conversations::id::format_canonical_session_id(
+        ConversationRecordKind::Web,
+        &web_tagged_head,
+        &web_tagged_tail,
+    );
     let filtered = service
         .list_web_record_sessions(ConversationSessionListParams {
             model_tag_ids: Some(vec!["tag_plan".to_string()]),
@@ -1052,13 +1106,13 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
         .await
         .expect("filtered web list");
     assert_eq!(filtered.len(), 1);
-    assert_eq!(filtered[0].session.id, "web-tagged");
+    assert_eq!(filtered[0].session.id, web_tagged_id);
     assert_eq!(filtered[0].model_tags.len(), 1);
     assert_eq!(filtered[0].model_tags[0].turn_count, 1);
 
     let detail = service
         .get_web_record_session(ConversationSessionGetParams {
-            session_id: "web-tagged".to_string(),
+            session_id: web_tagged_id,
             roles: None,
         })
         .await
@@ -1071,5 +1125,249 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
         Some("tag_plan")
     );
 
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn replay_conversation_session_projection_succeeds_with_resident_split_pools() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root =
+        std::env::temp_dir().join(format!("assetiweave-replay-split-pool-{}", Uuid::new_v4()));
+    let adapter_dir = root.join("adapter");
+    let source_dir = root.join("source");
+    std::fs::create_dir_all(&adapter_dir).expect("create adapter dir");
+    std::fs::create_dir_all(&source_dir).expect("create source dir");
+
+    let runtime = AppService::bootstrap_runtime_isolated(
+        root.join("app.db"),
+        crate::backend::infrastructure::runtime::RuntimeRole::ResidentHost,
+    )
+    .await
+    .expect("bootstrap resident runtime");
+    let service = AppService::from_runtime(&runtime);
+
+    // Guardrail: prove this test truly exercises the split read-only pool.
+    let query_only: i64 = sqlx::query_scalar("PRAGMA query_only")
+        .fetch_one(service.read_pool())
+        .await
+        .expect("check read_pool query_only");
+    assert_eq!(query_only, 1, "read_pool must enforce query_only = ON");
+
+    let timestamp = "2026-12-20T00:00:00Z";
+    let replayed_session = NormalizedConversationSession {
+        external_id: "replay-ext-001".to_string(),
+        title: Some("Replayed Session".to_string()),
+        project_path: None,
+        started_at: Some(timestamp.to_string()),
+        updated_at: Some(timestamp.to_string()),
+        source_locator: None,
+        source_fingerprint: Some("fp-2".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-01".to_string()),
+            turn_index: 0,
+            prompt: "ping".to_string(),
+            title: None,
+            started_at: Some(timestamp.to_string()),
+            ended_at: Some(timestamp.to_string()),
+            model: None,
+            parts: vec![NormalizedConversationPart {
+                role: ConversationPartRole::Assistant,
+                kind: ConversationPartKind::Text,
+                text: Some("pong-replayed".to_string()),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: None,
+                source_execution_id: None,
+                content_card: None,
+                metadata_json: None,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let replayed_line = serde_json::json!({
+        "type": "item",
+        "item": {
+            "kind": "session",
+            "session": replayed_session,
+        }
+    });
+    let script_path = adapter_dir.join("adapter");
+    std::fs::write(
+        &script_path,
+        format!(
+            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{}'\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"snapshot_complete\":true}}}}'\n",
+            replayed_line.to_string().replace('\'', "'\\''")
+        ),
+    )
+    .expect("write adapter script");
+    let mut perms = std::fs::metadata(&script_path)
+        .expect("stat script")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script_path, perms).expect("chmod script");
+
+    let manifest_path = adapter_dir.join("conversation-adapter.json");
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_version": 1,
+            "id": "replay-split-adapter",
+            "name": "Replay Split Adapter",
+            "version": "1.0.0",
+            "protocol_version": 1,
+            "runtime": {
+                "type": "executable",
+                "entry": "adapter",
+                "version": ">=1"
+            },
+            "capabilities": ["read_session"],
+            "input_kinds": ["directory"]
+        }))
+        .expect("serialize manifest"),
+    )
+    .expect("write manifest");
+
+    let adapter = ConversationAdapter {
+        id: "replay-split-adapter".to_string(),
+        name: "Replay Split Adapter".to_string(),
+        kind: ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: Some(manifest_path.to_string_lossy().to_string()),
+        executable_path: Some(script_path.to_string_lossy().to_string()),
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    };
+    let source = ConversationStream {
+        id: "replay-split-source".to_string(),
+        adapter_id: adapter.id.clone(),
+        name: "Replay Source".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: source_dir.to_string_lossy().to_string(),
+        config_json: None,
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    };
+    let initial_session = NormalizedConversationSession {
+        external_id: "replay-ext-001".to_string(),
+        title: Some("Initial Session".to_string()),
+        project_path: None,
+        started_at: Some(timestamp.to_string()),
+        updated_at: Some(timestamp.to_string()),
+        source_locator: Some("fixture://replay-ext-001".to_string()),
+        source_fingerprint: Some("fp-1".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-01".to_string()),
+            turn_index: 0,
+            prompt: "ping".to_string(),
+            title: None,
+            started_at: Some(timestamp.to_string()),
+            ended_at: Some(timestamp.to_string()),
+            model: None,
+            parts: vec![NormalizedConversationPart {
+                role: ConversationPartRole::Assistant,
+                kind: ConversationPartKind::Text,
+                text: Some("pong-initial".to_string()),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: None,
+                source_execution_id: None,
+                content_card: None,
+                metadata_json: None,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let write_pool = service.write_pool().expect("write pool");
+    crate::backend::store::upsert_conversation_adapter_sqlx(write_pool, &adapter)
+        .await
+        .expect("upsert adapter");
+    crate::backend::store::upsert_conversation_stream_sqlx(write_pool, &source)
+        .await
+        .expect("upsert source");
+    crate::backend::store::import_conversation_sessions_sqlx(
+        write_pool,
+        &source,
+        &[initial_session],
+        false,
+    )
+    .await
+    .expect("import initial session");
+
+    let full_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            service.read_pool(),
+            ConversationRecordKind::Session,
+            "replay-ext-001",
+        )
+        .await
+        .expect("load session id");
+
+    let replayed = service
+        .replay_conversation_session_projection(&full_session_id)
+        .await
+        .expect("replay must use write_pool rather than read_pool");
+    assert_eq!(replayed.turns.len(), 1);
+    assert_eq!(
+        replayed.turns[0].turn.response.as_deref(),
+        Some("pong-replayed")
+    );
+
+    drop(service);
+    drop(runtime);
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_conversation_session_hydrates_variable_short_id() {
+    let (service, root) = setup_fixture_service("detail-short-id").await;
+    let wp = service.db.write_pool().unwrap();
+    let (cid, _) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        wp,
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: ConversationRecordKind::Session,
+            source_id: "sid-src",
+            adapter_id: "codex",
+            external_id: "sid-ext-1",
+            title: "Short ID Detail",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let detail = service
+        .get_conversation_session(crate::backend::application::ConversationSessionGetParams {
+            session_id: cid.clone(),
+            roles: None,
+        })
+        .await
+        .expect("get session detail");
+    assert!(detail.short_id.len() >= 8);
+    assert!(detail.short_id.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(cid
+        .strip_prefix("conversation-session-")
+        .unwrap()
+        .starts_with(&detail.short_id));
     std::fs::remove_dir_all(root).ok();
 }

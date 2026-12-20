@@ -259,10 +259,11 @@ pub(crate) struct ConversationRecordTables {
     pub(super) session_project_path_expr: &'static str,
     pub(super) session_metadata_expr: &'static str,
     pub(super) turns: &'static str,
-    pub(super) parts: &'static str,
-    pub(super) part_columns: &'static str,
-    pub(super) session_id_prefix: &'static str,
+    pub(super) qa: &'static str,
+    pub(super) docs: &'static str,
     pub(super) turn_id_prefix: &'static str,
+    pub(super) part_id_prefix: &'static str,
+    pub(super) is_web: bool,
 }
 
 impl ConversationRecordKind {
@@ -273,20 +274,22 @@ impl ConversationRecordKind {
                 session_project_path_expr: "s.project_path",
                 session_metadata_expr: "s.execution_origin, s.execution_purpose, s.user_visible, s.last_cwd,",
                 turns: "conversation_turns",
-                parts: "conversation_parts",
-                part_columns: "p.turn_id, p.part_index, p.kind, p.content, p.attrs_json, p.translated_text",
-                session_id_prefix: "conversation-session-",
+                qa: "conversation_turn_qa",
+                docs: "conversation_turn_docs",
                 turn_id_prefix: "conversation-turn-",
+                part_id_prefix: "conversation-part",
+                is_web: false,
             },
             ConversationRecordKind::Web => ConversationRecordTables {
                 sessions: "web_record_sessions",
                 session_project_path_expr: "NULL",
                 session_metadata_expr: "NULL AS execution_origin, NULL AS execution_purpose, 1 AS user_visible, NULL AS last_cwd,",
                 turns: "web_record_turns",
-                parts: "web_record_parts",
-                part_columns: "p.turn_id, p.part_index, p.kind, p.content, NULL AS attrs_json, p.translated_text",
-                session_id_prefix: "web-record-session-",
+                qa: "web_record_turn_qa",
+                docs: "web_record_turn_docs",
                 turn_id_prefix: "web-record-turn-",
+                part_id_prefix: "web-record-part",
+                is_web: true,
             },
         }
     }
@@ -337,28 +340,7 @@ pub(super) async fn begin_immediate_with_retry(
     pool: &SqlitePool,
     max_attempts: usize,
 ) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        match crate::backend::store::begin_immediate(pool).await {
-            Ok(tx) => return Ok(tx),
-            Err(err) if attempts < max_attempts && is_retryable_db_lock_err(&err) => {
-                let delay = std::time::Duration::from_millis(50 + (attempts as u64) * 80);
-                tokio::time::sleep(delay).await;
-            }
-            Err(err) => return Err(err),
-        }
-    }
-}
-
-pub(super) fn is_retryable_db_lock_err(err: &StoreError) -> bool {
-    let msg = err.to_string();
-    msg.contains("database is locked")
-        || msg.contains("code: 517")
-        || msg.contains("code: 5")
-        || msg.contains("busy")
-        || msg.contains("Resource temporarily unavailable")
-        || msg.contains("timed out")
+    crate::backend::store::begin_immediate_with_retry(pool, max_attempts).await
 }
 
 pub(super) fn derive_session_last_cwd(
@@ -409,9 +391,14 @@ pub(crate) async fn update_conversation_session_last_cwd_sqlx_tx(
     session_id: &str,
     last_cwd: Option<&str>,
 ) -> StoreResult<()> {
-    sqlx::query("UPDATE conversation_sessions SET last_cwd = ?1 WHERE id = ?2")
+    let Some((sid_bytes, _)) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+    else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE conversation_sessions SET last_cwd = ?1 WHERE session_id = ?2")
         .bind(last_cwd)
-        .bind(session_id)
+        .bind(sid_bytes.as_slice())
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;

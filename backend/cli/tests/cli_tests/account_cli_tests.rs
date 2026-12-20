@@ -185,6 +185,10 @@ async fn seed_test_accounts(home: &Path) -> SeededAccounts {
 #[test]
 fn account_list_supports_empty_table_and_json_contract() {
     let temp = tempfile::tempdir().expect("tempdir");
+    isolated_aiwc(temp.path())
+        .args(["doctor", "--format", "json"])
+        .assert()
+        .success();
 
     let table_assert = isolated_aiwc(temp.path())
         .args(["account", "list"])

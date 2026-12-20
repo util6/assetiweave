@@ -4,13 +4,32 @@ use crate::backend::domain::conversations::usage::{
 };
 
 async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> {
-    sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT id, usage_json FROM conversation_turns \
-         WHERE session_id = 'cost-session' ORDER BY turn_index",
+    let (head, tail) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        "cost-session",
+        "cost-src",
+        "cost-session",
+    );
+    let canonical = crate::backend::domain::conversations::id::format_canonical_session_id(
+        crate::backend::domain::ConversationRecordKind::Session,
+        &head,
+        &tail,
+    );
+    sqlx::query_as::<_, (i64, Option<String>)>(
+        "SELECT turn_index, usage_json FROM conversation_turns \
+         WHERE session_id = ?1 ORDER BY turn_index",
     )
+    .bind(head.as_slice())
     .fetch_all(service.db.pool())
     .await
     .expect("load cost turn usage")
+    .into_iter()
+    .map(|(idx, usage)| {
+        (
+            crate::backend::domain::conversations::id::derive_conversation_turn_id(&canonical, idx),
+            usage,
+        )
+    })
+    .collect()
 }
 
 fn hero_cost(dashboard: &UsageDashboardDto) -> f64 {
@@ -78,28 +97,42 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
 
     // 看板只读 conversation_turns.usage_json：两轮各 1M input，分别来自
     // 未匹配的 proxy-x 与走内置目录的 gpt-4o。
-    sqlx::query(
-        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
-            title, started_at, updated_at, missing, created_at, imported_at) \
-         VALUES ('cost-session', 'cost-src', 'adapter-1', 'cost-session', 'S', \
-            '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z', 0, \
-            '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z')",
+    let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        service.db.pool(),
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: crate::backend::domain::ConversationRecordKind::Session,
+            id_hint: "cost-session",
+            source_id: "cost-src",
+            adapter_id: "adapter-1",
+            external_id: "cost-session",
+            title: "S",
+            started_at: Some("2026-11-20T10:00:00Z"),
+            updated_at: Some("2026-11-20T10:00:00Z"),
+            created_at: "2026-11-20T10:00:00Z",
+            imported_at: "2026-11-20T10:00:00Z",
+            ..Default::default()
+        },
     )
-    .execute(service.db.pool())
     .await
     .expect("seed cost session");
     for (index, provider, model) in [(0, "proxy", "proxy-x"), (1, "openai", "gpt-4o")] {
-        sqlx::query(
-            "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
-                started_at, imported_at, model, usage_json) \
-             VALUES (?1, 'cost-session', ?2, 'q', '2026-11-20T10:00:00Z', \
-                '2026-11-20T10:00:00Z', ?3, ?4)",
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            service.db.pool(),
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: &canonical,
+                turn_index: index,
+                prompt: "q",
+                started_at: "2026-11-20T10:00:00Z",
+                imported_at: "2026-11-20T10:00:00Z",
+                model: Some(model),
+                usage: crate::backend::domain::TurnUsage::decode_json(&format!(
+                    r#"{{"in":1000000,"p":"{provider}"}}"#
+                )),
+                ..Default::default()
+            },
         )
-        .bind(format!("cost-turn-{index}"))
-        .bind(index)
-        .bind(model)
-        .bind(format!(r#"{{"in":1000000,"p":"{provider}"}}"#))
-        .execute(service.db.pool())
         .await
         .expect("seed cost turn");
     }

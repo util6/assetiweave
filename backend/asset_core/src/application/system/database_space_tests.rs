@@ -63,6 +63,17 @@ async fn reclaim_task_runs_the_pipeline_and_shrinks_a_bloated_database() {
     let service = AppService::open_with_db_path(db_path.clone())
         .await
         .expect("open service");
+    // 新建库默认已是 auto_vacuum = INCREMENTAL（#487）；此处回退为 NONE 以继续验证存量老库的全量切换路径。
+    let mut conn = service.db.write_pool().expect("write pool").acquire().await.expect("acquire");
+    sqlx::query("PRAGMA auto_vacuum = NONE")
+        .execute(&mut *conn)
+        .await
+        .expect("set auto_vacuum none");
+    sqlx::query("VACUUM")
+        .execute(&mut *conn)
+        .await
+        .expect("vacuum to none");
+    drop(conn);
     seed_freed_pages(&service, 400).await;
 
     let before = service.database_space_health().await.expect("health");

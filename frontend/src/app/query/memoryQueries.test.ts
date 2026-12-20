@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONVERSATION_DETAIL_STALE_TIME_MS,
-  LOCAL_GC_TIME_MS,
+  HEAVY_QUERY_GC_TIME_MS,
   LOCAL_READ_STALE_TIME_MS,
 } from "./cachePolicy";
 import {
@@ -77,19 +77,20 @@ describe("memory query options", () => {
   it("applies the local-first cache policy and keeps previous data while reslicing", () => {
     const recent = memoryRecentSnapshotQueryOptions({ window: "48h" });
     expect(recent.staleTime).toBe(LOCAL_READ_STALE_TIME_MS);
-    expect(recent.gcTime).toBe(LOCAL_GC_TIME_MS);
+    expect(HEAVY_QUERY_GC_TIME_MS).toBe(5 * 60 * 1000);
+    expect(recent.gcTime).toBe(HEAVY_QUERY_GC_TIME_MS);
     expect(recent.placeholderData).toBeTypeOf("function");
     expect(recent.retry).toBe(false);
     expect(recent.networkMode).toBe("always");
 
     const projectState = memoryProjectStateQueryOptions("assetiweave");
     expect(projectState.staleTime).toBe(CONVERSATION_DETAIL_STALE_TIME_MS);
-    expect(projectState.gcTime).toBe(LOCAL_GC_TIME_MS);
+    expect(projectState.gcTime).toBe(HEAVY_QUERY_GC_TIME_MS);
     expect(projectState.placeholderData).toBeUndefined();
 
     const recall = memoryRecallSessionQueryOptions("recall-1");
     expect(recall.staleTime).toBe(LOCAL_READ_STALE_TIME_MS);
-    expect(recall.gcTime).toBe(LOCAL_GC_TIME_MS);
+    expect(recall.gcTime).toBe(HEAVY_QUERY_GC_TIME_MS);
   });
 
   it("does not call the service again while the recent snapshot is still fresh", async () => {

@@ -188,7 +188,7 @@ pub async fn upsert_profile_sqlx(pool: &SqlitePool, profile: &TargetProfile) -> 
     profile.last_reconciled_at = None;
     profile.last_reconcile_status = None;
 
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let existing = sqlx::query_as::<_, TargetProfileRow>(sql::LOAD_PROFILE)
         .bind(&profile.id)
         .fetch_optional(&mut *tx)
@@ -245,7 +245,7 @@ pub async fn update_target_reconcile_status_sqlx(
     status: &str,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let updated = sqlx::query(sql::UPDATE_TARGET_RECONCILE_STATUS)
         .bind(target_id)
         .bind(&now)
@@ -275,7 +275,7 @@ fn normalize_legacy_profile_provider_id(mut profile: TargetProfile) -> TargetPro
 }
 
 pub async fn delete_profile_sqlx(pool: &SqlitePool, profile_id: &str) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let deleted = sqlx::query(sql::DELETE_PROFILE)
         .bind(profile_id)
         .execute(&mut *tx)

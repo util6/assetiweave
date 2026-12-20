@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import {
   AppWindow,
   ChevronRight,
@@ -60,8 +60,11 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   columnMinWidth = DEFAULT_COLUMN_MIN_WIDTH,
   completedAdapterIds,
   groups,
+  hasMoreSessions = false,
   initialScrollTop,
+  loadingMoreSessions = false,
   onAppSelect,
+  onLoadMoreSessions,
   onProjectSelect,
   onScrollTopChange,
   onSessionOpen,
@@ -76,9 +79,12 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   columnMinWidth?: number;
   completedAdapterIds?: Set<string>;
   groups: ConversationAppSessionGroup[];
+  hasMoreSessions?: boolean;
   /** 上次离开会话列表时的滚动位置，挂载后恢复一次。 */
   initialScrollTop?: number;
+  loadingMoreSessions?: boolean;
   onAppSelect: (appId: string) => void;
+  onLoadMoreSessions?: () => void;
   onProjectSelect: (projectKey: string) => void;
   onScrollTopChange?: (scrollTop: number) => void;
   onSessionOpen: (sessionId: string) => void;
@@ -91,6 +97,7 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   const collapsible = useCollapsibleHeader();
   const reportScrollTop = useRafScrollReporter(onScrollTopChange);
   const sessionListScrollRef = useRef<HTMLDivElement>(null);
+  const loadMoreSessionsRef = useRef<HTMLDivElement>(null);
   const showProjectColumn = recordKind !== "web";
   const selectedGroup =
     groups.find((group) => group.app.id === selectedAppId) ?? null;
@@ -139,6 +146,32 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
     targetScrollTop: initialScrollTop ?? 0,
     virtualized: sessionListVirtualized,
   });
+
+  useEffect(() => {
+    if (
+      !active ||
+      !hasMoreSessions ||
+      loadingMoreSessions ||
+      !onLoadMoreSessions ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const target = loadMoreSessionsRef.current;
+    if (!target) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        onLoadMoreSessions();
+      },
+      {
+        root: sessionListScrollRef.current,
+        rootMargin: "320px 0px",
+      },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [active, hasMoreSessions, loadingMoreSessions, onLoadMoreSessions]);
 
   return (
     <ResizableColumns
@@ -279,6 +312,25 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
                   scrollElementRef={sessionListScrollRef}
                   size="regular"
                 />
+                {hasMoreSessions ? (
+                  <div
+                    className="flex justify-center py-2"
+                    ref={loadMoreSessionsRef}
+                  >
+                    <button
+                      className="rounded-xl border border-theme-control-border bg-theme-control/80 px-4 py-2 text-body-sm font-medium text-on-surface-variant shadow-[var(--theme-shadow-control-inset)] transition-colors hover:bg-theme-control hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-55"
+                      disabled={loadingMoreSessions}
+                      onClick={() => {
+                        if (!loadingMoreSessions) onLoadMoreSessions?.();
+                      }}
+                      type="button"
+                    >
+                      {loadingMoreSessions
+                        ? t("conversation.session.loadingMore")
+                        : t("conversation.session.loadMore")}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </RenderActivityProvider>
           )}
@@ -474,6 +526,7 @@ function SessionCard({
           executionPurpose={session.execution_purpose}
           modelTags={session.model_tags ?? []}
           sessionId={session.id}
+          shortId={session.short_id}
           sourceLocator={session.source_locator}
           t={t}
           turns={session.turn_count}
@@ -499,6 +552,7 @@ function SessionMetaChips({
   executionPurpose,
   modelTags,
   sessionId,
+  shortId,
   sourceLocator,
   t,
   turns,
@@ -507,6 +561,7 @@ function SessionMetaChips({
   executionPurpose?: string | null;
   modelTags: NonNullable<ConversationSessionListItem["model_tags"]>;
   sessionId: string;
+  shortId?: string | null;
   sourceLocator?: string | null;
   t: Translator;
   turns: number;
@@ -549,7 +604,7 @@ function SessionMetaChips({
         </span>
       ) : null}
       <ModelTagBadgeGroup maxVisible={3} t={t} tags={modelTags} />
-      <ShortIdChip id={sessionId} idKind="session" t={t} />
+      <ShortIdChip id={sessionId} idKind="session" shortId={shortId} t={t} />
       <SessionMetaChip
         label={t("conversation.session.turnCountChip", { count: turns })}
       />

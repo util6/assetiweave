@@ -15,6 +15,7 @@ afterEach(cleanup);
 import { DEFAULT_CONVERSATION_CONTENT_CARD_COLORS } from "../../store/settings/settingsSchema";
 import type { ConversationSearchHit } from "../../types";
 import type { ConversationSearchResultState } from "../../hooks/conversations/useConversationsController";
+import { isConversationShortIdQuery } from "../../utils/conversationIds";
 import {
   ConversationSearchDialog,
   ConversationSearchTrigger,
@@ -1264,5 +1265,18 @@ describe("ConversationSearchDialog", () => {
       screen.getByRole("button", { name: "conversation.search.conflictWait" }),
     );
     expect(handleKeepWaiting).toHaveBeenCalledTimes(1);
+  });
+
+  it("fast-tracks 8..32 hex short IDs and keeps 4..7 char English hex words on full-text search", () => {
+    expect(isConversationShortIdQuery("2e003a42")).toBe(true);
+    expect(isConversationShortIdQuery("2e003a42a")).toBe(true);
+    expect(isConversationShortIdQuery("2e003a42ab")).toBe(true);
+    expect(isConversationShortIdQuery("2e003a42abcd")).toBe(true);
+    expect(isConversationShortIdQuery("a".repeat(32))).toBe(true);
+
+    expect(isConversationShortIdQuery("cafe")).toBe(false);
+    expect(isConversationShortIdQuery("dead")).toBe(false);
+    expect(isConversationShortIdQuery("deadbee")).toBe(false);
+    expect(isConversationShortIdQuery("a".repeat(33))).toBe(false);
   });
 });

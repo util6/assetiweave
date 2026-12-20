@@ -16,12 +16,15 @@ mod outline_semantics;
 pub mod pricing;
 pub mod pricing_normalize;
 pub mod projection;
+pub mod prompt_shell;
 pub mod read_models;
 mod search;
 pub mod search_corpus;
 mod serde_utils;
+pub mod stream_id;
 pub mod subagent;
 pub mod triad;
+pub mod turn_doc;
 pub mod usage;
 
 pub use adapter_path::{
@@ -37,11 +40,14 @@ pub use normalized::*;
 pub use outline::*;
 pub use outline_layers::*;
 pub use projection::*;
+pub use prompt_shell::strip_prompt_system_shells;
 pub use read_models::*;
 pub use search::*;
 pub use search_corpus::*;
+pub use stream_id::*;
 pub use subagent::*;
 pub use triad::*;
+pub use turn_doc::*;
 pub use usage::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

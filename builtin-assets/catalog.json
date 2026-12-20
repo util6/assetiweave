@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T00:00:00Z",
+  "updated_at": "2026-12-20T00:00:00Z",
   "items": [
     {
       "id": "com.assetiweave.codex-session",
       "name": "Codex Session Parser",
-      "version": "1.9.8",
+      "version": "1.9.10",
       "record_kind": "session",
       "provider": "codex",
       "adapter_id": "codex",
@@ -16,8 +16,8 @@
         "codex",
         "node"
       ],
-      "expected_package_hash": "59ea07778be350333468781174254a2354a84657f10e98e9d408556d2d5b2e50",
-      "expected_content_hash": "e45ce69d7773b8414cfb52e3ee45f75ee0a7aa6aece5d1ad4132e74d366e38d0",
+      "expected_package_hash": "b65181c534c799540492482c6d2f24c4f5aac1bfcd4bd9298c08653e164e63f7",
+      "expected_content_hash": "ac5cce8dd7c07b04043b92463092d0ca66f313ecf5313c58469868fd1600d654",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
@@ -26,7 +26,7 @@
     {
       "id": "com.assetiweave.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.7.8",
+      "version": "1.7.10",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -38,8 +38,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "c7fe9bc913c0901fd276b34652bd83a5bd78d4686df2f1de67c2477363dc4889",
-      "expected_content_hash": "904aec17d4f97d103badd849a06a2955af29c0fb85fc3369901e77cf2c6d9005",
+      "expected_package_hash": "d91a4c8152ab70832135d40a8c4d5d80c95586cdb681aa485332705e741e539a",
+      "expected_content_hash": "562d22dc11a4e4d10a26eef7a9dbeafae0765082d10fbda19de0043f2d19981a",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
@@ -48,7 +48,7 @@
     {
       "id": "com.assetiweave.claude-code-session",
       "name": "Claude Code Session Parser",
-      "version": "1.7.6",
+      "version": "1.7.8",
       "record_kind": "session",
       "provider": "claude-code",
       "adapter_id": "claude-code",
@@ -59,8 +59,8 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "2b1da9ab5641ce5dec14e8e611220983af636c153546478a0a7b19faa4736f03",
-      "expected_content_hash": "2e19b5d9f9ef656fa05a7e3d02561cefe9755b8c95bc756b0b15cc1aa25d48df",
+      "expected_package_hash": "58e1d151fb019d75b96eff6b80b23be539394b760aa22896f8e55c4e03391ab0",
+      "expected_content_hash": "9e465b334824a58ef03503e96b91f57bde50a5c44d46dbad1dd67fc235f208c9",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
@@ -69,7 +69,7 @@
     {
       "id": "com.assetiweave.zcode-session",
       "name": "ZCode Session Parser",
-      "version": "0.8.5",
+      "version": "0.8.7",
       "record_kind": "session",
       "provider": "zcode",
       "adapter_id": "zcode",
@@ -81,8 +81,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "13da644f31fd11ea2dbffcf5d7d914996948c5ee2cd644cc5f6acee1b71f6da0",
-      "expected_content_hash": "dc7367390107296207617dee2ce870a5a01228b8d1dfc0b98b3d2091df49fcf1",
+      "expected_package_hash": "0b8d8e175dc2c47b18fdb34752d7f7a2aedcc6677de92155997ff4322d0017f4",
+      "expected_content_hash": "5a547ae04121696315a2e759eb7a986faee1ce18d3da3ed74fa8852d3cfbdd5f",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
@@ -157,7 +157,7 @@
     {
       "id": "com.assetiweave.antigravity-session",
       "name": "Antigravity Session Parser",
-      "version": "1.9.4",
+      "version": "1.9.6",
       "record_kind": "session",
       "provider": "antigravity",
       "adapter_id": "antigravity",
@@ -168,8 +168,8 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "2ccac82cb240c13c457356fcfc43da42b68e98fdb2d203fde97a59de6888647a",
-      "expected_content_hash": "6641c8918b29c81943c4bd0b7798b58a722ad5395f7bdb56196cfca4e4c8508f",
+      "expected_package_hash": "d82f5fe8381542dc2a8d2477ebd36f4b784a41463435126ba93736f66a3c67c5",
+      "expected_content_hash": "43169502c5a755eeac14ffe3b1118e82192372cc0f0a252dbb0c95e25a5c65f9",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
@@ -178,7 +178,7 @@
     {
       "id": "com.assetiweave.codebuddy-session",
       "name": "CodeBuddy Session Parser",
-      "version": "1.8.7",
+      "version": "1.8.9",
       "record_kind": "session",
       "provider": "codebuddy",
       "adapter_id": "codebuddy",
@@ -190,8 +190,8 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "704318577dfd3560ecc8ea97f5d907f8089749e89ea12b51e8c8e8b8618781af",
-      "expected_content_hash": "4875586667e0f9e07ffdb3dc6c1cbb0f2744b1a85e66781a0430c46023675ae8",
+      "expected_package_hash": "2479aa22ef6a272fd7dd961d24d26c189b8c4182e9ef399031aa62db2db56eb6",
+      "expected_content_hash": "45c7288a0daaafe1f35585a066a5da9c50c97ca5dbbf5c7d2ff1153754b99e37",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"

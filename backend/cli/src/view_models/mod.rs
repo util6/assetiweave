@@ -73,7 +73,11 @@ impl ConversationSessionViewModel {
         now: chrono::DateTime<chrono::Utc>,
         watermark: u32,
     ) -> Self {
-        let short_id = asset_core::domain::conversation_id_fragment(&item.session.id);
+        let short_id = if !item.short_id.is_empty() {
+            item.short_id.clone()
+        } else {
+            asset_core::domain::conversation_id_fragment(&item.session.id)
+        };
         let updated_at_human = format_relative_time(
             item.session
                 .updated_at

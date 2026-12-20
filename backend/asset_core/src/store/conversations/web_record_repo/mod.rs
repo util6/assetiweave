@@ -2,7 +2,7 @@ use crate::backend::domain::conversations::{
     ConversationRecordKind, ConversationSessionDetail, ConversationSessionListItem,
 };
 use crate::backend::domain::{
-    ConversationPart, ConversationSession, ConversationStream, NormalizedConversationSession,
+    ConversationSession, ConversationStream, NormalizedConversationSession,
 };
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
@@ -10,14 +10,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use std::collections::BTreeMap;
 
+use super::conversation_repo::{ConversationImportResult, CONVERSATION_IMPORT_BATCH_SIZE};
 use super::snapshot::{prepare_session_snapshot, replace_session_snapshot_sqlx_tx};
-use super::{
-    codec::decode_json_app,
-    conversation_repo::{
-        build_turn_details_from_groups, map_sqlx_conversation_session, ConversationImportResult,
-        ConversationTurnRow, CONVERSATION_IMPORT_BATCH_SIZE,
-    },
-};
 
 mod cleanup;
 mod import;

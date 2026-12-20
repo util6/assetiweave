@@ -2439,7 +2439,7 @@ test("Codex adapter extracts single-quoted exec_command, batches web__run search
           type: "custom_tool_call",
           name: "exec",
           call_id: "call-single-quote-cmd",
-          input: "const r = await tools.exec_command({\n  cmd: 'git status && echo \\'ok\\'',\n  workdir: '/tmp/repo'\n});\ntext(r.output);\n",
+          input: "const r = await tools.exec_command({\n  cmd: 'cargo check && echo \\'ok\\'',\n  workdir: '/tmp/repo'\n});\ntext(r.output);\n",
         },
       }),
       JSON.stringify({
@@ -2530,7 +2530,7 @@ test("Codex adapter extracts single-quoted exec_command, batches web__run search
     const parts = session.turns[0].parts;
     const cmdPart = parts.find((p) => p.kind === "command");
     assert.ok(cmdPart, "single-quoted exec_command should become command part");
-    assert.equal(cmdPart.command, "git status && echo 'ok'");
+    assert.equal(cmdPart.command, "cargo check && echo 'ok'");
     assert.equal(cmdPart.cwd, "/tmp/repo");
 
     const ambientParts = parts.filter((p) => p.content_card?.kind === "codex.ambient");
@@ -2663,11 +2663,30 @@ test("Codex adapter collapses consecutive shell read/search exec_command calls a
           output: "Chunk ID: 4\nProcess exited with code 0\nOutput:\nclean",
         },
       }),
+      JSON.stringify({
+        timestamp: "2026-11-15T10:00:12Z",
+        type: "response_item",
+        payload: {
+          type: "function_call",
+          name: "exec_command",
+          call_id: "call-pnpm-test",
+          arguments: JSON.stringify({ cmd: "pnpm test", workdir: "/tmp/project" }),
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-15T10:00:13Z",
+        type: "response_item",
+        payload: {
+          type: "function_call_output",
+          call_id: "call-pnpm-test",
+          output: "Chunk ID: 5\nProcess exited with code 0\nOutput:\nok",
+        },
+      }),
     ].join("\n"));
 
     runSqlite(fixtureRoot, [
       "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
-      `INSERT INTO threads VALUES ('thread-ambient-shell', '${sqlString(rolloutPath)}', 'Fixture', '2026-11-15T10:00:12Z');`,
+      `INSERT INTO threads VALUES ('thread-ambient-shell', '${sqlString(rolloutPath)}', 'Fixture', '2026-11-15T10:00:13Z');`,
     ].join("\n"));
 
     const session = readFixtureSession(fixtureRoot);
@@ -2680,13 +2699,14 @@ test("Codex adapter collapses consecutive shell read/search exec_command calls a
       'Search "handler" @ /tmp/project/src',
       'Search "compact action"',
       "Read /tmp/project/src/b.ts#L1-30",
+      "Read git status @ /tmp/project",
     ]);
     assert.equal(ambientCards[0].content_card?.renderer, "compact_action");
-    assert.equal(JSON.parse(ambientCards[0].metadata_json).batch_count, 4);
+    assert.equal(JSON.parse(ambientCards[0].metadata_json).batch_count, 5);
 
     const commands = parts.filter((p) => p.kind === "command");
     assert.equal(commands.length, 1);
-    assert.equal(commands[0].command, "git status");
+    assert.equal(commands[0].command, "pnpm test");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

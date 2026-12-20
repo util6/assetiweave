@@ -248,10 +248,14 @@ pub async fn seed_discovered_conversation_adapters(
 /// conversation sources. Idempotent; only changed rows are rewritten.
 pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -> AppResult<()> {
     for mut adapter in store::list_conversation_adapters_sqlx(pool).await? {
+        let prev_manifest = adapter.manifest_path.clone();
+        let prev_exec = adapter.executable_path.clone();
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(
             &mut adapter,
         )?;
-        store::upsert_conversation_adapter_sqlx(pool, &adapter).await?;
+        if adapter.manifest_path != prev_manifest || adapter.executable_path != prev_exec {
+            store::upsert_conversation_adapter_sqlx(pool, &adapter).await?;
+        }
     }
 
     crate::backend::application::conversations::conversation_streams::normalize_persisted_streams(
@@ -260,25 +264,40 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -
     .await?;
 
     for mut package in store::list_conversation_adapter_packages_sqlx(pool).await? {
+        let prev_install = package.install_dir.clone();
+        let prev_manifest = package.manifest_path.clone();
+        let prev_adapter_manifest = package.adapter_manifest_path.clone();
+        let prev_source_url = package.source_url.clone();
+        let prev_catalog_url = package.catalog_url.clone();
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_package_paths(
             &mut package,
         )?;
-        store::upsert_conversation_adapter_package_sqlx(pool, &package).await?;
+        if package.install_dir != prev_install
+            || package.manifest_path != prev_manifest
+            || package.adapter_manifest_path != prev_adapter_manifest
+            || package.source_url != prev_source_url
+            || package.catalog_url != prev_catalog_url
+        {
+            store::upsert_conversation_adapter_package_sqlx(pool, &package).await?;
+        }
 
         for mut version in
             store::list_conversation_adapter_package_versions_sqlx(pool, &package.package_id)
                 .await?
         {
+            let prev_dir = version.install_dir.clone();
             crate::backend::infrastructure::path_utils::normalize_conversation_adapter_version_paths(
                 &mut version,
             )?;
-            store::update_conversation_adapter_package_version_install_dir_sqlx(
-                pool,
-                &version.package_id,
-                &version.version,
-                &version.install_dir,
-            )
-            .await?;
+            if version.install_dir != prev_dir {
+                store::update_conversation_adapter_package_version_install_dir_sqlx(
+                    pool,
+                    &version.package_id,
+                    &version.version,
+                    &version.install_dir,
+                )
+                .await?;
+            }
         }
     }
     Ok(())
@@ -346,20 +365,30 @@ pub async fn reconcile_app_conversation_adapters(
     let settings =
         crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(pool)
             .await?;
-    // Self-healing: prune obsolete standalone workbuddy adapter records and normalize to codebuddy
-    let _ = sqlx::query("DELETE FROM conversation_adapters WHERE id = 'workbuddy'")
+    // Self-healing: prune obsolete standalone workbuddy adapter records only if present.
+    let has_legacy_workbuddy: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM conversation_adapters WHERE id = 'workbuddy') \
+         OR EXISTS(SELECT 1 FROM conversation_streams WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy') \
+         OR EXISTS(SELECT 1 FROM conversation_sessions WHERE adapter_id = 'workbuddy')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0);
+    if has_legacy_workbuddy != 0 {
+        let _ = sqlx::query("DELETE FROM conversation_adapters WHERE id = 'workbuddy'")
+            .execute(pool)
+            .await;
+        let _ = sqlx::query(
+            "DELETE FROM conversation_streams WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy'",
+        )
         .execute(pool)
         .await;
-    let _ = sqlx::query(
-        "DELETE FROM conversation_streams WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy'",
-    )
-    .execute(pool)
-    .await;
-    let _ = sqlx::query(
-        "UPDATE conversation_sessions SET adapter_id = 'codebuddy' WHERE adapter_id = 'workbuddy'",
-    )
-    .execute(pool)
-    .await;
+        let _ = sqlx::query(
+            "UPDATE conversation_sessions SET adapter_id = 'codebuddy' WHERE adapter_id = 'workbuddy'",
+        )
+        .execute(pool)
+        .await;
+    }
     if let Err(error) = heal_legacy_brand_manifest_mismatch_packages(pool).await {
         tracing::warn!(
             target: "assetiweave.operation",

@@ -1,4 +1,8 @@
-import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+} from "@tanstack/react-query";
 import {
   getConversationSession,
   getWebRecordSession,
@@ -19,6 +23,7 @@ import type {
 } from "../../types";
 import {
   CONVERSATION_DETAIL_STALE_TIME_MS,
+  HEAVY_QUERY_GC_TIME_MS,
   LOCAL_GC_TIME_MS,
   LOCAL_READ_STALE_TIME_MS,
 } from "./cachePolicy";
@@ -73,30 +78,40 @@ export type ListConversationSessionPage = (
   params: ConversationSessionListParams,
 ) => Promise<ConversationSessionListItem[]>;
 
-export async function loadAllConversationSessionPages(
+export async function loadConversationSessionPage(
   listSessions: ListConversationSessionPage,
   query: string | null,
   pageSize = SESSION_PAGE_SIZE,
+  offset = 0,
   sourceId: string | null = null,
   modelTagIds: readonly string[] = [],
 ): Promise<ConversationSessionListItem[]> {
   const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
-  const sessions: ConversationSessionListItem[] = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await listSessions({
-      query,
-      ...(sourceId ? { source_id: sourceId } : {}),
-      ...(normalizedModelTagIds.length > 0
-        ? { model_tag_ids: normalizedModelTagIds }
-        : {}),
-      limit: pageSize,
-      offset,
-    });
-    sessions.push(...page);
-    if (page.length < pageSize) {
-      return sessions;
+  return listSessions({
+    query,
+    ...(sourceId ? { source_id: sourceId } : {}),
+    ...(normalizedModelTagIds.length > 0
+      ? { model_tag_ids: normalizedModelTagIds }
+      : {}),
+    limit: pageSize,
+    offset,
+  });
+}
+
+export function flattenConversationSessionPages(
+  pages?: readonly (readonly ConversationSessionListItem[])[],
+): ConversationSessionListItem[] {
+  if (!pages || pages.length === 0) return [];
+  const seen = new Set<string>();
+  const items: ConversationSessionListItem[] = [];
+  for (const page of pages) {
+    for (const session of page) {
+      if (seen.has(session.id)) continue;
+      seen.add(session.id);
+      items.push(session);
     }
   }
+  return items;
 }
 
 const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
@@ -175,39 +190,46 @@ export function modelTagsQueryOptions() {
   });
 }
 
-export function conversationSessionsQueryOptions(
+export function conversationSessionsInfiniteQueryOptions(
   recordKind: ConversationRecordKind,
   search: string,
   sourceId: string | null = null,
   modelTagIds: readonly string[] = [],
+  pageSize = SESSION_PAGE_SIZE,
 ) {
   const normalizedSourceId = sourceId?.trim() || null;
   const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: conversationKeys.sessions(
       recordKind,
       search,
       1,
-      SESSION_PAGE_SIZE,
+      pageSize,
       normalizedSourceId,
       normalizedModelTagIds,
     ),
-    queryFn: async (): Promise<ConversationSessionListItem[]> => {
+    initialPageParam: 0,
+    queryFn: async ({
+      pageParam,
+    }): Promise<ConversationSessionListItem[]> => {
       const listSessions =
         recordKind === "web" ? listWebRecordSessions : listConversationSessions;
-      return loadAllConversationSessionPages(
+      return loadConversationSessionPage(
         listSessions,
         search.trim() || null,
-        SESSION_PAGE_SIZE,
+        pageSize,
+        pageParam,
         normalizedSourceId,
         normalizedModelTagIds,
       );
     },
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.length < pageSize ? undefined : allPages.length * pageSize,
     networkMode: "always",
     retry: false,
     // 搜索/筛选切换时保留上一批结果，避免整页骨架闪烁。
     placeholderData: keepPreviousData,
-    gcTime: LOCAL_GC_TIME_MS,
+    gcTime: HEAVY_QUERY_GC_TIME_MS,
     staleTime: DEFAULT_CONVERSATION_STALE_TIME,
   });
 }
@@ -226,7 +248,7 @@ export function conversationSessionDetailQueryOptions(
     networkMode: "always",
     retry: false,
     // 详情切换必须立刻清空上一会话内容，绝不能开 keepPreviousData。
-    gcTime: LOCAL_GC_TIME_MS,
+    gcTime: HEAVY_QUERY_GC_TIME_MS,
     staleTime: CONVERSATION_DETAIL_STALE_TIME_MS,
   });
 }

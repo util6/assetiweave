@@ -403,13 +403,16 @@ async fn candidates_table_smoke_and_parameter_validation() {
 struct CleanupSnapshot {
     sessions: String,
     turns: String,
-    parts: String,
+    turn_qa: String,
+    turn_docs: String,
+    part_index: String,
+    translations: String,
     tombstones: String,
     search_index_state: String,
     memory_files: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
-/// 用 SQLite 自身把整张表转成稳定文本：`quote()` 保留类型信息，行按 rowid 排序。
+/// 用 SQLite 自身把整张表转成稳定文本：`quote()` 保留类型信息，兼容 `WITHOUT ROWID` 表并按行文本排序。
 async fn table_dump(pool: &sqlx::SqlitePool, table: &str) -> String {
     let columns: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
@@ -423,16 +426,15 @@ async fn table_dump(pool: &sqlx::SqlitePool, table: &str) -> String {
         .map(|column| format!("quote(\"{column}\")"))
         .collect::<Vec<_>>()
         .join(" || '|' || ");
-    let sql = format!(
-        "SELECT COALESCE(group_concat(row_text, char(10)), '') \
-         FROM (SELECT ({expression}) AS row_text FROM \"{table}\" ORDER BY rowid)"
-    );
+    let sql = format!("SELECT ({expression}) AS row_text FROM \"{table}\"");
     // 表名与列名都来自 `pragma_table_info` 反射且只会是 SQLite 标识符，
     // 已人工审计无注入面，故显式标记为安全的动态 SQL。
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .fetch_one(pool)
+    let mut rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
         .await
-        .unwrap_or_else(|error| panic!("dump table {table}: {error}"))
+        .unwrap_or_else(|error| panic!("dump table {table}: {error}"));
+    rows.sort();
+    rows.join("\n")
 }
 
 fn collect_memory_files(
@@ -469,7 +471,10 @@ async fn cleanup_snapshot(home: &Path) -> CleanupSnapshot {
     let snapshot = CleanupSnapshot {
         sessions: table_dump(pool, "conversation_sessions").await,
         turns: table_dump(pool, "conversation_turns").await,
-        parts: table_dump(pool, "conversation_parts").await,
+        turn_qa: table_dump(pool, "conversation_turn_qa").await,
+        turn_docs: table_dump(pool, "conversation_turn_docs").await,
+        part_index: table_dump(pool, "conversation_part_index").await,
+        translations: table_dump(pool, "conversation_translations").await,
         tombstones: table_dump(pool, "conversation_cleanup_tombstones").await,
         search_index_state: table_dump(pool, "conversation_search_index_state").await,
         memory_files: {

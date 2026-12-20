@@ -102,3 +102,86 @@ fn search_index_directories_are_private_to_the_current_user() {
     assert_eq!(mode, 0o700);
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn singleton_reader_cache_reuses_handle_sees_updates_and_evicts_on_cleanup() {
+    let root = std::env::temp_dir().join(format!("assetiweave-index-cache-{}", Uuid::new_v4()));
+    let mut builder = StreamingIndexGeneration::create(&root).expect("create generation");
+    builder
+        .add_documents(&[ConversationSearchDocument::scoped_document(
+            "card",
+            "session",
+            "s1",
+            "d1",
+            "answer",
+            "answer",
+            "Cache Test",
+            "initial searchable token alpha",
+            "codex",
+            "src-1",
+            "/tmp",
+            "t1",
+            "p1",
+        )])
+        .expect("add doc");
+    let gen_info = builder.finish(None).expect("finish generation");
+
+    let first = open_cached_index(&gen_info.generation_path).expect("open cached first");
+    let second = open_cached_index(&gen_info.generation_path).expect("open cached second");
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "repeated opens must reuse the cached IndexReader instance"
+    );
+
+    let (count, _) = apply_session_documents_to_generation(
+        &gen_info.generation_path,
+        &["s1".to_string()],
+        &[ConversationSearchDocument::scoped_document(
+            "card",
+            "session",
+            "s1",
+            "d2",
+            "answer",
+            "answer",
+            "Cache Test",
+            "updated searchable token beta",
+            "codex",
+            "src-1",
+            "/tmp",
+            "t1",
+            "p1",
+        )],
+    )
+    .expect("incremental update");
+    assert_eq!(count, 1);
+
+    let matches = search_generation_index(
+        &gen_info.generation_path,
+        &ConversationCardQuery {
+            query: "beta".to_string(),
+            record_kind: "session".to_string(),
+            card_kinds: Vec::new(),
+            semantic_roles: Vec::new(),
+            include_prompts: true,
+            include_cards: true,
+            include_answers: true,
+            limit: 10,
+            offset: 0,
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+        },
+    )
+    .expect("search updated doc");
+    assert_eq!(matches.total_count, 1);
+    assert_eq!(matches.hits[0].document_id, "d2");
+
+    evict_cached_index(&gen_info.generation_path);
+    let after_evict = open_cached_index(&gen_info.generation_path).expect("reopen after evict");
+    assert!(
+        !Arc::ptr_eq(&first, &after_evict),
+        "evicting the cache must drop the previous Arc handle"
+    );
+    evict_cached_index(&gen_info.generation_path);
+    let _ = fs::remove_dir_all(root);
+}

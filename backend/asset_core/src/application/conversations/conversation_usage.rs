@@ -7,7 +7,7 @@ impl AppService {
         &self,
         filter: UsageDashboardFilter,
     ) -> AppResult<UsageDashboardDto> {
-        let pool = self.db.pool();
+        let pool = self.read_pool();
         Ok(query_usage_dashboard_sqlx(pool, &filter).await?)
     }
 }

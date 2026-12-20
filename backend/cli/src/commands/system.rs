@@ -10,9 +10,14 @@ use crate::render::{self, legacy::LegacyJsonOutput, CommandOutput, OutputRendere
 use crate::service::CliService;
 use anyhow::Result;
 
-pub async fn handle_version(args: VersionArgs, renderer: &OutputRenderer) -> Result<()> {
+pub fn handle_version(
+    args: VersionArgs,
+    service: Option<&CliService>,
+    renderer: &OutputRenderer,
+) -> Result<()> {
     if args.check_updates {
-        let service = CliService::bootstrap().await?;
+        let service =
+            service.expect("service must be bootstrapped for version --check-updates");
         let update_info = service.system().check_update(true, false);
         renderer.emit(CommandOutput::structured(LegacyJsonOutput::new(
             update_info,
@@ -24,15 +29,17 @@ pub async fn handle_version(args: VersionArgs, renderer: &OutputRenderer) -> Res
     Ok(())
 }
 
-pub async fn handle_overview(renderer: &OutputRenderer) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_overview(service: &CliService, renderer: &OutputRenderer) -> Result<()> {
     let model = service.get_overview().await?;
     renderer.emit(CommandOutput::structured(model))?;
     Ok(())
 }
 
-pub async fn handle_profile(args: ProfileArgs, renderer: &OutputRenderer) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_profile(
+    args: ProfileArgs,
+    service: &CliService,
+    renderer: &OutputRenderer,
+) -> Result<()> {
     match args.command {
         ProfileCommands::List => {
             let view = service.list_profile_view().await?;
@@ -42,8 +49,11 @@ pub async fn handle_profile(args: ProfileArgs, renderer: &OutputRenderer) -> Res
     Ok(())
 }
 
-pub async fn handle_settings(args: SettingsArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_settings(
+    args: SettingsArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
         SettingsCommand::Show => {
             let res = service.system().get_settings().await?;
@@ -57,15 +67,21 @@ pub async fn handle_settings(args: SettingsArgs, format: OutputFormat) -> Result
     Ok(())
 }
 
-pub async fn handle_doctor(_args: DoctorArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_doctor(
+    _args: DoctorArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     let report = service.system().run_doctor().await?;
     render::render_doctor(&report, format);
     Ok(())
 }
 
-pub async fn handle_config(args: ConfigArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_config(
+    args: ConfigArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
         ConfigCommand::Plugins(p) => match p.command {
             ConfigPluginsCommand::Show => {
@@ -77,31 +93,31 @@ pub async fn handle_config(args: ConfigArgs, format: OutputFormat) -> Result<()>
     Ok(())
 }
 
-pub async fn handle_update(args: UpdateArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub fn handle_update(args: UpdateArgs, service: &CliService, format: OutputFormat) -> Result<()> {
     let res = service.system().check_update(args.check, args.yes);
     render::render_generic(&res, format);
     Ok(())
 }
 
-pub async fn handle_completion(args: CompletionArgs) -> Result<()> {
-    let service = CliService::bootstrap().await?;
-    service.system().generate_completion(args.shell);
+pub fn handle_completion(args: CompletionArgs) -> Result<()> {
+    crate::service::system::SystemOperations::generate_completion_static(args.shell);
     Ok(())
 }
 
-pub async fn handle_schema(args: SchemaArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub fn handle_schema(args: SchemaArgs, format: OutputFormat) -> Result<()> {
     let res = match args.method {
-        Some(m) => service.system().schema_get(&m)?,
-        None => service.system().schema_list()?,
+        Some(m) => crate::service::system::SystemOperations::schema_get_static(&m)?,
+        None => crate::service::system::SystemOperations::schema_list_static()?,
     };
     render::render_generic(&res, format);
     Ok(())
 }
 
-pub async fn handle_api(args: ApiArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_api(
+    args: ApiArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
         ApiCommand::Call(c) => {
             let res = service

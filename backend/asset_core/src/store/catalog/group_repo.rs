@@ -60,7 +60,7 @@ pub async fn load_skill_group_detail_sqlx(
 }
 
 pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     upsert_asset_group_tx(&mut tx, group).await?;
     bump_skills_revision_tx(&mut tx).await?;
     tx.commit().await?;
@@ -78,7 +78,7 @@ pub async fn create_asset_group_with_members_sqlx(
 ) -> StoreResult<()> {
     let member_asset_ids = validate_member_asset_ids(asset_ids, assets)?;
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     upsert_asset_group_tx(&mut tx, group).await?;
     replace_group_members_tx(&mut tx, &group.id, &member_asset_ids, &now).await?;
     bump_skills_revision_tx(&mut tx).await?;
@@ -181,7 +181,7 @@ async fn replace_group_members_tx(
 }
 
 pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> StoreResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     sqlx::query(sql::DELETE_ASSET_GROUP)
         .bind(group_id)
         .execute(&mut *tx)
@@ -208,7 +208,7 @@ pub async fn replace_asset_group_members_sqlx(
 
     let deduped = validate_member_asset_ids(asset_ids, assets)?;
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     replace_group_members_tx(&mut tx, group_id, &deduped, &now).await?;
     bump_skills_revision_tx(&mut tx).await?;
     tx.commit().await?;

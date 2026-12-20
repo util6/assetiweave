@@ -95,6 +95,9 @@ impl From<crate::backend::store::error::StoreError> for InfraError {
             crate::backend::store::error::StoreError::Db(err) => InfraError::Db(err),
             crate::backend::store::error::StoreError::NotFound(msg) => InfraError::NotFound(msg),
             crate::backend::store::error::StoreError::Conflict(msg) => InfraError::Conflict(msg),
+            err @ crate::backend::store::error::StoreError::AmbiguousId { .. } => {
+                InfraError::Domain(err.view())
+            }
             crate::backend::store::error::StoreError::Validation(msg) => {
                 InfraError::Validation(msg)
             }

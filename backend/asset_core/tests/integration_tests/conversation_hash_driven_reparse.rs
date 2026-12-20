@@ -285,23 +285,29 @@ async fn session_turns(
     source_id: &str,
     external_id: &str,
 ) -> Vec<(String, String)> {
-    // 快照模型下提问落在 `conversation_turns.prompt`，回答落在 `response`。
-    // 逐轮取出 (提问, 回答)，用于断言重解析后问答零丢失。
-    sqlx::query_as(
+    // 3-tier schema: 提问与回答落在 `conversation_turn_qa`（`p` / `r`）。
+    let rows = sqlx::query(
         r#"
-        SELECT turns.prompt, COALESCE(turns.response, '')
-        FROM conversation_turns turns
+        SELECT qa.codec, qa.qa_blob
+        FROM conversation_turn_qa qa
         JOIN conversation_sessions sessions
-          ON sessions.id = turns.session_id
+          ON sessions.session_id = qa.session_id
         WHERE sessions.source_id = ?1 AND sessions.external_id = ?2
-        ORDER BY turns.turn_index
+        ORDER BY qa.turn_index
         "#,
     )
     .bind(source_id)
     .bind(external_id)
     .fetch_all(service.pool())
     .await
-    .expect("load session turns")
+    .expect("load session turns");
+    rows.iter()
+        .map(|row| {
+            let qa = asset_core::store::conversations::three_tier::decode_turn_qa_row(row)
+                .expect("decode turn qa");
+            (qa.p, qa.r.unwrap_or_default())
+        })
+        .collect()
 }
 
 async fn turn_count(service: &AppService, source_id: &str, external_id: &str) -> i64 {
@@ -310,7 +316,7 @@ async fn turn_count(service: &AppService, source_id: &str, external_id: &str) ->
         SELECT COUNT(*)
         FROM conversation_turns turns
         JOIN conversation_sessions sessions
-          ON sessions.id = turns.session_id
+          ON sessions.session_id = turns.session_id
         WHERE sessions.source_id = ?1 AND sessions.external_id = ?2
         "#,
     )

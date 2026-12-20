@@ -2375,7 +2375,7 @@ async fn official_zcode_adapter_emits_structured_cards_without_legacy_metadata()
         INSERT INTO part VALUES ('user-part', 'user-1', 'session-1', 1, '{"type":"text","text":"Explain it"}');
         INSERT INTO message VALUES ('assistant-1', 'session-1', 2, '{"role":"assistant"}');
         INSERT INTO part VALUES ('assistant-part', 'assistant-1', 'session-1', 2, '{"type":"text","text":"Structured answer"}');
-        INSERT INTO part VALUES ('tool-part', 'assistant-1', 'session-1', 3, '{"type":"tool","tool":"Bash","callID":"zcode-shell","command":"printf ''%s\\n'' ''\u002D\u002D\u002D inspect \u002D\u002D\u002D'' && git status --short","output":"[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.1 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"\\u001b[32mok\\u001b[0m\"}]"}');
+        INSERT INTO part VALUES ('tool-part', 'assistant-1', 'session-1', 3, '{"type":"tool","tool":"Bash","callID":"zcode-shell","command":"printf ''%s\\n'' ''\u002D\u002D\u002D inspect \u002D\u002D\u002D'' && pnpm test","output":"[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.1 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"\\u001b[32mok\\u001b[0m\"}]"}');
         INSERT INTO part VALUES ('patch-part', 'assistant-1', 'session-1', 4, '{"type":"patch","patch":"diff --git a/src/main.ts b/src/main.ts\n--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/src/other.ts b/src/other.ts\n--- a/src/other.ts\n+++ b/src/other.ts\n@@ -1 +1 @@\n-before\n+after"}');
         "#,
     )
@@ -2403,7 +2403,7 @@ async fn official_zcode_adapter_emits_structured_cards_without_legacy_metadata()
     );
     assert_eq!(
         parts[1].command.as_deref(),
-        Some("printf '%s\\n' '--- inspect ---' && git status --short")
+        Some("printf '%s\\n' '--- inspect ---' && pnpm test")
     );
     assert_eq!(parts[1].source_execution_id.as_deref(), Some("zcode-shell"));
     assert!(parts[1]

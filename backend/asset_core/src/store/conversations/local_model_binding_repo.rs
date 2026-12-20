@@ -200,7 +200,7 @@ pub async fn upsert_auto_bindings_sqlx(
     };
 
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let mut written = 0usize;
     for chunk in entries.chunks(AUTO_BINDING_BATCH_SIZE) {
         for entry in chunk {

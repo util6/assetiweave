@@ -88,46 +88,51 @@ fn collect_sync_entries_for_payload(
 impl AppService {
     /// Query SQLite for started_at of a turn, falling back to session started_at or now.
     async fn resolve_turn_started_at(&self, session_id: &str, turn_index: u32) -> String {
-        let prefix = format!("{}%", session_id);
+        use crate::backend::domain::conversations::id::parse_session_id_prefix;
+        use crate::backend::domain::ConversationRecordKind;
+        use crate::backend::store::conversations::conversation_repo::prefixes::query_sessions_by_binary_lookup;
 
-        // 1. Try conversation_turns
-        let turn_res: Result<Option<String>, _> = sqlx::query_scalar(
-            "SELECT started_at FROM conversation_turns \
-             WHERE (session_id = ?1 OR session_id LIKE ?2) AND turn_index = ?3 \
-             AND started_at IS NOT NULL AND started_at != '' \
-             ORDER BY CASE WHEN session_id = ?1 THEN 0 ELSE 1 END LIMIT 1",
-        )
-        .bind(session_id)
-        .bind(&prefix)
-        .bind(turn_index as i64)
-        .fetch_optional(self.db.pool())
-        .await;
+        if let Some((lookup, _, _)) = parse_session_id_prefix(session_id) {
+            if let Ok(matches) = query_sessions_by_binary_lookup(
+                self.db.read_pool(),
+                ConversationRecordKind::Session,
+                &lookup,
+                1,
+            )
+            .await
+            {
+                if let Some((head, _, _)) = matches.first() {
+                    let turn_res: Result<Option<String>, _> = sqlx::query_scalar(
+                        "SELECT started_at FROM conversation_turns \
+                         WHERE session_id = ?1 AND turn_index = ?2 \
+                         AND started_at IS NOT NULL AND started_at != '' LIMIT 1",
+                    )
+                    .bind(head.as_slice())
+                    .bind(turn_index as i64)
+                    .fetch_optional(self.db.read_pool())
+                    .await;
+                    if let Ok(Some(ts)) = turn_res {
+                        if !ts.trim().is_empty() {
+                            return ts;
+                        }
+                    }
 
-        if let Ok(Some(ts)) = turn_res {
-            if !ts.trim().is_empty() {
-                return ts;
+                    let sess_res: Result<Option<String>, _> = sqlx::query_scalar(
+                        "SELECT started_at FROM conversation_sessions \
+                         WHERE session_id = ?1 AND started_at IS NOT NULL AND started_at != '' LIMIT 1",
+                    )
+                    .bind(head.as_slice())
+                    .fetch_optional(self.db.read_pool())
+                    .await;
+                    if let Ok(Some(ts)) = sess_res {
+                        if !ts.trim().is_empty() {
+                            return ts;
+                        }
+                    }
+                }
             }
         }
 
-        // 2. Try conversation_sessions
-        let sess_res: Result<Option<String>, _> = sqlx::query_scalar(
-            "SELECT started_at FROM conversation_sessions \
-             WHERE (id = ?1 OR id LIKE ?2) \
-             AND started_at IS NOT NULL AND started_at != '' \
-             ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END LIMIT 1",
-        )
-        .bind(session_id)
-        .bind(&prefix)
-        .fetch_optional(self.db.pool())
-        .await;
-
-        if let Ok(Some(ts)) = sess_res {
-            if !ts.trim().is_empty() {
-                return ts;
-            }
-        }
-
-        // 3. Fallback to Utc::now()
         chrono::Utc::now().to_rfc3339()
     }
 
@@ -212,13 +217,21 @@ impl AppService {
             .await
             .unwrap_or_else(|_| source_session_id.clone());
 
-            let db_turn_count: Option<i64> =
-                sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
-                    .bind(&resolved_id)
-                    .fetch_optional(self.pool())
-                    .await
-                    .ok()
-                    .flatten();
+            let db_turn_count: Option<i64> = if let Some((head, _)) =
+                crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+                    &resolved_id,
+                ) {
+                sqlx::query_scalar(
+                    "SELECT turn_count FROM conversation_sessions WHERE session_id = ?1",
+                )
+                .bind(head.as_slice())
+                .fetch_optional(self.db.read_pool())
+                .await
+                .ok()
+                .flatten()
+            } else {
+                None
+            };
 
             let count = db_turn_count
                 .filter(|&c| c > 0)

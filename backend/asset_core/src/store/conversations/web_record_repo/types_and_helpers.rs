@@ -1,8 +1,12 @@
 use super::*;
+use crate::backend::domain::conversations::id::{
+    format_canonical_session_id, SessionIdBytes, SessionIdTail,
+};
 
 #[derive(Debug, FromRow)]
 pub struct WebRecordSessionListItemRow {
-    pub id: String,
+    pub session_id: Vec<u8>,
+    pub id_hash_tail: Vec<u8>,
     pub source_id: String,
     pub adapter_id: String,
     pub external_id: String,
@@ -16,6 +20,22 @@ pub struct WebRecordSessionListItemRow {
     pub created_at: String,
     pub imported_at: String,
     pub turn_count: i64,
+    #[sqlx(default)]
+    pub latest_prompt: Option<String>,
+}
+
+impl WebRecordSessionListItemRow {
+    pub fn canonical_id(&self) -> StoreResult<String> {
+        let head = SessionIdBytes::try_from(self.session_id.as_slice())
+            .map_err(|_| StoreError::external("invalid web session_id blob length"))?;
+        let tail = SessionIdTail::try_from(self.id_hash_tail.as_slice())
+            .map_err(|_| StoreError::external("invalid web id_hash_tail blob length"))?;
+        Ok(format_canonical_session_id(
+            ConversationRecordKind::Web,
+            &head,
+            &tail,
+        ))
+    }
 }
 
 #[derive(Debug, FromRow)]

@@ -24,8 +24,7 @@ pub async fn search_conversation_cards_sqlx(
 ) -> StoreResult<ConversationSearchPage> {
     let needle = normalize_query(Some(query))
         .ok_or_else(|| StoreError::external("conversation search query is required".to_string()))?;
-    let id_fragment = crate::backend::domain::conversation_id_search_term(query)
-        .map(|value| crate::backend::domain::conversation_id_fragment(&value));
+    let id_fragment = crate::backend::domain::conversation_id_search_fragment(query);
     let project_path = fold_optional_path(project_path);
     let since = parse_search_time_bound(since, SearchTimeBound::Since)?;
     let until = parse_search_time_bound(until, SearchTimeBound::Until)?;
@@ -276,8 +275,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
         .collect::<BTreeMap<_, _>>();
     let needle = normalize_query(Some(query))
         .ok_or_else(|| StoreError::external("conversation search query is required".to_string()))?;
-    let id_fragment = crate::backend::domain::conversation_id_search_term(query)
-        .map(|value| crate::backend::domain::conversation_id_fragment(&value));
+    let id_fragment = crate::backend::domain::conversation_id_search_fragment(query);
     let mut hits = Vec::with_capacity(matches.hits.len());
 
     for matched in matches.hits {
@@ -290,7 +288,11 @@ pub async fn hydrate_conversation_search_matches_sqlx(
                 matched.document_id.as_str(),
             ]
             .into_iter()
-            .any(|value| crate::backend::domain::conversation_id_fragment(value) == fragment)
+            .any(|value| {
+                crate::backend::domain::conversation_id_hex_digest(value)
+                    .is_some_and(|hex| hex.starts_with(fragment))
+                    || value.to_ascii_lowercase().starts_with(fragment)
+            })
         });
         let session = sessions.get(&matched.session_id).ok_or_else(|| {
             StoreError::external("conversation search index hydration missed a session".to_string())

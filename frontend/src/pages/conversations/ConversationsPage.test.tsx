@@ -43,7 +43,6 @@ import {
   conversationContentTypesForTurns,
   groupConversationSessionsByApp,
   ConversationExportDialog,
-  loadAllConversationSessionPages,
   MarkdownContent,
   TurnPreview,
   SessionTurnWorkspace,
@@ -644,24 +643,74 @@ describe("MarkdownContent", () => {
     expect(groups[0].projectGroups[0].turnCount).toBe(13);
   });
 
-  it("loads every session page instead of only the first 100 records", async () => {
-    const allSessions = Array.from({ length: 153 }, (_, index) => ({
-      ...sessionDetail.session,
-      id: `session-${index + 1}`,
-      turn_count: 1,
-    }));
-    const listSessions = vi.fn(async ({ limit = 100, offset = 0 }) =>
-      allSessions.slice(offset, offset + limit),
+  it("renders on-demand Load More button in AppSessionBrowser and avoids duplicate fetches while loading", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const onLoadMoreSessions = vi.fn();
+    const { rerender } = render(
+      <AppSessionBrowser
+        appShortcuts={[]}
+        columnMinWidth={300}
+        groups={groupConversationSessionsByApp(adapters, [
+          {
+            ...sessionDetail.session,
+            short_id: "5b6a46fa9a",
+            turn_count: 2,
+          },
+        ])}
+        hasMoreSessions={true}
+        loadingMoreSessions={false}
+        onAppSelect={vi.fn()}
+        onLoadMoreSessions={onLoadMoreSessions}
+        onProjectSelect={vi.fn()}
+        onSessionOpen={vi.fn()}
+        selectedAppId="codex"
+        selectedProjectKey="/Users/util6/code-space/assetiweave"
+        t={t}
+      />,
     );
 
-    const sessions = await loadAllConversationSessionPages(listSessions, null);
+    expect(screen.getByText("5b6a46fa9a")).toBeTruthy();
+    const loadMoreBtn = screen.getByRole("button", { name: "加载更多会话" });
+    expect(loadMoreBtn.className).toContain("rounded-xl");
+    fireEvent.click(loadMoreBtn);
+    expect(onLoadMoreSessions).toHaveBeenCalledTimes(1);
 
-    expect(sessions).toHaveLength(153);
-    expect(sessions[sessions.length - 1]?.id).toBe("session-153");
-    expect(listSessions).toHaveBeenCalledTimes(2);
-    expect(listSessions.mock.calls.map(([params]) => params.offset)).toEqual([
-      0, 100,
-    ]);
+    rerender(
+      <AppSessionBrowser
+        appShortcuts={[]}
+        columnMinWidth={300}
+        groups={groupConversationSessionsByApp(adapters, [
+          {
+            ...sessionDetail.session,
+            short_id: "5b6a46fa9a",
+            turn_count: 2,
+          },
+        ])}
+        hasMoreSessions={true}
+        loadingMoreSessions={true}
+        onAppSelect={vi.fn()}
+        onLoadMoreSessions={onLoadMoreSessions}
+        onProjectSelect={vi.fn()}
+        onSessionOpen={vi.fn()}
+        selectedAppId="codex"
+        selectedProjectKey="/Users/util6/code-space/assetiweave"
+        t={t}
+      />,
+    );
+
+    const loadingBtn = screen.getByRole("button", {
+      name: "正在加载更多会话...",
+    }) as HTMLButtonElement;
+    expect(loadingBtn.disabled).toBe(true);
+    fireEvent.click(loadingBtn);
+    expect(onLoadMoreSessions).toHaveBeenCalledTimes(1);
   });
 
   it("uses shared sticky split controls for session browsing", () => {

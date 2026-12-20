@@ -36,18 +36,18 @@ pub enum RuntimeRole {
     Cli,
 }
 
-const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 20;
+pub(super) const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 4;
 
 #[derive(Default)]
-struct ConversationSearchResultCache {
-    entries: VecDeque<(
+pub(super) struct ConversationSearchResultCache {
+    pub(super) entries: VecDeque<(
         String,
         crate::backend::domain::conversations::ConversationSearchResult,
     )>,
 }
 
 impl ConversationSearchResultCache {
-    fn insert(
+    pub(super) fn insert(
         &mut self,
         task_id: String,
         result: crate::backend::domain::conversations::ConversationSearchResult,
@@ -59,7 +59,7 @@ impl ConversationSearchResultCache {
         self.entries.push_back((task_id, result));
     }
 
-    fn get(
+    pub(super) fn get(
         &self,
         task_id: &str,
     ) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
@@ -126,12 +126,71 @@ impl AppRuntime {
         builtin_conversation_adapters: Vec<ConversationAdapter>,
         config: Arc<super::config::RuntimeConfig>,
     ) -> InfraResult<Arc<Self>> {
+        Self::bootstrap_with_database(
+            db_path,
+            Database::from_pool(pool),
+            target_catalog_dir,
+            target_catalog,
+            builtin_conversation_adapters,
+            config,
+        )
+        .await
+    }
+
+    /// Pure read-only runtime bootstrap: performs zero database or filesystem writes.
+    pub async fn bootstrap_readonly_with_database(
+        db_path: PathBuf,
+        db: Database,
+        target_catalog_dir: PathBuf,
+        target_catalog: TargetCatalog,
+        config: Arc<super::config::RuntimeConfig>,
+    ) -> InfraResult<Arc<Self>> {
         let initial_settings =
-            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(&pool)
-                .await
-                .unwrap_or_else(|_| serde_json::json!({}));
+            crate::backend::infrastructure::app_settings::load_app_settings_readonly_sqlx(
+                db.read_pool(),
+            )
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
-        let db = Database::from_pool(pool);
+        Ok(Arc::new(Self {
+            db_path,
+            db,
+            agent_execution_port: ArcSwap::from_pointee(unconfigured_execution_port()),
+            task_runtime,
+            conversation_import_gate: tokio::sync::Mutex::new(()),
+            shutdown: ShutdownState::new(),
+            shutdown_gate: tokio::sync::Mutex::new(()),
+            coordinator_timed_out: AtomicBool::new(false),
+            dispatcher: Mutex::new(None),
+            session_memory_coordinator: Mutex::new(None),
+            session_streams: session_streams::SessionStreamRegistry::default(),
+            web_bridge_state: Arc::new(
+                crate::backend::infrastructure::web_bridge::WebBridgeState::new(),
+            ),
+            target_catalog_dir,
+            target_catalog: RegistrySnapshot::new(target_catalog),
+            builtin_conversation_adapters: Arc::new(Vec::new()),
+            config,
+            settings: ArcSwap::from_pointee(initial_settings),
+            conversation_search_results: Mutex::new(ConversationSearchResultCache::default()),
+        }))
+    }
+
+    pub async fn bootstrap_with_database(
+        db_path: PathBuf,
+        db: Database,
+        target_catalog_dir: PathBuf,
+        target_catalog: TargetCatalog,
+        builtin_conversation_adapters: Vec<ConversationAdapter>,
+        config: Arc<super::config::RuntimeConfig>,
+    ) -> InfraResult<Arc<Self>> {
+        let initial_settings =
+            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(
+                db.pool(),
+            )
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
+        let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
 
         let app_runtime = Arc::new(Self {
             db_path,
@@ -289,6 +348,12 @@ impl AppRuntime {
     pub fn pool(&self) -> &sqlx::SqlitePool {
         self.db.pool()
     }
+    pub fn read_pool(&self) -> &sqlx::SqlitePool {
+        self.db.read_pool()
+    }
+    pub fn write_pool(&self) -> crate::backend::store::StoreResult<&sqlx::SqlitePool> {
+        self.db.write_pool()
+    }
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }
@@ -393,6 +458,17 @@ impl AppRuntime {
 
     pub fn builtin_conversation_adapters(&self) -> Arc<Vec<ConversationAdapter>> {
         self.builtin_conversation_adapters.clone()
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutdown.is_started()
+    }
+
+    pub fn has_event_dispatcher(&self) -> bool {
+        self.dispatcher
+            .lock()
+            .ok()
+            .is_some_and(|slot| slot.is_some())
     }
 
     pub fn notify_domain_events(&self) {

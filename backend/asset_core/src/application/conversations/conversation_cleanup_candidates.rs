@@ -509,46 +509,63 @@ fn summarize_candidates(
     summary
 }
 
-/// 一次性取出「有实质工具执行 / 文件变更 / 子代理派生」的会话标识。
-///
-/// 工具与文件变更在规范化后主要落在 `conversation_turns.process` 的 `items`
-/// （命令执行链），部分记录仍保留在 `conversation_parts.kind`；子代理派生看
-/// 子会话 `execution_purpose` 里的 `parent_session_id`。三者都不在候选行里，
-/// 所以这里做一次批量查询，绝不为单条会话回查。
+/// 一次性取出「有实质工具执行 / 文件变更 / 子代理派生」的会话标识（纯热表查询，零冷文档解压 #492）。
 async fn load_substantive_activity_sqlx(
     pool: &sqlx::SqlitePool,
     session_ids: &[String],
 ) -> AppResult<HashSet<String>> {
-    let ids = serde_json::to_string(session_ids)
-        .map_err(|error| AppError::external(format!("encode session ids: {error}")))?;
-    let rows: Vec<String> = sqlx::query_scalar(
-        r#"
-        SELECT DISTINCT t.session_id AS session_id
-        FROM conversation_turns t
-        WHERE t.session_id IN (SELECT value FROM json_each(?1))
-          AND (
-              COALESCE(json_array_length(json_extract(t.process, '$.items')), 0) > 0
-              OR EXISTS (
-                  SELECT 1
-                  FROM conversation_parts p
-                  WHERE p.turn_id = t.id
-                    AND p.kind IN ('tool', 'file_change', 'subagent')
-              )
-          )
-        UNION
-        SELECT DISTINCT json_extract(s.execution_purpose, '$.parent_session_id') AS session_id
-        FROM conversation_sessions s
-        WHERE json_valid(s.execution_purpose)
-          AND json_extract(s.execution_purpose, '$.parent_session_id') IS NOT NULL
-          AND json_extract(s.execution_purpose, '$.parent_session_id')
-              IN (SELECT value FROM json_each(?1))
-        "#,
-    )
-    .bind(ids)
-    .fetch_all(pool)
-    .await
-    .map_err(AppError::external)?;
-    Ok(rows.into_iter().collect())
+    use crate::backend::domain::conversations::id::{
+        format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes,
+        SessionIdTail,
+    };
+    use crate::backend::domain::ConversationRecordKind;
+    use sqlx::Row;
+
+    let bin_ids: Vec<SessionIdBytes> = session_ids
+        .iter()
+        .filter_map(|id| parse_canonical_session_id_parts(id).map(|(h, _)| h))
+        .collect();
+    if bin_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut out = HashSet::new();
+    for chunk in bin_ids.chunks(200) {
+        let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT DISTINCT s.session_id, s.id_hash_tail \
+             FROM conversation_sessions s \
+             WHERE s.session_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(
+            ") AND (EXISTS (SELECT 1 FROM conversation_turns t \
+                            WHERE t.session_id = s.session_id AND t.activity_flags != 0) \
+                 OR EXISTS (SELECT 1 FROM conversation_sessions c \
+                            WHERE c.parent_session_id = s.session_id))",
+        );
+        for row in qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(AppError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(AppError::external)?;
+            let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(AppError::external)?;
+            if let (Ok(head), Ok(tail)) = (
+                SessionIdBytes::try_from(sid_vec.as_slice()),
+                SessionIdTail::try_from(tail_vec.as_slice()),
+            ) {
+                out.insert(format_canonical_session_id(
+                    ConversationRecordKind::Session,
+                    &head,
+                    &tail,
+                ));
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

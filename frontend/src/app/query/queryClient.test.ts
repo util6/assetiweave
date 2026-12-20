@@ -27,6 +27,7 @@ describe("createAppQueryClient local-first cache policy", () => {
   });
 
   it("caps inactive conversation detail caches with an LRU eviction", () => {
+    expect(CONVERSATION_DETAIL_MAX_CACHED).toBe(6);
     activeClient = createAppQueryClient();
     const client = activeClient;
 

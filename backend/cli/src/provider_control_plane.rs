@@ -24,22 +24,27 @@ pub(crate) type CliProviderHandle = ControlPlaneBootstrap;
 pub(crate) async fn bootstrap(
     main_pool_port: MainDbManagedStreamPort,
 ) -> Result<CliProviderHandle> {
+    use tracing::Instrument;
     let options = ProviderServiceOptions {
         managed_stream_port: Some(Arc::new(main_pool_port)),
         ..ProviderServiceOptions::default()
     };
-    bootstrap_control_plane(options, false, |paths| {
-        builtin_provider_adapters(
-            paths.home_dir.join("generic-acp"),
-            paths.home_dir.join("antigravity"),
-            paths.managed_runtimes_dir.join("antigravity-acp"),
-            paths
-                .home_dir
-                .join("local-data")
-                .join("provider-accounts")
-                .join("antigravity"),
-        )
-    })
+    async move {
+        bootstrap_control_plane(options, false, |paths| {
+            builtin_provider_adapters(
+                paths.home_dir.join("generic-acp"),
+                paths.home_dir.join("antigravity"),
+                paths.managed_runtimes_dir.join("antigravity-acp"),
+                paths
+                    .home_dir
+                    .join("local-data")
+                    .join("provider-accounts")
+                    .join("antigravity"),
+            )
+        })
+        .await
+        .context("failed to bootstrap the provider control plane")
+    }
+    .instrument(tracing::info_span!("assetiweave.bootstrap.control_plane"))
     .await
-    .context("failed to bootstrap the provider control plane")
 }

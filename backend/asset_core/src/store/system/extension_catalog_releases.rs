@@ -69,7 +69,7 @@ impl ExtensionCatalogReleaseRepository {
     }
 
     pub async fn batch_upsert(&self, releases: &[ExtensionCatalogRelease]) -> StoreResult<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::backend::store::begin_immediate(&self.pool).await?;
         for release in releases {
             sqlx::query(
                 r#"

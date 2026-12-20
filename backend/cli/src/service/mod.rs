@@ -32,31 +32,50 @@ pub use conversation::ConversationSearchCliRequest;
 pub struct CliService {
     app_service: AppService,
     /// Independent provider control-plane service (`control_plane.sqlite`).
-    /// Held for the `aiwc provider` command tree (#381), which builds on #378.
-    provider_service: Arc<ProviderService>,
+    /// Initialized only when the command's `StartupIntent` requests it.
+    provider_service: Option<Arc<ProviderService>>,
 }
 
 impl CliService {
+    #[allow(dead_code)]
     pub async fn bootstrap() -> Result<Self> {
-        match AppService::open_for_engine().await {
-            Ok(app_service) => {
-                // #378: boot the provider control plane and make its execution
-                // bridge this process's single AgentExecutionPort so AI work no
-                // longer reads the legacy agent-market tables.
-                let providers = crate::provider_control_plane::bootstrap(
-                    MainDbManagedStreamPort::from_app_service(&app_service),
-                )
-                .await?;
-                if let Some(runtime) =
-                    asset_core::infrastructure::runtime::current_process_runtime()
-                {
-                    runtime.replace_execution_port(providers.execution_bridge.clone());
-                }
-                let app_service =
-                    app_service.with_execution_port(providers.execution_bridge.clone());
+        Self::bootstrap_with_intent(crate::commands::startup::StartupIntent::WRITABLE_WITH_CONTROL_PLANE)
+            .await
+    }
+
+    pub async fn bootstrap_with_intent(
+        intent: crate::commands::startup::StartupIntent,
+    ) -> Result<Self> {
+        use crate::commands::startup::{ControlPlaneMode, DbAccess};
+
+        let open_res = match intent.db {
+            DbAccess::ReadOnly => AppService::open_readonly_for_engine().await,
+            DbAccess::Writable => AppService::open_for_engine().await,
+            DbAccess::None => anyhow::bail!("internal error: bootstrap called for static command"),
+        };
+
+        match open_res {
+            Ok(mut app_service) => {
+                let provider_service = match intent.control_plane {
+                    ControlPlaneMode::Skip => None,
+                    ControlPlaneMode::Eager => {
+                        let providers = crate::provider_control_plane::bootstrap(
+                            MainDbManagedStreamPort::from_app_service(&app_service),
+                        )
+                        .await?;
+                        if let Some(runtime) =
+                            asset_core::infrastructure::runtime::current_process_runtime()
+                        {
+                            runtime.replace_execution_port(providers.execution_bridge.clone());
+                        }
+                        app_service =
+                            app_service.with_execution_port(providers.execution_bridge.clone());
+                        Some(providers.service)
+                    }
+                };
                 Ok(Self {
                     app_service,
-                    provider_service: providers.service,
+                    provider_service,
                 })
             }
             Err(err) => {
@@ -107,12 +126,20 @@ impl CliService {
 
     /// `aiwc provider` 操作门面（#381）。
     pub fn provider(&self) -> provider::ProviderOperations<'_> {
-        provider::ProviderOperations::new(&self.provider_service)
+        provider::ProviderOperations::new(
+            self.provider_service
+                .as_ref()
+                .expect("provider control plane must be bootstrapped for provider commands"),
+        )
     }
 
     /// `aiwc account` 控制面 Agent 账号资产门面（#420）。
     pub fn agent_account(&self) -> account_agent::AgentAccountOperations<'_> {
-        account_agent::AgentAccountOperations::new(&self.provider_service)
+        account_agent::AgentAccountOperations::new(
+            self.provider_service
+                .as_ref()
+                .expect("provider control plane must be bootstrapped for agent account commands"),
+        )
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {

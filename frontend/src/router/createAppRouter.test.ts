@@ -16,15 +16,20 @@ describe("createAppRouter", () => {
 describe("createAppRouter hover data preheat", () => {
   it("prefetches conversation adapters and sessions when preloading the sessions route", async () => {
     const prefetchQuery = vi.fn().mockResolvedValue(undefined);
+    const prefetchInfiniteQuery = vi.fn().mockResolvedValue(undefined);
     const router = createAppRouter("/skills/overview", {
-      queryClient: { prefetchQuery } as unknown as QueryClient,
+      queryClient: {
+        prefetchQuery,
+        prefetchInfiniteQuery,
+      } as unknown as QueryClient,
     });
 
     await router.preloadRoute({ to: "/conversations/sessions" });
 
-    const prefetchedKeys = prefetchQuery.mock.calls.map(
-      (call) => (call[0] as { queryKey: readonly unknown[] }).queryKey,
-    );
+    const prefetchedKeys = [
+      ...prefetchQuery.mock.calls,
+      ...prefetchInfiniteQuery.mock.calls,
+    ].map((call) => (call[0] as { queryKey: readonly unknown[] }).queryKey);
     expect(
       prefetchedKeys.some(
         (key) => key[0] === "conversations" && key[1] === "adapters",

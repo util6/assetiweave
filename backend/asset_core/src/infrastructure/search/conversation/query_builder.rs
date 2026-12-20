@@ -110,7 +110,6 @@ pub(super) fn build_card_query(
     }
 
     let jieba_tokens = tokens_for(index, JIEBA_TOKENIZER, query)?;
-    let default_tokens = tokens_for(index, "default", query)?;
     let mut lexical_branches = Vec::new();
     if !jieba_tokens.is_empty() {
         lexical_branches.push((
@@ -122,28 +121,14 @@ pub(super) fn build_card_query(
             )) as Box<dyn Query>,
         ));
     }
-    if !default_tokens.is_empty() {
-        lexical_branches.push((
-            Occur::Should,
-            Box::new(text_branch(
-                &default_tokens,
-                fields.content_en,
-                fields.prompt_title_en,
-            )) as Box<dyn Query>,
-        ));
-    }
     if lexical_branches.is_empty() {
         return Err(InfraError::Validation(
             "conversation search query has no searchable terms".to_string(),
         ));
     }
     let normalized = query.trim().to_lowercase();
-    if (2..=15).contains(&normalized.chars().count()) {
-        lexical_branches.push(text_should_clause(
-            fields.prompt_title_ngram,
-            &normalized,
-            0.6,
-        ));
+    if let Some(ngram_clause) = title_ngram_clause(fields.prompt_title_ngram, &normalized, 0.6) {
+        lexical_branches.push(ngram_clause);
     }
     clauses.push((Occur::Must, Box::new(BooleanQuery::new(lexical_branches))));
     Ok(BooleanQuery::new(clauses))
@@ -214,12 +199,60 @@ fn text_should_clause(
 ) -> (Occur, Box<dyn Query>) {
     let query = TermQuery::new(
         Term::from_field_text(field, value),
-        IndexRecordOption::WithFreqsAndPositions,
+        IndexRecordOption::WithFreqs,
     );
     (
         Occur::Should,
         Box::new(BoostQuery::new(Box::new(query), boost)),
     )
+}
+
+/// Compact 2/3-gram title substring matcher:
+/// - 2-char queries match the 2-gram term directly.
+/// - 3..=15-char queries require every sliding 3-gram window (`Occur::Must`)
+///   so interior substrings (e.g. `"antiv"`) match without storing 2..=15 ngrams.
+fn title_ngram_clause(
+    field: tantivy::schema::Field,
+    normalized: &str,
+    boost: f32,
+) -> Option<(Occur, Box<dyn Query>)> {
+    let chars: Vec<char> = normalized.chars().collect();
+    match chars.len() {
+        2 => {
+            let query = TermQuery::new(
+                Term::from_field_text(field, normalized),
+                IndexRecordOption::Basic,
+            );
+            Some((
+                Occur::Should,
+                Box::new(BoostQuery::new(Box::new(query), boost)),
+            ))
+        }
+        3..=15 => {
+            let mut must_terms: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+            let mut seen = BTreeSet::new();
+            for win in chars.windows(3) {
+                let gram: String = win.iter().collect();
+                if seen.insert(gram.clone()) {
+                    must_terms.push((
+                        Occur::Must,
+                        Box::new(TermQuery::new(
+                            Term::from_field_text(field, &gram),
+                            IndexRecordOption::Basic,
+                        )),
+                    ));
+                }
+            }
+            Some((
+                Occur::Should,
+                Box::new(BoostQuery::new(
+                    Box::new(BooleanQuery::new(must_terms)),
+                    boost,
+                )),
+            ))
+        }
+        _ => None,
+    }
 }
 
 fn text_branch(
@@ -291,29 +324,14 @@ pub(super) fn build_session_query(
             )) as Box<dyn Query>,
         ));
     }
-    let default_tokens = tokens_for(index, "default", query)?;
-    if !default_tokens.is_empty() {
-        lexical_branches.push((
-            Occur::Should,
-            Box::new(text_branch(
-                &default_tokens,
-                fields.content_en,
-                fields.session_title_en,
-            )) as Box<dyn Query>,
-        ));
-    }
     if lexical_branches.is_empty() {
         return Err(InfraError::Validation(
             "conversation search query has no searchable terms".to_string(),
         ));
     }
     let normalized = query.trim().to_lowercase();
-    if (2..=15).contains(&normalized.chars().count()) {
-        lexical_branches.push(text_should_clause(
-            fields.session_title_ngram,
-            &normalized,
-            0.6,
-        ));
+    if let Some(ngram_clause) = title_ngram_clause(fields.session_title_ngram, &normalized, 0.6) {
+        lexical_branches.push(ngram_clause);
     }
     clauses.push((Occur::Must, Box::new(BooleanQuery::new(lexical_branches))));
     Ok(BooleanQuery::new(clauses))

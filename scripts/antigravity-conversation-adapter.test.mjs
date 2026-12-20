@@ -937,7 +937,7 @@ test("Antigravity maintains unique execution ids across multiple tool calls in a
         type: "PLANNER_RESPONSE",
         status: "DONE",
         created_at: "2026-10-03T16:00:01Z",
-        tool_calls: [{ name: "run_command", args: { CommandLine: "git status", Cwd: "/app" } }],
+        tool_calls: [{ name: "run_command", args: { CommandLine: "cargo check", Cwd: "/app" } }],
       }),
       JSON.stringify({
         source: "MODEL",

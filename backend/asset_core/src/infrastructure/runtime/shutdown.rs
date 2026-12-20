@@ -29,6 +29,10 @@ impl ShutdownState {
         !self.shutdown_started.swap(true, Ordering::AcqRel)
     }
 
+    pub fn is_started(&self) -> bool {
+        self.shutdown_started.load(Ordering::Acquire)
+    }
+
     pub fn get_finished_report(&self) -> Option<ShutdownReport> {
         self.finished_report
             .lock()

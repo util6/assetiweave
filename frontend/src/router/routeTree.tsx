@@ -9,7 +9,7 @@ import {
 import { webAccountsQueryOptions } from "../app/query/accountQueries";
 import {
   conversationAdaptersQueryOptions,
-  conversationSessionsQueryOptions,
+  conversationSessionsInfiniteQueryOptions,
 } from "../app/query/conversationQueries";
 import { memoryRecentSnapshotQueryOptions } from "../app/query/memoryQueries";
 import { usageDashboardQueryOptions } from "../app/query/usageQueries";
@@ -347,8 +347,8 @@ function prefetchConversationBrowser(
     useConversationUiStore.getState().slices[recordKind];
   const sourceId = recordKind === "web" ? selectedWebSourceId : null;
   void queryClient.prefetchQuery(conversationAdaptersQueryOptions(recordKind));
-  void queryClient.prefetchQuery(
-    conversationSessionsQueryOptions(recordKind, query, sourceId),
+  void queryClient.prefetchInfiniteQuery(
+    conversationSessionsInfiniteQueryOptions(recordKind, query, sourceId),
   );
   if (recordKind === "web") {
     void queryClient.prefetchQuery(webAccountsQueryOptions());

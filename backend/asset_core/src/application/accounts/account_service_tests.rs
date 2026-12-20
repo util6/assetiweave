@@ -6,7 +6,6 @@ use crate::backend::domain::{
     CredentialCookieJar, WebBrowserEngine,
 };
 use crate::backend::infrastructure::path_utils::expand_path;
-use sqlx::AssertSqlSafe;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -91,20 +90,22 @@ fn web_create(site_id: &str, display_name: &str) -> AccountCreateParams {
 }
 
 async fn insert_web_record(service: &AppService, source_id: &str, adapter_id: &str, id: &str) {
-    let statement = sqlx::query(AssertSqlSafe(
-        "INSERT INTO web_record_sessions (\
-            id, source_id, adapter_id, external_id, title, missing, created_at, imported_at\
-         ) VALUES (?1, ?2, ?3, ?1, 'fixture conversation', 0, ?4, ?4)"
-            .to_string(),
-    ))
-    .bind(id)
-    .bind(source_id)
-    .bind(adapter_id)
-    .bind("2026-11-25T00:00:00Z");
-    statement
-        .execute(service.db.pool())
-        .await
-        .expect("insert web record session");
+    crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        service.db.pool(),
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: crate::backend::domain::ConversationRecordKind::Web,
+            id_hint: id,
+            source_id,
+            adapter_id,
+            external_id: id,
+            title: "fixture conversation",
+            created_at: "2026-11-25T00:00:00Z",
+            imported_at: "2026-11-25T00:00:00Z",
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("insert web record session");
 }
 
 async fn count_web_records(service: &AppService, source_id: &str) -> i64 {

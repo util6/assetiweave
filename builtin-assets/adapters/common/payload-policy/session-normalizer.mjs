@@ -143,6 +143,12 @@ function classifyShellCommandKind(command, cwd, metadata) {
   if (!command) return null;
   const ambient = formatAmbientShellCommand(command, cwd, metadata);
   if (ambient) {
+    if (
+      ambient.toolName === "git"
+      || (Array.isArray(ambient.toolNames) && ambient.toolNames.includes("git"))
+    ) {
+      return null;
+    }
     return ambient.executionKind === "search" ? "search" : "read";
   }
   if (isSkillFileTarget(command)) {
@@ -275,7 +281,8 @@ function applyOutcome(part, outcome) {
 
 function failureText(value) {
   return /(?:(?:^|\n)\s*(?:(?:The\s+)?command|Process)\s+exited\s+with\s+code|process exited with code|exit code|exited with status)\s*[:=]?\s*[1-9]\d*\b/i.test(value)
-    || /(?:^|\n)(?:error|failed|failure):\s+/i.test(value);
+    || /(?:^|\n)(?:error|failed|failure|fatal):\s+/i.test(value)
+    || /(?:^|\n)usage:\s+git\b/i.test(value);
 }
 
 function exitCodeFromText(value) {

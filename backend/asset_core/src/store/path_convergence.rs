@@ -19,51 +19,98 @@ use super::path_codec::normalize_path_for_storage;
 use crate::backend::store::{StoreError, StoreResult};
 
 /// 「应用状态」语义的单值路径列。
-const SCALAR_PATH_COLUMNS: [(&str, &str); 6] = [
-    ("skills", "stored_path"),
-    ("skill_sources", "root_path"),
-    ("skill_mount_targets", "target_dir"),
-    ("conversation_sessions", "project_path"),
-    ("conversation_sessions", "last_cwd"),
-    ("conversation_sessions", "source_locator"),
-];
-
-/// 承载结构化路径的 JSON 列：`(表, 列, 键, 是否同时处理 items[].键)`。
-const JSON_PATH_COLUMNS: [(&str, &str, &str, bool); 3] = [
-    ("conversation_turns", "process", "cwd", true),
-    ("web_record_turns", "process", "cwd", true),
-    ("conversation_parts", "attrs_json", "file_path", false),
+const SCALAR_PATH_COLUMNS: [(&str, &str, &str); 6] = [
+    ("skills", "rowid", "stored_path"),
+    ("skill_sources", "rowid", "root_path"),
+    ("skill_mount_targets", "rowid", "target_dir"),
+    ("conversation_sessions", "session_id", "project_path"),
+    ("conversation_sessions", "session_id", "last_cwd"),
+    ("conversation_sessions", "session_id", "source_locator"),
 ];
 
 /// `capability_meta_json.source_url` 单独列出：它既可能是本地目录也可能是 URL。
 const CAPABILITY_META_COLUMN: (&str, &str, &str) =
     ("app_extensions", "capability_meta_json", "source_url");
+/// 一次性路径收敛完成标记（不推进 `state_revisions`）。
+const PATH_CONVERGENCE_MARKER_ID: &str = "conversation.path_convergence_v1";
+const PATH_CONVERGENCE_VERSION: i64 = 1;
+
+async fn is_path_convergence_done(pool: &SqlitePool) -> StoreResult<bool> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(false);
+    }
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT settings_json FROM app_settings WHERE settings_id = ?1")
+            .bind(PATH_CONVERGENCE_MARKER_ID)
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?;
+    Ok(raw
+        .as_deref()
+        .and_then(|value| serde_json::from_str::<Value>(value).ok())
+        .is_some_and(|json| {
+            json.get("status").and_then(Value::as_str) == Some("done")
+                && json.get("version").and_then(Value::as_i64) == Some(PATH_CONVERGENCE_VERSION)
+        }))
+}
+
+async fn write_path_convergence_marker(pool: &SqlitePool) -> StoreResult<()> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(());
+    }
+    let payload = serde_json::json!({
+        "status": "done",
+        "version": PATH_CONVERGENCE_VERSION,
+        "completed_at": chrono::Utc::now().to_rfc3339(),
+    });
+    let mut tx = begin_immediate(pool).await?;
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET \
+            schema_version = excluded.schema_version, \
+            settings_json = excluded.settings_json, \
+            updated_at = excluded.updated_at",
+    )
+    .bind(PATH_CONVERGENCE_MARKER_ID)
+    .bind(payload.to_string())
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
+}
 
 pub(crate) async fn converge_portable_paths(pool: &SqlitePool) -> StoreResult<()> {
-    for (table, column) in SCALAR_PATH_COLUMNS {
-        converge_scalar_path_column(pool, table, column).await?;
+    if is_path_convergence_done(pool).await? {
+        return Ok(());
     }
-    for (table, column, key, nested) in JSON_PATH_COLUMNS {
-        converge_json_path_column(pool, table, column, key, nested).await?;
+    for (table, key_col, column) in SCALAR_PATH_COLUMNS {
+        converge_scalar_path_column(pool, table, key_col, column).await?;
     }
     let (table, column, key) = CAPABILITY_META_COLUMN;
     converge_json_path_column(pool, table, column, key, false).await?;
+    write_path_convergence_marker(pool).await?;
     Ok(())
 }
 
 async fn converge_scalar_path_column(
     pool: &SqlitePool,
     table: &str,
+    key_col: &str,
     column: &str,
 ) -> StoreResult<()> {
-    if !table_exists(pool, table).await? || !column_exists(pool, table, column).await? {
+    if !table_exists(pool, table).await?
+        || !column_exists(pool, table, column).await?
+        || (key_col != "rowid" && !column_exists(pool, table, key_col).await?)
+    {
         return Ok(());
     }
 
     // 只捞疑似主机绝对路径的行：`/` 开头覆盖 macOS / Linux，盘符覆盖 Windows。
     // 用 GLOB 而非 LIKE，避免 SQLite 的 ASCII 大小写不敏感把 `/users/` 误判成 `/Users/`。
     let statement = format!(
-        "SELECT rowid, {column} FROM {table} \
+        "SELECT {key_col}, {column} FROM {table} \
          WHERE {column} GLOB '/*' OR {column} GLOB '[A-Za-z]:*'"
     );
     let rows = sqlx::query(AssertSqlSafe(statement))
@@ -71,18 +118,47 @@ async fn converge_scalar_path_column(
         .await
         .map_err(StoreError::external)?;
 
-    let mut pending = Vec::new();
+    if key_col == "rowid" {
+        let mut pending = Vec::new();
+        for row in &rows {
+            let rowid: i64 = row.try_get(0).map_err(StoreError::external)?;
+            let stored: String = row.try_get(1).map_err(StoreError::external)?;
+            let Ok(portable) = normalize_path_for_storage(&stored) else {
+                continue;
+            };
+            if portable != stored {
+                pending.push((rowid, portable));
+            }
+        }
+        return write_pending(pool, table, column, pending).await;
+    }
+
+    let mut pending_blobs = Vec::new();
     for row in &rows {
-        let rowid: i64 = row.try_get(0).map_err(StoreError::external)?;
+        let key: Vec<u8> = row.try_get(0).map_err(StoreError::external)?;
         let stored: String = row.try_get(1).map_err(StoreError::external)?;
         let Ok(portable) = normalize_path_for_storage(&stored) else {
             continue;
         };
         if portable != stored {
-            pending.push((rowid, portable));
+            pending_blobs.push((key, portable));
         }
     }
-    write_pending(pool, table, column, pending).await
+    if pending_blobs.is_empty() {
+        return Ok(());
+    }
+    let upd_stmt = format!("UPDATE {table} SET {column} = ?1 WHERE {key_col} = ?2");
+    let mut tx = begin_immediate(pool).await?;
+    for (key, value) in pending_blobs {
+        sqlx::query(AssertSqlSafe(upd_stmt.clone()))
+            .bind(&value)
+            .bind(&key)
+            .execute(&mut *tx)
+            .await
+            .map_err(StoreError::external)?;
+    }
+    tx.commit().await.map_err(StoreError::external)?;
+    Ok(())
 }
 
 async fn converge_json_path_column(

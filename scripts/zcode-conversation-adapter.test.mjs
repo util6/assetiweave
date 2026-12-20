@@ -321,7 +321,7 @@ test("ZCode adapter is 100% self-contained when copied to an isolated temp direc
       type: "tool",
       callID: "call-iso-1",
       state: {
-        input: { command: "git status", workdir: "/tmp/isolated-repo" },
+        input: { command: "cargo check", workdir: "/tmp/isolated-repo" },
         output: "Chunk ID: 1\nProcess exited with code 0\nOutput:\non branch main",
         status: "completed",
         exitCode: 0,
@@ -418,7 +418,7 @@ test("ZCode adapter is 100% self-contained when copied to an isolated temp direc
     const diffParts = turn.parts.filter((p) => p.content_card?.kind === "zcode.file-change");
     const answerCardPart = turn.parts.find((p) => p.content_card?.kind === "zcode.answer");
     assert.ok(commandPart, "zcode.command part should exist");
-    assert.equal(commandPart.command, "git status");
+    assert.equal(commandPart.command, "cargo check");
     assert.equal(commandPart.status, "completed");
     assert.equal(commandPart.exit_code, 0);
     assert.equal(

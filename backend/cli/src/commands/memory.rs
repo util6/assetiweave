@@ -11,8 +11,11 @@ use crate::service::CliService;
 use anyhow::Result;
 use asset_core::domain::NodeStatus;
 
-pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_memory(
+    args: MemoryArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
         MemoryCommand::Recent(r) => match r.command {
             MemoryRecentCommand::Get(g) => {
@@ -66,10 +69,10 @@ pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()>
             }
         },
         MemoryCommand::Status(st) => {
-            handle_status(st, &service, format).await?;
+            handle_status(st, service, format).await?;
         }
         MemoryCommand::Commit(c) => {
-            memory_commit::handle_commit(*c, &service, format).await?;
+            memory_commit::handle_commit(*c, service, format).await?;
         }
         MemoryCommand::Watermark(w) => match w.command {
             MemoryWatermarkCommand::Check(chk) => {

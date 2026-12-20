@@ -349,6 +349,7 @@ dependencies = [
  "which",
  "workspace-hack",
  "zip",
+ "zstd",
 ]
 
 [[package]]

@@ -113,6 +113,7 @@ async fn ensure_system_skill_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
 
 async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
     for mut source in load_sources_sqlx(pool).await? {
+        let before = source.clone();
         if matches!(
             source.source_origin,
             crate::backend::domain::SourceOrigin::GitRepo
@@ -133,6 +134,9 @@ async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
                     &mut source,
                 );
             }
+        }
+        if source == before {
+            continue;
         }
         upsert_source_sqlx(pool, &source).await?;
     }

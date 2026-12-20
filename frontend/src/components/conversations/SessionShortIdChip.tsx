@@ -2,13 +2,13 @@ import type { Translator } from "../../i18n/I18nProvider";
 import { ShortIdChip, type ShortIdKind } from "../common/ShortIdChip";
 
 /**
- * 会话短 ID 胶囊：展示可直接在 Agent 侧使用的 8 位短 ID，点击即复制。
- * 短 ID 与 CLI / Outline 使用的片段保持一致（conversationIdFragment）。
+ * 会话短 ID 胶囊：优先展示后端下发的变长短 ID（8/9/10/12 位），缺失时回退 conversationIdFragment。
  */
 export function SessionShortIdChip({
   className = "",
   idKind = "session",
   sessionId,
+  shortId,
   size = "default",
   stopPropagation = false,
   t,
@@ -16,6 +16,7 @@ export function SessionShortIdChip({
   className?: string;
   idKind?: ShortIdKind;
   sessionId: string;
+  shortId?: string | null;
   size?: "default" | "sm";
   stopPropagation?: boolean;
   t: Translator;
@@ -25,6 +26,7 @@ export function SessionShortIdChip({
       className={className}
       id={sessionId}
       idKind={idKind}
+      shortId={shortId}
       size={size}
       stopPropagation={stopPropagation}
       t={t}

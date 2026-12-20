@@ -111,6 +111,11 @@ pub mod stages {
     pub const SKILL_MOUNT_PREFLIGHT: &str = "preflight";
     pub const SKILL_MOUNT_APPLY: &str = "apply";
     pub const SKILL_MOUNT_VERIFY: &str = "verify";
+
+    // 跨设备本地会话库无冲突 ATTACH DATABASE 合并 (#493 / ADR-0017)
+    pub const CONVERSATION_MERGE_PREFLIGHT: &str = "conversation_merge_preflight";
+    pub const CONVERSATION_MERGE_APPLY: &str = "conversation_merge_apply";
+    pub const CONVERSATION_MERGE_INDEX: &str = "conversation_merge_index";
 }
 
 /// 开放任务分类。

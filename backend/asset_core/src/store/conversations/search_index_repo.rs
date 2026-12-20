@@ -6,7 +6,7 @@ use chrono::Utc;
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-const CONVERSATION_SEARCH_SCHEMA_VERSION: i64 = 6;
+const CONVERSATION_SEARCH_SCHEMA_VERSION: i64 = 7;
 const CONVERSATION_SEARCH_TOKENIZER_VERSION: &str = "tantivy-jieba-0.20.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +71,26 @@ impl ConversationSearchIndexState {
     }
 }
 
+/// 纯只读查询会话搜索索引状态（绝不执行 INSERT，可在 `query_only=ON` 只读连接池上安全调用）。
+pub async fn load_conversation_search_index_state_sqlx(
+    pool: &SqlitePool,
+) -> StoreResult<Option<ConversationSearchIndexState>> {
+    let row = sqlx::query_as::<_, SearchIndexStateRow>(
+        r#"
+        SELECT index_instance_id, schema_version, tokenizer_version,
+               corpus_policy_version, source_revision, indexed_revision, active_generation, health,
+               document_count, size_bytes, active_size_bytes, total_disk_bytes,
+               orphan_generation_count, last_built_at, last_error,
+               lease_owner, lease_expires_at, updated_at
+        FROM conversation_search_index_state
+        WHERE id = 1
+        "#,
+    )
+    .fetch_optional(pool)
+    .await?;
+    row.map(map_search_index_state).transpose()
+}
+
 pub async fn load_or_create_conversation_search_index_state_sqlx(
     pool: &SqlitePool,
 ) -> StoreResult<ConversationSearchIndexState> {
@@ -94,20 +114,11 @@ pub async fn load_or_create_conversation_search_index_state_sqlx(
     .execute(pool)
     .await?;
 
-    let row = sqlx::query_as::<_, SearchIndexStateRow>(
-        r#"
-        SELECT index_instance_id, schema_version, tokenizer_version,
-               corpus_policy_version, source_revision, indexed_revision, active_generation, health,
-               document_count, size_bytes, active_size_bytes, total_disk_bytes,
-               orphan_generation_count, last_built_at, last_error,
-               lease_owner, lease_expires_at, updated_at
-        FROM conversation_search_index_state
-        WHERE id = 1
-        "#,
-    )
-    .fetch_one(pool)
-    .await?;
-    map_search_index_state(row)
+    load_conversation_search_index_state_sqlx(pool)
+        .await?
+        .ok_or_else(|| {
+            StoreError::external("conversation search index state row missing after insert")
+        })
 }
 
 #[allow(dead_code)]
@@ -207,7 +218,7 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     consumer_offset: Option<(&str, i64)>,
 ) -> StoreResult<bool> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let result = sqlx::query(
         r#"
         UPDATE conversation_search_index_state
@@ -260,7 +271,7 @@ pub async fn complete_conversation_search_index_advance_sqlx(
     consumer_offset: Option<(&str, i64)>,
 ) -> StoreResult<bool> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let result = sqlx::query(
         r#"
         UPDATE conversation_search_index_state

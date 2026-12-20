@@ -22,6 +22,9 @@ mod conversation_cleanup_cli_tests;
 #[path = "cli_tests/conversation_list_presync_cli_tests.rs"]
 mod conversation_list_presync_cli_tests;
 
+#[path = "cli_tests/conversation_merge_cli_tests.rs"]
+mod conversation_merge_cli_tests;
+
 #[path = "cli_tests/conversation_search_cli_tests.rs"]
 mod conversation_search_cli_tests;
 
@@ -40,6 +43,9 @@ mod json_gate_cli_tests;
 #[path = "cli_tests/provider_cli_tests.rs"]
 mod provider_cli_tests;
 
+#[path = "cli_tests/readonly_startup_cli_tests.rs"]
+mod readonly_startup_cli_tests;
+
 #[path = "cli_tests/skill_cli_tests.rs"]
 mod skill_cli_tests;
 
@@ -49,8 +55,20 @@ mod switch_mounts_cli_tests;
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI
     // invocations inside one test still share state when the scenario requires it.
-    static CLI_TEST_HOME: tempfile::TempDir = tempfile::tempdir()
-        .expect("create isolated CLI test home");
+    // Initialize once via a writable command (`doctor`) so read-only commands (#487)
+    // exercise a real initialized database rather than triggering the uninitialized guard.
+    static CLI_TEST_HOME: tempfile::TempDir = {
+        let dir = tempfile::tempdir().expect("create isolated CLI test home");
+        Command::cargo_bin("aiwc")
+            .expect("aiwc binary is built")
+            .env("HOME", dir.path())
+            .env("ASSETIWEAVE_HOME", dir.path())
+            .env("ASSETIWEAVE_DB_PATH", dir.path().join("app.db"))
+            .args(["doctor", "--format", "json"])
+            .assert()
+            .success();
+        dir
+    };
 }
 
 fn aiwc_command() -> Command {
@@ -3647,7 +3665,7 @@ fn conversation_data_compact_requires_confirmation_and_reports_health() {
     let json: Value = serde_json::from_str(&output).unwrap();
     assert!(json["data"]["page_count"].is_number(), "{json}");
     assert!(json["data"]["freelist_count"].is_number(), "{json}");
-    assert_eq!(json["data"]["auto_vacuum_mode"], 0);
+    assert_eq!(json["data"]["auto_vacuum_mode"], 2);
 
     let mut unconfirmed = aiwc_command();
     let assert = unconfirmed
@@ -3664,4 +3682,134 @@ fn conversation_data_compact_requires_confirmation_and_reports_health() {
             .contains("yes=true"),
         "{json}"
     );
+}
+
+#[test]
+fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_id() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&home).expect("create home");
+    let pool_path = temp.path().join("app.db");
+    let rt = tokio::runtime::Runtime::new().expect("rt");
+    let s1 = format!("conversation-session-cafe0001aa{}", "1".repeat(54));
+    let s2 = format!("conversation-session-cafe0001bb{}", "2".repeat(54));
+    let s3 = format!("conversation-session-9876543210{}", "3".repeat(54));
+
+    rt.block_on(async {
+        let db = asset_core::backend::store::database_pool::open_migrated_database(
+            &pool_path,
+            asset_core::backend::store::database_pool::DatabasePoolProfile::Cli,
+        )
+        .await
+        .expect("open db");
+        let w = db.write_pool().expect("write pool");
+        sqlx::query(
+            "INSERT INTO conversation_adapters \
+             (id, name, kind, version, enabled, trust_state, capabilities, input_kinds, card_kinds_json, created_at, updated_at) \
+             VALUES ('cli-ad', 'CLI', 'external', '1.0.0', 1, 'trusted', '[]', '[]', '[]', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z') \
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .execute(w)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_streams \
+             (id, adapter_id, name, kind, location, created_at, updated_at) \
+             VALUES ('cli-src', 'cli-ad', 'CLI', 'directory', '/tmp/cli', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z') \
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .execute(w)
+        .await
+        .unwrap();
+        for (id, ext, title) in [
+            (&s1, "e1", "Alpha Token Session"),
+            (&s2, "e2", "Beta SQL Session"),
+            (&s3, "e3", "Gamma Unique Session"),
+        ] {
+            asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+                w,
+                &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
+                    id_hint: id,
+                    source_id: "cli-src",
+                    adapter_id: "cli-ad",
+                    external_id: ext,
+                    title,
+                    created_at: "2026-12-20T00:00:00Z",
+                    imported_at: "2026-12-20T00:00:00Z",
+                    updated_at: Some("2026-12-20T00:00:00Z"),
+                    started_at: Some("2026-12-20T00:00:00Z"),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+        db.read_pool().close().await;
+        w.close().await;
+    });
+
+    // 1. Mixed-length batch (6-char + 12-char + full canonical ID) returns single-line compact JSON.
+    let batch_out = Command::cargo_bin("aiwc")
+        .expect("aiwc")
+        .env("HOME", &home)
+        .env("ASSETIWEAVE_HOME", &home)
+        .env("ASSETIWEAVE_DB_PATH", &pool_path)
+        .args([
+            "conversation",
+            "outline",
+            "987654",
+            "cafe0001aa11",
+            &s2,
+            "--layer",
+            "outline",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let raw = String::from_utf8(batch_out.get_output().stdout.clone()).unwrap();
+    let trimmed = raw.trim();
+    assert!(
+        !trimmed.contains('\n'),
+        "outline JSON must be compact single-line: {trimmed}"
+    );
+    let json: Value = serde_json::from_str(trimmed).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["level"], "batch");
+    assert_eq!(json["data"]["items"].as_array().unwrap().len(), 3);
+    assert_eq!(json["data"]["items"][0]["session_id"], "98765432");
+    assert_eq!(json["data"]["items"][1]["session_id"], "cafe0001a");
+    assert_eq!(json["data"]["items"][2]["session_id"], "cafe0001b");
+
+    // 2. Ambiguous prefix returns structured AMBIGUOUS_ID with unredacted titles & unique prefixes.
+    let ambig_out = Command::cargo_bin("aiwc")
+        .expect("aiwc")
+        .env("HOME", &home)
+        .env("ASSETIWEAVE_HOME", &home)
+        .env("ASSETIWEAVE_DB_PATH", &pool_path)
+        .args([
+            "conversation",
+            "outline",
+            "cafe0001",
+            "--layer",
+            "outline",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+    let ambig: Value =
+        serde_json::from_slice(&ambig_out.get_output().stdout).expect("ambiguous json");
+    assert_eq!(ambig["error"]["code"], "AMBIGUOUS_ID", "{ambig}");
+    let cands = ambig["error"]["details"]["candidates"].as_array().unwrap();
+    assert_eq!(cands.len(), 2, "{ambig}");
+    let titles: Vec<&str> = cands.iter().filter_map(|c| c["title"].as_str()).collect();
+    assert!(titles.contains(&"Alpha Token Session"), "{ambig}");
+    assert!(titles.contains(&"Beta SQL Session"), "{ambig}");
+    let mut mins: Vec<&str> = cands
+        .iter()
+        .filter_map(|c| c["min_unique_prefix"].as_str())
+        .collect();
+    mins.sort();
+    assert_eq!(mins, vec!["cafe0001a", "cafe0001b"], "{ambig}");
 }

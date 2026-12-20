@@ -3,13 +3,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::backend::domain::conversations::triad::{split_normalized_turn, TriadPart, TurnProcess};
+use crate::backend::domain::conversations::id::{
+    derive_turn_id, split_session_id_for_storage, SessionIdBytes, SessionIdTail,
+};
+use crate::backend::domain::conversations::triad::{split_normalized_turn, TurnProcess};
+use crate::backend::domain::conversations::turn_doc::{
+    compute_turn_metrics, StoredTurnPart, TurnDocV1,
+};
 use crate::backend::domain::conversations::NormalizedConversationPart;
+use crate::backend::domain::TurnUsage;
 use crate::backend::store::conversations::snapshot::{
     fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx_tx,
     prepare_session_snapshot, replace_session_snapshot_sqlx_tx, restore_turn_parts,
     ExistingTurnSnapshot, PreparedTurn,
 };
+use crate::backend::store::conversations::three_tier::{
+    build_session_canonical_id, extract_part_index_entries, turn_write::compute_turn_content_hash,
+    update_reprojected_turn_doc_tx, ThreeTierTables,
+};
+use sqlx::Row;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReprojectStoredTurnPayload {
@@ -51,7 +63,7 @@ pub async fn load_sessions_for_reprojection_sqlx(
 ) -> StoreResult<Vec<StoredSessionReprojectionOrigin>> {
     let rows = sqlx::query(
         r#"
-        SELECT id, source_id, adapter_id, external_id, title, project_path,
+        SELECT session_id, id_hash_tail, source_id, adapter_id, external_id, title, project_path,
                started_at, updated_at, source_locator, source_fingerprint,
                missing, created_at, imported_at, execution_origin,
                execution_purpose, user_visible, last_cwd
@@ -66,24 +78,67 @@ pub async fn load_sessions_for_reprojection_sqlx(
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;
-    let sessions: Vec<ConversationSession> = rows
-        .iter()
-        .map(map_sqlx_conversation_session)
-        .collect::<StoreResult<Vec<_>>>()?;
+    let mut sessions = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) else {
+            continue;
+        };
+        sessions.push(ConversationSession {
+            id: build_session_canonical_id(ConversationRecordKind::Session, &head, &tail),
+            source_id: row.try_get("source_id").map_err(StoreError::external)?,
+            adapter_id: row.try_get("adapter_id").map_err(StoreError::external)?,
+            external_id: row.try_get("external_id").map_err(StoreError::external)?,
+            title: row.try_get("title").map_err(StoreError::external)?,
+            project_path: row.try_get("project_path").map_err(StoreError::external)?,
+            started_at: row.try_get("started_at").map_err(StoreError::external)?,
+            updated_at: row.try_get("updated_at").map_err(StoreError::external)?,
+            source_locator: row
+                .try_get("source_locator")
+                .map_err(StoreError::external)?,
+            source_fingerprint: row
+                .try_get("source_fingerprint")
+                .map_err(StoreError::external)?,
+            missing: row
+                .try_get::<i64, _>("missing")
+                .map_err(StoreError::external)?
+                != 0,
+            created_at: row.try_get("created_at").map_err(StoreError::external)?,
+            imported_at: row.try_get("imported_at").map_err(StoreError::external)?,
+            execution_origin: row
+                .try_get::<Option<String>, _>("execution_origin")
+                .map_err(StoreError::external)?
+                .unwrap_or_else(|| "user".to_string()),
+            execution_purpose: row
+                .try_get("execution_purpose")
+                .map_err(StoreError::external)?,
+            user_visible: row
+                .try_get::<Option<i64>, _>("user_visible")
+                .map_err(StoreError::external)?
+                .map(|v| v != 0)
+                .unwrap_or(true),
+            last_cwd: row.try_get("last_cwd").map_err(StoreError::external)?,
+        });
+    }
 
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
-    let tables = ConversationRecordKind::Session.record_tables();
+    let tables = ThreeTierTables::for_kind(ConversationRecordKind::Session);
     let mut loaded = Vec::new();
     for session in sessions {
         if exclude_session_ids.contains(&session.id) {
             continue;
         }
+        let mut tx = crate::backend::store::begin_read_snapshot(pool).await?;
         let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
             &mut tx,
             ConversationRecordKind::Session,
             &session.id,
         )
         .await?;
+        tx.commit().await.map_err(StoreError::external)?;
         if existing_turns.is_empty() {
             continue;
         }
@@ -123,7 +178,6 @@ pub async fn load_sessions_for_reprojection_sqlx(
             payload,
         });
     }
-    tx.commit().await.map_err(StoreError::external)?;
     Ok(loaded)
 }
 
@@ -141,30 +195,6 @@ fn normalized_part_from_stored(part: &ConversationPart) -> NormalizedConversatio
         source_execution_id: part.source_execution_id.clone(),
         content_card: part.content_card.clone(),
         metadata_json: part.metadata_json.clone(),
-    }
-}
-
-fn migrate_part_translations(old_parts: &[TriadPart], new_parts: &mut [TriadPart]) {
-    for part in new_parts.iter_mut() {
-        if part.translated_text.is_some() {
-            continue;
-        }
-        if let Some(matched) = old_parts.iter().find(|op| {
-            op.translated_text.is_some() && op.kind == part.kind && op.content == part.content
-        }) {
-            part.translated_text = matched.translated_text.clone();
-        } else if part
-            .content
-            .as_deref()
-            .is_some_and(|c| !c.trim().is_empty())
-        {
-            if let Some(matched) = old_parts
-                .iter()
-                .find(|op| op.translated_text.is_some() && op.content == part.content)
-            {
-                part.translated_text = matched.translated_text.clone();
-            }
-        }
     }
 }
 
@@ -212,29 +242,15 @@ fn build_reprojected_prepared_turns(
             .as_deref()
             .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok())
             .unwrap_or_default();
-        let old_items = merged_process.items.clone();
-        let mut next_items = triad
+        merged_process.items = triad
             .process
             .map(|proc_val| proc_val.items)
             .unwrap_or_default();
-        for item in &mut next_items {
-            if item.translated_text.is_some() {
-                continue;
-            }
-            if let Some(matched) = old_items
-                .iter()
-                .find(|oi| oi.translated_text.is_some() && oi.content == item.content)
-            {
-                item.translated_text = matched.translated_text.clone();
-            }
-        }
-        merged_process.items = next_items;
         fold_turn_process_paths(&mut merged_process);
         let next_process_json = (!merged_process.is_empty())
             .then(|| serde_json::to_string(&merged_process).unwrap_or_default());
 
-        let mut next_parts = fold_part_attrs_paths(triad.parts);
-        migrate_part_translations(&orig_turn.parts, &mut next_parts);
+        let next_parts = fold_part_attrs_paths(triad.parts);
 
         if next_process_json != orig_turn.turn.process || next_parts != orig_turn.parts {
             any_changed = true;
@@ -288,14 +304,82 @@ pub async fn apply_reprojected_sessions_sqlx(
             }
         };
 
+        // Reprojection touches ONLY `*_turn_docs`, `*_part_index`, and derived hot
+        // columns on `*_turns` + `*_sessions.detail_chars` (zero writes to QA or translations).
+        let (session_id, _) = split_session_id_for_storage(
+            &origin.session.id,
+            &origin.session.source_id,
+            &origin.session.external_id,
+        );
+        let tables = ThreeTierTables::for_kind(ConversationRecordKind::Session);
         let mut tx = begin_immediate_with_retry(pool, 8).await?;
-        replace_session_snapshot_sqlx_tx(
-            &mut tx,
-            ConversationRecordKind::Session,
-            &origin.session,
-            &prepared,
+        for entry in &prepared {
+            let process_opt = entry
+                .turn
+                .process
+                .as_deref()
+                .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok())
+                .filter(|p| !p.is_empty());
+            let stored_parts: Vec<StoredTurnPart> = entry
+                .parts
+                .iter()
+                .map(StoredTurnPart::from_triad_part)
+                .collect();
+            let metrics = compute_turn_metrics(
+                &entry.turn.prompt,
+                entry.turn.response.as_deref(),
+                process_opt.as_ref(),
+                &stored_parts,
+            );
+            let doc = TurnDocV1 {
+                process: process_opt,
+                parts: stored_parts,
+            };
+            let canonical_turn_id = derive_turn_id(
+                tables.turn_id_prefix,
+                &origin.session.id,
+                entry.turn.turn_index,
+            );
+            let usage_json = entry.turn.usage.as_ref().and_then(TurnUsage::encode_json);
+            let content_hash = compute_turn_content_hash(
+                &canonical_turn_id,
+                entry.turn.turn_index,
+                &entry.turn.prompt,
+                entry.turn.response.as_deref(),
+                &entry.turn.started_at,
+                entry.turn.ended_at.as_deref(),
+                entry.turn.model.as_deref(),
+                usage_json.as_deref(),
+                &doc,
+            );
+            let part_index_entries = extract_part_index_entries(
+                ConversationRecordKind::Session,
+                &canonical_turn_id,
+                doc.process.as_ref(),
+                &doc.parts,
+                metrics.answer_part_idx,
+            );
+            update_reprojected_turn_doc_tx(
+                &mut tx,
+                ConversationRecordKind::Session,
+                &session_id,
+                entry.turn.turn_index,
+                &doc,
+                metrics,
+                &content_hash,
+                &part_index_entries,
+            )
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE conversation_sessions \
+             SET detail_chars = (SELECT COALESCE(SUM(detail_chars), 0) FROM conversation_turns WHERE session_id = ?1) \
+             WHERE session_id = ?1",
         )
-        .await?;
+        .bind(session_id.as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::external)?;
         tx.commit().await.map_err(StoreError::external)?;
         report.updated_sessions += 1;
         changed_by_source
@@ -307,6 +391,11 @@ pub async fn apply_reprojected_sessions_sqlx(
     if !changed_by_source.is_empty() {
         let now = Utc::now().to_rfc3339();
         let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut final_tx,
+            crate::backend::domain::StateDomain::Conversations,
+        )
+        .await?;
         let revision =
             super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx).await?;
         for (source_id, session_ids) in changed_by_source {
@@ -339,7 +428,7 @@ pub async fn reproject_conversation_session_sqlx(
     projection_version: Option<u32>,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
 
     let session = conversation_session_from_normalized(source, normalized, &now);
     let prepared = prepare_session_snapshot(

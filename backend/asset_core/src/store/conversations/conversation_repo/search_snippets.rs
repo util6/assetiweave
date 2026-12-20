@@ -29,9 +29,11 @@ pub(super) fn push_search_hit_if_matching(
         return;
     }
     let matched_by_id = id_fragment.is_some_and(|fragment| {
-        related_ids
-            .iter()
-            .any(|value| crate::backend::domain::conversation_id_fragment(value) == fragment)
+        related_ids.iter().any(|value| {
+            crate::backend::domain::conversation_id_hex_digest(value)
+                .is_some_and(|hex| hex.starts_with(fragment))
+                || value.to_ascii_lowercase().starts_with(fragment)
+        })
     });
     if !matched_by_id && !text.to_lowercase().contains(needle) {
         return;

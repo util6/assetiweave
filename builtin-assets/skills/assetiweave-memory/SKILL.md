@@ -39,13 +39,14 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 用户的使用场景分为两种入口，**两者必须最终无缝汇入三档逐级取证链路**：
 
 1. **入口 A：精确短 ID 入口 (Direct Short-ID Entry)**
-   - 当用户 Prompt、问题输入或记忆锚点中已提供 8 位十六进制短 ID（例如 `dff13ef0`）或完整 Session/Turn/Card ID 时（支持一次传入 1 个或多个 ID）：
-   - **直接调用**骨架还原命令（推荐 L1 骨架档）；仅当该会话是刚刚产生、可能尚未落库时，才先补一次 `aiwc conversation sync --incremental --format json`：
+   - 当用户 Prompt、问题输入或记忆锚点中已提供变长十六进制短 ID（Session/Turn 默认 8 位，遇撞局部自动延伸至 9–10+ 位；Card 默认 12 位；`outline` 支持单次混传 6–64 位长短不一的 Session / Turn / Card 前缀）或完整 ID 时：
+   - **直接调用**骨架还原命令（推荐 L1 骨架档，单行紧凑 JSON，读时自动折叠剥离 `AGENTS.md` / `<codex_internal_context>` / `<environment_context>` 等重复系统指令壳，剥壳后总 QA ≤ 48 KiB 时全文不截断一次直出）：
      ```bash
      aiwc conversation outline <id1> [<id2> ...] --layer outline --format json
      # 需要刚落盘的最新记录时，才在前面加一行：
      # aiwc conversation sync --incremental --format json
      ```
+   - 若返回 `error.code == "AMBIGUOUS_ID"`，直接读取 `error.details.candidates[*].min_unique_prefix` 与 `title` 精确消歧重查，**严禁猜测**。
 
 2. **入口 B：自然语言模糊回忆与近期工作入口 (Natural Language Recall Entry · 用户核心场景)**
    - 当用户用自然语言提问回忆历史事实、近期研发进展、待探索悬空分支或排查经过时：
@@ -111,24 +112,24 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 
 所有骨架统一为 `{"columns": [...], "rows": [[...]]}`：列名只声明一次，行是**定长元组数组**。必须严格按 **columns 的列序**取值。
 
-#### 1. 三档探索协议（`--layer` 参数体系）
-通过 `--layer <LAYER>` 获得最精确、体积可控的信息阶梯：
-- **`--layer outline`（L1 骨架档，主力首选，5 列）**：
+#### 1. 1–2 跳探索协议（`--layer` 参数体系）
+`aiwc conversation outline` 输出**单行紧凑 JSON**，并在读时自动剥离/折叠 `AGENTS.md`、`<codex_internal_context>`、`<environment_context>`、`<t3_code_instructions>` 等重复宿主系统壳（数据库原文与 `card get` 保持 100% 原样）。通过 `--layer <LAYER>` 实现 1–2 跳精准取证：
+- **`--layer outline`（L1 自适应 QA 档，主力首选，5 列）**：
   `turns.columns = ["index", "turn_id", "prompt", "answer", "started_at"]`
-  返回问答摘要与真实轮次时间戳，不带任何过程卡片噪音，防爆上下文。
+  剥壳后会话总 QA ≤ **48 KiB** 时，所有 `answer` 全文**不截断一次直出**（大多数回忆任务 **1 跳即可定论**）；超过 48 KiB 时按会话预算动态裁剪，并在省略标记旁直接给出 `answer_card_id`（12 位短 ID）与 `detail_chars`，便于第 2 跳按需单卡补查，**不默认倾倒过程包**。
 - **`--layer process`（L2 精炼过程档，6 列）**：
   `turns.columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
   `activities` 精炼收录关键开发行为：`file_change`（改动文件路径）、`plan`（执行计划）、`command`（运行命令及退出状态）、`subagent`（子代理委派）。**已全面过滤掉只读读文件/搜索等 `ambient` 噪音及 `result` 大文本**。
 - **`--layer detail`（L3 细节探查档，6 列）**：
   `turns.columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
-  完整包含 `ambient`（只读环境探查/搜索）与 `result` 卡片及详细内容。用于深入排查特定文件上下文。
+  完整包含 `ambient`（只读环境探查/搜索）与 `result` 卡片及详细内容。仅在必须排查底层上下文时调用。
 
 > **兼容开关说明**：传统详细度开关（`--prompts`、`--full`）与 `--layer` 互斥，在新代码与日常取证中**推荐统一使用 `--layer` 体系**。
 
 列语义说明：
 - `index`：**1-based** 轮次序号。
-- `turn_id`：8 位轮次短 ID。
-- `prompt`：轮次起始触发输入（中性概念，不绑定 User）。
+- `turn_id`：变长轮次短 ID（默认 8 位，遇撞局部延伸至 9–10+ 位）。
+- `prompt`：读时剥离系统壳后的轮次起始触发输入（纯壳轮次折叠为 `[folded: ...]`）。
 - `activities`：该轮关键活动的精炼摘要（如 `["src/db.rs", "cargo check", "Subagent(auth -> 4a7c2b)"]`）。
 - `cards`：该轮卡片总数量（整数）。
 - `started_at`：该交互轮次真实的开始时间戳（RFC3339）。
@@ -147,26 +148,21 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 ```
 
 #### 3. 单卡精确直读（`conversation card get`）
-顶层字段：`card_id`、`session_id`、`turn_id`、`kind`、`command_label`、`status`、`chars`、`content`。配合 `--raw` 可直接获取纯文本。
+顶层字段：`card_id`（默认 12 位短 ID）、`session_id`、`turn_id`、`kind`、`command_label`、`status`、`chars`、`content`。配合 `--raw` 可直接获取纯文本。支持 6–64 位变长前缀；遇歧义返回 `AMBIGUOUS_ID` 及候选 `min_unique_prefix` 与 `title`。
 
 ---
 
-### 三档逐级取证梯级 (3-Tier Progressive Evidence Protocol)
+### 1–2 跳渐进取证范式 (1–2 Hop Progressive Evidence Protocol)
 
-1. **Tier 1 · 会话全景骨架**：
-   `aiwc conversation outline <session-id> --layer outline --format json`
-   扫描 `prompt` 与 `answer` 摘要及 `started_at` 时间戳。多数事实追溯与方案回顾在此即可定论。
-2. **Tier 2 · 精炼过程核实**：
-   若仅凭问答无法确认改了哪些文件或运行了哪些命令，升级调用：
-   `aiwc conversation outline <session-id> --layer process --format json`
-   查看 `activities` 中的精炼操作轨迹（文件变动、命令、子代理委派）。
-3. **Tier 3 · 深入下钻与环境探查**：
-   仅在需要查看完整卡片正文、只读读文件/搜索记录（`ambient`）或排查深层原因时调用：
-   ```bash
-   aiwc conversation outline <session-id> --layer detail --format json
-   aiwc conversation card get <card-id> --format json
-   ```
-   查完即止，严禁无节制拉取海量正文。
+1. **Hop 1 · 自适应完整 QA 直达**：
+   `aiwc conversation outline <session-id...> --layer outline --format json`
+   单行紧凑 JSON，自动剥离 `AGENTS.md` 等宿主指令壳；总 QA ≤ 48 KiB 时全文无截断一次返回，绝大多数事实回顾 **1 跳收工**。
+2. **Hop 2 · 按需单卡补查或精炼过程核实**：
+   - 若超长会话触发了 48 KiB 预算裁剪，直接依据省略标记里给出的 `answer_card_id`（12 位）精确补读：
+     `aiwc conversation card get <answer_card_id> --raw`
+   - 若仅凭问答无法确认改了哪些文件或运行了哪些命令，才调用：
+     `aiwc conversation outline <session-id> --layer process --format json`
+   - **仅在排查深层工具输出或原始壳内容时**才下钻 `--layer detail`；严禁盲目全量倾倒 `detail`。
 
 ---
 

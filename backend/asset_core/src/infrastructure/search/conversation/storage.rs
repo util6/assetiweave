@@ -1,16 +1,196 @@
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::Instant,
 };
 
 use sha2::{Digest, Sha256};
+use tantivy::IndexWriter;
 use uuid::Uuid;
 
-use super::engine::{ConversationCardQuery, ConversationSearchDocument, DiskConversationIndex};
+use super::engine::{
+    build_document, ConversationCardQuery, ConversationSearchDocument, DiskConversationIndex,
+    REBUILD_WRITER_HEAP_BYTES,
+};
 use crate::backend::{
     domain::ConversationSearchMatches,
     infrastructure::error::{InfraError, InfraResult},
 };
+
+const READER_CACHE_MAX_ENTRIES: usize = 4;
+
+struct CachedIndexEntry {
+    index: Arc<DiskConversationIndex>,
+    last_used: Instant,
+}
+
+#[derive(Default)]
+struct ReaderCacheState {
+    entries: HashMap<PathBuf, CachedIndexEntry>,
+    evicted_epochs: HashMap<PathBuf, u64>,
+    epoch: u64,
+}
+
+fn reader_cache() -> &'static Mutex<ReaderCacheState> {
+    static CACHE: OnceLock<Mutex<ReaderCacheState>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ReaderCacheState::default()))
+}
+
+fn normalize_cache_key(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub(super) fn open_cached_index(path: &Path) -> InfraResult<Arc<DiskConversationIndex>> {
+    let key = normalize_cache_key(path);
+    let open_epoch = {
+        let mut state = reader_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = state.entries.get_mut(&key) {
+            entry.last_used = Instant::now();
+            return Ok(entry.index.clone());
+        }
+        state.epoch
+    };
+    let opened = Arc::new(DiskConversationIndex::open(path)?);
+    if path.is_dir() {
+        let mut state = reader_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let evicted_at = state.evicted_epochs.get(&key).copied().unwrap_or(0);
+        if evicted_at <= open_epoch {
+            if state.entries.len() >= READER_CACHE_MAX_ENTRIES {
+                if let Some(oldest_key) = state
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone())
+                {
+                    state.entries.remove(&oldest_key);
+                }
+            }
+            state.entries.insert(
+                key,
+                CachedIndexEntry {
+                    index: opened.clone(),
+                    last_used: Instant::now(),
+                },
+            );
+        }
+    }
+    Ok(opened)
+}
+
+/// Drops any cached `IndexReader` for `path` so deleted generation directories
+/// release file handles (critical on Windows) and resident memory promptly.
+pub fn evict_cached_index(path: &Path) {
+    let key = normalize_cache_key(path);
+    let mut state = reader_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.epoch = state.epoch.saturating_add(1);
+    let epoch = state.epoch;
+    if state.evicted_epochs.len() > 64 {
+        state.evicted_epochs.clear();
+    }
+    state.evicted_epochs.insert(key.clone(), epoch);
+    state.entries.remove(&key);
+    if path != key.as_path() {
+        state.evicted_epochs.insert(path.to_path_buf(), epoch);
+        state.entries.remove(path);
+    }
+}
+
+/// Streaming builder for a full search index generation (#490).
+/// Keeps peak memory bounded by writing 50-session batches straight into Tantivy.
+pub struct StreamingIndexGeneration {
+    generation: String,
+    temporary_path: PathBuf,
+    generation_path: PathBuf,
+    disk: Option<DiskConversationIndex>,
+    writer: Option<IndexWriter>,
+    document_count: i64,
+    finished: bool,
+}
+
+impl StreamingIndexGeneration {
+    pub fn create(root: &Path) -> InfraResult<Self> {
+        fs::create_dir_all(root)?;
+        set_private_directory_permissions(root)?;
+        let generation = format!("generation-{}", Uuid::new_v4());
+        let temporary_path = root.join(format!("{generation}.tmp"));
+        let generation_path = root.join(&generation);
+        let disk = DiskConversationIndex::create(&temporary_path)?;
+        set_private_directory_permissions(&temporary_path)?;
+        let writer = disk.create_writer(REBUILD_WRITER_HEAP_BYTES)?;
+        Ok(Self {
+            generation,
+            temporary_path,
+            generation_path,
+            disk: Some(disk),
+            writer: Some(writer),
+            document_count: 0,
+            finished: false,
+        })
+    }
+
+    pub fn add_documents(&mut self, documents: &[ConversationSearchDocument]) -> InfraResult<()> {
+        let disk = self
+            .disk
+            .as_ref()
+            .ok_or_else(|| InfraError::External("streaming index already closed".to_string()))?;
+        let writer = self
+            .writer
+            .as_mut()
+            .ok_or_else(|| InfraError::External("streaming index writer already closed".to_string()))?;
+        for item in documents {
+            writer
+                .add_document(build_document(&disk.fields, item))
+                .map_err(InfraError::external)?;
+        }
+        self.document_count = self
+            .document_count
+            .saturating_add(i64::try_from(documents.len()).unwrap_or(i64::MAX));
+        Ok(())
+    }
+
+    pub fn finish(
+        mut self,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+    ) -> InfraResult<MaterializedGeneration> {
+        ensure_rebuild_not_cancelled(cancellation)?;
+        if let Some(mut writer) = self.writer.take() {
+            writer.commit().map_err(InfraError::external)?;
+            if let Err(err) = writer.wait_merging_threads() {
+                tracing::warn!(error = %err, "failed to join Tantivy merging threads during rebuild");
+            }
+        }
+        drop(self.disk.take());
+        ensure_rebuild_not_cancelled(cancellation)?;
+        let size_bytes = directory_size(&self.temporary_path, cancellation)?;
+        fs::rename(&self.temporary_path, &self.generation_path)?;
+        self.finished = true;
+        Ok(MaterializedGeneration {
+            generation: self.generation.clone(),
+            generation_path: self.generation_path.clone(),
+            document_count: self.document_count,
+            size_bytes,
+        })
+    }
+}
+
+impl Drop for StreamingIndexGeneration {
+    fn drop(&mut self) {
+        if !self.finished {
+            drop(self.writer.take());
+            drop(self.disk.take());
+            evict_cached_index(&self.temporary_path);
+            let _ = fs::remove_dir_all(&self.temporary_path);
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct MaterializedGeneration {
@@ -208,54 +388,23 @@ pub async fn materialize_index_generation(
     cancellation: Option<&tokio_util::sync::CancellationToken>,
 ) -> InfraResult<MaterializedGeneration> {
     ensure_rebuild_not_cancelled(cancellation)?;
-    fs::create_dir_all(root)?;
-    set_private_directory_permissions(root)?;
-    let generation = format!("generation-{}", Uuid::new_v4());
-    let temporary_path = root.join(format!("{generation}.tmp"));
-    let generation_path = root.join(&generation);
-
+    let root = root.to_path_buf();
     let cancellation_clone = cancellation.cloned();
-    let temporary_path_clone = temporary_path.clone();
-    let generation_path_clone = generation_path.clone();
-
-    let build_result = tokio::task::spawn_blocking(move || {
-        let index = DiskConversationIndex::create(&temporary_path_clone)?;
-        set_private_directory_permissions(&temporary_path_clone)?;
-        index.replace_documents_with_checkpoint(&documents, &mut || {
-            ensure_rebuild_not_cancelled(cancellation_clone.as_ref())
-        })?;
-        drop(index);
+    tokio::task::spawn_blocking(move || {
+        let mut builder = StreamingIndexGeneration::create(&root)?;
         ensure_rebuild_not_cancelled(cancellation_clone.as_ref())?;
-        fs::rename(&temporary_path_clone, &generation_path_clone)?;
-        let size_bytes = directory_size(&generation_path_clone, cancellation_clone.as_ref())?;
-        let document_count = i64::try_from(documents.len()).map_err(|_| {
-            InfraError::External("conversation search document count overflow".to_string())
-        })?;
-        Ok::<_, InfraError>((document_count, size_bytes))
+        builder.add_documents(&documents)?;
+        builder.finish(cancellation_clone.as_ref())
     })
     .await
-    .map_err(|e| InfraError::External(e.to_string()))?;
-
-    match build_result {
-        Ok((document_count, size_bytes)) => Ok(MaterializedGeneration {
-            generation,
-            generation_path,
-            document_count,
-            size_bytes,
-        }),
-        Err(err) => {
-            let _ = fs::remove_dir_all(&temporary_path);
-            let _ = fs::remove_dir_all(&generation_path);
-            Err(err)
-        }
-    }
+    .map_err(|e| InfraError::External(e.to_string()))?
 }
 
 pub fn search_generation_index(
     index_path: &Path,
     query: &ConversationCardQuery,
 ) -> InfraResult<ConversationSearchMatches> {
-    let index = DiskConversationIndex::open(index_path)?;
+    let index = open_cached_index(index_path)?;
     index.search_cards(query)
 }
 
@@ -268,7 +417,7 @@ pub fn apply_session_documents_to_generation(
     session_ids: &[String],
     documents: &[ConversationSearchDocument],
 ) -> InfraResult<(i64, i64)> {
-    let index = DiskConversationIndex::open(index_path)?;
+    let index = open_cached_index(index_path)?;
     let document_count = index.apply_session_documents(session_ids, documents)?;
     let size_bytes = directory_size(index_path, None)?;
     Ok((document_count, size_bytes))
@@ -278,7 +427,7 @@ pub fn search_generation_session_ids(
     index_path: &Path,
     query: &super::engine::ConversationSessionQuery,
 ) -> InfraResult<Vec<String>> {
-    let index = DiskConversationIndex::open(index_path)?;
+    let index = open_cached_index(index_path)?;
     index.search_session_ids(query)
 }
 

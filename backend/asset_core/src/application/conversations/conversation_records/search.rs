@@ -54,14 +54,14 @@ impl AppService {
             normalize_conversation_record_kind(params.record_kind.as_deref())?;
         let limit = params.limit.unwrap_or(50).clamp(1, 500);
         let offset = params.offset.unwrap_or(0);
-        let pool = self.pool();
+        let pool = self.read_pool();
         let adapter_id = params.adapter_id.clone();
         let source_id = params.source_id.clone();
         let (allowed_session_ids, incremental_match_by_session, incremental_scope) =
             if let Some(recent_runs) = recent_run_limit {
-                let recent_sessions: Vec<(String, String, String)> = sqlx::query_as(
+                let raw_sessions: Vec<(Vec<u8>, Vec<u8>, String, String)> = sqlx::query_as(
                     r#"
-                    SELECT id, created_at, imported_at
+                    SELECT session_id, id_hash_tail, created_at, imported_at
                     FROM conversation_sessions
                     WHERE (?1 IS NULL OR adapter_id = ?1)
                       AND (?2 IS NULL OR source_id = ?2)
@@ -73,6 +73,22 @@ impl AppService {
                 .fetch_all(pool)
                 .await
                 .map_err(AppError::external)?;
+                let recent_sessions: Vec<(String, String, String)> = raw_sessions
+                    .into_iter()
+                    .filter_map(|(sid, tail, created_at, imported_at)| {
+                        let head = <[u8; 16]>::try_from(sid.as_slice()).ok()?;
+                        let tail = <[u8; 16]>::try_from(tail.as_slice()).ok()?;
+                        Some((
+                            crate::backend::domain::conversations::id::format_canonical_session_id(
+                                crate::backend::domain::ConversationRecordKind::Session,
+                                &head,
+                                &tail,
+                            ),
+                            created_at,
+                            imported_at,
+                        ))
+                    })
+                    .collect();
 
                 let mut distinct_run_timestamps = Vec::new();
                 for (_, _, imported_at) in &recent_sessions {
@@ -166,8 +182,9 @@ impl AppService {
             && until.is_none()
             && !timeline
         {
-            crate::backend::application::conversations::conversation_search::search_ready_conversation_index(
+            crate::backend::application::conversations::conversation_search::search_ready_conversation_index_with_pools(
                 pool,
+                self.db.write_pool().ok(),
                 &self.db_path,
                 search_query.clone(),
                 record_kind_label.clone(),

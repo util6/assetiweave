@@ -720,10 +720,14 @@ async fn full_migration_chain_retires_legacy_tables() {
         !index_exists(&pool, "idx_conversation_usage_daily_source").await,
         "the daily source index must be gone in a freshly migrated database"
     );
-    // Turn usage is the only remaining usage truth: its partial covering index must exist.
+    // #492 retires idx_conversation_turns_usage in favor of the partial started_at index.
     assert!(
-        index_exists(&pool, "idx_conversation_turns_usage").await,
-        "idx_conversation_turns_usage must exist in a freshly migrated database"
+        !index_exists(&pool, "idx_conversation_turns_usage").await,
+        "idx_conversation_turns_usage must be retired in #492 schema"
+    );
+    assert!(
+        index_exists(&pool, "idx_conversation_turns_started_at").await,
+        "idx_conversation_turns_started_at must exist in a freshly migrated database"
     );
     for converged in [
         "local_model_pricing",

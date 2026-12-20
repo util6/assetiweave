@@ -784,19 +784,21 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
     .unwrap();
 
     // Query DB session IDs
-    let id_equal: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind("sess-wm-equal")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let id_equal = asset_core::store::conversations::three_tier::test_seed::load_canonical_session_id_by_external_sqlx(
+        pool,
+        asset_core::domain::ConversationRecordKind::Session,
+        "sess-wm-equal",
+    )
+    .await
+    .unwrap();
 
-    let id_above: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind("sess-wm-above")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let id_above = asset_core::store::conversations::three_tier::test_seed::load_canonical_session_id_by_external_sqlx(
+        pool,
+        asset_core::domain::ConversationRecordKind::Session,
+        "sess-wm-above",
+    )
+    .await
+    .unwrap();
 
     // Pre-record watermarks in .state/projects/<slug>.json
     service

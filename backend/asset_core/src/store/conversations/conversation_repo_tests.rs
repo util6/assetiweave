@@ -2,11 +2,10 @@ use super::import_prune::mark_missing_conversation_sessions_sqlx_tx;
 use super::search_records::load_search_session_ids_by_id_fragment_sqlx;
 use super::*;
 use crate::backend::domain::{
-    derive_conversation_part_id, ConversationAdapterPackageOrigin,
-    ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
-    ConversationCardKindDefinition, ConversationContentCardDescriptor,
-    ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole,
-    NormalizedConversationPart, NormalizedConversationTurn,
+    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
+    ConversationAdapterRuntimeGateStatus, ConversationCardKindDefinition,
+    ConversationContentCardDescriptor, ConversationPackageUpdatePolicy, ConversationPartKind,
+    ConversationPartRole, NormalizedConversationPart, NormalizedConversationTurn,
 };
 use crate::backend::store::Database;
 use uuid::Uuid;
@@ -134,10 +133,13 @@ async fn recent_session_cwd_lookup_uses_session_and_turn_indexes() {
     .expect("explain recent query");
     let plan = details.join("\n");
 
-    assert!(plan.contains("idx_conversation_turns_session"), "{plan}");
     assert!(
-        !plan.contains("conversation_parts"),
-        "recent query must not scan conversation_parts after last_cwd materialization: {plan}"
+        plan.contains("idx_conversation_sessions_list") && !plan.contains("SCAN "),
+        "{plan}"
+    );
+    assert!(
+        !plan.contains("conversation_parts") && !plan.contains("conversation_turn_docs"),
+        "recent query must not scan conversation_parts or cold docs after last_cwd materialization: {plan}"
     );
 
     drop(database);
@@ -1025,23 +1027,16 @@ async fn sqlx_import_gates_snapshot_replacement_on_session_version() {
         part_ids_before,
         part_ids_after,
     ) = async {
-        upsert_conversation_adapter_sqlx(database.pool(),&adapter).await?;
-        upsert_conversation_stream_sqlx(database.pool(),&source).await?;
-        import_conversation_sessions_sqlx(
-            database.pool(),
-            &source,
-            &[old_session],
-            false,
-        )
-        .await?;
-        let part_ids_before: Vec<(String, i64)> = sqlx::query_as::<_, (String, i64)>(
+        upsert_conversation_adapter_sqlx(database.pool(), &adapter).await?;
+        upsert_conversation_stream_sqlx(database.pool(), &source).await?;
+        import_conversation_sessions_sqlx(database.pool(), &source, &[old_session], false).await?;
+        let part_ids_before: Vec<(String, i64)> = sqlx::query_as::<_, (Vec<u8>, i64)>(
             r#"
-                    SELECT p.turn_id, p.part_index
-                    FROM conversation_parts p
-                    JOIN conversation_turns t ON t.id = p.turn_id
-                    JOIN conversation_sessions s ON s.id = t.session_id
+                    SELECT p.id_key, p.part_index
+                    FROM conversation_part_index p
+                    JOIN conversation_sessions s ON s.session_id = p.session_id
                     WHERE s.source_id = ?1
-                    ORDER BY t.turn_index ASC, p.part_index ASC
+                    ORDER BY p.turn_index ASC, p.part_index ASC
                     "#,
         )
         .bind(&source.id)
@@ -1049,9 +1044,9 @@ async fn sqlx_import_gates_snapshot_replacement_on_session_version() {
         .await
         .map_err(StoreError::external)?
         .into_iter()
-        .map(|(turn_id, part_index)| {
+        .map(|(k, part_index)| {
             (
-                derive_conversation_part_id(&turn_id, part_index),
+                crate::backend::domain::conversations::id::encode_hex(&k),
                 part_index,
             )
         })
@@ -1079,24 +1074,24 @@ async fn sqlx_import_gates_snapshot_replacement_on_session_version() {
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
-        let skipped_response = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT t.response FROM conversation_turns t JOIN conversation_sessions s ON s.id = t.session_id WHERE s.source_id = ?1 ORDER BY t.turn_index ASC LIMIT 1",
+        let skipped_qa_row = sqlx::query(
+            "SELECT q.codec, q.qa_blob FROM conversation_turn_qa q \
+             JOIN conversation_sessions s ON s.session_id = q.session_id \
+             WHERE s.source_id = ?1 ORDER BY q.turn_index ASC LIMIT 1",
         )
         .bind(&source.id)
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
+        let skipped_response =
+            crate::backend::store::conversations::three_tier::decode_turn_qa_row(&skipped_qa_row)?
+                .r;
 
         // 2. 源指纹变化：整包替换，内容立即刷新且轮次身份保持不变。
         let mut bumped = refreshed_session;
         bumped.source_fingerprint = Some("changed-source".to_string());
-        let refreshed_result = import_conversation_sessions_sqlx(
-            database.pool(),
-            &source,
-            &[bumped],
-            false,
-        )
-        .await?;
+        let refreshed_result =
+            import_conversation_sessions_sqlx(database.pool(), &source, &[bumped], false).await?;
         let refreshed_imported_at = sqlx::query_scalar::<_, String>(
             "SELECT imported_at FROM conversation_sessions WHERE source_id = ?1",
         )
@@ -1104,21 +1099,27 @@ async fn sqlx_import_gates_snapshot_replacement_on_session_version() {
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
-        let refreshed_response = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT t.response FROM conversation_turns t JOIN conversation_sessions s ON s.id = t.session_id WHERE s.source_id = ?1 ORDER BY t.turn_index ASC LIMIT 1",
+        let refreshed_qa_row = sqlx::query(
+            "SELECT q.codec, q.qa_blob FROM conversation_turn_qa q \
+             JOIN conversation_sessions s ON s.session_id = q.session_id \
+             WHERE s.source_id = ?1 ORDER BY q.turn_index ASC LIMIT 1",
         )
         .bind(&source.id)
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
-        let part_ids_after: Vec<(String, i64)> = sqlx::query_as::<_, (String, i64)>(
+        let refreshed_response =
+            crate::backend::store::conversations::three_tier::decode_turn_qa_row(
+                &refreshed_qa_row,
+            )?
+            .r;
+        let part_ids_after: Vec<(String, i64)> = sqlx::query_as::<_, (Vec<u8>, i64)>(
             r#"
-                    SELECT p.turn_id, p.part_index
-                    FROM conversation_parts p
-                    JOIN conversation_turns t ON t.id = p.turn_id
-                    JOIN conversation_sessions s ON s.id = t.session_id
+                    SELECT p.id_key, p.part_index
+                    FROM conversation_part_index p
+                    JOIN conversation_sessions s ON s.session_id = p.session_id
                     WHERE s.source_id = ?1
-                    ORDER BY t.turn_index ASC, p.part_index ASC
+                    ORDER BY p.turn_index ASC, p.part_index ASC
                     "#,
         )
         .bind(&source.id)
@@ -1126,9 +1127,9 @@ async fn sqlx_import_gates_snapshot_replacement_on_session_version() {
         .await
         .map_err(StoreError::external)?
         .into_iter()
-        .map(|(turn_id, part_index)| {
+        .map(|(k, part_index)| {
             (
-                derive_conversation_part_id(&turn_id, part_index),
+                crate::backend::domain::conversations::id::encode_hex(&k),
                 part_index,
             )
         })
@@ -1189,17 +1190,21 @@ async fn sqlx_import_prunes_turns_removed_by_external_adapter() {
         import_conversation_sessions_sqlx(database.pool(), &source, &[pruned_session], false)
             .await?;
         let session_id = stable_id("conversation-session", &[&source.id, "session-1"]);
+        let (sid_bytes, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+                &session_id,
+            )
+            .expect("canonical sid");
         let detail = load_conversation_session_detail_sqlx(database.pool(), &session_id).await?;
         let stale_parts = sqlx::query_scalar::<_, i64>(
             r#"
                     SELECT COUNT(*)
-                    FROM conversation_parts p
-                    JOIN conversation_turns t ON t.id = p.turn_id
-                    WHERE t.session_id = ?1
-                      AND t.turn_index >= 1
+                    FROM conversation_part_index p
+                    WHERE p.session_id = ?1
+                      AND p.turn_index >= 1
                     "#,
         )
-        .bind(&session_id)
+        .bind(sid_bytes.as_slice())
         .fetch_one(database.pool())
         .await
         .map_err(StoreError::external)?;
@@ -1466,24 +1471,35 @@ async fn sqlx_conversation_lists_sessions_by_display_id_fragment() {
         )
         .await?;
         let session_id = stable_id("conversation-session", &[&source.id, "session-1"]);
+        let (orig_head, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+                &session_id,
+            )
+            .expect("canonical sid");
         let fragment = crate::backend::domain::conversation_id_fragment(&session_id);
         let collision_id = format!("conversation-session-{fragment}{}", "0".repeat(56));
+        let (col_head, col_tail) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+                &collision_id,
+            )
+            .expect("collision sid");
         sqlx::query(
             r#"
                     INSERT INTO conversation_sessions (
-                        id, source_id, adapter_id, external_id, title, project_path,
+                        session_id, id_hash_tail, source_id, adapter_id, external_id, title, project_path,
                         started_at, updated_at, source_locator, source_fingerprint, missing,
                         created_at, imported_at
                     )
-                    SELECT ?1, source_id, adapter_id, 'fragment-collision',
+                    SELECT ?1, ?2, source_id, adapter_id, 'fragment-collision',
                            'Fragment collision', project_path, started_at, updated_at,
                            source_locator, source_fingerprint, missing, created_at, imported_at
                     FROM conversation_sessions
-                    WHERE id = ?2
+                    WHERE session_id = ?3
                     "#,
         )
-        .bind(&collision_id)
-        .bind(&session_id)
+        .bind(col_head.as_slice())
+        .bind(col_tail.as_slice())
+        .bind(orig_head.as_slice())
         .execute(database.pool())
         .await
         .map_err(StoreError::external)?;
@@ -1908,7 +1924,8 @@ async fn sqlx_round_trips_structured_cards_and_clears_translation_on_snapshot_re
         let initial = load_conversation_session_detail_sqlx(database.pool(), &session_id).await?;
         let part_id = initial.turns[0].parts[0].id.clone();
         update_conversation_part_translation_sqlx(database.pool(), &part_id, "译文").await?;
-        import_conversation_sessions_sqlx(database.pool(), &source, &[second], false).await?;
+        import_conversation_sessions_sqlx(database.pool(), &source, &[second.clone()], false)
+            .await?;
         let detail = load_conversation_session_detail_sqlx(database.pool(), &session_id).await?;
         let stored_adapter = load_conversation_adapter_sqlx(database.pool(), &adapter.id)
             .await?
@@ -1920,8 +1937,21 @@ async fn sqlx_round_trips_structured_cards_and_clears_translation_on_snapshot_re
 
     let part = &detail.turns[0].parts[0];
     assert_eq!(part.id, part_id);
-    // 整包替换不清洗历史局部翻译，旧译文随旧快照一起物理消失。
-    assert_eq!(part.translated_text, None);
+    // #492 内容寻址 Sidecar：正文未改时切换 card kind 仍自动保留译文；正文改写后不再误贴旧译文。
+    assert_eq!(part.translated_text.as_deref(), Some("译文"));
+    let mut third = second.clone();
+    third.turns[0].parts[0].text = Some("rewritten content for translation miss".to_string());
+    let detail_after_rewrite = async {
+        import_conversation_sessions_sqlx(database.pool(), &source, &[third], false).await?;
+        load_conversation_session_detail_sqlx(
+            database.pool(),
+            &stable_id("conversation-session", &[&source.id, "session-1"]),
+        )
+        .await
+    }
+    .await
+    .expect("reimport with rewritten text");
+    assert_eq!(detail_after_rewrite.turns[0].parts[0].translated_text, None);
     assert_eq!(part.command_label.as_deref(), Some("DEBUG"));
     assert_eq!(
         part.content_card.as_ref().map(|card| card.kind.as_str()),
@@ -2360,7 +2390,7 @@ async fn count_conversation_turns(pool: &sqlx::SqlitePool, session_external_id: 
         SELECT COUNT(*)
         FROM conversation_turns turns
         JOIN conversation_sessions sessions
-          ON sessions.id = turns.session_id
+          ON sessions.session_id = turns.session_id
         WHERE sessions.external_id = ?1
         "#,
     )
@@ -2374,12 +2404,12 @@ async fn conversation_turn_identities(
     pool: &sqlx::SqlitePool,
     session_external_id: &str,
 ) -> Vec<(String, i64)> {
-    sqlx::query_as(
+    let rows: Vec<(Vec<u8>, Vec<u8>, i64)> = sqlx::query_as(
         r#"
-        SELECT turns.id, turns.turn_index
+        SELECT sessions.session_id, sessions.id_hash_tail, turns.turn_index
         FROM conversation_turns turns
         JOIN conversation_sessions sessions
-          ON sessions.id = turns.session_id
+          ON sessions.session_id = turns.session_id
         WHERE sessions.external_id = ?1
         ORDER BY turns.turn_index
         "#,
@@ -2387,7 +2417,29 @@ async fn conversation_turn_identities(
     .bind(session_external_id)
     .fetch_all(pool)
     .await
-    .expect("load conversation turn identities")
+    .expect("load conversation turn identities");
+    rows.into_iter()
+        .map(|(head, tail, turn_index)| {
+            let h = crate::backend::domain::conversations::id::SessionIdBytes::try_from(
+                head.as_slice(),
+            )
+            .unwrap();
+            let t =
+                crate::backend::domain::conversations::id::SessionIdTail::try_from(tail.as_slice())
+                    .unwrap();
+            let sid = crate::backend::domain::conversations::id::format_canonical_session_id(
+                ConversationRecordKind::Session,
+                &h,
+                &t,
+            );
+            (
+                crate::backend::domain::conversations::id::derive_conversation_turn_id(
+                    &sid, turn_index,
+                ),
+                turn_index,
+            )
+        })
+        .collect()
 }
 
 #[tokio::test]
@@ -2962,16 +3014,17 @@ async fn test_explain_query_plan_for_session_parts_uses_efficient_indexes() {
     let explain_rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
         r#"
             EXPLAIN QUERY PLAN
-            SELECT p.turn_id, p.part_index, p.kind, p.content,
-                   p.attrs_json, p.translated_text
-            FROM conversation_turns t INDEXED BY idx_conversation_turns_session
-            JOIN conversation_parts p
-              ON p.turn_id = t.id
+            SELECT d.codec, d.doc_blob, p.part_index
+            FROM conversation_turns t
+            JOIN conversation_part_index p
+              ON p.session_id = t.session_id AND p.turn_index = t.turn_index
+            JOIN conversation_turn_docs d
+              ON d.session_id = t.session_id AND d.turn_index = t.turn_index
             WHERE t.session_id = ?1
             ORDER BY t.turn_index ASC, p.part_index ASC
             "#,
     )
-    .bind("test-session")
+    .bind([1u8; 16].as_slice())
     .fetch_all(pool)
     .await
     .expect("explain query plan");
@@ -2979,24 +3032,21 @@ async fn test_explain_query_plan_for_session_parts_uses_efficient_indexes() {
     let details: Vec<String> = explain_rows.into_iter().map(|r| r.3).collect();
     let plan_text = details.join(" | ");
 
-    // 验证 turns 表使用 idx_conversation_turns_tenant_session 进行 SEARCH
     assert!(
-        plan_text.contains("SEARCH") && plan_text.contains("idx_conversation_turns_session"),
-        "Expected plan to search turns using idx_conversation_turns_session, got: {}",
+        plan_text.contains("SEARCH t USING PRIMARY KEY")
+            || (plan_text.contains("SEARCH") && plan_text.contains("conversation_turns")),
+        "Expected plan to search conversation_turns using clustered PK, got: {}",
         plan_text
     );
-
-    // 验证 parts 表使用 UNIQUE 自动索引进行 SEARCH
     assert!(
-        plan_text.contains("SEARCH") && plan_text.contains("conversation_parts"),
-        "Expected plan to search parts using unique index, got: {}",
+        plan_text.contains("idx_conversation_part_index_turn")
+            || plan_text.contains("conversation_part_index"),
+        "Expected plan to search conversation_part_index via turn index, got: {}",
         plan_text
     );
-
-    // 严禁全表 SCAN
     assert!(
         !plan_text.contains("SCAN"),
-        "Query plan should not perform SCAN on conversation_parts or turns, got: {}",
+        "Query plan should not perform SCAN on 3-tier tables, got: {}",
         plan_text
     );
 
@@ -3127,12 +3177,14 @@ async fn subagent_session_hidden_from_main_list_but_readable_by_id() {
     assert_eq!(list[0].session.external_id, "main-session");
 
     // 2. load_conversation_session_detail_sqlx can load the hidden subagent session directly
-    let hidden_session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind("sub-session-1")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let hidden_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            ConversationRecordKind::Session,
+            "sub-session-1",
+        )
+        .await
+        .unwrap();
 
     let detail = load_conversation_session_detail_sqlx(pool, &hidden_session_id)
         .await
@@ -3273,43 +3325,37 @@ async fn sqlx_session_list_counts_question_groups_from_turn_columns() {
 
 /// 直接写轮次分组两列，模拟「问题表与成员表已经不存在」的写入结果。
 async fn seed_grouped_turns_without_question_rows(pool: &SqlitePool, source_id: &str) {
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_sessions (
-            id, source_id, adapter_id, external_id, title, project_path,
-            started_at, updated_at, source_locator, source_fingerprint, missing,
-            created_at, imported_at
-        ) VALUES (
-            'count-session', ?1, 'count-adapter', 'count-external', 'Count session',
-            NULL, '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z', NULL, NULL, 0,
-            '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z'
-        )
-        "#,
+    let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        pool,
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: ConversationRecordKind::Session,
+            source_id,
+            adapter_id: "count-adapter",
+            external_id: "count-external",
+            title: "Count session",
+            started_at: Some("2026-10-23T00:00:00Z"),
+            updated_at: Some("2026-10-23T00:00:00Z"),
+            created_at: "2026-10-23T00:00:00Z",
+            imported_at: "2026-10-23T00:00:00Z",
+            ..Default::default()
+        },
     )
-    .bind(source_id)
-    .execute(pool)
     .await
     .expect("insert session");
-    for (turn_id, turn_index) in [
-        ("conversation-turn-count-1", 0),
-        ("conversation-turn-count-2", 1),
-        ("conversation-turn-count-3", 2),
-        ("conversation-turn-count-4", 3),
-    ] {
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, started_at, ended_at, imported_at
-            ) VALUES (
-                ?1, 'count-session', ?2, ?3, '2026-10-23T00:00:00Z', NULL,
-                '2026-10-23T00:00:00Z'
-            )
-            "#,
+    for turn_index in 0..4i64 {
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: &canonical,
+                turn_index,
+                prompt: &format!("turn {turn_index}"),
+                started_at: "2026-10-23T00:00:00Z",
+                imported_at: "2026-10-23T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(turn_id)
-        .bind(turn_index)
-        .bind(format!("turn {turn_index}"))
-        .execute(pool)
         .await
         .expect("insert grouped turn");
     }
@@ -3563,38 +3609,36 @@ async fn sqlx_question_short_id_prefix_reports_ambiguity_instead_of_guessing() {
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
     let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
-    let third_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 2);
+    let (sid_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .expect("canonical sid");
     let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
     let colliding_turn_id = format!("conversation-turn-{fragment}{}", "0".repeat(56));
+    let colliding_key =
+        crate::backend::domain::conversations::id::derive_turn_id_key(&colliding_turn_id).unwrap();
 
-    let mut conn = pool.acquire().await.expect("acquire connection");
-    sqlx::query("PRAGMA foreign_keys = OFF")
-        .execute(&mut *conn)
-        .await
-        .expect("disable foreign keys");
-    sqlx::query("UPDATE conversation_turns SET id = ?1 WHERE id = ?2")
-        .bind(&colliding_turn_id)
-        .bind(&third_turn_id)
-        .execute(&mut *conn)
-        .await
-        .expect("force a colliding question prefix");
-    sqlx::query("PRAGMA foreign_keys = ON")
-        .execute(&mut *conn)
-        .await
-        .expect("enable foreign keys");
-    drop(conn);
+    sqlx::query(
+        "UPDATE conversation_turns SET id_key = ?1 WHERE session_id = ?2 AND turn_index = 2",
+    )
+    .bind(colliding_key.as_slice())
+    .bind(sid_bytes.as_slice())
+    .execute(pool)
+    .await
+    .expect("force a colliding question prefix");
     drop_legacy_grouping_rows(pool).await;
 
     let error = resolve_turn_prefix(pool, &fragment)
         .await
         .expect_err("ambiguous prefix must not resolve to one group");
-    assert!(
-        matches!(error, StoreError::Conflict(_)),
-        "ambiguous prefix must be a conflict, got {error:?}"
-    );
+    match &error {
+        StoreError::AmbiguousId { candidates, .. } => {
+            assert_eq!(candidates.len(), 2, "expected 2 colliding turns: {error:?}");
+        }
+        other => panic!("ambiguous prefix must return StoreError::AmbiguousId, got {other:?}"),
+    }
     let message = error.to_string();
-    assert!(message.contains("ambiguous prefix"), "{message}");
-    assert!(message.contains("2 turns match"), "{message}");
+    assert!(message.contains("ambiguous"), "{message}");
+    assert!(message.contains("2 items match"), "{message}");
 
     drop(database);
     cleanup_database(&db_path);
@@ -3972,10 +4016,10 @@ async fn test_subagent_turns_save_and_load_persistence_intact() {
         .await
         .unwrap();
 
-    // 1. Direct SQLite process JSON assertions
-    let (turn_kind, agent_role, parent_turn_id): (Option<String>, Option<String>, Option<String>) =
+    // 1. Direct hot-column assertions (#492 promotes turn_kind/agent_role/parent_turn_idx)
+    let (turn_kind, agent_role, parent_turn_idx): (Option<String>, Option<String>, Option<i64>) =
         sqlx::query_as(
-            "SELECT json_extract(process, '$.turn_kind'), json_extract(process, '$.agent_role'), json_extract(process, '$.parent_turn_id') FROM conversation_turns WHERE turn_index = 1",
+            "SELECT turn_kind, agent_role, parent_turn_idx FROM conversation_turns WHERE turn_index = 1",
         )
         .fetch_one(pool)
         .await
@@ -3991,9 +4035,10 @@ async fn test_subagent_turns_save_and_load_persistence_intact() {
         Some("concurrency-auditor"),
         "agent_role must be persisted"
     );
-    assert!(
-        parent_turn_id.is_some(),
-        "parent_turn_id must be resolved and persisted"
+    assert_eq!(
+        parent_turn_idx,
+        Some(0),
+        "parent_turn_idx must be resolved and persisted"
     );
 
     // 2. Domain session detail loading
@@ -4307,15 +4352,16 @@ async fn imported_session_paths_are_folded_to_portable_anchors() {
         .await
         .unwrap();
 
-    let session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = 'session-1'")
-            .fetch_one(&pool)
-            .await
-            .expect("session row");
+    let session_id: Vec<u8> = sqlx::query_scalar(
+        "SELECT session_id FROM conversation_sessions WHERE external_id = 'session-1'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("session row");
 
     let project_path: Option<String> =
-        sqlx::query_scalar("SELECT project_path FROM conversation_sessions WHERE id = ?1")
-            .bind(&session_id)
+        sqlx::query_scalar("SELECT project_path FROM conversation_sessions WHERE session_id = ?1")
+            .bind(session_id.as_slice())
             .fetch_one(&pool)
             .await
             .expect("project_path");
@@ -4325,12 +4371,13 @@ async fn imported_session_paths_are_folded_to_portable_anchors() {
         "project_path 必须折叠为便携锚点"
     );
 
-    let source_locator: Option<String> =
-        sqlx::query_scalar("SELECT source_locator FROM conversation_sessions WHERE id = ?1")
-            .bind(&session_id)
-            .fetch_one(&pool)
-            .await
-            .expect("source_locator");
+    let source_locator: Option<String> = sqlx::query_scalar(
+        "SELECT source_locator FROM conversation_sessions WHERE session_id = ?1",
+    )
+    .bind(session_id.as_slice())
+    .fetch_one(&pool)
+    .await
+    .expect("source_locator");
     assert_eq!(
         source_locator.as_deref(),
         Some("~/.claude/projects/demo/session.jsonl"),
@@ -4338,8 +4385,8 @@ async fn imported_session_paths_are_folded_to_portable_anchors() {
     );
 
     let last_cwd: Option<String> =
-        sqlx::query_scalar("SELECT last_cwd FROM conversation_sessions WHERE id = ?1")
-            .bind(&session_id)
+        sqlx::query_scalar("SELECT last_cwd FROM conversation_sessions WHERE session_id = ?1")
+            .bind(session_id.as_slice())
             .fetch_one(&pool)
             .await
             .expect("last_cwd");
@@ -4349,14 +4396,18 @@ async fn imported_session_paths_are_folded_to_portable_anchors() {
         "last_cwd 必须折叠为便携锚点"
     );
 
-    let process: String = sqlx::query_scalar(
-        "SELECT process FROM conversation_turns \
+    let doc_row = sqlx::query(
+        "SELECT codec, doc_blob FROM conversation_turn_docs \
          WHERE session_id = ?1 AND turn_index = 0",
     )
-    .bind(&session_id)
+    .bind(session_id.as_slice())
     .fetch_one(&pool)
     .await
-    .expect("turn process");
+    .expect("turn doc");
+    let doc = crate::backend::store::conversations::three_tier::decode_turn_doc_row(&doc_row)
+        .expect("decode turn doc");
+    let process =
+        serde_json::to_string(&doc.process.expect("turn process")).expect("serialize turn process");
 
     let process_value: serde_json::Value =
         serde_json::from_str(&process).expect("process is valid json");
@@ -4422,20 +4473,24 @@ async fn process_item_cwds_are_folded_independently() {
         .await
         .unwrap();
 
-    let session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = 'session-1'")
-            .fetch_one(&pool)
-            .await
-            .expect("session row");
-
-    let process: String = sqlx::query_scalar(
-        "SELECT process FROM conversation_turns \
-         WHERE session_id = ?1 AND turn_index = 0",
+    let session_id: Vec<u8> = sqlx::query_scalar(
+        "SELECT session_id FROM conversation_sessions WHERE external_id = 'session-1'",
     )
-    .bind(&session_id)
     .fetch_one(&pool)
     .await
-    .expect("turn process");
+    .expect("session row");
+
+    let doc_row = sqlx::query(
+        "SELECT codec, doc_blob FROM conversation_turn_docs \
+         WHERE session_id = ?1 AND turn_index = 0",
+    )
+    .bind(session_id.as_slice())
+    .fetch_one(&pool)
+    .await
+    .expect("turn doc");
+    let doc = crate::backend::store::conversations::three_tier::decode_turn_doc_row(&doc_row)
+        .expect("decode doc");
+    let process = serde_json::to_string(&doc.process.expect("process present")).expect("json");
 
     let value: serde_json::Value = serde_json::from_str(&process).expect("valid json");
     assert!(
@@ -4527,14 +4582,13 @@ async fn plain_turn_process_json_stays_sparse_without_prompt_kind() {
         .await
         .unwrap();
 
-    let process: Option<String> =
-        sqlx::query_scalar("SELECT process FROM conversation_turns WHERE turn_index = 0")
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    assert!(
-        process.is_none(),
-        "普通轮次的 process 必须保持 NULL 零膨胀，实际 process = {process:?}"
+    let doc_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turn_docs")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        doc_count, 0,
+        "普通轮次不得写入冷 conversation_turn_docs 行，实际 doc_count = {doc_count}"
     );
 
     drop(database);
@@ -4584,8 +4638,7 @@ async fn system_turn_prompt_kind_roundtrips_through_process_json() {
         .unwrap();
 
     let (kind, tag): (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT json_extract(process, '$.prompt_kind'), json_extract(process, '$.prompt_tag') \
-         FROM conversation_turns WHERE turn_index = 0",
+        "SELECT prompt_kind, prompt_tag FROM conversation_turns WHERE turn_index = 0",
     )
     .fetch_one(pool)
     .await
@@ -4738,14 +4791,13 @@ async fn orphan_prompt_tag_without_prompt_kind_is_not_persisted() {
         .await
         .unwrap();
 
-    let process: Option<String> =
-        sqlx::query_scalar("SELECT process FROM conversation_turns WHERE turn_index = 0")
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    assert!(
-        process.is_none(),
-        "仅含孤立 prompt_tag 时 process 必须维持 NULL 零膨胀，实际 = {process:?}"
+    let doc_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turn_docs")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        doc_count, 0,
+        "仅含孤立 prompt_tag 时不得写入冷 conversation_turn_docs 行，实际 = {doc_count}"
     );
 
     let sessions = list_conversation_sessions_sqlx(pool, None, Some(&source.id), None, 10, 0)
@@ -4772,65 +4824,55 @@ async fn sqlx_session_list_model_tag_filter_matches_non_system_turns_before_fall
     let database = Database::open_async(&db_path).await.expect("open database");
     let pool = database.pool();
 
-    for (session_id, title) in [
+    let mut canonical_by_ext = std::collections::HashMap::new();
+    for (ext, title) in [
         ("session-mixed", "Mixed"),
         ("session-system", "System"),
         ("session-plain", "Plain"),
     ] {
-        sqlx::query(
-            "INSERT INTO conversation_sessions (
-                id, source_id, adapter_id, external_id, title,
-                started_at, updated_at, missing, created_at, imported_at
-             ) VALUES (?1, 'src', 'adapter', ?1, ?2,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: ConversationRecordKind::Session,
+                source_id: "src",
+                adapter_id: "adapter",
+                external_id: ext,
+                title,
+                started_at: Some("2026-11-01T00:00:00Z"),
+                updated_at: Some("2026-11-01T00:00:00Z"),
+                created_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(session_id)
-        .bind(title)
-        .execute(pool)
         .await
         .expect("insert session");
+        canonical_by_ext.insert(ext, (canonical, head));
     }
 
-    for (turn_id, session_id, turn_index, model, prompt_kind) in [
-        ("t-mixed-0", "session-mixed", 0_i64, "gpt-5", None),
-        (
-            "t-mixed-1",
-            "session-mixed",
-            1,
-            "gemini-4-neon",
-            Some("system"),
-        ),
-        (
-            "t-system-0",
-            "session-system",
-            0,
-            "gemini-4-neon",
-            Some("system"),
-        ),
-        (
-            "t-system-1",
-            "session-system",
-            1,
-            "gemini-4-neon",
-            Some("system"),
-        ),
-        ("t-plain-0", "session-plain", 0, "gpt-5", None),
+    for (ext, turn_index, model, prompt_kind) in [
+        ("session-mixed", 0_i64, "gpt-5", None),
+        ("session-mixed", 1, "gemini-4-neon", Some("system")),
+        ("session-system", 0, "gemini-4-neon", Some("system")),
+        ("session-system", 1, "gemini-4-neon", Some("system")),
+        ("session-plain", 0, "gpt-5", None),
     ] {
-        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
-        sqlx::query(
-            "INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, process,
-                started_at, imported_at, model
-             ) VALUES (?1, ?2, ?3, 'q', ?4,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+        let (canonical, head) = &canonical_by_ext[ext];
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: *head,
+                canonical_session_id: canonical,
+                turn_index,
+                prompt: "q",
+                started_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                model: Some(model),
+                prompt_kind,
+                ..Default::default()
+            },
         )
-        .bind(turn_id)
-        .bind(session_id)
-        .bind(turn_index)
-        .bind(process)
-        .bind(model)
-        .execute(pool)
         .await
         .expect("insert turn");
     }
@@ -4853,7 +4895,7 @@ async fn sqlx_session_list_model_tag_filter_matches_non_system_turns_before_fall
         .collect();
     assert_eq!(
         ids,
-        vec!["session-system"],
+        vec![canonical_by_ext["session-system"].0.as_str()],
         "混合会话的系统轮不得把会话算进标签，仅全系统会话回退命中"
     );
 
@@ -4884,36 +4926,44 @@ async fn sqlx_model_tag_filter_falls_back_when_non_system_turns_have_no_model() 
     let database = Database::open_async(&db_path).await.expect("open database");
     let pool = database.pool();
 
-    sqlx::query(
-        "INSERT INTO conversation_sessions (
-            id, source_id, adapter_id, external_id, title,
-            started_at, updated_at, missing, created_at, imported_at
-         ) VALUES ('session-null-nonsys', 'src', 'adapter', 'session-null-nonsys', 'NullNonSys',
-            '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
-            '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        pool,
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: ConversationRecordKind::Session,
+            source_id: "src",
+            adapter_id: "adapter",
+            external_id: "session-null-nonsys",
+            title: "NullNonSys",
+            started_at: Some("2026-11-01T00:00:00Z"),
+            updated_at: Some("2026-11-01T00:00:00Z"),
+            created_at: "2026-11-01T00:00:00Z",
+            imported_at: "2026-11-01T00:00:00Z",
+            ..Default::default()
+        },
     )
-    .execute(pool)
     .await
     .expect("insert session");
 
-    for (turn_id, turn_index, model, prompt_kind) in [
-        ("t-0", 0_i64, None, None),
-        ("t-1", 1_i64, Some("   "), None),
-        ("t-2", 2_i64, Some("gemini-4-neon"), Some("system")),
+    for (turn_index, model, prompt_kind) in [
+        (0_i64, None, None),
+        (1, Some("   "), None),
+        (2, Some("gemini-4-neon"), Some("system")),
     ] {
-        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
-        sqlx::query(
-            "INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, process,
-                started_at, imported_at, model
-             ) VALUES (?1, 'session-null-nonsys', ?2, 'q', ?3,
-                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4)",
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: &canonical,
+                turn_index,
+                prompt: "q",
+                started_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                model,
+                prompt_kind,
+                ..Default::default()
+            },
         )
-        .bind(turn_id)
-        .bind(turn_index)
-        .bind(process)
-        .bind(model)
-        .execute(pool)
         .await
         .expect("insert turn");
     }
@@ -4931,7 +4981,7 @@ async fn sqlx_model_tag_filter_falls_back_when_non_system_turns_have_no_model() 
     .await
     .expect("filtered list");
     assert_eq!(matched.len(), 1);
-    assert_eq!(matched[0].session.id, "session-null-nonsys");
+    assert_eq!(matched[0].session.id, canonical);
 
     drop(database);
     cleanup_database(&db_path);

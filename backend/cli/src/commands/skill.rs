@@ -12,7 +12,11 @@ use crate::service::skill_mounts::SkillMountsQuery;
 use crate::service::CliService;
 use anyhow::Result;
 
-pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<()> {
+pub async fn handle_skill(
+    args: SkillArgs,
+    service: Option<&CliService>,
+    renderer: &OutputRenderer,
+) -> Result<()> {
     let format = renderer.format();
     match args.command {
         SkillCommands::Builtin(b) => match b.command {
@@ -31,7 +35,7 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
         _ => {}
     }
 
-    let service = CliService::bootstrap().await?;
+    let service = service.expect("service must be bootstrapped for non-static skill command");
     match args.command {
         SkillCommands::Builtin(_) | SkillCommands::Read(_) => unreachable!(),
         SkillCommands::List(list) => {
@@ -90,19 +94,19 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
         }
         SkillCommands::Group(g) => match g.command {
             SkillGroupCommands::List(list) => {
-                skill_group::handle_group_list(list, &service, renderer).await?
+                skill_group::handle_group_list(list, service, renderer).await?
             }
             SkillGroupCommands::Show(show) => {
-                skill_group::handle_group_show(show, &service, renderer).await?
+                skill_group::handle_group_show(show, service, renderer).await?
             }
             SkillGroupCommands::Create(create) => {
-                skill_group::handle_group_create(create, &service, renderer).await?
+                skill_group::handle_group_create(create, service, renderer).await?
             }
             SkillGroupCommands::Update(update) => {
-                skill_group::handle_group_update(update, &service, renderer).await?
+                skill_group::handle_group_update(update, service, renderer).await?
             }
             SkillGroupCommands::Delete(delete) => {
-                skill_group::handle_group_delete(delete, &service, renderer).await?
+                skill_group::handle_group_delete(delete, service, renderer).await?
             }
             SkillGroupCommands::Mount(m) => {
                 let view = service
@@ -123,10 +127,10 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
                 renderer.emit(CommandOutput::structured(view))?;
             }
             SkillGroupCommands::Switch(s) => {
-                skill_group::handle_group_switch(s, &service, renderer).await?
+                skill_group::handle_group_switch(s, service, renderer).await?
             }
             SkillGroupCommands::Member(member) => {
-                skill_group::handle_group_member(member, &service, renderer).await?
+                skill_group::handle_group_member(member, service, renderer).await?
             }
         },
         SkillCommands::Search(s) => {
@@ -178,8 +182,11 @@ pub async fn handle_skill(args: SkillArgs, renderer: &OutputRenderer) -> Result<
     Ok(())
 }
 
-pub async fn handle_asset(args: AssetArgs, format: OutputFormat) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_asset(
+    args: AssetArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
         AssetCommands::List(l) => {
             let assets = service.list_assets(l.kind).await?;

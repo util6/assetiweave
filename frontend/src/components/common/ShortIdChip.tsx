@@ -16,25 +16,29 @@ export type ShortIdKind = "session" | "block";
 
 export interface ShortIdChipProps {
   className?: string;
-  id: string;
+  id?: string;
   idKind?: ShortIdKind;
+  shortId?: string | null;
   size?: "default" | "sm";
   stopPropagation?: boolean;
   t: Translator;
 }
 
 /**
- * 统一短 ID 胶囊：展示与 CLI / Outline 一致的 8 位短 ID（conversationIdFragment），点击即复制。
+ * 统一短 ID 胶囊：优先直接展示并复制后端下发的变长 short_id（8/9/10/12 位），
+ * 缺失时回退到本地 conversationIdFragment(id)。
  */
 export function ShortIdChip({
   className = "",
-  id,
+  id = "",
   idKind = "session",
+  shortId: providedShortId,
   size = "default",
   stopPropagation = false,
   t,
 }: ShortIdChipProps) {
-  const shortId = conversationIdFragment(id);
+  const shortId =
+    providedShortId?.trim() || (id ? conversationIdFragment(id) : "");
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
 

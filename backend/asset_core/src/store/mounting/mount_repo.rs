@@ -38,7 +38,7 @@ pub async fn set_asset_mount_sqlx(
 ) -> StoreResult<AssetMount> {
     // #345 / ADR-0028: mount intent changes are `skills` writes; the bump shares
     // this transaction so a failed write cannot advance the revision.
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, enabled, strategy).await?;
     tx.commit().await?;
     Ok(mount)
@@ -50,7 +50,7 @@ pub async fn persist_verified_mount_sqlx(
     profile_id: &str,
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, true, strategy).await?;
     tx.commit().await?;
     Ok(mount)
@@ -62,7 +62,7 @@ pub async fn persist_verified_unmount_sqlx(
     profile_id: &str,
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, false, strategy).await?;
     tx.commit().await?;
     Ok(mount)
@@ -85,7 +85,7 @@ pub async fn set_asset_mounts_batch_sqlx(
         return Ok(Vec::new());
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
     let mut persisted = Vec::with_capacity(writes.len());
     for write in writes {
         let mount = upsert_asset_mount_row_tx(
