@@ -2195,6 +2195,120 @@ describe("ConversationContentCards", () => {
     fireEvent.click(screen.getByRole("button", { name: /\(\+1\)/ }));
     expect(screen.getByText("*.test.tsx @ ~/repo/src")).toBeDefined();
   });
+
+  it("groups consecutive ambient cards BEFORE paginating so runs crossing item 12 stay intact", () => {
+    const regularBlocks: ConversationContentBlock[] = Array.from(
+      { length: 10 },
+      (_, index) => ({
+        id: `answer-${index}`,
+        partId: `part-answer-${index}`,
+        role: "assistant",
+        type: "answer",
+        kind: "assistant.answer",
+        renderer: "markdown",
+        text: `Regular message ${index}`,
+      }),
+    );
+    const ambientBlocks: ConversationContentBlock[] = Array.from(
+      { length: 5 },
+      (_, index) => ({
+        id: `ambient-${index}`,
+        partId: `part-ambient-${index}`,
+        role: "tool",
+        type: "tool",
+        kind: "antigravity.ambient",
+        renderer: "compact_action",
+        text: `view_file: src/file-${index}.rs`,
+        signal: "ambient",
+        status: "completed",
+      }),
+    );
+
+    render(
+      <ConversationContentCards
+        blocks={[...regularBlocks, ...ambientBlocks]}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    // 10 regular + 1 ambient_group(5) = 11 groups <= 12: all render in one intact page!
+    expect(screen.getByText("Regular message 9")).toBeDefined();
+    expect(screen.getByText("5 次只读探查与检索")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "继续加载活动记录" })).toBeNull();
+  });
+
+  it("paginates by 12 grouped display items and reveals remaining groups cleanly on Load More", () => {
+    const firstTwelve: ConversationContentBlock[] = Array.from(
+      { length: 12 },
+      (_, index) => ({
+        id: `grp-answer-${index}`,
+        partId: `grp-part-${index}`,
+        role: "assistant",
+        type: "answer",
+        kind: "assistant.answer",
+        renderer: "markdown",
+        text: `Group card ${index}`,
+      }),
+    );
+    const trailingAmbient: ConversationContentBlock[] = Array.from(
+      { length: 3 },
+      (_, index) => ({
+        id: `trail-ambient-${index}`,
+        partId: `trail-ambient-part-${index}`,
+        role: "tool",
+        type: "tool",
+        kind: "antigravity.ambient",
+        renderer: "compact_action",
+        text: `grep_search: token-${index}`,
+        signal: "ambient",
+        status: "completed",
+      }),
+    );
+    const trailingRegular: ConversationContentBlock = {
+      id: "trail-regular",
+      partId: "trail-regular-part",
+      role: "assistant",
+      type: "answer",
+      kind: "assistant.answer",
+      renderer: "markdown",
+      text: "Final trailing card",
+    };
+
+    render(
+      <ConversationContentCards
+        blocks={[...firstTwelve, ...trailingAmbient, trailingRegular]}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    // Initially 12 groups shown; group 13 (ambient_group of 3) and group 14 stay behind Load More.
+    expect(screen.getByText("Group card 11")).toBeDefined();
+    expect(screen.queryByText("3 次只读探查与检索")).toBeNull();
+    expect(screen.queryByText("Final trailing card")).toBeNull();
+
+    const loadMoreButton = screen.getByRole("button", {
+      name: "继续加载活动记录",
+    });
+    expect(loadMoreButton.className).toContain("rounded-xl");
+    fireEvent.click(loadMoreButton);
+
+    expect(screen.getByText("3 次只读探查与检索")).toBeDefined();
+    expect(screen.getByText("Final trailing card")).toBeDefined();
+  });
 });
 
 const t: Translator = (key, params) =>

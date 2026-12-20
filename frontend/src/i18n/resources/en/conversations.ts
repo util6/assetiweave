@@ -528,6 +528,8 @@ export const conversationsEn = {
   "conversation.session.noProject": "No project path",
   "conversation.session.outputRoot": "Export root",
   "conversation.session.exportMarkdown": "Export Markdown",
+  "conversation.session.loadMore": "Load more sessions",
+  "conversation.session.loadingMore": "Loading more sessions...",
   "conversation.session.turnCountChip": "{{count}} turns",
   "conversation.session.copyShortId":
     "Copy session short ID {{id}} for use in an agent",

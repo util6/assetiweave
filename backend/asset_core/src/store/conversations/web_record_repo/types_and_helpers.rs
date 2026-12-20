@@ -20,6 +20,8 @@ pub struct WebRecordSessionListItemRow {
     pub created_at: String,
     pub imported_at: String,
     pub turn_count: i64,
+    #[sqlx(default)]
+    pub latest_prompt: Option<String>,
 }
 
 impl WebRecordSessionListItemRow {

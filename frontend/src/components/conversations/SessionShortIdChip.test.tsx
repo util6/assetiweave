@@ -107,4 +107,29 @@ describe("SessionShortIdChip", () => {
     expect(parentClick).not.toHaveBeenCalled();
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("abcdef12"));
   });
+
+  it.each(["5b6a46fa", "5b6a46fa9", "5b6a46fa9a", "5b6a46fa9a1b"])(
+    "renders and copies backend-supplied variable-length shortId %s verbatim without truncating",
+    async (shortId) => {
+      render(
+        <I18nProvider>
+          <TooltipProvider>
+            <SessionShortIdChip
+              sessionId={SESSION_ID}
+              shortId={shortId}
+              t={(key, params) => `${key}:${String(params?.id ?? "")}`}
+            />
+          </TooltipProvider>
+        </I18nProvider>,
+      );
+
+      expect(screen.getByText(shortId)).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `conversation.session.copyShortId:${shortId}`,
+        }),
+      );
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(shortId));
+    },
+  );
 });

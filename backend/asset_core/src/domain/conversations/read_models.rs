@@ -174,6 +174,8 @@ pub struct ConversationBlockDetail {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationSessionDetail {
     pub session: ConversationSession,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub short_id: String,
     pub turns: Vec<ConversationTurnDetail>,
     /// 本会话内去重后的「原始模型名 → 命中的标签定义」字典，避免逐轮重复嵌入。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

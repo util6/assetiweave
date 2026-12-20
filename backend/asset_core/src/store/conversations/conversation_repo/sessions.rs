@@ -421,6 +421,7 @@ pub async fn load_conversation_session_detail_sqlx(
     .await?;
     Ok(ConversationSessionDetail {
         session,
+        short_id: String::new(),
         turns,
         resolved_model_tags: BTreeMap::new(),
     })

@@ -195,6 +195,7 @@ impl AppService {
         }
 
         super::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail).await?;
+        hydrate_session_detail_short_id(pool, ConversationRecordKind::Session, &mut detail).await?;
         Ok(detail)
     }
 
@@ -292,6 +293,7 @@ impl AppService {
         let mut detail =
             crate::backend::store::load_web_record_session_detail_sqlx(pool, &session_id).await?;
         super::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail).await?;
+        hydrate_session_detail_short_id(pool, ConversationRecordKind::Web, &mut detail).await?;
         Ok(detail)
     }
 
@@ -421,6 +423,31 @@ async fn hydrate_session_list_short_ids(
             .cloned()
             .unwrap_or_else(|| crate::backend::domain::conversation_id_fragment(&item.session.id));
     }
+    Ok(())
+}
+
+async fn hydrate_session_detail_short_id(
+    pool: &sqlx::SqlitePool,
+    record_kind: ConversationRecordKind,
+    detail: &mut crate::backend::domain::conversations::ConversationSessionDetail,
+) -> AppResult<()> {
+    let (table, prefix) = match record_kind {
+        ConversationRecordKind::Session => ("conversation_sessions", "conversation-session-"),
+        ConversationRecordKind::Web => ("web_record_sessions", "web-record-session-"),
+    };
+    let ids = vec![detail.session.id.clone()];
+    let short_map = crate::backend::store::resolve_unique_short_ids_for_table_sqlx(
+        pool,
+        table,
+        prefix,
+        &ids,
+        crate::backend::domain::SESSION_SHORT_ID_BASE_LEN,
+    )
+    .await?;
+    detail.short_id = short_map
+        .get(&detail.session.id)
+        .cloned()
+        .unwrap_or_else(|| crate::backend::domain::conversation_id_fragment(&detail.session.id));
     Ok(())
 }
 

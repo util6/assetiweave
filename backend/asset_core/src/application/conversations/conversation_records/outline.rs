@@ -137,6 +137,7 @@ impl AppService {
                     .map_err(AppError::from)?;
                 let detail = ConversationSessionDetail {
                     session,
+                    short_id: String::new(),
                     turns: vec![turn_detail],
                     resolved_model_tags: BTreeMap::new(),
                 };
@@ -188,6 +189,7 @@ impl AppService {
                     .map_err(AppError::from)?;
                 let detail = ConversationSessionDetail {
                     session,
+                    short_id: String::new(),
                     turns: vec![turn_detail],
                     resolved_model_tags: BTreeMap::new(),
                 };

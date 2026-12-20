@@ -81,7 +81,10 @@ impl ConversationSessionListItemRow {
             session,
             short_id: String::new(),
             turn_count,
-            latest_prompt: self.latest_prompt.filter(|s| !s.is_empty()),
+            latest_prompt: self
+                .latest_prompt
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(160).collect()),
             window_turn_count,
             window_start_turn_index,
             window_start_prompt,

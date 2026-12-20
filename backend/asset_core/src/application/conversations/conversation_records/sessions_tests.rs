@@ -1338,3 +1338,36 @@ async fn replay_conversation_session_projection_succeeds_with_resident_split_poo
     drop(runtime);
     std::fs::remove_dir_all(root).ok();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_conversation_session_hydrates_variable_short_id() {
+    let (service, root) = setup_fixture_service("detail-short-id").await;
+    let wp = service.db.write_pool().unwrap();
+    let (cid, _) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        wp,
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: ConversationRecordKind::Session,
+            source_id: "sid-src",
+            adapter_id: "codex",
+            external_id: "sid-ext-1",
+            title: "Short ID Detail",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let detail = service
+        .get_conversation_session(crate::backend::application::ConversationSessionGetParams {
+            session_id: cid.clone(),
+            roles: None,
+        })
+        .await
+        .expect("get session detail");
+    assert!(detail.short_id.len() >= 8);
+    assert!(detail.short_id.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(cid
+        .strip_prefix("conversation-session-")
+        .unwrap()
+        .starts_with(&detail.short_id));
+    std::fs::remove_dir_all(root).ok();
+}

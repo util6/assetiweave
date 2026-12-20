@@ -443,3 +443,53 @@ async fn offline_reprojection_keeps_qa_and_translations_untouched_and_unknown_ca
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn latest_prompt_preview_caps_at_160_chars() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-prompt-preview-160-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let db = crate::backend::store::database_pool::open_migrated_database(
+        &db_path,
+        crate::backend::store::database_pool::DatabasePoolProfile::ResidentHost,
+    )
+    .await
+    .expect("open db");
+    let wp = db.write_pool().unwrap();
+    let long_prompt = "你".repeat(260);
+    let (cid, sid) =
+        crate::backend::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+            wp,
+            &crate::backend::store::conversations::three_tier::test_seed::SeedSessionRow {
+                source_id: "preview-src",
+                adapter_id: "codex",
+                external_id: "preview-ext",
+                title: "Preview cap test",
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    crate::backend::store::conversations::three_tier::test_seed::seed_three_tier_turn_sqlx(
+        wp,
+        &crate::backend::store::conversations::three_tier::test_seed::SeedTurnRow {
+            session_id: sid,
+            canonical_session_id: &cid,
+            turn_index: 0,
+            prompt: &long_prompt,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let preview: String = sqlx::query_scalar(
+        "SELECT latest_prompt_preview FROM conversation_sessions WHERE session_id = ?1",
+    )
+    .bind(sid.as_slice())
+    .fetch_one(db.read_pool())
+    .await
+    .unwrap();
+    assert_eq!(preview.chars().count(), 160);
+    let _ = std::fs::remove_file(&db_path);
+}

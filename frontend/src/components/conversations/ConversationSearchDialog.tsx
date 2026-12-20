@@ -32,6 +32,7 @@ import {
   type ConversationSearchFilterValues,
   useConversationSearchDraftFilters,
 } from "./useConversationSearchDraftFilters";
+import { isConversationShortIdQuery } from "../../utils/conversationIds";
 import { useConversationCardKindRegistry } from "./ConversationCardKindRegistry";
 import { ConversationContentSearchResults } from "./ConversationContentSearchResults";
 
@@ -222,7 +223,7 @@ export function ConversationSearchDialog({
   const hits = result?.hits ?? [];
   const trimmedQuery = draftQuery.trim();
   const displayedTotalCount = result?.totalCount ?? hits.length;
-  const isShortId = /^[0-9a-f]{8}$/i.test(trimmedQuery);
+  const isShortId = isConversationShortIdQuery(trimmedQuery);
   const hasUncommittedDraft =
     trimmedQuery !== committedQueryRef.current.trim() &&
     trimmedQuery.length > 0;

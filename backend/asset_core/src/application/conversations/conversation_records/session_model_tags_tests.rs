@@ -145,6 +145,7 @@ fn session_detail(
 ) -> ConversationSessionDetail {
     ConversationSessionDetail {
         session: list_item(session_id).session,
+        short_id: String::new(),
         turns,
         resolved_model_tags: BTreeMap::new(),
     }

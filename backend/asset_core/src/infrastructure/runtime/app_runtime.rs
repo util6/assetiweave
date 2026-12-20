@@ -36,18 +36,18 @@ pub enum RuntimeRole {
     Cli,
 }
 
-const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 20;
+pub(super) const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 4;
 
 #[derive(Default)]
-struct ConversationSearchResultCache {
-    entries: VecDeque<(
+pub(super) struct ConversationSearchResultCache {
+    pub(super) entries: VecDeque<(
         String,
         crate::backend::domain::conversations::ConversationSearchResult,
     )>,
 }
 
 impl ConversationSearchResultCache {
-    fn insert(
+    pub(super) fn insert(
         &mut self,
         task_id: String,
         result: crate::backend::domain::conversations::ConversationSearchResult,
@@ -59,7 +59,7 @@ impl ConversationSearchResultCache {
         self.entries.push_back((task_id, result));
     }
 
-    fn get(
+    pub(super) fn get(
         &self,
         task_id: &str,
     ) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {

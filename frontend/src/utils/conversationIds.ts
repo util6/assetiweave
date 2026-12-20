@@ -2,6 +2,12 @@ const conversationHashPattern = /(?:^|[^a-f0-9])([a-f0-9]{64})(?![a-f0-9])/i;
 const legacyConversationHashPattern =
   /(?:^|[^a-f0-9])([a-f0-9]{12,})(?![a-f0-9])/i;
 
+export const CONVERSATION_SHORT_ID_QUERY_PATTERN = /^[0-9a-f]{8,32}$/i;
+
+export function isConversationShortIdQuery(value: string): boolean {
+  return CONVERSATION_SHORT_ID_QUERY_PATTERN.test(value.trim());
+}
+
 export function conversationIdFragment(value: string) {
   const normalized = value.trim().toLowerCase();
   const hash =

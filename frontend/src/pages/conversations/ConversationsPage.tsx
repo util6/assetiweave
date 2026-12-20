@@ -105,15 +105,15 @@ import {
 } from "../../components/conversations/AppSessionBrowser";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   conversationAdaptersQueryOptions,
   conversationKeys,
   conversationSessionDetailQueryOptions,
-  conversationSessionsQueryOptions,
+  conversationSessionsInfiniteQueryOptions,
+  flattenConversationSessionPages,
   isWebRecordAdapter,
   modelTagsQueryOptions,
-  loadAllConversationSessionPages,
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
 import { useWebAccountWorkspace } from "../../hooks/conversations/useWebAccountWorkspace";
@@ -167,6 +167,7 @@ import { abbreviateHomePath } from "../../utils/path";
 import {
   canonicalConversationAppId,
   conversationIdFragment,
+  isConversationShortIdQuery,
 } from "../../utils/conversationIds";
 import {
   conversationTurnPreview,
@@ -182,20 +183,10 @@ export type {
   ConversationProjectSessionGroup,
 } from "../../components/conversations/AppSessionBrowser";
 
-const SESSION_PAGE_SIZE = 100;
 const SESSION_SEARCH_COMMIT_DELAY_MS = 700;
 const CONTENT_SEARCH_COMMIT_DELAY_MS = 700;
-const CONVERSATION_SHORT_ID_PATTERN = /^[0-9a-f]{8}$/i;
 
-export function isConversationShortIdQuery(value: string) {
-  return CONVERSATION_SHORT_ID_PATTERN.test(value.trim());
-}
-
-type ListConversationSessionPage = (params: {
-  query?: string | null;
-  limit?: number;
-  offset?: number;
-}) => Promise<ConversationSessionListItem[]>;
+export { isConversationShortIdQuery };
 
 import {
   ConversationSearchDialog,
@@ -206,7 +197,7 @@ import {
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
 import { buildSearchIndexHeaderMetrics } from "../../app/backgroundTasks/searchIndexStorage";
 
-export { loadAllConversationSessionPages, ConversationContentSearchResults };
+export { ConversationContentSearchResults };
 
 export function ConversationsPage({
   appShortcuts,
@@ -331,8 +322,8 @@ export function ConversationsPage({
   const adaptersQuery = useQuery(
     conversationAdaptersQueryOptions(currentRecordKind),
   );
-  const sessionsQuery = useQuery(
-    conversationSessionsQueryOptions(
+  const sessionsQuery = useInfiniteQuery(
+    conversationSessionsInfiniteQueryOptions(
       currentRecordKind,
       query,
       webRecordMode ? selectedWebSourceId : null,
@@ -360,9 +351,13 @@ export function ConversationsPage({
     [adaptersQuery.data],
   );
   const sessions = useMemo(
-    () => sessionsQuery.data ?? [],
+    () => flattenConversationSessionPages(sessionsQuery.data?.pages),
     [sessionsQuery.data],
   );
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = sessionsQuery;
+  const handleLoadMoreSessions = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
   const sessionDetail: ConversationSessionDetail | null =
     sessionDetailQuery.data ?? null;
   /** 从父轮次锚点下钻时保留的溯源上下文；搜索命中打开子会话时依赖会话元数据兜底。 */
@@ -434,17 +429,16 @@ export function ConversationsPage({
   const syncRunning = conversationSyncRunning;
   const searchIndexRunning = searchIndexTask?.status === "running";
   const notifiedDetailErrorRef = useRef<unknown>(null);
-  const sessionSearchLoading = sessionsQuery.isFetching;
+  const sessionSearchLoading =
+    sessionsQuery.isFetching && !sessionsQuery.isFetchingNextPage;
 
   const sessionCatalogReady = sessionsQuery.data !== undefined;
 
   useEffect(() => {
     if (sessionsQuery.data !== undefined) {
-      reconcileSessionSelection(
-        sessionsQuery.data.map((session) => session.id),
-      );
+      reconcileSessionSelection(sessions.map((session) => session.id));
     }
-  }, [reconcileSessionSelection, sessionsQuery.data]);
+  }, [reconcileSessionSelection, sessions, sessionsQuery.data]);
 
   useEffect(() => {
     const error = sessionDetailQuery.error;
@@ -1705,8 +1699,11 @@ export function ConversationsPage({
             columnMinWidth={appSettings.columnMinWidth}
             completedAdapterIds={completedAdapterIds}
             groups={appGroups}
+            hasMoreSessions={Boolean(hasNextPage)}
             initialScrollTop={getBrowserScrollTop()}
+            loadingMoreSessions={isFetchingNextPage}
             onAppSelect={selectApp}
+            onLoadMoreSessions={handleLoadMoreSessions}
             onProjectSelect={selectProject}
             onScrollTopChange={setBrowserScrollTop}
             onSessionOpen={handleOpenSession}
@@ -2439,7 +2436,11 @@ export function SessionTurnWorkspace({
         }
         badge={
           session ? (
-            <SessionShortIdChip sessionId={session.session.id} t={t} />
+            <SessionShortIdChip
+              sessionId={session.session.id}
+              shortId={session.short_id}
+              t={t}
+            />
           ) : null
         }
         className="max-[920px]:border-r-0 max-[920px]:border-b"

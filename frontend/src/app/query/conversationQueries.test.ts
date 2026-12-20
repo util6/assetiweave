@@ -3,11 +3,13 @@ import {
   conversationAdaptersQueryOptions,
   conversationKeys,
   conversationSessionDetailQueryOptions,
-  conversationSessionsQueryOptions,
+  conversationSessionsInfiniteQueryOptions,
+  flattenConversationSessionPages,
   isWebRecordAdapter,
-  loadAllConversationSessionPages,
+  loadConversationSessionPage,
   modelTagsQueryOptions,
 } from "./conversationQueries";
+import { HEAVY_QUERY_GC_TIME_MS } from "./cachePolicy";
 import * as conversationService from "../../services/conversations";
 import { listModelTags } from "../../services/usage";
 import type {
@@ -189,29 +191,31 @@ describe("conversationQueries", () => {
     );
   });
 
-  it("loadAllConversationSessionPages 将规范化后的模型标签透传为请求参数", async () => {
+  it("loadConversationSessionPage 将规范化后的模型标签透传为单页请求参数", async () => {
     const listSessions = vi.fn().mockResolvedValue([]);
 
-    await loadAllConversationSessionPages(
+    await loadConversationSessionPage(
       listSessions,
       null,
       100,
+      200,
       null,
       [" beta ", "alpha", "beta", ""],
     );
 
+    expect(listSessions).toHaveBeenCalledTimes(1);
     expect(listSessions).toHaveBeenCalledWith({
       query: null,
       limit: 100,
-      offset: 0,
+      offset: 200,
       model_tag_ids: ["alpha", "beta"],
     });
   });
 
-  it("loadAllConversationSessionPages 在无模型标签筛选时不发送空参数", async () => {
+  it("loadConversationSessionPage 在无模型标签筛选时不发送空参数", async () => {
     const listSessions = vi.fn().mockResolvedValue([]);
 
-    await loadAllConversationSessionPages(listSessions, null, 100, null, []);
+    await loadConversationSessionPage(listSessions, null, 100, 0, null, []);
 
     expect(listSessions).toHaveBeenCalledWith({
       query: null,
@@ -220,12 +224,18 @@ describe("conversationQueries", () => {
     });
   });
 
-  it("conversationSessionsQueryOptions 将模型标签纳入缓存键与请求", async () => {
+  it("conversationSessionsInfiniteQueryOptions 仅拉取单页并正确计算下一页偏移与 gcTime", async () => {
+    const makeItem = (id: string) =>
+      ({ id, turn_count: 1 }) as unknown as conversationService.ConversationSessionListParams extends never
+        ? never
+        : import("../../types").ConversationSessionListItem;
+    const page1 = Array.from({ length: 100 }, (_, i) => makeItem(`s-${i}`));
     const listSessionsSpy = vi
       .spyOn(conversationService, "listConversationSessions")
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce([makeItem("s-99"), makeItem("s-100")]);
 
-    const options = conversationSessionsQueryOptions(
+    const options = conversationSessionsInfiniteQueryOptions(
       "session",
       " alpha ",
       null,
@@ -238,13 +248,55 @@ describe("conversationQueries", () => {
         "beta",
       ]),
     );
-    await (options.queryFn as () => Promise<unknown>)();
+    expect(options.gcTime).toBe(HEAVY_QUERY_GC_TIME_MS);
+    expect(options.initialPageParam).toBe(0);
+
+    const fetched1 = await (options.queryFn as (ctx: { pageParam: number }) => Promise<unknown[]>)({
+      pageParam: 0,
+    });
+    expect(listSessionsSpy).toHaveBeenCalledTimes(1);
     expect(listSessionsSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         query: "alpha",
+        limit: 100,
+        offset: 0,
         model_tag_ids: ["alpha", "beta"],
       }),
     );
+    expect(
+      options.getNextPageParam?.(
+        fetched1 as import("../../types").ConversationSessionListItem[],
+        [fetched1 as import("../../types").ConversationSessionListItem[]],
+        0,
+        [0],
+      ),
+    ).toBe(100);
+
+    const fetched2 = await (options.queryFn as (ctx: { pageParam: number }) => Promise<unknown[]>)({
+      pageParam: 100,
+    });
+    expect(
+      options.getNextPageParam?.(
+        fetched2 as import("../../types").ConversationSessionListItem[],
+        [
+          fetched1 as import("../../types").ConversationSessionListItem[],
+          fetched2 as import("../../types").ConversationSessionListItem[],
+        ],
+        100,
+        [0, 100],
+      ),
+    ).toBeUndefined();
+
+    const merged = flattenConversationSessionPages([
+      fetched1 as import("../../types").ConversationSessionListItem[],
+      fetched2 as import("../../types").ConversationSessionListItem[],
+    ]);
+    expect(merged).toHaveLength(101);
+  });
+
+  it("conversationSessionDetailQueryOptions uses HEAVY_QUERY_GC_TIME_MS", () => {
+    const options = conversationSessionDetailQueryOptions("session", "s-1");
+    expect(options.gcTime).toBe(HEAVY_QUERY_GC_TIME_MS);
   });
 
   it("modelTagsQueryOptions 在查询失败时安全降级", async () => {

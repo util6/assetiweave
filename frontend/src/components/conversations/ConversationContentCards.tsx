@@ -578,10 +578,55 @@ export function ConversationContentCards({
         : [];
     },
   );
-  const [nodeRenderLimit, setNodeRenderLimit] = useState(12);
+  // Group consecutive ambient nodes BEFORE paginating so runs crossing the
+  // 12-item page boundary are never split into two separate groups.
+  const allGroupedDisplayItems: (
+    | { type: "single"; node: ConversationDisplayNode }
+    | { type: "ambient_group"; key: string; nodes: ConversationDisplayNode[] }
+  )[] = [];
+
+  let currentAmbientGroup: ConversationDisplayNode[] = [];
+  for (const node of visibleNodes) {
+    if (isAmbientNode(node)) {
+      currentAmbientGroup.push(node);
+    } else {
+      if (currentAmbientGroup.length >= 2) {
+        allGroupedDisplayItems.push({
+          type: "ambient_group",
+          key: `ambient-group-${allGroupedDisplayItems.length}`,
+          nodes: [...currentAmbientGroup],
+        });
+      } else if (currentAmbientGroup.length === 1) {
+        allGroupedDisplayItems.push({
+          type: "single",
+          node: currentAmbientGroup[0],
+        });
+      }
+      currentAmbientGroup = [];
+      allGroupedDisplayItems.push({ type: "single", node });
+    }
+  }
+  if (currentAmbientGroup.length >= 2) {
+    allGroupedDisplayItems.push({
+      type: "ambient_group",
+      key: `ambient-group-${allGroupedDisplayItems.length}`,
+      nodes: [...currentAmbientGroup],
+    });
+  } else if (currentAmbientGroup.length === 1) {
+    allGroupedDisplayItems.push({
+      type: "single",
+      node: currentAmbientGroup[0],
+    });
+  }
+
+  const [groupRenderLimit, setGroupRenderLimit] = useState(12);
   const nodeLoadMoreRef = useRef<HTMLDivElement>(null);
-  const renderedNodes = visibleNodes.slice(0, nodeRenderLimit);
-  const hasMoreNodes = renderedNodes.length < visibleNodes.length;
+  const groupedDisplayItems = allGroupedDisplayItems.slice(0, groupRenderLimit);
+  const hasMoreItems =
+    groupedDisplayItems.length < allGroupedDisplayItems.length;
+  const renderedNodes = groupedDisplayItems.flatMap((item) =>
+    item.type === "ambient_group" ? item.nodes : [item.node],
+  );
   const visibleBlocks = renderedNodes.flatMap((node) =>
     node.type === "card" ? [node.block] : [...node.commands, ...node.results],
   );
@@ -600,21 +645,25 @@ export function ConversationContentCards({
   }, [onCommandPartsVisible, renderedNodes]);
 
   useEffect(() => {
-    if (!hasMoreNodes || typeof IntersectionObserver === "undefined") return;
+    if (!hasMoreItems || typeof IntersectionObserver === "undefined") return;
     const target = nodeLoadMoreRef.current;
     if (!target) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
-        setNodeRenderLimit((current) =>
-          Math.min(current + 12, visibleNodes.length),
+        setGroupRenderLimit((current) =>
+          Math.min(current + 12, allGroupedDisplayItems.length),
         );
       },
       { rootMargin: "480px 0px" },
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasMoreNodes, renderedNodes.length, visibleNodes.length]);
+  }, [
+    allGroupedDisplayItems.length,
+    groupedDisplayItems.length,
+    hasMoreItems,
+  ]);
   const fallbackController = useConversationContentController({
     blocks: visibleBlocks,
     enabled: controller == null,
@@ -638,42 +687,6 @@ export function ConversationContentCards({
     );
   }
 
-  const groupedDisplayItems: (
-    | { type: "single"; node: ConversationDisplayNode }
-    | { type: "ambient_group"; key: string; nodes: ConversationDisplayNode[] }
-  )[] = [];
-
-  let currentAmbientGroup: ConversationDisplayNode[] = [];
-  for (const node of renderedNodes) {
-    if (isAmbientNode(node)) {
-      currentAmbientGroup.push(node);
-    } else {
-      if (currentAmbientGroup.length >= 2) {
-        groupedDisplayItems.push({
-          type: "ambient_group",
-          key: `ambient-group-${groupedDisplayItems.length}`,
-          nodes: [...currentAmbientGroup],
-        });
-      } else if (currentAmbientGroup.length === 1) {
-        groupedDisplayItems.push({
-          type: "single",
-          node: currentAmbientGroup[0],
-        });
-      }
-      currentAmbientGroup = [];
-      groupedDisplayItems.push({ type: "single", node });
-    }
-  }
-  if (currentAmbientGroup.length >= 2) {
-    groupedDisplayItems.push({
-      type: "ambient_group",
-      key: `ambient-group-${groupedDisplayItems.length}`,
-      nodes: [...currentAmbientGroup],
-    });
-  } else if (currentAmbientGroup.length === 1) {
-    groupedDisplayItems.push({ type: "single", node: currentAmbientGroup[0] });
-  }
-
   return (
     // 显式声明单列 minmax(0, 1fr)：隐式 auto 轨道会被卡片正文里的超长不可断 token
     // （哈希、base64、单行日志）按 min-content 撑宽，导致整个卡片列溢出内容面板。
@@ -694,13 +707,13 @@ export function ConversationContentCards({
         }
         return renderDisplayNode(item.node);
       })}
-      {hasMoreNodes ? (
+      {hasMoreItems ? (
         <div className="flex justify-center py-2" ref={nodeLoadMoreRef}>
           <button
-            className="rounded-md border border-theme-control-border bg-theme-control/80 px-3 py-1.5 text-body-sm font-semibold text-theme-control-fg transition-colors hover:bg-theme-control-hover"
+            className="rounded-xl border border-theme-control-border bg-theme-control/80 px-3 py-1.5 text-body-sm font-semibold text-theme-control-fg transition-colors hover:bg-theme-control-hover"
             onClick={() =>
-              setNodeRenderLimit((current) =>
-                Math.min(current + 12, visibleNodes.length),
+              setGroupRenderLimit((current) =>
+                Math.min(current + 12, allGroupedDisplayItems.length),
               )
             }
             type="button"

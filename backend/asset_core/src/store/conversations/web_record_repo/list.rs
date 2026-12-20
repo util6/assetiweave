@@ -54,7 +54,8 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
     let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
         "SELECT s.session_id, s.id_hash_tail, s.source_id, s.adapter_id, s.external_id, \
                 s.title, NULL AS project_path, s.started_at, s.updated_at, s.source_locator, \
-                s.source_fingerprint, s.missing, s.created_at, s.imported_at, s.turn_count \
+                s.source_fingerprint, s.missing, s.created_at, s.imported_at, s.turn_count, \
+                s.latest_prompt_preview AS latest_prompt \
          FROM web_record_sessions s WHERE 1 = 1 ",
     );
     if let Some(adapter_id) = adapter_id {
@@ -143,7 +144,10 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
                 },
                 short_id: String::new(),
                 turn_count,
-                latest_prompt: None,
+                latest_prompt: row
+                    .latest_prompt
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.chars().take(160).collect()),
                 window_turn_count: None,
                 window_start_turn_index: None,
                 window_start_prompt: None,
@@ -270,6 +274,7 @@ pub async fn load_web_record_session_detail_sqlx(
     .await?;
     Ok(ConversationSessionDetail {
         session,
+        short_id: String::new(),
         turns: turn_details,
         resolved_model_tags: BTreeMap::new(),
     })

@@ -12,7 +12,7 @@ import type {
 } from "../../types/memory";
 import {
   CONVERSATION_DETAIL_STALE_TIME_MS,
-  LOCAL_GC_TIME_MS,
+  HEAVY_QUERY_GC_TIME_MS,
   LOCAL_READ_STALE_TIME_MS,
 } from "./cachePolicy";
 
@@ -46,7 +46,7 @@ export function memoryRecentSnapshotQueryOptions(
     retry: false,
     // 时间范围切换时保留上一批卡片，避免整页骨架闪烁。
     placeholderData: keepPreviousData,
-    gcTime: LOCAL_GC_TIME_MS,
+    gcTime: HEAVY_QUERY_GC_TIME_MS,
     staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
@@ -58,7 +58,7 @@ export function memoryProjectStateQueryOptions(projectSlug: string) {
       getMemoryProjectState(projectSlug),
     networkMode: "always",
     retry: false,
-    gcTime: LOCAL_GC_TIME_MS,
+    gcTime: HEAVY_QUERY_GC_TIME_MS,
     staleTime: CONVERSATION_DETAIL_STALE_TIME_MS,
   });
 }
@@ -73,7 +73,7 @@ export function memoryRecallSessionQueryOptions(sessionId: string) {
     },
     networkMode: "always",
     retry: false,
-    gcTime: LOCAL_GC_TIME_MS,
+    gcTime: HEAVY_QUERY_GC_TIME_MS,
     staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }

@@ -21,7 +21,7 @@ use crate::backend::store::conversations::snapshot::PreparedTurn;
 use crate::backend::store::{StoreError, StoreResult};
 
 const PART_INDEX_INSERT_CHUNK: usize = 120;
-const LATEST_PROMPT_PREVIEW_MAX_CHARS: usize = 512;
+const LATEST_PROMPT_PREVIEW_MAX_CHARS: usize = 160;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartIndexEntry {

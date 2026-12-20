@@ -497,6 +497,8 @@ export const conversationsZh = {
   "conversation.session.noProject": "无项目路径",
   "conversation.session.outputRoot": "导出根目录",
   "conversation.session.exportMarkdown": "导出 Markdown",
+  "conversation.session.loadMore": "加载更多会话",
+  "conversation.session.loadingMore": "正在加载更多会话...",
   "conversation.session.turnCountChip": "{{count}} 个轮次",
   "conversation.session.copyShortId":
     "复制会话短 ID {{id}}，可直接在 Agent 中使用",
