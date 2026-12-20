@@ -316,51 +316,98 @@ async fn count_translation_actions_tx(
     ))
 }
 
+async fn count_peer_rows_for_sessions_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: &str,
+    session_ids: &[Vec<u8>],
+    covers_all_peer_sessions: bool,
+) -> StoreResult<usize> {
+    if session_ids.is_empty() {
+        return Ok(0);
+    }
+    if covers_all_peer_sessions {
+        let count: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT COUNT(*) FROM peer.{table}")))
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(StoreError::external)?;
+        return Ok(usize::try_from(count).unwrap_or(0));
+    }
+    let mut total = 0usize;
+    for chunk in session_ids.chunks(500) {
+        let placeholders = std::iter::repeat_n("?", chunk.len())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!("SELECT COUNT(*) FROM peer.{table} WHERE session_id IN ({placeholders})");
+        let mut query = sqlx::query_scalar::<_, i64>(AssertSqlSafe(sql));
+        for sid in chunk {
+            query = query.bind(sid);
+        }
+        let count = query
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(StoreError::external)?;
+        total += usize::try_from(count).unwrap_or(0);
+    }
+    Ok(total)
+}
+
 async fn preview_family_tx(
     tx: &mut Transaction<'_, Sqlite>,
     kind: ConversationRecordKind,
 ) -> StoreResult<ConversationMergeFamilyCounts> {
     let tables = ThreeTierTables::for_kind(kind);
     let case_sql = session_action_case_sql(tables);
-    let counts_sql = format!(
-        "WITH plan AS (\
-            SELECT p.session_id, {case_sql} AS action \
-            FROM peer.{s} p \
-            LEFT JOIN main.{s} m ON m.session_id = p.session_id\
-         ) \
-         SELECT \
-            COUNT(*), \
-            COALESCE(SUM(CASE WHEN action = 'insert' THEN 1 ELSE 0 END), 0), \
-            COALESCE(SUM(CASE WHEN action = 'replace' THEN 1 ELSE 0 END), 0), \
-            COALESCE(SUM(CASE WHEN action = 'keep' THEN 1 ELSE 0 END), 0), \
-            (SELECT COUNT(*) FROM peer.{t} t JOIN plan pl ON pl.session_id = t.session_id WHERE pl.action IN ('insert', 'replace')), \
-            (SELECT COUNT(*) FROM peer.{pi} pi JOIN plan pl ON pl.session_id = pi.session_id WHERE pl.action IN ('insert', 'replace')) \
-         FROM plan",
+    // Avoid an unindexed CTE joined against hundreds of thousands of `part_index` rows;
+    // SQLite evaluates the diff once and we only count child tables for changed sessions.
+    let plan_sql = format!(
+        "SELECT p.session_id, {case_sql} AS action \
+         FROM peer.{s} p \
+         LEFT JOIN main.{s} m ON m.session_id = p.session_id",
         s = tables.sessions,
-        t = tables.turns,
-        pi = tables.part_index
     );
-    let (peer_sessions, inserted, replaced, kept, turns_written, part_index_written): (
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-    ) = sqlx::query_as(AssertSqlSafe(counts_sql))
-        .fetch_one(&mut **tx)
+    let rows = sqlx::query(AssertSqlSafe(plan_sql))
+        .fetch_all(&mut **tx)
         .await
         .map_err(StoreError::external)?;
+
+    let peer_sessions = rows.len();
+    let mut inserted = 0usize;
+    let mut replaced = 0usize;
+    let mut kept = 0usize;
+    let mut changed_session_ids = Vec::new();
+    for row in rows {
+        let action: String = row.try_get("action").map_err(StoreError::external)?;
+        match action.as_str() {
+            "insert" => {
+                inserted += 1;
+                let sid: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+                changed_session_ids.push(sid);
+            }
+            "replace" => {
+                replaced += 1;
+                let sid: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+                changed_session_ids.push(sid);
+            }
+            _ => kept += 1,
+        }
+    }
+
+    let covers_all = changed_session_ids.len() == peer_sessions;
+    let turns_written =
+        count_peer_rows_for_sessions_tx(tx, tables.turns, &changed_session_ids, covers_all).await?;
+    let part_index_written =
+        count_peer_rows_for_sessions_tx(tx, tables.part_index, &changed_session_ids, covers_all)
+            .await?;
     let (translations_inserted, translations_updated, translations_kept) =
         count_translation_actions_tx(tx, tables, true).await?;
 
     Ok(ConversationMergeFamilyCounts {
-        peer_sessions: usize::try_from(peer_sessions).unwrap_or(0),
-        sessions_inserted: usize::try_from(inserted).unwrap_or(0),
-        sessions_replaced: usize::try_from(replaced).unwrap_or(0),
-        sessions_kept: usize::try_from(kept).unwrap_or(0),
-        turns_written: usize::try_from(turns_written).unwrap_or(0),
-        part_index_written: usize::try_from(part_index_written).unwrap_or(0),
+        peer_sessions,
+        sessions_inserted: inserted,
+        sessions_replaced: replaced,
+        sessions_kept: kept,
+        turns_written,
+        part_index_written,
         translations_inserted,
         translations_updated,
         translations_kept,
