@@ -543,6 +543,13 @@ pub(crate) async fn replace_session_snapshot_sqlx_tx(
 ) -> StoreResult<()> {
     let tables = kind.record_tables();
 
+    super::conversation_repo::triad_keys::delete_triad_part_keys_for_session_tx(
+        tx,
+        kind,
+        &session.id,
+    )
+    .await?;
+
     let delete_parts = format!(
         "DELETE FROM {parts} WHERE turn_id IN \
          (SELECT id FROM {turns} WHERE session_id = ?1)",
@@ -565,10 +572,21 @@ pub(crate) async fn replace_session_snapshot_sqlx_tx(
         .await
         .map_err(StoreError::external)?;
 
+    let mut triad_keys = Vec::new();
     for entry in prepared {
         insert_turn_sqlx_tx(tx, tables, &entry.turn).await?;
         insert_parts_sqlx_tx(tx, tables, &entry.turn.id, &entry.parts).await?;
+        triad_keys.extend(
+            super::conversation_repo::triad_keys::extract_triad_part_key_rows(
+                kind,
+                &entry.turn.session_id,
+                &entry.turn.id,
+                entry.turn.process.as_deref(),
+                entry.turn.response.as_deref(),
+            ),
+        );
     }
+    super::conversation_repo::triad_keys::insert_triad_part_keys_tx(tx, &triad_keys).await?;
 
     Ok(())
 }

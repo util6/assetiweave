@@ -1,4 +1,8 @@
+use super::prefixes::{
+    normalize_domain_prefix, query_id_session_pairs_by_prefix_range, query_ids_by_prefix_range,
+};
 use super::*;
+use crate::backend::domain::IdPrefixEntityKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedOutlineTarget {
@@ -30,8 +34,6 @@ pub async fn resolve_outline_target_sqlx(
         ));
     }
 
-    use crate::backend::domain::IdPrefixEntityKind;
-
     let (explicit_kind, clean_hash) =
         if let Some(stripped) = trimmed.strip_prefix("conversation-session-") {
             (Some(IdPrefixEntityKind::Session), stripped)
@@ -55,58 +57,155 @@ pub async fn resolve_outline_target_sqlx(
             (None, trimmed)
         };
 
-    let raw_part_id = super::projection::conversation_part_id_for_block_id(trimmed);
-
-    let verbatim_like = format!("{trimmed}%");
-    let hash_like = match explicit_kind {
-        Some(IdPrefixEntityKind::Session) => format!("conversation-session-{clean_hash}%"),
-        Some(IdPrefixEntityKind::WebSession) => format!("web-record-session-{clean_hash}%"),
-        Some(IdPrefixEntityKind::Turn) => format!("conversation-turn-{clean_hash}%"),
-        Some(IdPrefixEntityKind::WebTurn) => format!("web-record-turn-{clean_hash}%"),
-        _ => format!("%-{clean_hash}%"),
-    };
-
-    let allow_cs =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Session));
-    let allow_ct =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Turn));
-    let allow_ws =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebSession));
-    let allow_wt =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebTurn));
-
-    let query = r#"
-        WITH candidates AS (
-            SELECT s.id AS entity_id, s.id AS session_id, '' AS turn_id, 'session' AS level, 'session' AS kind
-            FROM conversation_sessions s
-            WHERE (?4 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
-            UNION
-            SELECT t.id AS entity_id, t.session_id, t.id AS turn_id, 'turn' AS level, 'session' AS kind
-            FROM conversation_turns t
-            WHERE (?5 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
-            UNION
-            SELECT s.id AS entity_id, s.id AS session_id, '' AS turn_id, 'session' AS level, 'web' AS kind
-            FROM web_record_sessions s
-            WHERE (?6 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
-            UNION
-            SELECT t.id AS entity_id, t.session_id, t.id AS turn_id, 'turn' AS level, 'web' AS kind
-            FROM web_record_turns t
-            WHERE (?7 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
+    // Fast exact-ID short-circuit: never scan parts/triad when a full canonical ID hits.
+    if explicit_kind == Some(IdPrefixEntityKind::Session) && trimmed.len() >= 85 {
+        if let Some(id) =
+            sqlx::query_scalar::<_, String>("SELECT id FROM conversation_sessions WHERE id = ?1")
+                .bind(trimmed)
+                .fetch_optional(pool)
+                .await
+                .map_err(StoreError::external)?
+        {
+            return Ok(ResolvedOutlineTarget::Session {
+                record_kind: ConversationRecordKind::Session,
+                session_id: id,
+            });
+        }
+    } else if explicit_kind == Some(IdPrefixEntityKind::WebSession) && trimmed.len() >= 83 {
+        if let Some(id) =
+            sqlx::query_scalar::<_, String>("SELECT id FROM web_record_sessions WHERE id = ?1")
+                .bind(trimmed)
+                .fetch_optional(pool)
+                .await
+                .map_err(StoreError::external)?
+        {
+            return Ok(ResolvedOutlineTarget::Session {
+                record_kind: ConversationRecordKind::Web,
+                session_id: id,
+            });
+        }
+    } else if explicit_kind == Some(IdPrefixEntityKind::Turn) && trimmed.len() >= 82 {
+        if let Some(session_id) = sqlx::query_scalar::<_, String>(
+            "SELECT session_id FROM conversation_turns WHERE id = ?1",
         )
-        SELECT entity_id, session_id, turn_id, level, kind FROM candidates LIMIT 11
-    "#;
-
-    let mut rows: Vec<(String, String, String, String, String)> = sqlx::query_as(query)
         .bind(trimmed)
-        .bind(&verbatim_like)
-        .bind(&hash_like)
-        .bind(allow_cs)
-        .bind(allow_ct)
-        .bind(allow_ws)
-        .bind(allow_wt)
-        .fetch_all(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(StoreError::external)?;
+        .map_err(StoreError::external)?
+        {
+            return Ok(ResolvedOutlineTarget::Turn {
+                record_kind: ConversationRecordKind::Session,
+                session_id,
+                turn_id: trimmed.to_string(),
+            });
+        }
+    } else if explicit_kind == Some(IdPrefixEntityKind::WebTurn) && trimmed.len() >= 80 {
+        if let Some(session_id) =
+            sqlx::query_scalar::<_, String>("SELECT session_id FROM web_record_turns WHERE id = ?1")
+                .bind(trimmed)
+                .fetch_optional(pool)
+                .await
+                .map_err(StoreError::external)?
+        {
+            return Ok(ResolvedOutlineTarget::Turn {
+                record_kind: ConversationRecordKind::Web,
+                session_id,
+                turn_id: trimmed.to_string(),
+            });
+        }
+    }
+
+    let raw_part_id = super::projection::conversation_part_id_for_block_id(trimmed);
+    let allow_cs = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Session);
+    let allow_ct = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Turn);
+    let allow_ws = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebSession);
+    let allow_wt = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebTurn);
+
+    let mut rows: Vec<(String, String, String, String, String)> = Vec::new();
+
+    if allow_cs {
+        let domain = normalize_domain_prefix("conversation-session-", clean_hash);
+        for id in query_ids_by_prefix_range(pool, "conversation_sessions", "id", &domain, 11).await?
+        {
+            rows.push((
+                id.clone(),
+                id,
+                String::new(),
+                "session".to_string(),
+                "session".to_string(),
+            ));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for id in
+                query_ids_by_prefix_range(pool, "conversation_sessions", "id", trimmed, 11).await?
+            {
+                rows.push((
+                    id.clone(),
+                    id,
+                    String::new(),
+                    "session".to_string(),
+                    "session".to_string(),
+                ));
+            }
+        }
+    }
+    if allow_ct && rows.len() < 11 {
+        let domain = normalize_domain_prefix("conversation-turn-", clean_hash);
+        for (tid, sid) in
+            query_id_session_pairs_by_prefix_range(pool, "conversation_turns", &domain, 11).await?
+        {
+            rows.push((tid.clone(), sid, tid, "turn".to_string(), "session".to_string()));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for (tid, sid) in
+                query_id_session_pairs_by_prefix_range(pool, "conversation_turns", trimmed, 11)
+                    .await?
+            {
+                rows.push((tid.clone(), sid, tid, "turn".to_string(), "session".to_string()));
+            }
+        }
+    }
+    if allow_ws && rows.len() < 11 {
+        let domain = normalize_domain_prefix("web-record-session-", clean_hash);
+        for id in query_ids_by_prefix_range(pool, "web_record_sessions", "id", &domain, 11).await? {
+            rows.push((
+                id.clone(),
+                id,
+                String::new(),
+                "session".to_string(),
+                "web".to_string(),
+            ));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for id in
+                query_ids_by_prefix_range(pool, "web_record_sessions", "id", trimmed, 11).await?
+            {
+                rows.push((
+                    id.clone(),
+                    id,
+                    String::new(),
+                    "session".to_string(),
+                    "web".to_string(),
+                ));
+            }
+        }
+    }
+    if allow_wt && rows.len() < 11 {
+        let domain = normalize_domain_prefix("web-record-turn-", clean_hash);
+        for (tid, sid) in
+            query_id_session_pairs_by_prefix_range(pool, "web_record_turns", &domain, 11).await?
+        {
+            rows.push((tid.clone(), sid, tid, "turn".to_string(), "web".to_string()));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for (tid, sid) in
+                query_id_session_pairs_by_prefix_range(pool, "web_record_turns", trimmed, 11)
+                    .await?
+            {
+                rows.push((tid.clone(), sid, tid, "turn".to_string(), "web".to_string()));
+            }
+        }
+    }
 
     if let Some(parsed) = crate::backend::domain::parse_id_key_prefix(trimmed) {
         let allow_session_parts = matches!(explicit_kind, Some(IdPrefixEntityKind::Part))
@@ -116,44 +215,15 @@ pub async fn resolve_outline_target_sqlx(
             || (explicit_kind.is_none()
                 && matches!(parsed.entity_kind, Some(IdPrefixEntityKind::WebPart) | None));
 
-        if allow_session_parts {
-            let parts_query = match parsed.lookup {
-                crate::backend::domain::IdKeyLookup::Exact(key) => {
-                    sqlx::query_as::<_, (String, String, i64)>(
-                        "SELECT t.session_id, p.turn_id, p.part_index \
-                     FROM conversation_parts p \
-                     JOIN conversation_turns t ON t.id = p.turn_id \
-                     WHERE p.id_key = ?1 LIMIT 11",
-                    )
-                    .bind(key.to_vec())
-                }
-                crate::backend::domain::IdKeyLookup::Range {
-                    low,
-                    high: Some(high),
-                } => sqlx::query_as::<_, (String, String, i64)>(
-                    "SELECT t.session_id, p.turn_id, p.part_index \
-                     FROM conversation_parts p \
-                     JOIN conversation_turns t ON t.id = p.turn_id \
-                     WHERE p.id_key >= ?1 AND p.id_key < ?2 LIMIT 11",
-                )
-                .bind(low.to_vec())
-                .bind(high.to_vec()),
-                crate::backend::domain::IdKeyLookup::Range { low, high: None } => {
-                    sqlx::query_as::<_, (String, String, i64)>(
-                        "SELECT t.session_id, p.turn_id, p.part_index \
-                     FROM conversation_parts p \
-                     JOIN conversation_turns t ON t.id = p.turn_id \
-                     WHERE p.id_key >= ?1 LIMIT 11",
-                    )
-                    .bind(low.to_vec())
-                }
-            };
-
-            let part_matches = parts_query
-                .fetch_all(pool)
-                .await
-                .map_err(StoreError::external)?;
-            for (session_id, turn_id, part_index) in part_matches {
+        if allow_session_parts && rows.len() < 11 {
+            let part_matches = super::prefixes::query_parts_by_id_key(
+                pool,
+                &parsed.lookup,
+                "conversation_parts",
+                "conversation_turns",
+            )
+            .await?;
+            for (session_id, turn_id, part_index, _) in part_matches {
                 let full_id =
                     crate::backend::domain::derive_conversation_part_id(&turn_id, part_index);
                 let hash_part = full_id
@@ -179,44 +249,15 @@ pub async fn resolve_outline_target_sqlx(
             }
         }
 
-        if allow_web_parts {
-            let web_parts_query = match parsed.lookup {
-                crate::backend::domain::IdKeyLookup::Exact(key) => {
-                    sqlx::query_as::<_, (String, String, i64)>(
-                        "SELECT t.session_id, p.turn_id, p.part_index \
-                 FROM web_record_parts p \
-                 JOIN web_record_turns t ON t.id = p.turn_id \
-                 WHERE p.id_key = ?1 LIMIT 11",
-                    )
-                    .bind(key.to_vec())
-                }
-                crate::backend::domain::IdKeyLookup::Range {
-                    low,
-                    high: Some(high),
-                } => sqlx::query_as::<_, (String, String, i64)>(
-                    "SELECT t.session_id, p.turn_id, p.part_index \
-                 FROM web_record_parts p \
-                 JOIN web_record_turns t ON t.id = p.turn_id \
-                 WHERE p.id_key >= ?1 AND p.id_key < ?2 LIMIT 11",
-                )
-                .bind(low.to_vec())
-                .bind(high.to_vec()),
-                crate::backend::domain::IdKeyLookup::Range { low, high: None } => {
-                    sqlx::query_as::<_, (String, String, i64)>(
-                        "SELECT t.session_id, p.turn_id, p.part_index \
-                     FROM web_record_parts p \
-                     JOIN web_record_turns t ON t.id = p.turn_id \
-                     WHERE p.id_key >= ?1 LIMIT 11",
-                    )
-                    .bind(low.to_vec())
-                }
-            };
-
-            let web_part_matches = web_parts_query
-                .fetch_all(pool)
-                .await
-                .map_err(StoreError::external)?;
-            for (session_id, turn_id, part_index) in web_part_matches {
+        if allow_web_parts && rows.len() < 11 {
+            let web_part_matches = super::prefixes::query_parts_by_id_key(
+                pool,
+                &parsed.lookup,
+                "web_record_parts",
+                "web_record_turns",
+            )
+            .await?;
+            for (session_id, turn_id, part_index, _) in web_part_matches {
                 let full_id = crate::backend::domain::derive_standard_part_id(
                     "web-record-part",
                     &turn_id,
@@ -243,27 +284,29 @@ pub async fn resolve_outline_target_sqlx(
             }
         }
 
-        let triad_candidates = triad_locator::query_triad_parts_by_prefix(
-            pool,
-            &parsed.normalized_hex,
-            allow_session_parts,
-            allow_web_parts,
-        )
-        .await?;
-        for candidate in triad_candidates {
-            let candidate_id = if let Some(order) = parsed.node_order {
-                format!("{}-node-{order}", candidate.full_id)
-            } else {
-                candidate.full_id
-            };
-            let kind_str = if candidate.is_web { "web" } else { "session" };
-            rows.push((
-                candidate_id,
-                candidate.session_id,
-                candidate.turn_id,
-                "card".to_string(),
-                kind_str.to_string(),
-            ));
+        if (allow_session_parts || allow_web_parts) && rows.len() < 11 {
+            let triad_candidates = triad_locator::query_triad_parts_by_prefix(
+                pool,
+                &parsed.normalized_hex,
+                allow_session_parts,
+                allow_web_parts,
+            )
+            .await?;
+            for candidate in triad_candidates {
+                let candidate_id = if let Some(order) = parsed.node_order {
+                    format!("{}-node-{order}", candidate.full_id)
+                } else {
+                    candidate.full_id
+                };
+                let kind_str = if candidate.is_web { "web" } else { "session" };
+                rows.push((
+                    candidate_id,
+                    candidate.session_id,
+                    candidate.turn_id,
+                    "card".to_string(),
+                    kind_str.to_string(),
+                ));
+            }
         }
     }
 

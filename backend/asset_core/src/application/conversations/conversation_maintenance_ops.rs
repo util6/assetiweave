@@ -345,6 +345,14 @@ pub async fn apply_safe_conversation_repairs_sqlx(
         .await
         .map_err(AppError::external)?
         .rows_affected();
+        let kind = if prefix == "web_record" {
+            crate::backend::domain::ConversationRecordKind::Web
+        } else {
+            crate::backend::domain::ConversationRecordKind::Session
+        };
+        crate::backend::store::conversations::conversation_repo::triad_keys::delete_orphan_triad_part_keys_tx(&mut tx, kind)
+            .await
+            .map_err(AppError::from)?;
     }
     ensure_maintenance_not_cancelled(cancellation)?;
     crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;

@@ -1,17 +1,23 @@
 use sqlx::{AssertSqlSafe, Sqlite, SqlitePool, Transaction};
 
+use super::triad_keys;
 use crate::backend::domain::conversations::triad::TurnProcess;
-use crate::backend::domain::conversations::{
-    derive_conversation_part_id, derive_standard_part_id, ConversationRecordKind,
-};
+use crate::backend::domain::conversations::{derive_part_id_key, ConversationRecordKind};
 use crate::backend::store::{StoreError, StoreResult};
 
+/// Updates a triad item or response translation by jumping straight to the single
+/// owning turn via `conversation_triad_part_keys` (#488).
 pub async fn update_triad_part_translation_tx(
     tx: &mut Transaction<'_, Sqlite>,
     record_kind: ConversationRecordKind,
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<bool> {
+    let Some(id_key) = derive_part_id_key(part_id) else {
+        return Ok(false);
+    };
+    let matches =
+        triad_keys::lookup_triad_part_keys_by_exact_key(&mut **tx, record_kind, &id_key).await?;
     let is_web = record_kind == ConversationRecordKind::Web;
     let table = if is_web {
         "web_record_turns"
@@ -19,51 +25,36 @@ pub async fn update_triad_part_translation_tx(
         "conversation_turns"
     };
 
-    let rows = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
-        AssertSqlSafe(format!("SELECT id, process, response FROM {table} WHERE (process IS NOT NULL OR response IS NOT NULL)"))
-    )
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
+    for m in matches {
+        let derived = triad_keys::derive_triad_part_id(record_kind, &m.turn_id, m.part_index);
+        if derived != part_id {
+            continue;
+        }
+        let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT process, response FROM {table} WHERE id = ?1"
+        )))
+        .bind(&m.turn_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(StoreError::external)?;
+        let Some((process_json, response_text)) = row else {
+            continue;
+        };
 
-    for (turn_id, process_json, response_text) in rows {
         let mut process: TurnProcess = process_json
             .as_deref()
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
         let mut updated = false;
 
-        // Check process items
-        for item in &mut process.items {
-            let derived = if is_web {
-                derive_standard_part_id("web-record-part", &turn_id, item.seq)
-            } else {
-                derive_conversation_part_id(&turn_id, item.seq)
-            };
-            if derived == part_id {
+        if !m.is_response {
+            if let Some(item) = process.items.iter_mut().find(|item| item.seq == m.part_index) {
                 item.translated_text = Some(translated_text.to_string());
                 updated = true;
-                break;
             }
-        }
-
-        // Check response
-        if !updated {
-            if let Some(ref resp) = response_text {
-                if !resp.trim().is_empty() {
-                    let max_seq = process.items.iter().map(|i| i.seq).max().unwrap_or(-1);
-                    let resp_seq = process.response_seq.unwrap_or(max_seq + 1);
-                    let derived = if is_web {
-                        derive_standard_part_id("web-record-part", &turn_id, resp_seq)
-                    } else {
-                        derive_conversation_part_id(&turn_id, resp_seq)
-                    };
-                    if derived == part_id {
-                        process.response_translated_text = Some(translated_text.to_string());
-                        updated = true;
-                    }
-                }
-            }
+        } else if response_text.as_deref().is_some_and(|r| !r.trim().is_empty()) {
+            process.response_translated_text = Some(translated_text.to_string());
+            updated = true;
         }
 
         if updated {
@@ -72,7 +63,7 @@ pub async fn update_triad_part_translation_tx(
                 "UPDATE {table} SET process = ?1 WHERE id = ?2"
             )))
             .bind(new_json)
-            .bind(&turn_id)
+            .bind(&m.turn_id)
             .execute(&mut **tx)
             .await
             .map_err(StoreError::external)?;

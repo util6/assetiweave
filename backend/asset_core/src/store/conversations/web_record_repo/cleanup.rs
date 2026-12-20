@@ -4,6 +4,12 @@ pub async fn delete_web_record_session_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     session_id: &str,
 ) -> StoreResult<()> {
+    super::super::conversation_repo::triad_keys::delete_triad_part_keys_for_session_tx(
+        tx,
+        ConversationRecordKind::Web,
+        session_id,
+    )
+    .await?;
     sqlx::query(
         r#"
         DELETE FROM web_record_parts
@@ -36,6 +42,12 @@ pub async fn purge_web_records_for_source_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     source_id: &str,
 ) -> StoreResult<()> {
+    super::super::conversation_repo::triad_keys::delete_triad_part_keys_for_source_tx(
+        tx,
+        ConversationRecordKind::Web,
+        source_id,
+    )
+    .await?;
     sqlx::query(
         r#"
         DELETE FROM web_record_parts
@@ -78,6 +90,12 @@ pub async fn clear_legacy_conversation_records_for_source_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     source_id: &str,
 ) -> StoreResult<()> {
+    super::super::conversation_repo::triad_keys::delete_triad_part_keys_for_source_tx(
+        tx,
+        ConversationRecordKind::Session,
+        source_id,
+    )
+    .await?;
     sqlx::query(
         r#"
         DELETE FROM conversation_parts

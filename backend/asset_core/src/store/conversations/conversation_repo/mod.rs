@@ -53,6 +53,7 @@ pub mod sessions;
 pub mod sql_constants;
 pub mod streams;
 pub mod sync_cursors;
+pub mod triad_keys;
 pub mod triad_locator;
 pub mod triad_update;
 

@@ -11,6 +11,126 @@ pub(super) fn conversation_id_fragment_range(prefix: &str, fragment: &str) -> (S
     (lower, upper)
 }
 
+/// Computes the tightest exclusive UTF-8 range `[lower, upper)` for a prefix
+/// so SQLite executes an indexed B-Tree `SEARCH` instead of a full-table `LIKE` scan.
+/// Returns `None` only when `prefix` is empty or consists solely of `char::MAX`.
+pub(crate) fn text_prefix_bounds(prefix: &str) -> Option<(String, String)> {
+    if prefix.is_empty() {
+        return None;
+    }
+    let mut chars: Vec<char> = prefix.chars().collect();
+    while let Some(last) = chars.pop() {
+        let mut code = last as u32;
+        while let Some(next_code) = code.checked_add(1) {
+            if next_code > char::MAX as u32 {
+                break;
+            }
+            if let Some(next) = char::from_u32(next_code) {
+                chars.push(next);
+                return Some((prefix.to_string(), chars.into_iter().collect()));
+            }
+            code = next_code;
+        }
+    }
+    None
+}
+
+pub(crate) fn normalize_domain_prefix(domain_prefix: &str, clean: &str) -> String {
+    if !clean.is_empty() && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+        format!("{domain_prefix}{}", clean.to_ascii_lowercase())
+    } else {
+        format!("{domain_prefix}{clean}")
+    }
+}
+
+pub(crate) async fn query_ids_by_prefix_range(
+    pool: &SqlitePool,
+    table: &str,
+    column: &str,
+    prefix: &str,
+    limit: i64,
+) -> StoreResult<Vec<String>> {
+    if prefix.is_empty() {
+        return Ok(Vec::new());
+    }
+    match text_prefix_bounds(prefix) {
+        Some((lower, upper)) => sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT {column} FROM {table} WHERE {column} >= ?1 AND {column} < ?2 LIMIT ?3"
+        )))
+        .bind(lower)
+        .bind(upper)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external),
+        None => sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT {column} FROM {table} WHERE {column} >= ?1 LIMIT ?2"
+        )))
+        .bind(prefix)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external),
+    }
+}
+
+pub(crate) async fn query_id_session_pairs_by_prefix_range(
+    pool: &SqlitePool,
+    table: &str,
+    prefix: &str,
+    limit: i64,
+) -> StoreResult<Vec<(String, String)>> {
+    if prefix.is_empty() {
+        return Ok(Vec::new());
+    }
+    match text_prefix_bounds(prefix) {
+        Some((lower, upper)) => sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT id, session_id FROM {table} WHERE id >= ?1 AND id < ?2 LIMIT ?3"
+        )))
+        .bind(lower)
+        .bind(upper)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external),
+        None => sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT id, session_id FROM {table} WHERE id >= ?1 LIMIT ?2"
+        )))
+        .bind(prefix)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external),
+    }
+}
+
+async fn resolve_entity_id_prefix_indexed(
+    pool: &SqlitePool,
+    table: &str,
+    domain_prefix: &str,
+    prefix_or_id: &str,
+) -> StoreResult<Vec<String>> {
+    let trimmed = prefix_or_id.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let clean = trimmed.strip_prefix(domain_prefix).unwrap_or(trimmed);
+    let domain_pattern = normalize_domain_prefix(domain_prefix, clean);
+    let mut rows = query_ids_by_prefix_range(pool, table, "id", &domain_pattern, 11).await?;
+    if rows.len() < 11 && trimmed != domain_pattern {
+        let verbatim_rows = query_ids_by_prefix_range(pool, table, "id", trimmed, 11).await?;
+        for id in verbatim_rows {
+            if !rows.contains(&id) {
+                rows.push(id);
+                if rows.len() >= 11 {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(rows)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn list_conversation_sessions_by_id_fragment_sqlx(
     pool: &SqlitePool,
@@ -50,20 +170,13 @@ pub async fn resolve_conversation_session_id_prefix_sqlx(
     if prefix_or_id.len() >= 85 && prefix_or_id.starts_with("conversation-session-") {
         return Ok(prefix_or_id.to_string());
     }
-    let clean_prefix = prefix_or_id
-        .strip_prefix("conversation-session-")
-        .unwrap_or(prefix_or_id);
-    let like_pattern_verbatim = format!("{}%", prefix_or_id);
-    let like_pattern_domain = format!("conversation-session-{}%", clean_prefix);
-
-    let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE id LIKE ?1 OR id LIKE ?2 LIMIT 11",
+    let rows = resolve_entity_id_prefix_indexed(
+        pool,
+        "conversation_sessions",
+        "conversation-session-",
+        prefix_or_id,
     )
-    .bind(&like_pattern_verbatim)
-    .bind(&like_pattern_domain)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    .await?;
 
     if rows.is_empty() {
         return Err(StoreError::NotFound(format!(
@@ -97,20 +210,13 @@ pub async fn resolve_conversation_turn_id_prefix_sqlx(
     if prefix_or_id.len() >= 82 && prefix_or_id.starts_with("conversation-turn-") {
         return Ok(prefix_or_id.to_string());
     }
-    let clean_prefix = prefix_or_id
-        .strip_prefix("conversation-turn-")
-        .unwrap_or(prefix_or_id);
-    let like_pattern_verbatim = format!("{}%", prefix_or_id);
-    let like_pattern_domain = format!("conversation-turn-{}%", clean_prefix);
-
-    let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_turns WHERE id LIKE ?1 OR id LIKE ?2 LIMIT 11",
+    let rows = resolve_entity_id_prefix_indexed(
+        pool,
+        "conversation_turns",
+        "conversation-turn-",
+        prefix_or_id,
     )
-    .bind(&like_pattern_verbatim)
-    .bind(&like_pattern_domain)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    .await?;
 
     if rows.is_empty() {
         return Err(StoreError::NotFound(format!(

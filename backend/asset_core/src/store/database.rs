@@ -89,6 +89,13 @@ pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult
     {
         should_optimize = true;
     }
+    // #488 [T04]：一次性分批回填 Triad 卡片短 ID 过渡定位表。
+    let backfilled_triad_keys =
+        crate::backend::store::conversations::conversation_repo::triad_keys::backfill_conversation_triad_part_keys(pool)
+            .await?;
+    if backfilled_triad_keys > 0 {
+        should_optimize = true;
+    }
     super::path_convergence::converge_portable_paths(pool).await?;
     if should_optimize {
         run_optimizer_pragma(pool).await?;

@@ -131,21 +131,38 @@ pub async fn resolve_web_record_session_id_prefix_sqlx(
         return Ok(input.to_string());
     }
     let clean_prefix = input.strip_prefix("web-record-session-").unwrap_or(input);
-    let like_pattern_verbatim = format!("{}%", input);
-    let like_pattern_domain = format!("web-record-session-{}%", clean_prefix);
-
-    let rows: Vec<String> = sqlx::query_scalar(
-        r#"
-        SELECT id FROM web_record_sessions
-        WHERE id LIKE ?1 OR id LIKE ?2
-        LIMIT 11
-        "#,
-    )
-    .bind(&like_pattern_verbatim)
-    .bind(&like_pattern_domain)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    let domain_prefix = crate::backend::store::conversations::conversation_repo::prefixes::normalize_domain_prefix(
+        "web-record-session-",
+        clean_prefix,
+    );
+    let mut rows =
+        crate::backend::store::conversations::conversation_repo::prefixes::query_ids_by_prefix_range(
+            pool,
+            "web_record_sessions",
+            "id",
+            &domain_prefix,
+            11,
+        )
+        .await?;
+    if rows.len() < 11 && input != domain_prefix {
+        let verbatim =
+            crate::backend::store::conversations::conversation_repo::prefixes::query_ids_by_prefix_range(
+                pool,
+                "web_record_sessions",
+                "id",
+                input,
+                11,
+            )
+            .await?;
+        for id in verbatim {
+            if !rows.contains(&id) {
+                rows.push(id);
+                if rows.len() >= 11 {
+                    break;
+                }
+            }
+        }
+    }
 
     match rows.len() {
         0 => Err(StoreError::NotFound(format!(

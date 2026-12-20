@@ -1,8 +1,17 @@
 use sqlx::SqlitePool;
 
-use super::prefixes::query_parts_by_id_key;
-use crate::backend::domain::{parse_id_key_prefix, ConversationRecordKind};
+use super::prefixes::{
+    normalize_domain_prefix, query_id_session_pairs_by_prefix_range, query_ids_by_prefix_range,
+    query_parts_by_id_key,
+};
+use crate::backend::domain::{parse_id_key_prefix, ConversationRecordKind, IdPrefixEntityKind};
 use crate::backend::store::{StoreError, StoreResult};
+
+fn push_unique_session(rows: &mut Vec<(String, String)>, item: (String, String)) {
+    if !rows.contains(&item) {
+        rows.push(item);
+    }
+}
 
 pub async fn resolve_any_id_to_session_id_sqlx(
     pool: &SqlitePool,
@@ -14,8 +23,6 @@ pub async fn resolve_any_id_to_session_id_sqlx(
             "identifier cannot be empty".to_string(),
         ));
     }
-
-    use crate::backend::domain::IdPrefixEntityKind;
 
     let (explicit_kind, clean_hash) =
         if let Some(stripped) = trimmed.strip_prefix("conversation-session-") {
@@ -46,63 +53,123 @@ pub async fn resolve_any_id_to_session_id_sqlx(
             (None, trimmed)
         };
 
-    let verbatim_like = format!("{trimmed}%");
-    let hash_like = match explicit_kind {
-        Some(IdPrefixEntityKind::Session) => format!("conversation-session-{clean_hash}%"),
-        Some(IdPrefixEntityKind::WebSession) => format!("web-record-session-{clean_hash}%"),
-        Some(IdPrefixEntityKind::Turn) => format!("conversation-turn-{clean_hash}%"),
-        Some(IdPrefixEntityKind::WebTurn) => format!("web-record-turn-{clean_hash}%"),
-        _ => format!("%-{clean_hash}%"),
-    };
-
-    let allow_cs =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Session));
-    let allow_ct =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Turn));
-    let allow_ws =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebSession));
-    let allow_wt =
-        i64::from(explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebTurn));
-
-    let query = r#"
-        WITH candidates AS (
-            SELECT s.id AS session_id, 'session' AS kind
-            FROM conversation_sessions s
-            WHERE (?4 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
-            UNION
-            SELECT t.session_id, 'session' AS kind
-            FROM conversation_turns t
-            WHERE (?5 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
-            UNION
-            SELECT s.id AS session_id, 'web' AS kind
-            FROM web_record_sessions s
-            WHERE (?6 = 1) AND (s.id = ?1 OR s.id LIKE ?2 OR s.id LIKE ?3)
-            UNION
-            SELECT t.session_id, 'web' AS kind
-            FROM web_record_turns t
-            WHERE (?7 = 1) AND (t.id = ?1 OR t.id LIKE ?2 OR t.id LIKE ?3)
+    // Fast exact-ID short-circuit: never scan parts/triad when a full canonical ID hits.
+    if explicit_kind == Some(IdPrefixEntityKind::Session) && trimmed.len() >= 85 {
+        if let Some(id) =
+            sqlx::query_scalar::<_, String>("SELECT id FROM conversation_sessions WHERE id = ?1")
+                .bind(trimmed)
+                .fetch_optional(pool)
+                .await
+                .map_err(StoreError::external)?
+        {
+            return Ok((ConversationRecordKind::Session, id));
+        }
+    } else if explicit_kind == Some(IdPrefixEntityKind::WebSession) && trimmed.len() >= 83 {
+        if let Some(id) =
+            sqlx::query_scalar::<_, String>("SELECT id FROM web_record_sessions WHERE id = ?1")
+                .bind(trimmed)
+                .fetch_optional(pool)
+                .await
+                .map_err(StoreError::external)?
+        {
+            return Ok((ConversationRecordKind::Web, id));
+        }
+    } else if explicit_kind == Some(IdPrefixEntityKind::Turn) && trimmed.len() >= 82 {
+        if let Some(session_id) = sqlx::query_scalar::<_, String>(
+            "SELECT session_id FROM conversation_turns WHERE id = ?1",
         )
-        SELECT session_id, kind FROM candidates LIMIT 11
-    "#;
-
-    let mut rows: Vec<(String, String)> = sqlx::query_as(query)
         .bind(trimmed)
-        .bind(&verbatim_like)
-        .bind(&hash_like)
-        .bind(allow_cs)
-        .bind(allow_ct)
-        .bind(allow_ws)
-        .bind(allow_wt)
-        .fetch_all(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(StoreError::external)?;
+        .map_err(StoreError::external)?
+        {
+            return Ok((ConversationRecordKind::Session, session_id));
+        }
+    } else if explicit_kind == Some(IdPrefixEntityKind::WebTurn) && trimmed.len() >= 80 {
+        if let Some(session_id) =
+            sqlx::query_scalar::<_, String>("SELECT session_id FROM web_record_turns WHERE id = ?1")
+                .bind(trimmed)
+                .fetch_optional(pool)
+                .await
+                .map_err(StoreError::external)?
+        {
+            return Ok((ConversationRecordKind::Web, session_id));
+        }
+    }
+
+    let allow_cs = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Session);
+    let allow_ct = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Turn);
+    let allow_ws = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebSession);
+    let allow_wt = explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebTurn);
+
+    let mut rows: Vec<(String, String)> = Vec::new();
+
+    if allow_cs {
+        let domain = normalize_domain_prefix("conversation-session-", clean_hash);
+        for id in query_ids_by_prefix_range(pool, "conversation_sessions", "id", &domain, 11).await?
+        {
+            push_unique_session(&mut rows, (id, "session".to_string()));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for id in
+                query_ids_by_prefix_range(pool, "conversation_sessions", "id", trimmed, 11).await?
+            {
+                push_unique_session(&mut rows, (id, "session".to_string()));
+            }
+        }
+    }
+    if allow_ct && rows.len() < 11 {
+        let domain = normalize_domain_prefix("conversation-turn-", clean_hash);
+        for (_, sid) in
+            query_id_session_pairs_by_prefix_range(pool, "conversation_turns", &domain, 11).await?
+        {
+            push_unique_session(&mut rows, (sid, "session".to_string()));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for (_, sid) in
+                query_id_session_pairs_by_prefix_range(pool, "conversation_turns", trimmed, 11)
+                    .await?
+            {
+                push_unique_session(&mut rows, (sid, "session".to_string()));
+            }
+        }
+    }
+    if allow_ws && rows.len() < 11 {
+        let domain = normalize_domain_prefix("web-record-session-", clean_hash);
+        for id in query_ids_by_prefix_range(pool, "web_record_sessions", "id", &domain, 11).await? {
+            push_unique_session(&mut rows, (id, "web".to_string()));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for id in
+                query_ids_by_prefix_range(pool, "web_record_sessions", "id", trimmed, 11).await?
+            {
+                push_unique_session(&mut rows, (id, "web".to_string()));
+            }
+        }
+    }
+    if allow_wt && rows.len() < 11 {
+        let domain = normalize_domain_prefix("web-record-turn-", clean_hash);
+        for (_, sid) in
+            query_id_session_pairs_by_prefix_range(pool, "web_record_turns", &domain, 11).await?
+        {
+            push_unique_session(&mut rows, (sid, "web".to_string()));
+        }
+        if rows.len() < 11 && trimmed != domain {
+            for (_, sid) in
+                query_id_session_pairs_by_prefix_range(pool, "web_record_turns", trimmed, 11)
+                    .await?
+            {
+                push_unique_session(&mut rows, (sid, "web".to_string()));
+            }
+        }
+    }
 
     let allow_session_parts =
         explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::Part);
     let allow_web_parts =
         explicit_kind.is_none() || explicit_kind == Some(IdPrefixEntityKind::WebPart);
 
-    if allow_session_parts || allow_web_parts {
+    if (allow_session_parts || allow_web_parts) && rows.len() < 11 {
         if let Some(parsed) = parse_id_key_prefix(clean_hash) {
             if allow_session_parts {
                 let part_rows = query_parts_by_id_key(
@@ -113,10 +180,7 @@ pub async fn resolve_any_id_to_session_id_sqlx(
                 )
                 .await?;
                 for (session_id, _, _, _) in part_rows {
-                    let item = (session_id, "session".to_string());
-                    if !rows.contains(&item) {
-                        rows.push(item);
-                    }
+                    push_unique_session(&mut rows, (session_id, "session".to_string()));
                 }
             }
             if allow_web_parts {
@@ -128,10 +192,7 @@ pub async fn resolve_any_id_to_session_id_sqlx(
                 )
                 .await?;
                 for (session_id, _, _, _) in web_part_rows {
-                    let item = (session_id, "web".to_string());
-                    if !rows.contains(&item) {
-                        rows.push(item);
-                    }
+                    push_unique_session(&mut rows, (session_id, "web".to_string()));
                 }
             }
 
@@ -143,17 +204,17 @@ pub async fn resolve_any_id_to_session_id_sqlx(
             )
             .await?;
             for candidate in triad_candidates {
-                let item = (
-                    candidate.session_id,
-                    if candidate.is_web {
-                        "web".to_string()
-                    } else {
-                        "session".to_string()
-                    },
+                push_unique_session(
+                    &mut rows,
+                    (
+                        candidate.session_id,
+                        if candidate.is_web {
+                            "web".to_string()
+                        } else {
+                            "session".to_string()
+                        },
+                    ),
                 );
-                if !rows.contains(&item) {
-                    rows.push(item);
-                }
             }
         }
     }

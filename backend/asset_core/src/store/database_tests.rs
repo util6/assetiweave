@@ -659,7 +659,8 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
     // 规格 #104 与 ADR-0019 定义的核心表收敛白名单（#239 删除日汇总表后为 17 张，
     // #305 新增清理墓碑表后为 18 张，#347 下沉同步游标表后为 19 张，
     // #382 删除 legacy agent_execution_bindings 后为 18 张，
-    // #476 / ADR-0028 将 app_shortcut_items 并入 skill_mount_targets 后为 17 张）
+    // #476 / ADR-0028 将 app_shortcut_items 并入 skill_mount_targets 后为 17 张，
+    // #488 [T04] 新增纯派生 Triad 过渡定位表 conversation_triad_part_keys 后为 18 张）
     let expected_core_tables = [
         "app_extension_catalog_releases",
         "app_extension_versions",
@@ -674,6 +675,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_sessions",
         "conversation_streams",
         "conversation_sync_cursors",
+        "conversation_triad_part_keys",
         "conversation_turns",
         "web_record_parts",
         "web_record_sessions",
@@ -686,7 +688,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（17 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（18 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -2107,6 +2109,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_sessions",
         "conversation_streams",
         "conversation_sync_cursors",
+        "conversation_triad_part_keys",
         "conversation_turns",
         "web_record_parts",
         "web_record_sessions",
@@ -2118,7 +2121,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 17 core tables"
+        "baseline clean database must match exactly 18 core tables"
     );
 
     // Helper to test oracle rejection

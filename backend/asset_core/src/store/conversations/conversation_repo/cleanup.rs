@@ -339,6 +339,13 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
 
     let tree_json = serde_json::to_string(&tree_ids).unwrap_or_else(|_| "[]".to_string());
 
+    super::triad_keys::delete_triad_part_keys_for_sessions_json_tx(
+        tx,
+        ConversationRecordKind::Session,
+        &tree_json,
+    )
+    .await?;
+
     let parts_deleted = sqlx::query(
         r#"
         DELETE FROM conversation_parts
