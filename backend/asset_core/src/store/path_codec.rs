@@ -157,7 +157,10 @@ fn expand_path_with_context(raw: &str, context: &PathAnchorContext) -> StoreResu
 
 fn portable_text(value: &str) -> String {
     let replaced = value.replace('\\', "/");
-    if replaced.len() >= 8 && replaced[..8].eq_ignore_ascii_case("//?/UNC/") {
+    if replaced
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/UNC/"))
+    {
         return format!("//{}", &replaced[8..]);
     }
     if let Some(rest) = replaced.strip_prefix("//?/") {

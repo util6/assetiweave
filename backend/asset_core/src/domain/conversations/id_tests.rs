@@ -97,3 +97,55 @@ fn test_parse_id_key_prefix_odd_range() {
         _ => panic!("expected Range with carry"),
     }
 }
+
+#[test]
+fn session_id_parts_roundtrip_and_prefix_bounds() {
+    let (head, tail) = derive_session_id_parts("codex-live", "ext-abc");
+    let canonical = format_canonical_session_id(
+        crate::backend::domain::ConversationRecordKind::Session,
+        &head,
+        &tail,
+    );
+    assert_eq!(canonical.len(), "conversation-session-".len() + 64);
+    assert_eq!(
+        parse_canonical_session_id_parts(&canonical),
+        Some((head, tail))
+    );
+    assert_eq!(
+        split_session_id_for_storage(&canonical, "other", "other"),
+        (head, tail)
+    );
+    let fallback = split_session_id_for_storage("non-canonical", "codex-live", "ext-abc");
+    assert_eq!(fallback, (head, tail));
+
+    let full_hex = format!("{}{}", encode_hex(&head), encode_hex(&tail));
+    let (lookup, norm, kind) =
+        parse_session_id_prefix(&format!("web-record-session-{full_hex}")).expect("exact 64");
+    assert_eq!(kind, Some(IdPrefixEntityKind::WebSession));
+    assert_eq!(norm, full_hex);
+    assert_eq!(
+        lookup,
+        SessionIdKeyLookup::Exact(head, Some(encode_hex(&tail)))
+    );
+
+    let (range_lookup, _, _) = parse_session_id_prefix("012345a").expect("odd range");
+    match range_lookup {
+        SessionIdKeyLookup::Range {
+            low,
+            high: Some(high),
+        } => {
+            assert_eq!(&low[..4], &[0x01, 0x23, 0x45, 0xa0]);
+            assert_eq!(&high[..4], &[0x01, 0x23, 0x45, 0xb0]);
+        }
+        other => panic!("unexpected lookup: {other:?}"),
+    }
+
+    assert_eq!(
+        translation_content_hash("hello"),
+        translation_content_hash("hello")
+    );
+    assert_ne!(
+        translation_content_hash("hello"),
+        translation_content_hash("world")
+    );
+}

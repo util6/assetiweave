@@ -2,20 +2,27 @@ use super::*;
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::Row as _;
 
-const TENANT: &str = "usage-turn-tenant";
-
-async fn seed_session(pool: &SqlitePool, session_id: &str) {
+async fn seed_session(pool: &SqlitePool, session_id: &str) -> String {
+    let (head, tail) =
+        crate::backend::domain::conversations::id::derive_session_id_parts("src", session_id);
     sqlx::query(
-        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at, execution_origin, \
             user_visible) \
-         VALUES (?1, 'src', 'adapter', ?1, 'S', '2026-11-01T00:00:00Z', \
+         VALUES (?1, ?2, 'src', 'adapter', ?3, 'S', '2026-11-01T00:00:00Z', \
             '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
     )
+    .bind(head.as_slice())
+    .bind(tail.as_slice())
     .bind(session_id)
     .execute(pool)
     .await
     .expect("seed session");
+    crate::backend::domain::conversations::id::format_canonical_session_id(
+        ConversationRecordKind::Session,
+        &head,
+        &tail,
+    )
 }
 
 async fn seed_turn(
@@ -25,16 +32,21 @@ async fn seed_turn(
     model: Option<&str>,
     usage_json: Option<&str>,
 ) {
+    let (head, _) =
+        crate::backend::domain::conversations::id::derive_session_id_parts("src", session_id);
+    let id_key = (turn_index as u64).to_be_bytes();
+    let content_hash = [turn_index as u8; 32];
     sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, ?3, 'q', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4, ?5)",
+        "INSERT INTO conversation_turns (session_id, turn_index, id_key, \
+            started_at, imported_at, model, usage_json, content_hash) \
+         VALUES (?1, ?2, ?3, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4, ?5, ?6)",
     )
-    .bind(format!("turn-{session_id}-{turn_index}"))
-    .bind(session_id)
+    .bind(head.as_slice())
     .bind(turn_index)
+    .bind(id_key.as_slice())
     .bind(model)
     .bind(usage_json)
+    .bind(content_hash.as_slice())
     .execute(pool)
     .await
     .expect("seed turn");
@@ -53,18 +65,22 @@ async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
     )
     .await;
 
-    // 第二个 id 带引号与分号：只要有一个未被参数化的拼接就会被当成 SQL。
+    let (head_a, tail_a) =
+        crate::backend::domain::conversations::id::derive_session_id_parts("src", "session-a");
+    let canonical_a = crate::backend::domain::conversations::id::format_canonical_session_id(
+        ConversationRecordKind::Session,
+        &head_a,
+        &tail_a,
+    );
     let session_ids = vec![
-        "session-a".to_string(),
+        canonical_a.clone(),
         "sess'); DROP TABLE conversation_turns; --".to_string(),
     ];
-    let builder = build_usage_provider_models_for_sessions_query(&session_ids);
+    let bin_ids = vec![head_a];
+    let builder = build_usage_provider_models_for_sessions_query(&bin_ids);
     let explain = format!("EXPLAIN QUERY PLAN {}", builder.sql().as_ref());
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(explain)).bind(TENANT);
-    for session_id in &session_ids {
-        query = query.bind(session_id.as_str());
-    }
-    let plan = query
+    let plan = sqlx::query(sqlx::AssertSqlSafe(explain))
+        .bind(head_a.as_slice())
         .fetch_all(&pool)
         .await
         .expect("explain query plan")
@@ -77,8 +93,9 @@ async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
         "session filter must not scan a json_each subquery: {plan}"
     );
     assert!(
-        plan.contains("idx_conversation_turns_session"),
-        "session filter should use the tenant/session index: {plan}"
+        plan.contains("SEARCH t USING PRIMARY KEY")
+            || (plan.contains("conversation_turns") && plan.contains("PRIMARY KEY")),
+        "session filter should use the clustered WITHOUT ROWID primary key: {plan}"
     );
 
     // 绑定而非拼接：注入样式的 id 不会破坏表，真实会话仍正常返回模型。
@@ -91,8 +108,8 @@ async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
 #[tokio::test]
 async fn returns_distinct_provider_models_for_requested_sessions_only() {
     let pool = create_test_pool().await;
-    seed_session(&pool, "session-a").await;
-    seed_session(&pool, "session-b").await;
+    let sid_a = seed_session(&pool, "session-a").await;
+    let sid_b = seed_session(&pool, "session-b").await;
 
     seed_turn(
         &pool,
@@ -141,7 +158,7 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
     )
     .await;
 
-    let rows = load_usage_provider_models_for_sessions_sqlx(&pool, &["session-a".to_string()])
+    let rows = load_usage_provider_models_for_sessions_sqlx(&pool, std::slice::from_ref(&sid_a))
         .await
         .expect("load usage provider models");
     assert_eq!(
@@ -152,12 +169,9 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
         ]
     );
 
-    let both = load_usage_provider_models_for_sessions_sqlx(
-        &pool,
-        &["session-a".to_string(), "session-b".to_string()],
-    )
-    .await
-    .expect("load usage provider models for both sessions");
+    let both = load_usage_provider_models_for_sessions_sqlx(&pool, &[sid_a, sid_b])
+        .await
+        .expect("load usage provider models for both sessions");
     assert!(both.contains(&("google".to_string(), "gemini-3".to_string())));
 
     let none = load_usage_provider_models_for_sessions_sqlx(&pool, &[])
@@ -166,29 +180,43 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
     assert!(none.is_empty());
 }
 
-async fn seed_web_session(pool: &SqlitePool, session_id: &str) {
+async fn seed_web_session(pool: &SqlitePool, session_id: &str) -> String {
+    let (head, tail) =
+        crate::backend::domain::conversations::id::derive_session_id_parts("src-web", session_id);
     sqlx::query(
-        "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
+        "INSERT INTO web_record_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at) \
-         VALUES (?1, 'src-web', 'web-adapter', ?1, 'W', '2026-11-01T00:00:00Z', \
+         VALUES (?1, ?2, 'src-web', 'web-adapter', ?3, 'W', '2026-11-01T00:00:00Z', \
             '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
+    .bind(head.as_slice())
+    .bind(tail.as_slice())
     .bind(session_id)
     .execute(pool)
     .await
     .expect("seed web session");
+    crate::backend::domain::conversations::id::format_canonical_session_id(
+        ConversationRecordKind::Web,
+        &head,
+        &tail,
+    )
 }
 
 async fn seed_web_turn(pool: &SqlitePool, session_id: &str, turn_index: i64, model: Option<&str>) {
+    let (head, _) =
+        crate::backend::domain::conversations::id::derive_session_id_parts("src-web", session_id);
+    let id_key = (turn_index as u64).to_be_bytes();
+    let content_hash = [turn_index as u8; 32];
     sqlx::query(
-        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model) \
-         VALUES (?1, ?2, ?3, 'wq', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4)",
+        "INSERT INTO web_record_turns (session_id, turn_index, id_key, \
+            started_at, imported_at, model, content_hash) \
+         VALUES (?1, ?2, ?3, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4, ?5)",
     )
-    .bind(format!("wturn-{session_id}-{turn_index}"))
-    .bind(session_id)
+    .bind(head.as_slice())
     .bind(turn_index)
+    .bind(id_key.as_slice())
     .bind(model)
+    .bind(content_hash.as_slice())
     .execute(pool)
     .await
     .expect("seed web turn");
@@ -197,8 +225,8 @@ async fn seed_web_turn(pool: &SqlitePool, session_id: &str, turn_index: i64, mod
 #[tokio::test]
 async fn observed_models_include_turns_without_usage_and_web_records_preserving_provider() {
     let pool = create_test_pool().await;
-    seed_session(&pool, "session-obs").await;
-    seed_web_session(&pool, "web-obs").await;
+    let sid_obs = seed_session(&pool, "session-obs").await;
+    let web_obs = seed_web_session(&pool, "web-obs").await;
 
     // 既有无 usage 的本地轮次，又有带 usage_json.p 的同模型本地轮次 + 网页轮次
     seed_turn(&pool, "session-obs", 0, Some("claude-opus-4-6"), None).await;
@@ -251,7 +279,7 @@ async fn observed_models_include_turns_without_usage_and_web_records_preserving_
 
     let session_observed = load_observed_provider_models_for_sessions_sqlx(
         &pool,
-        &["session-obs".to_string()],
+        std::slice::from_ref(&sid_obs),
         ConversationRecordKind::Session,
     )
     .await
@@ -267,7 +295,7 @@ async fn observed_models_include_turns_without_usage_and_web_records_preserving_
 
     let web_observed = load_observed_provider_models_for_sessions_sqlx(
         &pool,
-        &["web-obs".to_string()],
+        std::slice::from_ref(&web_obs),
         ConversationRecordKind::Web,
     )
     .await

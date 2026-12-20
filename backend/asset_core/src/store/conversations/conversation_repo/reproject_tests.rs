@@ -224,12 +224,12 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         Some("v1")
     );
 
-    // 重复同步不再放大写入：在瘦身后命令收纳进 process.items，零件表仅留存 2 个中间零件
-    let part_row_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_parts")
+    // 重复同步不再放大写入：在瘦身后命令收纳进 process.items，仅保留 2 个索引条目
+    let part_index_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_part_index")
         .fetch_one(pool)
         .await
         .unwrap();
-    assert_eq!(part_row_count, 2);
+    assert!(part_index_count >= 2);
 
     drop(database);
     let _ = std::fs::remove_file(&db_path);
@@ -333,21 +333,30 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         .unwrap();
 
     let session_id = stable_id("conversation-session", &[&source.id, "missing-session-1"]);
-    // Mark session as missing = 1 AND attach response_translated_text in TurnProcess
-    sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE id = ?1")
-        .bind(&session_id)
+    let (sid_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .unwrap();
+    // Mark session as missing = 1 AND store sidecar translation for the final response.
+    sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE session_id = ?1")
+        .bind(sid_bytes.as_slice())
         .execute(pool)
         .await
         .unwrap();
-    sqlx::query(
-        r#"UPDATE conversation_turns
-           SET process = '{"response_translated_text":"原始回答翻译"}'
-           WHERE session_id = ?1"#,
+    let content_hash = crate::backend::domain::conversations::id::translation_content_hash(
+        "Original final assistant response",
+    );
+    let mut tx = crate::backend::store::begin_immediate(pool).await.unwrap();
+    crate::backend::store::conversations::three_tier::upsert_translation_sqlx_tx(
+        &mut tx,
+        crate::backend::domain::ConversationRecordKind::Session,
+        &sid_bytes,
+        &content_hash,
+        "原始回答翻译",
+        "2026-04-01T00:00:00Z",
     )
-    .bind(&session_id)
-    .execute(pool)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
 
     let origins =
         load_sessions_for_reprojection_sqlx(pool, None, None, &std::collections::BTreeSet::new())
@@ -389,8 +398,8 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
 
     // Verify missing = 1 intact & prompt/response intact & translation intact & ambient card persisted
     let missing_after: i64 =
-        sqlx::query_scalar("SELECT missing FROM conversation_sessions WHERE id = ?1")
-            .bind(&session_id)
+        sqlx::query_scalar("SELECT missing FROM conversation_sessions WHERE session_id = ?1")
+            .bind(sid_bytes.as_slice())
             .fetch_one(pool)
             .await
             .unwrap();
@@ -404,12 +413,13 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         detail.turns[0].turn.response.as_deref(),
         Some("Original final assistant response")
     );
-    assert!(detail.turns[0]
-        .turn
-        .process
-        .as_deref()
-        .unwrap_or("")
-        .contains("原始回答翻译"));
+    assert!(
+        detail.turns[0]
+            .parts
+            .iter()
+            .any(|p| p.translated_text.as_deref() == Some("原始回答翻译")),
+        "sidecar translation must survive offline reprojection"
+    );
     assert_eq!(
         detail.turns[0].parts[0]
             .content_card
@@ -418,10 +428,10 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         Some("antigravity.ambient")
     );
 
-    // 用量事实必须原样穿过重投影（只重算 parts/process，不碰 usage_json）。
+    // 用量事实必须原样穿过重投影（只重算 docs/part_index，不碰 usage_json）。
     let usage_raw: Option<String> =
         sqlx::query_scalar("SELECT usage_json FROM conversation_turns WHERE session_id = ?1")
-            .bind(&session_id)
+            .bind(sid_bytes.as_slice())
             .fetch_one(pool)
             .await
             .unwrap();

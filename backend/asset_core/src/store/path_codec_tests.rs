@@ -374,3 +374,14 @@ fn normalize_path_for_storage_handles_windows_separators_and_case_in_portable_te
         "@cache/Store"
     );
 }
+
+#[test]
+fn portable_text_handles_multibyte_utf8_across_byte_8_without_panicking() {
+    let context = unix_context();
+    // '子' spans bytes 6..9, which panicked before switching to `.get(..8)`.
+    let sample = "prefix子目录/demo";
+    assert_eq!(
+        normalize_path_for_storage_with_context(sample, &context).unwrap(),
+        sample
+    );
+}

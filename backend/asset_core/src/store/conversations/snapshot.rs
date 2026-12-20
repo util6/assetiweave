@@ -20,8 +20,8 @@ use crate::backend::domain::conversations::triad::{
     merge_turn_triad, split_normalized_turn, TriadPart, TurnProcess,
 };
 use crate::backend::domain::{
-    derive_part_id, derive_part_id_key, derive_turn_id, ConversationPart, ConversationRecordKind,
-    ConversationSession, ConversationTurn, NormalizedConversationTurn, TurnUsage,
+    derive_turn_id, ConversationPart, ConversationRecordKind, ConversationSession,
+    ConversationTurn, NormalizedConversationTurn, TurnUsage,
 };
 use crate::backend::store::{StoreError, StoreResult};
 
@@ -34,9 +34,6 @@ use super::subagent::{annotate_subagent_anchors, SUBAGENT_EXECUTION_ORIGIN};
 pub(crate) struct RecordTables {
     pub(crate) turns: &'static str,
     pub(crate) parts: &'static str,
-    pub(crate) parts_have_attrs: bool,
-    /// 网页记录没有 Token 语义，`web_record_turns` 不带 `usage_json` 列。
-    pub(crate) has_usage: bool,
     pub(crate) turn_id_prefix: &'static str,
     pub(crate) part_id_prefix: &'static str,
 }
@@ -47,16 +44,12 @@ impl ConversationRecordKind {
             ConversationRecordKind::Session => RecordTables {
                 turns: "conversation_turns",
                 parts: "conversation_parts",
-                parts_have_attrs: true,
-                has_usage: true,
                 turn_id_prefix: "conversation-turn",
                 part_id_prefix: "conversation-part",
             },
             ConversationRecordKind::Web => RecordTables {
                 turns: "web_record_turns",
                 parts: "web_record_parts",
-                parts_have_attrs: false,
-                has_usage: false,
                 turn_id_prefix: "web-record-turn",
                 part_id_prefix: "web-record-part",
             },
@@ -299,14 +292,22 @@ pub(crate) async fn load_existing_session_snapshot_with_conn(
     kind: ConversationRecordKind,
     session_id: &str,
 ) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
+    use super::three_tier::{
+        build_session_canonical_id, decode_turn_doc_row, decode_turn_qa_row, ThreeTierTables,
+    };
+    use crate::backend::domain::conversations::id::parse_canonical_session_id_parts;
+    use crate::backend::domain::conversations::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
     use sqlx::Row;
 
-    let tables = kind.record_tables();
+    let Some((sid_bytes, tail_bytes)) = parse_canonical_session_id_parts(session_id) else {
+        return Ok((None, Vec::new()));
+    };
+    let tables = ThreeTierTables::for_kind(kind);
     let existing_fp = if matches!(kind, ConversationRecordKind::Session) {
         sqlx::query_scalar::<_, Option<String>>(
-            "SELECT source_fingerprint FROM conversation_sessions WHERE id = ?1",
+            "SELECT source_fingerprint FROM conversation_sessions WHERE session_id = ?1",
         )
-        .bind(session_id)
+        .bind(sid_bytes.as_slice())
         .fetch_optional(&mut *conn)
         .await
         .map_err(StoreError::external)?
@@ -316,83 +317,98 @@ pub(crate) async fn load_existing_session_snapshot_with_conn(
     };
 
     let usage_column = if tables.has_usage {
-        "usage_json"
+        "t.usage_json"
     } else {
         "NULL AS usage_json"
     };
+    let canonical_sid = build_session_canonical_id(kind, &sid_bytes, &tail_bytes);
     let turn_sql = format!(
-        "SELECT id, session_id, turn_index, prompt, process, response, \
-                started_at, ended_at, model, imported_at, {usage_column} \
-         FROM {turns} WHERE session_id = ?1 ORDER BY turn_index ASC",
+        "SELECT t.turn_index, t.parent_turn_idx, t.prompt_kind, t.prompt_tag, t.turn_kind, \
+                t.agent_role, t.title, t.started_at, t.ended_at, t.model, t.imported_at, \
+                {usage_column} \
+         FROM {turns} t WHERE t.session_id = ?1 ORDER BY t.turn_index ASC",
         turns = tables.turns,
     );
     let turn_rows = sqlx::query(sqlx::AssertSqlSafe(turn_sql))
-        .bind(session_id)
+        .bind(sid_bytes.as_slice())
         .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
+    if turn_rows.is_empty() {
+        return Ok((existing_fp, Vec::new()));
+    }
+
+    let qa_sql = format!(
+        "SELECT turn_index, codec, qa_blob FROM {} WHERE session_id = ?1",
+        tables.qa
+    );
+    let qa_rows = sqlx::query(sqlx::AssertSqlSafe(qa_sql))
+        .bind(sid_bytes.as_slice())
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+    let mut qa_by_idx = HashMap::with_capacity(qa_rows.len());
+    for r in qa_rows {
+        let idx: i64 = r.try_get("turn_index").map_err(StoreError::external)?;
+        qa_by_idx.insert(idx, decode_turn_qa_row(&r)?);
+    }
+
+    let doc_sql = format!(
+        "SELECT turn_index, codec, doc_blob FROM {} WHERE session_id = ?1",
+        tables.docs
+    );
+    let doc_rows = sqlx::query(sqlx::AssertSqlSafe(doc_sql))
+        .bind(sid_bytes.as_slice())
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+    let mut doc_by_idx = HashMap::with_capacity(doc_rows.len());
+    for r in doc_rows {
+        let idx: i64 = r.try_get("turn_index").map_err(StoreError::external)?;
+        doc_by_idx.insert(idx, decode_turn_doc_row(&r)?);
+    }
 
     let mut turns = Vec::with_capacity(turn_rows.len());
     for row in turn_rows {
-        let turn_id: String = row.try_get("id").map_err(StoreError::external)?;
-        let part_sql = if tables.parts_have_attrs {
-            format!(
-                "SELECT part_index, kind, content, attrs_json, translated_text \
-                 FROM {parts} WHERE turn_id = ?1 ORDER BY part_index ASC",
-                parts = tables.parts,
-            )
-        } else {
-            format!(
-                "SELECT part_index, kind, content, NULL AS attrs_json, translated_text \
-                 FROM {parts} WHERE turn_id = ?1 ORDER BY part_index ASC",
-                parts = tables.parts,
-            )
-        };
-        let part_rows = sqlx::query(sqlx::AssertSqlSafe(part_sql))
-            .bind(&turn_id)
-            .fetch_all(&mut *conn)
-            .await
+        let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+        let turn_id = derive_turn_id(tables.turn_id_prefix, &canonical_sid, turn_index);
+        let qa: TurnQaV1 = qa_by_idx.remove(&turn_index).unwrap_or_default();
+        let doc: TurnDocV1 = doc_by_idx.remove(&turn_index).unwrap_or_default();
+        let parent_turn_idx: Option<i64> = row
+            .try_get("parent_turn_idx")
             .map_err(StoreError::external)?;
-
-        let mut parts = Vec::with_capacity(part_rows.len());
-        for prow in part_rows {
-            parts.push(TriadPart {
-                part_index: prow.try_get("part_index").map_err(StoreError::external)?,
-                kind: prow.try_get("kind").map_err(StoreError::external)?,
-                content: prow.try_get("content").map_err(StoreError::external)?,
-                attrs_json: prow.try_get("attrs_json").map_err(StoreError::external)?,
-                translated_text: prow
-                    .try_get("translated_text")
-                    .map_err(StoreError::external)?,
-            });
-        }
-
-        let process_raw: Option<String> = row.try_get("process").map_err(StoreError::external)?;
-        let parsed_process = process_raw
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok());
+        let parent_turn_id =
+            parent_turn_idx.map(|i| derive_turn_id(tables.turn_id_prefix, &canonical_sid, i));
+        let process_raw = doc
+            .process
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .and_then(|p| serde_json::to_string(p).ok());
         let usage_json: Option<String> = row.try_get("usage_json").map_err(StoreError::external)?;
+        let parts: Vec<TriadPart> = doc
+            .parts
+            .iter()
+            .map(StoredTurnPart::to_triad_part)
+            .collect();
         turns.push(ExistingTurnSnapshot {
             turn: ConversationTurn {
                 id: turn_id,
-                session_id: row.try_get("session_id").map_err(StoreError::external)?,
-                turn_index: row.try_get("turn_index").map_err(StoreError::external)?,
-                prompt: row.try_get("prompt").map_err(StoreError::external)?,
-                title: parsed_process.as_ref().and_then(|p| p.title.clone()),
+                session_id: canonical_sid.clone(),
+                turn_index,
+                prompt: qa.p,
+                title: row.try_get("title").map_err(StoreError::external)?,
                 started_at: row.try_get("started_at").map_err(StoreError::external)?,
                 ended_at: row.try_get("ended_at").map_err(StoreError::external)?,
                 imported_at: row.try_get("imported_at").map_err(StoreError::external)?,
                 model: row.try_get("model").map_err(StoreError::external)?,
                 process: process_raw,
-                response: row.try_get("response").map_err(StoreError::external)?,
-                turn_kind: parsed_process.as_ref().and_then(|p| p.turn_kind.clone()),
-                agent_role: parsed_process.as_ref().and_then(|p| p.agent_role.clone()),
-                parent_turn_id: parsed_process
-                    .as_ref()
-                    .and_then(|p| p.parent_turn_id.clone()),
+                response: qa.r,
+                turn_kind: row.try_get("turn_kind").map_err(StoreError::external)?,
+                agent_role: row.try_get("agent_role").map_err(StoreError::external)?,
+                parent_turn_id,
                 usage: usage_json.as_deref().and_then(TurnUsage::decode_json),
-                prompt_kind: parsed_process.as_ref().and_then(|p| p.prompt_kind.clone()),
-                prompt_tag: parsed_process.as_ref().and_then(|p| p.prompt_tag.clone()),
+                prompt_kind: row.try_get("prompt_kind").map_err(StoreError::external)?,
+                prompt_tag: row.try_get("prompt_tag").map_err(StoreError::external)?,
             },
             parts,
         });
@@ -464,69 +480,10 @@ pub(crate) fn preserve_qa_and_translations(
             entry.turn.usage = existing.turn.usage.clone();
         }
 
-        // Migrate TurnProcess response translation & command item translations when content matches.
-        if let Some(old_proc) = existing
-            .turn
-            .process
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok())
-        {
-            let mut new_proc = entry
-                .turn
-                .process
-                .as_deref()
-                .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok())
-                .unwrap_or_default();
-            let mut proc_dirty = false;
-
-            if new_proc.response_translated_text.is_none()
-                && old_proc.response_translated_text.is_some()
-                && entry.turn.response == existing.turn.response
-            {
-                new_proc.response_translated_text = old_proc.response_translated_text.clone();
-                proc_dirty = true;
-            }
-            for item in &mut new_proc.items {
-                if item.translated_text.is_some() {
-                    continue;
-                }
-                if let Some(old_item) = old_proc
-                    .items
-                    .iter()
-                    .find(|oi| oi.translated_text.is_some() && oi.content == item.content)
-                {
-                    item.translated_text = old_item.translated_text.clone();
-                    proc_dirty = true;
-                }
-            }
-            if proc_dirty && !new_proc.is_empty() {
-                entry.turn.process = serde_json::to_string(&new_proc).ok();
-            }
-        }
-
-        // Migrate intermediate part translations by (kind, content), fallback by non-empty content.
-        for part in &mut entry.parts {
-            if part.translated_text.is_some() {
-                continue;
-            }
-            if let Some(matched) = existing.parts.iter().find(|op| {
-                op.translated_text.is_some() && op.kind == part.kind && op.content == part.content
-            }) {
-                part.translated_text = matched.translated_text.clone();
-            } else if part
-                .content
-                .as_deref()
-                .is_some_and(|c| !c.trim().is_empty())
-            {
-                if let Some(matched) = existing
-                    .parts
-                    .iter()
-                    .find(|op| op.translated_text.is_some() && op.content == part.content)
-                {
-                    part.translated_text = matched.translated_text.clone();
-                }
-            }
-        }
+        // Migrate TurnProcess? No — #492 stores translations in the content-addressed
+        // `(session_id, content_hash)` sidecar table, so positional translation copying
+        // in `preserve_qa_and_translations` is permanently retired.
+        let _ = idx;
     }
 }
 
@@ -541,53 +498,32 @@ pub(crate) async fn replace_session_snapshot_sqlx_tx(
     session: &ConversationSession,
     prepared: &[PreparedTurn],
 ) -> StoreResult<()> {
-    let tables = kind.record_tables();
+    use super::three_tier::{
+        insert_three_tier_turn_tx, prepare_three_tier_turn, refresh_session_hot_stats_tx,
+        ThreeTierTables,
+    };
+    use crate::backend::domain::conversations::id::split_session_id_for_storage;
 
-    super::conversation_repo::triad_keys::delete_triad_part_keys_for_session_tx(
-        tx,
-        kind,
-        &session.id,
-    )
-    .await?;
+    let tables = ThreeTierTables::for_kind(kind);
+    let (session_id, _) =
+        split_session_id_for_storage(&session.id, &session.source_id, &session.external_id);
 
-    let delete_parts = format!(
-        "DELETE FROM {parts} WHERE turn_id IN \
-         (SELECT id FROM {turns} WHERE session_id = ?1)",
-        parts = tables.parts,
-        turns = tables.turns,
-    );
-    sqlx::query(sqlx::AssertSqlSafe(delete_parts))
-        .bind(&session.id)
-        .execute(&mut **tx)
-        .await
-        .map_err(StoreError::external)?;
-
-    let delete_turns = format!(
-        "DELETE FROM {turns} WHERE session_id = ?1",
-        turns = tables.turns,
-    );
+    // `ON DELETE CASCADE` clears `*_turn_qa`, `*_turn_docs`, and `*_part_index`,
+    // while preserving `*_translations` keyed only by `(session_id, content_hash)`.
+    let delete_turns = format!("DELETE FROM {} WHERE session_id = ?1", tables.turns);
     sqlx::query(sqlx::AssertSqlSafe(delete_turns))
-        .bind(&session.id)
+        .bind(session_id.as_slice())
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;
 
-    let mut triad_keys = Vec::new();
+    let sibling_count = prepared.len() as i64;
     for entry in prepared {
-        insert_turn_sqlx_tx(tx, tables, &entry.turn).await?;
-        insert_parts_sqlx_tx(tx, tables, &entry.turn.id, &entry.parts).await?;
-        triad_keys.extend(
-            super::conversation_repo::triad_keys::extract_triad_part_key_rows(
-                kind,
-                &entry.turn.session_id,
-                &entry.turn.id,
-                entry.turn.process.as_deref(),
-                entry.turn.response.as_deref(),
-            ),
-        );
+        let three_tier =
+            prepare_three_tier_turn(kind, session_id, &session.id, entry, sibling_count)?;
+        insert_three_tier_turn_tx(tx, kind, &three_tier).await?;
     }
-    super::conversation_repo::triad_keys::insert_triad_part_keys_tx(tx, &triad_keys).await?;
-
+    refresh_session_hot_stats_tx(tx, kind, &session_id).await?;
     Ok(())
 }
 
@@ -616,112 +552,6 @@ pub(crate) fn restore_turn_parts(
         response,
         parts,
     )
-}
-
-pub(super) async fn insert_turn_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tables: RecordTables,
-    turn: &ConversationTurn,
-) -> StoreResult<()> {
-    // 两族表的列清单已不再同构：`conversation_turns` 多一列 `usage_json`，
-    // 网页记录没有 Token 语义，不能也不该写一个永远为 NULL 的列。
-    if tables.has_usage {
-        let insert = format!(
-            "INSERT INTO {turns} (\
-                id, session_id, turn_index, prompt, process, response, \
-                started_at, ended_at, model, imported_at, usage_json\
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            turns = tables.turns,
-        );
-        sqlx::query(sqlx::AssertSqlSafe(insert))
-            .bind(&turn.id)
-            .bind(&turn.session_id)
-            .bind(turn.turn_index)
-            .bind(&turn.prompt)
-            .bind(&turn.process)
-            .bind(&turn.response)
-            .bind(&turn.started_at)
-            .bind(&turn.ended_at)
-            .bind(&turn.model)
-            .bind(&turn.imported_at)
-            .bind(turn.usage.as_ref().and_then(TurnUsage::encode_json))
-            .execute(&mut **tx)
-            .await
-            .map_err(StoreError::external)?;
-        return Ok(());
-    }
-
-    let insert = format!(
-        "INSERT INTO {turns} (\
-            id, session_id, turn_index, prompt, process, response, \
-            started_at, ended_at, model, imported_at\
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        turns = tables.turns,
-    );
-    sqlx::query(sqlx::AssertSqlSafe(insert))
-        .bind(&turn.id)
-        .bind(&turn.session_id)
-        .bind(turn.turn_index)
-        .bind(&turn.prompt)
-        .bind(&turn.process)
-        .bind(&turn.response)
-        .bind(&turn.started_at)
-        .bind(&turn.ended_at)
-        .bind(&turn.model)
-        .bind(&turn.imported_at)
-        .execute(&mut **tx)
-        .await
-        .map_err(StoreError::external)?;
-    Ok(())
-}
-
-pub(super) async fn insert_parts_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tables: RecordTables,
-    turn_id: &str,
-    parts: &[TriadPart],
-) -> StoreResult<()> {
-    for part in parts {
-        let part_id = derive_part_id(tables.part_id_prefix, turn_id, part.part_index);
-        let id_key = derive_part_id_key(&part_id).unwrap_or([0u8; 8]);
-        if tables.parts_have_attrs {
-            let insert = format!(
-                "INSERT INTO {parts} (\
-                    turn_id, part_index, id_key, kind, content, attrs_json, translated_text\
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                parts = tables.parts,
-            );
-            sqlx::query(sqlx::AssertSqlSafe(insert))
-                .bind(turn_id)
-                .bind(part.part_index)
-                .bind(id_key.as_slice())
-                .bind(&part.kind)
-                .bind(&part.content)
-                .bind(&part.attrs_json)
-                .bind(&part.translated_text)
-                .execute(&mut **tx)
-                .await
-                .map_err(StoreError::external)?;
-        } else {
-            let insert = format!(
-                "INSERT INTO {parts} (\
-                    turn_id, part_index, id_key, kind, content, translated_text\
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                parts = tables.parts,
-            );
-            sqlx::query(sqlx::AssertSqlSafe(insert))
-                .bind(turn_id)
-                .bind(part.part_index)
-                .bind(id_key.as_slice())
-                .bind(&part.kind)
-                .bind(&part.content)
-                .bind(part.translated_text.clone())
-                .execute(&mut **tx)
-                .await
-                .map_err(StoreError::external)?;
-        }
-    }
-    Ok(())
 }
 
 /// 把 `TurnProcess` 及其 `items` 上的 `cwd` 折叠为便携锚点。

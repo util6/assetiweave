@@ -1,4 +1,7 @@
 use super::*;
+use crate::backend::store::conversations::three_tier::{
+    load_single_turn_detail_sqlx, resolve_turn_id_by_key_sqlx,
+};
 
 pub async fn list_conversation_turn_details_sqlx(
     pool: &SqlitePool,
@@ -32,53 +35,26 @@ pub async fn list_conversation_turn_details_sqlx(
         .collect())
 }
 
-/// 单轮次详情：纯函数折叠 + 投影，完全解耦已删除的持久化 question 列与跳转表。
+/// 单轮次详情：走 `idx_*_turns_id_key` 精准定位并仅解压目标轮冷文档 (#492)。
 pub async fn load_conversation_turn_detail_sqlx(
     pool: &SqlitePool,
     turn_id: &str,
 ) -> StoreResult<ConversationTurnDetail> {
     let candidates = turn_lookup_candidates(turn_id);
 
-    // Try finding in conversation_turns
-    for candidate in &candidates {
-        if let Some(session_id) = sqlx::query_scalar::<_, String>(
-            "SELECT session_id FROM conversation_turns WHERE id = ?1 LIMIT 1",
-        )
-        .bind(candidate)
-        .fetch_optional(pool)
-        .await
-        .map_err(StoreError::external)?
-        {
-            let details =
-                load_conversation_turn_details_for_session_sqlx(pool, &session_id).await?;
-            if let Some(detail) = details
-                .into_iter()
-                .find(|detail| candidates.contains(&detail.turn.id))
+    for kind in [ConversationRecordKind::Session, ConversationRecordKind::Web] {
+        for candidate in &candidates {
+            if let Some((sid_bytes, canonical_sid, turn_index)) =
+                resolve_turn_id_by_key_sqlx(pool, kind, candidate).await?
             {
-                return Ok(detail);
-            }
-        }
-    }
-
-    // Try finding in web_record_turns
-    for candidate in &candidates {
-        if let Some(session_id) = sqlx::query_scalar::<_, String>(
-            "SELECT session_id FROM web_record_turns WHERE id = ?1 LIMIT 1",
-        )
-        .bind(candidate)
-        .fetch_optional(pool)
-        .await
-        .map_err(StoreError::external)?
-        {
-            let session_detail =
-                crate::backend::store::load_web_record_session_detail_sqlx(pool, &session_id)
-                    .await?;
-            if let Some(detail) = session_detail
-                .turns
-                .into_iter()
-                .find(|detail| candidates.contains(&detail.turn.id))
-            {
-                return Ok(detail);
+                return load_single_turn_detail_sqlx(
+                    pool,
+                    kind,
+                    &sid_bytes,
+                    &canonical_sid,
+                    turn_index,
+                )
+                .await;
             }
         }
     }

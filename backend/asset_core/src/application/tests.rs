@@ -1,9 +1,9 @@
 use super::prelude::*;
 use crate::backend::domain::{
     AssetFormat, AssetGroupRules, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
-    NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
-    SourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationRecordKind, ConversationSourceKind,
+    ConversationStream, NormalizedConversationPart, NormalizedConversationSession,
+    NormalizedConversationTurn, SourceKind,
 };
 use sqlx::AssertSqlSafe;
 use std::fs;
@@ -663,10 +663,9 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
             .expect("pragma off");
         sqlx::query(
             r#"
-            INSERT INTO conversation_parts (
-                turn_id, part_index, id_key, kind, content
-            ) VALUES ('maintenance-missing-turn', 0, x'0000000000000000',
-                'text', 'orphan')
+            INSERT INTO conversation_part_index (
+                id_key, session_id, turn_index, part_index
+            ) VALUES (x'0000000000000001', x'deadbeef000000000000000000000001', 0, 0)
             "#,
         )
         .execute(&mut *connection)
@@ -676,9 +675,11 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES ('maintenance-orphan-turn', 'maintenance-missing-session', 0,
-                'orphan text', '2026-08-25T00:00:00Z', '2026-08-25T00:00:00Z')
+                session_id, turn_index, id_key, started_at, imported_at, content_hash
+            ) VALUES (
+                x'deadbeef000000000000000000000002', 0, x'0000000000000002',
+                '2026-08-25T00:00:00Z', '2026-08-25T00:00:00Z', zeroblob(32)
+            )
             "#,
         )
         .execute(&mut *connection)
@@ -724,7 +725,7 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         .expect("dry-run conversation repair");
     assert_eq!(dry_run["dry_run"], true);
     let orphan_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_parts WHERE turn_id = 'maintenance-missing-turn'",
+        "SELECT COUNT(*) FROM conversation_part_index WHERE session_id = x'deadbeef000000000000000000000001'",
     )
     .fetch_one(service.db.pool())
     .await
@@ -743,7 +744,7 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         .await;
     assert!(resync_error.is_err());
     let orphan_count_after_failed_resync: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_parts WHERE turn_id = 'maintenance-missing-turn'",
+        "SELECT COUNT(*) FROM conversation_part_index WHERE session_id = x'deadbeef000000000000000000000001'",
     )
     .fetch_one(service.db.pool())
     .await
@@ -832,10 +833,9 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
             .expect("pragma off");
         sqlx::query(
             r#"
-            INSERT INTO conversation_parts (
-                turn_id, part_index, id_key, kind, content
-            ) VALUES ('maintenance-recurrent-missing-turn', 0, x'0000000000000000',
-                'text', 'orphan')
+            INSERT INTO conversation_part_index (
+                id_key, session_id, turn_index, part_index
+            ) VALUES (x'0000000000000003', x'deadbeef000000000000000000000003', 0, 0)
             "#,
         )
         .execute(&mut *connection)
@@ -1505,18 +1505,32 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .expect("open service");
         let session_id =
             upsert_conversation_export_fixture(&service, &root, Vec::new(), None, web_record).await;
-        let turn_id: String = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT id FROM {}_turns WHERE session_id = ?1 ORDER BY turn_index ASC LIMIT 1",
+        let (sid_bytes, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+                &session_id,
+            )
+            .expect("canonical export session id");
+        let turn_index: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT turn_index FROM {}_turns WHERE session_id = ?1 ORDER BY turn_index ASC LIMIT 1",
             if web_record {
                 "web_record"
             } else {
                 "conversation"
             }
         )))
-        .bind(&session_id)
+        .bind(sid_bytes.as_slice())
         .fetch_one(service.db.pool())
         .await
         .expect("load turn id from turn columns");
+        let turn_id = crate::backend::domain::conversations::id::derive_turn_id(
+            if web_record {
+                "web-record-turn"
+            } else {
+                "conversation-turn"
+            },
+            &session_id,
+            turn_index,
+        );
 
         let export_output_root = root.join("exports").to_string_lossy().to_string();
         let export_before = if web_record {
@@ -1722,9 +1736,12 @@ esac
         false,
     )
     .await;
+    let (session_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .expect("canonical session id");
     let source_id: String =
-        sqlx::query_scalar("SELECT source_id FROM conversation_sessions WHERE id = ?1")
-            .bind(&session_id)
+        sqlx::query_scalar("SELECT source_id FROM conversation_sessions WHERE session_id = ?1")
+            .bind(session_bytes.as_slice())
             .fetch_one(service.db.pool())
             .await
             .unwrap();
@@ -1796,9 +1813,12 @@ esac
         false,
     )
     .await;
+    let (session_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&session_id)
+            .expect("canonical session id");
     let source_id: String =
-        sqlx::query_scalar("SELECT source_id FROM conversation_sessions WHERE id = ?1")
-            .bind(&session_id)
+        sqlx::query_scalar("SELECT source_id FROM conversation_sessions WHERE session_id = ?1")
+            .bind(session_bytes.as_slice())
             .fetch_one(service.db.pool())
             .await
             .unwrap();
@@ -2738,27 +2758,33 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     .await
     .map_err(AppError::external)
     .expect("update adapter card contract");
-    sqlx::query(
-        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT id, 1, x'0000000000000001', 'fixture-export.trace', '{\"step\":\"inspect\"}', '{\"renderer\":\"json\"}', NULL FROM conversation_turns LIMIT 1",
+    append_three_tier_parts_fixture(
+        &pool,
+        ConversationRecordKind::Session,
+        Some(&session_id),
+        None,
+        vec![
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 1,
+                kind: "fixture-export.trace".to_string(),
+                content: Some(r#"{"step":"inspect"}"#.to_string()),
+                attrs_json: Some(r#"{"renderer":"json"}"#.to_string()),
+            },
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 2,
+                kind: "future.history-note".to_string(),
+                content: Some("Future history remains visible".to_string()),
+                attrs_json: Some(r#"{"renderer":"plain"}"#.to_string()),
+            },
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 3,
+                kind: "fixture-export.reasoning".to_string(),
+                content: Some("Compare both paths".to_string()),
+                attrs_json: Some(r#"{"renderer":"markdown"}"#.to_string()),
+            },
+        ],
     )
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("insert fixture json part");
-    sqlx::query(
-        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT id, 2, x'0000000000000002', 'future.history-note', 'Future history remains visible', '{\"renderer\":\"plain\"}', NULL FROM conversation_turns LIMIT 1",
-    )
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("insert fixture history part");
-    sqlx::query(
-        "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content, attrs_json, translated_text) SELECT id, 3, x'0000000000000003', 'fixture-export.reasoning', 'Compare both paths', '{\"renderer\":\"markdown\"}', NULL FROM conversation_turns LIMIT 1",
-    )
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("update conversation parts for card contract");
+    .await;
     let output_root = root.join("exports");
 
     let result = service
@@ -2789,6 +2815,101 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     );
     drop(service);
     fs::remove_dir_all(root).ok();
+}
+
+async fn append_three_tier_parts_fixture(
+    pool: &sqlx::SqlitePool,
+    kind: ConversationRecordKind,
+    session_id: Option<&str>,
+    turn_id_opt: Option<&str>,
+    extras: Vec<crate::backend::domain::conversations::turn_doc::StoredTurnPart>,
+) {
+    use crate::backend::domain::conversations::id::{
+        derive_part_id, derive_part_id_key, derive_turn_id, parse_canonical_session_id_parts,
+    };
+    use crate::backend::domain::conversations::turn_doc::{
+        encode_turn_doc, TURN_DOC_SCHEMA_VERSION_V1,
+    };
+    use crate::backend::store::conversations::three_tier::{
+        decode_turn_doc_row, resolve_turn_id_by_key_sqlx, ThreeTierTables,
+    };
+
+    let tables = ThreeTierTables::for_kind(kind);
+    let (head, turn_index, canonical_turn_id) = if let Some(tid) = turn_id_opt {
+        let resolved = resolve_turn_id_by_key_sqlx(pool, kind, tid)
+            .await
+            .expect("resolve turn")
+            .expect("turn exists");
+        (resolved.0, resolved.2, tid.to_string())
+    } else {
+        let sid = session_id.expect("session id");
+        let (head, _) = parse_canonical_session_id_parts(sid).expect("canonical sid");
+        let turn_index: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT turn_index FROM {} WHERE session_id = ?1 ORDER BY turn_index ASC LIMIT 1",
+            tables.turns
+        )))
+        .bind(head.as_slice())
+        .fetch_one(pool)
+        .await
+        .expect("first turn index");
+        (
+            head,
+            turn_index,
+            derive_turn_id(tables.turn_id_prefix, sid, turn_index),
+        )
+    };
+
+    let existing = sqlx::query(AssertSqlSafe(format!(
+        "SELECT codec, doc_blob FROM {} WHERE session_id = ?1 AND turn_index = ?2",
+        tables.docs
+    )))
+    .bind(head.as_slice())
+    .bind(turn_index)
+    .fetch_optional(pool)
+    .await
+    .expect("load turn doc");
+    let mut doc = existing
+        .as_ref()
+        .map(|row| decode_turn_doc_row(row).expect("decode turn doc"))
+        .unwrap_or_default();
+    let mut tx = crate::backend::store::begin_immediate(pool)
+        .await
+        .expect("begin tx");
+    for part in extras {
+        let part_id = derive_part_id(tables.part_id_prefix, &canonical_turn_id, part.part_index);
+        let id_key = derive_part_id_key(&part_id).unwrap_or([0u8; 8]);
+        sqlx::query(AssertSqlSafe(format!(
+            "INSERT OR REPLACE INTO {} (id_key, session_id, turn_index, part_index) \
+             VALUES (?1, ?2, ?3, ?4)",
+            tables.part_index
+        )))
+        .bind(id_key.as_slice())
+        .bind(head.as_slice())
+        .bind(turn_index)
+        .bind(part.part_index)
+        .execute(&mut *tx)
+        .await
+        .expect("insert part index");
+        doc.parts.push(part);
+    }
+    doc.parts.sort_by_key(|p| p.part_index);
+    let (codec, blob) = encode_turn_doc(&doc).expect("encode turn doc");
+    sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO {} (session_id, turn_index, schema_ver, codec, doc_blob) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(session_id, turn_index) DO UPDATE SET \
+             schema_ver = excluded.schema_ver, codec = excluded.codec, doc_blob = excluded.doc_blob",
+        tables.docs
+    )))
+    .bind(head.as_slice())
+    .bind(turn_index)
+    .bind(TURN_DOC_SCHEMA_VERSION_V1)
+    .bind(codec)
+    .bind(blob)
+    .execute(&mut *tx)
+    .await
+    .expect("upsert turn doc");
+    tx.commit().await.expect("commit parts fixture");
 }
 
 #[cfg(unix)]
@@ -2832,13 +2953,21 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
     .await
     .map_err(AppError::external)
     .expect("update conversation adapters card contract");
-    sqlx::query(
-        "INSERT INTO web_record_parts (turn_id, part_index, id_key, kind, content, translated_text) SELECT id, 1, x'0000000000000001', 'process', 'Web reasoning survives', NULL FROM web_record_turns LIMIT 1",
+    append_three_tier_parts_fixture(
+        &pool,
+        ConversationRecordKind::Web,
+        Some(&session_id),
+        None,
+        vec![
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 1,
+                kind: "process".to_string(),
+                content: Some("Web reasoning survives".to_string()),
+                attrs_json: None,
+            },
+        ],
     )
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("update web record parts");
+    .await;
     let output_root = root.join("exports");
 
     let dry_run = service
@@ -3883,11 +4012,19 @@ async fn deleting_skill_cascades_dependent_records_via_foreign_keys() {
     .await
     .expect("seed cascade records");
 
-    execute_test_sql(&service, "DELETE FROM skill_sources WHERE id = 'cascade-source'")
-        .await
-        .expect("delete parent skill_source");
+    execute_test_sql(
+        &service,
+        "DELETE FROM skill_sources WHERE id = 'cascade-source'",
+    )
+    .await
+    .expect("delete parent skill_source");
 
-    for table in ["skills", "skill_upstreams", "skill_mounts", "skill_group_members"] {
+    for table in [
+        "skills",
+        "skill_upstreams",
+        "skill_mounts",
+        "skill_group_members",
+    ] {
         let count: i64 = if table == "skills" {
             sqlx::query_scalar("SELECT COUNT(*) FROM skills WHERE id = 'cascade-asset'")
                 .fetch_one(service.db.pool())
@@ -5609,42 +5746,30 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     let pool = service.db.pool().clone();
     let _tenant_id = "default".to_string();
     let second_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
-    let second_id_key =
-        crate::backend::domain::derive_part_id_key(&second_part_id).unwrap_or([0u8; 8]);
-    let third_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 2);
-    let third_id_key =
-        crate::backend::domain::derive_part_id_key(&third_part_id).unwrap_or([0u8; 8]);
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content,
-            attrs_json, translated_text
-        )
-        VALUES (?1, 1, ?2, 'answer', 'Second projected Part',
-            '{"command_label":"second","exec_id":"execution-second"}', NULL)
-        "#,
+    let _third_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 2);
+    append_three_tier_parts_fixture(
+        &pool,
+        ConversationRecordKind::Session,
+        None,
+        Some(&turn_id),
+        vec![
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 1,
+                kind: "answer".to_string(),
+                content: Some("Second projected Part".to_string()),
+                attrs_json: Some(
+                    r#"{"command_label":"second","exec_id":"execution-second"}"#.to_string(),
+                ),
+            },
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 2,
+                kind: "text".to_string(),
+                content: None,
+                attrs_json: None,
+            },
+        ],
     )
-    .bind(&turn_id)
-    .bind(second_id_key.to_vec())
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("insert second part");
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content,
-            attrs_json, translated_text
-        )
-        VALUES (?1, 2, ?2, 'text', NULL, NULL, NULL)
-        "#,
-    )
-    .bind(&turn_id)
-    .bind(third_id_key.to_vec())
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("insert empty part");
+    .await;
 
     let expanded = service
         .get_conversation_turn(ConversationTurnGetParams { turn_id })
@@ -5698,47 +5823,34 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     let _tenant_id = "default".to_string();
     let raw_command = "printf '%s\\n' '--- inspect ---'; rg 'quoted && value' ./src | sed 's/;/|/' && git status --short > /tmp/status.txt";
     let cmd_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
-    let cmd_id_key = crate::backend::domain::derive_part_id_key(&cmd_part_id).unwrap_or([0u8; 8]);
     let result_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 2);
-    let result_id_key =
-        crate::backend::domain::derive_part_id_key(&result_part_id).unwrap_or([0u8; 8]);
-
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content,
-            attrs_json, translated_text
-        )
-        VALUES (?1, 1, ?2, 'codex.command', ?3,
-            '{"command_label":"exec","cwd":"/tmp/project","status":"failed","exit_code":1,"exec_id":"codex-shell-execution","renderer":"command"}',
-            NULL)
-        "#,
+    append_three_tier_parts_fixture(
+        &pool,
+        ConversationRecordKind::Session,
+        None,
+        Some(&turn_id),
+        vec![
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 1,
+                kind: "codex.command".to_string(),
+                content: Some(raw_command.to_string()),
+                attrs_json: Some(
+                    r#"{"command_label":"exec","cwd":"/tmp/project","status":"failed","exit_code":1,"exec_id":"codex-shell-execution","renderer":"command"}"#
+                        .to_string(),
+                ),
+            },
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 2,
+                kind: "codex.result".to_string(),
+                content: Some("Error: failed".to_string()),
+                attrs_json: Some(
+                    r#"{"cwd":"/tmp/project","status":"failed","exit_code":1,"exec_id":"codex-shell-execution","renderer":"terminal_output"}"#
+                        .to_string(),
+                ),
+            },
+        ],
     )
-    .bind(&turn_id)
-    .bind(cmd_id_key.to_vec())
-    .bind(raw_command)
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("insert codex shell command part");
-
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content,
-            attrs_json, translated_text
-        )
-        VALUES (?1, 2, ?2, 'codex.result', 'Error: failed',
-            '{"cwd":"/tmp/project","status":"failed","exit_code":1,"exec_id":"codex-shell-execution","renderer":"terminal_output"}',
-            NULL)
-        "#,
-    )
-    .bind(&turn_id)
-    .bind(result_id_key.to_vec())
-    .execute(&pool)
-    .await
-    .map_err(AppError::external)
-    .expect("insert codex shell result part");
+    .await;
 
     let detail = service
         .get_conversation_turn(ConversationTurnGetParams { turn_id })
@@ -5793,39 +5905,34 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         1
     );
 
-    let part_3_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 3);
-    let part_3_key = crate::backend::domain::derive_part_id_key(&part_3_id).unwrap_or([0u8; 8]);
-    let part_4_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 4);
-    let part_4_key = crate::backend::domain::derive_part_id_key(&part_4_id).unwrap_or([0u8; 8]);
+    let _part_3_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 3);
+    let _part_4_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 4);
     let turn_0_id = &detail.turn.id;
-
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content,
-            attrs_json, translated_text
-        ) VALUES (
-            ?1, 3, ?2, 'codex.command',
-            'printf legacy split first',
-            '{"renderer":"command","exec_id":"legacy-split-execution"}', NULL
-        );
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content,
-            attrs_json, translated_text
-        ) VALUES (
-            ?1, 4, ?3, 'codex.command',
-            'printf legacy split second',
-            '{"renderer":"command","exec_id":"legacy-split-execution"}', NULL
-        );
-        "#,
+    append_three_tier_parts_fixture(
+        service.db.pool(),
+        ConversationRecordKind::Session,
+        None,
+        Some(turn_0_id),
+        vec![
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 3,
+                kind: "codex.command".to_string(),
+                content: Some("printf legacy split first".to_string()),
+                attrs_json: Some(
+                    r#"{"renderer":"command","exec_id":"legacy-split-execution"}"#.to_string(),
+                ),
+            },
+            crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                part_index: 4,
+                kind: "codex.command".to_string(),
+                content: Some("printf legacy split second".to_string()),
+                attrs_json: Some(
+                    r#"{"renderer":"command","exec_id":"legacy-split-execution"}"#.to_string(),
+                ),
+            },
+        ],
     )
-    .bind(turn_0_id)
-    .bind(part_3_key.to_vec())
-    .bind(part_4_key.to_vec())
-    .execute(service.db.pool())
-    .await
-    .map_err(AppError::external)
-    .expect("seed historical split command parts");
+    .await;
     let historical_split_search = service
         .search_conversation_records(ConversationSearchParams {
             record_kind: Some("session".to_string()),

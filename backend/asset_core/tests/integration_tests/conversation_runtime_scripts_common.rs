@@ -275,11 +275,12 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
         "bootstrap and full sync must never rewrite a user-edited common/payload-policy.mjs"
     );
 
-    let session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE source_id = ?1 AND external_id = 's-1'",
+    let session_id = asset_core::store::conversations::three_tier::test_seed::load_canonical_session_id_by_source_external_sqlx(
+        service.pool(),
+        asset_core::domain::ConversationRecordKind::Session,
+        source_a,
+        "s-1",
     )
-    .bind(source_a)
-    .fetch_one(service.pool())
     .await
     .expect("load persisted session id");
 

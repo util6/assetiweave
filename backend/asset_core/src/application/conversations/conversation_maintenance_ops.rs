@@ -41,19 +41,14 @@ where
         ensure_maintenance_not_cancelled(cancellation)?;
         let sessions = format!("{table_prefix}_sessions");
         let turns = format!("{table_prefix}_turns");
-        let parts = format!("{table_prefix}_parts");
-        let legacy_split_query = if family_kind == "session" {
-            format!(
-                "SELECT COUNT(*) FROM (SELECT p.turn_id, json_extract(p.attrs_json, '$.exec_id') AS exec_id FROM {parts} p JOIN {turns} t ON t.id = p.turn_id JOIN {sessions} s ON s.id = t.session_id WHERE json_extract(p.attrs_json, '$.exec_id') IS NOT NULL AND (?1 IS NULL OR s.source_id = ?1) GROUP BY p.turn_id, exec_id HAVING COUNT(*) > 1)"
-            )
-        } else {
-            "SELECT 0 WHERE 1 = 1 OR ?1 IS NULL".to_string()
-        };
+        let qa = format!("{table_prefix}_turn_qa");
+        let docs = format!("{table_prefix}_turn_docs");
+        let part_index = format!("{table_prefix}_part_index");
         let checks = [
             (
                 "orphan_turns",
                 format!(
-                    "SELECT COUNT(*) FROM {turns} t LEFT JOIN {sessions} s ON s.id = t.session_id WHERE s.id IS NULL AND ?1 IS NULL"
+                    "SELECT COUNT(*) FROM {turns} t LEFT JOIN {sessions} s ON s.session_id = t.session_id WHERE s.session_id IS NULL AND ?1 IS NULL"
                 ),
                 "error",
                 true,
@@ -62,15 +57,17 @@ where
             (
                 "orphan_parts",
                 format!(
-                    "SELECT COUNT(*) FROM {parts} p LEFT JOIN {turns} t ON t.id = p.turn_id WHERE t.id IS NULL AND ?1 IS NULL"
+                    "SELECT (SELECT COUNT(*) FROM {qa} q LEFT JOIN {turns} t ON t.session_id = q.session_id AND t.turn_index = q.turn_index WHERE t.session_id IS NULL AND ?1 IS NULL) \
+                          + (SELECT COUNT(*) FROM {docs} d LEFT JOIN {turns} t ON t.session_id = d.session_id AND t.turn_index = d.turn_index WHERE t.session_id IS NULL AND ?1 IS NULL) \
+                          + (SELECT COUNT(*) FROM {part_index} pi LEFT JOIN {turns} t ON t.session_id = pi.session_id AND t.turn_index = pi.turn_index WHERE t.session_id IS NULL AND ?1 IS NULL)"
                 ),
                 "error",
                 true,
-                "Part references a missing Turn",
+                "QA/Doc/PartIndex row references a missing Turn",
             ),
             (
                 "legacy_split_shell_parts",
-                legacy_split_query,
+                "SELECT 0 WHERE 1 = 1 OR ?1 IS NULL".to_string(),
                 "warning",
                 false,
                 "one historical execution identifier is stored by multiple Parts",
@@ -321,15 +318,35 @@ pub async fn apply_safe_conversation_repairs_sqlx(
     let deleted_questions = 0u64;
     let mut deleted_turns = 0u64;
     ensure_maintenance_not_cancelled(cancellation)?;
-    let mut tx = crate::backend::store::begin_immediate(pool).await.map_err(AppError::from)?;
+    let mut tx = crate::backend::store::begin_immediate(pool)
+        .await
+        .map_err(AppError::from)?;
     for (prefix, _) in families {
         ensure_maintenance_not_cancelled(cancellation)?;
         let sessions = format!("{prefix}_sessions");
         let turns = format!("{prefix}_turns");
-        let parts = format!("{prefix}_parts");
+        let qa = format!("{prefix}_turn_qa");
+        let docs = format!("{prefix}_turn_docs");
+        let part_index = format!("{prefix}_part_index");
         ensure_maintenance_not_cancelled(cancellation)?;
         deleted_parts += sqlx::query(AssertSqlSafe(format!(
-            "DELETE FROM {parts} WHERE NOT EXISTS (SELECT 1 FROM {turns} t WHERE t.id = {parts}.turn_id) AND ?1 IS NULL"
+            "DELETE FROM {qa} WHERE NOT EXISTS (SELECT 1 FROM {turns} t WHERE t.session_id = {qa}.session_id AND t.turn_index = {qa}.turn_index) AND ?1 IS NULL"
+        )))
+        .bind(source_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::external)?
+        .rows_affected();
+        deleted_parts += sqlx::query(AssertSqlSafe(format!(
+            "DELETE FROM {docs} WHERE NOT EXISTS (SELECT 1 FROM {turns} t WHERE t.session_id = {docs}.session_id AND t.turn_index = {docs}.turn_index) AND ?1 IS NULL"
+        )))
+        .bind(source_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::external)?
+        .rows_affected();
+        deleted_parts += sqlx::query(AssertSqlSafe(format!(
+            "DELETE FROM {part_index} WHERE NOT EXISTS (SELECT 1 FROM {turns} t WHERE t.session_id = {part_index}.session_id AND t.turn_index = {part_index}.turn_index) AND ?1 IS NULL"
         )))
         .bind(source_id)
         .execute(&mut *tx)
@@ -338,21 +355,13 @@ pub async fn apply_safe_conversation_repairs_sqlx(
         .rows_affected();
         ensure_maintenance_not_cancelled(cancellation)?;
         deleted_turns += sqlx::query(AssertSqlSafe(format!(
-            "DELETE FROM {turns} WHERE NOT EXISTS (SELECT 1 FROM {sessions} s WHERE s.id = {turns}.session_id) AND ?1 IS NULL"
+            "DELETE FROM {turns} WHERE NOT EXISTS (SELECT 1 FROM {sessions} s WHERE s.session_id = {turns}.session_id) AND ?1 IS NULL"
         )))
         .bind(source_id)
         .execute(&mut *tx)
         .await
         .map_err(AppError::external)?
         .rows_affected();
-        let kind = if prefix == "web_record" {
-            crate::backend::domain::ConversationRecordKind::Web
-        } else {
-            crate::backend::domain::ConversationRecordKind::Session
-        };
-        crate::backend::store::conversations::conversation_repo::triad_keys::delete_orphan_triad_part_keys_tx(&mut tx, kind)
-            .await
-            .map_err(AppError::from)?;
     }
     ensure_maintenance_not_cancelled(cancellation)?;
     crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;

@@ -30,16 +30,20 @@ async fn seed_session(
     project_path: Option<&str>,
     user_visible: bool,
 ) {
+    let (sid, tail) =
+        crate::backend::domain::conversations::id::split_session_id_for_storage(id, source_id, id);
     sqlx::query(
-        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, \
+        "INSERT INTO conversation_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
             title, project_path, started_at, updated_at, missing, created_at, imported_at, \
             execution_origin, user_visible) \
-         VALUES (?1, ?2, ?3, ?1, 'S', ?4, '2026-01-01T00:00:00Z', \
-            '2026-01-01T00:00:00Z', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?5, ?6)",
+         VALUES (?1, ?2, ?3, ?4, ?5, 'S', ?6, '2026-01-01T00:00:00Z', \
+            '2026-01-01T00:00:00Z', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?7, ?8)",
     )
-    .bind(id)
+    .bind(sid.as_slice())
+    .bind(tail.as_slice())
     .bind(source_id)
     .bind(adapter_id)
+    .bind(id)
     .bind(project_path)
     .bind(if user_visible { "user" } else { "subagent" })
     .bind(user_visible as i64)
@@ -56,17 +60,27 @@ async fn seed_turn(
     model: Option<&str>,
     usage_json: Option<&str>,
 ) {
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, ?3, 'q', ?4, '2026-01-01T00:00:00Z', ?5, ?6)",
+    let sid: Vec<u8> = sqlx::query_scalar(
+        "SELECT session_id FROM conversation_sessions WHERE external_id = ?1 LIMIT 1",
     )
-    .bind(format!("turn-{session_id}-{turn_index}"))
     .bind(session_id)
+    .fetch_one(pool)
+    .await
+    .expect("resolve seeded session_id");
+    let id_key = (turn_index as u64).to_be_bytes();
+    let content_hash = [turn_index as u8; 32];
+    sqlx::query(
+        "INSERT INTO conversation_turns (session_id, turn_index, id_key, \
+            started_at, imported_at, model, usage_json, content_hash) \
+         VALUES (?1, ?2, ?3, ?4, '2026-01-01T00:00:00Z', ?5, ?6, ?7)",
+    )
+    .bind(sid.as_slice())
     .bind(turn_index)
+    .bind(id_key.as_slice())
     .bind(started_at)
     .bind(model)
     .bind(usage_json)
+    .bind(content_hash.as_slice())
     .execute(pool)
     .await
     .expect("seed turn");
@@ -152,8 +166,12 @@ async fn usage_query_plan_is_a_covering_index_scan() {
     assert!(
         details
             .iter()
-            .any(|detail| detail.contains("USING COVERING INDEX idx_conversation_turns_usage")),
-        "turn usage query must scan the partial covering index, got {details:?}"
+            .any(|detail| detail.contains("USING INDEX idx_conversation_turns_started_at"))
+            && details
+                .iter()
+                .any(|detail| detail.contains("USING PRIMARY KEY (session_id=?)"))
+            && details.iter().all(|detail| !detail.contains("SCAN ")),
+        "turn usage query must use started_at partial index and clustered PK with zero SCAN, got {details:?}"
     );
 }
 

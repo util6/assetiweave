@@ -270,40 +270,42 @@ async fn bug3_id_fragment_search_off_by_one_upper_bound() {
     let (_dir, pool) = setup_pool().await;
     let _source = seed_source_and_adapter(&pool, "codex", "codex-src", "[]").await;
 
+    let (head, tail) = crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+        "conversation-session-0000000000000000000000000000000000000000000000000000000000000001",
+    )
+    .unwrap();
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            id, source_id, adapter_id, external_id, title,
+            session_id, id_hash_tail, source_id, adapter_id, external_id, title,
             missing, created_at, imported_at, execution_origin, user_visible
-        ) VALUES ('conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 'codex-src', 'codex', 'ext-1', 'OffByOne', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
+        ) VALUES (?1, ?2, 'codex-src', 'codex', 'ext-1', 'OffByOne', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
         "#,
     )
+    .bind(head.as_slice())
+    .bind(tail.as_slice())
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
         r#"
         INSERT INTO conversation_turns (
-            id, session_id, turn_index, prompt, started_at, imported_at
-        ) VALUES ('conversation-turn-0000000000000000000000000000000000000000000000000000000000000001', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 0, 'hi', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
+            session_id, turn_index, id_key, started_at, imported_at, content_hash
+        ) VALUES (?1, 0, X'0000000000000001', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', ?2)
         "#,
     )
+    .bind(head.as_slice())
+    .bind([1u8; 32].as_slice())
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
         r#"
-        INSERT INTO conversation_parts (
-            turn_id, part_index, id_key, kind, content
-        ) VALUES (
-            'conversation-turn-0000000000000000000000000000000000000000000000000000000000000001',
-            0,
-            x'1234567900000000',
-            'text',
-            'adjacent bucket'
-        )
+        INSERT INTO conversation_part_index (id_key, session_id, turn_index, part_index)
+        VALUES (x'1234567900000000', ?1, 0, 0)
         "#,
     )
+    .bind(head.as_slice())
     .execute(&pool)
     .await
     .unwrap();
@@ -492,11 +494,13 @@ async fn bug6_attrs_json_signal_tool_name_file_path_wiped_on_import() {
         .await
         .unwrap();
 
-    let raw_attrs: Option<String> =
-        sqlx::query_scalar("SELECT attrs_json FROM conversation_parts LIMIT 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let doc_row = sqlx::query("SELECT codec, doc_blob FROM conversation_turn_docs LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let doc =
+        crate::backend::store::conversations::three_tier::decode_turn_doc_row(&doc_row).unwrap();
+    let raw_attrs = doc.parts.first().and_then(|p| p.attrs_json.clone());
     let parsed: serde_json::Value = raw_attrs
         .as_deref()
         .and_then(|s| serde_json::from_str(s).ok())
@@ -525,59 +529,105 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
     let (dir, pool) = setup_pool().await;
     let _source = seed_source_and_adapter(&pool, "codex", "codex-src", "[]").await;
 
+    let session_id =
+        "conversation-session-0000000000000000000000000000000000000000000000000000000000000002";
+    let (head, tail) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+            .unwrap();
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            id, source_id, adapter_id, external_id, title,
+            session_id, id_hash_tail, source_id, adapter_id, external_id, title,
             missing, created_at, imported_at, execution_origin, user_visible
-        ) VALUES ('conversation-session-0000000000000000000000000000000000000000000000000000000000000002', 'codex-src', 'codex', 'ext-2', 'Ambiguous', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
+        ) VALUES (?1, ?2, 'codex-src', 'codex', 'ext-2', 'Ambiguous', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', 'user', 1)
         "#,
     )
+    .bind(head.as_slice())
+    .bind(tail.as_slice())
     .execute(&pool)
     .await
     .unwrap();
-    // 轮次身份必须已经符合位置公式，否则启动期修复钩子会把它们重排成合法主键。
-    let session_id =
-        "conversation-session-0000000000000000000000000000000000000000000000000000000000000002";
     let first_turn_id = crate::backend::domain::derive_conversation_turn_id(session_id, 0);
     let second_turn_id = crate::backend::domain::derive_conversation_turn_id(session_id, 1);
-    for (turn_id, turn_index, prompt) in [(&first_turn_id, 0, "q1"), (&second_turn_id, 1, "q2")] {
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, ?4, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
-            "#,
-        )
-        .bind(turn_id)
-        .bind(session_id)
-        .bind(turn_index)
-        .bind(prompt)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for (turn_id, id_key, content) in [
+    for (turn_id, turn_index, prompt, id_key, content) in [
         (
             &first_turn_id,
+            0i64,
+            "q1",
             [0xde, 0xad, 0xbe, 0xef, 0x11, 0x11, 0x11, 0x11],
             "part A",
         ),
         (
             &second_turn_id,
+            1i64,
+            "q2",
             [0xde, 0xad, 0xbe, 0xef, 0x22, 0x22, 0x22, 0x22],
             "part B",
         ),
     ] {
+        let tid_key =
+            crate::backend::domain::conversations::id::derive_turn_id_key(turn_id).unwrap();
+        let ch = [turn_index as u8; 32];
         sqlx::query(
             r#"
-            INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
-            VALUES (?1, 0, ?2, 'text', ?3)
+            INSERT INTO conversation_turns (
+                session_id, turn_index, id_key, started_at, imported_at, content_hash
+            ) VALUES (?1, ?2, ?3, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z', ?4)
             "#,
         )
-        .bind(turn_id)
+        .bind(head.as_slice())
+        .bind(turn_index)
+        .bind(tid_key.as_slice())
+        .bind(ch.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (qa_codec, qa_blob) =
+            crate::backend::domain::conversations::turn_doc::encode_turn_qa(prompt, None).unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_turn_qa (session_id, turn_index, codec, qa_blob) \
+             VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(head.as_slice())
+        .bind(turn_index)
+        .bind(qa_codec)
+        .bind(qa_blob)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let doc = crate::backend::domain::conversations::turn_doc::TurnDocV1 {
+            process: None,
+            parts: vec![
+                crate::backend::domain::conversations::turn_doc::StoredTurnPart {
+                    part_index: 0,
+                    kind: "text".to_string(),
+                    content: Some(content.to_string()),
+                    attrs_json: None,
+                },
+            ],
+        };
+        let (doc_codec, doc_blob) =
+            crate::backend::domain::conversations::turn_doc::encode_turn_doc(&doc).unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_turn_docs (session_id, turn_index, schema_ver, codec, doc_blob) \
+             VALUES (?1, ?2, 1, ?3, ?4)",
+        )
+        .bind(head.as_slice())
+        .bind(turn_index)
+        .bind(doc_codec)
+        .bind(doc_blob)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_part_index (id_key, session_id, turn_index, part_index)
+            VALUES (?1, ?2, ?3, 0)
+            "#,
+        )
         .bind(id_key.as_slice())
-        .bind(content)
+        .bind(head.as_slice())
+        .bind(turn_index)
         .execute(&pool)
         .await
         .unwrap();
@@ -589,8 +639,10 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
     match store_res {
         Err(StoreError::AmbiguousId { candidates, .. }) => {
             assert!(candidates.len() >= 2);
-            let distinct: std::collections::HashSet<_> =
-                candidates.iter().map(|c| c.min_unique_prefix.as_str()).collect();
+            let distinct: std::collections::HashSet<_> = candidates
+                .iter()
+                .map(|c| c.min_unique_prefix.as_str())
+                .collect();
             assert_eq!(distinct.len(), candidates.len());
         }
         other => panic!(
@@ -1194,14 +1246,14 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     assert_eq!(total_turns, 20, "Must persist exactly 20 turns");
 
     let subagent_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM conversation_turns WHERE json_extract(process, '$.turn_kind') = 'subagent'")
+        sqlx::query_scalar("SELECT count(*) FROM conversation_turns WHERE turn_kind = 'subagent'")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(subagent_count, 15, "Must persist exactly 15 subagent turns");
 
     let continuation_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversation_turns WHERE json_extract(process, '$.turn_kind') IN ('continuation', 'main_continuation')",
+        "SELECT count(*) FROM conversation_turns WHERE turn_kind IN ('continuation', 'main_continuation')",
     )
     .fetch_one(&pool)
     .await
@@ -1211,10 +1263,10 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
         "Must persist exactly 2 continuation turns"
     );
 
-    // Verify parent_turn_id resolution in SQLite
-    type SubagentProcessRow = (i64, Option<String>, Option<String>, Option<String>);
+    // Verify parent_turn_idx resolution in SQLite
+    type SubagentProcessRow = (i64, Option<String>, Option<String>, Option<i64>);
     let subagent_rows: Vec<SubagentProcessRow> = sqlx::query_as(
-            "SELECT turn_index, json_extract(process, '$.turn_kind'), json_extract(process, '$.agent_role'), json_extract(process, '$.parent_turn_id') FROM conversation_turns WHERE json_extract(process, '$.turn_kind') = 'subagent' ORDER BY turn_index ASC",
+            "SELECT turn_index, turn_kind, agent_role, parent_turn_idx FROM conversation_turns WHERE turn_kind = 'subagent' ORDER BY turn_index ASC",
         )
         .fetch_all(&pool)
         .await

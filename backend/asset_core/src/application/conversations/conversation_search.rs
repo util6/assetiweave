@@ -112,8 +112,7 @@ async fn rebuild_conversation_search_index_inner(
             crate::backend::store::load_or_create_conversation_search_index_state_sqlx(write_pool)
                 .await?;
         let session_ids =
-            crate::backend::store::load_all_conversation_search_session_ids_sqlx(read_pool)
-                .await?;
+            crate::backend::store::load_all_conversation_search_session_ids_sqlx(read_pool).await?;
 
         let root_for_begin = root.clone();
         let mut builder = Some(
@@ -147,11 +146,10 @@ async fn rebuild_conversation_search_index_inner(
             .take()
             .ok_or_else(|| AppError::external("streaming search builder missing"))?;
         let finish_cancel = cancellation.cloned();
-        let materialized = tokio::task::spawn_blocking(move || {
-            finish_builder.finish(finish_cancel.as_ref())
-        })
-        .await
-        .map_err(|err| AppError::external(err.to_string()))??;
+        let materialized =
+            tokio::task::spawn_blocking(move || finish_builder.finish(finish_cancel.as_ref()))
+                .await
+                .map_err(|err| AppError::external(err.to_string()))??;
         staged_path = Some(materialized.generation_path.clone());
 
         let published =
@@ -291,20 +289,38 @@ pub async fn advance_conversation_search_index_with_pools(
         return Ok(());
     }
     if session_ids.len() > MAX_INCREMENTAL_SESSIONS {
-        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
-            .await?;
+        rebuild_conversation_search_index_inner(
+            read_pool,
+            write_pool,
+            db_path,
+            consumer_offset,
+            None,
+        )
+        .await?;
         return Ok(());
     }
     let Some(state) =
         crate::backend::store::load_conversation_search_index_state_sqlx(read_pool).await?
     else {
-        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
-            .await?;
+        rebuild_conversation_search_index_inner(
+            read_pool,
+            write_pool,
+            db_path,
+            consumer_offset,
+            None,
+        )
+        .await?;
         return Ok(());
     };
     let Some(generation) = state.active_generation.clone() else {
-        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
-            .await?;
+        rebuild_conversation_search_index_inner(
+            read_pool,
+            write_pool,
+            db_path,
+            consumer_offset,
+            None,
+        )
+        .await?;
         return Ok(());
     };
     let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
@@ -313,8 +329,14 @@ pub async fn advance_conversation_search_index_with_pools(
         || state.health.as_str() != "ready"
         || !root.join(&generation).is_dir()
     {
-        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
-            .await?;
+        rebuild_conversation_search_index_inner(
+            read_pool,
+            write_pool,
+            db_path,
+            consumer_offset,
+            None,
+        )
+        .await?;
         return Ok(());
     }
 
@@ -438,11 +460,7 @@ async fn resolve_ready_index_dir(
     let path = conversation_search_index_root(db_path).join(generation);
     if !path.is_dir() {
         if let Some(wp) = write_pool {
-            mark_index_unusable(
-                wp,
-                "active conversation search index generation is missing",
-            )
-            .await;
+            mark_index_unusable(wp, "active conversation search index generation is missing").await;
         }
         return Ok(None);
     }

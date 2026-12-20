@@ -113,7 +113,11 @@ fn make_turn(index: i64, label: &str) -> NormalizedConversationTurn {
     }
 }
 
-fn make_session(ext: &str, fp: &str, turns: Vec<NormalizedConversationTurn>) -> NormalizedConversationSession {
+fn make_session(
+    ext: &str,
+    fp: &str,
+    turns: Vec<NormalizedConversationTurn>,
+) -> NormalizedConversationSession {
     NormalizedConversationSession {
         external_id: ext.to_string(),
         title: Some(format!("Session {ext}")),
@@ -136,28 +140,28 @@ async fn install_mutation_audit_triggers(pool: &SqlitePool) {
         .expect("create audit table");
     sqlx::query(
         "CREATE TRIGGER _trg_turn_del BEFORE DELETE ON conversation_turns \
-         BEGIN INSERT INTO _audit_events VALUES ('turns', 'DELETE', OLD.turn_index, OLD.id); END",
+         BEGIN INSERT INTO _audit_events VALUES ('turns', 'DELETE', OLD.turn_index, hex(OLD.id_key)); END",
     )
     .execute(pool)
     .await
     .expect("create turn del trigger");
     sqlx::query(
         "CREATE TRIGGER _trg_turn_upd BEFORE UPDATE ON conversation_turns \
-         BEGIN INSERT INTO _audit_events VALUES ('turns', 'UPDATE', OLD.turn_index, OLD.id); END",
+         BEGIN INSERT INTO _audit_events VALUES ('turns', 'UPDATE', OLD.turn_index, hex(OLD.id_key)); END",
     )
     .execute(pool)
     .await
     .expect("create turn upd trigger");
     sqlx::query(
-        "CREATE TRIGGER _trg_part_del BEFORE DELETE ON conversation_parts \
-         BEGIN INSERT INTO _audit_events VALUES ('parts', 'DELETE', NULL, OLD.turn_id); END",
+        "CREATE TRIGGER _trg_part_del BEFORE DELETE ON conversation_part_index \
+         BEGIN INSERT INTO _audit_events VALUES ('parts', 'DELETE', OLD.turn_index, hex(OLD.id_key)); END",
     )
     .execute(pool)
     .await
     .expect("create part del trigger");
     sqlx::query(
-        "CREATE TRIGGER _trg_part_upd BEFORE UPDATE ON conversation_parts \
-         BEGIN INSERT INTO _audit_events VALUES ('parts', 'UPDATE', NULL, OLD.turn_id); END",
+        "CREATE TRIGGER _trg_part_upd BEFORE UPDATE ON conversation_part_index \
+         BEGIN INSERT INTO _audit_events VALUES ('parts', 'UPDATE', OLD.turn_index, hex(OLD.id_key)); END",
     )
     .execute(pool)
     .await
@@ -317,22 +321,30 @@ async fn mid_history_edit_and_tail_truncation_leave_unchanged_turns_untouched() 
         .expect("count turns");
     assert_eq!(remaining_turns, 18);
 
-    let turn_5_resp: String = sqlx::query_scalar(
-        "SELECT response FROM conversation_turns WHERE turn_index = 5",
-    )
-    .fetch_one(rpool)
-    .await
-    .expect("read turn 5");
+    let turn_5_qa_row =
+        sqlx::query("SELECT codec, qa_blob FROM conversation_turn_qa WHERE turn_index = 5")
+            .fetch_one(rpool)
+            .await
+            .expect("read turn 5");
+    let turn_5_resp =
+        crate::backend::store::conversations::three_tier::decode_turn_qa_row(&turn_5_qa_row)
+            .expect("decode turn 5 qa")
+            .r
+            .unwrap_or_default();
     assert!(turn_5_resp.contains("edited"));
 
     let stale_keys: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_triad_part_keys k \
-         WHERE NOT EXISTS (SELECT 1 FROM conversation_turns t WHERE t.id = k.turn_id)",
+        "SELECT COUNT(*) FROM conversation_part_index k \
+         WHERE NOT EXISTS (SELECT 1 FROM conversation_turns t \
+                           WHERE t.session_id = k.session_id AND t.turn_index = k.turn_index)",
     )
     .fetch_one(rpool)
     .await
-    .expect("count orphan triad keys");
-    assert_eq!(stale_keys, 0, "truncated turn triad keys must be deleted");
+    .expect("count orphan part index keys");
+    assert_eq!(
+        stale_keys, 0,
+        "truncated turn part index keys must be deleted"
+    );
 
     db.read_pool().close().await;
     wpool.close().await;
@@ -430,7 +442,10 @@ async fn batch_100_import_runs_concurrently_with_reads_and_writes_without_busy_5
     let writes = side_writer_task.await.expect("join side writer");
     assert_eq!(result.changed_session_count, 100);
     assert_eq!(result.failed_session_count, 0);
-    assert!(reads > 0 && writes > 0, "expected concurrent traffic: reads={reads} writes={writes}");
+    assert!(
+        reads > 0 && writes > 0,
+        "expected concurrent traffic: reads={reads} writes={writes}"
+    );
     assert!(
         elapsed < Duration::from_secs(15),
         "100-session import unexpectedly slow: {elapsed:?}"
@@ -450,7 +465,10 @@ async fn batch_100_import_runs_concurrently_with_reads_and_writes_without_busy_5
     .fetch_one(&rpool)
     .await
     .expect("count outbox events");
-    assert!(outbox_count >= 10, "expected per-micro-batch outbox events, got {outbox_count}");
+    assert!(
+        outbox_count >= 10,
+        "expected per-micro-batch outbox events, got {outbox_count}"
+    );
 
     rpool.close().await;
     wpool.close().await;
@@ -545,43 +563,30 @@ async fn snapshot_batch_load_preserves_translation_and_honors_tombstone() {
     .await
     .expect("seed session");
 
-    let sid: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 's-sig'",
+    let sid = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        rpool,
+        ConversationRecordKind::Session,
+        "s-sig",
     )
-    .fetch_one(rpool)
     .await
     .expect("fetch session id");
+    let (sid_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&sid)
+            .expect("canonical sid");
 
-    // Simulate a concurrent translation update without changing source_fingerprint.
-    // `make_turn` writes triad turns (stored in `conversation_turns.process`), while legacy
-    // parts live in `conversation_parts` — update `process.response_translated_text` via SQL
-    // AND assert our snapshot signature tracks it.
-    let turn0_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_turns WHERE session_id = ?1 AND turn_index = 0",
-    )
-    .bind(&sid)
-    .fetch_one(rpool)
-    .await
-    .expect("fetch turn 0 id");
-    let proc_raw: Option<String> = sqlx::query_scalar(
-        "SELECT process FROM conversation_turns WHERE id = ?1",
-    )
-    .bind(&turn0_id)
-    .fetch_one(rpool)
-    .await
-    .expect("fetch process");
-    let mut proc_val: serde_json::Value = proc_raw
-        .as_deref()
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    proc_val["response_translated_text"] = serde_json::json!("保留译文");
-    let updated_proc = serde_json::to_string(&proc_val).expect("serialize updated process");
-    sqlx::query("UPDATE conversation_turns SET process = ?1 WHERE id = ?2")
-        .bind(&updated_proc)
-        .bind(&turn0_id)
-        .execute(wpool)
+    // Simulate a concurrent translation update via the #492 content-addressed sidecar
+    // without changing source_fingerprint.
+    let detail_before = crate::backend::store::load_conversation_session_detail_sqlx(rpool, &sid)
         .await
-        .expect("add triad translation");
+        .expect("load session detail");
+    let part_id = detail_before.turns[0].parts[0].id.clone();
+    crate::backend::store::conversations::update_conversation_part_translation_sqlx(
+        wpool,
+        &part_id,
+        "保留译文",
+    )
+    .await
+    .expect("add sidecar translation");
 
     let loaded = load_existing_session_snapshots_batch_sqlx(
         rpool,
@@ -594,15 +599,22 @@ async fn snapshot_batch_load_preserves_translation_and_honors_tombstone() {
     assert_eq!(fp.as_deref(), Some("fp-1"));
     assert_eq!(existing_turns.len(), 3);
     assert!(
-        existing_turns[0]
-            .turn
-            .process
-            .as_deref()
-            .is_some_and(|p| p.contains("保留译文")),
-        "expected translation preserved inside atomic snapshot"
+        detail_before.turns[0].parts.iter().any(|p| p.id == part_id),
+        "expected part present before translation"
+    );
+    let detail_translated =
+        crate::backend::store::load_conversation_session_detail_sqlx(rpool, &sid)
+            .await
+            .expect("load translated session detail");
+    assert!(
+        detail_translated.turns[0]
+            .parts
+            .iter()
+            .any(|p| p.translated_text.as_deref() == Some("保留译文")),
+        "expected sidecar translation hydrated on detail read"
     );
 
-    // Re-importing with updated source_fingerprint must preserve existing translation.
+    // Re-importing with updated source_fingerprint must preserve existing sidecar translation.
     let mut turns_new = (0..3).map(|i| make_turn(i, "orig")).collect::<Vec<_>>();
     turns_new.push(make_turn(3, "appended"));
     import_conversation_sessions_advanced_with_pools_sqlx(
@@ -625,9 +637,10 @@ async fn snapshot_batch_load_preserves_translation_and_honors_tombstone() {
     .await
     .expect("append turn 3");
     let preserved: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1 AND process LIKE '%保留译文%'",
+        "SELECT COUNT(*) FROM conversation_translations \
+         WHERE session_id = ?1 AND translated_text = '保留译文'",
     )
-    .bind(&sid)
+    .bind(sid_bytes.as_slice())
     .fetch_one(rpool)
     .await
     .expect("count preserved translation");

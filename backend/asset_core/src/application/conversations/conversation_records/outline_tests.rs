@@ -178,12 +178,14 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         .await
         .expect("import session");
 
-    let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'session-ext-outline-001'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("load full session id");
+    let full_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            ConversationRecordKind::Session,
+            "session-ext-outline-001",
+        )
+        .await
+        .expect("load full session id");
 
     let short_session_id = crate::backend::domain::conversation_id_fragment(&full_session_id);
 
@@ -241,11 +243,8 @@ async fn test_conversation_outline_and_card_get_full_suite() {
     }
 
     // Load full turn 1 ID from database
-    let full_turn_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_turns WHERE turn_index = 0")
-            .fetch_one(pool)
-            .await
-            .expect("load full turn id");
+    let full_turn_id =
+        crate::backend::domain::conversations::id::derive_conversation_turn_id(&full_session_id, 0);
     let short_turn_id = crate::backend::domain::conversation_id_fragment(&full_turn_id);
 
     // 3. Query outline by Turn ID
@@ -863,11 +862,13 @@ async fn session_id_by_external_id(
     _tenant_id: &str,
     external_id: &str,
 ) -> String {
-    sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-        .bind(external_id)
-        .fetch_one(pool)
-        .await
-        .expect("load session id")
+    crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        external_id,
+    )
+    .await
+    .expect("load session id")
 }
 
 fn make_text_part(text: &str) -> NormalizedConversationPart {
@@ -993,17 +994,19 @@ async fn test_answer_summary_and_batch_outline_suite() {
     .await
     .expect("import sessions");
 
-    let s1_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-batch-001'",
+    let s1_id = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        "sess-batch-001",
     )
-    .fetch_one(pool)
     .await
     .expect("load session 1 id");
 
-    let s2_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-batch-002'",
+    let s2_id = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        "sess-batch-002",
     )
-    .fetch_one(pool)
     .await
     .expect("load session 2 id");
 
@@ -1093,17 +1096,19 @@ async fn test_answer_summary_and_batch_outline_suite() {
     .await
     .expect("import huge sessions");
 
-    let h1_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-huge-001'",
+    let h1_id = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        "sess-huge-001",
     )
-    .fetch_one(pool)
     .await
     .expect("load huge session 1 id");
 
-    let h2_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-huge-002'",
+    let h2_id = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        "sess-huge-002",
     )
-    .fetch_one(pool)
     .await
     .expect("load huge session 2 id");
 
@@ -1326,12 +1331,14 @@ async fn test_conversation_outline_layer_exploration() {
         .await
         .expect("import session");
 
-    let full_session_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 'sess-layer-001'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("load session id");
+    let full_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            ConversationRecordKind::Session,
+            "sess-layer-001",
+        )
+        .await
+        .expect("load session id");
 
     // 1. Layer outline (L1): answer_mode: Digest, roles: [], default_mode: None
     let outline_l1 = service
@@ -1536,11 +1543,13 @@ async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
     .await
     .expect("import 491 sessions");
 
-    let small_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = 's-491-small'")
-            .fetch_one(pool)
-            .await
-            .expect("small id");
+    let small_id = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        "s-491-small",
+    )
+    .await
+    .expect("small id");
     let small_outline = service
         .get_conversation_outline(ConversationOutlineParams::new(small_id).with_layer("outline"))
         .await
@@ -1549,16 +1558,20 @@ async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
         ConversationOutline::Session(s) => {
             assert_eq!(s.turns.rows[0].prompt(), "Real question");
             assert_eq!(s.turns.rows[0].answer().unwrap().chars().count(), 2_000);
-            assert!(s.turns.rows[1].prompt().starts_with("[folded: codex_internal_context ("));
+            assert!(s.turns.rows[1]
+                .prompt()
+                .starts_with("[folded: codex_internal_context ("));
         }
         _ => panic!("expected session outline"),
     }
 
-    let large_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = 's-491-large'")
-            .fetch_one(pool)
-            .await
-            .expect("large id");
+    let large_id = crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        "s-491-large",
+    )
+    .await
+    .expect("large id");
     let large_outline = service
         .get_conversation_outline(ConversationOutlineParams::new(large_id).with_layer("outline"))
         .await
@@ -1566,11 +1579,21 @@ async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
     match large_outline {
         ConversationOutline::Session(s) => {
             let ans = s.turns.rows[0].answer().expect("trimmed answer");
-            assert!(ans.contains("answer_card_id="), "missing answer_card_id: {ans}");
-            assert!(ans.contains("detail_chars=11"), "missing detail_chars (must exclude answer body): {ans}");
+            assert!(
+                ans.contains("answer_card_id="),
+                "missing answer_card_id: {ans}"
+            );
+            assert!(
+                ans.contains("detail_chars=11"),
+                "missing detail_chars (must exclude answer body): {ans}"
+            );
             let start = ans.find("answer_card_id=").unwrap() + "answer_card_id=".len();
             let cid = ans[start..].split([' ', '|', ']']).next().unwrap();
-            assert_eq!(cid.len(), 12, "answer_card_id must default to 12 chars: {cid}");
+            assert_eq!(
+                cid.len(),
+                12,
+                "answer_card_id must default to 12 chars: {cid}"
+            );
             let card = service
                 .get_conversation_card(ConversationCardGetParams {
                     card_id: cid.to_string(),

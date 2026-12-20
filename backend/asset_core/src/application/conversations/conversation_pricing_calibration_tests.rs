@@ -12,17 +12,57 @@ use crate::backend::store::test_support::create_test_pool;
 use sqlx::SqlitePool;
 
 async fn seed_turn(pool: &SqlitePool, _tenant: &str, index: usize, model: &str, provider: &str) {
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model, usage_json) \
-         VALUES (?1, 'calibration-session', ?2, 'q', '2026-11-20T00:00:00Z', \
-            '2026-11-20T00:00:00Z', ?3, ?4)",
+    let (head, tail) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        "calibration-session",
+        "cal-src",
+        "calibration-session",
+    );
+    let canonical = crate::backend::domain::conversations::id::format_canonical_session_id(
+        crate::backend::domain::ConversationRecordKind::Session,
+        &head,
+        &tail,
+    );
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM conversation_sessions WHERE session_id = ?1 LIMIT 1")
+            .bind(head.as_slice())
+            .fetch_optional(pool)
+            .await
+            .expect("check calibration session");
+    if exists.is_none() {
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: "calibration-session",
+                source_id: "cal-src",
+                adapter_id: "cal-ad",
+                external_id: "calibration-session",
+                title: "calibration-session",
+                created_at: "2026-11-20T00:00:00Z",
+                imported_at: "2026-11-20T00:00:00Z",
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("seed calibration session");
+    }
+    crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        pool,
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: crate::backend::domain::ConversationRecordKind::Session,
+            session_id: head,
+            canonical_session_id: &canonical,
+            turn_index: index as i64,
+            prompt: "q",
+            started_at: "2026-11-20T00:00:00Z",
+            imported_at: "2026-11-20T00:00:00Z",
+            model: Some(model),
+            usage: crate::backend::domain::TurnUsage::decode_json(&format!(
+                r#"{{"in":1000,"p":"{provider}"}}"#
+            )),
+            ..Default::default()
+        },
     )
-    .bind(format!("calibration-turn-{index}"))
-    .bind(index as i64)
-    .bind(model)
-    .bind(format!(r#"{{"in":1000,"p":"{provider}"}}"#))
-    .execute(pool)
     .await
     .expect("seed turn usage");
 }

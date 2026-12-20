@@ -1,9 +1,11 @@
 #[path = "outline_targets.rs"]
 mod targets;
+use targets::{
+    build_card_outline, build_session_outline_qa_only, build_turn_outline, resolved_prompt_text,
+};
 pub use targets::{
     degrade_outline_to_answer_summary, truncate_answer_adaptive, truncate_answer_summary,
 };
-use targets::{build_card_outline, build_turn_outline, resolved_prompt_text};
 
 use crate::backend::application::{
     AppError, AppResult, AppService, ConversationCardGetParams, ConversationOutlineParams,
@@ -16,8 +18,7 @@ use crate::backend::domain::conversations::{
     is_answer_semantic_role, strip_prompt_system_shells, subagent_activity_summary, AnswerMode,
     CardExtractorRegistry, CardInput, ConversationCardDetail, ConversationOutline,
     ConversationRecordKind, ConversationSessionDetail, ConversationTurnDetail,
-    SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN,
-    TURN_SHORT_ID_BASE_LEN,
+    SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
 use crate::backend::store::conversations::outline::ResolvedOutlineTarget;
@@ -29,8 +30,8 @@ use std::collections::BTreeMap;
 /// untruncated answers in a single hop; larger sessions trim adaptively and
 /// attach `answer_card_id` + `detail_chars` so callers can selectively drill down.
 pub const OUTLINE_QA_SESSION_BUDGET_BYTES: usize = 48 * 1024;
-const ADAPTIVE_ANSWER_MAX_CHARS: usize = 2_500;
-const ADAPTIVE_ANSWER_MIN_CHARS: usize = 400;
+pub(super) const ADAPTIVE_ANSWER_MAX_CHARS: usize = 2_500;
+pub(super) const ADAPTIVE_ANSWER_MIN_CHARS: usize = 400;
 
 impl AppService {
     pub async fn get_conversation_outline(
@@ -42,26 +43,41 @@ impl AppService {
             .await
             .map_err(AppError::from)?;
 
-        let (record_kind, session_id) = match &target {
+        match target {
             ResolvedOutlineTarget::Session {
                 record_kind,
                 session_id,
-            }
-            | ResolvedOutlineTarget::Turn {
-                record_kind,
-                session_id,
-                ..
-            }
-            | ResolvedOutlineTarget::Card {
-                record_kind,
-                session_id,
-                ..
-            } => (*record_kind, session_id.as_str()),
-        };
-        let detail = load_session_detail_by_kind(pool, record_kind, session_id).await?;
-
-        match target {
-            ResolvedOutlineTarget::Session { .. } => {
+            } => {
+                let layer_spec = if let Some(layer_id) = params.layer.as_deref() {
+                    Some(find_layer(layer_id).ok_or_else(|| {
+                        AppError::Validation(format!(
+                            "Unknown layer '{layer_id}'. Available layers: {}",
+                            available_layer_ids().join(", ")
+                        ))
+                    })?)
+                } else {
+                    None
+                };
+                let need_cards_and_activities = if let Some(spec) = layer_spec {
+                    spec.carries_process()
+                } else {
+                    matches!(
+                        params.detail_level,
+                        ConversationOutlineDetailLevel::Default
+                            | ConversationOutlineDetailLevel::Full
+                    )
+                };
+                if !need_cards_and_activities {
+                    return build_session_outline_qa_only(
+                        pool,
+                        record_kind,
+                        &session_id,
+                        params.detail_level,
+                        layer_spec,
+                    )
+                    .await;
+                }
+                let detail = load_session_detail_by_kind(pool, record_kind, &session_id).await?;
                 build_session_outline(
                     pool,
                     record_kind,
@@ -71,13 +87,112 @@ impl AppService {
                 )
                 .await
             }
-            ResolvedOutlineTarget::Turn { turn_id, .. } => {
-                build_turn_outline(pool, record_kind, detail, &turn_id, params.layer.as_deref())
+            ResolvedOutlineTarget::Turn {
+                record_kind,
+                session_id,
+                turn_id,
+            } => {
+                let (sid_bytes, _, session) =
+                    crate::backend::store::conversations::three_tier::resolve_session_row_by_canonical_id(
+                        pool,
+                        record_kind,
+                        &session_id,
+                    )
                     .await
+                    .map_err(AppError::from)?
+                    .ok_or_else(|| AppError::NotFound(format!("session not found: {session_id}")))?;
+                let tables =
+                    crate::backend::store::conversations::three_tier::ThreeTierTables::for_kind(
+                        record_kind,
+                    );
+                let total_turns: usize = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+                    "SELECT COUNT(*) FROM {} WHERE session_id = ?1",
+                    tables.turns
+                )))
+                .bind(sid_bytes.as_slice())
+                .fetch_one(pool)
+                .await
+                .map_err(AppError::external)?
+                .max(0) as usize;
+                let (_, _, turn_index) =
+                    crate::backend::store::conversations::three_tier::resolve_turn_id_by_key_sqlx(
+                        pool,
+                        record_kind,
+                        &turn_id,
+                    )
+                    .await
+                    .map_err(AppError::from)?
+                    .ok_or_else(|| {
+                        AppError::NotFound(format!("turn not found in session: {turn_id}"))
+                    })?;
+                let turn_detail =
+                    crate::backend::store::conversations::three_tier::load_single_turn_detail_sqlx(
+                        pool,
+                        record_kind,
+                        &sid_bytes,
+                        &session.id,
+                        turn_index,
+                    )
+                    .await
+                    .map_err(AppError::from)?;
+                let detail = ConversationSessionDetail {
+                    session,
+                    turns: vec![turn_detail],
+                    resolved_model_tags: BTreeMap::new(),
+                };
+                build_turn_outline(
+                    pool,
+                    record_kind,
+                    detail,
+                    &turn_id,
+                    params.layer.as_deref(),
+                    Some(total_turns),
+                )
+                .await
             }
             ResolvedOutlineTarget::Card {
-                turn_id, card_id, ..
-            } => build_card_outline(pool, record_kind, detail, &turn_id, &card_id).await,
+                record_kind,
+                session_id,
+                turn_id,
+                card_id,
+            } => {
+                let (sid_bytes, _, session) =
+                    crate::backend::store::conversations::three_tier::resolve_session_row_by_canonical_id(
+                        pool,
+                        record_kind,
+                        &session_id,
+                    )
+                    .await
+                    .map_err(AppError::from)?
+                    .ok_or_else(|| AppError::NotFound(format!("session not found: {session_id}")))?;
+                let (_, _, turn_index) =
+                    crate::backend::store::conversations::three_tier::resolve_turn_id_by_key_sqlx(
+                        pool,
+                        record_kind,
+                        &turn_id,
+                    )
+                    .await
+                    .map_err(AppError::from)?
+                    .ok_or_else(|| {
+                        AppError::NotFound(format!("turn not found in session: {turn_id}"))
+                    })?;
+                let turn_detail =
+                    crate::backend::store::conversations::three_tier::load_single_turn_detail_sqlx(
+                        pool,
+                        record_kind,
+                        &sid_bytes,
+                        &session.id,
+                        turn_index,
+                    )
+                    .await
+                    .map_err(AppError::from)?;
+                let detail = ConversationSessionDetail {
+                    session,
+                    turns: vec![turn_detail],
+                    resolved_model_tags: BTreeMap::new(),
+                };
+                build_card_outline(pool, record_kind, detail, &turn_id, &card_id).await
+            }
         }
     }
 
@@ -172,14 +287,12 @@ impl AppService {
                     "conversation-turn-",
                 )
             };
-        let short_card_id = crate::backend::store::resolve_unique_card_short_id_sqlx(
-            pool,
-            &block.locator.block_id,
-        )
-        .await
-        .unwrap_or_else(|_| {
-            crate::backend::domain::conversation_card_id_fragment(&block.locator.block_id)
-        });
+        let short_card_id =
+            crate::backend::store::resolve_unique_card_short_id_sqlx(pool, &block.locator.block_id)
+                .await
+                .unwrap_or_else(|_| {
+                    crate::backend::domain::conversation_card_id_fragment(&block.locator.block_id)
+                });
         let sess_map = crate::backend::store::resolve_unique_short_ids_for_table_sqlx(
             pool,
             sess_table,
@@ -416,21 +529,29 @@ fn derive_answer_card_and_detail_chars(
             .as_deref()
             .is_some_and(|r| !r.trim().is_empty())
     {
-        let keys = crate::backend::store::conversations::conversation_repo::triad_keys::extract_triad_part_key_rows(
+        let tables = crate::backend::store::conversations::three_tier::ThreeTierTables::for_kind(
             record_kind,
-            &turn_detail.turn.session_id,
-            &turn_detail.turn.id,
-            turn_detail.turn.process.as_deref(),
-            turn_detail.turn.response.as_deref(),
         );
-        if let Some(resp_key) = keys.iter().find(|k| k.is_response) {
-            answer_card_id = Some(
-                crate::backend::store::conversations::conversation_repo::triad_keys::derive_triad_part_id(
-                    record_kind,
-                    &resp_key.turn_id,
-                    resp_key.part_index,
-                ),
-            );
+        let process: Option<crate::backend::domain::conversations::triad::TurnProcess> =
+            turn_detail
+                .turn
+                .process
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok());
+        let stored_parts: Vec<crate::backend::domain::conversations::turn_doc::StoredTurnPart> =
+            Vec::new();
+        let metrics = crate::backend::domain::conversations::turn_doc::compute_turn_metrics(
+            &turn_detail.turn.prompt,
+            turn_detail.turn.response.as_deref(),
+            process.as_ref(),
+            &stored_parts,
+        );
+        if let Some(ans_seq) = metrics.answer_part_idx {
+            answer_card_id = Some(crate::backend::domain::conversations::id::derive_part_id(
+                tables.part_id_prefix,
+                &turn_detail.turn.id,
+                ans_seq,
+            ));
         }
     }
     let detail_chars: usize = cards

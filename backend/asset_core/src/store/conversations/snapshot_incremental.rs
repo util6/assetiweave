@@ -1,223 +1,172 @@
-//! Batch snapshot loading and per-turn fingerprint incremental append (#489).
+//! Batch snapshot loading and per-turn `content_hash` incremental append (#489, #492).
 //!
-//! Eliminates N+1 reads during conversation import and avoids deleting/rewriting
-//! unchanged historical turns when a session only appends or updates its tail.
+//! Phase A reads hot `content_hash` (and warm QA only when preserving missing QA /
+//! `force_reparse`), never decompressing cold `*_turn_docs` for unchanged turns.
+//! Phase B mutates only changed/inserted/truncated `(session_id, turn_index)` rows
+//! without touching `*_translations`.
 
 use std::collections::{HashMap, HashSet};
 
-use sha2::{Digest, Sha256};
 #[cfg(test)]
 use sqlx::SqlitePool;
 use sqlx::{AssertSqlSafe, Row, Sqlite, Transaction};
 
-use super::conversation_repo::triad_keys::{
-    delete_triad_part_keys_for_turn_tx, extract_triad_part_key_rows, insert_triad_part_keys_tx,
-    TriadPartKeyRow,
+use super::snapshot::{ExistingTurnSnapshot, PreparedTurn};
+use super::three_tier::{
+    build_session_canonical_id, decode_turn_doc_row, decode_turn_qa_row, insert_three_tier_turn_tx,
+    prepare_three_tier_turn, refresh_session_hot_stats_tx, PreparedThreeTierTurn, ThreeTierTables,
 };
-use super::snapshot::{
-    insert_parts_sqlx_tx, insert_turn_sqlx_tx, ExistingTurnSnapshot, PreparedTurn,
+use crate::backend::domain::conversations::id::{
+    derive_turn_id, split_session_id_for_storage, SessionIdBytes, SessionIdTail,
 };
-use crate::backend::domain::conversations::triad::{TriadPart, TurnProcess};
+use crate::backend::domain::conversations::triad::TriadPart;
+use crate::backend::domain::conversations::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
 use crate::backend::domain::{ConversationRecordKind, ConversationTurn, TurnUsage};
 use crate::backend::store::{StoreError, StoreResult};
 
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedTurnUpsert {
-    pub(crate) prepared: PreparedTurn,
-    pub(crate) triad_keys: Vec<TriadPartKeyRow>,
-    /// Present when an existing row at this `turn_index` must be replaced.
-    pub(crate) replaced_turn_id: Option<String>,
+    pub(crate) three_tier: PreparedThreeTierTurn,
+    pub(crate) replaces_existing: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct IncrementalTurnDiff {
+    pub(crate) session_id: SessionIdBytes,
     pub(crate) upsert_turns: Vec<PreparedTurnUpsert>,
-    pub(crate) delete_turn_ids: Vec<String>,
+    pub(crate) delete_turn_indices: Vec<i64>,
 }
 
 impl IncrementalTurnDiff {
     pub(crate) fn mutated_turn_count(&self) -> usize {
-        self.upsert_turns.len() + self.delete_turn_ids.len()
+        self.upsert_turns.len() + self.delete_turn_indices.len()
     }
 }
 
-/// Deterministic SHA-256 fingerprint covering every durable column of a turn
-/// and its ordered parts. Intentionally excludes volatile `imported_at`.
-pub(crate) fn turn_snapshot_fingerprint(turn: &ConversationTurn, parts: &[TriadPart]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hash_str(&mut hasher, &turn.id);
-    hasher.update(turn.turn_index.to_le_bytes());
-    hash_str(&mut hasher, &turn.prompt);
-    hash_opt_str(&mut hasher, turn.process.as_deref());
-    hash_opt_str(&mut hasher, turn.response.as_deref());
-    hash_str(&mut hasher, &turn.started_at);
-    hash_opt_str(&mut hasher, turn.ended_at.as_deref());
-    hash_opt_str(&mut hasher, turn.model.as_deref());
-    let usage_encoded = turn.usage.as_ref().and_then(TurnUsage::encode_json);
-    hash_opt_str(&mut hasher, usage_encoded.as_deref());
-
-    hasher.update((parts.len() as u64).to_le_bytes());
-    for part in parts {
-        hasher.update(part.part_index.to_le_bytes());
-        hash_str(&mut hasher, &part.kind);
-        hash_opt_str(&mut hasher, part.content.as_deref());
-        hash_opt_str(&mut hasher, part.attrs_json.as_deref());
-        hash_opt_str(&mut hasher, part.translated_text.as_deref());
-    }
-    hasher.finalize().into()
-}
-
-fn hash_str(hasher: &mut Sha256, value: &str) {
-    hasher.update((value.len() as u64).to_le_bytes());
-    hasher.update(value.as_bytes());
-}
-
-fn hash_opt_str(hasher: &mut Sha256, value: Option<&str>) {
-    match value {
-        Some(v) => {
-            hasher.update([1u8]);
-            hash_str(hasher, v);
-        }
-        None => hasher.update([0u8]),
-    }
-}
-
-/// Computes minimal per-turn writes between existing persisted turns and the
-/// newly prepared snapshot. Unchanged historical turns incur zero DML.
-pub(crate) fn compute_incremental_turn_diff(
+/// Computes minimal per-turn writes by comparing deterministic 32-byte `content_hash`
+/// values (excludes volatile `imported_at` and sidecar translations).
+pub(crate) fn compute_incremental_turn_diff_by_hash(
     kind: ConversationRecordKind,
-    existing_turns: &[ExistingTurnSnapshot],
-    prepared: Vec<PreparedTurn>,
-) -> IncrementalTurnDiff {
-    let mut existing_by_index = HashMap::<i64, (String, [u8; 32])>::with_capacity(existing_turns.len());
-    for existing in existing_turns {
-        let fp = turn_snapshot_fingerprint(&existing.turn, &existing.parts);
-        existing_by_index.insert(existing.turn.turn_index, (existing.turn.id.clone(), fp));
-    }
-
+    session_id: SessionIdBytes,
+    canonical_session_id: &str,
+    existing_hashes: &HashMap<i64, [u8; 32]>,
+    prepared: &[PreparedTurn],
+) -> StoreResult<IncrementalTurnDiff> {
+    let sibling_count = prepared.len() as i64;
     let mut seen_indices = HashSet::<i64>::with_capacity(prepared.len());
     let mut upsert_turns = Vec::new();
 
     for entry in prepared {
         let idx = entry.turn.turn_index;
         seen_indices.insert(idx);
-        let new_fp = turn_snapshot_fingerprint(&entry.turn, &entry.parts);
-        if let Some((old_id, old_fp)) = existing_by_index.get(&idx) {
-            if *old_id == entry.turn.id && *old_fp == new_fp {
+        let three_tier =
+            prepare_three_tier_turn(kind, session_id, canonical_session_id, entry, sibling_count)?;
+        if let Some(old_hash) = existing_hashes.get(&idx) {
+            if *old_hash == three_tier.meta.content_hash {
                 continue;
             }
-            let triad_keys = extract_triad_part_key_rows(
-                kind,
-                &entry.turn.session_id,
-                &entry.turn.id,
-                entry.turn.process.as_deref(),
-                entry.turn.response.as_deref(),
-            );
             upsert_turns.push(PreparedTurnUpsert {
-                prepared: entry,
-                triad_keys,
-                replaced_turn_id: Some(old_id.clone()),
+                three_tier,
+                replaces_existing: true,
             });
         } else {
-            let triad_keys = extract_triad_part_key_rows(
-                kind,
-                &entry.turn.session_id,
-                &entry.turn.id,
-                entry.turn.process.as_deref(),
-                entry.turn.response.as_deref(),
-            );
             upsert_turns.push(PreparedTurnUpsert {
-                prepared: entry,
-                triad_keys,
-                replaced_turn_id: None,
+                three_tier,
+                replaces_existing: false,
             });
         }
     }
 
-    let mut delete_turn_ids = Vec::new();
-    for existing in existing_turns {
-        if !seen_indices.contains(&existing.turn.turn_index) {
-            delete_turn_ids.push(existing.turn.id.clone());
+    let mut delete_turn_indices = Vec::new();
+    for idx in existing_hashes.keys() {
+        if !seen_indices.contains(idx) {
+            delete_turn_indices.push(*idx);
         }
     }
+    delete_turn_indices.sort_unstable();
 
-    IncrementalTurnDiff {
+    Ok(IncrementalTurnDiff {
+        session_id,
         upsert_turns,
-        delete_turn_ids,
-    }
+        delete_turn_indices,
+    })
 }
 
-/// Applies only the changed, inserted, and truncated turns within an active
-/// write transaction. Unchanged historical turns receive 0 DELETE / 0 UPDATE.
+/// Computes minimal per-turn writes from loaded `ExistingTurnSnapshot`s (used by
+/// `import_single_session_sqlx_tx` and tests).
+pub(crate) fn compute_incremental_turn_diff(
+    kind: ConversationRecordKind,
+    existing_turns: &[ExistingTurnSnapshot],
+    prepared: Vec<PreparedTurn>,
+) -> IncrementalTurnDiff {
+    let sample = existing_turns
+        .first()
+        .map(|s| s.turn.session_id.as_str())
+        .or_else(|| prepared.first().map(|p| p.turn.session_id.as_str()))
+        .unwrap_or_default();
+    let (session_id, _) = split_session_id_for_storage(sample, "", "");
+    let sibling_count = existing_turns.len() as i64;
+    let mut existing_hashes = HashMap::<i64, [u8; 32]>::with_capacity(existing_turns.len());
+    for snap in existing_turns {
+        let p = PreparedTurn {
+            turn: snap.turn.clone(),
+            parts: snap.parts.clone(),
+        };
+        if let Ok(tt) = prepare_three_tier_turn(kind, session_id, sample, &p, sibling_count) {
+            existing_hashes.insert(snap.turn.turn_index, tt.meta.content_hash);
+        }
+    }
+    compute_incremental_turn_diff_by_hash(kind, session_id, sample, &existing_hashes, &prepared)
+        .unwrap_or_else(|_| IncrementalTurnDiff {
+            session_id,
+            ..Default::default()
+        })
+}
+
+/// Applies only changed, inserted, and truncated turns inside an active write tx.
+/// Unchanged historical turns incur zero DML; `*_translations` is never deleted.
 pub(crate) async fn apply_incremental_session_snapshot_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     kind: ConversationRecordKind,
     diff: &IncrementalTurnDiff,
 ) -> StoreResult<()> {
-    let tables = kind.record_tables();
-    let mut ids_to_delete: Vec<&str> = Vec::with_capacity(
-        diff.delete_turn_ids.len()
-            + diff.upsert_turns
+    if diff.upsert_turns.is_empty() && diff.delete_turn_indices.is_empty() {
+        return Ok(());
+    }
+    let tables = ThreeTierTables::for_kind(kind);
+    let mut indices_to_delete: Vec<i64> = Vec::with_capacity(
+        diff.delete_turn_indices.len()
+            + diff
+                .upsert_turns
                 .iter()
-                .filter(|u| u.replaced_turn_id.is_some())
+                .filter(|u| u.replaces_existing)
                 .count(),
     );
-    for id in &diff.delete_turn_ids {
-        ids_to_delete.push(id.as_str());
-    }
+    indices_to_delete.extend_from_slice(&diff.delete_turn_indices);
     for upsert in &diff.upsert_turns {
-        if let Some(ref old_id) = upsert.replaced_turn_id {
-            ids_to_delete.push(old_id.as_str());
+        if upsert.replaces_existing {
+            indices_to_delete.push(upsert.three_tier.meta.turn_index);
         }
     }
 
-    if !ids_to_delete.is_empty() {
-        let ids_json = serde_json::to_string(&ids_to_delete).map_err(StoreError::external)?;
-        if ids_to_delete.len() == 1 {
-            delete_triad_part_keys_for_turn_tx(tx, kind, ids_to_delete[0]).await?;
-        } else {
-            sqlx::query(
-                "DELETE FROM conversation_triad_part_keys \
-                 WHERE record_kind = ?1 AND turn_id IN (SELECT value FROM json_each(?2))",
-            )
-            .bind(super::conversation_repo::triad_keys::record_kind_key(kind))
-            .bind(&ids_json)
-            .execute(&mut **tx)
-            .await
-            .map_err(StoreError::external)?;
-        }
-
-        let delete_parts = format!(
-            "DELETE FROM {parts} WHERE turn_id IN (SELECT value FROM json_each(?1))",
-            parts = tables.parts
+    if !indices_to_delete.is_empty() {
+        let idx_json = serde_json::to_string(&indices_to_delete).map_err(StoreError::external)?;
+        let delete_sql = format!(
+            "DELETE FROM {} WHERE session_id = ?1 AND turn_index IN (SELECT value FROM json_each(?2))",
+            tables.turns
         );
-        sqlx::query(AssertSqlSafe(delete_parts))
-            .bind(&ids_json)
-            .execute(&mut **tx)
-            .await
-            .map_err(StoreError::external)?;
-
-        let delete_turns = format!(
-            "DELETE FROM {turns} WHERE id IN (SELECT value FROM json_each(?1))",
-            turns = tables.turns
-        );
-        sqlx::query(AssertSqlSafe(delete_turns))
-            .bind(&ids_json)
+        sqlx::query(AssertSqlSafe(delete_sql))
+            .bind(diff.session_id.as_slice())
+            .bind(&idx_json)
             .execute(&mut **tx)
             .await
             .map_err(StoreError::external)?;
     }
 
-    let mut all_new_keys = Vec::new();
     for upsert in &diff.upsert_turns {
-        insert_turn_sqlx_tx(tx, tables, &upsert.prepared.turn).await?;
-        insert_parts_sqlx_tx(tx, tables, &upsert.prepared.turn.id, &upsert.prepared.parts).await?;
-        all_new_keys.extend_from_slice(&upsert.triad_keys);
+        insert_three_tier_turn_tx(tx, kind, &upsert.three_tier).await?;
     }
-    if !all_new_keys.is_empty() {
-        insert_triad_part_keys_tx(tx, &all_new_keys).await?;
-    }
-
+    refresh_session_hot_stats_tx(tx, kind, &diff.session_id).await?;
     Ok(())
 }
 
@@ -243,7 +192,8 @@ pub(crate) async fn load_cleanup_tombstones_batch_conn(
     Ok(rows.into_iter().collect())
 }
 
-/// Loads stored `source_fingerprint`s keyed by `external_id` in a single query on an existing connection.
+/// Loads stored `source_fingerprint`s keyed by `external_id` in a single query.
+#[allow(dead_code)]
 pub(crate) async fn load_existing_session_fingerprints_batch_conn(
     conn: &mut sqlx::SqliteConnection,
     source_id: &str,
@@ -265,8 +215,47 @@ pub(crate) async fn load_existing_session_fingerprints_batch_conn(
     Ok(rows.into_iter().collect())
 }
 
-/// Batch-loads existing snapshots for many sessions in exactly 3 SQL queries
-/// (sessions, turns, parts) inside the caller's MVCC snapshot connection.
+/// Batch-loads hot `content_hash` values for many sessions (zero cold doc decompression!).
+pub(crate) async fn load_existing_turn_hashes_batch_conn(
+    conn: &mut sqlx::SqliteConnection,
+    kind: ConversationRecordKind,
+    session_ids: &[SessionIdBytes],
+) -> StoreResult<HashMap<SessionIdBytes, HashMap<i64, [u8; 32]>>> {
+    let mut out = HashMap::<SessionIdBytes, HashMap<i64, [u8; 32]>>::new();
+    if session_ids.is_empty() {
+        return Ok(out);
+    }
+    let tables = ThreeTierTables::for_kind(kind);
+    let mut builder = sqlx::QueryBuilder::<Sqlite>::new(format!(
+        "SELECT session_id, turn_index, content_hash FROM {} WHERE session_id IN (",
+        tables.turns
+    ));
+    let mut sep = builder.separated(", ");
+    for sid in session_ids {
+        sep.push_bind(sid.as_slice());
+    }
+    sep.push_unseparated(")");
+    let rows = builder
+        .build()
+        .fetch_all(conn)
+        .await
+        .map_err(StoreError::external)?;
+    for row in rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let hash_vec: Vec<u8> = row.try_get("content_hash").map_err(StoreError::external)?;
+        let (Ok(sid), Ok(hash)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            <[u8; 32]>::try_from(hash_vec.as_slice()),
+        ) else {
+            continue;
+        };
+        let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+        out.entry(sid).or_default().insert(turn_index, hash);
+    }
+    Ok(out)
+}
+
+/// Batch-loads existing snapshots for many sessions inside the caller's MVCC snapshot.
 pub(crate) async fn load_existing_session_snapshots_batch_conn(
     conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
@@ -276,131 +265,184 @@ pub(crate) async fn load_existing_session_snapshots_batch_conn(
     if session_ids.is_empty() {
         return Ok(out);
     }
-    let tables = kind.record_tables();
-    let ids_json = serde_json::to_string(session_ids).map_err(StoreError::external)?;
+    let tables = ThreeTierTables::for_kind(kind);
+    let mut bin_ids = Vec::with_capacity(session_ids.len());
+    let mut canonical_by_bytes = HashMap::<SessionIdBytes, String>::new();
+    for s in session_ids {
+        if let Some((head, tail)) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(s)
+        {
+            bin_ids.push(head);
+            canonical_by_bytes.insert(head, build_session_canonical_id(kind, &head, &tail));
+        }
+    }
+    if bin_ids.is_empty() {
+        return Ok(out);
+    }
 
     if matches!(kind, ConversationRecordKind::Session) {
-        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT id, source_fingerprint FROM conversation_sessions \
-             WHERE id IN (SELECT value FROM json_each(?1))",
-        )
-        .bind(&ids_json)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(StoreError::external)?;
-        for (id, fp) in rows {
-            out.insert(id, (fp, Vec::new()));
+        let mut builder = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT session_id, source_fingerprint FROM conversation_sessions WHERE session_id IN (",
+        );
+        let mut sep = builder.separated(", ");
+        for sid in &bin_ids {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        let rows = builder
+            .build()
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+        for r in rows {
+            let sid_vec: Vec<u8> = r.try_get("session_id").map_err(StoreError::external)?;
+            let Ok(sid) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+                continue;
+            };
+            let fp: Option<String> = r
+                .try_get("source_fingerprint")
+                .map_err(StoreError::external)?;
+            if let Some(canonical) = canonical_by_bytes.get(&sid) {
+                out.insert(canonical.clone(), (fp, Vec::new()));
+            }
         }
     } else {
-        for id in session_ids {
-            out.insert(id.clone(), (None, Vec::new()));
+        for canonical in canonical_by_bytes.values() {
+            out.insert(canonical.clone(), (None, Vec::new()));
         }
     }
 
-    let part_sql = if tables.parts_have_attrs {
-        format!(
-            "SELECT p.turn_id, p.part_index, p.kind, p.content, p.attrs_json, p.translated_text \
-             FROM {parts} p \
-             JOIN {turns} t ON t.id = p.turn_id \
-             WHERE t.session_id IN (SELECT value FROM json_each(?1)) \
-             ORDER BY p.turn_id ASC, p.part_index ASC",
-            parts = tables.parts,
-            turns = tables.turns,
-        )
-    } else {
-        format!(
-            "SELECT p.turn_id, p.part_index, p.kind, p.content, NULL AS attrs_json, p.translated_text \
-             FROM {parts} p \
-             JOIN {turns} t ON t.id = p.turn_id \
-             WHERE t.session_id IN (SELECT value FROM json_each(?1)) \
-             ORDER BY p.turn_id ASC, p.part_index ASC",
-            parts = tables.parts,
-            turns = tables.turns,
-        )
-    };
-    let part_rows = sqlx::query(AssertSqlSafe(part_sql))
-        .bind(&ids_json)
+    let mut qa_builder = sqlx::QueryBuilder::<Sqlite>::new(format!(
+        "SELECT session_id, turn_index, codec, qa_blob FROM {} WHERE session_id IN (",
+        tables.qa
+    ));
+    let mut sep = qa_builder.separated(", ");
+    for sid in &bin_ids {
+        sep.push_bind(sid.as_slice());
+    }
+    sep.push_unseparated(")");
+    let qa_rows = qa_builder
+        .build()
         .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-
-    let mut parts_by_turn = HashMap::<String, Vec<TriadPart>>::new();
-    for prow in part_rows {
-        let turn_id: String = prow.try_get("turn_id").map_err(StoreError::external)?;
-        parts_by_turn.entry(turn_id).or_default().push(TriadPart {
-            part_index: prow.try_get("part_index").map_err(StoreError::external)?,
-            kind: prow.try_get("kind").map_err(StoreError::external)?,
-            content: prow.try_get("content").map_err(StoreError::external)?,
-            attrs_json: prow.try_get("attrs_json").map_err(StoreError::external)?,
-            translated_text: prow
-                .try_get("translated_text")
-                .map_err(StoreError::external)?,
-        });
+    let mut qa_map = HashMap::<(SessionIdBytes, i64), TurnQaV1>::new();
+    for r in qa_rows {
+        let sid_vec: Vec<u8> = r.try_get("session_id").map_err(StoreError::external)?;
+        let Ok(sid) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+            continue;
+        };
+        let idx: i64 = r.try_get("turn_index").map_err(StoreError::external)?;
+        qa_map.insert((sid, idx), decode_turn_qa_row(&r)?);
     }
 
-    let usage_column = if tables.has_usage {
-        "usage_json"
+    let mut doc_builder = sqlx::QueryBuilder::<Sqlite>::new(format!(
+        "SELECT session_id, turn_index, codec, doc_blob FROM {} WHERE session_id IN (",
+        tables.docs
+    ));
+    let mut sep = doc_builder.separated(", ");
+    for sid in &bin_ids {
+        sep.push_bind(sid.as_slice());
+    }
+    sep.push_unseparated(")");
+    let doc_rows = doc_builder
+        .build()
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+    let mut doc_map = HashMap::<(SessionIdBytes, i64), TurnDocV1>::new();
+    for r in doc_rows {
+        let sid_vec: Vec<u8> = r.try_get("session_id").map_err(StoreError::external)?;
+        let Ok(sid) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+            continue;
+        };
+        let idx: i64 = r.try_get("turn_index").map_err(StoreError::external)?;
+        doc_map.insert((sid, idx), decode_turn_doc_row(&r)?);
+    }
+
+    let usage_col = if tables.has_usage {
+        "t.usage_json"
     } else {
         "NULL AS usage_json"
     };
-    let turn_sql = format!(
-        "SELECT id, session_id, turn_index, prompt, process, response, \
-                started_at, ended_at, model, imported_at, {usage_column} \
-         FROM {turns} \
-         WHERE session_id IN (SELECT value FROM json_each(?1)) \
-         ORDER BY session_id ASC, turn_index ASC",
-        turns = tables.turns,
-    );
-    let turn_rows = sqlx::query(AssertSqlSafe(turn_sql))
-        .bind(&ids_json)
+    let mut turn_builder = sqlx::QueryBuilder::<Sqlite>::new(format!(
+        "SELECT t.session_id, s.id_hash_tail, t.turn_index, t.parent_turn_idx, \
+                t.prompt_kind, t.prompt_tag, t.turn_kind, t.agent_role, t.title, \
+                t.started_at, t.ended_at, t.model, t.imported_at, {usage_col} \
+         FROM {} t JOIN {} s ON s.session_id = t.session_id WHERE t.session_id IN (",
+        tables.turns, tables.sessions
+    ));
+    let mut sep = turn_builder.separated(", ");
+    for sid in &bin_ids {
+        sep.push_bind(sid.as_slice());
+    }
+    sep.push_unseparated(") ORDER BY t.session_id ASC, t.turn_index ASC");
+    let turn_rows = turn_builder
+        .build()
         .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
     for row in turn_rows {
-        let turn_id: String = row.try_get("id").map_err(StoreError::external)?;
-        let session_id: String = row.try_get("session_id").map_err(StoreError::external)?;
-        let process_raw: Option<String> = row.try_get("process").map_err(StoreError::external)?;
-        let parsed_process = process_raw
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok());
-        let usage_json: Option<String> = row.try_get("usage_json").map_err(StoreError::external)?;
-        let parts = parts_by_turn.remove(&turn_id).unwrap_or_default();
-        let snapshot = ExistingTurnSnapshot {
-            turn: ConversationTurn {
-                id: turn_id,
-                session_id: session_id.clone(),
-                turn_index: row.try_get("turn_index").map_err(StoreError::external)?,
-                prompt: row.try_get("prompt").map_err(StoreError::external)?,
-                title: parsed_process.as_ref().and_then(|p| p.title.clone()),
-                started_at: row.try_get("started_at").map_err(StoreError::external)?,
-                ended_at: row.try_get("ended_at").map_err(StoreError::external)?,
-                imported_at: row.try_get("imported_at").map_err(StoreError::external)?,
-                model: row.try_get("model").map_err(StoreError::external)?,
-                process: process_raw,
-                response: row.try_get("response").map_err(StoreError::external)?,
-                turn_kind: parsed_process.as_ref().and_then(|p| p.turn_kind.clone()),
-                agent_role: parsed_process.as_ref().and_then(|p| p.agent_role.clone()),
-                parent_turn_id: parsed_process
-                    .as_ref()
-                    .and_then(|p| p.parent_turn_id.clone()),
-                usage: usage_json.as_deref().and_then(TurnUsage::decode_json),
-                prompt_kind: parsed_process.as_ref().and_then(|p| p.prompt_kind.clone()),
-                prompt_tag: parsed_process.as_ref().and_then(|p| p.prompt_tag.clone()),
-            },
-            parts,
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let (Ok(sid), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) else {
+            continue;
         };
-        out.entry(session_id)
+        let canonical_sid = build_session_canonical_id(kind, &sid, &tail);
+        let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+        let turn_id = derive_turn_id(tables.turn_id_prefix, &canonical_sid, turn_index);
+        let qa = qa_map.remove(&(sid, turn_index)).unwrap_or_default();
+        let doc = doc_map.remove(&(sid, turn_index)).unwrap_or_default();
+        let parent_turn_idx: Option<i64> = row
+            .try_get("parent_turn_idx")
+            .map_err(StoreError::external)?;
+        let parent_turn_id =
+            parent_turn_idx.map(|i| derive_turn_id(tables.turn_id_prefix, &canonical_sid, i));
+        let process_raw = doc
+            .process
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .and_then(|p| serde_json::to_string(p).ok());
+        let usage_json: Option<String> = row.try_get("usage_json").map_err(StoreError::external)?;
+        let parts: Vec<TriadPart> = doc
+            .parts
+            .iter()
+            .map(StoredTurnPart::to_triad_part)
+            .collect();
+
+        out.entry(canonical_sid.clone())
             .or_insert_with(|| (None, Vec::new()))
             .1
-            .push(snapshot);
+            .push(ExistingTurnSnapshot {
+                turn: ConversationTurn {
+                    id: turn_id,
+                    session_id: canonical_sid,
+                    turn_index,
+                    prompt: qa.p,
+                    title: row.try_get("title").map_err(StoreError::external)?,
+                    started_at: row.try_get("started_at").map_err(StoreError::external)?,
+                    ended_at: row.try_get("ended_at").map_err(StoreError::external)?,
+                    imported_at: row.try_get("imported_at").map_err(StoreError::external)?,
+                    model: row.try_get("model").map_err(StoreError::external)?,
+                    process: process_raw,
+                    response: qa.r,
+                    turn_kind: row.try_get("turn_kind").map_err(StoreError::external)?,
+                    agent_role: row.try_get("agent_role").map_err(StoreError::external)?,
+                    parent_turn_id,
+                    usage: usage_json.as_deref().and_then(TurnUsage::decode_json),
+                    prompt_kind: row.try_get("prompt_kind").map_err(StoreError::external)?,
+                    prompt_tag: row.try_get("prompt_tag").map_err(StoreError::external)?,
+                },
+                parts,
+            });
     }
-
     Ok(out)
 }
 
-/// Batch-loads existing snapshots for many sessions inside a single MVCC read snapshot
-/// (`BEGIN DEFERRED`) so concurrent writers cannot cause torn reads across the 3 queries.
 #[cfg(test)]
 pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
     pool: &SqlitePool,

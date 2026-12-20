@@ -32,18 +32,40 @@ pub(super) struct RecoveryTurnRow {
     pub(super) status: String,
 }
 
+async fn resolve_recall_turn_prompt(pool: &SqlitePool, conversation_turn_id: &str) -> String {
+    use crate::backend::domain::ConversationRecordKind;
+    use crate::backend::store::conversations::three_tier::{
+        decode_turn_qa_row, resolve_turn_id_by_key_sqlx,
+    };
+    let Ok(Some((sid_bytes, _, turn_index))) =
+        resolve_turn_id_by_key_sqlx(pool, ConversationRecordKind::Session, conversation_turn_id)
+            .await
+    else {
+        return String::new();
+    };
+    let Ok(Some(row)) = sqlx::query(
+        "SELECT codec, qa_blob FROM conversation_turn_qa WHERE session_id = ?1 AND turn_index = ?2",
+    )
+    .bind(sid_bytes.as_slice())
+    .bind(turn_index)
+    .fetch_optional(pool)
+    .await
+    else {
+        return String::new();
+    };
+    decode_turn_qa_row(&row).map(|qa| qa.p).unwrap_or_default()
+}
+
 pub async fn load_memory_recall_turn_sqlx(
     pool: &SqlitePool,
     turn_id: &str,
 ) -> StoreResult<Option<MemoryRecallTurn>> {
-    let Some(row) = sqlx::query_as::<_, MemoryRecallTurnRow>(
+    let Some(mut row) = sqlx::query_as::<_, MemoryRecallTurnRow>(
         r#"
         SELECT r.id, r.session_id, r.sequence, r.conversation_session_id,
                r.conversation_turn_id, r.status, r.structured_output_json,
-               r.last_error, r.created_at, r.updated_at, COALESCE(t.prompt, '') AS user_text
+               r.last_error, r.created_at, r.updated_at, '' AS user_text
         FROM memory_recall_turns r
-        LEFT JOIN conversation_turns t
-          ON t.id = r.conversation_turn_id
         WHERE r.id = ?1
         "#,
     )
@@ -54,6 +76,7 @@ pub async fn load_memory_recall_turn_sqlx(
     else {
         return Ok(None);
     };
+    row.user_text = resolve_recall_turn_prompt(pool, &row.conversation_turn_id).await;
     Ok(Some(map_turn(row)?))
 }
 
@@ -65,10 +88,8 @@ pub async fn load_memory_recall_turns_sqlx(
         r#"
         SELECT r.id, r.session_id, r.sequence, r.conversation_session_id,
                r.conversation_turn_id, r.status, r.structured_output_json,
-               r.last_error, r.created_at, r.updated_at, COALESCE(t.prompt, '') AS user_text
+               r.last_error, r.created_at, r.updated_at, '' AS user_text
         FROM memory_recall_turns r
-        LEFT JOIN conversation_turns t
-          ON t.id = r.conversation_turn_id
         WHERE r.session_id = ?1
         ORDER BY r.sequence ASC
         "#,
@@ -77,7 +98,12 @@ pub async fn load_memory_recall_turns_sqlx(
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;
-    rows.into_iter().map(map_turn).collect()
+    let mut out = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        row.user_text = resolve_recall_turn_prompt(pool, &row.conversation_turn_id).await;
+        out.push(map_turn(row)?);
+    }
+    Ok(out)
 }
 
 pub async fn list_memory_recall_turns_for_recovery_sqlx(

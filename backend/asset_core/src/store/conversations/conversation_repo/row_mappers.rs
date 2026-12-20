@@ -318,10 +318,6 @@ pub(crate) struct ConversationTurnRow {
 }
 
 impl ConversationTurnRow {
-    pub(crate) fn into_turn(self) -> ConversationTurn {
-        self.into_domain()
-    }
-
     fn into_domain(self) -> ConversationTurn {
         let (title, turn_kind, agent_role, parent_turn_id, prompt_kind, prompt_tag) = self
             .process

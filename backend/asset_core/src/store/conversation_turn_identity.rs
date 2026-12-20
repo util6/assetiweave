@@ -104,9 +104,11 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     if !table_exists(pool, tables.turns).await? {
         return Ok(0);
     }
-    // 只在 11 列终态结构上修复：还留着 external_id 说明这条库根本没跑到收缩迁移，
-    // 此时动主键只会破坏调用方自己维护的旧形态数据。
-    if column_exists(pool, tables.turns, "external_id").await? {
+    // 只在旧 11 列文本主键结构上修复：#492 三层存储没有 `id` 列，
+    // 仍带 `external_id` 说明尚未跑到收缩迁移。
+    if !column_exists(pool, tables.turns, "id").await?
+        || column_exists(pool, tables.turns, "external_id").await?
+    {
         return Ok(0);
     }
 
@@ -152,8 +154,6 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
         tx.commit().await.map_err(StoreError::external)?;
     }
 
-    let has_triad_keys = table_exists(pool, "conversation_triad_part_keys").await?;
-
     for chunk in pending.chunks(REPAIR_BATCH_SIZE) {
         let mut tx = crate::backend::store::begin_immediate(pool).await?;
         // 三段式推进：先把本批旧主键全部搬到临时值，再统一落终值，
@@ -162,45 +162,8 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
             repoint_parts_sqlx_tx(&mut tx, tables, turn, parts_in_current_shape).await?;
             stage_rename_turn_sqlx_tx(&mut tx, tables, turn).await?;
         }
-        let mut refreshed_keys = Vec::new();
         for turn in chunk {
             commit_turn_rename_sqlx_tx(&mut tx, tables, turn).await?;
-            if has_triad_keys {
-                super::conversations::conversation_repo::triad_keys::delete_triad_part_keys_for_turn_tx(
-                    &mut tx,
-                    kind,
-                    &turn.old_id,
-                )
-                .await?;
-                let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
-                    AssertSqlSafe(format!(
-                        "SELECT session_id, process, response FROM {} WHERE id = ?1",
-                        tables.turns
-                    )),
-                )
-                .bind(&turn.new_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(StoreError::external)?;
-                if let Some((session_id, process, response)) = row {
-                    refreshed_keys.extend(
-                        super::conversations::conversation_repo::triad_keys::extract_triad_part_key_rows(
-                            kind,
-                            &session_id,
-                            &turn.new_id,
-                            process.as_deref(),
-                            response.as_deref(),
-                        ),
-                    );
-                }
-            }
-        }
-        if has_triad_keys && !refreshed_keys.is_empty() {
-            super::conversations::conversation_repo::triad_keys::insert_triad_part_keys_tx(
-                &mut tx,
-                &refreshed_keys,
-            )
-            .await?;
         }
         tx.commit().await.map_err(StoreError::external)?;
     }

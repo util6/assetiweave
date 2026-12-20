@@ -104,7 +104,7 @@ pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
                    CAST(json_extract(t.usage_json, '$.out') AS INTEGER) AS output_tokens,
                    json_extract(t.usage_json, '$.hc') AS host_reported_cost,
                    json_extract(t.usage_json, '$.hcur') AS host_reported_currency
-            FROM conversation_turns t INDEXED BY idx_conversation_turns_usage
+            FROM conversation_turns t
             WHERE t.usage_json IS NOT NULL
               AND t.started_at >= ?1
               AND t.started_at < ?2
@@ -127,7 +127,7 @@ pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
                SUM(scoped.output_tokens) AS output_tokens,
                SUM(scoped.host_reported_cost) AS host_reported_cost
         FROM scoped
-        JOIN conversation_sessions s ON s.id = scoped.session_id
+        JOIN conversation_sessions s ON s.session_id = scoped.session_id
         GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
         "#;
 

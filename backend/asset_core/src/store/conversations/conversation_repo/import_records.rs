@@ -2,7 +2,8 @@ use super::*;
 
 #[derive(Debug, FromRow)]
 pub(super) struct ConversationSessionListItemRow {
-    id: String,
+    session_id: Vec<u8>,
+    id_hash_tail: Vec<u8>,
     source_id: String,
     adapter_id: String,
     external_id: String,
@@ -23,11 +24,7 @@ pub(super) struct ConversationSessionListItemRow {
     #[sqlx(default)]
     window_start_turn_index: Option<i64>,
     #[sqlx(default)]
-    window_start_prompt: Option<String>,
-    #[sqlx(default)]
     window_end_turn_index: Option<i64>,
-    #[sqlx(default)]
-    window_end_prompt: Option<String>,
     #[sqlx(default)]
     execution_origin: Option<String>,
     #[sqlx(default)]
@@ -39,11 +36,23 @@ pub(super) struct ConversationSessionListItemRow {
 }
 
 impl ConversationSessionListItemRow {
-    pub(super) fn into_item(self) -> StoreResult<ConversationSessionListItem> {
+    pub(super) fn into_item(
+        self,
+        window_start_prompt: Option<String>,
+        window_end_prompt: Option<String>,
+    ) -> StoreResult<ConversationSessionListItem> {
+        use crate::backend::domain::conversations::id::{
+            format_canonical_session_id, SessionIdBytes, SessionIdTail,
+        };
+        let head = SessionIdBytes::try_from(self.session_id.as_slice())
+            .map_err(|_| StoreError::external("invalid session_id blob length"))?;
+        let tail = SessionIdTail::try_from(self.id_hash_tail.as_slice())
+            .map_err(|_| StoreError::external("invalid id_hash_tail blob length"))?;
+        let id = format_canonical_session_id(ConversationRecordKind::Session, &head, &tail);
         let turn_count = usize::try_from(self.turn_count)
             .map_err(|_| StoreError::external("invalid conversation turn count"))?;
         let session = ConversationSession {
-            id: self.id,
+            id,
             source_id: self.source_id,
             adapter_id: self.adapter_id,
             external_id: self.external_id,
@@ -72,20 +81,29 @@ impl ConversationSessionListItemRow {
             session,
             short_id: String::new(),
             turn_count,
-            latest_prompt: self.latest_prompt,
+            latest_prompt: self.latest_prompt.filter(|s| !s.is_empty()),
             window_turn_count,
             window_start_turn_index,
-            window_start_prompt: self.window_start_prompt,
+            window_start_prompt,
             window_end_turn_index,
-            window_end_prompt: self.window_end_prompt,
+            window_end_prompt,
             model_tags: Vec::new(),
         })
+    }
+
+    pub(super) fn session_id_bytes(&self) -> Option<[u8; 16]> {
+        <[u8; 16]>::try_from(self.session_id.as_slice()).ok()
+    }
+
+    pub(super) fn window_bounds(&self) -> (Option<i64>, Option<i64>) {
+        (self.window_start_turn_index, self.window_end_turn_index)
     }
 }
 
 #[derive(Debug, FromRow)]
 pub(super) struct RecentConversationSessionRecordRow {
-    id: String,
+    session_id: Vec<u8>,
+    id_hash_tail: Vec<u8>,
     source_id: String,
     adapter_id: String,
     external_id: String,
@@ -112,10 +130,18 @@ pub(super) struct RecentConversationSessionRecordRow {
 
 impl RecentConversationSessionRecordRow {
     pub(super) fn into_record(self) -> StoreResult<RecentConversationSessionRecord> {
+        use crate::backend::domain::conversations::id::{
+            format_canonical_session_id, SessionIdBytes, SessionIdTail,
+        };
+        let head = SessionIdBytes::try_from(self.session_id.as_slice())
+            .map_err(|_| StoreError::external("invalid recent session_id blob length"))?;
+        let tail = SessionIdTail::try_from(self.id_hash_tail.as_slice())
+            .map_err(|_| StoreError::external("invalid recent id_hash_tail blob length"))?;
+        let id = format_canonical_session_id(ConversationRecordKind::Session, &head, &tail);
         let turn_count = usize::try_from(self.turn_count)
             .map_err(|_| StoreError::external("invalid recent turn count"))?;
         let session = ConversationSession {
-            id: self.id,
+            id,
             source_id: self.source_id,
             adapter_id: self.adapter_id,
             external_id: self.external_id,
@@ -188,15 +214,36 @@ pub(crate) async fn upsert_conversation_session_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     session: &ConversationSession,
 ) -> StoreResult<()> {
+    use crate::backend::domain::conversations::id::{
+        parse_canonical_session_id_parts, split_session_id_for_storage,
+    };
+
+    let (session_id, id_hash_tail) =
+        split_session_id_for_storage(&session.id, &session.source_id, &session.external_id);
+    let parent_session_id: Option<[u8; 16]> = session
+        .execution_purpose
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|v| v.get("parent_session_id")?.as_str().map(str::to_string))
+        .and_then(|pid| parse_canonical_session_id_parts(&pid).map(|(h, _)| h));
+
     sqlx::query(
         r#"
         INSERT INTO conversation_sessions (
-            id, source_id, adapter_id, external_id, title, project_path, started_at,
+            session_id, id_hash_tail, parent_session_id,
+            source_id, adapter_id, external_id, title, project_path, started_at,
             updated_at, source_locator, source_fingerprint, missing, created_at, imported_at,
             execution_origin, execution_purpose, user_visible
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        VALUES (
+            ?1, ?2,
+            CASE WHEN ?3 IS NOT NULL AND EXISTS (
+                SELECT 1 FROM conversation_sessions WHERE session_id = ?3
+            ) THEN ?3 ELSE NULL END,
+            ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18
+        )
         ON CONFLICT(source_id, external_id) DO UPDATE SET
+            parent_session_id = COALESCE(excluded.parent_session_id, conversation_sessions.parent_session_id),
             adapter_id = excluded.adapter_id,
             title = excluded.title,
             project_path = excluded.project_path,
@@ -211,7 +258,9 @@ pub(crate) async fn upsert_conversation_session_sqlx_tx(
             user_visible = excluded.user_visible
         "#,
     )
-    .bind(&session.id)
+    .bind(session_id.as_slice())
+    .bind(id_hash_tail.as_slice())
+    .bind(parent_session_id.as_ref().map(|b| b.as_slice()))
     .bind(&session.source_id)
     .bind(&session.adapter_id)
     .bind(&session.external_id)
@@ -230,5 +279,22 @@ pub(crate) async fn upsert_conversation_session_sqlx_tx(
     .execute(&mut **tx)
     .await
     .map_err(StoreError::external)?;
+
+    // Backfill any already-present child subagent sessions waiting for this parent.
+    if session.execution_origin != "subagent" {
+        sqlx::query(
+            "UPDATE conversation_sessions \
+             SET parent_session_id = ?1 \
+             WHERE parent_session_id IS NULL \
+               AND execution_origin = 'subagent' \
+               AND json_valid(execution_purpose) \
+               AND json_extract(execution_purpose, '$.parent_session_id') = ?2",
+        )
+        .bind(session_id.as_slice())
+        .bind(&session.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(StoreError::external)?;
+    }
     Ok(())
 }

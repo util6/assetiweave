@@ -16,6 +16,9 @@ fn cleanup_db(path: &std::path::Path) {
 }
 
 async fn seed_session(pool: &SqlitePool, id: &str, ext: &str, title: &str) {
+    let (head, tail) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(id)
+            .expect("canonical session id");
     sqlx::query(
         "INSERT INTO conversation_adapters \
          (id, name, kind, version, enabled, trust_state, capabilities, input_kinds, card_kinds_json, created_at, updated_at) \
@@ -36,10 +39,11 @@ async fn seed_session(pool: &SqlitePool, id: &str, ext: &str, title: &str) {
     .expect("seed stream");
     sqlx::query(
         "INSERT INTO conversation_sessions \
-         (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at, execution_origin, user_visible) \
-         VALUES (?1, 'sid-src', 'sid-ad', ?2, ?3, 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'user', 1)",
+         (session_id, id_hash_tail, source_id, adapter_id, external_id, title, missing, created_at, imported_at, execution_origin, user_visible) \
+         VALUES (?1, ?2, 'sid-src', 'sid-ad', ?3, ?4, 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'user', 1)",
     )
-    .bind(id)
+    .bind(head.as_slice())
+    .bind(tail.as_slice())
     .bind(ext)
     .bind(title)
     .execute(pool)
@@ -94,8 +98,12 @@ async fn colliding_8_hex_sessions_auto_extend_only_colliding_entries_and_emit_am
                 .collect();
             prefixes.sort();
             assert_eq!(prefixes, vec!["deadbeef01", "deadbeef02"]);
-            assert!(candidates.iter().any(|c| c.title.as_deref() == Some("Alpha Collision Session")));
-            assert!(candidates.iter().any(|c| c.title.as_deref() == Some("Beta Collision Session")));
+            assert!(candidates
+                .iter()
+                .any(|c| c.title.as_deref() == Some("Alpha Collision Session")));
+            assert!(candidates
+                .iter()
+                .any(|c| c.title.as_deref() == Some("Beta Collision Session")));
         }
         other => panic!("expected StoreError::AmbiguousId, got {other:?}"),
     }
@@ -136,15 +144,21 @@ async fn card_short_id_defaults_to_12_hex_and_extends_on_12_hex_collision() {
     seed_session(wpool, &sid, "ext-card", "Card Test").await;
     let tid1 = crate::backend::domain::derive_conversation_turn_id(&sid, 0);
     let tid2 = crate::backend::domain::derive_conversation_turn_id(&sid, 1);
-    for (tid, idx) in [(&tid1, 0), (&tid2, 1)] {
+    let (head, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(&sid)
+            .expect("canonical sid");
+    for (tid, idx) in [(&tid1, 0i64), (&tid2, 1i64)] {
+        let id_key = crate::backend::domain::conversations::id::derive_turn_id_key(tid).unwrap();
+        let ch = [idx as u8; 32];
         sqlx::query(
             "INSERT INTO conversation_turns \
-             (id, session_id, turn_index, prompt, started_at, imported_at) \
-             VALUES (?1, ?2, ?3, 'p', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+             (session_id, turn_index, id_key, started_at, imported_at, content_hash) \
+             VALUES (?1, ?2, ?3, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', ?4)",
         )
-        .bind(tid)
-        .bind(&sid)
+        .bind(head.as_slice())
         .bind(idx)
+        .bind(id_key.as_slice())
+        .bind(ch.as_slice())
         .execute(wpool)
         .await
         .expect("seed turn");
@@ -154,16 +168,17 @@ async fn card_short_id_defaults_to_12_hex_and_extends_on_12_hex_collision() {
     let c2 = crate::backend::domain::derive_conversation_part_id(&tid2, 0);
     let k1 = crate::backend::domain::derive_part_id_key(&c1).expect("k1");
     let k2 = crate::backend::domain::derive_part_id_key(&c2).expect("k2");
-    for (tid, k) in [(&tid1, k1), (&tid2, k2)] {
+    for (turn_index, k) in [(0i64, k1), (1i64, k2)] {
         sqlx::query(
-            "INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content) \
-             VALUES (?1, 0, ?2, 'text', 'hello')",
+            "INSERT INTO conversation_part_index (id_key, session_id, turn_index, part_index) \
+             VALUES (?1, ?2, ?3, 0)",
         )
-        .bind(tid)
         .bind(k.as_slice())
+        .bind(head.as_slice())
+        .bind(turn_index)
         .execute(wpool)
         .await
-        .expect("seed part");
+        .expect("seed part index");
     }
 
     let s1 = resolve_unique_card_short_id_sqlx(rpool, &c1)

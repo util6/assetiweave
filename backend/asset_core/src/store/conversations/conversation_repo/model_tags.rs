@@ -4,8 +4,10 @@
 //! 每个 `(session_id, TRIM(model))` 分组同时给出「非系统轮」与「全部轮」计数，
 //! 由域层决定采用哪一列，从而保证列表展示与列表筛选在系统轮边界上严格等价。
 
+use std::collections::{HashMap, HashSet};
+
 use super::*;
-use std::collections::HashMap;
+use crate::backend::domain::conversations::id::{parse_canonical_session_id_parts, SessionIdBytes};
 
 /// 一次批量查询覆盖的会话数上限，避免超出 SQLite 绑定变量上限。
 const SESSION_ID_CHUNK_SIZE: usize = 400;
@@ -19,16 +21,9 @@ pub struct SessionModelTurnCount {
     pub total_count: usize,
 }
 
-fn turn_scan_index(record_kind: ConversationRecordKind) -> &'static str {
-    match record_kind {
-        ConversationRecordKind::Session => "idx_conversation_turns_session_model",
-        ConversationRecordKind::Web => "idx_web_record_turns_session_model",
-    }
-}
-
-/// 按 `session_id IN (...)` 批量聚合各会话的模型轮次分布。
+/// 按 `session_id IN (...)` 批量聚合各会话的模型轮次分布（零冷文档读取）。
 ///
-/// 返回 `session_id -> Vec<SessionModelTurnCount>`；空入参直接返回空映射，
+/// 返回 `canonical_session_id -> Vec<SessionModelTurnCount>`；空入参直接返回空映射，
 /// 不发起任何 SQL。
 pub async fn load_session_model_turn_counts_sqlx(
     pool: &SqlitePool,
@@ -39,53 +34,65 @@ pub async fn load_session_model_turn_counts_sqlx(
         return Ok(HashMap::new());
     }
 
-    let mut unique_ids: Vec<&str> = Vec::with_capacity(session_ids.len());
-    let mut seen = std::collections::HashSet::new();
+    let mut unique_pairs: Vec<(SessionIdBytes, String)> = Vec::with_capacity(session_ids.len());
+    let mut canonical_by_bytes: HashMap<SessionIdBytes, String> = HashMap::new();
+    let mut seen = HashSet::new();
     for session_id in session_ids {
         let trimmed = session_id.trim();
-        if trimmed.is_empty() || !seen.insert(trimmed) {
+        if trimmed.is_empty() {
             continue;
         }
-        unique_ids.push(trimmed);
+        let Some((head, _)) = parse_canonical_session_id_parts(trimmed) else {
+            continue;
+        };
+        if seen.insert(head) {
+            canonical_by_bytes.insert(head, trimmed.to_string());
+            unique_pairs.push((head, trimmed.to_string()));
+        }
     }
-    if unique_ids.is_empty() {
+    if unique_pairs.is_empty() {
         return Ok(HashMap::new());
     }
 
     let tables = record_kind.tables();
-    let index = turn_scan_index(record_kind);
     let mut grouped: HashMap<String, Vec<SessionModelTurnCount>> = HashMap::new();
 
-    for chunk in unique_ids.chunks(SESSION_ID_CHUNK_SIZE) {
+    for chunk in unique_pairs.chunks(SESSION_ID_CHUNK_SIZE) {
         let mut builder = sqlx::QueryBuilder::<Sqlite>::new(format!(
             "SELECT t.session_id, TRIM(t.model) AS raw_model, \
-                    SUM(CASE WHEN COALESCE(json_extract(t.process, '$.prompt_kind'), '') <> 'system' \
+                    SUM(CASE WHEN COALESCE(t.prompt_kind, '') <> 'system' \
                         THEN 1 ELSE 0 END) AS non_system_count, \
                     COUNT(*) AS total_count \
-             FROM {} t INDEXED BY {} \
+             FROM {} t \
              WHERE t.model IS NOT NULL AND TRIM(t.model) != '' AND t.session_id IN (",
-            tables.turns, index
+            tables.turns
         ));
-        for (position, session_id) in chunk.iter().enumerate() {
+        for (position, (head, _)) in chunk.iter().enumerate() {
             if position > 0 {
                 builder.push(", ");
             }
-            builder.push_bind(*session_id);
+            builder.push_bind(head.as_slice());
         }
         builder.push(") GROUP BY t.session_id, TRIM(t.model)");
 
         let rows = builder
-            .build_query_as::<(String, String, i64, i64)>()
+            .build_query_as::<(Vec<u8>, String, i64, i64)>()
             .fetch_all(pool)
             .await
             .map_err(StoreError::external)?;
 
-        for (session_id, raw_model, non_system_count, total_count) in rows {
+        for (sid_vec, raw_model, non_system_count, total_count) in rows {
+            let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+                continue;
+            };
+            let Some(canonical_id) = canonical_by_bytes.get(&head).cloned() else {
+                continue;
+            };
             grouped
-                .entry(session_id.clone())
+                .entry(canonical_id.clone())
                 .or_default()
                 .push(SessionModelTurnCount {
-                    session_id,
+                    session_id: canonical_id,
                     raw_model,
                     non_system_count: usize::try_from(non_system_count).map_err(|_| {
                         StoreError::external("invalid non-system turn count for model tags")
@@ -99,26 +106,23 @@ pub async fn load_session_model_turn_counts_sqlx(
     Ok(grouped)
 }
 
-/// 生成「非系统轮优先、全系统轮回退」的模型标签 `EXISTS` 过滤片段。
-///
-/// 内层 `NOT EXISTS` 同步要求 `ns.model` 非空，保证与 `load_session_model_turn_counts_sqlx`
-/// （忽略无 `model` 轮）在「无模型常规轮 + 有模型系统轮」边界下严格数学等价。
+/// 生成「非系统轮优先、全系统轮回退」的模型标签 `EXISTS` 过滤片段（针对热表 `session_id BLOB(16)` + `prompt_kind` 列）。
 pub fn model_tag_filter_sql_predicate(turns_table: &str, param_index: usize) -> String {
     format!(
         "(?{param_index} IS NULL OR EXISTS (\
             SELECT 1 FROM {turns_table} mt \
-            WHERE mt.session_id = s.id \
+            WHERE mt.session_id = s.session_id \
               AND mt.model IS NOT NULL \
               AND TRIM(mt.model) != '' \
               AND LOWER(TRIM(mt.model)) IN (SELECT value FROM json_each(?{param_index})) \
               AND (\
-                  COALESCE(json_extract(mt.process, '$.prompt_kind'), '') <> 'system' \
+                  COALESCE(mt.prompt_kind, '') <> 'system' \
                   OR NOT EXISTS (\
                       SELECT 1 FROM {turns_table} ns \
-                      WHERE ns.session_id = s.id \
+                      WHERE ns.session_id = s.session_id \
                         AND ns.model IS NOT NULL \
                         AND TRIM(ns.model) != '' \
-                        AND COALESCE(json_extract(ns.process, '$.prompt_kind'), '') <> 'system'\
+                        AND COALESCE(ns.prompt_kind, '') <> 'system'\
                   )\
               )\
         ))"

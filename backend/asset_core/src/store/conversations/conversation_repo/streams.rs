@@ -28,6 +28,8 @@ pub async fn upsert_conversation_stream_sqlx(
     pool: &SqlitePool,
     stream: &ConversationStream,
 ) -> StoreResult<()> {
+    crate::backend::domain::conversations::validate_portable_stream_id(&stream.id)
+        .map_err(StoreError::Validation)?;
     sqlx::query(UPSERT_CONVERSATION_STREAM_SQL)
         .bind(&stream.id)
         .bind(&stream.adapter_id)
@@ -48,6 +50,8 @@ pub async fn upsert_conversation_stream_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     stream: &ConversationStream,
 ) -> StoreResult<()> {
+    crate::backend::domain::conversations::validate_portable_stream_id(&stream.id)
+        .map_err(StoreError::Validation)?;
     sqlx::query(UPSERT_CONVERSATION_STREAM_SQL)
         .bind(&stream.id)
         .bind(&stream.adapter_id)

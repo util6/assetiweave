@@ -239,47 +239,57 @@ impl Fixture {
         execution_origin: &str,
         execution_purpose: Option<serde_json::Value>,
     ) {
-        let session_id = session_id(source_id, external_id);
+        let sid_hint = session_id(source_id, external_id);
         let user_visible = i64::from(execution_origin != "subagent");
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_sessions (
-                id, source_id, adapter_id, external_id, title, missing,
-                created_at, imported_at, execution_origin, execution_purpose,
-                user_visible, updated_at
-            ) VALUES (?1, ?2, 'codex', ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10)
-            "#,
+        let parent_session_id = execution_purpose
+            .as_ref()
+            .and_then(|v| v.get("parent_session_id")?.as_str())
+            .and_then(crate::backend::domain::conversations::id::parse_canonical_session_id_parts)
+            .map(|(head, _)| head);
+        let purpose_str = execution_purpose.map(|value| value.to_string());
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            self.pool(),
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: &sid_hint,
+                source_id,
+                adapter_id: "codex",
+                external_id,
+                title,
+                missing: i64::from(missing),
+                created_at: imported_at,
+                imported_at,
+                updated_at: Some(updated_at),
+                started_at: Some(imported_at),
+                execution_origin,
+                execution_purpose: purpose_str.as_deref(),
+                user_visible,
+                parent_session_id,
+                ..Default::default()
+            },
         )
-        .bind(&session_id)
-        .bind(source_id)
-        .bind(external_id)
-        .bind(title)
-        .bind(i64::from(missing))
-        .bind(imported_at)
-        .bind(execution_origin)
-        .bind(execution_purpose.map(|value| value.to_string()))
-        .bind(user_visible)
-        .bind(updated_at)
-        .execute(self.pool())
         .await
         .expect("insert session");
     }
 
     async fn insert_turn(&self, session_id: &str, turn_index: i64, prompt: &str) {
-        let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-            "#,
+        let (head, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+                .expect("canonical session id");
+        let now = Utc::now().to_rfc3339();
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            self.pool(),
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: session_id,
+                turn_index,
+                prompt,
+                started_at: &now,
+                imported_at: &now,
+                ..Default::default()
+            },
         )
-        .bind(&turn_id)
-        .bind(session_id)
-        .bind(turn_index)
-        .bind(prompt)
-        .bind(Utc::now().to_rfc3339())
-        .execute(self.pool())
         .await
         .expect("insert turn");
     }
@@ -292,40 +302,76 @@ impl Fixture {
         prompt: &str,
         response: &str,
     ) {
-        let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, response, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
-            "#,
+        let (head, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+                .expect("canonical session id");
+        let now = Utc::now().to_rfc3339();
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            self.pool(),
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: session_id,
+                turn_index,
+                prompt,
+                response: Some(response),
+                started_at: &now,
+                imported_at: &now,
+                ..Default::default()
+            },
         )
-        .bind(&turn_id)
-        .bind(session_id)
-        .bind(turn_index)
-        .bind(prompt)
-        .bind(response)
-        .bind(Utc::now().to_rfc3339())
-        .execute(self.pool())
         .await
         .expect("insert turn with response");
     }
 
     async fn insert_part(&self, session_id: &str, turn_index: i64, kind: &str) {
-        let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_parts (
-                turn_id, part_index, id_key, kind, content
-            ) VALUES (?1, 0, ?2, ?3, 'tool output')
-            "#,
+        let (head, _) =
+            crate::backend::domain::conversations::id::parse_canonical_session_id_parts(session_id)
+                .expect("canonical session id");
+        let qa_row = sqlx::query(
+            "SELECT codec, qa_blob FROM conversation_turn_qa WHERE session_id = ?1 AND turn_index = ?2",
         )
-        .bind(&turn_id)
-        .bind(b"part-key".to_vec())
-        .bind(kind)
-        .execute(self.pool())
+        .bind(head.as_slice())
+        .bind(turn_index)
+        .fetch_one(self.pool())
         .await
-        .expect("insert part");
+        .expect("load turn qa for part");
+        let qa = crate::backend::store::conversations::three_tier::decode_turn_qa_row(&qa_row)
+            .expect("decode turn qa");
+        let mut tx = crate::backend::store::begin_immediate(self.pool())
+            .await
+            .expect("begin tx");
+        sqlx::query("DELETE FROM conversation_turns WHERE session_id = ?1 AND turn_index = ?2")
+            .bind(head.as_slice())
+            .bind(turn_index)
+            .execute(&mut *tx)
+            .await
+            .expect("delete old turn");
+        tx.commit().await.expect("commit delete");
+        let now = Utc::now().to_rfc3339();
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            self.pool(),
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: session_id,
+                turn_index,
+                prompt: &qa.p,
+                response: qa.r.as_deref(),
+                started_at: &now,
+                imported_at: &now,
+                parts: vec![crate::backend::domain::conversations::triad::TriadPart {
+                    part_index: 0,
+                    kind: kind.to_string(),
+                    content: Some("tool output".to_string()),
+                    attrs_json: None,
+                    translated_text: None,
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("insert turn with part");
     }
 
     async fn candidates(
@@ -757,28 +803,44 @@ fn noise_policy_params_keep_flat_json_shape() {
 }
 
 async fn database_fingerprint(pool: &sqlx::SqlitePool, _tenant_id: &str) -> String {
-    let sessions: Vec<(String, i64, String, Option<String>)> = sqlx::query_as(
+    let sessions: Vec<(Vec<u8>, i64, String, Option<String>)> = sqlx::query_as(
         r#"
-        SELECT id, missing, imported_at, updated_at
+        SELECT session_id, missing, imported_at, updated_at
         FROM conversation_sessions
-        ORDER BY id
+        ORDER BY session_id
         "#,
     )
     .fetch_all(pool)
     .await
     .expect("snapshot sessions");
 
-    let turns: Vec<(String, String)> =
-        sqlx::query_as("SELECT id, prompt FROM conversation_turns ORDER BY id")
-            .fetch_all(pool)
-            .await
-            .expect("snapshot turns");
+    let turns: Vec<(Vec<u8>, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT session_id, turn_index, content_hash FROM conversation_turns ORDER BY session_id, turn_index",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("snapshot turns");
 
-    let parts: Vec<(String, String)> =
-        sqlx::query_as("SELECT turn_id, kind FROM conversation_parts ORDER BY turn_id, part_index")
-            .fetch_all(pool)
-            .await
-            .expect("snapshot parts");
+    let qa: Vec<(Vec<u8>, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT session_id, turn_index, qa_blob FROM conversation_turn_qa ORDER BY session_id, turn_index",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("snapshot turn qa");
+
+    let docs: Vec<(Vec<u8>, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT session_id, turn_index, doc_blob FROM conversation_turn_docs ORDER BY session_id, turn_index",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("snapshot turn docs");
+
+    let parts: Vec<(Vec<u8>, Vec<u8>, i64, i64)> = sqlx::query_as(
+        "SELECT id_key, session_id, turn_index, part_index FROM conversation_part_index ORDER BY id_key, session_id, turn_index, part_index",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("snapshot parts");
 
     let tombstones: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM conversation_cleanup_tombstones")
@@ -792,5 +854,5 @@ async fn database_fingerprint(pool: &sqlx::SqlitePool, _tenant_id: &str) -> Stri
             .await
             .expect("snapshot search revision");
 
-    format!("{sessions:?}|{turns:?}|{parts:?}|{tombstones}|{revision:?}")
+    format!("{sessions:?}|{turns:?}|{qa:?}|{docs:?}|{parts:?}|{tombstones}|{revision:?}")
 }

@@ -3,18 +3,235 @@
 
 use sqlx::SqlitePool;
 
-use super::{collect_turn_cards, table_names_for_kind};
+use super::{
+    collect_turn_cards, table_names_for_kind, ADAPTIVE_ANSWER_MAX_CHARS, ADAPTIVE_ANSWER_MIN_CHARS,
+    OUTLINE_QA_SESSION_BUDGET_BYTES,
+};
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::outline::{
-    CardOutline, CardTargetMeta, MatrixView, NeighborhoodCardRow, SessionTurnRow, TurnCardRow,
-    TurnOutline,
+    CardOutline, CardTargetMeta, ConversationOutlineDetailLevel, MatrixView, NeighborhoodCardRow,
+    SessionOutline, SessionTurnFacts, SessionTurnRow, TurnCardRow, TurnOutline,
 };
 use crate::backend::domain::conversations::{
-    available_layer_ids, extract_card_activity, find_layer, strip_prompt_system_shells,
+    available_layer_ids, extract_card_activity, find_layer, strip_prompt_system_shells, AnswerMode,
     CardExtractorRegistry, CardRole, ConversationOutline, ConversationRecordKind,
-    ConversationSessionDetail, SubagentDispatchAnchor, SESSION_SHORT_ID_BASE_LEN,
-    TURN_SHORT_ID_BASE_LEN,
+    ConversationSessionDetail, SubagentDispatchAnchor, SubagentSessionLink,
+    SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };
+
+/// L1 zero-cold-doc session outline path (#492): reads ONLY hot `*_sessions` +
+/// `*_turns` + warm `*_turn_qa` (never opens or decompresses `*_turn_docs`).
+pub(super) async fn build_session_outline_qa_only(
+    pool: &SqlitePool,
+    record_kind: ConversationRecordKind,
+    session_id: &str,
+    detail_level: ConversationOutlineDetailLevel,
+    layer_spec: Option<&'static crate::backend::domain::conversations::LayerSpec>,
+) -> AppResult<ConversationOutline> {
+    let tables =
+        crate::backend::store::conversations::three_tier::ThreeTierTables::for_kind(record_kind);
+    let (session, qa_turns) =
+        crate::backend::store::conversations::three_tier::load_session_outline_qa_sqlx(
+            pool,
+            record_kind,
+            session_id,
+        )
+        .await
+        .map_err(AppError::from)?;
+    let (sess_table, sess_prefix, turn_table, turn_prefix) = table_names_for_kind(record_kind);
+    let sess_short_map = crate::backend::store::resolve_unique_short_ids_for_table_sqlx(
+        pool,
+        sess_table,
+        sess_prefix,
+        std::slice::from_ref(&session.id),
+        SESSION_SHORT_ID_BASE_LEN,
+    )
+    .await
+    .unwrap_or_default();
+    let session_short_id = sess_short_map
+        .get(&session.id)
+        .cloned()
+        .unwrap_or_else(|| crate::backend::domain::conversation_id_fragment(&session.id));
+    let turn_ids: Vec<String> = qa_turns
+        .iter()
+        .map(|t| t.canonical_turn_id.clone())
+        .collect();
+    let turn_short_map = crate::backend::store::resolve_unique_short_ids_for_table_sqlx(
+        pool,
+        turn_table,
+        turn_prefix,
+        &turn_ids,
+        TURN_SHORT_ID_BASE_LEN,
+    )
+    .await
+    .unwrap_or_default();
+    let link = SubagentSessionLink::from_session(
+        &session.execution_origin,
+        session.execution_purpose.as_deref(),
+    );
+    let is_digest_layer = layer_spec.is_some_and(|spec| spec.answer_mode == AnswerMode::Digest);
+
+    struct QaPendingTurn {
+        turn_index: i64,
+        turn_id: String,
+        prompt: String,
+        raw_answer: Option<String>,
+        answer_card_full_id: Option<String>,
+        detail_chars: usize,
+        started_at: Option<String>,
+    }
+
+    let mut pending: Vec<QaPendingTurn> = qa_turns
+        .into_iter()
+        .map(|t| {
+            let prompt_base = if !t.prompt.trim().is_empty() {
+                t.prompt
+            } else if let Some(ref title) = t.title {
+                title.clone()
+            } else {
+                "Prompt".to_string()
+            };
+            let prompt = strip_prompt_system_shells(&prompt_base);
+            let answer_card_full_id =
+                is_digest_layer
+                    .then_some(t.answer_part_idx)
+                    .flatten()
+                    .map(|ans_idx| {
+                        crate::backend::domain::conversations::id::derive_part_id(
+                            tables.part_id_prefix,
+                            &t.canonical_turn_id,
+                            ans_idx,
+                        )
+                    });
+            let short_turn_id = turn_short_map
+                .get(&t.canonical_turn_id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    crate::backend::domain::conversation_id_fragment(&t.canonical_turn_id)
+                });
+            QaPendingTurn {
+                turn_index: t.turn_index,
+                turn_id: short_turn_id,
+                prompt,
+                raw_answer: t.response,
+                answer_card_full_id,
+                detail_chars: t.detail_chars,
+                started_at: Some(t.started_at),
+            }
+        })
+        .collect();
+    pending.sort_by_key(|t| t.turn_index);
+
+    let adaptive_answer_budget_chars = if is_digest_layer {
+        let total_prompt_bytes: usize = pending.iter().map(|t| t.prompt.len()).sum();
+        let total_answer_bytes: usize = pending
+            .iter()
+            .map(|t| t.raw_answer.as_deref().map_or(0, str::len))
+            .sum();
+        if total_prompt_bytes + total_answer_bytes <= OUTLINE_QA_SESSION_BUDGET_BYTES {
+            None
+        } else {
+            let answer_turns = pending
+                .iter()
+                .filter(|t| t.raw_answer.as_deref().is_some_and(|a| !a.is_empty()))
+                .count()
+                .max(1);
+            let remaining = OUTLINE_QA_SESSION_BUDGET_BYTES.saturating_sub(total_prompt_bytes);
+            Some(
+                (remaining / answer_turns / 2)
+                    .clamp(ADAPTIVE_ANSWER_MIN_CHARS, ADAPTIVE_ANSWER_MAX_CHARS),
+            )
+        }
+    } else {
+        None
+    };
+
+    let card_short_map = if let Some(budget_chars) = adaptive_answer_budget_chars {
+        let needed_ids: Vec<String> = pending
+            .iter()
+            .filter(|t| {
+                t.raw_answer
+                    .as_deref()
+                    .is_some_and(|a| a.chars().count() > budget_chars)
+            })
+            .filter_map(|t| t.answer_card_full_id.clone())
+            .collect();
+        crate::backend::store::resolve_unique_card_short_ids_sqlx(pool, &needed_ids)
+            .await
+            .unwrap_or_default()
+    } else {
+        std::collections::HashMap::new()
+    };
+
+    let all_turns: Vec<SessionTurnFacts> = pending
+        .into_iter()
+        .map(|item| {
+            let answer = if let Some(spec) = layer_spec {
+                match spec.answer_mode {
+                    AnswerMode::None => None,
+                    AnswerMode::Digest => match adaptive_answer_budget_chars {
+                        None => item.raw_answer,
+                        Some(budget_chars) => item.raw_answer.map(|ans| {
+                            let short_card = item.answer_card_full_id.as_deref().map(|full| {
+                                card_short_map.get(full).cloned().unwrap_or_else(|| {
+                                    crate::backend::domain::conversation_card_id_fragment(full)
+                                })
+                            });
+                            truncate_answer_adaptive(
+                                &ans,
+                                budget_chars,
+                                short_card.as_deref(),
+                                item.detail_chars,
+                            )
+                        }),
+                    },
+                    AnswerMode::Full => item.raw_answer,
+                }
+            } else {
+                item.raw_answer
+            };
+            SessionTurnFacts {
+                turn_id: item.turn_id,
+                prompt: item.prompt,
+                activities: Vec::new(),
+                cards: 0,
+                answer,
+                started_at: item.started_at,
+            }
+        })
+        .collect();
+
+    let total_turns = all_turns.len();
+    let (columns, rows) = if let Some(spec) = layer_spec {
+        let cols = spec.columns();
+        let r = all_turns
+            .into_iter()
+            .enumerate()
+            .map(|(index, facts)| SessionTurnRow::from_facts_and_layer(spec, index + 1, facts))
+            .collect();
+        (cols, r)
+    } else {
+        let cols = SessionTurnRow::columns(detail_level);
+        let r = all_turns
+            .into_iter()
+            .enumerate()
+            .map(|(index, facts)| SessionTurnRow::from_facts(detail_level, index + 1, facts))
+            .collect();
+        (cols, r)
+    };
+
+    Ok(ConversationOutline::Session(SessionOutline {
+        session_id: session_short_id,
+        source_id: session.source_id,
+        total_turns,
+        created_at: session.started_at,
+        parent_session_id: link
+            .as_ref()
+            .map(SubagentSessionLink::short_parent_session_id),
+        agent_role: link.as_ref().and_then(|link| link.agent_role.clone()),
+        turns: MatrixView { columns, rows },
+    }))
+}
 
 pub(super) async fn build_turn_outline(
     pool: &SqlitePool,
@@ -22,6 +239,7 @@ pub(super) async fn build_turn_outline(
     detail: ConversationSessionDetail,
     target_turn_id: &str,
     layer: Option<&str>,
+    known_total_turns: Option<usize>,
 ) -> AppResult<ConversationOutline> {
     let (sess_table, sess_prefix, turn_table, turn_prefix) = table_names_for_kind(record_kind);
     let sess_short_map = crate::backend::store::resolve_unique_short_ids_for_table_sqlx(
@@ -52,7 +270,7 @@ pub(super) async fn build_turn_outline(
 
     let mut turns_with_details = detail.turns.iter().collect::<Vec<_>>();
     turns_with_details.sort_by_key(|detail| detail.turn.turn_index);
-    let total_turns = turns_with_details.len();
+    let total_turns = known_total_turns.unwrap_or(turns_with_details.len());
 
     let clean_target = target_turn_id.trim();
     let target_idx = turns_with_details.iter().position(|detail| {
@@ -106,9 +324,12 @@ pub(super) async fn build_turn_outline(
             .enumerate()
             .map(|(idx, (card, label))| TurnCardRow {
                 order: idx + 1,
-                card_id: card_short_map.get(&card.node_id).cloned().unwrap_or_else(|| {
-                    crate::backend::domain::conversation_card_id_fragment(&card.node_id)
-                }),
+                card_id: card_short_map
+                    .get(&card.node_id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        crate::backend::domain::conversation_card_id_fragment(&card.node_id)
+                    }),
                 kind: card.node_type,
                 label,
                 status: card.status,
@@ -125,9 +346,12 @@ pub(super) async fn build_turn_outline(
             .enumerate()
             .map(|(idx, card)| TurnCardRow {
                 order: idx + 1,
-                card_id: card_short_map.get(&card.node_id).cloned().unwrap_or_else(|| {
-                    crate::backend::domain::conversation_card_id_fragment(&card.node_id)
-                }),
+                card_id: card_short_map
+                    .get(&card.node_id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        crate::backend::domain::conversation_card_id_fragment(&card.node_id)
+                    }),
                 kind: card.node_type,
                 label: card
                     .command_label
@@ -147,7 +371,11 @@ pub(super) async fn build_turn_outline(
     Ok(ConversationOutline::Turn(TurnOutline {
         session_id: session_short_id,
         turn_id: turn_short_id,
-        turn_index: target_pos + 1,
+        turn_index: if known_total_turns.is_some() {
+            turn.turn_index.max(0) as usize + 1
+        } else {
+            target_pos + 1
+        },
         total_turns,
         prompt: prompt_text,
         started_at: Some(turn.started_at.clone()),
@@ -210,7 +438,7 @@ pub(super) async fn build_card_outline(
         }
     }
 
-    let (turn_pos, card_pos, turn_detail, cards) = found_location.ok_or_else(|| {
+    let (_turn_pos, card_pos, turn_detail, cards) = found_location.ok_or_else(|| {
         AppError::NotFound(format!("card not found in session: {target_card_id}"))
     })?;
     let turn = &turn_detail.turn;
@@ -262,9 +490,12 @@ pub(super) async fn build_card_outline(
             let is_target = actual_order == card_pos + 1;
             NeighborhoodCardRow {
                 order: actual_order,
-                card_id: card_short_map.get(&node.node_id).cloned().unwrap_or_else(|| {
-                    crate::backend::domain::conversation_card_id_fragment(&node.node_id)
-                }),
+                card_id: card_short_map
+                    .get(&node.node_id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        crate::backend::domain::conversation_card_id_fragment(&node.node_id)
+                    }),
                 kind: node.node_type.clone(),
                 label: node.command_label.clone(),
                 is_target,
@@ -277,7 +508,7 @@ pub(super) async fn build_card_outline(
     Ok(ConversationOutline::Card(CardOutline {
         session_id: session_short_id,
         turn_id: turn_short_id,
-        turn_index: turn_pos + 1,
+        turn_index: turn.turn_index.max(0) as usize + 1,
         turn_prompt: prompt_text,
         target: target_meta,
         neighborhood: MatrixView {

@@ -3723,15 +3723,21 @@ fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_i
             (&s2, "e2", "Beta SQL Session"),
             (&s3, "e3", "Gamma Unique Session"),
         ] {
-            sqlx::query(
-                "INSERT INTO conversation_sessions \
-                 (id, source_id, adapter_id, external_id, title, missing, created_at, imported_at, execution_origin, user_visible) \
-                 VALUES (?1, 'cli-src', 'cli-ad', ?2, ?3, 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'user', 1)",
+            asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+                w,
+                &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
+                    id_hint: id,
+                    source_id: "cli-src",
+                    adapter_id: "cli-ad",
+                    external_id: ext,
+                    title,
+                    created_at: "2026-12-20T00:00:00Z",
+                    imported_at: "2026-12-20T00:00:00Z",
+                    updated_at: Some("2026-12-20T00:00:00Z"),
+                    started_at: Some("2026-12-20T00:00:00Z"),
+                    ..Default::default()
+                },
             )
-            .bind(id)
-            .bind(ext)
-            .bind(title)
-            .execute(w)
             .await
             .unwrap();
         }
@@ -3760,7 +3766,10 @@ fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_i
         .success();
     let raw = String::from_utf8(batch_out.get_output().stdout.clone()).unwrap();
     let trimmed = raw.trim();
-    assert!(!trimmed.contains('\n'), "outline JSON must be compact single-line: {trimmed}");
+    assert!(
+        !trimmed.contains('\n'),
+        "outline JSON must be compact single-line: {trimmed}"
+    );
     let json: Value = serde_json::from_str(trimmed).unwrap();
     assert_eq!(json["ok"], true);
     assert_eq!(json["data"]["level"], "batch");

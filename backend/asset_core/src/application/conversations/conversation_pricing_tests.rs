@@ -1,6 +1,7 @@
 use super::*;
 use crate::backend::domain::conversations::local_pricing::TokenUsage;
 use crate::backend::domain::conversations::pricing::RemoteReferenceEntry;
+use crate::backend::domain::ConversationRecordKind;
 use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
 use crate::backend::infrastructure::conversations::pricing_fetcher::{
     PricingSourceChannel, TieredFetchOutcome,
@@ -64,26 +65,89 @@ async fn seed_usage_turn(service: &AppService, turn_id: &str, provider: &str, mo
     seed_usage_turn_at(service, turn_id, 0, provider, model).await;
 }
 
+async fn ensure_pricing_session(
+    pool: &sqlx::SqlitePool,
+    kind: ConversationRecordKind,
+    id_hint: &str,
+    source_id: &str,
+    external_id: &str,
+) -> (
+    String,
+    crate::backend::domain::conversations::id::SessionIdBytes,
+) {
+    let (head, tail) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        id_hint,
+        source_id,
+        external_id,
+    );
+    let canonical =
+        crate::backend::domain::conversations::id::format_canonical_session_id(kind, &head, &tail);
+    let table = match kind {
+        ConversationRecordKind::Session => "conversation_sessions",
+        ConversationRecordKind::Web => "web_record_sessions",
+    };
+    let exists: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT 1 FROM {table} WHERE session_id = ?1 LIMIT 1"
+    )))
+    .bind(head.as_slice())
+    .fetch_optional(pool)
+    .await
+    .expect("check pricing session");
+    if exists.is_none() {
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind,
+                id_hint,
+                source_id,
+                adapter_id: "pricing-test",
+                external_id,
+                title: external_id,
+                created_at: "2026-11-15T00:00:00Z",
+                imported_at: "2026-11-15T00:00:00Z",
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("seed pricing session");
+    }
+    (canonical, head)
+}
+
 /// Same as [`seed_usage_turn`] with an explicit `turn_index`, so several turns can
 /// share the test session.
 async fn seed_usage_turn_at(
     service: &AppService,
-    turn_id: &str,
+    _turn_id: &str,
     turn_index: i64,
     provider: &str,
     model: &str,
 ) {
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model, usage_json) \
-         VALUES (?1, 'usage-session', ?2, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', ?3, ?4)",
+    let (canonical, head) = ensure_pricing_session(
+        service.db.pool(),
+        ConversationRecordKind::Session,
+        "usage-session",
+        "pricing-src",
+        "usage-session",
     )
-    .bind(turn_id)
-    .bind(turn_index)
-    .bind(model)
-    .bind(format!(r#"{{"in":1000,"p":"{provider}"}}"#))
-    .execute(service.db.pool())
+    .await;
+    crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        service.db.pool(),
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: ConversationRecordKind::Session,
+            session_id: head,
+            canonical_session_id: &canonical,
+            turn_index,
+            prompt: "q",
+            started_at: "2026-11-15T00:00:00Z",
+            imported_at: "2026-11-15T00:00:00Z",
+            model: Some(model),
+            usage: crate::backend::domain::TurnUsage::decode_json(&format!(
+                r#"{{"in":1000,"p":"{provider}"}}"#
+            )),
+            ..Default::default()
+        },
+    )
     .await
     .expect("seed usage turn");
 }
@@ -920,12 +984,17 @@ async fn display_name_pricing_row_never_satisfies_the_canonical_base() {
     );
 }
 
-async fn read_turn_usage_json(service: &AppService, turn_id: &str) -> String {
+async fn read_turn_usage_json(service: &AppService, _turn_id: &str) -> String {
+    let (head, _) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        "usage-session",
+        "pricing-src",
+        "usage-session",
+    );
     sqlx::query_scalar::<_, String>(
         "SELECT usage_json FROM conversation_turns \
-         WHERE id = ? LIMIT 1",
+         WHERE session_id = ?1 AND turn_index = 0 LIMIT 1",
     )
-    .bind(turn_id)
+    .bind(head.as_slice())
     .fetch_one(service.db.pool())
     .await
     .expect("turn usage row exists")
@@ -1053,27 +1122,59 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
     assert!(matches!(bad_reorder, AppError::Validation(_)));
 
     // 2. 无 usage_json 轮次 + 网页轮次均进入本地模型目录；多拼写共享同一规范底座标签
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model, usage_json) \
-         VALUES ('t-no-usage', 's-obs', 0, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', 'Gemini 4 Neon (High)', NULL), \
-                ('t-variant', 's-obs', 1, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', 'gemini-4-neon-xhigh', NULL), \
-                ('t-dirty', 's-obs', 2, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', 'bad \"dirty\" {model}', NULL)",
+    let (obs_canon, obs_head) = ensure_pricing_session(
+        pool,
+        ConversationRecordKind::Session,
+        "s-obs",
+        "pricing-src",
+        "s-obs",
     )
-    .execute(pool)
-    .await
-    .expect("seed turns without usage");
+    .await;
+    for (idx, model) in [
+        (0, "Gemini 4 Neon (High)"),
+        (1, "gemini-4-neon-xhigh"),
+        (2, "bad \"dirty\" {model}"),
+    ] {
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: obs_head,
+                canonical_session_id: &obs_canon,
+                turn_index: idx,
+                prompt: "q",
+                started_at: "2026-11-15T00:00:00Z",
+                imported_at: "2026-11-15T00:00:00Z",
+                model: Some(model),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("seed turns without usage");
+    }
 
-    sqlx::query(
-        "INSERT INTO web_record_turns (id, session_id, turn_index, prompt, \
-            started_at, imported_at, model) \
-         VALUES ('wt-obs', 'w-obs', 0, 'wq', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', 'claude-3-5-sonnet')",
+    let (wobs_canon, wobs_head) = ensure_pricing_session(
+        pool,
+        ConversationRecordKind::Web,
+        "w-obs",
+        "pricing-web-src",
+        "w-obs",
     )
-    .execute(pool)
+    .await;
+    crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        pool,
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: ConversationRecordKind::Web,
+            session_id: wobs_head,
+            canonical_session_id: &wobs_canon,
+            turn_index: 0,
+            prompt: "wq",
+            started_at: "2026-11-15T00:00:00Z",
+            imported_at: "2026-11-15T00:00:00Z",
+            model: Some("claude-3-5-sonnet"),
+            ..Default::default()
+        },
+    )
     .await
     .expect("seed web turn");
 

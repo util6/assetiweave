@@ -23,6 +23,188 @@ fn decode_hex(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub type SessionIdBytes = [u8; 16];
+pub type SessionIdTail = [u8; 16];
+
+/// Encodes raw bytes as lowercase hexadecimal.
+pub fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+/// Computes `SHA256(source_id || '\0' || external_id || '\0')` split into
+/// `(session_id[0..16], id_hash_tail[16..32])`.
+pub fn derive_session_id_parts(
+    source_id: &str,
+    external_id: &str,
+) -> (SessionIdBytes, SessionIdTail) {
+    let mut hasher = Sha256::new();
+    hasher.update(source_id.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(external_id.as_bytes());
+    hasher.update(b"\0");
+    let digest: [u8; 32] = hasher.finalize().into();
+    let mut head = [0u8; 16];
+    let mut tail = [0u8; 16];
+    head.copy_from_slice(&digest[..16]);
+    tail.copy_from_slice(&digest[16..]);
+    (head, tail)
+}
+
+/// Reconstructs the canonical 64-hex session identifier losslessly from the
+/// 16-byte PK (`session_id`) and 16-byte `id_hash_tail`.
+pub fn format_canonical_session_id(
+    kind: super::ConversationRecordKind,
+    session_id: &[u8; 16],
+    tail: &[u8; 16],
+) -> String {
+    let prefix = match kind {
+        super::ConversationRecordKind::Session => "conversation-session",
+        super::ConversationRecordKind::Web => "web-record-session",
+    };
+    format!("{prefix}-{}{}", encode_hex(session_id), encode_hex(tail))
+}
+
+/// Parses a canonical `"conversation-session-<64hex>"`, `"web-record-session-<64hex>"`,
+/// or bare 64-hex digest into `(first16, last16)`.
+pub fn parse_canonical_session_id_parts(
+    canonical_id: &str,
+) -> Option<(SessionIdBytes, SessionIdTail)> {
+    let trimmed = canonical_id.trim();
+    let hex_part = trimmed
+        .strip_prefix("conversation-session-")
+        .or_else(|| trimmed.strip_prefix("web-record-session-"))
+        .unwrap_or(trimmed);
+    if hex_part.len() != 64 || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let bytes = decode_hex(hex_part)?;
+    if bytes.len() != 32 {
+        return None;
+    }
+    let mut head = [0u8; 16];
+    let mut tail = [0u8; 16];
+    head.copy_from_slice(&bytes[..16]);
+    tail.copy_from_slice(&bytes[16..]);
+    Some((head, tail))
+}
+
+/// Prefers parsing existing canonical 64-hex IDs verbatim (lossless round-trip);
+/// falls back to `derive_session_id_parts(source_id, external_id)` for non-canonical test IDs.
+pub fn split_session_id_for_storage(
+    canonical_id: &str,
+    source_id: &str,
+    external_id: &str,
+) -> (SessionIdBytes, SessionIdTail) {
+    parse_canonical_session_id_parts(canonical_id)
+        .unwrap_or_else(|| derive_session_id_parts(source_id, external_id))
+}
+
+/// Lookup strategy for querying sessions by binary `BLOB(16)` `session_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionIdKeyLookup {
+    Exact(SessionIdBytes, Option<String>),
+    Range {
+        low: SessionIdBytes,
+        high: Option<SessionIdBytes>,
+    },
+}
+
+/// Parses a bare or prefixed hex session identifier/prefix into a binary `BLOB(16)` lookup.
+pub fn parse_session_id_prefix(
+    input: &str,
+) -> Option<(SessionIdKeyLookup, String, Option<IdPrefixEntityKind>)> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (clean, entity_kind) = if let Some(rest) = trimmed.strip_prefix("conversation-session-") {
+        (rest, Some(IdPrefixEntityKind::Session))
+    } else if let Some(rest) = trimmed.strip_prefix("web-record-session-") {
+        (rest, Some(IdPrefixEntityKind::WebSession))
+    } else if let Some(rest) = trimmed.strip_prefix("session-") {
+        (rest, Some(IdPrefixEntityKind::Session))
+    } else {
+        (trimmed, None)
+    };
+    if clean.is_empty() || !clean.bytes().all(|b| b.is_ascii_hexdigit()) || clean.len() > 64 {
+        return None;
+    }
+    let normalized_hex = clean.to_ascii_lowercase();
+    if normalized_hex.len() >= 32 {
+        let bytes = decode_hex(&normalized_hex[..32])?;
+        let exact: SessionIdBytes = bytes.try_into().ok()?;
+        let tail_prefix = (normalized_hex.len() > 32).then(|| normalized_hex[32..].to_string());
+        return Some((
+            SessionIdKeyLookup::Exact(exact, tail_prefix),
+            normalized_hex,
+            entity_kind,
+        ));
+    }
+    let len = normalized_hex.len();
+    let mut low = [0u8; 16];
+    let k = len / 2;
+    if k > 0 {
+        let bytes = decode_hex(&normalized_hex[..k * 2])?;
+        low[..k].copy_from_slice(&bytes);
+    }
+    let mut high = low;
+    let mut overflow = true;
+    if len.is_multiple_of(2) {
+        for i in (0..k).rev() {
+            if high[i] < 0xFF {
+                high[i] += 1;
+                overflow = false;
+                break;
+            }
+            high[i] = 0x00;
+        }
+    } else {
+        let nibble_val = decode_hex_nibble(normalized_hex.as_bytes()[len - 1])?;
+        low[k] = nibble_val << 4;
+        high[k] = if nibble_val < 15 {
+            overflow = false;
+            (nibble_val + 1) << 4
+        } else {
+            0x00
+        };
+        if overflow {
+            for i in (0..k).rev() {
+                if high[i] < 0xFF {
+                    high[i] += 1;
+                    overflow = false;
+                    break;
+                }
+                high[i] = 0x00;
+            }
+        }
+    }
+    Some((
+        SessionIdKeyLookup::Range {
+            low,
+            high: (!overflow).then_some(high),
+        },
+        normalized_hex,
+        entity_kind,
+    ))
+}
+
+/// Extracts the first 8 bytes of the SHA-256 hex digest from a turn ID.
+pub fn derive_turn_id_key(turn_id: &str) -> Option<[u8; 8]> {
+    derive_part_id_key(turn_id)
+}
+
+/// Computes the content-addressed translation hash `SHA256(source_content)`.
+pub fn translation_content_hash(source_content: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(source_content.as_bytes());
+    hasher.finalize().into()
+}
+
 /// Computes a stable, content-addressed identifier from a prefix and list of parts.
 pub fn stable_id(prefix: &str, parts: &[&str]) -> String {
     let mut hasher = Sha256::new();

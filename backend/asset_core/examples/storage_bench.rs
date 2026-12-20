@@ -14,9 +14,11 @@ use asset_core::store::conversations::conversation_repo::{
     resolve_conversation_turn_id_prefix_sqlx, resolve_outline_target_sqlx,
     upsert_conversation_stream_sqlx, ConversationSessionListFilter,
 };
+use asset_core::store::conversations::three_tier::load_session_outline_qa_sqlx;
 use asset_core::store::{open_migrated_database, Database, DatabasePoolProfile};
 use chrono::Utc;
 use serde::Serialize;
+use sqlx::Row;
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -102,6 +104,7 @@ struct QueryMetrics {
     prefix_session_8hex: Option<LatencyStats>,
     prefix_turn_8hex: Option<LatencyStats>,
     prefix_part_8hex: Option<LatencyStats>,
+    outline_l1_qa: Option<LatencyStats>,
     outline_session_detail: Option<LatencyStats>,
     card_get: Option<LatencyStats>,
     tantivy_keyword: Option<LatencyStats>,
@@ -158,7 +161,9 @@ fn parse_args() -> Result<BenchArgs, String> {
 
     let db = db.ok_or_else(|| "missing required --db <path>".to_string())?;
     if mode != "real" && mode != "synthetic" {
-        return Err(format!("unsupported --mode {mode}, expected real|synthetic"));
+        return Err(format!(
+            "unsupported --mode {mode}, expected real|synthetic"
+        ));
     }
 
     Ok(BenchArgs {
@@ -201,10 +206,7 @@ fn compute_stats(mut samples_us: Vec<u64>) -> LatencyStats {
 }
 
 fn short_hex_8(full_id: &str) -> String {
-    let tail = full_id
-        .rsplit('-')
-        .next()
-        .unwrap_or(full_id);
+    let tail = full_id.rsplit('-').next().unwrap_or(full_id);
     tail.chars().take(8).collect()
 }
 
@@ -287,7 +289,9 @@ fn build_synthetic_sessions(
                     NormalizedConversationTurn {
                         external_id: Some(format!("{prefix}-t-{s_idx}-{t_idx}")),
                         turn_index: t_idx as i64,
-                        prompt: format!("Investigate benchmark latency for session {s_idx} turn {t_idx}"),
+                        prompt: format!(
+                            "Investigate benchmark latency for session {s_idx} turn {t_idx}"
+                        ),
                         title: Some(format!("Turn {t_idx}")),
                         started_at: Some(ts.clone()),
                         ended_at: Some(ts.clone()),
@@ -340,7 +344,7 @@ async fn collect_disk_metrics(
         .fetch_one(pool)
         .await
         .map_err(|e| e.to_string())?;
-    let parts_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_parts")
+    let parts_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_part_index")
         .fetch_one(pool)
         .await
         .map_err(|e| e.to_string())?;
@@ -371,42 +375,67 @@ async fn pick_samples(
     override_session: Option<&str>,
     override_part: Option<&str>,
 ) -> Result<(Option<(String, i64)>, Option<String>, Option<String>), String> {
+    use asset_core::domain::conversations::id::{
+        derive_part_id, derive_turn_id, format_canonical_session_id,
+        parse_canonical_session_id_parts, SessionIdBytes, SessionIdTail,
+    };
+
     let session = if let Some(id) = override_session {
-        let count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
-                .bind(id)
-                .fetch_one(pool)
-                .await
-                .map_err(|e| e.to_string())?;
+        let Some((head, _)) = parse_canonical_session_id_parts(id) else {
+            return Ok((None, None, None));
+        };
+        let count: i64 = sqlx::query_scalar(
+            "SELECT turn_count FROM conversation_sessions WHERE session_id = ?1",
+        )
+        .bind(head.as_slice())
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())?;
         Some((id.to_string(), count))
     } else {
-        let preferred: Option<(String, i64)> = sqlx::query_as(
-            "SELECT session_id, COUNT(*) AS cnt FROM conversation_turns \
-             GROUP BY session_id HAVING cnt BETWEEN 25 AND 35 ORDER BY cnt DESC LIMIT 1",
+        let row = sqlx::query(
+            "SELECT session_id, id_hash_tail, turn_count FROM conversation_sessions \
+             WHERE turn_count BETWEEN 25 AND 35 ORDER BY turn_count DESC LIMIT 1",
         )
         .fetch_optional(pool)
         .await
         .map_err(|e| e.to_string())?;
-        match preferred {
-            Some(row) => Some(row),
-            None => sqlx::query_as(
-                "SELECT session_id, COUNT(*) AS cnt FROM conversation_turns \
-                 GROUP BY session_id ORDER BY cnt DESC LIMIT 1",
+        let row = match row {
+            Some(r) => Some(r),
+            None => sqlx::query(
+                "SELECT session_id, id_hash_tail, turn_count FROM conversation_sessions \
+                 ORDER BY turn_count DESC LIMIT 1",
             )
             .fetch_optional(pool)
             .await
             .map_err(|e| e.to_string())?,
-        }
+        };
+        row.and_then(|r| {
+            let sid: Vec<u8> = r.try_get("session_id").ok()?;
+            let tail: Vec<u8> = r.try_get("id_hash_tail").ok()?;
+            let cnt: i64 = r.try_get("turn_count").ok()?;
+            let head = SessionIdBytes::try_from(sid.as_slice()).ok()?;
+            let tail = SessionIdTail::try_from(tail.as_slice()).ok()?;
+            Some((
+                format_canonical_session_id(ConversationRecordKind::Session, &head, &tail),
+                cnt,
+            ))
+        })
     };
 
     let turn_id: Option<String> = if let Some((ref sid, _)) = session {
-        sqlx::query_scalar(
-            "SELECT id FROM conversation_turns WHERE session_id = ?1 ORDER BY turn_index ASC LIMIT 1",
-        )
-        .bind(sid)
-        .fetch_optional(pool)
-        .await
-        .map_err(|e| e.to_string())?
+        if let Some((head, _)) = parse_canonical_session_id_parts(sid) {
+            let idx: Option<i64> = sqlx::query_scalar(
+                "SELECT turn_index FROM conversation_turns WHERE session_id = ?1 ORDER BY turn_index ASC LIMIT 1",
+            )
+            .bind(head.as_slice())
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| e.to_string())?;
+            idx.map(|i| derive_turn_id("conversation-turn", sid, i))
+        } else {
+            None
+        }
     } else {
         None
     };
@@ -414,31 +443,27 @@ async fn pick_samples(
     let part_id = if let Some(id) = override_part {
         Some(id.to_string())
     } else {
-        let from_turn = if let Some(ref tid) = turn_id {
-            let part_index: Option<i64> = sqlx::query_scalar(
-                "SELECT part_index FROM conversation_parts WHERE turn_id = ?1 ORDER BY part_index ASC LIMIT 1",
-            )
-            .bind(tid)
-            .fetch_optional(pool)
-            .await
-            .map_err(|e| e.to_string())?;
-            part_index.map(|idx| asset_core::domain::derive_part_id("conversation-part", tid, idx))
-        } else {
-            None
-        };
-        match from_turn {
-            Some(id) => Some(id),
-            None => {
-                let row: Option<(String, i64)> =
-                    sqlx::query_as("SELECT turn_id, part_index FROM conversation_parts LIMIT 1")
-                        .fetch_optional(pool)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                row.map(|(tid, idx)| {
-                    asset_core::domain::derive_part_id("conversation-part", &tid, idx)
-                })
-            }
-        }
+        let row = sqlx::query(
+            "SELECT pi.session_id, s.id_hash_tail, pi.turn_index, pi.part_index \
+             FROM conversation_part_index pi \
+             JOIN conversation_sessions s ON s.session_id = pi.session_id \
+             LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        row.and_then(|r| {
+            let sid: Vec<u8> = r.try_get("session_id").ok()?;
+            let tail: Vec<u8> = r.try_get("id_hash_tail").ok()?;
+            let t_idx: i64 = r.try_get("turn_index").ok()?;
+            let p_idx: i64 = r.try_get("part_index").ok()?;
+            let head = SessionIdBytes::try_from(sid.as_slice()).ok()?;
+            let tail = SessionIdTail::try_from(tail.as_slice()).ok()?;
+            let canonical_sid =
+                format_canonical_session_id(ConversationRecordKind::Session, &head, &tail);
+            let canonical_tid = derive_turn_id("conversation-turn", &canonical_sid, t_idx);
+            Some(derive_part_id("conversation-part", &canonical_tid, p_idx))
+        })
     };
 
     Ok((session, turn_id, part_id))
@@ -481,10 +506,10 @@ async fn run_concurrency_stress(db: &Database, duration: Duration) -> Concurrenc
         let mut other = 0usize;
         let mut round = 0usize;
         while !writer_stop_1.load(Ordering::Relaxed) {
-            let batch =
-                build_synthetic_sessions("conc-w1", 2, 2, 6, &format!("w1-{round}"));
+            let batch = build_synthetic_sessions("conc-w1", 2, 2, 6, &format!("w1-{round}"));
             round += 1;
-            match import_conversation_sessions_sqlx(&writer_pool_1, &stream_1, &batch, false).await {
+            match import_conversation_sessions_sqlx(&writer_pool_1, &stream_1, &batch, false).await
+            {
                 Ok(_) => writes += 1,
                 Err(err) => {
                     let msg = err.to_string();
@@ -511,10 +536,10 @@ async fn run_concurrency_stress(db: &Database, duration: Duration) -> Concurrenc
         let mut other = 0usize;
         let mut round = 0usize;
         while !writer_stop_2.load(Ordering::Relaxed) {
-            let batch =
-                build_synthetic_sessions("conc-w2", 2, 2, 6, &format!("w2-{round}"));
+            let batch = build_synthetic_sessions("conc-w2", 2, 2, 6, &format!("w2-{round}"));
             round += 1;
-            match import_conversation_sessions_sqlx(&writer_pool_2, &stream_2, &batch, false).await {
+            match import_conversation_sessions_sqlx(&writer_pool_2, &stream_2, &batch, false).await
+            {
                 Ok(_) => writes += 1,
                 Err(err) => {
                     let msg = err.to_string();
@@ -575,21 +600,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.mode == "synthetic" {
         let stream = make_synthetic_stream("bench-fixture-stream");
         upsert_conversation_stream_sqlx(write_pool, &stream).await?;
-        let sessions = build_synthetic_sessions(
-            "fixture",
-            args.scale * 100,
-            4,
-            15,
-            "v1",
-        );
+        let sessions = build_synthetic_sessions("fixture", args.scale * 100, 4, 15, "v1");
         for chunk in sessions.chunks(25) {
             import_conversation_sessions_sqlx(write_pool, &stream, chunk, false).await?;
         }
     }
 
     let disk = collect_disk_metrics(read_pool, &args.db, args.search_index.as_deref()).await?;
-    let (session_sample, turn_id, part_id) =
-        pick_samples(read_pool, args.session_id.as_deref(), args.part_id.as_deref()).await?;
+    let (session_sample, turn_id, part_id) = pick_samples(
+        read_pool,
+        args.session_id.as_deref(),
+        args.part_id.as_deref(),
+    )
+    .await?;
 
     run_list_50(read_pool).await?;
     let mut list_samples = Vec::with_capacity(args.iterations);
@@ -641,6 +664,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
+    let outline_l1_qa = if let Some((ref sid, _)) = session_sample {
+        let _ = load_session_outline_qa_sqlx(read_pool, ConversationRecordKind::Session, sid).await;
+        let mut samples = Vec::with_capacity(args.iterations);
+        for _ in 0..args.iterations {
+            let t0 = Instant::now();
+            let _ =
+                load_session_outline_qa_sqlx(read_pool, ConversationRecordKind::Session, sid).await;
+            samples.push(t0.elapsed().as_micros() as u64);
+        }
+        Some(compute_stats(samples))
+    } else {
+        None
+    };
+
     let outline_session_detail = if let Some((ref sid, _)) = session_sample {
         let _ = load_conversation_session_detail_sqlx(read_pool, sid).await;
         let mut samples = Vec::with_capacity(args.iterations);
@@ -655,12 +692,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let card_get = if let Some(ref pid) = part_id {
-        let _ = load_conversation_block_detail_sqlx(read_pool, ConversationRecordKind::Session, pid).await;
+        let _ =
+            load_conversation_block_detail_sqlx(read_pool, ConversationRecordKind::Session, pid)
+                .await;
         let mut samples = Vec::with_capacity(args.iterations);
         for _ in 0..args.iterations {
             let t0 = Instant::now();
-            let _ = load_conversation_block_detail_sqlx(read_pool, ConversationRecordKind::Session, pid)
-                .await;
+            let _ = load_conversation_block_detail_sqlx(
+                read_pool,
+                ConversationRecordKind::Session,
+                pid,
+            )
+            .await;
             samples.push(t0.elapsed().as_micros() as u64);
         }
         Some(compute_stats(samples))
@@ -708,7 +751,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = search_generation_session_ids(path, &session_query);
                 facet_samples.push(t0.elapsed().as_micros() as u64);
             }
-            (Some(compute_stats(kw_samples)), Some(compute_stats(facet_samples)))
+            (
+                Some(compute_stats(kw_samples)),
+                Some(compute_stats(facet_samples)),
+            )
         }
         _ => (None, None),
     };
@@ -716,7 +762,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Write benchmarks run last on the isolated clone / synthetic DB.
     let import_stream = make_synthetic_stream("bench-import-stream");
     upsert_conversation_stream_sqlx(write_pool, &import_stream).await?;
-    let import_sessions = build_synthetic_sessions("imp", args.synthetic_write_count, 5, 15, "imp1");
+    let import_sessions =
+        build_synthetic_sessions("imp", args.synthetic_write_count, 5, 15, "imp1");
     let import_turns = import_sessions.iter().map(|s| s.turns.len()).sum::<usize>();
     let import_parts = import_sessions
         .iter()
@@ -743,6 +790,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             prefix_session_8hex,
             prefix_turn_8hex,
             prefix_part_8hex,
+            outline_l1_qa,
             outline_session_detail,
             card_get,
             tantivy_keyword,

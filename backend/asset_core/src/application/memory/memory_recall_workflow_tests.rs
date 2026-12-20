@@ -195,9 +195,14 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
     .await
     .map_err(AppError::external)
     .expect("count sources");
+    let (turn_session_bytes, _) =
+        crate::backend::domain::conversations::id::parse_canonical_session_id_parts(
+            &turn.conversation_session_id,
+        )
+        .expect("canonical recall session id");
     let turn_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id=?1")
-            .bind(&turn.conversation_session_id)
+            .bind(turn_session_bytes.as_slice())
             .fetch_one(service.db.pool())
             .await
             .map_err(AppError::external)
@@ -450,22 +455,41 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
     .await
     .expect("seed conversation source");
 
-    sqlx::query(
-        "INSERT INTO conversation_sessions (id, source_id, adapter_id, external_id, title, project_path, missing, created_at, imported_at) \
-         VALUES ('conversation-session-legacy1', 'src-legacy', 'codex', 'ext-legacy-1', 'Legacy Session', ?1, 0, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
-    )
-    .bind(&project_path)
-    .execute(service.db.pool())
-    .await
-    .expect("seed conversation session");
+    let (legacy_sid, legacy_head) =
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            service.db.pool(),
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: "conversation-session-legacy1",
+                source_id: "src-legacy",
+                adapter_id: "codex",
+                external_id: "ext-legacy-1",
+                title: "Legacy Session",
+                project_path: Some(&project_path),
+                created_at: "2026-10-01T00:00:00Z",
+                imported_at: "2026-10-01T00:00:00Z",
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("seed conversation session");
 
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, started_at, imported_at) \
-         VALUES ('conversation-turn-abc123', 'conversation-session-legacy1', 0, 'Legacy prompt body', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+    let legacy_turn_id = crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        service.db.pool(),
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: crate::backend::domain::ConversationRecordKind::Session,
+            session_id: legacy_head,
+            canonical_session_id: &legacy_sid,
+            turn_index: 0,
+            prompt: "Legacy prompt body",
+            started_at: "2026-10-01T00:00:00Z",
+            imported_at: "2026-10-01T00:00:00Z",
+            ..Default::default()
+        },
     )
-    .execute(service.db.pool())
     .await
     .expect("seed conversation turn");
+    let legacy_question_id = legacy_turn_id.replace("conversation-turn-", "conversation-question-");
 
     let scope = MemoryScope {
         project_path: Some(project_path),
@@ -473,10 +497,10 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
     };
     let legacy_ref = MemoryRecallContentReference {
         record_kind: MemoryRecordKind::Session,
-        session_id: "conversation-session-legacy1".to_string(),
-        turn_id: "conversation-question-abc123".to_string(),
+        session_id: legacy_sid,
+        turn_id: legacy_question_id.clone(),
         part_id: None,
-        block_id: "conversation-question-abc123-question".to_string(),
+        block_id: format!("{legacy_question_id}-question"),
     };
 
     assert!(service
@@ -488,8 +512,8 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
         .load_memory_recall_block(&scope, &legacy_ref)
         .await
         .expect("load legacy recall prompt block");
-    assert_eq!(detail.locator.turn_id, "conversation-turn-abc123");
-    assert_eq!(detail.locator.block_id, "conversation-turn-abc123-prompt");
+    assert_eq!(detail.locator.turn_id, legacy_turn_id);
+    assert_eq!(detail.locator.block_id, format!("{legacy_turn_id}-prompt"));
     assert_eq!(detail.content, "Legacy prompt body");
 
     drop(service);

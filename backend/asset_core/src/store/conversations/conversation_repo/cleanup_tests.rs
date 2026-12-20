@@ -1,8 +1,5 @@
 use super::*;
-use crate::backend::domain::conversations::{
-    conversation_id_fragment, derive_conversation_turn_id,
-};
-use crate::backend::domain::stable_id;
+use crate::backend::domain::conversations::conversation_id_fragment;
 use crate::backend::domain::{
     ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
@@ -297,51 +294,48 @@ impl SessionSeed {
 }
 
 async fn insert_session(db: &TestDb, seed: &SessionSeed) -> String {
-    let session_id = stable_id("conversation-session", &[seed.source_id, seed.external_id]);
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_sessions (
-            id, source_id, adapter_id, external_id, title, project_path,
-            missing, created_at, imported_at, execution_origin, execution_purpose, user_visible
-        ) VALUES (?1, ?2, 'codex', ?3, ?4, '/tmp/project', ?5, ?6, ?6, ?7, ?8, ?9)
-        "#,
+    let (session_id, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        db.pool(),
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: ConversationRecordKind::Session,
+            source_id: seed.source_id,
+            adapter_id: "codex",
+            external_id: seed.external_id,
+            title: &format!("title {}", seed.external_id),
+            project_path: Some("/tmp/project"),
+            missing: i64::from(seed.missing),
+            created_at: "2026-11-30T00:00:00Z",
+            imported_at: "2026-11-30T00:00:00Z",
+            execution_origin: seed.execution_origin,
+            execution_purpose: seed.execution_purpose.as_deref(),
+            user_visible: i64::from(seed.user_visible),
+            ..Default::default()
+        },
     )
-    .bind(&session_id)
-    .bind(seed.source_id)
-    .bind(seed.external_id)
-    .bind(format!("title {}", seed.external_id))
-    .bind(if seed.missing { 1_i64 } else { 0_i64 })
-    .bind("2026-11-30T00:00:00Z")
-    .bind(seed.execution_origin)
-    .bind(seed.execution_purpose.as_deref())
-    .bind(if seed.user_visible { 1_i64 } else { 0_i64 })
-    .execute(db.pool())
     .await
     .expect("insert session");
-
-    let turn_id = derive_conversation_turn_id(&session_id, 0);
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_turns (
-            id, session_id, turn_index, prompt, started_at, imported_at
-        ) VALUES (?1, ?2, 0, 'hello', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')
-        "#,
+    crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        db.pool(),
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: ConversationRecordKind::Session,
+            session_id: head,
+            canonical_session_id: &session_id,
+            turn_index: 0,
+            prompt: "hello",
+            started_at: "2026-11-30T00:00:00Z",
+            imported_at: "2026-11-30T00:00:00Z",
+            parts: vec![crate::backend::domain::conversations::triad::TriadPart {
+                part_index: 0,
+                kind: "text".to_string(),
+                content: Some("world".to_string()),
+                attrs_json: None,
+                translated_text: None,
+            }],
+            ..Default::default()
+        },
     )
-    .bind(&turn_id)
-    .bind(&session_id)
-    .execute(db.pool())
     .await
     .expect("insert turn");
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
-        VALUES (?1, 0, X'00', 'text', 'world')
-        "#,
-    )
-    .bind(&turn_id)
-    .execute(db.pool())
-    .await
-    .expect("insert part");
     session_id
 }
 
@@ -476,50 +470,67 @@ async fn insert_session_tree(
     turns: i64,
     parts_per_turn: i64,
 ) -> String {
-    let session_id = insert_session(db, seed).await;
-    // insert_session 已写入 1 轮 1 零件；这里补齐剩余轮次与零件。
-    let first_turn_id = derive_conversation_turn_id(&session_id, 0);
-    for part_index in 1..parts_per_turn {
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
-            VALUES (?1, ?2, X'00', 'text', 'world')
-            "#,
+    let parent_session_id = seed
+        .execution_purpose
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|v| {
+            v.get("parent_session_id")?
+                .as_str()
+                .and_then(
+                    crate::backend::domain::conversations::id::parse_canonical_session_id_parts,
+                )
+                .map(|(head, _)| head)
+        });
+    let (session_id, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+        db.pool(),
+        &crate::backend::store::test_support::SeedSessionRow {
+            kind: ConversationRecordKind::Session,
+            source_id: seed.source_id,
+            adapter_id: "codex",
+            external_id: seed.external_id,
+            title: &format!("title {}", seed.external_id),
+            project_path: Some("/tmp/project"),
+            missing: i64::from(seed.missing),
+            created_at: "2026-11-30T00:00:00Z",
+            imported_at: "2026-11-30T00:00:00Z",
+            execution_origin: seed.execution_origin,
+            execution_purpose: seed.execution_purpose.as_deref(),
+            user_visible: i64::from(seed.user_visible),
+            parent_session_id,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("insert session");
+    for turn_index in 0..turns {
+        let parts = (0..parts_per_turn)
+            .map(
+                |part_index| crate::backend::domain::conversations::triad::TriadPart {
+                    part_index,
+                    kind: "text".to_string(),
+                    content: Some("world".to_string()),
+                    attrs_json: None,
+                    translated_text: None,
+                },
+            )
+            .collect();
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            db.pool(),
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: &session_id,
+                turn_index,
+                prompt: "hello",
+                started_at: "2026-11-30T00:00:00Z",
+                imported_at: "2026-11-30T00:00:00Z",
+                parts,
+                ..Default::default()
+            },
         )
-        .bind(&first_turn_id)
-        .bind(part_index)
-        .execute(db.pool())
-        .await
-        .expect("insert part");
-    }
-    for turn_index in 1..turns {
-        let turn_id = derive_conversation_turn_id(&session_id, turn_index);
-        sqlx::query(
-            r#"
-            INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, ?3, 'hello', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')
-            "#,
-        )
-        .bind(&turn_id)
-        .bind(&session_id)
-        .bind(turn_index)
-        .execute(db.pool())
         .await
         .expect("insert turn");
-        for part_index in 0..parts_per_turn {
-            sqlx::query(
-                r#"
-                INSERT INTO conversation_parts (turn_id, part_index, id_key, kind, content)
-                VALUES (?1, ?2, X'00', 'text', 'world')
-                "#,
-            )
-            .bind(&turn_id)
-            .bind(part_index)
-            .execute(db.pool())
-            .await
-            .expect("insert part");
-        }
     }
     session_id
 }
@@ -619,7 +630,7 @@ async fn cascade_delete_removes_descendants_and_parts_and_bumps_search_revision(
         vec!["unrelated".to_string()]
     );
     assert_eq!(count_rows(&db, "conversation_turns").await, 1);
-    assert_eq!(count_rows(&db, "conversation_parts").await, 1);
+    assert_eq!(count_rows(&db, "conversation_part_index").await, 1);
     assert!(
         conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-a", "parent")
             .await
@@ -708,7 +719,7 @@ async fn cascade_delete_tx_rolls_back_facts_and_tombstone_together() {
 
     assert_eq!(session_external_ids(&db).await, vec!["parent".to_string()]);
     assert_eq!(count_rows(&db, "conversation_turns").await, 1);
-    assert_eq!(count_rows(&db, "conversation_parts").await, 1);
+    assert_eq!(count_rows(&db, "conversation_part_index").await, 1);
     assert!(
         !conversation_cleanup_tombstone_exists_sqlx(db.pool(), "source-a", "parent")
             .await

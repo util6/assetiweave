@@ -197,14 +197,19 @@ pub async fn web_record_session_is_unchanged_sqlx_tx(
     let Some(discovered) = session.source_fingerprint.as_deref() else {
         return Ok(false);
     };
+    let (session_id, _) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        &session.id,
+        &session.source_id,
+        &session.external_id,
+    );
     let stored: Option<Option<String>> = sqlx::query_scalar(
         r#"
         SELECT source_fingerprint
         FROM web_record_sessions
-        WHERE id = ?1
+        WHERE session_id = ?1
         "#,
     )
-    .bind(&session.id)
+    .bind(session_id.as_slice())
     .fetch_optional(&mut **tx)
     .await
     .map_err(StoreError::external)?;
@@ -216,13 +221,19 @@ pub async fn upsert_web_record_session_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     session: &ConversationSession,
 ) -> StoreResult<()> {
+    let (session_id, id_hash_tail) =
+        crate::backend::domain::conversations::id::split_session_id_for_storage(
+            &session.id,
+            &session.source_id,
+            &session.external_id,
+        );
     sqlx::query(
         r#"
         INSERT INTO web_record_sessions (
-            id, source_id, adapter_id, external_id, title, started_at,
+            session_id, id_hash_tail, source_id, adapter_id, external_id, title, started_at,
             updated_at, source_locator, source_fingerprint, missing, created_at, imported_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
         ON CONFLICT(source_id, external_id) DO UPDATE SET
             adapter_id = excluded.adapter_id,
             title = excluded.title,
@@ -234,7 +245,8 @@ pub async fn upsert_web_record_session_sqlx_tx(
             imported_at = excluded.imported_at
         "#,
     )
-    .bind(&session.id)
+    .bind(session_id.as_slice())
+    .bind(id_hash_tail.as_slice())
     .bind(&session.source_id)
     .bind(&session.adapter_id)
     .bind(&session.external_id)

@@ -511,12 +511,14 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         "Sessions outside 48h window must still trigger pending memory work in #247"
     );
 
-    let expired_id: String = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id = 's-pending-expired'",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let expired_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            crate::backend::domain::ConversationRecordKind::Session,
+            "s-pending-expired",
+        )
+        .await
+        .unwrap();
     service
         .advance_memory_session_watermark("code-expired", &expired_id, 1)
         .await
@@ -870,12 +872,29 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
     let mut project_state = crate::backend::domain::memory::ProjectMemoryState::new(
         crate::backend::application::memory::project_path_to_slug("~/code-space/scan-project"),
     );
-    let done_ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM conversation_sessions WHERE external_id LIKE 's-done-%'",
+    let done_rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT session_id, id_hash_tail FROM conversation_sessions WHERE external_id LIKE 's-done-%'",
     )
     .fetch_all(pool)
     .await
     .unwrap();
+    let done_ids: Vec<String> = done_rows
+        .into_iter()
+        .map(|(head, tail)| {
+            let head = crate::backend::domain::conversations::id::SessionIdBytes::try_from(
+                head.as_slice(),
+            )
+            .unwrap();
+            let tail =
+                crate::backend::domain::conversations::id::SessionIdTail::try_from(tail.as_slice())
+                    .unwrap();
+            crate::backend::domain::conversations::id::format_canonical_session_id(
+                crate::backend::domain::ConversationRecordKind::Session,
+                &head,
+                &tail,
+            )
+        })
+        .collect();
     for id in &done_ids {
         project_state.set_watermark(id, 1);
     }
@@ -966,38 +985,47 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
     let sess_unprocessed = format!("conversation-session-deadbeef{}", "b".repeat(56));
     let ts = chrono::Utc::now().to_rfc3339();
 
+    let mut done_ids = Vec::new();
     for (sess_id, ext_id, title) in [
         (&sess_done, "ext-done", "Done Session"),
         (&sess_unprocessed, "ext-unproc", "Unprocessed Session"),
     ] {
-        sqlx::query(
-            "INSERT INTO conversation_sessions (
-                id, source_id, adapter_id, external_id, title,
-                missing, created_at, imported_at, execution_origin, user_visible
-            ) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?6, 'user', 1)",
+        let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: sess_id,
+                source_id: &source.id,
+                adapter_id: &adapter.id,
+                external_id: ext_id,
+                title,
+                created_at: &ts,
+                imported_at: &ts,
+                updated_at: Some(&ts),
+                started_at: Some(&ts),
+                ..Default::default()
+            },
         )
-        .bind(sess_id)
-        .bind(&source.id)
-        .bind(&adapter.id)
-        .bind(ext_id)
-        .bind(title)
-        .bind(&ts)
-        .execute(pool)
         .await
         .unwrap();
-
-        sqlx::query(
-            "INSERT INTO conversation_turns (
-                id, session_id, turn_index, prompt, started_at, imported_at
-            ) VALUES (?1, ?2, 0, 'hello', ?3, ?3)",
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: &canonical,
+                turn_index: 0,
+                prompt: "hello",
+                started_at: &ts,
+                imported_at: &ts,
+                ..Default::default()
+            },
         )
-        .bind(format!("conversation-turn-{}", ext_id))
-        .bind(sess_id)
-        .bind(&ts)
-        .execute(pool)
         .await
         .unwrap();
+        done_ids.push(canonical);
     }
+    let _ = done_ids;
 
     service
         .advance_memory_session_watermark_in("proj-col", &sess_done, 1, &storage)

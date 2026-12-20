@@ -31,7 +31,7 @@ use uuid::Uuid;
 /// Directory name under the OS temp directory that holds cached templates.
 pub(crate) const TEMPLATE_CACHE_DIR_NAME: &str = "assetiweave-test-sqlite-templates";
 
-const FINGERPRINT_PREFIX: &[u8] = b"assetiweave-sqlite-template-v3\0";
+const FINGERPRINT_PREFIX: &[u8] = b"assetiweave-sqlite-template-v5\0";
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -342,6 +342,14 @@ pub async fn create_test_pool() -> SqlitePool {
         .expect("seed defaults");
     pool
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[allow(unused_imports)]
+pub use super::conversations::three_tier::test_seed::{
+    load_canonical_session_id_by_external_sqlx, load_canonical_session_id_by_source_external_sqlx,
+    load_canonical_session_ids_sqlx, open_pre_492_pool, seed_three_tier_session_sqlx,
+    seed_three_tier_turn_sqlx, SeedSessionRow, SeedTurnRow,
+};
 
 #[cfg(test)]
 #[path = "test_support_tests.rs"]

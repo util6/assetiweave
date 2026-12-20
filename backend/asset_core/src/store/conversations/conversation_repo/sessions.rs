@@ -1,4 +1,12 @@
+use std::collections::{BTreeMap, HashMap};
+
+use sqlx::Row;
+
 use super::*;
+use crate::backend::domain::conversations::id::{parse_canonical_session_id_parts, SessionIdBytes};
+use crate::backend::store::conversations::three_tier::{
+    decode_turn_qa_row, load_session_turns_hydrated_sqlx, resolve_session_row_by_canonical_id,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct ConversationSessionListFilter<'a> {
@@ -25,6 +33,59 @@ pub struct ConversationSessionListFilter<'a> {
     pub order_asc: bool,
 }
 
+async fn load_window_boundary_prompts_sqlx(
+    pool: &SqlitePool,
+    rows: &[ConversationSessionListItemRow],
+) -> StoreResult<HashMap<(SessionIdBytes, i64), String>> {
+    let mut keys: Vec<(SessionIdBytes, i64)> = Vec::new();
+    for row in rows {
+        let Some(sid) = row.session_id_bytes() else {
+            continue;
+        };
+        let (start_idx, end_idx) = row.window_bounds();
+        if let Some(i) = start_idx {
+            keys.push((sid, i));
+        }
+        if let Some(i) = end_idx {
+            if Some(i) != start_idx {
+                keys.push((sid, i));
+            }
+        }
+    }
+    let mut prompts = HashMap::new();
+    if keys.is_empty() {
+        return Ok(prompts);
+    }
+    for chunk in keys.chunks(200) {
+        let mut builder = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT session_id, turn_index, codec, qa_blob FROM conversation_turn_qa WHERE ",
+        );
+        let mut sep = builder.separated(" OR ");
+        for (sid, idx) in chunk {
+            sep.push("(session_id = ")
+                .push_bind_unseparated(sid.as_slice())
+                .push_unseparated(" AND turn_index = ")
+                .push_bind_unseparated(*idx)
+                .push_unseparated(")");
+        }
+        let qa_rows = builder
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?;
+        for qa_row in qa_rows {
+            let sid_vec: Vec<u8> = qa_row.try_get("session_id").map_err(StoreError::external)?;
+            let Ok(sid) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+                continue;
+            };
+            let turn_index: i64 = qa_row.try_get("turn_index").map_err(StoreError::external)?;
+            let qa = decode_turn_qa_row(&qa_row)?;
+            prompts.insert((sid, turn_index), qa.p);
+        }
+    }
+    Ok(prompts)
+}
+
 pub async fn list_conversation_sessions_filtered_sqlx(
     pool: &SqlitePool,
     filter: ConversationSessionListFilter<'_>,
@@ -38,151 +99,195 @@ pub async fn list_conversation_sessions_filtered_sqlx(
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(str::to_ascii_lowercase);
-    // 正文命中由检索层给出会话集合：索引就绪时来自 Tantivy，否则来自事实回退。
-    // 这里只做集合判定，绝不再退回"标题级降级"。
-    let body_matches = filter
-        .body_match_session_ids
-        .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
+    let has_window = filter.since.is_some() || filter.until.is_some();
+    let parent_sid_bytes: Option<SessionIdBytes> = match filter.parent_session_id {
+        Some(raw) => match parse_canonical_session_id_parts(raw) {
+            Some((head, _)) => Some(head),
+            None => return Ok(Vec::new()),
+        },
+        None => None,
+    };
+    let body_match_bytes: Option<Vec<SessionIdBytes>> = filter.body_match_session_ids.map(|ids| {
+        ids.iter()
+            .filter_map(|raw| parse_canonical_session_id_parts(raw).map(|(h, _)| h))
+            .collect()
+    });
     let matching_models_json = filter
         .matching_raw_models_norm
         .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
-
     let order_dir = if filter.order_asc { "ASC" } else { "DESC" };
-    let model_tag_predicate = model_tag_filter_sql_predicate("conversation_turns", 12);
-    let sql = format!(
-        r#"
-        SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, s.project_path,
-               s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
-               s.missing, s.created_at, s.imported_at,
-               s.execution_origin, s.execution_purpose, s.user_visible, s.last_cwd,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-               ) AS turn_count,
-               (
-                   SELECT t.prompt
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                   ORDER BY t.turn_index DESC
-                   LIMIT 1
-               ) AS latest_prompt,
-               CASE WHEN ?7 IS NOT NULL OR ?8 IS NOT NULL THEN (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                     AND (?7 IS NULL OR COALESCE(t.started_at, t.imported_at) >= ?7)
-                     AND (?8 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?8)
-               ) ELSE NULL END AS window_turn_count,
-               CASE WHEN ?7 IS NOT NULL OR ?8 IS NOT NULL THEN (
-                   SELECT t.turn_index
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                     AND (?7 IS NULL OR COALESCE(t.started_at, t.imported_at) >= ?7)
-                     AND (?8 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?8)
-                   ORDER BY t.turn_index ASC
-                   LIMIT 1
-               ) ELSE NULL END AS window_start_turn_index,
-               CASE WHEN ?7 IS NOT NULL OR ?8 IS NOT NULL THEN (
-                   SELECT t.prompt
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                     AND (?7 IS NULL OR COALESCE(t.started_at, t.imported_at) >= ?7)
-                     AND (?8 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?8)
-                   ORDER BY t.turn_index ASC
-                   LIMIT 1
-               ) ELSE NULL END AS window_start_prompt,
-               CASE WHEN ?7 IS NOT NULL OR ?8 IS NOT NULL THEN (
-                   SELECT t.turn_index
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                     AND (?7 IS NULL OR COALESCE(t.started_at, t.imported_at) >= ?7)
-                     AND (?8 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?8)
-                   ORDER BY t.turn_index DESC
-                   LIMIT 1
-               ) ELSE NULL END AS window_end_turn_index,
-               CASE WHEN ?7 IS NOT NULL OR ?8 IS NOT NULL THEN (
-                   SELECT t.prompt
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-                     AND (?7 IS NULL OR COALESCE(t.started_at, t.imported_at) >= ?7)
-                     AND (?8 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?8)
-                   ORDER BY t.turn_index DESC
-                   LIMIT 1
-               ) ELSE NULL END AS window_end_prompt
-        FROM conversation_sessions s
-        WHERE (
-              (?11 IS NULL AND s.user_visible = 1)
-              OR (
-                  ?11 IS NOT NULL
-                  AND s.user_visible = 0
-                  AND s.execution_origin = 'subagent'
-                  AND json_extract(s.execution_purpose, '$.parent_session_id') = ?11
-              )
-          )
-          AND (?1 IS NULL OR s.adapter_id = ?1)
-          AND (?2 IS NULL OR s.source_id = ?2)
-          AND s.missing = 0
-          AND (
-              ?3 IS NULL
-              OR instr(lower(s.title), ?3) > 0
-              OR instr(lower(COALESCE(s.project_path, '')), ?3) > 0
-              OR instr(lower(s.external_id), ?3) > 0
-              OR (?4 IS NOT NULL AND instr(lower(s.id), ?4) > 0)
-              -- 正文命中由检索层给出会话集合；子代理命中向上归集也在检索层完成
-              -- （索引与事实回退各一次），SQL 只做集合判定，避免出现第二套归集规则。
-              OR (?10 IS NOT NULL AND ?3 IS NOT NULL
-                  AND s.id IN (SELECT value FROM json_each(?10)))
-          )
-          AND (
-              ?9 IS NULL
-              OR s.project_path = ?9
-              OR instr(lower(COALESCE(s.project_path, '')), ?9) > 0
-          )
-          AND (
-              (?7 IS NULL AND ?8 IS NULL)
-              OR EXISTS (
-                  SELECT 1
-                  FROM conversation_turns t
-                  WHERE t.session_id = s.id
-                    AND (?7 IS NULL OR COALESCE(t.started_at, t.imported_at) >= ?7)
-                    AND (?8 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?8)
-              )
-              OR (
-                  (?7 IS NULL OR COALESCE(s.updated_at, s.imported_at) >= ?7)
-                  AND (?8 IS NULL OR COALESCE(s.updated_at, s.imported_at) <= ?8)
-              )
-          )
-          -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
-          AND {model_tag_predicate}
-        ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC
-        LIMIT ?5 OFFSET ?6
-        "#,
-    );
+    let limit = i64::try_from(filter.limit).map_err(|_| {
+        StoreError::external(format!("invalid conversation limit: {}", filter.limit))
+    })?;
+    let offset = i64::try_from(filter.offset).map_err(|_| {
+        StoreError::external(format!("invalid conversation offset: {}", filter.offset))
+    })?;
 
-    let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(AssertSqlSafe(sql))
-        .bind(filter.adapter_id)
-        .bind(filter.source_id)
-        .bind(needle.as_deref())
-        .bind(id_needle.as_deref())
-        .bind(i64::try_from(filter.limit).map_err(|_| {
-            StoreError::external(format!("invalid conversation limit: {}", filter.limit))
-        })?)
-        .bind(i64::try_from(filter.offset).map_err(|_| {
-            StoreError::external(format!("invalid conversation offset: {}", filter.offset))
-        })?)
-        .bind(filter.since)
-        .bind(filter.until)
-        .bind(project_needle.as_deref())
-        .bind(body_matches.as_deref())
-        .bind(filter.parent_session_id)
-        .bind(matching_models_json.as_deref())
+    let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
+        "SELECT s.session_id, s.id_hash_tail, s.source_id, s.adapter_id, s.external_id, \
+                s.title, s.project_path, s.started_at, s.updated_at, s.source_locator, \
+                s.source_fingerprint, s.missing, s.created_at, s.imported_at, \
+                s.execution_origin, s.execution_purpose, s.user_visible, s.last_cwd, \
+                s.turn_count, s.latest_prompt_preview AS latest_prompt, ",
+    );
+    if has_window {
+        qb.push(
+            "(SELECT COUNT(*) FROM conversation_turns t WHERE t.session_id = s.session_id AND (",
+        )
+        .push_bind(filter.since)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) >= ")
+        .push_bind(filter.since)
+        .push(") AND (")
+        .push_bind(filter.until)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) <= ")
+        .push_bind(filter.until)
+        .push(
+            ")) AS window_turn_count, \
+         (SELECT t.turn_index FROM conversation_turns t WHERE t.session_id = s.session_id AND (",
+        )
+        .push_bind(filter.since)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) >= ")
+        .push_bind(filter.since)
+        .push(") AND (")
+        .push_bind(filter.until)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) <= ")
+        .push_bind(filter.until)
+        .push(
+            ") ORDER BY t.turn_index ASC LIMIT 1) AS window_start_turn_index, \
+         (SELECT t.turn_index FROM conversation_turns t WHERE t.session_id = s.session_id AND (",
+        )
+        .push_bind(filter.since)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) >= ")
+        .push_bind(filter.since)
+        .push(") AND (")
+        .push_bind(filter.until)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) <= ")
+        .push_bind(filter.until)
+        .push(") ORDER BY t.turn_index DESC LIMIT 1) AS window_end_turn_index ");
+    } else {
+        qb.push("NULL AS window_turn_count, NULL AS window_start_turn_index, NULL AS window_end_turn_index ");
+    }
+    qb.push("FROM conversation_sessions s WHERE s.missing = 0 ");
+
+    if let Some(parent_bytes) = parent_sid_bytes {
+        qb.push(
+            "AND s.user_visible = 0 AND s.execution_origin = 'subagent' AND s.parent_session_id = ",
+        )
+        .push_bind(parent_bytes.to_vec())
+        .push(" ");
+    } else {
+        qb.push("AND s.user_visible = 1 ");
+    }
+
+    if let Some(adapter_id) = filter.adapter_id {
+        qb.push("AND s.adapter_id = ")
+            .push_bind(adapter_id)
+            .push(" ");
+    }
+    if let Some(source_id) = filter.source_id {
+        qb.push("AND s.source_id = ").push_bind(source_id).push(" ");
+    }
+    if let Some(ref q) = needle {
+        qb.push("AND (instr(lower(s.title), ")
+            .push_bind(q.as_str())
+            .push(") > 0 OR instr(lower(COALESCE(s.project_path, '')), ")
+            .push_bind(q.as_str())
+            .push(") > 0 OR instr(lower(s.external_id), ")
+            .push_bind(q.as_str())
+            .push(") > 0");
+        if let Some(ref id_q) = id_needle {
+            qb.push(" OR instr(lower('conversation-session-' || hex(s.session_id) || hex(s.id_hash_tail)), ")
+                .push_bind(id_q.as_str())
+                .push(") > 0");
+        }
+        if let Some(ref ids) = body_match_bytes {
+            if !ids.is_empty() {
+                qb.push(" OR s.session_id IN (");
+                let mut sep = qb.separated(", ");
+                for sid in ids {
+                    sep.push_bind(sid.as_slice());
+                }
+                sep.push_unseparated(")");
+            }
+        }
+        qb.push(") ");
+    }
+    if let Some(ref p) = project_needle {
+        qb.push("AND (s.project_path = ")
+            .push_bind(p.as_str())
+            .push(" OR instr(lower(COALESCE(s.project_path, '')), ")
+            .push_bind(p.as_str())
+            .push(") > 0) ");
+    }
+    if has_window {
+        qb.push(
+            "AND (EXISTS (SELECT 1 FROM conversation_turns t WHERE t.session_id = s.session_id AND (",
+        )
+        .push_bind(filter.since)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) >= ")
+        .push_bind(filter.since)
+        .push(") AND (")
+        .push_bind(filter.until)
+        .push(" IS NULL OR COALESCE(t.started_at, t.imported_at) <= ")
+        .push_bind(filter.until)
+        .push(")) OR ((")
+        .push_bind(filter.since)
+        .push(" IS NULL OR COALESCE(s.updated_at, s.imported_at) >= ")
+        .push_bind(filter.since)
+        .push(") AND (")
+        .push_bind(filter.until)
+        .push(" IS NULL OR COALESCE(s.updated_at, s.imported_at) <= ")
+        .push_bind(filter.until)
+        .push("))) ");
+    }
+    if let Some(ref models_json) = matching_models_json {
+        qb.push(
+            "AND EXISTS (SELECT 1 FROM conversation_turns mt \
+             WHERE mt.session_id = s.session_id \
+               AND mt.model IS NOT NULL AND TRIM(mt.model) != '' \
+               AND LOWER(TRIM(mt.model)) IN (SELECT value FROM json_each(",
+        )
+        .push_bind(models_json.as_str())
+        .push(
+            ")) AND (COALESCE(mt.prompt_kind, '') <> 'system' \
+                 OR NOT EXISTS (SELECT 1 FROM conversation_turns ns \
+                     WHERE ns.session_id = s.session_id \
+                       AND ns.model IS NOT NULL AND TRIM(ns.model) != '' \
+                       AND COALESCE(ns.prompt_kind, '') <> 'system'))) ",
+        );
+    }
+
+    qb.push(format!(
+        "ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC LIMIT "
+    ))
+    .push_bind(limit)
+    .push(" OFFSET ")
+    .push_bind(offset);
+
+    let rows: Vec<ConversationSessionListItemRow> = qb
+        .build_query_as()
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
 
+    let window_prompts = if has_window {
+        load_window_boundary_prompts_sqlx(pool, &rows).await?
+    } else {
+        HashMap::new()
+    };
+
     rows.into_iter()
-        .map(ConversationSessionListItemRow::into_item)
+        .map(|row| {
+            let sid = row.session_id_bytes();
+            let (start_idx, end_idx) = row.window_bounds();
+            let start_prompt = sid
+                .zip(start_idx)
+                .and_then(|k| window_prompts.get(&k).cloned());
+            let end_prompt = sid
+                .zip(end_idx)
+                .and_then(|k| window_prompts.get(&k).cloned());
+            row.into_item(start_prompt, end_prompt)
+        })
         .collect()
 }
 
@@ -215,15 +320,11 @@ pub async fn list_conversation_sessions_sqlx(
 }
 
 pub(super) const LIST_RECENT_CONVERSATION_SESSIONS_SQL: &str = r#"
-        SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, s.project_path,
-               s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
-               s.missing, s.created_at, s.imported_at,
+        SELECT s.session_id, s.id_hash_tail, s.source_id, s.adapter_id, s.external_id,
+               s.title, s.project_path, s.started_at, s.updated_at, s.source_locator,
+               s.source_fingerprint, s.missing, s.created_at, s.imported_at,
                s.execution_origin, s.execution_purpose, s.user_visible,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.session_id = s.id
-               ) AS turn_count,
+               s.turn_count,
                s.updated_at AS last_activity_at,
                s.last_cwd AS cwd,
                COALESCE(NULLIF(trim(a.name), ''), s.adapter_id) AS source_agent
@@ -277,7 +378,7 @@ pub(super) const LIST_RECENT_CONVERSATION_SESSIONS_SQL: &str = r#"
                    )
                    ELSE datetime(s.updated_at)
                  END DESC,
-                 s.id ASC
+                 s.session_id ASC
         "#;
 
 pub async fn list_recent_conversation_sessions_sqlx(
@@ -305,23 +406,19 @@ pub async fn load_conversation_session_detail_sqlx(
     pool: &SqlitePool,
     session_id: &str,
 ) -> StoreResult<ConversationSessionDetail> {
-    let session_row = sqlx::query(
-        r#"
-        SELECT id, source_id, adapter_id, external_id, title, project_path,
-               started_at, updated_at, source_locator, source_fingerprint,
-               missing, created_at, imported_at,
-               execution_origin, execution_purpose, user_visible, last_cwd
-        FROM conversation_sessions
-        WHERE id = ?1
-        "#,
+    let (sid_bytes, _tail, session) =
+        resolve_session_row_by_canonical_id(pool, ConversationRecordKind::Session, session_id)
+            .await?
+            .ok_or_else(|| {
+                StoreError::external(format!("conversation session not found: {session_id}"))
+            })?;
+    let turns = load_session_turns_hydrated_sqlx(
+        pool,
+        ConversationRecordKind::Session,
+        &sid_bytes,
+        &session.id,
     )
-    .bind(session_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(StoreError::external)?
-    .ok_or_else(|| StoreError::external(format!("conversation session not found: {session_id}")))?;
-    let session = map_sqlx_conversation_session(&session_row)?;
-    let turns = load_conversation_turn_details_for_session_sqlx(pool, session_id).await?;
+    .await?;
     Ok(ConversationSessionDetail {
         session,
         turns,

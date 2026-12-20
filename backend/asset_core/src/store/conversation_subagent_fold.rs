@@ -33,16 +33,16 @@ use sqlx::{FromRow, SqlitePool};
 use crate::backend::domain::conversations::triad::{TriadPart, TurnProcess};
 use crate::backend::domain::ConversationSession;
 
-use super::conversations::snapshot::replace_session_snapshot_sqlx_tx;
 use super::conversations::{
     bump_conversation_search_source_revision_sqlx_tx, map_sqlx_conversation_session,
-    update_conversation_session_last_cwd_sqlx_tx, upsert_conversation_session_sqlx_tx,
 };
 use super::database::table_exists;
 use super::{StoreError, StoreResult};
 
 #[path = "conversation_subagent_fold_build.rs"]
 mod build;
+#[path = "conversation_subagent_fold_legacy.rs"]
+mod legacy;
 use build::FoldContext;
 
 /// 存量续接伪轮次的固定 Prompt 文案。
@@ -95,15 +95,20 @@ struct FoldMarker {
 pub(crate) async fn fold_legacy_subagent_pseudo_turns(
     pool: &SqlitePool,
 ) -> StoreResult<SubagentFoldReport> {
-    if !table_exists(pool, "conversation_turns").await? {
-        return Ok(SubagentFoldReport::default());
-    }
     let marker = load_fold_marker(pool).await?;
     if fold_already_done(marker.as_ref()) {
         return Ok(SubagentFoldReport {
             skipped_already_done: true,
             ..Default::default()
         });
+    }
+    if !table_exists(pool, "conversation_turns").await? {
+        return Ok(SubagentFoldReport::default());
+    }
+    if !super::database::column_exists(pool, "conversation_turns", "id").await? {
+        let report = SubagentFoldReport::default();
+        write_fold_marker(pool, &report).await?;
+        return Ok(report);
     }
 
     let mut report = SubagentFoldReport::default();
@@ -264,28 +269,21 @@ async fn fold_one_session(pool: &SqlitePool, session_id: &str) -> StoreResult<Op
 
     let mut tx = crate::backend::store::begin_immediate(pool).await?;
     for child in &folded.children {
-        upsert_conversation_session_sqlx_tx(&mut tx, &child.session).await?;
-        update_conversation_session_last_cwd_sqlx_tx(
+        legacy::upsert_legacy_session_tx(&mut tx, &child.session).await?;
+        legacy::update_legacy_last_cwd_tx(
             &mut tx,
             &child.session.id,
             child.session.last_cwd.as_deref(),
         )
         .await?;
-        replace_session_snapshot_sqlx_tx(
+        legacy::replace_legacy_snapshot_tx(
             &mut tx,
-            crate::backend::domain::ConversationRecordKind::Session,
             &child.session,
             std::slice::from_ref(&child.turn),
         )
         .await?;
     }
-    replace_session_snapshot_sqlx_tx(
-        &mut tx,
-        crate::backend::domain::ConversationRecordKind::Session,
-        &parent,
-        &folded.parent_turns,
-    )
-    .await?;
+    legacy::replace_legacy_snapshot_tx(&mut tx, &parent, &folded.parent_turns).await?;
     // 折算改写了父会话与全部子会话的事实，但这条路径不经过同步导入、也不会发
     // Outbox 事件。不推进修订号的话，派生索引会一直停留在折算前的快照上，且没人
     // 知道它已经过期。这里只做"标记落后"：检索立刻切到事实回退，孤儿文档由下一次

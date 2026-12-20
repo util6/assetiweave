@@ -49,14 +49,22 @@ async fn resident_host_profile_enforces_split_pool_pragmas_and_query_only() {
         assert_eq!(pragma_i64(conn, "query_only").await, 1);
         assert_eq!(pragma_i64(conn, "cache_size").await, -8_000);
         assert_eq!(pragma_i64(conn, "mmap_size").await, 64 * 1024 * 1024);
-        assert_eq!(pragma_text(conn, "journal_mode").await.to_ascii_lowercase(), "wal");
+        assert_eq!(
+            pragma_text(conn, "journal_mode").await.to_ascii_lowercase(),
+            "wal"
+        );
         assert_eq!(pragma_i64(conn, "foreign_keys").await, 1);
         assert_eq!(pragma_i64(conn, "synchronous").await, 1);
     }
     drop(read_conns);
 
     // Write pool has 8 MiB cache, 0 mmap, query_only=0.
-    let mut wconn = db.write_pool().expect("write pool").acquire().await.expect("acquire write");
+    let mut wconn = db
+        .write_pool()
+        .expect("write pool")
+        .acquire()
+        .await
+        .expect("acquire write");
     assert_eq!(pragma_i64(&mut wconn, "query_only").await, 0);
     assert_eq!(pragma_i64(&mut wconn, "cache_size").await, -8_000);
     assert_eq!(pragma_i64(&mut wconn, "mmap_size").await, 0);
@@ -92,7 +100,12 @@ async fn cli_profile_enforces_compact_budget_and_readonly_handle_rejects_writes(
     assert_eq!(pragma_i64(&mut rconn, "mmap_size").await, 0);
     drop(rconn);
 
-    let mut wconn = db.write_pool().expect("write pool").acquire().await.expect("acquire write");
+    let mut wconn = db
+        .write_pool()
+        .expect("write pool")
+        .acquire()
+        .await
+        .expect("acquire write");
     assert_eq!(pragma_i64(&mut wconn, "cache_size").await, -2_000);
     assert_eq!(pragma_i64(&mut wconn, "mmap_size").await, 0);
     drop(wconn);
@@ -175,8 +188,14 @@ async fn dual_pool_concurrent_writes_and_reads_have_zero_517_errors() {
     }
 
     assert!(reads >= 15, "expected at least 15 reads, got {reads}");
-    assert!(total_writes >= 2, "expected writers to progress, got {total_writes}");
-    assert_eq!(total_517, 0, "must have zero SQLITE_BUSY_SNAPSHOT (517) errors");
+    assert!(
+        total_writes >= 2,
+        "expected writers to progress, got {total_writes}"
+    );
+    assert_eq!(
+        total_517, 0,
+        "must have zero SQLITE_BUSY_SNAPSHOT (517) errors"
+    );
 
     db.read_pool().close().await;
     db.write_pool().expect("write pool").close().await;
@@ -304,10 +323,8 @@ async fn fresh_database_enables_incremental_auto_vacuum_and_one_time_markers() {
 #[tokio::test]
 async fn open_readonly_database_handles_missing_clean_closed_pending_wal_and_write_lock() {
     // 1. Missing DB returns NotFound and creates zero files.
-    let missing_dir = std::env::temp_dir().join(format!(
-        "assetiweave-ro-missing-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let missing_dir =
+        std::env::temp_dir().join(format!("assetiweave-ro-missing-{}", uuid::Uuid::new_v4()));
     let missing_db = missing_dir.join("app.db");
     let err = match open_readonly_database(&missing_db, DatabasePoolProfile::Cli).await {
         Ok(_) => panic!("missing db must fail"),
@@ -354,7 +371,10 @@ async fn open_readonly_database_handles_missing_clean_closed_pending_wal_and_wri
     .await
     .expect_err("readonly must reject writes");
     assert!(
-        write_err.to_string().to_ascii_lowercase().contains("readonly"),
+        write_err
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("readonly"),
         "expected readonly error, got {write_err}"
     );
     ro.read_pool().close().await;
@@ -425,19 +445,25 @@ async fn reopen_after_new_session_sync_short_circuits_all_startup_markers_with_z
     .execute(db.write_pool().expect("write pool"))
     .await
     .expect("insert stream");
+    let (new_sid, new_tail) =
+        crate::backend::domain::conversations::id::derive_session_id_parts("src-1", "ext-new");
     sqlx::query(
         "INSERT INTO conversation_sessions (\
-            id, source_id, adapter_id, external_id, title, missing, created_at, imported_at\
-         ) VALUES ('sess-new', 'src-1', 'adp-1', 'ext-new', 'New Session', 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+            session_id, id_hash_tail, source_id, adapter_id, external_id, title, missing, created_at, imported_at\
+         ) VALUES (?1, ?2, 'src-1', 'adp-1', 'ext-new', 'New Session', 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
     )
+    .bind(new_sid.as_slice())
+    .bind(new_tail.as_slice())
     .execute(db.write_pool().expect("write pool"))
     .await
     .expect("insert session");
     sqlx::query(
         "INSERT INTO conversation_turns (\
-            id, session_id, turn_index, prompt, started_at, imported_at\
-         ) VALUES ('turn-new', 'sess-new', 0, 'hello', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+            session_id, turn_index, id_key, started_at, imported_at, content_hash\
+         ) VALUES (?1, 0, X'0102030405060708', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', ?2)",
     )
+    .bind(new_sid.as_slice())
+    .bind([7u8; 32].as_slice())
     .execute(db.write_pool().expect("write pool"))
     .await
     .expect("insert turn");

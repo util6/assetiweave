@@ -138,21 +138,21 @@ function findActiveSearchGeneration(indexBaseDir, dbPath, prodDbPath) {
 
 function pickSampleSession8Hex(dbPath) {
   try {
-    const id = execFileSync(
+    const hex = execFileSync(
       "sqlite3",
       [
         `file:${dbPath}?mode=ro`,
-        "SELECT session_id FROM conversation_turns GROUP BY session_id HAVING COUNT(*) BETWEEN 20 AND 40 ORDER BY COUNT(*) DESC LIMIT 1;",
+        "SELECT lower(hex(session_id)) FROM conversation_sessions WHERE turn_count BETWEEN 20 AND 40 ORDER BY turn_count DESC LIMIT 1;",
       ],
       { encoding: "utf8" },
     ).trim();
-    const fallback = id || execFileSync(
+    const fallback = hex || execFileSync(
       "sqlite3",
-      [`file:${dbPath}?mode=ro`, "SELECT id FROM conversation_sessions LIMIT 1;"],
+      [`file:${dbPath}?mode=ro`, "SELECT lower(hex(session_id)) FROM conversation_sessions LIMIT 1;"],
       { encoding: "utf8" },
     ).trim();
     if (!fallback) return null;
-    return fallback.split("-").pop().slice(0, 8);
+    return fallback.slice(0, 8);
   } catch (err) {
     console.warn(`[bench] failed to pick sample session: ${err?.message || err}`);
     return null;

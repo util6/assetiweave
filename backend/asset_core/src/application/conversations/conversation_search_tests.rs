@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::domain::ConversationRecordKind;
 use crate::backend::store::Database;
 use std::path::PathBuf;
 use uuid::Uuid;
@@ -468,29 +469,37 @@ async fn batched_rebuild_indexes_more_than_50_sessions_across_multiple_batches()
     .expect("insert stream");
 
     for i in 0..65 {
-        let sid = format!("conversation-session-batch-{i:04}");
-        let tid = format!("conversation-turn-batch-{i:04}");
-        sqlx::query(
-            "INSERT INTO conversation_sessions (\
-                id, source_id, adapter_id, external_id, title, missing, created_at, imported_at, user_visible\
-             ) VALUES (?1, 'src-batch', 'adp-batch', ?2, ?3, 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 1)",
+        let sid_hint = format!("conversation-session-batch-{i:04}");
+        let (canonical, head) = crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            wpool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: ConversationRecordKind::Session,
+                id_hint: &sid_hint,
+                source_id: "src-batch",
+                adapter_id: "adp-batch",
+                external_id: &format!("ext-{i}"),
+                title: &format!("Batch Session {i} quuxneedle"),
+                created_at: "2026-12-20T00:00:00Z",
+                imported_at: "2026-12-20T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(&sid)
-        .bind(format!("ext-{i}"))
-        .bind(format!("Batch Session {i} quuxneedle"))
-        .execute(wpool)
         .await
         .expect("insert session");
-        sqlx::query(
-            "INSERT INTO conversation_turns (\
-                id, session_id, turn_index, prompt, response, started_at, imported_at\
-             ) VALUES (?1, ?2, 0, ?3, ?4, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+        crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+            wpool,
+            &crate::backend::store::test_support::SeedTurnRow {
+                kind: ConversationRecordKind::Session,
+                session_id: head,
+                canonical_session_id: &canonical,
+                turn_index: 0,
+                prompt: &format!("Question {i} quuxneedle"),
+                response: Some(&format!("Answer {i} quuxneedle")),
+                started_at: "2026-12-20T00:00:00Z",
+                imported_at: "2026-12-20T00:00:00Z",
+                ..Default::default()
+            },
         )
-        .bind(&tid)
-        .bind(&sid)
-        .bind(format!("Question {i} quuxneedle"))
-        .bind(format!("Answer {i} quuxneedle"))
-        .execute(wpool)
         .await
         .expect("insert turn");
     }

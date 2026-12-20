@@ -22,18 +22,55 @@ async fn seed_turn(
     model: &str,
     prompt_kind: Option<&str>,
 ) {
+    let (head, tail) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        session_id, "src", session_id,
+    );
+    let canonical = crate::backend::domain::conversations::id::format_canonical_session_id(
+        crate::backend::domain::ConversationRecordKind::Session,
+        &head,
+        &tail,
+    );
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM conversation_sessions WHERE session_id = ?1 LIMIT 1")
+            .bind(head.as_slice())
+            .fetch_optional(pool)
+            .await
+            .expect("check session");
+    if exists.is_none() {
+        crate::backend::store::test_support::seed_three_tier_session_sqlx(
+            pool,
+            &crate::backend::store::test_support::SeedSessionRow {
+                kind: crate::backend::domain::ConversationRecordKind::Session,
+                id_hint: session_id,
+                source_id: "src",
+                adapter_id: "adapter",
+                external_id: session_id,
+                title: session_id,
+                created_at: "2026-11-01T00:00:00Z",
+                imported_at: "2026-11-01T00:00:00Z",
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("seed session");
+    }
     let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
-    sqlx::query(
-        "INSERT INTO conversation_turns (id, session_id, turn_index, prompt, process, \
-            started_at, imported_at, model) \
-         VALUES (?1, ?2, ?3, 'q', ?4, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+    crate::backend::store::test_support::seed_three_tier_turn_sqlx(
+        pool,
+        &crate::backend::store::test_support::SeedTurnRow {
+            kind: crate::backend::domain::ConversationRecordKind::Session,
+            session_id: head,
+            canonical_session_id: &canonical,
+            turn_index,
+            prompt: "q",
+            process_json: process.as_deref(),
+            prompt_kind,
+            started_at: "2026-11-01T00:00:00Z",
+            imported_at: "2026-11-01T00:00:00Z",
+            model: Some(model),
+            ..Default::default()
+        },
     )
-    .bind(format!("turn-{session_id}-{turn_index}"))
-    .bind(session_id)
-    .bind(turn_index)
-    .bind(process)
-    .bind(model)
-    .execute(pool)
     .await
     .expect("seed turn");
 }
@@ -197,9 +234,9 @@ async fn list_hydration_prefers_non_system_turns_and_falls_back_to_all() {
     seed_turn(&pool, "session-plain", 0, "gpt-5", None).await;
 
     let mut items = vec![
-        list_item("session-mixed"),
-        list_item("session-system"),
-        list_item("session-plain"),
+        list_item(&canonical_id("session-mixed")),
+        list_item(&canonical_id("session-system")),
+        list_item(&canonical_id("session-plain")),
     ];
     hydrate_session_list_model_tags(&pool, ConversationRecordKind::Session, &mut items)
         .await
@@ -214,6 +251,17 @@ async fn list_hydration_prefers_non_system_turns_and_falls_back_to_all() {
     );
     assert_eq!(items[1].model_tags[0].turn_count, 2);
     assert!(items[2].model_tags.is_empty());
+}
+
+fn canonical_id(id_hint: &str) -> String {
+    let (head, tail) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        id_hint, "src", id_hint,
+    );
+    crate::backend::domain::conversations::id::format_canonical_session_id(
+        ConversationRecordKind::Session,
+        &head,
+        &tail,
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]

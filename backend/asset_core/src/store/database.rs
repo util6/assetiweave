@@ -1,9 +1,9 @@
+pub(super) use super::database_pool::connect_pool;
+use super::database_pool::run_optimizer_pragma;
 pub use super::database_pool::{
     begin_immediate, begin_immediate_with_retry, begin_read_snapshot, open_migrated_database,
     open_readonly_database, Database, DatabasePoolProfile,
 };
-pub(super) use super::database_pool::connect_pool;
-use super::database_pool::run_optimizer_pragma;
 use crate::backend::store::{StoreError, StoreResult};
 use sqlx::{migrate::Migrator, AssertSqlSafe, Row, SqlitePool};
 use std::path::Path;
@@ -27,11 +27,14 @@ pub async fn migrate_database(db_path: &Path) -> StoreResult<()> {
 
 pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<SqlitePool> {
     let pool = connect_pool(db_path).await?;
-    run_migrations_and_repairs(&pool).await?;
+    run_migrations_and_repairs(db_path, &pool).await?;
     Ok(pool)
 }
 
-pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult<()> {
+pub(super) async fn run_migrations_and_repairs(
+    db_path: &Path,
+    pool: &SqlitePool,
+) -> StoreResult<()> {
     let mut should_optimize = false;
     let was_untracked_legacy = is_untracked_legacy_database(pool).await?;
     if was_untracked_legacy {
@@ -73,6 +76,34 @@ pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult
     repair_superseded_session_snapshot_migration(pool).await?;
     repair_superseded_skill_domain_convergence_migration(pool).await?;
     normalize_legacy_part_ids(pool).await?;
+    // #492: backup & finish legacy positional/subagent repairs BEFORE renaming legacy tables.
+    if table_exists(pool, "conversation_turns").await?
+        && column_exists(pool, "conversation_turns", "id").await?
+    {
+        crate::backend::store::conversations::three_tier::maybe_create_pre_492_backup(
+            db_path, pool,
+        )
+        .await?;
+        let repaired_turns =
+            crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(
+                pool,
+            )
+            .await?;
+        if repaired_turns > 0 {
+            should_optimize = true;
+        }
+        let fold_report =
+            crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(
+                pool,
+            )
+            .await?;
+        if !fold_report.skipped_already_done
+            && (fold_report.folded_session_count > 0
+                || fold_report.converged_subagent_session_count > 0)
+        {
+            should_optimize = true;
+        }
+    }
     MIGRATOR.run(pool).await.map_err(StoreError::external)?;
     let migrations_after = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _sqlx_migrations")
         .fetch_one(pool)
@@ -81,29 +112,21 @@ pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult
     if migrations_after > migrations_before {
         should_optimize = true;
     }
-    // 迁移脚本算不出 SHA-256，轮次位置主键必须由 Rust 在迁移后就地重算并级联 Parts / FTS / 父引用。
-    let repaired_turns =
-        crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(pool)
-            .await?;
-    if repaired_turns > 0 {
-        should_optimize = true;
-    }
-    // ADR-0022：把存量 subagent / continuation 伪轮次原地折算成"完整父轮次 + 独立子代理会话"。
-    let fold_report =
-        crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(pool)
-            .await?;
-    if !fold_report.skipped_already_done
-        && (fold_report.folded_session_count > 0 || fold_report.converged_subagent_session_count > 0)
+    // #492: converge staged `_legacy_v1_*` tables into 3-tier `BLOB(16)` schema.
+    if crate::backend::store::conversations::three_tier::converge_legacy_conversation_tables(
+        db_path, pool,
+    )
+    .await?
     {
         should_optimize = true;
     }
-    // #488 [T04]：一次性分批回填 Triad 卡片短 ID 过渡定位表。
-    let backfilled_triad_keys =
-        crate::backend::store::conversations::conversation_repo::triad_keys::backfill_conversation_triad_part_keys(pool)
-            .await?;
-    if backfilled_triad_keys > 0 {
-        should_optimize = true;
-    }
+    // Fresh 3-tier DBs skip the pre-MIGRATOR legacy repair branch above; record
+    // both one-time markers once here with zero table scans so subsequent opens
+    // short-circuit purely on `app_settings` KV.
+    crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(pool)
+        .await?;
+    crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(pool)
+        .await?;
     super::path_convergence::converge_portable_paths(pool).await?;
     if should_optimize {
         run_optimizer_pragma(pool).await?;
@@ -344,6 +367,9 @@ async fn repair_known_modified_cleanup_util6_orphans_migration(
     .map_err(StoreError::external)?;
 
     if checksum.as_deref() != Some(KNOWN_MODIFIED_CLEANUP_UTIL6_ORPHANS_CHECKSUM) {
+        return Ok(());
+    }
+    if !table_exists(pool, "conversation_parts").await? {
         return Ok(());
     }
 

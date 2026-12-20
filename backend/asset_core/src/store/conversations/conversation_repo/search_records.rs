@@ -1,78 +1,110 @@
+use std::collections::HashMap;
+
+use sqlx::Row;
+
+use super::prefixes::{
+    query_part_index_by_id_key, query_sessions_by_binary_lookup, query_turns_by_id_key,
+};
 use super::*;
+use crate::backend::domain::conversations::id::{
+    derive_turn_id, format_canonical_session_id, parse_canonical_session_id_parts,
+    parse_session_id_prefix, SessionIdBytes, SessionIdTail,
+};
+use crate::backend::domain::conversations::triad::{merge_turn_triad, TriadPart};
+use crate::backend::domain::conversations::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
+use crate::backend::domain::TurnUsage;
+use crate::backend::store::conversations::three_tier::{
+    decode_turn_doc_row, decode_turn_qa_row, hydrate_parts_with_translations,
+    load_session_translations_map_sqlx,
+};
+
+fn parse_session_ids_json(session_ids_json: Option<&str>) -> Option<Vec<SessionIdBytes>> {
+    let raw = session_ids_json?;
+    let list: Vec<String> = serde_json::from_str(raw).unwrap_or_default();
+    Some(
+        list.into_iter()
+            .filter_map(|s| parse_canonical_session_id_parts(&s).map(|(h, _)| h))
+            .collect(),
+    )
+}
+
+fn kind_from_tables(tables: ConversationRecordTables) -> ConversationRecordKind {
+    if tables.is_web {
+        ConversationRecordKind::Web
+    } else {
+        ConversationRecordKind::Session
+    }
+}
 
 pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
     pool: &SqlitePool,
     tables: ConversationRecordTables,
     fragment: &str,
 ) -> StoreResult<BTreeSet<String>> {
-    let (session_lower, session_upper) =
-        conversation_id_fragment_range(tables.session_id_prefix, fragment);
-    let (turn_lower, turn_upper) = conversation_id_fragment_range(tables.turn_id_prefix, fragment);
-    let (part_clause, part_low_bytes, part_high_bytes) =
-        if let Some(parsed) = crate::backend::domain::parse_id_key_prefix(fragment) {
-            match parsed.lookup {
-                crate::backend::domain::IdKeyLookup::Exact(exact) => (
-                    "p.id_key = ?5 AND (?6 IS NULL OR 1 = 1)",
-                    Some(exact.to_vec()),
-                    None,
-                ),
-                crate::backend::domain::IdKeyLookup::Range {
-                    low,
-                    high: Some(high),
-                } => (
-                    "p.id_key >= ?5 AND p.id_key < ?6",
-                    Some(low.to_vec()),
-                    Some(high.to_vec()),
-                ),
-                crate::backend::domain::IdKeyLookup::Range { low, high: None } => (
-                    "p.id_key >= ?5 AND (?6 IS NULL OR 1 = 1)",
-                    Some(low.to_vec()),
-                    None,
-                ),
+    let kind = kind_from_tables(tables);
+    let mut candidate_bytes: BTreeSet<SessionIdBytes> = BTreeSet::new();
+
+    if let Some((sess_lookup, _, _)) = parse_session_id_prefix(fragment) {
+        for (head, _, _) in query_sessions_by_binary_lookup(pool, kind, &sess_lookup, 200).await? {
+            candidate_bytes.insert(head);
+        }
+    }
+    if let Some(parsed) = crate::backend::domain::parse_id_key_prefix(fragment) {
+        for (_, sid, _) in
+            query_turns_by_id_key(pool, kind, &parsed.lookup, &parsed.normalized_hex, 200).await?
+        {
+            if let Some((head, _)) = parse_canonical_session_id_parts(&sid) {
+                candidate_bytes.insert(head);
             }
-        } else {
-            (
-                "0 = 1 AND (?5 IS NULL OR 1 = 1) AND (?6 IS NULL OR 1 = 1)",
-                None,
-                None,
-            )
-        };
-    let query = format!(
-        r#"
-        SELECT session_id FROM (
-            SELECT s.id AS session_id
-            FROM {sessions} s
-            WHERE s.missing = 0 AND s.id >= ?1 AND s.id < ?2
-            UNION
-            SELECT t.session_id
-            FROM {turns} t
-            JOIN {sessions} s ON s.id = t.session_id
-            WHERE s.missing = 0 AND t.id >= ?3 AND t.id < ?4
-            UNION
-            SELECT t.session_id
-            FROM {parts} p
-            JOIN {turns} t ON t.id = p.turn_id
-            JOIN {sessions} s ON s.id = t.session_id
-            WHERE s.missing = 0 AND {part_clause}
-        )
-        "#,
-        sessions = tables.sessions,
-        turns = tables.turns,
-        parts = tables.parts,
-        part_clause = part_clause,
-    );
-    let builder = sqlx::query_scalar::<_, String>(AssertSqlSafe(query))
-        .bind(session_lower)
-        .bind(session_upper)
-        .bind(turn_lower)
-        .bind(turn_upper);
-    let rows = builder
-        .bind(part_low_bytes)
-        .bind(part_high_bytes)
-        .fetch_all(pool)
-        .await
-        .map_err(StoreError::external)?;
-    Ok(rows.into_iter().collect())
+        }
+        for (sid, turn_id, part_index, _) in
+            query_part_index_by_id_key(pool, kind, &parsed.lookup, 200).await?
+        {
+            let full_id = crate::backend::domain::conversations::id::derive_part_id(
+                tables.part_id_prefix,
+                &turn_id,
+                part_index,
+            );
+            let hash_part = full_id
+                .strip_prefix(&format!("{}-", tables.part_id_prefix))
+                .unwrap_or(&full_id);
+            if hash_part.starts_with(&parsed.normalized_hex) {
+                if let Some((head, _)) = parse_canonical_session_id_parts(&sid) {
+                    candidate_bytes.insert(head);
+                }
+            }
+        }
+    }
+
+    let mut verified = BTreeSet::new();
+    let all_candidates: Vec<SessionIdBytes> = candidate_bytes.into_iter().collect();
+    for chunk in all_candidates.chunks(200) {
+        let mut qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+            "SELECT session_id, id_hash_tail FROM {} WHERE missing = 0 AND session_id IN (",
+            tables.sessions
+        ));
+        let mut sep = qb.separated(", ");
+        for head in chunk {
+            sep.push_bind(head.as_slice());
+        }
+        sep.push_unseparated(")");
+        let rows = qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?;
+        for row in rows {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+            if let (Ok(head), Ok(tail)) = (
+                SessionIdBytes::try_from(sid_vec.as_slice()),
+                SessionIdTail::try_from(tail_vec.as_slice()),
+            ) {
+                verified.insert(format_canonical_session_id(kind, &head, &tail));
+            }
+        }
+    }
+    Ok(verified)
 }
 
 pub(super) async fn load_search_sessions_sqlx(
@@ -82,38 +114,226 @@ pub(super) async fn load_search_sessions_sqlx(
     source_id: Option<&str>,
     session_ids_json: Option<&str>,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
-    let query = format!(
-        r#"
-        SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, {project_path_expr} AS project_path,
-               s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
-               s.missing, s.created_at, s.imported_at,
-               {session_metadata_expr}
-               (
-                   SELECT COUNT(*)
-                   FROM {turns} t
-                   WHERE t.session_id = s.id
-               ) AS turn_count
-        FROM {sessions} s
-        WHERE (?1 IS NULL OR s.adapter_id = ?1)
-          AND (?2 IS NULL OR s.source_id = ?2)
-          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
-        ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
-        "#,
+    let kind = kind_from_tables(tables);
+    let filter_bytes = parse_session_ids_json(session_ids_json);
+    if matches!(filter_bytes.as_deref(), Some([])) {
+        return Ok(Vec::new());
+    }
+
+    let mut qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+        "SELECT s.session_id, s.id_hash_tail, s.source_id, s.adapter_id, s.external_id, \
+                s.title, {project_path_expr} AS project_path, s.started_at, s.updated_at, \
+                s.source_locator, s.source_fingerprint, s.missing, s.created_at, s.imported_at, \
+                {session_metadata_expr} s.turn_count, \
+                {latest_prompt_expr} AS latest_prompt \
+         FROM {sessions} s WHERE 1 = 1 ",
         sessions = tables.sessions,
         project_path_expr = tables.session_project_path_expr,
         session_metadata_expr = tables.session_metadata_expr,
-        turns = tables.turns,
-    );
-    let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(AssertSqlSafe(query))
-        .bind(adapter_id)
-        .bind(source_id)
-        .bind(session_ids_json)
+        latest_prompt_expr = if tables.is_web {
+            "NULL"
+        } else {
+            "s.latest_prompt_preview"
+        },
+    ));
+    if let Some(a) = adapter_id {
+        qb.push("AND s.adapter_id = ").push_bind(a).push(" ");
+    }
+    if let Some(src) = source_id {
+        qb.push("AND s.source_id = ").push_bind(src).push(" ");
+    }
+    if let Some(ref ids) = filter_bytes {
+        qb.push("AND s.session_id IN (");
+        let mut sep = qb.separated(", ");
+        for sid in ids {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(") ");
+    }
+    qb.push("ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC");
+
+    let rows = qb
+        .build()
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
-    rows.into_iter()
-        .map(ConversationSessionListItemRow::into_item)
-        .collect()
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) else {
+            continue;
+        };
+        let id = format_canonical_session_id(kind, &head, &tail);
+        let turn_count: i64 = row.try_get("turn_count").map_err(StoreError::external)?;
+        let session = ConversationSession {
+            id,
+            source_id: row.try_get("source_id").map_err(StoreError::external)?,
+            adapter_id: row.try_get("adapter_id").map_err(StoreError::external)?,
+            external_id: row.try_get("external_id").map_err(StoreError::external)?,
+            title: row.try_get("title").map_err(StoreError::external)?,
+            project_path: row.try_get("project_path").map_err(StoreError::external)?,
+            started_at: row.try_get("started_at").map_err(StoreError::external)?,
+            updated_at: row.try_get("updated_at").map_err(StoreError::external)?,
+            source_locator: row
+                .try_get("source_locator")
+                .map_err(StoreError::external)?,
+            source_fingerprint: row
+                .try_get("source_fingerprint")
+                .map_err(StoreError::external)?,
+            missing: row
+                .try_get::<i64, _>("missing")
+                .map_err(StoreError::external)?
+                != 0,
+            created_at: row.try_get("created_at").map_err(StoreError::external)?,
+            imported_at: row.try_get("imported_at").map_err(StoreError::external)?,
+            execution_origin: row
+                .try_get::<Option<String>, _>("execution_origin")
+                .map_err(StoreError::external)?
+                .unwrap_or_else(|| "user".to_string()),
+            execution_purpose: row
+                .try_get("execution_purpose")
+                .map_err(StoreError::external)?,
+            user_visible: row
+                .try_get::<Option<i64>, _>("user_visible")
+                .map_err(StoreError::external)?
+                .map(|v| v != 0)
+                .unwrap_or(true),
+            last_cwd: row.try_get("last_cwd").map_err(StoreError::external)?,
+        };
+        let latest_prompt: Option<String> =
+            row.try_get("latest_prompt").map_err(StoreError::external)?;
+        out.push(ConversationSessionListItem {
+            session,
+            short_id: String::new(),
+            turn_count: usize::try_from(turn_count).unwrap_or(0),
+            latest_prompt: latest_prompt.filter(|s| !s.is_empty()),
+            window_turn_count: None,
+            window_start_turn_index: None,
+            window_start_prompt: None,
+            window_end_turn_index: None,
+            window_end_prompt: None,
+            model_tags: Vec::new(),
+        });
+    }
+    Ok(out)
+}
+
+async fn load_scoped_three_tier_rows(
+    pool: &SqlitePool,
+    tables: ConversationRecordTables,
+    adapter_id: Option<&str>,
+    source_id: Option<&str>,
+    session_ids_json: Option<&str>,
+) -> StoreResult<(
+    Vec<sqlx::sqlite::SqliteRow>,
+    HashMap<(SessionIdBytes, i64), TurnQaV1>,
+    HashMap<(SessionIdBytes, i64), TurnDocV1>,
+)> {
+    let filter_bytes = parse_session_ids_json(session_ids_json);
+    if matches!(filter_bytes.as_deref(), Some([])) {
+        return Ok((Vec::new(), HashMap::new(), HashMap::new()));
+    }
+    let usage_col = if tables.is_web {
+        "NULL AS usage_json"
+    } else {
+        "t.usage_json"
+    };
+    let mut qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+        "SELECT t.session_id, s.id_hash_tail, s.adapter_id, t.turn_index, \
+                t.parent_turn_idx, t.prompt_kind, t.prompt_tag, t.turn_kind, \
+                t.agent_role, t.title, t.started_at, t.ended_at, t.model, \
+                t.imported_at, {usage_col} \
+         FROM {} t JOIN {} s ON s.session_id = t.session_id WHERE 1 = 1 ",
+        tables.turns, tables.sessions
+    ));
+    if let Some(a) = adapter_id {
+        qb.push("AND s.adapter_id = ").push_bind(a).push(" ");
+    }
+    if let Some(src) = source_id {
+        qb.push("AND s.source_id = ").push_bind(src).push(" ");
+    }
+    if let Some(ref ids) = filter_bytes {
+        qb.push("AND s.session_id IN (");
+        let mut sep = qb.separated(", ");
+        for sid in ids {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(") ");
+    }
+    qb.push("ORDER BY t.session_id ASC, t.turn_index ASC");
+    let turn_rows = qb
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
+    if turn_rows.is_empty() {
+        return Ok((turn_rows, HashMap::new(), HashMap::new()));
+    }
+
+    let mut session_set: BTreeSet<SessionIdBytes> = BTreeSet::new();
+    for row in &turn_rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        if let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) {
+            session_set.insert(head);
+        }
+    }
+    let session_list: Vec<SessionIdBytes> = session_set.into_iter().collect();
+
+    let mut qa_map = HashMap::new();
+    let mut doc_map = HashMap::new();
+    for chunk in session_list.chunks(200) {
+        let mut qa_qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+            "SELECT session_id, turn_index, codec, qa_blob FROM {} WHERE session_id IN (",
+            tables.qa
+        ));
+        let mut sep = qa_qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        for row in qa_qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+                continue;
+            };
+            let idx: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+            qa_map.insert((head, idx), decode_turn_qa_row(&row)?);
+        }
+
+        let mut doc_qb = sqlx::QueryBuilder::<Sqlite>::new(format!(
+            "SELECT session_id, turn_index, codec, doc_blob FROM {} WHERE session_id IN (",
+            tables.docs
+        ));
+        let mut sep = doc_qb.separated(", ");
+        for sid in chunk {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(")");
+        for row in doc_qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?
+        {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            let Ok(head) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+                continue;
+            };
+            let idx: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+            doc_map.insert((head, idx), decode_turn_doc_row(&row)?);
+        }
+    }
+
+    Ok((turn_rows, qa_map, doc_map))
 }
 
 /// 检索水合直接按会话装载轮次（按 `turn_index` 排序），不再构造任何分组壳。
@@ -124,33 +344,57 @@ pub(super) async fn load_search_turns_sqlx(
     source_id: Option<&str>,
     session_ids_json: Option<&str>,
 ) -> StoreResult<BTreeMap<String, Vec<ConversationTurn>>> {
-    let query = format!(
-        r#"
-        SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
-               t.started_at, t.ended_at, t.model, t.imported_at
-        FROM {turns} t
-        JOIN {sessions} s ON s.id = t.session_id
-        WHERE (?1 IS NULL OR s.adapter_id = ?1)
-          AND (?2 IS NULL OR s.source_id = ?2)
-          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
-        ORDER BY t.session_id ASC, t.turn_index ASC, t.id ASC
-        "#,
-        turns = tables.turns,
-        sessions = tables.sessions,
-    );
-    let rows = sqlx::query_as::<_, ConversationTurnRow>(AssertSqlSafe(query))
-        .bind(adapter_id)
-        .bind(source_id)
-        .bind(session_ids_json)
-        .fetch_all(pool)
-        .await
-        .map_err(StoreError::external)?;
-
+    let kind = kind_from_tables(tables);
+    let turn_prefix = tables.turn_id_prefix.trim_end_matches('-');
+    let (turn_rows, mut qa_map, mut doc_map) =
+        load_scoped_three_tier_rows(pool, tables, adapter_id, source_id, session_ids_json).await?;
     let mut turns_by_session = BTreeMap::<String, Vec<ConversationTurn>>::new();
-    for row in rows {
-        let turn = row.into_turn();
+    for row in turn_rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) else {
+            continue;
+        };
+        let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+        let canonical_sid = format_canonical_session_id(kind, &head, &tail);
+        let turn_id = derive_turn_id(turn_prefix, &canonical_sid, turn_index);
+        let parent_turn_idx: Option<i64> = row
+            .try_get("parent_turn_idx")
+            .map_err(StoreError::external)?;
+        let parent_turn_id =
+            parent_turn_idx.map(|i| derive_turn_id(turn_prefix, &canonical_sid, i));
+        let qa = qa_map.remove(&(head, turn_index)).unwrap_or_default();
+        let doc = doc_map.remove(&(head, turn_index)).unwrap_or_default();
+        let process = doc
+            .process
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .and_then(|p| serde_json::to_string(p).ok());
+        let usage_json: Option<String> = row.try_get("usage_json").map_err(StoreError::external)?;
+        let turn = ConversationTurn {
+            id: turn_id,
+            session_id: canonical_sid.clone(),
+            turn_index,
+            prompt: qa.p,
+            title: row.try_get("title").map_err(StoreError::external)?,
+            started_at: row.try_get("started_at").map_err(StoreError::external)?,
+            ended_at: row.try_get("ended_at").map_err(StoreError::external)?,
+            imported_at: row.try_get("imported_at").map_err(StoreError::external)?,
+            model: row.try_get("model").map_err(StoreError::external)?,
+            process,
+            response: qa.r,
+            turn_kind: row.try_get("turn_kind").map_err(StoreError::external)?,
+            agent_role: row.try_get("agent_role").map_err(StoreError::external)?,
+            parent_turn_id,
+            usage: usage_json.as_deref().and_then(TurnUsage::decode_json),
+            prompt_kind: row.try_get("prompt_kind").map_err(StoreError::external)?,
+            prompt_tag: row.try_get("prompt_tag").map_err(StoreError::external)?,
+        };
         turns_by_session
-            .entry(turn.session_id.clone())
+            .entry(canonical_sid)
             .or_default()
             .push(turn);
     }
@@ -164,103 +408,50 @@ pub(super) async fn load_search_parts_sqlx(
     source_id: Option<&str>,
     session_ids_json: Option<&str>,
 ) -> StoreResult<BTreeMap<String, Vec<ConversationPart>>> {
-    let turn_query = format!(
-        r#"
-        SELECT t.id, s.adapter_id, t.prompt, t.process, t.response
-        FROM {turns} t
-        JOIN {sessions} s ON s.id = t.session_id
-        WHERE (?1 IS NULL OR s.adapter_id = ?1)
-          AND (?2 IS NULL OR s.source_id = ?2)
-          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
-        ORDER BY t.session_id ASC, t.turn_index ASC, t.id ASC
-        "#,
-        turns = tables.turns,
-        sessions = tables.sessions,
-    );
-    let turn_rows = sqlx::query_as::<_, (String, String, String, Option<String>, Option<String>)>(
-        AssertSqlSafe(turn_query),
-    )
-    .bind(adapter_id)
-    .bind(source_id)
-    .bind(session_ids_json)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
-
-    let is_web = tables.parts == "web_record_parts";
-    let attrs_expr = if is_web { "NULL" } else { "p.attrs_json" };
-    let prefix = if is_web {
-        "web-record-part"
-    } else {
-        "conversation-part"
-    };
-
-    // 会话 → 轮次 → 零件定向驱动：零件表只有 turn_id 索引，
-    // 零件驱动会退化成"扫描全部零件"，一次搜索水合就要数秒。
-    let part_query = format!(
-        r#"
-        SELECT p.turn_id, p.part_index, p.kind, p.content, {attrs_expr} AS attrs_json, p.translated_text
-        FROM {sessions} s
-        CROSS JOIN {turns} t ON t.session_id = s.id
-        CROSS JOIN {parts} p ON p.turn_id = t.id
-        WHERE (?1 IS NULL OR s.adapter_id = ?1)
-          AND (?2 IS NULL OR s.source_id = ?2)
-          AND (?3 IS NULL OR s.id IN (SELECT value FROM json_each(?3)))
-        ORDER BY p.turn_id ASC, p.part_index ASC
-        "#,
-        parts = tables.parts,
-        turns = tables.turns,
-        sessions = tables.sessions,
-        attrs_expr = attrs_expr,
-    );
-    let part_rows = sqlx::query_as::<
-        _,
-        (
-            String,
-            i64,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ),
-    >(AssertSqlSafe(part_query))
-    .bind(adapter_id)
-    .bind(source_id)
-    .bind(session_ids_json)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
-
-    let mut triad_parts_by_turn =
-        BTreeMap::<String, Vec<crate::backend::domain::conversations::triad::TriadPart>>::new();
-    for (turn_id, part_index, kind, content, attrs_json, translated_text) in part_rows {
-        triad_parts_by_turn.entry(turn_id).or_default().push(
-            crate::backend::domain::conversations::triad::TriadPart {
-                part_index,
-                kind,
-                content,
-                attrs_json,
-                translated_text,
-            },
-        );
-    }
-
+    let kind = kind_from_tables(tables);
+    let turn_prefix = tables.turn_id_prefix.trim_end_matches('-');
+    let (turn_rows, mut qa_map, mut doc_map) =
+        load_scoped_three_tier_rows(pool, tables, adapter_id, source_id, session_ids_json).await?;
+    let mut translations_by_session: HashMap<SessionIdBytes, HashMap<[u8; 32], String>> =
+        HashMap::new();
     let mut parts_by_turn = BTreeMap::<String, Vec<ConversationPart>>::new();
-    for (turn_id, turn_adapter_id, prompt, process_json, response) in turn_rows {
-        let t_parts = triad_parts_by_turn.remove(&turn_id).unwrap_or_default();
-        let process = process_json.as_deref().and_then(|s| {
-            serde_json::from_str::<crate::backend::domain::conversations::triad::TurnProcess>(s)
-                .ok()
-        });
-        let restored = crate::backend::domain::conversations::triad::merge_turn_triad(
+
+    for row in turn_rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let (Ok(head), Ok(tail)) = (
+            SessionIdBytes::try_from(sid_vec.as_slice()),
+            SessionIdTail::try_from(tail_vec.as_slice()),
+        ) else {
+            continue;
+        };
+        let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+        let turn_adapter_id: String = row.try_get("adapter_id").map_err(StoreError::external)?;
+        let canonical_sid = format_canonical_session_id(kind, &head, &tail);
+        let turn_id = derive_turn_id(turn_prefix, &canonical_sid, turn_index);
+        let qa = qa_map.remove(&(head, turn_index)).unwrap_or_default();
+        let doc = doc_map.remove(&(head, turn_index)).unwrap_or_default();
+        let triad_parts: Vec<TriadPart> = doc
+            .parts
+            .iter()
+            .map(StoredTurnPart::to_triad_part)
+            .collect();
+        let mut restored = merge_turn_triad(
             &turn_adapter_id,
-            prefix,
+            tables.part_id_prefix,
             &turn_id,
-            &prompt,
-            process.as_ref(),
-            response.as_deref(),
-            &t_parts,
+            &qa.p,
+            doc.process.as_ref(),
+            qa.r.as_deref(),
+            &triad_parts,
         );
+        if let std::collections::hash_map::Entry::Vacant(e) = translations_by_session.entry(head) {
+            let map = load_session_translations_map_sqlx(pool, kind, &head).await?;
+            e.insert(map);
+        }
+        if let Some(trans) = translations_by_session.get(&head) {
+            hydrate_parts_with_translations(&mut restored, trans);
+        }
         parts_by_turn.insert(turn_id, restored);
     }
 

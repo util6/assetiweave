@@ -1,5 +1,8 @@
 use super::*;
 use crate::backend::domain::derive_turn_id;
+use crate::backend::store::test_support::{
+    load_canonical_session_id_by_external_sqlx, open_pre_492_pool,
+};
 use crate::backend::store::{load_conversation_session_detail_sqlx, open_migrated_pool, Database};
 use uuid::Uuid;
 
@@ -221,20 +224,11 @@ fn legacy_acceptance_turns() -> Vec<LegacyTurnFixture> {
     ]
 }
 
-fn anchor_parts(
-    parts: &[crate::backend::domain::ConversationPart],
-) -> Vec<&crate::backend::domain::ConversationPart> {
-    parts
-        .iter()
-        .filter(|part| part.kind == crate::backend::domain::ConversationPartKind::Subagent)
-        .collect()
-}
-
 #[tokio::test]
 async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     let db_path = temp_db_path("acceptance");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pre_pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pre_pool;
     let turn_ids = seed_legacy_parent(pool, &legacy_acceptance_turns()).await;
     // 子代理 A 有留存零件；B 完全没拆出 parts（存量库里有 61 个这样的轮次）；C 只有过程节点。
     insert_part(pool, &turn_ids[1], 1, "codex.reasoning", "先读一下父工单").await;
@@ -249,8 +243,90 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     assert_eq!(report.folded_pseudo_turn_count, 6);
     assert_eq!(report.failed_session_count, 0);
 
-    // 1. 父会话从 8 个物理轮次收敛为 2 个真实人类轮次。
-    let detail = load_conversation_session_detail_sqlx(pool, "parent-session-id")
+    // 1. 先在折算后的 pre-#492 表上验证锚点、子会话数量与幂等性。
+    let parent_turn_0_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_turns WHERE session_id = 'parent-session-id' AND turn_index = 0",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("parent turn 0 id");
+    assert_eq!(
+        parent_turn_0_id,
+        derive_turn_id("conversation-turn", "parent-session-id", 0)
+    );
+    let anchor_rows: Vec<(i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT part_index, content, attrs_json FROM conversation_parts \
+         WHERE turn_id = ?1 AND kind = 'subagent' ORDER BY part_index",
+    )
+    .bind(&parent_turn_0_id)
+    .fetch_all(pool)
+    .await
+    .expect("load anchors");
+    assert_eq!(anchor_rows.len(), 3, "3 个子代理各留一个锚点");
+    let mut legacy_child_ids = Vec::new();
+    for (index, (_, content, attrs_raw)) in anchor_rows.iter().enumerate() {
+        let attrs: serde_json::Value =
+            serde_json::from_str(attrs_raw.as_deref().unwrap_or("{}")).expect("anchor attrs");
+        let child_id = attrs
+            .get("child_session_id")
+            .and_then(|value| value.as_str())
+            .expect("anchor must carry child_session_id")
+            .to_string();
+        assert!(child_id.starts_with("conversation-session-"));
+        assert_eq!(
+            attrs
+                .get("child_external_id")
+                .and_then(|value| value.as_str()),
+            Some(format!("{PARENT_EXTERNAL_ID}:subagent:legacy-{}", index + 1).as_str())
+        );
+        assert_eq!(
+            attrs.get("spawn_anchor").and_then(|value| value.as_str()),
+            Some("#T1")
+        );
+        assert!(content
+            .as_deref()
+            .is_some_and(|text| text.contains("[委派任务]") && text.contains("[汇报结论]")));
+        let child_turns: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
+                .bind(&child_id)
+                .fetch_one(pool)
+                .await
+                .expect("count child turns");
+        assert!(child_turns > 0, "子会话必须保留自己的轮次: {child_id}");
+        legacy_child_ids.push(child_id);
+    }
+    assert_eq!(
+        legacy_child_ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        3,
+        "锚点必须指向 3 个互不相同的子会话"
+    );
+
+    // 幂等：抹掉一次性标记后重跑，轮次主键、子会话数量与零件数量完全不变。
+    let snapshot = snapshot_shape(pool).await;
+    clear_fold_marker(pool).await;
+    let second = fold_legacy_subagent_pseudo_turns(pool)
+        .await
+        .expect("second fold");
+    assert_eq!(second.folded_session_count, 0);
+    assert_eq!(second.folded_subagent_session_count, 0);
+    assert_eq!(snapshot_shape(pool).await, snapshot);
+    pre_pool.close().await;
+
+    // 2. 经 #492 三层收敛后通过公开读写 API 验证父子会话完整可读。
+    let database = Database::open_async(&db_path).await.expect("converge db");
+    let pool = database.pool();
+    let parent_canonical = load_canonical_session_id_by_external_sqlx(
+        pool,
+        crate::backend::domain::ConversationRecordKind::Session,
+        PARENT_EXTERNAL_ID,
+    )
+    .await
+    .expect("resolve converged parent");
+    let detail = load_conversation_session_detail_sqlx(pool, &parent_canonical)
         .await
         .expect("load parent detail");
     let parent_turns: Vec<_> = detail.turns.iter().map(|detail| &detail.turn).collect();
@@ -270,71 +346,6 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
         Some("最终回答：父工单已完整落地。"),
         "最后一个续接轮的回答必须提升为父轮次的正式回答"
     );
-    assert_eq!(
-        parent_turns[0].id,
-        derive_turn_id("conversation-turn", "parent-session-id", 0)
-    );
-
-    // 2. 父轮次内嵌 3 个委派锚点，且各自绑定有效的子会话主键。
-    let first_turn_parts = detail
-        .turns
-        .iter()
-        .find(|detail| detail.turn.turn_index == 0)
-        .map(|detail| detail.parts.as_slice())
-        .expect("first turn");
-    let anchors = anchor_parts(first_turn_parts);
-    assert_eq!(anchors.len(), 3, "3 个子代理各留一个锚点");
-    let mut child_ids = Vec::new();
-    for (index, anchor) in anchors.iter().enumerate() {
-        let attrs: serde_json::Value = sqlx::query_scalar(
-            "SELECT attrs_json FROM conversation_parts WHERE turn_id = ?1 \
-             AND part_index = ?2",
-        )
-        .bind(&parent_turns[0].id)
-        .bind(anchor.part_index)
-        .fetch_one(pool)
-        .await
-        .map(|raw: Option<String>| {
-            serde_json::from_str(raw.as_deref().unwrap_or("{}")).expect("anchor attrs")
-        })
-        .expect("load anchor attrs");
-        let child_id = attrs
-            .get("child_session_id")
-            .and_then(|value| value.as_str())
-            .expect("anchor must carry child_session_id")
-            .to_string();
-        assert!(child_id.starts_with("conversation-session-"));
-        assert_eq!(
-            attrs
-                .get("child_external_id")
-                .and_then(|value| value.as_str()),
-            Some(format!("{PARENT_EXTERNAL_ID}:subagent:legacy-{}", index + 1).as_str())
-        );
-        assert_eq!(
-            attrs.get("spawn_anchor").and_then(|value| value.as_str()),
-            Some("#T1")
-        );
-        assert!(anchor
-            .text
-            .as_deref()
-            .is_some_and(|text| text.contains("[委派任务]") && text.contains("[汇报结论]")));
-        assert_eq!(
-            anchor.content_card.as_ref().map(|card| card.kind.as_str()),
-            Some("subagent")
-        );
-        child_ids.push(child_id);
-    }
-    assert_eq!(
-        child_ids
-            .iter()
-            .cloned()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        3,
-        "锚点必须指向 3 个互不相同的子会话"
-    );
-
-    // 3. 每个子会话都是隐藏的独立会话，第 1 轮完整保留委派 Prompt / 工具链 / 汇报。
     let expected_prompts = [
         "You are teamwork_orchestrator. 落地父工单 #159。",
         "You are teamwork_explorer. 调查会话折叠。",
@@ -345,8 +356,16 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
         "调查报告：仅在存储层有折算入口。",
         "复查结论：幂等通过。",
     ];
-    for (index, child_id) in child_ids.iter().enumerate() {
-        let child = load_conversation_session_detail_sqlx(pool, child_id)
+    for index in 0..3 {
+        let child_ext = format!("{PARENT_EXTERNAL_ID}:subagent:legacy-{}", index + 1);
+        let child_canonical = load_canonical_session_id_by_external_sqlx(
+            pool,
+            crate::backend::domain::ConversationRecordKind::Session,
+            &child_ext,
+        )
+        .await
+        .expect("resolve converged child");
+        let child = load_conversation_session_detail_sqlx(pool, &child_canonical)
             .await
             .expect("load child detail");
         assert!(!child.session.user_visible, "子代理会话不得出现在顶层列表");
@@ -368,26 +387,19 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
                 .and_then(|value| value.as_str()),
             Some("parent-session-id")
         );
-
-        let child_turns: Vec<_> = child.turns.iter().map(|detail| &detail.turn).collect();
-        assert_eq!(child_turns.len(), 1, "子会话只有 #T1");
-        assert_eq!(child_turns[0].turn_index, 0);
-        assert_eq!(child_turns[0].prompt, expected_prompts[index]);
+        assert_eq!(child.turns.len(), 1, "子会话只有 #T1");
+        assert_eq!(child.turns[0].turn.turn_index, 0);
+        assert_eq!(child.turns[0].turn.prompt, expected_prompts[index]);
         assert_eq!(
-            child_turns[0].response.as_deref(),
+            child.turns[0].turn.response.as_deref(),
             Some(expected_responses[index])
         );
         assert!(
-            child_turns[0].turn_kind.is_none(),
+            child.turns[0].turn.turn_kind.is_none(),
             "子会话首轮不再标记为伪 subagent 轮次"
         );
-        let child_parts: Vec<_> = child
-            .turns
-            .iter()
-            .flat_map(|question| question.parts.iter())
-            .collect();
         assert!(
-            child_parts.iter().any(|part| {
+            child.turns[0].parts.iter().any(|part| {
                 part.command.as_deref().is_some_and(|command| {
                     command.contains("cargo test") || command.contains("rg -n")
                 })
@@ -396,7 +408,6 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
         );
     }
 
-    // 4. 顶层会话列表只返回父会话。
     let sessions = crate::backend::store::list_conversation_sessions_filtered_sqlx(
         pool,
         crate::backend::store::ConversationSessionListFilter {
@@ -407,31 +418,8 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     .await
     .expect("list sessions");
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0].session.id, "parent-session-id");
+    assert_eq!(sessions[0].session.id, parent_canonical);
     assert_eq!(sessions[0].turn_count, 2);
-
-    // 5. 折算只改事实：父会话留下真实人类提问（turn_count == 2），
-    //    每个子会话保留自己的轮次与零件；派生索引由消费者按需重算，
-    //    折算本身不写任何索引（ADR-0023）。
-    for child_id in &child_ids {
-        let child_turns: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
-                .bind(child_id)
-                .fetch_one(pool)
-                .await
-                .expect("count child turns");
-        assert!(child_turns > 0, "子会话必须保留自己的轮次: {child_id}");
-    }
-
-    // 6. 幂等：抹掉一次性标记后重跑，轮次主键、子会话数量与零件数量完全不变。
-    let snapshot = snapshot_shape(pool).await;
-    clear_fold_marker(pool).await;
-    let second = fold_legacy_subagent_pseudo_turns(pool)
-        .await
-        .expect("second fold");
-    assert_eq!(second.folded_session_count, 0);
-    assert_eq!(second.folded_subagent_session_count, 0);
-    assert_eq!(snapshot_shape(pool).await, snapshot);
 
     drop(database);
     cleanup_database(&db_path);
@@ -473,8 +461,8 @@ async fn snapshot_shape(pool: &sqlx::SqlitePool) -> Shape {
 #[tokio::test]
 async fn fold_is_short_circuited_by_the_once_marker() {
     let db_path = temp_db_path("marker");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pool;
     seed_legacy_parent(pool, &legacy_acceptance_turns()).await;
 
     let first = fold_legacy_subagent_pseudo_turns(pool)
@@ -488,15 +476,15 @@ async fn fold_is_short_circuited_by_the_once_marker() {
     assert!(second.skipped_already_done);
     assert_eq!(second.folded_session_count, 0);
 
-    drop(database);
+    pool.close().await;
     cleanup_database(&db_path);
 }
 
 #[tokio::test]
 async fn marker_short_circuits_permanently_even_after_new_sessions_arrive() {
     let db_path = temp_db_path("late-arrival");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pool;
     seed_legacy_parent(pool, &legacy_acceptance_turns()).await;
     let first = fold_legacy_subagent_pseudo_turns(pool)
         .await
@@ -581,15 +569,15 @@ async fn marker_short_circuits_permanently_even_after_new_sessions_arrive() {
     .expect("lookup legacy-4 child");
     assert!(legacy_four.is_some(), "新子会话不得覆盖旧子会话主键");
 
-    drop(database);
+    pool.close().await;
     cleanup_database(&db_path);
 }
 
 #[tokio::test]
 async fn first_generation_marker_without_data_generation_short_circuits_immediately() {
     let db_path = temp_db_path("legacy-marker");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pool;
     seed_legacy_parent(pool, &legacy_acceptance_turns()).await;
     sqlx::query(
         "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
@@ -621,15 +609,15 @@ async fn first_generation_marker_without_data_generation_short_circuits_immediat
         "命中旧版 done 标记时不得回写 app_settings"
     );
 
-    drop(database);
+    pool.close().await;
     cleanup_database(&db_path);
 }
 
 #[tokio::test]
 async fn session_starting_with_a_pseudo_turn_still_folds() {
     let db_path = temp_db_path("orphan-first");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pre_pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pre_pool;
     seed_legacy_parent(
         pool,
         &[
@@ -654,8 +642,18 @@ async fn session_starting_with_a_pseudo_turn_still_folds() {
         .expect("fold orphan-first session");
     assert_eq!(report.folded_session_count, 1);
     assert_eq!(report.folded_subagent_session_count, 1);
+    pre_pool.close().await;
 
-    let detail = load_conversation_session_detail_sqlx(pool, "parent-session-id")
+    let database = Database::open_async(&db_path).await.expect("converge db");
+    let pool = database.pool();
+    let parent_canonical = load_canonical_session_id_by_external_sqlx(
+        pool,
+        crate::backend::domain::ConversationRecordKind::Session,
+        PARENT_EXTERNAL_ID,
+    )
+    .await
+    .expect("resolve converged parent");
+    let detail = load_conversation_session_detail_sqlx(pool, &parent_canonical)
         .await
         .expect("load parent detail");
     let turns: Vec<_> = detail.turns.iter().map(|detail| &detail.turn).collect();
@@ -673,8 +671,8 @@ async fn session_starting_with_a_pseudo_turn_still_folds() {
 #[tokio::test]
 async fn flat_subagent_sessions_are_hidden_and_marked_as_subagent() {
     let db_path = temp_db_path("flat-subagent");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pool;
     seed_legacy_parent(
         pool,
         &[LegacyTurnFixture {
@@ -749,15 +747,15 @@ async fn flat_subagent_sessions_are_hidden_and_marked_as_subagent() {
         .expect("second converge");
     assert_eq!(second.converged_subagent_session_count, 0, "收敛必须幂等");
 
-    drop(database);
+    pool.close().await;
     cleanup_database(&db_path);
 }
 
 #[tokio::test]
 async fn sessions_without_pseudo_turns_are_left_untouched() {
     let db_path = temp_db_path("noop");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pool;
     seed_legacy_parent(
         pool,
         &[
@@ -784,7 +782,7 @@ async fn sessions_without_pseudo_turns_are_left_untouched() {
     assert_eq!(report.folded_session_count, 0);
     assert_eq!(snapshot_shape(pool).await, before);
 
-    drop(database);
+    pool.close().await;
     cleanup_database(&db_path);
 }
 
@@ -792,18 +790,23 @@ async fn sessions_without_pseudo_turns_are_left_untouched() {
 async fn startup_hook_folds_legacy_rows_once() {
     let db_path = temp_db_path("startup");
     {
-        let database = Database::open_async(&db_path).await.expect("open database");
-        seed_legacy_parent(database.pool(), &legacy_acceptance_turns()).await;
-        database.pool().close().await;
+        let pre_pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+        seed_legacy_parent(&pre_pool, &legacy_acceptance_turns()).await;
+        pre_pool.close().await;
     }
 
     let pool = open_migrated_pool(&db_path).await.expect("reopen database");
-    let turn_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_turns WHERE session_id = 'parent-session-id'",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("count parent turns");
+    let (parent_sid, _) = crate::backend::domain::conversations::id::split_session_id_for_storage(
+        "parent-session-id",
+        SOURCE,
+        PARENT_EXTERNAL_ID,
+    );
+    let turn_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1")
+            .bind(parent_sid.as_slice())
+            .fetch_one(&pool)
+            .await
+            .expect("count parent turns");
     assert_eq!(turn_count, 2, "启动期钩子必须完成折算");
     let marker: Option<String> =
         sqlx::query_scalar("SELECT settings_json FROM app_settings WHERE settings_id = ?1")
@@ -855,8 +858,8 @@ async fn session_turn_usages(
 #[tokio::test]
 async fn fold_keeps_usage_without_double_counting_parent_and_child() {
     let db_path = temp_db_path("usage-attribution");
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
+    let pool = open_pre_492_pool(&db_path).await.expect("open pre-492 db");
+    let pool = &pool;
 
     let turns = vec![
         LegacyTurnFixture {
@@ -943,6 +946,6 @@ async fn fold_keeps_usage_without_double_counting_parent_and_child() {
     assert_eq!(host.input_tokens + child.input_tokens, 115);
     assert_eq!(host.output_tokens + child.output_tokens, 56);
 
-    drop(database);
+    pool.close().await;
     cleanup_database(&db_path);
 }

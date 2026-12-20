@@ -473,17 +473,34 @@ async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() 
     assert_eq!(crosstalk, 0, "sessions must never cross account streams");
 
     // 声明式卡片投影：reasoning 过程卡片落为 `process` 零件，回答落为 `answer` 零件。
-    let process_parts: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM web_record_parts WHERE kind = 'process'")
-            .fetch_one(bridge.service.pool())
-            .await
-            .expect("process parts");
-    let answered_turns: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM web_record_turns WHERE response IS NOT NULL AND response <> ''",
-    )
-    .fetch_one(bridge.service.pool())
-    .await
-    .expect("answered turns");
+    let doc_rows = sqlx::query("SELECT codec, doc_blob FROM web_record_turn_docs")
+        .fetch_all(bridge.service.pool())
+        .await
+        .expect("process doc rows");
+    let process_parts: usize = doc_rows
+        .iter()
+        .map(|row| {
+            asset_core::store::conversations::three_tier::decode_turn_doc_row(row)
+                .expect("decode web turn doc")
+                .parts
+                .iter()
+                .filter(|p| p.kind == "process")
+                .count()
+        })
+        .sum();
+    let qa_rows = sqlx::query("SELECT codec, qa_blob FROM web_record_turn_qa")
+        .fetch_all(bridge.service.pool())
+        .await
+        .expect("answered qa rows");
+    let answered_turns: usize = qa_rows
+        .iter()
+        .filter(|row| {
+            asset_core::store::conversations::three_tier::decode_turn_qa_row(row)
+                .expect("decode web turn qa")
+                .r
+                .is_some_and(|r| !r.is_empty())
+        })
+        .count();
     assert!(
         process_parts >= 2,
         "reasoning parts must be projected: {process_parts}"
@@ -678,16 +695,23 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
         .execute(pool)
         .await
         .expect("insert legacy stream");
-        sqlx::query(
-            "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
-             title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
-             VALUES (?1, ?2, 'gemini-web', ?3, 'legacy session', ?4, ?4, NULL, 'legacy-fp', 0, ?4, ?4)",
+        asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+            pool,
+            &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
+                kind: asset_core::domain::ConversationRecordKind::Web,
+                id_hint: &format!("{id}-session"),
+                source_id,
+                adapter_id: "gemini-web",
+                external_id: &format!("{id}-external"),
+                title: "legacy session",
+                started_at: Some(&now),
+                updated_at: Some(&now),
+                source_fingerprint: Some("legacy-fp"),
+                created_at: &now,
+                imported_at: &now,
+                ..Default::default()
+            },
         )
-        .bind(format!("{id}-session"))
-        .bind(source_id)
-        .bind(format!("{id}-external"))
-        .bind(&now)
-        .execute(pool)
         .await
         .expect("insert legacy session");
     }
@@ -940,14 +964,23 @@ async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells()
         .execute(pool)
         .await
         .expect("insert zombie stream");
-        sqlx::query(
-            "INSERT INTO web_record_sessions (id, source_id, adapter_id, external_id, \
-             title, started_at, updated_at, source_locator, source_fingerprint, missing, created_at, imported_at) \
-             VALUES ('zombie-session', 'zombie-stream', 'gemini-web', 'ext-zombie', \
-             'kept history', ?1, ?1, NULL, 'fp-zombie', 0, ?1, ?1)",
+        asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+            pool,
+            &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
+                kind: asset_core::domain::ConversationRecordKind::Web,
+                id_hint: "zombie-session",
+                source_id: "zombie-stream",
+                adapter_id: "gemini-web",
+                external_id: "ext-zombie",
+                title: "kept history",
+                started_at: Some(&now),
+                updated_at: Some(&now),
+                source_fingerprint: Some("fp-zombie"),
+                created_at: &now,
+                imported_at: &now,
+                ..Default::default()
+            },
         )
-        .bind(&now)
-        .execute(pool)
         .await
         .expect("insert zombie session");
 
@@ -980,11 +1013,13 @@ async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells()
             .fetch_one(pool)
             .await
             .expect("count zombie stream");
-    let kept_sessions: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM web_record_sessions WHERE id = 'zombie-session'")
-            .fetch_one(pool)
-            .await
-            .expect("count zombie session");
+    let kept_sessions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM web_record_sessions \
+         WHERE source_id = 'zombie-stream' AND external_id = 'ext-zombie'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("count zombie session");
     assert_eq!(kept_streams, 1);
     assert_eq!(kept_sessions, 1);
 }
@@ -1501,11 +1536,21 @@ process.exit(0);
         "must create both alice & bob companion accounts"
     );
 
-    let process_parts: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM web_record_parts WHERE kind = 'process'")
-            .fetch_one(bridge.service.pool())
-            .await
-            .expect("count process parts");
+    let doc_rows = sqlx::query("SELECT codec, doc_blob FROM web_record_turn_docs")
+        .fetch_all(bridge.service.pool())
+        .await
+        .expect("count process doc rows");
+    let process_parts: usize = doc_rows
+        .iter()
+        .map(|row| {
+            asset_core::store::conversations::three_tier::decode_turn_doc_row(row)
+                .expect("decode web turn doc")
+                .parts
+                .iter()
+                .filter(|p| p.kind == "process")
+                .count()
+        })
+        .sum();
     assert!(
         process_parts >= 2,
         "built gemini-web driver reasoning must project as process parts, got {process_parts}"

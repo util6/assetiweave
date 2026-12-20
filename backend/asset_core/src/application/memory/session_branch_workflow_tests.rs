@@ -376,12 +376,14 @@ async fn test_watermark_match_zero_llm_calls_short_circuit() {
     .unwrap();
 
     let proj_slug = project_path_to_slug("/code/proj-wm");
-    let db_session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind("sess-wm-001")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let db_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            crate::backend::domain::ConversationRecordKind::Session,
+            "sess-wm-001",
+        )
+        .await
+        .unwrap();
 
     // Manually record watermark turn = 2 in .state/projects/<slug>.json
     service
@@ -486,12 +488,14 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
 
     // 3. Verify .state/projects/<slug>.json contains watermark and topic tree
     let proj_slug = project_path_to_slug("/code/proj-zero");
-    let db_session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind("sess-zero-001")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let db_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            crate::backend::domain::ConversationRecordKind::Session,
+            "sess-zero-001",
+        )
+        .await
+        .unwrap();
     let state = service
         .get_project_memory_state_in(&proj_slug, &storage)
         .await
@@ -548,12 +552,14 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     assert_eq!(runtime.calls(), 0, "No QA turns means 0 LLM calls");
 
     // Watermark advanced to 0 in global watermarks.json ledger
-    let db_session_id: String =
-        sqlx::query_scalar("SELECT id FROM conversation_sessions WHERE external_id = ?1")
-            .bind("sess-empty-001")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let db_session_id =
+        crate::backend::store::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            crate::backend::domain::ConversationRecordKind::Session,
+            "sess-empty-001",
+        )
+        .await
+        .unwrap();
     let short_id = crate::backend::domain::conversation_id_fragment(&db_session_id);
     let ledger = storage.load_or_migrate_watermarks().unwrap();
     assert_eq!(

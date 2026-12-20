@@ -56,11 +56,8 @@ pub(super) async fn import_single_session_sqlx_tx(
         &existing_turns,
         &mut prepared,
     );
-    let diff = compute_incremental_turn_diff(
-        ConversationRecordKind::Session,
-        &existing_turns,
-        prepared,
-    );
+    let diff =
+        compute_incremental_turn_diff(ConversationRecordKind::Session, &existing_turns, prepared);
 
     upsert_conversation_session_sqlx_tx(&mut *tx, session).await?;
     apply_incremental_session_snapshot_sqlx_tx(&mut *tx, ConversationRecordKind::Session, &diff)

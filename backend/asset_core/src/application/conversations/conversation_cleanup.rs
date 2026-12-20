@@ -364,16 +364,33 @@ impl AppService {
         inputs: &[String],
         memory_references: &HashSet<String>,
     ) -> AppResult<(Vec<ResolvedSession>, Vec<String>)> {
-        let rows: Vec<(String, String, String)> = sqlx::query_as(
+        use crate::backend::domain::conversations::id::{
+            format_canonical_session_id, SessionIdBytes, SessionIdTail,
+        };
+        use crate::backend::domain::ConversationRecordKind;
+
+        let raw_rows: Vec<(Vec<u8>, Vec<u8>, String, String)> = sqlx::query_as(
             r#"
-            SELECT id, source_id, external_id
+            SELECT session_id, id_hash_tail, source_id, external_id
             FROM conversation_sessions
-            ORDER BY id ASC
+            ORDER BY session_id ASC
             "#,
         )
         .fetch_all(self.pool())
         .await
         .map_err(AppError::external)?;
+        let rows: Vec<(String, String, String)> = raw_rows
+            .into_iter()
+            .filter_map(|(sid, tail, source_id, external_id)| {
+                let head = SessionIdBytes::try_from(sid.as_slice()).ok()?;
+                let tail = SessionIdTail::try_from(tail.as_slice()).ok()?;
+                Some((
+                    format_canonical_session_id(ConversationRecordKind::Session, &head, &tail),
+                    source_id,
+                    external_id,
+                ))
+            })
+            .collect();
 
         let mut by_full: HashMap<String, usize> = HashMap::new();
         let mut by_short: HashMap<String, Vec<usize>> = HashMap::new();
@@ -458,27 +475,51 @@ async fn read_search_revision(pool: &SqlitePool) -> AppResult<Option<i64>> {
     .map_err(AppError::external)
 }
 
-/// 复用 `data audit` 的孤儿检查口径，只统计不落审计账本。
+/// 复用 `data audit` 的孤儿检查口径（三层表），只统计不落审计账本 (#492)。
 async fn orphan_counts(pool: &SqlitePool) -> AppResult<ConversationCleanupPostCheck> {
     let orphan_turns = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)
         FROM conversation_turns t
         LEFT JOIN conversation_sessions s
-          ON s.id = t.session_id
-        WHERE s.id IS NULL
+          ON s.session_id = t.session_id
+        WHERE s.session_id IS NULL
         "#,
     )
     .fetch_one(pool)
     .await
     .map_err(AppError::external)?;
-    let orphan_parts = sqlx::query_scalar::<_, i64>(
+    let orphan_qa = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)
-        FROM conversation_parts p
+        FROM conversation_turn_qa q
         LEFT JOIN conversation_turns t
-          ON t.id = p.turn_id
-        WHERE t.id IS NULL
+          ON t.session_id = q.session_id AND t.turn_index = q.turn_index
+        WHERE t.session_id IS NULL
+        "#,
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::external)?;
+    let orphan_docs = sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT COUNT(*)
+        FROM conversation_turn_docs d
+        LEFT JOIN conversation_turns t
+          ON t.session_id = d.session_id AND t.turn_index = d.turn_index
+        WHERE t.session_id IS NULL
+        "#,
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::external)?;
+    let orphan_part_index = sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT COUNT(*)
+        FROM conversation_part_index pi
+        LEFT JOIN conversation_turns t
+          ON t.session_id = pi.session_id AND t.turn_index = pi.turn_index
+        WHERE t.session_id IS NULL
         "#,
     )
     .fetch_one(pool)
@@ -486,7 +527,7 @@ async fn orphan_counts(pool: &SqlitePool) -> AppResult<ConversationCleanupPostCh
     .map_err(AppError::external)?;
     Ok(ConversationCleanupPostCheck {
         orphan_turns,
-        orphan_parts,
+        orphan_parts: orphan_qa + orphan_docs + orphan_part_index,
     })
 }
 

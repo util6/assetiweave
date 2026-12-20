@@ -103,11 +103,7 @@ fn contains_exact_busy_code(msg: &str) -> bool {
         let mut rest = msg;
         while let Some(pos) = rest.find(needle) {
             let after = &rest[pos + needle.len()..];
-            if !after
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_digit)
-            {
+            if !after.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                 return true;
             }
             rest = after;
@@ -144,12 +140,9 @@ pub async fn begin_read_snapshot(
     pool: &SqlitePool,
 ) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
     let conn = pool.acquire().await.map_err(StoreError::external)?;
-    sqlx::Transaction::begin(
-        conn,
-        Some(sqlx::SqlSafeStr::into_sql_str("BEGIN DEFERRED")),
-    )
-    .await
-    .map_err(StoreError::external)
+    sqlx::Transaction::begin(conn, Some(sqlx::SqlSafeStr::into_sql_str("BEGIN DEFERRED")))
+        .await
+        .map_err(StoreError::external)
 }
 
 async fn begin_immediate_sqlx_with_retry(
@@ -524,7 +517,7 @@ pub async fn open_migrated_database(
     // Always run migration & repair checks on the single write connection so the
     // role-specific budget (especially Cli's 2 MiB cache / 0 mmap) applies end-to-end.
     let write_pool = connect_write_pool(db_path, profile).await?;
-    super::database::run_migrations_and_repairs(&write_pool).await?;
+    super::database::run_migrations_and_repairs(db_path, &write_pool).await?;
     let read_pool = connect_read_pool(db_path, profile).await?;
     Ok(Database::from_pools(read_pool, write_pool))
 }
