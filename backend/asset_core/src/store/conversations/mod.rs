@@ -8,6 +8,7 @@ pub mod pricing_repo;
 pub mod search_index_documents;
 pub mod search_index_repo;
 pub mod snapshot;
+pub mod snapshot_incremental;
 pub mod subagent;
 pub mod usage_query;
 pub mod usage_turn_repo;

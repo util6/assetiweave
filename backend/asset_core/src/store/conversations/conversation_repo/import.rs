@@ -135,6 +135,12 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 .iter()
                 .filter(|turn| turn.prompt.trim().is_empty())
                 .count();
+            let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
+                &mut tx,
+                ConversationRecordKind::Session,
+                &session.id,
+            )
+            .await?;
             let prepared = prepare_session_snapshot(
                 ConversationRecordKind::Session,
                 &source.id,
@@ -146,12 +152,16 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 &normalized.turns,
                 &now,
             );
+            let diff = compute_incremental_turn_diff(
+                ConversationRecordKind::Session,
+                &existing_turns,
+                prepared,
+            );
             upsert_conversation_session_sqlx_tx(&mut tx, &session).await?;
-            replace_session_snapshot_sqlx_tx(
+            apply_incremental_session_snapshot_sqlx_tx(
                 &mut tx,
                 ConversationRecordKind::Session,
-                &session,
-                &prepared,
+                &diff,
             )
             .await?;
             let last_cwd = derive_session_last_cwd(&normalized.turns);
@@ -247,5 +257,8 @@ pub async fn import_conversation_sessions_with_control_sqlx(
 pub use super::import_advanced::*;
 
 use crate::backend::store::conversations::snapshot::{
-    prepare_session_snapshot, replace_session_snapshot_sqlx_tx,
+    load_existing_session_snapshot_sqlx_tx, prepare_session_snapshot,
+};
+use crate::backend::store::conversations::snapshot_incremental::{
+    apply_incremental_session_snapshot_sqlx_tx, compute_incremental_turn_diff,
 };

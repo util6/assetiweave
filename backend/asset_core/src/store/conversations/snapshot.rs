@@ -618,7 +618,7 @@ pub(crate) fn restore_turn_parts(
     )
 }
 
-async fn insert_turn_sqlx_tx(
+pub(super) async fn insert_turn_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     tables: RecordTables,
     turn: &ConversationTurn,
@@ -675,7 +675,7 @@ async fn insert_turn_sqlx_tx(
     Ok(())
 }
 
-async fn insert_parts_sqlx_tx(
+pub(super) async fn insert_parts_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     tables: RecordTables,
     turn_id: &str,

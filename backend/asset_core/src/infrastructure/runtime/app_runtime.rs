@@ -460,6 +460,10 @@ impl AppRuntime {
         self.builtin_conversation_adapters.clone()
     }
 
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutdown.is_started()
+    }
+
     pub fn notify_domain_events(&self) {
         if let Ok(slot) = self.dispatcher.lock() {
             if let Some(handle) = slot.as_ref() {

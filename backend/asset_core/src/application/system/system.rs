@@ -271,6 +271,29 @@ impl AppService {
         Ok(file)
     }
 
+    /// Gentle non-blocking idle maintenance: passive WAL checkpoint + up to 500
+    /// incremental freelist pages. Immediately skips if opened read-only or while
+    /// a conversation import holds `conversation_import_gate`.
+    pub async fn run_idle_database_maintenance(
+        &self,
+    ) -> AppResult<crate::backend::store::IdleMaintenanceReport> {
+        let Ok(write_pool) = self.db.write_pool() else {
+            return Ok(crate::backend::store::IdleMaintenanceReport {
+                skipped_busy: true,
+                ..Default::default()
+            });
+        };
+        let Ok(_import_guard) = self.runtime.conversation_import_gate().try_lock() else {
+            return Ok(crate::backend::store::IdleMaintenanceReport {
+                skipped_busy: true,
+                ..Default::default()
+            });
+        };
+        crate::backend::store::run_idle_maintenance_on_write_pool(write_pool)
+            .await
+            .map_err(AppError::from)
+    }
+
     /// Structural validation of the four AI business binding slots.
     ///
     /// Deliberately **not** a liveness gate: a binding whose instance was uninstalled,

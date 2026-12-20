@@ -305,6 +305,61 @@ pub(super) async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
     Ok(())
 }
 
+/// 空闲维护执行报告（被动 WAL checkpoint 与渐进空闲页收缩）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IdleMaintenanceReport {
+    pub skipped_busy: bool,
+    pub wal_busy: i64,
+    pub wal_log_pages: i64,
+    pub wal_checkpointed_pages: i64,
+    pub incremental_vacuum_pages: i64,
+}
+
+/// 在单连接写池上温和执行 `PRAGMA wal_checkpoint(PASSIVE)` 与 `PRAGMA incremental_vacuum(500)`，
+/// 绝不阻塞正在读取快照的只读连接。
+pub async fn run_idle_maintenance_on_write_pool(
+    write_pool: &SqlitePool,
+) -> StoreResult<IdleMaintenanceReport> {
+    let mut conn = write_pool.acquire().await.map_err(StoreError::external)?;
+    let (wal_busy, wal_log_pages, wal_checkpointed_pages): (i64, i64, i64) =
+        sqlx::query_as("PRAGMA wal_checkpoint(PASSIVE)")
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+    let auto_vacuum: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+    let incremental_vacuum_pages = if auto_vacuum == 2 {
+        let before: i64 = sqlx::query_scalar("PRAGMA freelist_count")
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+        if before > 0 {
+            sqlx::query("PRAGMA incremental_vacuum(500)")
+                .execute(&mut *conn)
+                .await
+                .map_err(StoreError::external)?;
+            let after: i64 = sqlx::query_scalar("PRAGMA freelist_count")
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(StoreError::external)?;
+            before.saturating_sub(after)
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    Ok(IdleMaintenanceReport {
+        skipped_busy: false,
+        wal_busy,
+        wal_log_pages,
+        wal_checkpointed_pages,
+        incremental_vacuum_pages,
+    })
+}
+
 fn readonly_pool_options(
     db_path: &Path,
     profile: DatabasePoolProfile,

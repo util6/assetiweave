@@ -1,7 +1,9 @@
 use super::*;
 use crate::backend::store::conversations::snapshot::{
     load_existing_session_snapshot_sqlx_tx, prepare_session_snapshot, preserve_qa_and_translations,
-    replace_session_snapshot_sqlx_tx,
+};
+use crate::backend::store::conversations::snapshot_incremental::{
+    apply_incremental_session_snapshot_sqlx_tx, compute_incremental_turn_diff,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -54,15 +56,15 @@ pub(super) async fn import_single_session_sqlx_tx(
         &existing_turns,
         &mut prepared,
     );
+    let diff = compute_incremental_turn_diff(
+        ConversationRecordKind::Session,
+        &existing_turns,
+        prepared,
+    );
 
     upsert_conversation_session_sqlx_tx(&mut *tx, session).await?;
-    replace_session_snapshot_sqlx_tx(
-        &mut *tx,
-        ConversationRecordKind::Session,
-        session,
-        &prepared,
-    )
-    .await?;
+    apply_incremental_session_snapshot_sqlx_tx(&mut *tx, ConversationRecordKind::Session, &diff)
+        .await?;
 
     let last_cwd = derive_session_last_cwd(&normalized.turns);
     update_conversation_session_last_cwd_sqlx_tx(&mut *tx, &session.id, last_cwd.as_deref())

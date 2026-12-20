@@ -550,6 +550,44 @@ pub fn run() {
             }
         });
     }
+    // #489 [T05]: gentle periodic passive WAL checkpoint + incremental freelist reclamation.
+    {
+        let maintenance_runtime = runtime.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5 * 60));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if maintenance_runtime.is_shutting_down() {
+                    break;
+                }
+                let service = backend::application::AppService::from_runtime(&maintenance_runtime);
+                match service.run_idle_database_maintenance().await {
+                    Ok(report) if report.incremental_vacuum_pages > 0 => {
+                        tracing::debug!(
+                            action = "app.maintenance.idle_sqlite",
+                            wal_busy = report.wal_busy,
+                            wal_checkpointed_pages = report.wal_checkpointed_pages,
+                            incremental_vacuum_pages = report.incremental_vacuum_pages,
+                            "idle SQLite maintenance reclaimed pages"
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            action = "app.maintenance.idle_sqlite",
+                            error = %error,
+                            "idle SQLite maintenance failed"
+                        );
+                    }
+                }
+                if maintenance_runtime.is_shutting_down() {
+                    break;
+                }
+            }
+        });
+    }
     app.run(move |app_handle, event| {
         if let tauri::RunEvent::ExitRequested { api, .. } = event {
             let state = app_handle.state::<AppState>();
