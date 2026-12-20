@@ -145,6 +145,27 @@ pub async fn begin_read_snapshot(
         .map_err(StoreError::external)
 }
 
+/// 在已借出的单条连接上开启只读 MVCC 快照事务（供 `ATTACH DATABASE` 等连接级操作复用）。
+pub async fn begin_read_snapshot_on_connection<'c>(
+    conn: &'c mut sqlx::SqliteConnection,
+) -> StoreResult<sqlx::Transaction<'c, sqlx::Sqlite>> {
+    sqlx::Transaction::begin(conn, Some(sqlx::SqlSafeStr::into_sql_str("BEGIN DEFERRED")))
+        .await
+        .map_err(StoreError::external)
+}
+
+/// 在已借出的单条连接上开启立即写事务（`BEGIN IMMEDIATE`）。
+pub async fn begin_immediate_on_connection<'c>(
+    conn: &'c mut sqlx::SqliteConnection,
+) -> StoreResult<sqlx::Transaction<'c, sqlx::Sqlite>> {
+    sqlx::Transaction::begin(
+        conn,
+        Some(sqlx::SqlSafeStr::into_sql_str("BEGIN IMMEDIATE")),
+    )
+    .await
+    .map_err(StoreError::external)
+}
+
 async fn begin_immediate_sqlx_with_retry(
     pool: &SqlitePool,
     max_attempts: usize,

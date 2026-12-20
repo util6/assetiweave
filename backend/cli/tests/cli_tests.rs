@@ -22,6 +22,9 @@ mod conversation_cleanup_cli_tests;
 #[path = "cli_tests/conversation_list_presync_cli_tests.rs"]
 mod conversation_list_presync_cli_tests;
 
+#[path = "cli_tests/conversation_merge_cli_tests.rs"]
+mod conversation_merge_cli_tests;
+
 #[path = "cli_tests/conversation_search_cli_tests.rs"]
 mod conversation_search_cli_tests;
 

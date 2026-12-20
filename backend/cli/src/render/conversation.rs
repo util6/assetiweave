@@ -527,6 +527,79 @@ pub fn render_conversation_cleanup(
     }
 }
 
+/// 跨设备本地库无冲突合并：JSON 走标准信封，表格输出两族变更计数与索引状态。
+pub fn render_conversation_merge(
+    report: &asset_core::application::ConversationDatabaseMergeReport,
+    format: OutputFormat,
+) {
+    match format {
+        OutputFormat::Json => {
+            render_ok_json(report);
+        }
+        OutputFormat::Table => {
+            if report.dry_run {
+                println!(
+                    "DRY RUN (merge preview): nothing is written without --yes.\nPeer DB: {}",
+                    report.peer_db_path
+                );
+            } else {
+                println!(
+                    "MERGED (conflict-free ATTACH DATABASE).\nPeer DB: {}",
+                    report.peer_db_path
+                );
+            }
+
+            let mut table = Table::new();
+            table.load_preset(UTF8_FULL);
+            table.set_content_arrangement(ContentArrangement::Dynamic);
+            table.set_header(vec![
+                Cell::new("Family").fg(Color::Cyan),
+                Cell::new("Peer").fg(Color::Cyan),
+                Cell::new("Inserted").fg(Color::Green),
+                Cell::new("Replaced").fg(Color::Yellow),
+                Cell::new("Kept").fg(Color::Cyan),
+                Cell::new("Turns").fg(Color::Cyan),
+                Cell::new("Part Keys").fg(Color::Cyan),
+                Cell::new("Trans (+/~/-)").fg(Color::Cyan),
+            ]);
+            for (label, c) in [
+                ("sessions", &report.conversations),
+                ("web_records", &report.web_records),
+            ] {
+                table.add_row(vec![
+                    Cell::new(label),
+                    Cell::new(c.peer_sessions),
+                    Cell::new(c.sessions_inserted),
+                    Cell::new(c.sessions_replaced),
+                    Cell::new(c.sessions_kept),
+                    Cell::new(c.turns_written),
+                    Cell::new(c.part_index_written),
+                    Cell::new(format!(
+                        "{}/{}/{}",
+                        c.translations_inserted, c.translations_updated, c.translations_kept
+                    )),
+                ]);
+            }
+            println!("{table}");
+            let revision = report
+                .search_source_revision
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "-".to_string());
+            println!(
+                "State revision bumped: {} | Search revision: {} | Index status: {} | Merge: {} ms | Index: {} ms",
+                report.state_revision_bumped,
+                revision,
+                report.index_status,
+                report.merge_duration_ms,
+                report.index_duration_ms,
+            );
+            if let Some(warning) = report.index_warning.as_deref() {
+                println!("Index warning: {warning}");
+            }
+        }
+    }
+}
+
 fn human_bytes(bytes: i64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
     let bytes = bytes.max(0);

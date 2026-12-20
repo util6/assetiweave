@@ -78,19 +78,64 @@ fn clap_tree_leaf_inventory_matches_exhaustive_routing_table() {
         &["skill", "mount", "s1", "--profile", "p1", "--dry-run"],
         &["skill", "unmount", "s1", "--profile", "p1", "--dry-run"],
         &["skill", "delete", "s1", "--dry-run"],
-        &["skill", "acquire", "--url", "https://example.com/r", "--dry-run"],
+        &[
+            "skill",
+            "acquire",
+            "--url",
+            "https://example.com/r",
+            "--dry-run",
+        ],
         &["skill", "reconcile", "--dry-run"],
         &["skill", "rehydrate", "--dry-run"],
         &["skill", "group", "delete", "g1", "--dry-run"],
-        &["skill", "group", "mount", "g1", "--profile", "p1", "--dry-run"],
-        &["skill", "group", "unmount", "g1", "--profile", "p1", "--dry-run"],
-        &["skill", "group", "switch", "g1", "--profile", "p1", "--dry-run"],
+        &[
+            "skill",
+            "group",
+            "mount",
+            "g1",
+            "--profile",
+            "p1",
+            "--dry-run",
+        ],
+        &[
+            "skill",
+            "group",
+            "unmount",
+            "g1",
+            "--profile",
+            "p1",
+            "--dry-run",
+        ],
+        &[
+            "skill",
+            "group",
+            "switch",
+            "g1",
+            "--profile",
+            "p1",
+            "--dry-run",
+        ],
         &["conversation", "sync", "--dry-run"],
         &["conversation", "adapter", "upgrade", "--dry-run"],
         &["conversation", "adapter", "unregister", "a1", "--dry-run"],
         &["conversation", "data", "repair", "--dry-run"],
-        &["conversation", "data", "rollback", "--backup-path", "/tmp/b.bak", "--dry-run"],
-        &["conversation", "data", "cleanup", "--session", "s1", "--dry-run"],
+        &[
+            "conversation",
+            "data",
+            "rollback",
+            "--backup-path",
+            "/tmp/b.bak",
+            "--dry-run",
+        ],
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--session",
+            "s1",
+            "--dry-run",
+        ],
+        &["conversation", "data", "merge", "/tmp/peer.db", "--dry-run"],
         &["provider", "install", "mock-acp", "--dry-run"],
         &["provider", "upgrade", "mock-acp", "--dry-run"],
         &["provider", "uninstall", "mock-acp", "--dry-run"],
@@ -210,10 +255,7 @@ fn readonly_and_flag_branches_route_accurately() {
         StartupIntent::READ_ONLY
     );
     assert_eq!(parse_intent(&["skill", "list"]), StartupIntent::READ_ONLY);
-    assert_eq!(
-        parse_intent(&["skill", "mounts"]),
-        StartupIntent::READ_ONLY
-    );
+    assert_eq!(parse_intent(&["skill", "mounts"]), StartupIntent::READ_ONLY);
     assert_eq!(
         parse_intent(&["skill", "mounts", "--refresh"]),
         StartupIntent::WRITABLE
@@ -226,10 +268,7 @@ fn readonly_and_flag_branches_route_accurately() {
         parse_intent(&["skill", "read", "assetiweave-memory"]),
         StartupIntent::STATIC
     );
-    assert_eq!(
-        parse_intent(&["account", "list"]),
-        StartupIntent::READ_ONLY
-    );
+    assert_eq!(parse_intent(&["account", "list"]), StartupIntent::READ_ONLY);
     assert_eq!(
         parse_intent(&["account", "list", "--scope", "agent"]),
         StartupIntent::WRITABLE_WITH_CONTROL_PLANE

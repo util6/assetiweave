@@ -464,6 +464,13 @@ impl AppRuntime {
         self.shutdown.is_started()
     }
 
+    pub fn has_event_dispatcher(&self) -> bool {
+        self.dispatcher
+            .lock()
+            .ok()
+            .is_some_and(|slot| slot.is_some())
+    }
+
     pub fn notify_domain_events(&self) {
         if let Ok(slot) = self.dispatcher.lock() {
             if let Some(handle) = slot.as_ref() {

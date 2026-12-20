@@ -204,7 +204,8 @@ fn classify_conversation(cmd: &ConversationCommands) -> StartupIntent {
             | ConversationDataCommands::Repair(_)
             | ConversationDataCommands::Rollback(_)
             | ConversationDataCommands::Compact(_)
-            | ConversationDataCommands::Cleanup(_) => StartupIntent::WRITABLE,
+            | ConversationDataCommands::Cleanup(_)
+            | ConversationDataCommands::Merge(_) => StartupIntent::WRITABLE,
         },
         ConversationCommands::Sync(_) => StartupIntent::WRITABLE,
     }

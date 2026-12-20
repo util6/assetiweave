@@ -233,6 +233,16 @@ pub struct ConversationDataRepairParams {
     pub resync: bool,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationDatabaseMergeParams {
+    #[serde(alias = "peerDbPath")]
+    pub peer_db_path: String,
+    #[serde(default, alias = "dryRun")]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub yes: bool,
+}
+
 /// 对话清理候选与受控清理共享的噪声 / 宽限期判定参数。
 ///
 /// 两个入口（`data candidates` 与 `data cleanup --category`）的分类判定必须完全

@@ -7,19 +7,28 @@ pub async fn append_outbox_event_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     event: &DomainEvent,
 ) -> StoreResult<()> {
+    let _ = append_outbox_event_returning_seq_sqlx_tx(tx, event).await?;
+    Ok(())
+}
+
+pub async fn append_outbox_event_returning_seq_sqlx_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    event: &DomainEvent,
+) -> StoreResult<i64> {
     let (event_type, source_id, revision_start, revision_end) = event.metadata();
     let payload =
         serde_json::to_string(event).map_err(|error| StoreError::External(error.to_string()))?;
     let event_id = match event {
         DomainEvent::ConversationSourceCommitted { event_id, .. } => event_id,
     };
-    sqlx::query(
+    let seq = sqlx::query_scalar::<_, i64>(
         r#"
         INSERT INTO domain_event_outbox (
             event_id, event_type, source_id,
             revision_start, revision_end, payload, created_at
         )
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        RETURNING seq
         "#,
     )
     .bind(event_id)
@@ -29,10 +38,10 @@ pub async fn append_outbox_event_sqlx_tx(
     .bind(revision_end)
     .bind(payload)
     .bind(Utc::now().to_rfc3339())
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(StoreError::Db)?;
-    Ok(())
+    Ok(seq)
 }
 
 pub async fn load_max_outbox_seq_sqlx(pool: &SqlitePool) -> StoreResult<i64> {

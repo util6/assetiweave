@@ -289,6 +289,13 @@ pub async fn handle_conversation(
                 let res = service.conversation().cleanup_conversations(&c).await?;
                 render::render_conversation_cleanup(&res, format);
             }
+            ConversationDataCommands::Merge(m) => {
+                let res = match service.conversation().merge_conversation_database(&m).await {
+                    Ok(res) => res,
+                    Err(err) => return Err(CliError::from_anyhow(&err).into()),
+                };
+                render::render_conversation_merge(&res, format);
+            }
         },
     }
     Ok(())

@@ -303,6 +303,7 @@ Audit and repair normalized conversation data.
 - Rolling back from a previous maintenance backup (`data rollback`).
 - Previewing which sessions are cleanup candidates before any destructive action (`data candidates`).
 - Deleting selected sessions or a whole candidate category with cascade cleanup (`data cleanup`).
+- Merging a peer AssetIWeave local SQLite database into the current database without conflicts (`data merge`).
 
 ### Avoid when
 - Performing normal queries or daily exploration (use `list`, `search`, `outline`).
@@ -316,12 +317,13 @@ Audit and repair normalized conversation data.
 - `aiwc conversation data rollback --backup-path <PATH>`
 - `aiwc conversation data candidates --format json`
 - `aiwc conversation data cleanup --session <SHORT_ID>`
+- `aiwc conversation data merge <PEER_DB_PATH> --dry-run`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-High: `repair`, `rollback` and `cleanup --yes` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.
+High: `repair`, `rollback`, `cleanup --yes` and `merge --yes` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.
 
 ## data candidates
 
@@ -395,4 +397,34 @@ Controlled cascade cleanup: delete explicit sessions (`--session`) or every sess
 
 ### Risk
 **Destructive.** `--yes` irreversibly deletes conversation rows and writes cleanup tombstones that block future re-imports. Always run once without `--yes` to inspect the `targets`, `skipped_protected` and `not_found` lists. Memory-anchored sessions are protected by default; `--force-referenced` overrides that protection.
+
+## data merge
+
+Conflict-free cross-device local database merge using `ATTACH DATABASE` on the 3-tier deterministic `session_id BLOB(16)` schema. **Dry-run by default** — nothing is written without `--yes`.
+
+### Use this when
+- Merging another device's AssetIWeave `app.db` snapshot into the local database without remapping foreign keys.
+- Previewing how many disjoint sessions, overlapping session upgrades, and translation LWW updates would be applied (`--dry-run` or omitting `--yes`).
+
+### Avoid when
+- Passing the active local database itself (same path, symlink, or inode is rejected).
+- Merging an unmigrated pre-#492 database (run `aiwc doctor` on a separate copy first).
+- Expecting user prompts to be fuzzy-merged: distinct `session_id` values always coexist.
+
+### Examples
+- `aiwc conversation data merge /path/to/peer-app.db`
+- `aiwc conversation data merge /path/to/peer-app.db --format json`
+- `aiwc conversation data merge /path/to/peer-app.db --dry-run`
+- `aiwc conversation data merge /path/to/peer-app.db --yes --format json`
+
+### Output notes
+- JSON uses the standard `{"ok":true,"data":...}` envelope with `dry_run`, `confirmed`, `peer_db_path`, `conversations`, `web_records`, `changed_sessions_count`, `state_revision_bumped`, `search_source_revision`, `index_status`, `merge_duration_ms`, and `index_duration_ms`.
+- Overlapping sessions resolve whole-package by deterministic total order `(turn_count, updated_at, imported_at, metadata, turns_digest)`; translations merge independently by `(session_id, content_hash)` LWW.
+- Repeating the same merge is strictly idempotent with zero churn (`state_revision_bumped: false` when nothing changes).
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+
+### Risk
+Medium: `--yes` updates local conversation and web-record tables inside one atomic `BEGIN IMMEDIATE` transaction, bumps `state_revisions`, and advances Tantivy search indexing. The peer database is never modified.
 

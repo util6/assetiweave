@@ -2,12 +2,18 @@
 
 use crate::backend::domain::ConversationRecordKind;
 
+pub mod merge;
 pub mod migration;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_seed;
 pub mod translations;
 pub mod turn_io;
 pub mod turn_write;
+
+pub use merge::{
+    merge_conversation_database_sqlx, ConversationDatabaseMergeStoreReport,
+    ConversationMergeFamilyCounts,
+};
 
 pub(crate) use migration::{converge_legacy_conversation_tables, maybe_create_pre_492_backup};
 pub use translations::{

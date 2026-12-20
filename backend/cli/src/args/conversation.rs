@@ -436,6 +436,33 @@ pub enum ConversationDataCommands {
         after_long_help = crate::affordance::conversation::help("data cleanup")
     )]
     Cleanup(ConversationDataCleanupArgs),
+
+    #[command(
+        about = "Merge a peer AssetIWeave local SQLite database without conflicts (dry-run unless --yes)",
+        after_long_help = crate::affordance::conversation::help("data merge")
+    )]
+    Merge(ConversationDataMergeArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationDataMergeArgs {
+    #[arg(
+        value_name = "PEER_DB_PATH",
+        help = "Path to the peer AssetIWeave SQLite database to merge from (read-only)"
+    )]
+    pub peer_db: String,
+
+    #[arg(
+        long,
+        help = "explicit dry-run synonym; without --yes nothing is ever written"
+    )]
+    pub dry_run: bool,
+
+    #[arg(
+        long,
+        help = "confirm applying the conflict-free merge into the local database"
+    )]
+    pub yes: bool,
 }
 
 #[derive(Args, Debug)]
