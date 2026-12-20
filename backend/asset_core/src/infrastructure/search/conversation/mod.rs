@@ -1,3 +1,4 @@
+mod collectors;
 mod engine;
 pub mod gc;
 pub mod ownership;
@@ -19,4 +20,5 @@ pub use storage::{
     ensure_rebuild_not_cancelled, index_root_owner_directory, materialize_index_generation,
     migrate_legacy_default_search_index_dir_if_needed, search_generation_index,
     search_generation_session_ids, set_private_directory_permissions, MaterializedGeneration,
+    StreamingIndexGeneration,
 };

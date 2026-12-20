@@ -56,11 +56,13 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
             };
             let session_ids = session_ids.into_iter().collect::<Vec<_>>();
             if requires_rebuild || session_ids.is_empty() {
-                super::conversation_search::rebuild_conversation_search_index_with_offset(
-                    database.pool(),
+                let write_pool = database.write_pool().map_err(InfraError::external)?;
+                super::conversation_search::rebuild_conversation_search_index_with_pools(
+                    database.read_pool(),
+                    write_pool,
                     &db_path,
-                    &consumer_id,
-                    batch_last_seq,
+                    Some((&consumer_id, batch_last_seq)),
+                    None,
                 )
                 .await
                 .map_err(InfraError::external)?;

@@ -55,6 +55,23 @@ pub async fn load_conversation_search_index_documents_sqlx(
     load_conversation_search_index_documents_inner(pool, None).await
 }
 
+/// 轻量枚举全部可索引会话 ID（`conversation_sessions` 与 `web_record_sessions`），
+/// 供 50 会话分批流式重建使用（#490）。
+pub async fn load_all_conversation_search_session_ids_sqlx(
+    pool: &SqlitePool,
+) -> StoreResult<Vec<String>> {
+    let mut ids = Vec::new();
+    for table in ["conversation_sessions", "web_record_sessions"] {
+        let rows: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT id FROM {table} ORDER BY id ASC"
+        )))
+        .fetch_all(pool)
+        .await?;
+        ids.extend(rows);
+    }
+    Ok(ids)
+}
+
 /// 只装载指定会话的文档（事实提交后的增量推进使用）。
 ///
 /// 未列出的会话完全不被读取，因此日常同步的索引成本只与实际变化的会话数成正比。

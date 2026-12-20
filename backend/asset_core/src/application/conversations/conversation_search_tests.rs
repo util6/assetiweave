@@ -438,3 +438,102 @@ async fn legacy_schema_generation_is_not_served_and_is_rebuilt() {
     drop(database);
     let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
 }
+
+#[tokio::test]
+async fn batched_rebuild_indexes_more_than_50_sessions_across_multiple_batches() {
+    let db_path = temporary_database_path();
+    let database = crate::backend::store::open_migrated_database(
+        &db_path,
+        crate::backend::store::DatabasePoolProfile::ResidentHost,
+    )
+    .await
+    .expect("open dual-pool db");
+    let wpool = database.write_pool().expect("write pool");
+
+    sqlx::query(
+        "INSERT OR IGNORE INTO conversation_adapters (\
+            id, name, kind, version, enabled, trust_state, capabilities, input_kinds, created_at, updated_at\
+         ) VALUES ('adp-batch', 'Batch', 'external', '1.0.0', 1, 'trusted', '[]', '[]', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+    )
+    .execute(wpool)
+    .await
+    .expect("insert adapter");
+    sqlx::query(
+        "INSERT OR IGNORE INTO conversation_streams (\
+            id, adapter_id, name, kind, location, created_at, updated_at\
+         ) VALUES ('src-batch', 'adp-batch', 'Batch Source', 'directory', '/tmp/batch', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+    )
+    .execute(wpool)
+    .await
+    .expect("insert stream");
+
+    for i in 0..65 {
+        let sid = format!("conversation-session-batch-{i:04}");
+        let tid = format!("conversation-turn-batch-{i:04}");
+        sqlx::query(
+            "INSERT INTO conversation_sessions (\
+                id, source_id, adapter_id, external_id, title, missing, created_at, imported_at, user_visible\
+             ) VALUES (?1, 'src-batch', 'adp-batch', ?2, ?3, 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 1)",
+        )
+        .bind(&sid)
+        .bind(format!("ext-{i}"))
+        .bind(format!("Batch Session {i} quuxneedle"))
+        .execute(wpool)
+        .await
+        .expect("insert session");
+        sqlx::query(
+            "INSERT INTO conversation_turns (\
+                id, session_id, turn_index, prompt, response, started_at, imported_at\
+             ) VALUES (?1, ?2, 0, ?3, ?4, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+        )
+        .bind(&tid)
+        .bind(&sid)
+        .bind(format!("Question {i} quuxneedle"))
+        .bind(format!("Answer {i} quuxneedle"))
+        .execute(wpool)
+        .await
+        .expect("insert turn");
+    }
+
+    let report = rebuild_conversation_search_index_with_pools(
+        database.read_pool(),
+        wpool,
+        &db_path,
+        None,
+        None,
+    )
+    .await
+    .expect("batched rebuild across 65 sessions");
+    assert!(
+        report.document_count >= 130,
+        "expected docs for all 65 sessions, got {}",
+        report.document_count
+    );
+
+    let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(wpool)
+        .await
+        .expect("load state");
+    let gen_path =
+        conversation_search_index_root(&db_path).join(state.active_generation.expect("gen"));
+    let matched_sessions = search_generation_session_ids(
+        &gen_path,
+        &ConversationSessionQuery {
+            query: "quuxneedle".to_string(),
+            record_kind: "session".to_string(),
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+            aggregate_to_parent: true,
+        },
+    )
+    .expect("search sessions");
+    assert_eq!(
+        matched_sessions.len(),
+        65,
+        "all 65 sessions across both batches must be indexed"
+    );
+
+    database.read_pool().close().await;
+    wpool.close().await;
+    let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+}

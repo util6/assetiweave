@@ -90,7 +90,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
     );
     let chinese_term = TermQuery::new(
         Term::from_field_text(index.fields.content_zh, "全文"),
-        IndexRecordOption::WithFreqsAndPositions,
+        IndexRecordOption::WithFreqs,
     );
     assert_eq!(
         searcher
