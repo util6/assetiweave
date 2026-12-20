@@ -1287,7 +1287,7 @@ test("CodeBuddy adapter is 100% self-contained when copied to an isolated temp d
         type: "function_call",
         name: "Bash",
         callId: "iso-bash-1",
-        arguments: { command: "git status", description: "Check git status" },
+        arguments: { command: "cargo check", description: "Check workspace" },
         cwd: "/tmp/proj-a",
       }),
       JSON.stringify({
@@ -1297,7 +1297,7 @@ test("CodeBuddy adapter is 100% self-contained when copied to an isolated temp d
         name: "Bash",
         callId: "iso-bash-1",
         status: "completed",
-        output: "Command: git status\nStdout: On branch main\nStderr: (empty)\nExit Code: 0",
+        output: "Command: cargo check\nStdout: Finished dev profile\nStderr: (empty)\nExit Code: 0",
         providerData: { toolResult: { rawResponse: { exitCode: 0 } } },
       }),
       JSON.stringify({

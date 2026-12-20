@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.antigravity-session",
   "name": "Antigravity Session Parser",
-  "version": "1.9.4",
+  "version": "1.9.5",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.5",
+      "date": "2026-12-20",
+      "notes": [
+        "Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486)."
+      ]
+    },
     {
       "version": "1.9.4",
       "date": "2026-12-10",

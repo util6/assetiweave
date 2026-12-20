@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.9",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.9-universal.zip",
+      "artifact_size": 266502,
+      "artifact_sha256": "62d9e88facc7297079a86e5c8e1cf2e14157822a14477f91f705c00e3974b378",
+      "changelog_markdown": "## 1.7.9\n\n- Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
       "version": "1.7.8",
       "channel": "stable",
       "released_at": "2026-12-15T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.8-universal.zip",
-      "artifact_size": 258077,
-      "artifact_sha256": "1b21c45c3de073d2d9206f2305781747dfd163ae0dbceea03fda7a99af87086e",
+      "artifact_size": 266234,
+      "artifact_sha256": "689d7e42a23ea677dc9970fe7aa58641650117da1457d21e8ba749f9fadbe3b0",
       "changelog_markdown": "## 1.7.8\n\n- Support OpenCode v2 SQLite tables (session_v2, session_message, session_part), normalize Unix epoch timestamps to ISO 8601, and extract real ses_ IDs and URL-encoded runIds from T3 Code provider turns.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

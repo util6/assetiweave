@@ -143,6 +143,12 @@ function classifyShellCommandKind(command, cwd, metadata) {
   if (!command) return null;
   const ambient = formatAmbientShellCommand(command, cwd, metadata);
   if (ambient) {
+    if (
+      ambient.toolName === "git"
+      || (Array.isArray(ambient.toolNames) && ambient.toolNames.includes("git"))
+    ) {
+      return null;
+    }
     return ambient.executionKind === "search" ? "search" : "read";
   }
   if (isSkillFileTarget(command)) {

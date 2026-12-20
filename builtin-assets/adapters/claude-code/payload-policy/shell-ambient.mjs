@@ -1,4 +1,5 @@
 import { cleanText, integer, normalizePath } from "./diff-and-meta.mjs";
+import { parseGitReadOnlyAmbient } from "./git-ambient.mjs";
 import {
   isHarmlessDividerStatement,
   isHarmlessFallbackStatement,
@@ -335,6 +336,7 @@ function parseSingleAmbientSegment(tokens, cwd) {
   if (SEARCH_SHELL_COMMANDS.has(cmdBase)) return parseSearchAmbient(cmdBase, args, cwd);
   if (FIND_SHELL_COMMANDS.has(cmdBase)) return parseFindAmbient(cmdBase, args, cwd);
   if (LIST_SHELL_COMMANDS.has(cmdBase)) return parseListAmbient(cmdBase, args, cwd);
+  if (cmdBase === "git") return parseGitReadOnlyAmbient(args, cwd);
   return null;
 }
 

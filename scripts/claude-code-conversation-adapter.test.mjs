@@ -141,7 +141,7 @@ test("Claude Code keeps a simple Bash execution boundary and omits persisted dis
         type: "tool_use",
         id: "tool-simple-shell",
         name: "Bash",
-        input: { command: "git status --short" },
+        input: { command: "cargo check" },
       }]),
       message("2026-08-05T00:00:02Z", "user", [{
         type: "tool_result",
@@ -152,7 +152,7 @@ test("Claude Code keeps a simple Bash execution boundary and omits persisted dis
 
     const parts = readFixtureSession(fixtureRoot).turns[0].parts;
     assert.equal(parts.length, 2);
-    assert.equal(parts[0].command, "git status --short");
+    assert.equal(parts[0].command, "cargo check");
     assert.deepEqual(parts.map((part) => part.source_execution_id), [
       "tool-simple-shell",
       "tool-simple-shell",

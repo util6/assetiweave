@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.9",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.9-universal.zip",
+      "artifact_size": 326491,
+      "artifact_sha256": "d176142da7c1f3659461590e4e6993ee773519d6b3aa1fad81e20bad991190c5",
+      "changelog_markdown": "## 1.9.9\n\n- Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.8",
       "channel": "stable",
       "released_at": "2026-12-10T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.8-universal.zip",
-      "artifact_size": 318066,
-      "artifact_sha256": "0b2bf06c121d88e25b833a0d61e813275280bc813d51b648d585ddd5980ed39b",
+      "artifact_size": 326223,
+      "artifact_sha256": "7afbe98c63b9194aff03550fad68abd764bf08a4b1cf96f27bb908d0b53252ce",
       "changelog_markdown": "## 1.9.8\n\n- Ignore internal execution-scratch and assetiweave-probe workspaces, plus `<cache>/probe/<child>` probe directories, so host-internal probe runs no longer surface as user sessions.\n- Apply the same internal-workspace filter to the SQLite thread listing so probe threads are excluded at the query level.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

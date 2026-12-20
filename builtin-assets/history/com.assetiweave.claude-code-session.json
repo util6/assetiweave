@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.7",
+      "channel": "stable",
+      "released_at": "2026-12-20T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.7-universal.zip",
+      "artifact_size": 245444,
+      "artifact_sha256": "b3e85b44144d4cfeee4f0632c29e34d6bb052eef94a5b6e45038f940b0125f11",
+      "changelog_markdown": "## 1.7.7\n\n- Compact side-effect-free read-only git inspection commands into ambient batches and merge directly adjacent pure reasoning fragments in shared payload-policy (#486).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.7.6",
       "channel": "stable",
       "released_at": "2026-12-10T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.6-universal.zip",
-      "artifact_size": 237019,
-      "artifact_sha256": "c3bbe4c65ccaafb1a5e1ff617acf64ea6824118c1762af27ff2b1f2609a15c7f",
+      "artifact_size": 245176,
+      "artifact_sha256": "268fc3c85c676f996c8a52dfbabe975f747b85e263f2ebe884042e03d46a3402",
       "changelog_markdown": "## 1.7.6\n\n- Ignore internal execution-scratch and assetiweave-probe workspaces, plus `<cache>/probe/<child>` probe directories, so host-internal probe runs no longer surface as user sessions.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

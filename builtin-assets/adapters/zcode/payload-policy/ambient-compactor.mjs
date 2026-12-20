@@ -10,6 +10,7 @@ import {
   normalizePath,
   parseMetadata,
 } from "./diff-and-meta.mjs";
+import { compactAdjacentReasoningParts } from "./reasoning-compactor.mjs";
 import {
   formatAmbientShellCommand,
   formatReadTargetWithRange,
@@ -417,7 +418,7 @@ export function compactAmbientActions(session, options = {}) {
       compacted.push(part);
     }
     flushAmbientBatch(ambientBatch, compacted, adapterPrefix);
-    turn.parts = compacted;
+    turn.parts = compactAdjacentReasoningParts(compacted);
   }
 
   return session;

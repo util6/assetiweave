@@ -102,12 +102,12 @@ test("OpenCode keeps a simple shell Part without a persisted projection", () => 
       `INSERT INTO message VALUES ('message-user', 'session-simple', '${sqlString(JSON.stringify({ role: "user", time: { created: "2026-08-06T00:00:00Z" } }))}');`,
       `INSERT INTO part VALUES ('part-user', 'message-user', 'session-simple', '${sqlString(JSON.stringify({ type: "text", text: "查看状态" }))}');`,
       `INSERT INTO message VALUES ('message-assistant', 'session-simple', '${sqlString(JSON.stringify({ role: "assistant", time: { created: "2026-08-06T00:00:01Z" } }))}');`,
-      `INSERT INTO part VALUES ('part-shell', 'message-assistant', 'session-simple', '${sqlString(JSON.stringify({ type: "tool", tool: "Bash", command: "git status --short", output: "clean", callID: "opencode-simple-shell" }))}');`,
+      `INSERT INTO part VALUES ('part-shell', 'message-assistant', 'session-simple', '${sqlString(JSON.stringify({ type: "tool", tool: "Bash", command: "cargo check", output: "clean", callID: "opencode-simple-shell" }))}');`,
     ].join("\n"));
 
     const parts = readFixtureSession(dbPath).turns[0].parts;
     assert.equal(parts.length, 2);
-    assert.equal(parts[0].command, "git status --short");
+    assert.equal(parts[0].command, "cargo check");
     assert.deepEqual(parts.map((part) => part.source_execution_id), [
       "opencode-simple-shell",
       "opencode-simple-shell",
@@ -832,7 +832,7 @@ test("OpenCode adapter is 100% self-contained when copied to an isolated temp di
       `INSERT INTO message VALUES ('msg-p-u', 'iso-parent', '${sqlString(parentSummary)}');`,
       `INSERT INTO part VALUES ('part-p-u', 'msg-p-u', 'iso-parent', '${sqlString(JSON.stringify({ type: "text", text: "Run isolated checks" }))}');`,
       `INSERT INTO message VALUES ('msg-p-a', 'iso-parent', '${sqlString(parentAssistantData)}');`,
-      `INSERT INTO part VALUES ('part-p-cmd', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "tool", command: "git status", output: "clean", callID: "call-cmd-1", status: "completed", exit_code: 0 }))}');`,
+      `INSERT INTO part VALUES ('part-p-cmd', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "tool", command: "cargo check", output: "clean", callID: "call-cmd-1", status: "completed", exit_code: 0 }))}');`,
       `INSERT INTO part VALUES ('part-p-patch', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "patch", hash: "patch-iso", files: ["src/large.ts"] }))}');`,
       `INSERT INTO part VALUES ('part-p-task', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "tool", tool: "task", callID: "call-sub-1", state: { status: "completed", input: { description: "Inspect subagent", subagent_type: "explore", prompt: "Inspect isolated child" }, metadata: { sessionId: "iso-child" }, output: "Child output" } }))}');`,
       `INSERT INTO part VALUES ('part-p-ans', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "text", text: "Isolated summary complete." }))}');`,
