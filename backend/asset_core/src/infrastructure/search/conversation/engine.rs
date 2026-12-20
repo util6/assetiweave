@@ -19,7 +19,7 @@ use tantivy::{
     Index, IndexReader, IndexWriter, ReloadPolicy, Term,
 };
 
-pub(super) const INCREMENTAL_WRITER_HEAP_BYTES: usize = 15_000_000;
+pub(super) const INCREMENTAL_WRITER_HEAP_BYTES: usize = 15 * 1024 * 1024;
 pub(super) const REBUILD_WRITER_HEAP_BYTES: usize = 40_000_000;
 const INCREMENTAL_MERGE_SEGMENT_THRESHOLD: usize = 8;
 
@@ -360,9 +360,13 @@ fn apply_session_documents(
             .map(|m| m.id())
             .collect();
         if merge_ids.len() >= 2 {
-            let _ = writer.merge(&merge_ids).wait();
+            if let Err(err) = writer.merge(&merge_ids).wait() {
+                tracing::warn!(error = %err, "failed to merge incremental Tantivy segments");
+            }
         }
-        let _ = writer.wait_merging_threads();
+        if let Err(err) = writer.wait_merging_threads() {
+            tracing::warn!(error = %err, "failed to join Tantivy merging threads after incremental commit");
+        }
     }
     Ok(())
 }

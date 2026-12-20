@@ -6,8 +6,8 @@ use crate::backend::store::conversations::snapshot::{
 };
 use crate::backend::store::conversations::snapshot_incremental::{
     apply_incremental_session_snapshot_sqlx_tx, compute_incremental_turn_diff,
-    load_cleanup_tombstones_batch_sqlx, load_existing_session_fingerprints_batch_sqlx,
-    load_existing_session_snapshots_batch_sqlx, IncrementalTurnDiff,
+    load_cleanup_tombstones_batch_conn, load_existing_session_fingerprints_batch_conn,
+    load_existing_session_snapshots_batch_conn, IncrementalTurnDiff,
 };
 
 const PHASE_A_PREP_CHUNK_SIZE: usize = 25;
@@ -18,8 +18,53 @@ struct PreparedSessionWrite {
     normalized_index: usize,
     session: ConversationSession,
     expected_existing_fp: Option<Option<String>>,
+    expected_state_sig: (i64, i64),
     diff: IncrementalTurnDiff,
     last_cwd: Option<String>,
+}
+
+fn snapshot_state_signature(
+    turns: &[crate::backend::store::conversations::snapshot::ExistingTurnSnapshot],
+) -> (i64, i64) {
+    let turn_count = turns.len() as i64;
+    let payload_bytes: i64 = turns
+        .iter()
+        .map(|snap| {
+            let turn_bytes = snap.turn.process.as_deref().map_or(0, str::len) as i64
+                + snap.turn.response.as_deref().map_or(0, str::len) as i64;
+            let part_trans_bytes: i64 = snap
+                .parts
+                .iter()
+                .map(|p| p.translated_text.as_deref().map_or(0, str::len) as i64)
+                .sum();
+            turn_bytes + part_trans_bytes
+        })
+        .sum();
+    (turn_count, payload_bytes)
+}
+
+async fn current_session_state_signature_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    session_id: &str,
+) -> StoreResult<(i64, i64)> {
+    let (turn_count, turn_bytes): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(COALESCE(octet_length(process), 0) + COALESCE(octet_length(response), 0)), 0) \
+         FROM conversation_turns WHERE session_id = ?1",
+    )
+    .bind(session_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(StoreError::external)?;
+    let part_trans_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(COALESCE(octet_length(p.translated_text), 0)), 0) \
+         FROM conversation_parts p JOIN conversation_turns t ON t.id = p.turn_id \
+         WHERE t.session_id = ?1",
+    )
+    .bind(session_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(StoreError::external)?;
+    Ok((turn_count, turn_bytes + part_trans_bytes))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -186,10 +231,11 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
             built_sessions.push(session);
         }
 
+        let mut read_snap = crate::backend::store::begin_read_snapshot(read_pool).await?;
         let tombstones =
-            load_cleanup_tombstones_batch_sqlx(read_pool, &source.id, &external_ids).await?;
+            load_cleanup_tombstones_batch_conn(&mut read_snap, &source.id, &external_ids).await?;
         let existing_fps =
-            load_existing_session_fingerprints_batch_sqlx(read_pool, &source.id, &external_ids)
+            load_existing_session_fingerprints_batch_conn(&mut read_snap, &source.id, &external_ids)
                 .await?;
 
         let mut candidate_indices = Vec::new();
@@ -223,15 +269,17 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
         }
 
         if candidate_indices.is_empty() {
+            let _ = read_snap.rollback().await;
             continue;
         }
 
-        let existing_snapshots = load_existing_session_snapshots_batch_sqlx(
-            read_pool,
+        let existing_snapshots = load_existing_session_snapshots_batch_conn(
+            &mut read_snap,
             ConversationRecordKind::Session,
             &candidate_session_ids,
         )
         .await?;
+        let _ = read_snap.rollback().await;
 
         // Offload CPU-heavy normalization, path folding, SHA-256 fingerprinting,
         // and triad key derivation outside any SQLite write lock.
@@ -252,6 +300,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
             let mut out = Vec::with_capacity(prep_inputs.len());
             for (idx, normalized, session, expected_existing_fp, existing_opt) in prep_inputs {
                 let (existing_fp, existing_turns) = existing_opt.unwrap_or((None, Vec::new()));
+                let expected_state_sig = snapshot_state_signature(&existing_turns);
                 let mut prepared = prepare_session_snapshot(
                     ConversationRecordKind::Session,
                     &prep_source_id,
@@ -280,6 +329,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                     normalized_index: idx,
                     session,
                     expected_existing_fp,
+                    expected_state_sig,
                     diff,
                     last_cwd,
                 });
@@ -308,114 +358,208 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
             cursor = end;
 
             let mut batch_success = false;
-            if let Ok(mut batch_tx) = begin_immediate_with_retry(write_pool, 8).await {
-                let mut chunk_changed = Vec::new();
-                let mut chunk_skipped = 0usize;
-                let mut chunk_ok = true;
+            match begin_immediate_with_retry(write_pool, 8).await {
+                Ok(mut batch_tx) => {
+                    let mut chunk_changed = Vec::new();
+                    let mut chunk_skipped = 0usize;
+                    let mut chunk_ok = true;
 
-                for item in micro_batch {
-                    let current_fp: Option<Option<String>> = match sqlx::query_scalar(
-                        "SELECT source_fingerprint FROM conversation_sessions \
-                         WHERE source_id = ?1 AND external_id = ?2",
-                    )
-                    .bind(&item.session.source_id)
-                    .bind(&item.session.external_id)
-                    .fetch_optional(&mut *batch_tx)
-                    .await
-                    {
-                        Ok(fp) => fp,
-                        Err(_) => {
-                            chunk_ok = false;
-                            break;
-                        }
-                    };
-                    if current_fp != item.expected_existing_fp {
-                        // Concurrent update detected between Phase A and Phase B: safely
-                        // reload and diff inside this transaction.
-                        let normalized = &chunk[item.normalized_index];
-                        match import_single_session_sqlx_tx(
-                            &mut batch_tx,
-                            source,
-                            normalized,
-                            &item.session,
-                            &now,
-                            &sync_run_id,
-                            force_reparse,
+                    for item in micro_batch {
+                        let tombstoned: Option<i64> = match sqlx::query_scalar(
+                            "SELECT 1 FROM conversation_cleanup_tombstones \
+                             WHERE source_id = ?1 AND external_id = ?2 LIMIT 1",
                         )
+                        .bind(&item.session.source_id)
+                        .bind(&item.session.external_id)
+                        .fetch_optional(&mut *batch_tx)
                         .await
                         {
-                            Ok(Some(changed_id)) => chunk_changed.push(changed_id),
-                            Ok(None) => chunk_skipped += 1,
-                            Err(_) => {
+                            Ok(row) => row,
+                            Err(err) => {
+                                tracing::warn!(
+                                    source_id = %source.id,
+                                    session_id = %item.session.id,
+                                    error = %err,
+                                    "import micro-batch tombstone recheck failed; falling back to per-session tx"
+                                );
                                 chunk_ok = false;
                                 break;
                             }
+                        };
+                        if tombstoned.is_some() {
+                            chunk_skipped += 1;
+                            continue;
                         }
-                        continue;
-                    }
 
-                    let res: StoreResult<()> = async {
-                        upsert_conversation_session_sqlx_tx(&mut batch_tx, &item.session).await?;
-                        apply_incremental_session_snapshot_sqlx_tx(
-                            &mut batch_tx,
-                            ConversationRecordKind::Session,
-                            &item.diff,
+                        let current_fp: Option<Option<String>> = match sqlx::query_scalar(
+                            "SELECT source_fingerprint FROM conversation_sessions \
+                             WHERE source_id = ?1 AND external_id = ?2",
                         )
-                        .await?;
-                        update_conversation_session_last_cwd_sqlx_tx(
+                        .bind(&item.session.source_id)
+                        .bind(&item.session.external_id)
+                        .fetch_optional(&mut *batch_tx)
+                        .await
+                        {
+                            Ok(fp) => fp,
+                            Err(err) => {
+                                tracing::warn!(
+                                    source_id = %source.id,
+                                    session_id = %item.session.id,
+                                    error = %err,
+                                    "import micro-batch fingerprint recheck failed; falling back to per-session tx"
+                                );
+                                chunk_ok = false;
+                                break;
+                            }
+                        };
+                        let current_state_sig = match current_session_state_signature_tx(
                             &mut batch_tx,
                             &item.session.id,
-                            item.last_cwd.as_deref(),
                         )
-                        .await?;
-                        Ok(())
-                    }
-                    .await;
-                    if res.is_err() {
-                        chunk_ok = false;
-                        break;
-                    }
-                    chunk_changed.push(item.session.id.clone());
-                }
-
-                if chunk_ok && !chunk_changed.is_empty() {
-                    let meta_res: StoreResult<()> = async {
-                        crate::backend::store::bump_state_revision_sqlx(
-                            &mut batch_tx,
-                            crate::backend::domain::StateDomain::Conversations,
-                        )
-                        .await?;
-                        let revision =
-                            super::bump_conversation_search_source_revision_sqlx_tx(&mut batch_tx)
-                                .await?;
-                        crate::backend::store::append_outbox_event_sqlx_tx(
-                            &mut batch_tx,
-                            &DomainEvent::conversation_source_committed(
+                        .await
+                        {
+                            Ok(sig) => sig,
+                            Err(err) => {
+                                tracing::warn!(
+                                    source_id = %source.id,
+                                    session_id = %item.session.id,
+                                    error = %err,
+                                    "import micro-batch state signature recheck failed; falling back to per-session tx"
+                                );
+                                chunk_ok = false;
+                                break;
+                            }
+                        };
+                        if force_reparse
+                            || current_fp != item.expected_existing_fp
+                            || matches!(item.expected_existing_fp, Some(None))
+                            || current_state_sig != item.expected_state_sig
+                        {
+                            // Concurrent update, absent fingerprint, or force_reparse: safely
+                            // reload and diff inside this transaction.
+                            let normalized = &chunk[item.normalized_index];
+                            match import_single_session_sqlx_tx(
+                                &mut batch_tx,
+                                source,
+                                normalized,
+                                &item.session,
+                                &now,
                                 &sync_run_id,
-                                &source.id,
-                                revision,
-                                chunk_changed.clone(),
-                            ),
-                        )
-                        .await?;
-                        Ok(())
+                                force_reparse,
+                            )
+                            .await
+                            {
+                                Ok(Some(changed_id)) => chunk_changed.push(changed_id),
+                                Ok(None) => chunk_skipped += 1,
+                                Err(err) => {
+                                    tracing::warn!(
+                                        source_id = %source.id,
+                                        session_id = %item.session.id,
+                                        error = %err,
+                                        "import micro-batch inline reload failed; falling back to per-session tx"
+                                    );
+                                    chunk_ok = false;
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
+
+                        let res: StoreResult<()> = async {
+                            upsert_conversation_session_sqlx_tx(&mut batch_tx, &item.session)
+                                .await?;
+                            apply_incremental_session_snapshot_sqlx_tx(
+                                &mut batch_tx,
+                                ConversationRecordKind::Session,
+                                &item.diff,
+                            )
+                            .await?;
+                            update_conversation_session_last_cwd_sqlx_tx(
+                                &mut batch_tx,
+                                &item.session.id,
+                                item.last_cwd.as_deref(),
+                            )
+                            .await?;
+                            Ok(())
+                        }
+                        .await;
+                        if let Err(err) = res {
+                            tracing::warn!(
+                                source_id = %source.id,
+                                session_id = %item.session.id,
+                                error = %err,
+                                "import micro-batch write failed; falling back to per-session tx"
+                            );
+                            chunk_ok = false;
+                            break;
+                        }
+                        chunk_changed.push(item.session.id.clone());
                     }
-                    .await;
-                    if meta_res.is_err() {
-                        chunk_ok = false;
+
+                    if chunk_ok && !chunk_changed.is_empty() {
+                        let meta_res: StoreResult<()> = async {
+                            crate::backend::store::bump_state_revision_sqlx(
+                                &mut batch_tx,
+                                crate::backend::domain::StateDomain::Conversations,
+                            )
+                            .await?;
+                            let revision =
+                                super::bump_conversation_search_source_revision_sqlx_tx(
+                                    &mut batch_tx,
+                                )
+                                .await?;
+                            crate::backend::store::append_outbox_event_sqlx_tx(
+                                &mut batch_tx,
+                                &DomainEvent::conversation_source_committed(
+                                    &sync_run_id,
+                                    &source.id,
+                                    revision,
+                                    chunk_changed.clone(),
+                                ),
+                            )
+                            .await?;
+                            Ok(())
+                        }
+                        .await;
+                        if let Err(err) = meta_res {
+                            tracing::warn!(
+                                source_id = %source.id,
+                                error = %err,
+                                "import micro-batch metadata bump failed; falling back to per-session tx"
+                            );
+                            chunk_ok = false;
+                        }
+                    }
+
+                    if chunk_ok {
+                        match batch_tx.commit().await {
+                            Ok(()) => {
+                                batch_success = true;
+                                changed_session_count += chunk_changed.len();
+                                skipped_session_count += chunk_skipped;
+                                for item in micro_batch {
+                                    succeeded_external_ids.push(item.session.external_id.clone());
+                                }
+                                completed_session_count += micro_batch.len();
+                                on_progress(completed_session_count, sessions.len());
+                                tokio::task::yield_now().await;
+                            }
+                            Err(err) => {
+                                tracing::warn!(
+                                    source_id = %source.id,
+                                    error = %err,
+                                    "import micro-batch commit failed; falling back to per-session tx"
+                                );
+                            }
+                        }
                     }
                 }
-
-                if chunk_ok && batch_tx.commit().await.is_ok() {
-                    batch_success = true;
-                    changed_session_count += chunk_changed.len();
-                    skipped_session_count += chunk_skipped;
-                    for item in micro_batch {
-                        succeeded_external_ids.push(item.session.external_id.clone());
-                    }
-                    completed_session_count += micro_batch.len();
-                    on_progress(completed_session_count, sessions.len());
-                    tokio::task::yield_now().await;
+                Err(err) => {
+                    tracing::warn!(
+                        source_id = %source.id,
+                        error = %err,
+                        "import micro-batch BEGIN IMMEDIATE failed; falling back to per-session tx"
+                    );
                 }
             }
 
@@ -533,41 +677,36 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
 
     let is_cancelled = cancellation.is_some_and(tokio_util::sync::CancellationToken::is_cancelled);
 
-    let missing_or_restored_session_ids =
-        if !is_cancelled && sync_mode.reconciles_missing_sessions() {
-            let mut tx = begin_immediate_with_retry(write_pool, 8).await?;
-            let missing_ids = mark_missing_conversation_sessions_sqlx_tx(
+    if !is_cancelled && sync_mode.reconciles_missing_sessions() {
+        let mut tx = begin_immediate_with_retry(write_pool, 8).await?;
+        let missing_ids = mark_missing_conversation_sessions_sqlx_tx(
+            &mut tx,
+            &source.id,
+            &incoming_session_ids,
+            &sync_run_id,
+            &now,
+        )
+        .await?;
+        if !missing_ids.is_empty() {
+            crate::backend::store::bump_state_revision_sqlx(
                 &mut tx,
-                &source.id,
-                &incoming_session_ids,
-                &sync_run_id,
-                &now,
+                crate::backend::domain::StateDomain::Conversations,
             )
             .await?;
-            if !missing_ids.is_empty() {
-                crate::backend::store::bump_state_revision_sqlx(
-                    &mut tx,
-                    crate::backend::domain::StateDomain::Conversations,
-                )
-                .await?;
-                let revision =
-                    super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
-                crate::backend::store::append_outbox_event_sqlx_tx(
-                    &mut tx,
-                    &DomainEvent::conversation_source_committed(
-                        &sync_run_id,
-                        &source.id,
-                        revision,
-                        missing_ids.clone(),
-                    ),
-                )
-                .await?;
-            }
-            tx.commit().await.map_err(StoreError::external)?;
-            missing_ids
-        } else {
-            Vec::new()
-        };
+            let revision = super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
+            crate::backend::store::append_outbox_event_sqlx_tx(
+                &mut tx,
+                &DomainEvent::conversation_source_committed(
+                    &sync_run_id,
+                    &source.id,
+                    revision,
+                    missing_ids,
+                ),
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(StoreError::external)?;
+    }
 
     let total_failed = session_failures.len();
     let status = if is_cancelled {
@@ -605,7 +744,6 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
     )
     .await?;
     final_tx.commit().await.map_err(StoreError::external)?;
-    let _ = missing_or_restored_session_ids;
 
     let string_warnings = session_warnings.iter().map(|w| w.message.clone()).collect();
     Ok(ConversationImportResult {

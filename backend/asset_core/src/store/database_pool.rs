@@ -320,31 +320,54 @@ pub struct IdleMaintenanceReport {
 pub async fn run_idle_maintenance_on_write_pool(
     write_pool: &SqlitePool,
 ) -> StoreResult<IdleMaintenanceReport> {
-    let mut conn = write_pool.acquire().await.map_err(StoreError::external)?;
+    let Some(mut conn) = write_pool.try_acquire() else {
+        return Ok(IdleMaintenanceReport {
+            skipped_busy: true,
+            ..Default::default()
+        });
+    };
     let (wal_busy, wal_log_pages, wal_checkpointed_pages): (i64, i64, i64) =
-        sqlx::query_as("PRAGMA wal_checkpoint(PASSIVE)")
+        match sqlx::query_as("PRAGMA wal_checkpoint(PASSIVE)")
             .fetch_one(&mut *conn)
             .await
-            .map_err(StoreError::external)?;
+        {
+            Ok(row) => row,
+            Err(ref err) if is_retryable_db_lock_error(err) => {
+                return Ok(IdleMaintenanceReport {
+                    skipped_busy: true,
+                    ..Default::default()
+                });
+            }
+            Err(err) => return Err(StoreError::external(err)),
+        };
     let auto_vacuum: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
         .fetch_one(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-    let incremental_vacuum_pages = if auto_vacuum == 2 {
+    let mut skipped_busy = false;
+    let incremental_vacuum_pages = if wal_busy == 0 && auto_vacuum == 2 {
         let before: i64 = sqlx::query_scalar("PRAGMA freelist_count")
             .fetch_one(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         if before > 0 {
-            sqlx::query("PRAGMA incremental_vacuum(500)")
+            match sqlx::query("PRAGMA incremental_vacuum(500)")
                 .execute(&mut *conn)
                 .await
-                .map_err(StoreError::external)?;
-            let after: i64 = sqlx::query_scalar("PRAGMA freelist_count")
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(StoreError::external)?;
-            before.saturating_sub(after)
+            {
+                Ok(_) => {
+                    let after: i64 = sqlx::query_scalar("PRAGMA freelist_count")
+                        .fetch_one(&mut *conn)
+                        .await
+                        .map_err(StoreError::external)?;
+                    before.saturating_sub(after)
+                }
+                Err(ref err) if is_retryable_db_lock_error(err) => {
+                    skipped_busy = true;
+                    0
+                }
+                Err(err) => return Err(StoreError::external(err)),
+            }
         } else {
             0
         }
@@ -352,7 +375,7 @@ pub async fn run_idle_maintenance_on_write_pool(
         0
     };
     Ok(IdleMaintenanceReport {
-        skipped_busy: false,
+        skipped_busy,
         wal_busy,
         wal_log_pages,
         wal_checkpointed_pages,
@@ -414,6 +437,24 @@ async fn try_connect_readonly_pool(
     }
 }
 
+fn is_sqlite_cantopen_error(err: &sqlx::Error) -> bool {
+    if let Some(db_err) = err.as_database_error() {
+        if let Some(code) = db_err.code() {
+            let raw = code.as_ref();
+            if raw == "14" || raw == "SQLITE_CANTOPEN" {
+                return true;
+            }
+            if let Ok(num) = raw.parse::<i64>() {
+                if num & 0xFF == 14 {
+                    return true;
+                }
+            }
+        }
+    }
+    let msg = err.to_string();
+    msg.contains("SQLITE_CANTOPEN") || msg.contains("unable to open database file")
+}
+
 /// 以纯只读模式打开已初始化的主数据库（不建库、不迁移、不播种、不修复）。
 /// 首选 `mode=ro`；若遇到干净关闭 WAL 缺 sidecar 或恢复态 Error 14，则回退一次
 /// `mode=rw` + `create_if_missing(false)` + `PRAGMA query_only = ON`（禁用 `immutable=1`）。
@@ -429,11 +470,11 @@ pub async fn open_readonly_database(
     }
     let pool = match try_connect_readonly_pool(db_path, profile, true).await {
         Ok(pool) => pool,
-        Err(primary_err) => {
+        Err(primary_err) if is_sqlite_cantopen_error(&primary_err) => {
             tracing::debug!(
                 path = %db_path.display(),
                 error = %primary_err,
-                "read-only SQLite open failed; retrying once with mode=rw + PRAGMA query_only=ON"
+                "read-only SQLite open hit CANTOPEN; retrying once with mode=rw + PRAGMA query_only=ON"
             );
             try_connect_readonly_pool(db_path, profile, false)
                 .await
@@ -444,8 +485,21 @@ pub async fn open_readonly_database(
                     ))
                 })?
         }
+        Err(primary_err) => {
+            return Err(StoreError::external(format!(
+                "failed to open database read-only at {}: {primary_err}",
+                db_path.display()
+            )));
+        }
     };
-    if !super::database::table_exists(&pool, "app_settings").await? {
+    let has_app_settings = match super::database::table_exists(&pool, "app_settings").await {
+        Ok(exists) => exists,
+        Err(err) => {
+            pool.close().await;
+            return Err(err);
+        }
+    };
+    if !has_app_settings {
         pool.close().await;
         return Err(StoreError::NotFound(format!(
             "database is not initialized at {}; run a writable command or launch AssetIWeave first",

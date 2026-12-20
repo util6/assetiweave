@@ -116,10 +116,20 @@ impl Collector for SessionIdCollector {
         let (parent_session_id_col, parent_empty_ord) = if self.aggregate_to_parent {
             let col = segment.fast_fields().str("parent_session_id")?;
             // Dictionary ordinals are sorted lexicographically, so "" (if present) is ord 0.
-            let empty_ord = col.as_ref().and_then(|c| {
-                let mut probe = String::new();
-                (c.ord_to_str(0, &mut probe).unwrap_or(false) && probe.is_empty()).then_some(0)
-            });
+            let empty_ord = if let Some(c) = col.as_ref() {
+                if c.num_terms() > 0 {
+                    let mut probe = String::new();
+                    if c.ord_to_str(0, &mut probe)? && probe.is_empty() {
+                        Some(0)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             (col, empty_ord)
         } else {
             (None, None)

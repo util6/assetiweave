@@ -26,9 +26,16 @@ struct CachedIndexEntry {
     last_used: Instant,
 }
 
-fn reader_cache() -> &'static Mutex<HashMap<PathBuf, CachedIndexEntry>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedIndexEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct ReaderCacheState {
+    entries: HashMap<PathBuf, CachedIndexEntry>,
+    evicted_epochs: HashMap<PathBuf, u64>,
+    epoch: u64,
+}
+
+fn reader_cache() -> &'static Mutex<ReaderCacheState> {
+    static CACHE: OnceLock<Mutex<ReaderCacheState>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ReaderCacheState::default()))
 }
 
 fn normalize_cache_key(path: &Path) -> PathBuf {
@@ -37,41 +44,62 @@ fn normalize_cache_key(path: &Path) -> PathBuf {
 
 pub(super) fn open_cached_index(path: &Path) -> InfraResult<Arc<DiskConversationIndex>> {
     let key = normalize_cache_key(path);
-    if let Ok(mut guard) = reader_cache().lock() {
-        if let Some(entry) = guard.get_mut(&key) {
+    let open_epoch = {
+        let mut state = reader_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = state.entries.get_mut(&key) {
             entry.last_used = Instant::now();
             return Ok(entry.index.clone());
         }
-    }
+        state.epoch
+    };
     let opened = Arc::new(DiskConversationIndex::open(path)?);
-    if let Ok(mut guard) = reader_cache().lock() {
-        if guard.len() >= READER_CACHE_MAX_ENTRIES {
-            if let Some(oldest_key) = guard
-                .iter()
-                .min_by_key(|(_, e)| e.last_used)
-                .map(|(k, _)| k.clone())
-            {
-                guard.remove(&oldest_key);
+    if path.is_dir() {
+        let mut state = reader_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let evicted_at = state.evicted_epochs.get(&key).copied().unwrap_or(0);
+        if evicted_at <= open_epoch {
+            if state.entries.len() >= READER_CACHE_MAX_ENTRIES {
+                if let Some(oldest_key) = state
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone())
+                {
+                    state.entries.remove(&oldest_key);
+                }
             }
+            state.entries.insert(
+                key,
+                CachedIndexEntry {
+                    index: opened.clone(),
+                    last_used: Instant::now(),
+                },
+            );
         }
-        guard.insert(
-            key,
-            CachedIndexEntry {
-                index: opened.clone(),
-                last_used: Instant::now(),
-            },
-        );
     }
     Ok(opened)
 }
 
 /// Drops any cached `IndexReader` for `path` so deleted generation directories
 /// release file handles (critical on Windows) and resident memory promptly.
-pub(super) fn evict_cached_index(path: &Path) {
+pub fn evict_cached_index(path: &Path) {
     let key = normalize_cache_key(path);
-    if let Ok(mut guard) = reader_cache().lock() {
-        guard.remove(&key);
-        guard.remove(path);
+    let mut state = reader_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.epoch = state.epoch.saturating_add(1);
+    let epoch = state.epoch;
+    if state.evicted_epochs.len() > 64 {
+        state.evicted_epochs.clear();
+    }
+    state.evicted_epochs.insert(key.clone(), epoch);
+    state.entries.remove(&key);
+    if path != key.as_path() {
+        state.evicted_epochs.insert(path.to_path_buf(), epoch);
+        state.entries.remove(path);
     }
 }
 
@@ -135,13 +163,15 @@ impl StreamingIndexGeneration {
         ensure_rebuild_not_cancelled(cancellation)?;
         if let Some(mut writer) = self.writer.take() {
             writer.commit().map_err(InfraError::external)?;
-            let _ = writer.wait_merging_threads();
+            if let Err(err) = writer.wait_merging_threads() {
+                tracing::warn!(error = %err, "failed to join Tantivy merging threads during rebuild");
+            }
         }
         drop(self.disk.take());
         ensure_rebuild_not_cancelled(cancellation)?;
+        let size_bytes = directory_size(&self.temporary_path, cancellation)?;
         fs::rename(&self.temporary_path, &self.generation_path)?;
         self.finished = true;
-        let size_bytes = directory_size(&self.generation_path, cancellation)?;
         Ok(MaterializedGeneration {
             generation: self.generation.clone(),
             generation_path: self.generation_path.clone(),

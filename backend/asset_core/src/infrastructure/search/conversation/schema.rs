@@ -60,7 +60,11 @@ fn split_code_subtokens(raw: &str) -> Vec<String> {
     let has_camel = raw.as_bytes().windows(2).any(|w| {
         (w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
             || (w[0].is_ascii_digit() && w[1].is_ascii_alphabetic())
-    });
+            || (w[0].is_ascii_alphabetic() && w[1].is_ascii_digit())
+    }) || raw
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_uppercase() && w[1].is_ascii_uppercase() && w[2].is_ascii_lowercase());
     if !has_sep && !has_camel {
         return Vec::new();
     }

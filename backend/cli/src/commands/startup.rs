@@ -67,11 +67,6 @@ impl StartupIntent {
         control_plane: ControlPlaneMode::Skip,
     };
 
-    pub const READ_ONLY_WITH_CONTROL_PLANE: Self = Self {
-        db: DbAccess::ReadOnly,
-        control_plane: ControlPlaneMode::Eager,
-    };
-
     pub const WRITABLE_WITH_CONTROL_PLANE: Self = Self {
         db: DbAccess::Writable,
         control_plane: ControlPlaneMode::Eager,
@@ -240,12 +235,14 @@ fn classify_account(cmd: &AccountCommand) -> StartupIntent {
     match cmd {
         AccountCommand::List(args) => {
             if args.scope.is_agent() {
-                StartupIntent::READ_ONLY_WITH_CONTROL_PLANE
+                // `ProviderService::open` opens `control_plane.sqlite` RW and runs
+                // `ensure_builtin_provider_instances()`, so keep this conservatively writable.
+                StartupIntent::WRITABLE_WITH_CONTROL_PLANE
             } else {
                 StartupIntent::READ_ONLY
             }
         }
-        AccountCommand::Show(_) => StartupIntent::READ_ONLY_WITH_CONTROL_PLANE,
+        AccountCommand::Show(_) => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
         AccountCommand::Verify(_)
         | AccountCommand::Probe(_)
         | AccountCommand::Quota(_)

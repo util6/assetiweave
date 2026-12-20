@@ -381,26 +381,43 @@ pub(crate) async fn backfill_conversation_triad_part_keys(
         if !table_exists(pool, turns_table).await? {
             continue;
         }
-        let mut last_rowid = 0i64;
+        let mut last_rowid: Option<i64> = None;
         loop {
-            let sql = format!(
-                "SELECT rowid, session_id, id, process, response \
-                 FROM {turns_table} \
-                 WHERE rowid > ?1 AND (process IS NOT NULL OR response IS NOT NULL) \
-                 ORDER BY rowid ASC LIMIT ?2"
-            );
-            let rows = sqlx::query(AssertSqlSafe(sql))
-                .bind(last_rowid)
-                .bind(BACKFILL_BATCH_SIZE)
-                .fetch_all(pool)
-                .await
-                .map_err(StoreError::external)?;
+            let rows = match last_rowid {
+                Some(cursor) => {
+                    let sql = format!(
+                        "SELECT rowid, session_id, id, process, response \
+                         FROM {turns_table} \
+                         WHERE rowid > ?1 AND (process IS NOT NULL OR response IS NOT NULL) \
+                         ORDER BY rowid ASC LIMIT ?2"
+                    );
+                    sqlx::query(AssertSqlSafe(sql))
+                        .bind(cursor)
+                        .bind(BACKFILL_BATCH_SIZE)
+                        .fetch_all(pool)
+                        .await
+                        .map_err(StoreError::external)?
+                }
+                None => {
+                    let sql = format!(
+                        "SELECT rowid, session_id, id, process, response \
+                         FROM {turns_table} \
+                         WHERE process IS NOT NULL OR response IS NOT NULL \
+                         ORDER BY rowid ASC LIMIT ?1"
+                    );
+                    sqlx::query(AssertSqlSafe(sql))
+                        .bind(BACKFILL_BATCH_SIZE)
+                        .fetch_all(pool)
+                        .await
+                        .map_err(StoreError::external)?
+                }
+            };
             if rows.is_empty() {
                 break;
             }
             let mut batch_keys = Vec::new();
             for row in &rows {
-                last_rowid = row.try_get("rowid").map_err(StoreError::external)?;
+                last_rowid = Some(row.try_get("rowid").map_err(StoreError::external)?);
                 let session_id: String = row.try_get("session_id").map_err(StoreError::external)?;
                 let turn_id: String = row.try_get("id").map_err(StoreError::external)?;
                 let process: Option<String> =

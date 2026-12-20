@@ -232,11 +232,11 @@ fn readonly_and_flag_branches_route_accurately() {
     );
     assert_eq!(
         parse_intent(&["account", "list", "--scope", "agent"]),
-        StartupIntent::READ_ONLY_WITH_CONTROL_PLANE
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
     );
     assert_eq!(
         parse_intent(&["account", "show", "codex-work"]),
-        StartupIntent::READ_ONLY_WITH_CONTROL_PLANE
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
     );
     assert_eq!(
         parse_intent(&["provider", "list"]),

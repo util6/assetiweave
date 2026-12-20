@@ -121,7 +121,7 @@ fn unified_tokenizer_indexes_chinese_english_and_code_identifiers() {
         .add_document(doc!(
             fields.document_kind => "card",
             fields.document_id => "card-1",
-            fields.content_zh => "本地全文搜索支持中文分词 SQLITE_BUSY_SNAPSHOT load_conversation_turns AppService triad-locator"
+            fields.content_zh => "本地全文搜索支持中文分词 SQLITE_BUSY_SNAPSHOT load_conversation_turns AppService triad-locator HTTPServer XMLParser JSONValue SQLitePool sha256 user123"
         ))
         .expect("index unified card");
     writer.commit().expect("commit unified card");
@@ -143,6 +143,17 @@ fn unified_tokenizer_indexes_chinese_english_and_code_identifiers() {
         "service",
         "triad",
         "locator",
+        "http",
+        "server",
+        "xml",
+        "parser",
+        "json",
+        "value",
+        "pool",
+        "sha",
+        "256",
+        "user",
+        "123",
     ] {
         let mut clauses: Vec<(Occur, Box<dyn tantivy::query::Query>)> = Vec::new();
         let mut stream = analyzer.token_stream(needle);

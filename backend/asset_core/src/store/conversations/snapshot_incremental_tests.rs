@@ -492,3 +492,179 @@ async fn idle_maintenance_is_non_blocking_under_read_snapshot_and_skips_when_imp
     service.pool().close().await;
     cleanup_db(&db_path);
 }
+
+#[tokio::test]
+async fn idle_maintenance_skips_when_write_pool_connection_is_held() {
+    let db_path = temp_db_path("idle-maint-writer-busy");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::ResidentHost)
+        .await
+        .expect("open db");
+    let wpool = db.write_pool().expect("write pool");
+    let held = wpool.acquire().await.expect("hold single write conn");
+    let report = crate::backend::store::database_pool::run_idle_maintenance_on_write_pool(wpool)
+        .await
+        .expect("idle maintenance must skip instead of blocking");
+    assert!(report.skipped_busy);
+    drop(held);
+    db.read_pool().close().await;
+    wpool.close().await;
+    cleanup_db(&db_path);
+}
+
+#[tokio::test]
+async fn snapshot_batch_load_preserves_translation_and_honors_tombstone() {
+    let db_path = temp_db_path("snap-batch-consistency");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::ResidentHost)
+        .await
+        .expect("open db");
+    let wpool = db.write_pool().expect("write pool");
+    let rpool = db.read_pool();
+    upsert_conversation_adapter_sqlx(wpool, &sample_adapter())
+        .await
+        .expect("upsert adapter");
+    let source = sample_stream();
+
+    let turns: Vec<_> = (0..3).map(|i| make_turn(i, "orig")).collect();
+    import_conversation_sessions_advanced_with_pools_sqlx(
+        rpool,
+        wpool,
+        &source,
+        &[make_session("s-sig", "fp-1", turns)],
+        None,
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        1,
+        None,
+        ConversationSyncMode::Incremental,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("seed session");
+
+    let sid: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE external_id = 's-sig'",
+    )
+    .fetch_one(rpool)
+    .await
+    .expect("fetch session id");
+
+    // Simulate a concurrent translation update without changing source_fingerprint.
+    // `make_turn` writes triad turns (stored in `conversation_turns.process`), while legacy
+    // parts live in `conversation_parts` — update `process.response_translated_text` via SQL
+    // AND assert our snapshot signature tracks it.
+    let turn0_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_turns WHERE session_id = ?1 AND turn_index = 0",
+    )
+    .bind(&sid)
+    .fetch_one(rpool)
+    .await
+    .expect("fetch turn 0 id");
+    let proc_raw: Option<String> = sqlx::query_scalar(
+        "SELECT process FROM conversation_turns WHERE id = ?1",
+    )
+    .bind(&turn0_id)
+    .fetch_one(rpool)
+    .await
+    .expect("fetch process");
+    let mut proc_val: serde_json::Value = proc_raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    proc_val["response_translated_text"] = serde_json::json!("保留译文");
+    let updated_proc = serde_json::to_string(&proc_val).expect("serialize updated process");
+    sqlx::query("UPDATE conversation_turns SET process = ?1 WHERE id = ?2")
+        .bind(&updated_proc)
+        .bind(&turn0_id)
+        .execute(wpool)
+        .await
+        .expect("add triad translation");
+
+    let loaded = load_existing_session_snapshots_batch_sqlx(
+        rpool,
+        ConversationRecordKind::Session,
+        std::slice::from_ref(&sid),
+    )
+    .await
+    .expect("batch load snapshot");
+    let (fp, existing_turns) = loaded.get(&sid).expect("session snapshot present");
+    assert_eq!(fp.as_deref(), Some("fp-1"));
+    assert_eq!(existing_turns.len(), 3);
+    assert!(
+        existing_turns[0]
+            .turn
+            .process
+            .as_deref()
+            .is_some_and(|p| p.contains("保留译文")),
+        "expected translation preserved inside atomic snapshot"
+    );
+
+    // Re-importing with updated source_fingerprint must preserve existing translation.
+    let mut turns_new = (0..3).map(|i| make_turn(i, "orig")).collect::<Vec<_>>();
+    turns_new.push(make_turn(3, "appended"));
+    import_conversation_sessions_advanced_with_pools_sqlx(
+        rpool,
+        wpool,
+        &source,
+        &[make_session("s-sig", "fp-2", turns_new)],
+        None,
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        1,
+        None,
+        ConversationSyncMode::Incremental,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("append turn 3");
+    let preserved: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_turns WHERE session_id = ?1 AND process LIKE '%保留译文%'",
+    )
+    .bind(&sid)
+    .fetch_one(rpool)
+    .await
+    .expect("count preserved translation");
+    assert!(preserved >= 1, "concurrent translation must remain intact");
+
+    // Verify a tombstoned non-existent session is skipped cleanly.
+    sqlx::query(
+        "INSERT INTO conversation_cleanup_tombstones (source_id, external_id, session_id, category, reason, cleaned_at) \
+         VALUES (?1, 's-tomb', 'conversation-session-tomb', 'noise', 'cleanup', '2026-12-20T00:00:00Z')",
+    )
+    .bind(&source.id)
+    .execute(wpool)
+    .await
+    .expect("insert tombstone");
+    let tomb_res = import_conversation_sessions_advanced_with_pools_sqlx(
+        rpool,
+        wpool,
+        &source,
+        &[make_session("s-tomb", "fp-tomb", vec![make_turn(0, "x")])],
+        None,
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        1,
+        None,
+        ConversationSyncMode::Incremental,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("import tombstoned session");
+    assert_eq!(tomb_res.skipped_session_count, 1);
+    assert_eq!(tomb_res.changed_session_count, 0);
+
+    rpool.close().await;
+    wpool.close().await;
+    cleanup_db(&db_path);
+}

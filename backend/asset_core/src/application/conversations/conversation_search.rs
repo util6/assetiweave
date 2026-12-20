@@ -165,7 +165,8 @@ async fn rebuild_conversation_search_index_inner(
             )
             .await?;
         if !published {
-            let _ = fs::remove_dir_all(&materialized.generation_path);
+            let stale_path = materialized.generation_path;
+            let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(stale_path)).await;
             return Err(AppError::Conflict(
                 "conversation data changed during search index rebuild; rebuild again".to_string(),
             ));
@@ -210,7 +211,7 @@ async fn rebuild_conversation_search_index_inner(
 
     if let Err(error) = &result {
         if let Some(path) = staged_path {
-            let _ = fs::remove_dir_all(path);
+            let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(path)).await;
         }
         // 取消/中断可能让 `spawn_blocking` 里的临时目录来不及清理；这里只做
         // 受 TTL 保护的 `.tmp` 回收，绝不触碰任何已发布代际。
@@ -275,17 +276,35 @@ pub async fn advance_conversation_search_index(
     session_ids: &[String],
     consumer_offset: Option<(&str, i64)>,
 ) -> AppResult<()> {
+    advance_conversation_search_index_with_pools(pool, pool, db_path, session_ids, consumer_offset)
+        .await
+}
+
+pub async fn advance_conversation_search_index_with_pools(
+    read_pool: &SqlitePool,
+    write_pool: &SqlitePool,
+    db_path: &Path,
+    session_ids: &[String],
+    consumer_offset: Option<(&str, i64)>,
+) -> AppResult<()> {
     if session_ids.is_empty() {
         return Ok(());
     }
     if session_ids.len() > MAX_INCREMENTAL_SESSIONS {
-        rebuild_conversation_search_index_inner(pool, pool, db_path, consumer_offset, None).await?;
+        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
+            .await?;
         return Ok(());
     }
-    let state =
-        crate::backend::store::load_or_create_conversation_search_index_state_sqlx(pool).await?;
+    let Some(state) =
+        crate::backend::store::load_conversation_search_index_state_sqlx(read_pool).await?
+    else {
+        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
+            .await?;
+        return Ok(());
+    };
     let Some(generation) = state.active_generation.clone() else {
-        rebuild_conversation_search_index_inner(pool, pool, db_path, consumer_offset, None).await?;
+        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
+            .await?;
         return Ok(());
     };
     let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
@@ -294,7 +313,8 @@ pub async fn advance_conversation_search_index(
         || state.health.as_str() != "ready"
         || !root.join(&generation).is_dir()
     {
-        rebuild_conversation_search_index_inner(pool, pool, db_path, consumer_offset, None).await?;
+        rebuild_conversation_search_index_inner(read_pool, write_pool, db_path, consumer_offset, None)
+            .await?;
         return Ok(());
     }
 
@@ -302,7 +322,7 @@ pub async fn advance_conversation_search_index(
     let now = Utc::now();
     let expires_at = now + Duration::minutes(10);
     let acquired = crate::backend::store::try_acquire_conversation_search_writer_lease_sqlx(
-        pool,
+        write_pool,
         &owner,
         &now.to_rfc3339(),
         &expires_at.to_rfc3339(),
@@ -317,14 +337,14 @@ pub async fn advance_conversation_search_index(
     let result: AppResult<()> = async {
         // 拿到租约后重新读状态：上一轮可能刚完成整代重建并换了 generation。
         let state =
-            crate::backend::store::load_or_create_conversation_search_index_state_sqlx(pool)
+            crate::backend::store::load_or_create_conversation_search_index_state_sqlx(write_pool)
                 .await?;
         let generation = state.active_generation.clone().ok_or_else(|| {
             AppError::Conflict("conversation search index generation is missing".to_string())
         })?;
         let rows =
             crate::backend::store::load_conversation_search_index_documents_for_sessions_sqlx(
-                pool,
+                read_pool,
                 session_ids,
             )
             .await?;
@@ -338,7 +358,7 @@ pub async fn advance_conversation_search_index(
         .map_err(|error| AppError::external(error.to_string()))??;
 
         crate::backend::store::complete_conversation_search_index_advance_sqlx(
-            pool,
+            write_pool,
             state.source_revision,
             &generation,
             document_count,
@@ -346,14 +366,14 @@ pub async fn advance_conversation_search_index(
             consumer_offset,
         )
         .await?;
-        persist_index_disk_metrics(pool, db_path, Some(generation)).await;
+        persist_index_disk_metrics(write_pool, db_path, Some(generation)).await;
         Ok(())
     }
     .await;
 
     if let Err(error) = &result {
         let _ = crate::backend::store::fail_conversation_search_index_rebuild_sqlx(
-            pool,
+            write_pool,
             &owner,
             &error.to_string(),
         )
@@ -460,6 +480,7 @@ pub async fn search_conversation_session_ids_with_pools(
             Err(AppError::Validation(message))
         }
         Err(error) => {
+            crate::backend::infrastructure::search::conversation::evict_cached_index(&path);
             if let Some(wp) = write_pool {
                 mark_index_unusable(
                     wp,
@@ -550,6 +571,7 @@ pub async fn search_ready_conversation_index_with_pools(
             Err(AppError::Validation(message))
         }
         Err(error) => {
+            crate::backend::infrastructure::search::conversation::evict_cached_index(&path);
             if let Some(wp) = write_pool {
                 mark_index_unusable(
                     wp,

@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
-use sqlx::{AssertSqlSafe, Row, Sqlite, SqlitePool, Transaction};
+#[cfg(test)]
+use sqlx::SqlitePool;
+use sqlx::{AssertSqlSafe, Row, Sqlite, Transaction};
 
 use super::conversation_repo::triad_keys::{
     delete_triad_part_keys_for_turn_tx, extract_triad_part_key_rows, insert_triad_part_keys_tx,
@@ -219,9 +221,9 @@ pub(crate) async fn apply_incremental_session_snapshot_sqlx_tx(
     Ok(())
 }
 
-/// Loads tombstoned `external_id`s for a source in a single query.
-pub(crate) async fn load_cleanup_tombstones_batch_sqlx(
-    pool: &SqlitePool,
+/// Loads tombstoned `external_id`s for a source in a single query on an existing connection.
+pub(crate) async fn load_cleanup_tombstones_batch_conn(
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
     external_ids: &[String],
 ) -> StoreResult<HashSet<String>> {
@@ -235,15 +237,15 @@ pub(crate) async fn load_cleanup_tombstones_batch_sqlx(
     )
     .bind(source_id)
     .bind(&ext_json)
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await
     .map_err(StoreError::external)?;
     Ok(rows.into_iter().collect())
 }
 
-/// Loads stored `source_fingerprint`s keyed by `external_id` in a single query.
-pub(crate) async fn load_existing_session_fingerprints_batch_sqlx(
-    pool: &SqlitePool,
+/// Loads stored `source_fingerprint`s keyed by `external_id` in a single query on an existing connection.
+pub(crate) async fn load_existing_session_fingerprints_batch_conn(
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
     external_ids: &[String],
 ) -> StoreResult<HashMap<String, Option<String>>> {
@@ -257,16 +259,16 @@ pub(crate) async fn load_existing_session_fingerprints_batch_sqlx(
     )
     .bind(source_id)
     .bind(&ext_json)
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await
     .map_err(StoreError::external)?;
     Ok(rows.into_iter().collect())
 }
 
 /// Batch-loads existing snapshots for many sessions in exactly 3 SQL queries
-/// (sessions, turns, parts) — zero N+1 round-trips and safe on `read_pool`.
-pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
-    pool: &SqlitePool,
+/// (sessions, turns, parts) inside the caller's MVCC snapshot connection.
+pub(crate) async fn load_existing_session_snapshots_batch_conn(
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
     session_ids: &[String],
 ) -> StoreResult<HashMap<String, (Option<String>, Vec<ExistingTurnSnapshot>)>> {
@@ -283,7 +285,7 @@ pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
              WHERE id IN (SELECT value FROM json_each(?1))",
         )
         .bind(&ids_json)
-        .fetch_all(pool)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
         for (id, fp) in rows {
@@ -318,7 +320,7 @@ pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
     };
     let part_rows = sqlx::query(AssertSqlSafe(part_sql))
         .bind(&ids_json)
-        .fetch_all(pool)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
@@ -351,7 +353,7 @@ pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
     );
     let turn_rows = sqlx::query(AssertSqlSafe(turn_sql))
         .bind(&ids_json)
-        .fetch_all(pool)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
@@ -395,6 +397,23 @@ pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
     }
 
     Ok(out)
+}
+
+/// Batch-loads existing snapshots for many sessions inside a single MVCC read snapshot
+/// (`BEGIN DEFERRED`) so concurrent writers cannot cause torn reads across the 3 queries.
+#[cfg(test)]
+pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
+    pool: &SqlitePool,
+    kind: ConversationRecordKind,
+    session_ids: &[String],
+) -> StoreResult<HashMap<String, (Option<String>, Vec<ExistingTurnSnapshot>)>> {
+    if session_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut snap = crate::backend::store::begin_read_snapshot(pool).await?;
+    let res = load_existing_session_snapshots_batch_conn(&mut snap, kind, session_ids).await;
+    let _ = snap.rollback().await;
+    res
 }
 
 #[cfg(test)]

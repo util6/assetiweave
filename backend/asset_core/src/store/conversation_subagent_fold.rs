@@ -16,10 +16,8 @@
 //! 4. 重排：父会话剩余真实人类轮次重排 `turn_index = 0..N`、重算位置主键并重建零件索引。
 //!
 //! 幂等性来自"折算后不再含伪轮次"这一事实本身：重跑只会扫到 0 个候选会话。
-//! 另在 `app_settings` 写一行标记（`settings_id = conversation.subagent_session_fold_v1`），
-//! 记录当时的数据代际（会话数 + 最新导入时刻 + 源修订号）：代际没变就零扫描短路，
-//! 变了说明标记之后又有会话落库，会自动补折算一次，且同一父会话的子代理序号继续往后排，
-//! 不会覆盖上一次抽离的子会话。
+//! 另在 `app_settings` 写一行永久完成标记（`settings_id = conversation.subagent_session_fold_v1`），
+//! 命中 `status == "done"` 即永久短路，启动期零全表扫描、零额外查询。
 //!
 //! 刻意不做的两件事：
 //! - **不改记忆水位**：记忆水位由上层单轨水位账本管理，轮次折算不改变会话更新时间，因此无需修正；
@@ -77,10 +75,9 @@ struct FoldDataGeneration {
 
 /// 一次性折算标记的内容。
 ///
-/// `data_generation` 是短路判据：新会话导入会改变会话数 / 最新导入时间 / 源修订号，
-/// 所以标记后若又有旧格式会话落库（例如尚未改造完的适配器），下一次启动会自动补折算。
-/// 稳态下只查这两张小表，不扫描 `conversation_turns`，符合"零开销短路"。
-/// 首版标记没有该字段（`None`），视为需要补跑一次以升级标记格式。
+/// `status == "done"` 为永久短路判据（#487）：稳态启动只读 `app_settings` 单行，
+/// 不再扫描 `conversation_sessions` 或 `conversation_turns`。`data_generation`
+/// 字段保留 `Option` 仅用于反序列化兼容既有历史标记行。
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct FoldMarker {
     status: String,
@@ -165,31 +162,6 @@ fn fold_already_done(marker: Option<&FoldMarker>) -> bool {
     marker.is_some_and(|m| m.status == "done")
 }
 
-async fn current_data_generation(pool: &SqlitePool) -> StoreResult<FoldDataGeneration> {
-    let (session_count, latest_imported_at): (i64, Option<String>) =
-        sqlx::query_as("SELECT COUNT(*), MAX(imported_at) FROM conversation_sessions")
-            .fetch_one(pool)
-            .await
-            .map_err(StoreError::external)?;
-    let mut source_revisions = std::collections::BTreeMap::<String, i64>::new();
-    if table_exists(pool, "conversation_search_index_state").await? {
-        if let Some(source_revision) = sqlx::query_scalar::<_, i64>(
-            "SELECT source_revision FROM conversation_search_index_state LIMIT 1",
-        )
-        .fetch_optional(pool)
-        .await
-        .map_err(StoreError::external)?
-        {
-            source_revisions.insert("default".to_string(), source_revision);
-        }
-    }
-    Ok(FoldDataGeneration {
-        session_count,
-        latest_imported_at: latest_imported_at.unwrap_or_default(),
-        source_revisions,
-    })
-}
-
 async fn write_fold_marker(pool: &SqlitePool, report: &SubagentFoldReport) -> StoreResult<()> {
     if !table_exists(pool, "app_settings").await? {
         return Ok(());
@@ -201,8 +173,7 @@ async fn write_fold_marker(pool: &SqlitePool, report: &SubagentFoldReport) -> St
         folded_pseudo_turns: report.folded_pseudo_turn_count,
         converged_subagent_sessions: report.converged_subagent_session_count,
         completed_at: Utc::now().to_rfc3339(),
-        // 必须在会话插入与源修订号推进之后取，否则会把本轮自己造成的变更算成"新数据"。
-        data_generation: Some(current_data_generation(pool).await?),
+        data_generation: None,
     };
     sqlx::query(
         "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \

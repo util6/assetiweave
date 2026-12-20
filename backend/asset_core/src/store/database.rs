@@ -33,23 +33,31 @@ pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<Sql
 
 pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult<()> {
     let mut should_optimize = false;
-    if is_untracked_legacy_database(pool).await? {
+    let was_untracked_legacy = is_untracked_legacy_database(pool).await?;
+    if was_untracked_legacy {
         upgrade_legacy_schema(pool).await?;
         should_optimize = true;
     }
     let has_migration_ledger = table_exists(pool, "_sqlx_migrations").await?;
-    if !has_migration_ledger {
-        // WAL 连接建连时可能已写首页，必须跟随一次空库 VACUUM 才能使 auto_vacuum=INCREMENTAL 真正生效；稳态老库零写入。
+    if !has_migration_ledger && !was_untracked_legacy {
+        // 新建空库且未建迁移账本时启用 INCREMENTAL：WAL 连接建连时可能已写首页，
+        // 必须跟随一次空库 VACUUM 才能使 auto_vacuum=INCREMENTAL 真正生效；稳态与遗留库零 VACUUM。
         let mut conn = pool.acquire().await.map_err(StoreError::external)?;
-        sqlx::query("PRAGMA auto_vacuum = INCREMENTAL")
-            .execute(&mut *conn)
+        let current_auto_vacuum: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+            .fetch_one(&mut *conn)
             .await
             .map_err(StoreError::external)?;
-        sqlx::query("VACUUM")
-            .execute(&mut *conn)
-            .await
-            .map_err(StoreError::external)?;
-        should_optimize = true;
+        if current_auto_vacuum != 2 {
+            sqlx::query("PRAGMA auto_vacuum = INCREMENTAL")
+                .execute(&mut *conn)
+                .await
+                .map_err(StoreError::external)?;
+            sqlx::query("VACUUM")
+                .execute(&mut *conn)
+                .await
+                .map_err(StoreError::external)?;
+            should_optimize = true;
+        }
     }
     let migrations_before = if has_migration_ledger {
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _sqlx_migrations")
