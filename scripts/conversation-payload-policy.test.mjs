@@ -1330,3 +1330,133 @@ test("read-only git failure text without explicit exit_code stays failed and non
   assert.equal(parts[0].exit_code, 1);
   assert.equal(parts[1].text, "Error: failed");
 });
+
+test("git branch optional value flags never consume branch names and unsafe diff flags stay non-ambient", () => {
+  const cases = [
+    "git branch --abbrev new-branch",
+    "git branch --color new-branch",
+    "git log --output=/tmp/x.log",
+    "git show --ext-diff HEAD",
+    "git show --textconv HEAD",
+  ];
+  for (const command of cases) {
+    const session = {
+      turns: [{
+        parts: [
+          part({
+            cardType: "command",
+            kind: "command",
+            command,
+            cwd: "/tmp/project",
+            source_execution_id: `unsafe-${command}`,
+            content_card: { schema_version: 1, kind: "codex.command", renderer: "command" },
+          }),
+          part({
+            cardType: "result",
+            kind: "tool",
+            text: "ok",
+            status: "completed",
+            exit_code: 0,
+            source_execution_id: `unsafe-${command}`,
+            content_card: { schema_version: 1, kind: "codex.result", renderer: "terminal_output" },
+          }),
+        ],
+      }],
+    };
+    const rawCommands = captureRawCommands(session);
+    normalizeSessionPayload(session);
+    compactAmbientActions(session, { adapterPrefix: "codex", rawCommands });
+    assert.equal(
+      session.turns[0].parts[0].content_card?.kind,
+      "codex.command",
+      `command must NOT be compacted as ambient: ${command}`,
+    );
+  }
+
+  const safeSession = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          kind: "command",
+          command: "git branch --abbrev=8 -a",
+          cwd: "/tmp/project",
+          source_execution_id: "safe-branch",
+          content_card: { schema_version: 1, kind: "codex.command", renderer: "command" },
+        }),
+        part({
+          cardType: "result",
+          kind: "tool",
+          text: "* main",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "safe-branch",
+          content_card: { schema_version: 1, kind: "codex.result", renderer: "terminal_output" },
+        }),
+      ],
+    }],
+  };
+  const safeRaw = captureRawCommands(safeSession);
+  normalizeSessionPayload(safeSession);
+  compactAmbientActions(safeSession, { adapterPrefix: "codex", rawCommands: safeRaw });
+  assert.equal(safeSession.turns[0].parts.length, 1);
+  assert.equal(safeSession.turns[0].parts[0].content_card?.kind, "codex.ambient");
+});
+
+test("read-only git fatal output without exit_code stays failed and non-ambient", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          kind: "command",
+          command: "git status",
+          cwd: "/tmp/project",
+          source_execution_id: "git-fatal-no-exit",
+          content_card: { schema_version: 1, kind: "codex.command", renderer: "command" },
+        }),
+        part({
+          cardType: "result",
+          kind: "tool",
+          text: "fatal: not a git repository (or any of the parent directories): .git",
+          source_execution_id: "git-fatal-no-exit",
+          content_card: { schema_version: 1, kind: "codex.result", renderer: "terminal_output" },
+        }),
+      ],
+    }],
+  };
+
+  const rawCommands = captureRawCommands(session);
+  normalizeSessionPayload(session);
+  compactAmbientActions(session, { adapterPrefix: "codex", rawCommands });
+
+  const parts = session.turns[0].parts;
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].content_card?.kind, "codex.command");
+  assert.equal(parts[0].status, "failed");
+  assert.equal(parts[0].exit_code, 1);
+  assert.match(parts[1].text, /fatal: not a git repository/);
+});
+
+test("reasoning parts with command, file_path, or source_execution_id are not merged", () => {
+  const reasoningCard = {
+    schema_version: 1,
+    kind: "codebuddy.reasoning",
+    semantic_role: "reasoning",
+    renderer: "reasoning",
+  };
+  const session = {
+    turns: [{
+      parts: [
+        { role: "assistant", kind: "reasoning", text: "Base", content_card: reasoningCard, metadata_json: "{}" },
+        { role: "assistant", kind: "reasoning", text: "With command", command: "echo hi", content_card: reasoningCard, metadata_json: "{}" },
+        { role: "assistant", kind: "reasoning", text: "With file_path", file_path: "/tmp/a.rs", content_card: reasoningCard, metadata_json: "{}" },
+        { role: "assistant", kind: "reasoning", text: "With exec id", source_execution_id: "exec-1", content_card: reasoningCard, metadata_json: "{}" },
+      ],
+    }],
+  };
+
+  compactAmbientActions(session, { adapterPrefix: "codebuddy" });
+
+  assert.equal(session.turns[0].parts.length, 4);
+});

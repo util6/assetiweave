@@ -286,15 +286,6 @@ pub(crate) struct ExistingTurnSnapshot {
     pub parts: Vec<TriadPart>,
 }
 
-pub(crate) async fn load_existing_session_snapshot_sqlx(
-    pool: &sqlx::SqlitePool,
-    kind: ConversationRecordKind,
-    session_id: &str,
-) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
-    let mut conn = pool.acquire().await.map_err(StoreError::external)?;
-    load_existing_session_snapshot_with_conn(&mut conn, kind, session_id).await
-}
-
 pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     kind: ConversationRecordKind,

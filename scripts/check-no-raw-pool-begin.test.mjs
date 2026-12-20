@@ -70,29 +70,49 @@ test("ignores non-SQLite shutdown.begin(), tests, comments, and strings", () => 
   );
 });
 
-test("allowlists sqlx::Transaction::begin only in database_pool.rs and agent_providers/src/db.rs", () => {
+test("allowlists sqlx::Transaction::begin only with BEGIN IMMEDIATE (or DEFERRED in database_pool.rs)", () => {
   withTempRepo(
     {
       "backend/asset_core/src/store/database_pool.rs": `
-        async fn ok(conn: Conn) {
+        async fn ok_imm(conn: Conn) {
           sqlx::Transaction::begin(conn, Some("BEGIN IMMEDIATE".into())).await;
+        }
+        async fn ok_def(conn: Conn) {
+          sqlx::Transaction::begin(conn, Some("BEGIN DEFERRED".into())).await;
+        }
+        async fn bad_none(conn: Conn) {
+          sqlx::Transaction::begin(conn, None).await;
         }
       `,
       "backend/agent_providers/src/db.rs": `
         async fn ok(conn: Conn) {
           sqlx::Transaction::begin(conn, Some("BEGIN IMMEDIATE".into())).await;
         }
+        async fn bad_deferred(conn: Conn) {
+          sqlx::Transaction::begin(conn, Some("BEGIN DEFERRED".into())).await;
+        }
       `,
       "backend/asset_core/src/store/other.rs": `
         async fn bad(conn: Conn) {
           sqlx::Transaction::begin(conn, None).await;
         }
+        async fn bad_begin_with(pool: &SqlitePool) {
+          pool.begin_with("BEGIN").await;
+        }
       `,
     },
     (root) => {
       const { hits } = scanForRawPoolBegin(root);
-      assert.equal(hits.length, 1);
-      assert.equal(hits[0].file, "backend/asset_core/src/store/other.rs");
+      assert.equal(hits.length, 4);
+      assert.deepEqual(
+        hits.map((h) => [h.file, h.line]),
+        [
+          ["backend/agent_providers/src/db.rs", 6],
+          ["backend/asset_core/src/store/database_pool.rs", 9],
+          ["backend/asset_core/src/store/other.rs", 3],
+          ["backend/asset_core/src/store/other.rs", 6],
+        ],
+      );
     },
   );
 });

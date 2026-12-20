@@ -74,10 +74,19 @@ function isNonSqliteShutdownBegin(code, dotIndex) {
   return /\bshutdown\s*$/.test(before);
 }
 
-function isAllowlistedTransactionBegin(relativePath, code, dotIndex) {
+function isAllowlistedTransactionBegin(relativePath, code, raw, matchIndex, matchLength) {
   if (!SQLITE_TRANSACTION_BEGIN_ALLOWLIST.has(relativePath)) return false;
-  const before = code.slice(Math.max(0, dotIndex - 64), dotIndex);
-  return /\bTransaction\s*$/.test(before.trimEnd());
+  const before = code.slice(Math.max(0, matchIndex - 64), matchIndex);
+  if (!/\bTransaction\s*$/.test(before.trimEnd())) return false;
+  const argsSlice = raw.slice(matchIndex + matchLength, matchIndex + matchLength + 160);
+  if (argsSlice.includes('"BEGIN IMMEDIATE"')) return true;
+  if (
+    relativePath === "backend/asset_core/src/store/database_pool.rs" &&
+    argsSlice.includes('"BEGIN DEFERRED"')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function scanForRawPoolBegin(root = REPO_ROOT) {
@@ -86,8 +95,8 @@ export function scanForRawPoolBegin(root = REPO_ROOT) {
   const hits = [];
   let scannedFiles = 0;
 
-  // Matches `.begin(` or `::begin(` across lines (e.g. `pool\n  .begin()`).
-  const pattern = /(\.|::)\s*begin\s*\(/g;
+  // Matches `.begin(`, `.begin_with(`, `::begin(`, or `::begin_with(` across lines.
+  const pattern = /(\.|::)\s*begin(?:_with)?\s*\(/g;
 
   for (const file of files) {
     const relativePath = path.relative(rootDir, file).split(path.sep).join("/");
@@ -102,7 +111,12 @@ export function scanForRawPoolBegin(root = REPO_ROOT) {
       const op = match[1];
       const start = match.index;
       if (op === "." && isNonSqliteShutdownBegin(code, start)) continue;
-      if (op === "::" && isAllowlistedTransactionBegin(relativePath, code, start)) continue;
+      if (
+        op === "::" &&
+        isAllowlistedTransactionBegin(relativePath, code, raw, start, match[0].length)
+      ) {
+        continue;
+      }
       const snippet = code.slice(Math.max(0, start - 24), Math.min(code.length, start + 16)).replace(/\s+/g, " ").trim();
       hits.push({
         file: relativePath,

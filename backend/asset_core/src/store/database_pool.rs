@@ -97,21 +97,59 @@ impl Database {
     }
 }
 
-/// 判定是否为可重试的 SQLite 锁竞争错误（含 `SQLITE_BUSY (5)` 与 `SQLITE_BUSY_SNAPSHOT (517)`）。
-pub fn is_retryable_db_lock_message(msg: &str) -> bool {
-    msg.contains("database is locked")
-        || msg.contains("code: 517")
-        || msg.contains("code: 5")
-        || msg.contains("busy")
-        || msg.contains("Resource temporarily unavailable")
-        || msg.contains("timed out")
+fn contains_exact_busy_code(msg: &str) -> bool {
+    const CODES: &[&str] = &["code: 5", "code: 261", "code: 517", "code: 773"];
+    for needle in CODES {
+        let mut rest = msg;
+        while let Some(pos) = rest.find(needle) {
+            let after = &rest[pos + needle.len()..];
+            if !after
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_digit)
+            {
+                return true;
+            }
+            rest = after;
+        }
+    }
+    false
 }
 
-/// 显式开启 SQLite 立即写事务（`BEGIN IMMEDIATE`），返回 `sqlx::Error` 供底层仓储直接 `?` 传播。
-pub async fn begin_immediate_sqlx(
+/// 判定消息文本是否表示可重试的 SQLite 锁竞争错误（精确匹配 busy 错误码 `5`/`261`/`517`/`773`）。
+pub fn is_retryable_db_lock_message(msg: &str) -> bool {
+    msg.contains("database is locked")
+        || msg.contains("database table is locked")
+        || msg.contains("SQLITE_BUSY")
+        || msg.contains("Resource temporarily unavailable")
+        || msg.contains("timed out")
+        || contains_exact_busy_code(msg)
+}
+
+/// 判定 `sqlx::Error` 是否为可重试的 SQLite 锁竞争错误。
+/// 若数据库层携带了明确错误码，则仅对 `5`/`261`/`517`/`773` 返回 `true`，
+/// 避免将 `516`/`520`/`522`/`526`/`531`/`1299` 等非锁错误误判为可重试。
+pub fn is_retryable_db_lock_error(err: &sqlx::Error) -> bool {
+    if let sqlx::Error::Database(db_err) = err {
+        if let Some(code) = db_err.code() {
+            return matches!(code.as_ref(), "5" | "261" | "517" | "773");
+        }
+        return is_retryable_db_lock_message(db_err.message());
+    }
+    is_retryable_db_lock_message(&err.to_string())
+}
+
+/// 开启只读 MVCC 快照事务（`BEGIN DEFERRED`），确保多语句读取落在同一数据库快照。
+pub async fn begin_read_snapshot(
     pool: &SqlitePool,
-) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {
-    begin_immediate_sqlx_with_retry(pool, DEFAULT_WRITE_LOCK_ATTEMPTS).await
+) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
+    let conn = pool.acquire().await.map_err(StoreError::external)?;
+    sqlx::Transaction::begin(
+        conn,
+        Some(sqlx::SqlSafeStr::into_sql_str("BEGIN DEFERRED")),
+    )
+    .await
+    .map_err(StoreError::external)
 }
 
 async fn begin_immediate_sqlx_with_retry(
@@ -124,7 +162,7 @@ async fn begin_immediate_sqlx_with_retry(
         attempt += 1;
         let conn = match pool.acquire().await {
             Ok(conn) => conn,
-            Err(err) if attempt < attempts_limit && is_retryable_db_lock_message(&err.to_string()) => {
+            Err(err) if attempt < attempts_limit && is_retryable_db_lock_error(&err) => {
                 let delay = Duration::from_millis(50 + (attempt as u64) * 80);
                 tokio::time::sleep(delay).await;
                 continue;
@@ -138,7 +176,7 @@ async fn begin_immediate_sqlx_with_retry(
         .await
         {
             Ok(tx) => return Ok(tx),
-            Err(err) if attempt < attempts_limit && is_retryable_db_lock_message(&err.to_string()) => {
+            Err(err) if attempt < attempts_limit && is_retryable_db_lock_error(&err) => {
                 let delay = Duration::from_millis(50 + (attempt as u64) * 80);
                 tokio::time::sleep(delay).await;
             }

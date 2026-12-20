@@ -306,7 +306,7 @@ impl AppService {
         let runtime_statuses = self.list_conversation_adapter_runtime_statuses().await?;
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
-        let pool = self.db.pool();
+        let pool = self.read_pool();
         let source_count = crate::backend::store::count_rows_sqlx(pool, "skill_sources")
             .await
             .map_err(AppError::external)?;

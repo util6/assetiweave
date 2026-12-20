@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use chrono::{Duration, Utc};
@@ -326,18 +326,11 @@ pub async fn search_conversation_session_ids(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn search_conversation_session_ids_with_pools(
+async fn resolve_ready_index_dir(
     read_pool: &SqlitePool,
     write_pool: Option<&SqlitePool>,
     db_path: &Path,
-    query: &str,
-    record_kind: &str,
-    adapter_id: Option<&str>,
-    source_id: Option<&str>,
-    project_path: Option<&str>,
-    aggregate_to_parent: bool,
-) -> AppResult<Option<Vec<String>>> {
+) -> AppResult<Option<PathBuf>> {
     let Some(state) =
         crate::backend::store::load_conversation_search_index_state_sqlx(read_pool).await?
     else {
@@ -371,6 +364,24 @@ pub async fn search_conversation_session_ids_with_pools(
         }
         return Ok(None);
     }
+    Ok(Some(path))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn search_conversation_session_ids_with_pools(
+    read_pool: &SqlitePool,
+    write_pool: Option<&SqlitePool>,
+    db_path: &Path,
+    query: &str,
+    record_kind: &str,
+    adapter_id: Option<&str>,
+    source_id: Option<&str>,
+    project_path: Option<&str>,
+    aggregate_to_parent: bool,
+) -> AppResult<Option<Vec<String>>> {
+    let Some(path) = resolve_ready_index_dir(read_pool, write_pool, db_path).await? else {
+        return Ok(None);
+    };
     let request = ConversationSessionQuery {
         query: query.to_string(),
         record_kind: record_kind.to_string(),
@@ -454,39 +465,9 @@ pub async fn search_ready_conversation_index_with_pools(
     limit: usize,
     offset: usize,
 ) -> AppResult<Option<ConversationSearchMatches>> {
-    let Some(state) =
-        crate::backend::store::load_conversation_search_index_state_sqlx(read_pool).await?
-    else {
+    let Some(path) = resolve_ready_index_dir(read_pool, write_pool, db_path).await? else {
         return Ok(None);
     };
-    if state.health.as_str() != "ready" || state.indexed_revision != Some(state.source_revision) {
-        return Ok(None);
-    }
-    if !state.is_compatible() {
-        if let Some(wp) = write_pool {
-            mark_index_unusable(
-                wp,
-                "conversation search index schema or tokenizer version is incompatible",
-            )
-            .await;
-        }
-        return Ok(None);
-    }
-    let Some(generation) = state.active_generation else {
-        return Ok(None);
-    };
-    let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
-    let path = conversation_search_index_root(db_path).join(generation);
-    if !path.is_dir() {
-        if let Some(wp) = write_pool {
-            mark_index_unusable(
-                wp,
-                "active conversation search index generation is missing",
-            )
-            .await;
-        }
-        return Ok(None);
-    }
     let card_query = ConversationCardQuery {
         query,
         record_kind,

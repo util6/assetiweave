@@ -6,7 +6,7 @@ use super::*;
 use crate::backend::domain::conversations::triad::{split_normalized_turn, TriadPart, TurnProcess};
 use crate::backend::domain::conversations::NormalizedConversationPart;
 use crate::backend::store::conversations::snapshot::{
-    fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx,
+    fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx_tx,
     prepare_session_snapshot, replace_session_snapshot_sqlx_tx, restore_turn_parts,
     ExistingTurnSnapshot, PreparedTurn,
 };
@@ -77,12 +77,14 @@ pub async fn load_sessions_for_reprojection_sqlx(
         if exclude_session_ids.contains(&session.id) {
             continue;
         }
-        let (_, existing_turns) = load_existing_session_snapshot_sqlx(
-            pool,
+        let mut tx = crate::backend::store::begin_read_snapshot(pool).await?;
+        let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
+            &mut tx,
             ConversationRecordKind::Session,
             &session.id,
         )
         .await?;
+        tx.commit().await.map_err(StoreError::external)?;
         if existing_turns.is_empty() {
             continue;
         }

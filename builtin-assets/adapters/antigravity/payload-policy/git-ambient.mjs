@@ -21,8 +21,6 @@ const BRANCH_VALUE_FLAGS = new Set([
   "--format",
   "--sort",
   "--points-at",
-  "--color",
-  "--abbrev",
 ]);
 
 const BRANCH_SAFE_BOOL_FLAGS = new Set([
@@ -35,7 +33,9 @@ const BRANCH_SAFE_BOOL_FLAGS = new Set([
   "--verbose",
   "--list",
   "--show-current",
+  "--color",
   "--no-color",
+  "--abbrev",
   "--no-abbrev",
   "--column",
   "--no-column",
@@ -71,6 +71,7 @@ function isUnsafeGitDiffArg(arg) {
     arg === "--output"
     || arg.startsWith("--output=")
     || arg === "--ext-diff"
+    || arg === "--textconv"
   );
 }
 
@@ -90,6 +91,9 @@ function isReadOnlyGitBranchArgs(rest) {
       || arg.startsWith("--track=")
     ) {
       return false;
+    }
+    if (arg.startsWith("--color=") || arg.startsWith("--abbrev=")) {
+      continue;
     }
     const eqIdx = arg.indexOf("=");
     const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;

@@ -17,15 +17,22 @@ export function parseArgs(argv) {
     sourceHome: path.join(os.homedir(), ".assetiweave"),
     keyword: "session",
   };
+  const requireValue = (flag, index) => {
+    const value = argv[index];
+    if (value === undefined || value === "" || value.startsWith("--")) {
+      throw new Error(`Missing value for ${flag}`);
+    }
+    return value;
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--mode") opts.mode = argv[++i];
-    else if (arg === "--out") opts.out = argv[++i];
+    if (arg === "--mode") opts.mode = requireValue(arg, ++i);
+    else if (arg === "--out") opts.out = requireValue(arg, ++i);
     else if (arg === "--skip-build") opts.skipBuild = true;
-    else if (arg === "--scale") opts.scale = Math.max(1, Number(argv[++i]) || 1);
-    else if (arg === "--iterations") opts.iterations = Math.max(1, Number(argv[++i]) || 20);
-    else if (arg === "--source-home") opts.sourceHome = argv[++i];
-    else if (arg === "--keyword") opts.keyword = argv[++i];
+    else if (arg === "--scale") opts.scale = Math.max(1, Number(requireValue(arg, ++i)) || 1);
+    else if (arg === "--iterations") opts.iterations = Math.max(1, Number(requireValue(arg, ++i)) || 20);
+    else if (arg === "--source-home") opts.sourceHome = requireValue(arg, ++i);
+    else if (arg === "--keyword") opts.keyword = requireValue(arg, ++i);
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (opts.mode !== "real" && opts.mode !== "synthetic") {
@@ -100,20 +107,30 @@ function clonePath(src, dst, isDir) {
   return true;
 }
 
-function findActiveSearchGeneration(indexBaseDir, dbPath) {
+function findActiveSearchGeneration(indexBaseDir, dbPath, prodDbPath) {
   if (!fs.existsSync(indexBaseDir)) return null;
   try {
     const out = execFileSync(
       "sqlite3",
-      [`file:${dbPath}?immutable=1`, "SELECT active_generation FROM conversation_search_index_state LIMIT 1;"],
+      [`file:${dbPath}?mode=ro`, "SELECT active_generation FROM conversation_search_index_state LIMIT 1;"],
       { encoding: "utf8" },
     ).trim();
     if (!out) return null;
+    const preferredHash = crypto
+      .createHash("sha256")
+      .update(path.resolve(prodDbPath || dbPath))
+      .digest("hex")
+      .slice(0, 16);
+    const preferredCandidate = path.join(indexBaseDir, preferredHash, "index", out);
+    if (fs.existsSync(preferredCandidate) && fs.statSync(preferredCandidate).isDirectory()) {
+      return preferredCandidate;
+    }
     for (const entry of fs.readdirSync(indexBaseDir)) {
       const candidate = path.join(indexBaseDir, entry, "index", out);
       if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
     }
-  } catch {
+  } catch (err) {
+    console.warn(`[bench] failed to locate active search generation: ${err?.message || err}`);
     return null;
   }
   return null;
@@ -124,19 +141,20 @@ function pickSampleSession8Hex(dbPath) {
     const id = execFileSync(
       "sqlite3",
       [
-        `file:${dbPath}?immutable=1`,
+        `file:${dbPath}?mode=ro`,
         "SELECT session_id FROM conversation_turns GROUP BY session_id HAVING COUNT(*) BETWEEN 20 AND 40 ORDER BY COUNT(*) DESC LIMIT 1;",
       ],
       { encoding: "utf8" },
     ).trim();
     const fallback = id || execFileSync(
       "sqlite3",
-      [`file:${dbPath}?immutable=1`, "SELECT id FROM conversation_sessions LIMIT 1;"],
+      [`file:${dbPath}?mode=ro`, "SELECT id FROM conversation_sessions LIMIT 1;"],
       { encoding: "utf8" },
     ).trim();
     if (!fallback) return null;
     return fallback.split("-").pop().slice(0, 8);
-  } catch {
+  } catch (err) {
+    console.warn(`[bench] failed to pick sample session: ${err?.message || err}`);
     return null;
   }
 }
@@ -272,7 +290,7 @@ async function main() {
       const clonedIdx = path.join(tmpHome, "conversation-search-index");
       if (fs.existsSync(prodIdx)) {
         clonePath(prodIdx, clonedIdx, true);
-        searchIndexArg = findActiveSearchGeneration(clonedIdx, clonedDb);
+        searchIndexArg = findActiveSearchGeneration(clonedIdx, clonedDb, prodDb);
       }
 
       const cloneBeforeCli = {

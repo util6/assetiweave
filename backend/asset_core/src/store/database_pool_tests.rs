@@ -182,3 +182,87 @@ async fn dual_pool_concurrent_writes_and_reads_have_zero_517_errors() {
     db.write_pool().expect("write pool").close().await;
     cleanup_db(&db_path);
 }
+
+#[test]
+fn retryable_db_lock_matching_uses_exact_sqlite_busy_codes() {
+    for msg in [
+        "error returned from database: (code: 5) database is locked",
+        "error returned from database: (code: 261) SQLITE_BUSY_RECOVERY",
+        "error returned from database: (code: 517) snapshot changed",
+        "error returned from database: (code: 773) timeout",
+        "database table is locked",
+        "SQLITE_BUSY",
+        "Resource temporarily unavailable",
+        "pool timed out while waiting for an open connection",
+    ] {
+        assert!(
+            is_retryable_db_lock_message(msg),
+            "expected retryable for: {msg}"
+        );
+    }
+
+    for msg in [
+        "error returned from database: (code: 516) SQLITE_ABORT_ROLLBACK",
+        "error returned from database: (code: 520) SQLITE_READONLY_CANTINIT",
+        "error returned from database: (code: 522) SQLITE_IOERR_READ",
+        "error returned from database: (code: 526) SQLITE_FULL",
+        "error returned from database: (code: 531) SQLITE_CONSTRAINT_CHECK",
+        "error returned from database: (code: 1299) NOT NULL constraint failed",
+        "busy_timeout pragma syntax error",
+    ] {
+        assert!(
+            !is_retryable_db_lock_message(msg),
+            "expected non-retryable for: {msg}"
+        );
+    }
+
+    #[derive(Debug)]
+    struct FakeDbError {
+        code: &'static str,
+        message: &'static str,
+    }
+    impl std::fmt::Display for FakeDbError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+    impl std::error::Error for FakeDbError {}
+    impl sqlx::error::DatabaseError for FakeDbError {
+        fn message(&self) -> &str {
+            self.message
+        }
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(std::borrow::Cow::Borrowed(self.code))
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            sqlx::error::ErrorKind::Other
+        }
+    }
+
+    for code in ["5", "261", "517", "773"] {
+        let err = sqlx::Error::Database(Box::new(FakeDbError {
+            code,
+            message: "lock",
+        }));
+        assert!(is_retryable_db_lock_error(&err), "code {code} must retry");
+    }
+    for code in ["516", "520", "522", "526", "531", "1299"] {
+        let err = sqlx::Error::Database(Box::new(FakeDbError {
+            code,
+            message: "database is locked text inside unrelated error",
+        }));
+        assert!(
+            !is_retryable_db_lock_error(&err),
+            "explicit non-busy code {code} must NOT retry"
+        );
+    }
+}

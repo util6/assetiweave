@@ -367,8 +367,9 @@ impl AppService {
             crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
         let projection_version = adapter_ref.projection_version;
 
+        let write_pool = self.write_pool()?;
         crate::backend::store::reproject_conversation_session_sqlx(
-            pool,
+            write_pool,
             &source,
             &normalized,
             adapter_content_hash.as_deref(),
@@ -409,20 +410,20 @@ async fn resolve_body_match_session_ids(
             service.read_pool(),
             service.db.write_pool().ok(),
             &service.db_path,
-        query,
-        index_kind,
-        adapter_id,
-        source_id,
-        None,
-        aggregate_to_parent,
-    )
-    .await?
+            query,
+            index_kind,
+            adapter_id,
+            source_id,
+            None,
+            aggregate_to_parent,
+        )
+        .await?
     {
         return Ok(Some(session_ids));
     }
     Ok(Some(
         crate::backend::store::search_session_ids_by_corpus_sqlx(
-            service.pool(),
+            service.read_pool(),
             record_kind,
             query,
             aggregate_to_parent,

@@ -126,12 +126,42 @@ pub async fn open_control_plane_pool(
     Ok(pool)
 }
 
-fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
-    let msg = err.to_string();
+fn contains_exact_busy_code(msg: &str) -> bool {
+    const CODES: &[&str] = &["code: 5", "code: 261", "code: 517", "code: 773"];
+    for needle in CODES {
+        let mut rest = msg;
+        while let Some(pos) = rest.find(needle) {
+            let after = &rest[pos + needle.len()..];
+            if !after
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_digit)
+            {
+                return true;
+            }
+            rest = after;
+        }
+    }
+    false
+}
+
+fn is_retryable_lock_message(msg: &str) -> bool {
     msg.contains("database is locked")
-        || msg.contains("code: 517")
-        || msg.contains("code: 5")
-        || msg.contains("busy")
+        || msg.contains("database table is locked")
+        || msg.contains("SQLITE_BUSY")
+        || msg.contains("Resource temporarily unavailable")
+        || msg.contains("timed out")
+        || contains_exact_busy_code(msg)
+}
+
+fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
+    if let sqlx::Error::Database(db_err) = err {
+        if let Some(code) = db_err.code() {
+            return matches!(code.as_ref(), "5" | "261" | "517" | "773");
+        }
+        return is_retryable_lock_message(db_err.message());
+    }
+    is_retryable_lock_message(&err.to_string())
 }
 
 /// Starts a WAL write transaction using `BEGIN IMMEDIATE` with lock-retry backoff.

@@ -1073,3 +1073,214 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
 
     std::fs::remove_dir_all(root).ok();
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn replay_conversation_session_projection_succeeds_with_resident_split_pools() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-replay-split-pool-{}",
+        Uuid::new_v4()
+    ));
+    let adapter_dir = root.join("adapter");
+    let source_dir = root.join("source");
+    std::fs::create_dir_all(&adapter_dir).expect("create adapter dir");
+    std::fs::create_dir_all(&source_dir).expect("create source dir");
+
+    let runtime = AppService::bootstrap_runtime_isolated(
+        root.join("app.db"),
+        crate::backend::infrastructure::runtime::RuntimeRole::ResidentHost,
+    )
+    .await
+    .expect("bootstrap resident runtime");
+    let service = AppService::from_runtime(&runtime);
+
+    // Guardrail: prove this test truly exercises the split read-only pool.
+    let query_only: i64 = sqlx::query_scalar("PRAGMA query_only")
+        .fetch_one(service.read_pool())
+        .await
+        .expect("check read_pool query_only");
+    assert_eq!(query_only, 1, "read_pool must enforce query_only = ON");
+
+    let timestamp = "2026-12-20T00:00:00Z";
+    let replayed_session = NormalizedConversationSession {
+        external_id: "replay-ext-001".to_string(),
+        title: Some("Replayed Session".to_string()),
+        project_path: None,
+        started_at: Some(timestamp.to_string()),
+        updated_at: Some(timestamp.to_string()),
+        source_locator: None,
+        source_fingerprint: Some("fp-2".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-01".to_string()),
+            turn_index: 0,
+            prompt: "ping".to_string(),
+            title: None,
+            started_at: Some(timestamp.to_string()),
+            ended_at: Some(timestamp.to_string()),
+            model: None,
+            parts: vec![NormalizedConversationPart {
+                role: ConversationPartRole::Assistant,
+                kind: ConversationPartKind::Text,
+                text: Some("pong-replayed".to_string()),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: None,
+                source_execution_id: None,
+                content_card: None,
+                metadata_json: None,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let replayed_line = serde_json::json!({
+        "type": "item",
+        "item": {
+            "kind": "session",
+            "session": replayed_session,
+        }
+    });
+    let script_path = adapter_dir.join("adapter");
+    std::fs::write(
+        &script_path,
+        format!(
+            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{}'\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"snapshot_complete\":true}}}}'\n",
+            replayed_line.to_string().replace('\'', "'\\''")
+        ),
+    )
+    .expect("write adapter script");
+    let mut perms = std::fs::metadata(&script_path)
+        .expect("stat script")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script_path, perms).expect("chmod script");
+
+    let manifest_path = adapter_dir.join("conversation-adapter.json");
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_version": 1,
+            "id": "replay-split-adapter",
+            "name": "Replay Split Adapter",
+            "version": "1.0.0",
+            "protocol_version": 1,
+            "runtime": {
+                "type": "executable",
+                "entry": "adapter",
+                "version": ">=1"
+            },
+            "capabilities": ["read_session"],
+            "input_kinds": ["directory"]
+        }))
+        .expect("serialize manifest"),
+    )
+    .expect("write manifest");
+
+    let adapter = ConversationAdapter {
+        id: "replay-split-adapter".to_string(),
+        name: "Replay Split Adapter".to_string(),
+        kind: ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: Some(manifest_path.to_string_lossy().to_string()),
+        executable_path: Some(script_path.to_string_lossy().to_string()),
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    };
+    let source = ConversationStream {
+        id: "replay-split-source".to_string(),
+        adapter_id: adapter.id.clone(),
+        name: "Replay Source".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: source_dir.to_string_lossy().to_string(),
+        config_json: None,
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    };
+    let initial_session = NormalizedConversationSession {
+        external_id: "replay-ext-001".to_string(),
+        title: Some("Initial Session".to_string()),
+        project_path: None,
+        started_at: Some(timestamp.to_string()),
+        updated_at: Some(timestamp.to_string()),
+        source_locator: Some("fixture://replay-ext-001".to_string()),
+        source_fingerprint: Some("fp-1".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-01".to_string()),
+            turn_index: 0,
+            prompt: "ping".to_string(),
+            title: None,
+            started_at: Some(timestamp.to_string()),
+            ended_at: Some(timestamp.to_string()),
+            model: None,
+            parts: vec![NormalizedConversationPart {
+                role: ConversationPartRole::Assistant,
+                kind: ConversationPartKind::Text,
+                text: Some("pong-initial".to_string()),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: None,
+                source_execution_id: None,
+                content_card: None,
+                metadata_json: None,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let write_pool = service.write_pool().expect("write pool");
+    crate::backend::store::upsert_conversation_adapter_sqlx(write_pool, &adapter)
+        .await
+        .expect("upsert adapter");
+    crate::backend::store::upsert_conversation_stream_sqlx(write_pool, &source)
+        .await
+        .expect("upsert source");
+    crate::backend::store::import_conversation_sessions_sqlx(
+        write_pool,
+        &source,
+        &[initial_session],
+        false,
+    )
+    .await
+    .expect("import initial session");
+
+    let full_session_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE external_id = 'replay-ext-001'",
+    )
+    .fetch_one(service.read_pool())
+    .await
+    .expect("load session id");
+
+    let replayed = service
+        .replay_conversation_session_projection(&full_session_id)
+        .await
+        .expect("replay must use write_pool rather than read_pool");
+    assert_eq!(replayed.turns.len(), 1);
+    assert_eq!(
+        replayed.turns[0].turn.response.as_deref(),
+        Some("pong-replayed")
+    );
+
+    drop(service);
+    drop(runtime);
+    std::fs::remove_dir_all(root).ok();
+}

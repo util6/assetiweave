@@ -27,7 +27,7 @@ pub use codec::*;
 pub use conversations::*;
 pub use database::open_migrated_pool;
 pub use database_pool::{
-    begin_immediate, begin_immediate_sqlx, begin_immediate_with_retry, open_migrated_database,
+    begin_immediate, begin_immediate_with_retry, begin_read_snapshot, open_migrated_database,
     Database, DatabasePoolProfile,
 };
 pub use error::*;

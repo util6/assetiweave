@@ -21,6 +21,10 @@ test("parseArgs parses real and synthetic options with defaults", () => {
   assert.equal(syn.scale, 10);
   assert.equal(syn.iterations, 5);
   assert.throws(() => parseArgs(["--mode", "bogus"]), /Invalid --mode/);
+  for (const flag of ["--mode", "--out", "--scale", "--iterations", "--source-home", "--keyword"]) {
+    assert.throws(() => parseArgs([flag]), new RegExp(`Missing value for ${flag}`));
+  }
+  assert.throws(() => parseArgs(["--mode", "--skip-build"]), /Missing value for --mode/);
 });
 
 test("parseTimeLOutput extracts elapsed ms, max rss, and peak footprint", () => {
