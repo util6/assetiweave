@@ -21,6 +21,7 @@ pub async fn ensure_navigation_model_items_sqlx(
     defaults: &NavigationModel,
 ) -> StoreResult<()> {
     let mut current = load_navigation_model_sqlx(pool).await?;
+    let original = current.clone();
     for item in &defaults.rail_items {
         if !current
             .rail_items
@@ -68,6 +69,9 @@ pub async fn ensure_navigation_model_items_sqlx(
             .first()
             .map(|item| item.id.clone())
             .unwrap_or_default();
+    }
+    if current == original {
+        return Ok(());
     }
     save_navigation_model_sqlx(pool, &current).await
 }

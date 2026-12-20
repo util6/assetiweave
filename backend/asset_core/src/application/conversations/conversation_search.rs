@@ -527,6 +527,37 @@ impl AppService {
     pub async fn get_conversation_search_index_status(
         &self,
     ) -> AppResult<ConversationSearchIndexStatus> {
+        if self.db.write_pool().is_err() {
+            return Ok(
+                match crate::backend::store::load_conversation_search_index_state_sqlx(
+                    self.read_pool(),
+                )
+                .await?
+                {
+                    Some(state) => status_from_state(state),
+                    None => ConversationSearchIndexStatus {
+                        health: "missing".to_string(),
+                        schema_version: 0,
+                        tokenizer_version: String::new(),
+                        source_revision: 0,
+                        indexed_revision: None,
+                        active_generation: None,
+                        document_count: 0,
+                        size_bytes: 0,
+                        active_size_bytes: 0,
+                        total_disk_bytes: 0,
+                        orphan_generation_count: 0,
+                        last_built_at: None,
+                        last_error: None,
+                        lease_owner: None,
+                        lease_expires_at: None,
+                        is_rebuilding: false,
+                        updated_at: String::new(),
+                        supported_modes: vec![crate::backend::domain::SearchRetrievalMode::Lexical],
+                    },
+                },
+            );
+        }
         let state =
             crate::backend::store::load_or_create_conversation_search_index_state_sqlx(self.pool())
                 .await?;

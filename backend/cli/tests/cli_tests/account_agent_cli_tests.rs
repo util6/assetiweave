@@ -56,6 +56,7 @@ fn run_table(home: &Path, args: &[&str]) -> String {
 #[test]
 fn agent_scope_list_carries_layout_capabilities_quota_and_role_notes_in_both_modes() {
     let temp = tempfile::tempdir().expect("tempdir");
+    let _ = run_json(temp.path(), &["doctor"]);
 
     let json = run_json(temp.path(), &["account", "list", "--scope", "agent"]);
     assert_eq!(json["ok"], true);
@@ -97,6 +98,7 @@ fn agent_scope_list_carries_layout_capabilities_quota_and_role_notes_in_both_mod
 #[test]
 fn agent_scope_list_filters_by_engine_and_enabled_state() {
     let temp = tempfile::tempdir().expect("tempdir");
+    let _ = run_json(temp.path(), &["doctor"]);
 
     let codex = run_json(
         temp.path(),
@@ -136,6 +138,7 @@ fn agent_scope_list_filters_by_engine_and_enabled_state() {
 #[test]
 fn the_unified_scope_stays_byte_compatible_and_rejects_agent_only_filters() {
     let temp = tempfile::tempdir().expect("tempdir");
+    let _ = run_json(temp.path(), &["doctor"]);
 
     // Historical default: main-database unified accounts, payload unchanged.
     let unified = run_json(temp.path(), &["account", "list"]);
@@ -154,6 +157,7 @@ fn the_unified_scope_stays_byte_compatible_and_rejects_agent_only_filters() {
 #[test]
 fn show_renders_one_account_in_both_modes_and_fails_cleanly_when_missing() {
     let temp = tempfile::tempdir().expect("tempdir");
+    let _ = run_json(temp.path(), &["doctor"]);
 
     let json = run_json(temp.path(), &["account", "show", "codex"]);
     assert_eq!(json["ok"], true);

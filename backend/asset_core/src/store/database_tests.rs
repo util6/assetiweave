@@ -992,6 +992,12 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         [],
     )
     .expect("insert default part");
+    // 清除一次性标记以模拟升级前存量库（#487）。
+    conn.execute(
+        "DELETE FROM app_settings WHERE settings_id = 'conversation.turn_identity_repair_v1'",
+        [],
+    )
+    .expect("clear turn identity repair marker");
     drop(conn);
 
     // 4. 运行数据库打开流程（执行启动期位置身份自愈与规范化）
@@ -2366,6 +2372,8 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
          'parent answer body', NULL, NULL),
         ('legacy-turn-offline', 0, x'0000000000000002', 'answer',
          'offline answer body', NULL, NULL);
+        -- 清除一次性标记以模拟升级前存量库（#487）。
+        DELETE FROM app_settings WHERE settings_id = 'conversation.turn_identity_repair_v1';
         "#,
     )
     .expect("seed legacy 14-column turns");
@@ -2613,6 +2621,12 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
         .execute(pool)
         .await
         .expect("insert tmp session");
+
+        // 清除一次性标记以模拟升级前存量库（#487）。
+        sqlx::query("DELETE FROM app_settings WHERE settings_id = 'conversation.path_convergence_v1'")
+            .execute(pool)
+            .await
+            .expect("clear path convergence marker");
 
         pool.close().await;
     }

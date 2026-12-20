@@ -11,9 +11,12 @@ use crate::service::CliService;
 use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
 
-pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
+pub async fn handle_conversation(
+    args: ConversationArgs,
+    service: &CliService,
+    renderer: &OutputRenderer,
+) -> Result<()> {
     let format = renderer.format();
-    let service = CliService::bootstrap().await?;
     match args.command {
         ConversationCommands::Search(s) => {
             let query = match s.query {
@@ -69,7 +72,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
 
             let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
-            let last_sync = resolve_last_sync_view(&service, l.adapter.as_deref(), format).await;
+            let last_sync = resolve_last_sync_view(service, l.adapter.as_deref(), format).await;
             let vm = ConversationSessionsViewModel::new(
                 &sessions,
                 window_desc,
@@ -235,10 +238,10 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                 render::render_json_value(&res);
             }
             ConversationAdapterCommands::Enable(e) => {
-                render_adapter_toggle(&service, e.adapter_id, true, renderer).await?;
+                render_adapter_toggle(service, e.adapter_id, true, renderer).await?;
             }
             ConversationAdapterCommands::Disable(d) => {
-                render_adapter_toggle(&service, d.adapter_id, false, renderer).await?;
+                render_adapter_toggle(service, d.adapter_id, false, renderer).await?;
             }
         },
         ConversationCommands::Data(d) => match d.command {

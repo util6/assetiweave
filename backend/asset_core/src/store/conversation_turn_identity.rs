@@ -24,10 +24,66 @@ use crate::backend::store::{
 
 /// 单事务处理的轮次数。太大容易在升级首启时长时间持有写锁。
 const REPAIR_BATCH_SIZE: usize = 400;
+/// 一次性轮次身份修复标记，独立存于 `app_settings` 行（不推进 `state_revisions`）。
+const TURN_IDENTITY_REPAIR_MARKER_ID: &str = "conversation.turn_identity_repair_v1";
+const TURN_IDENTITY_REPAIR_VERSION: i64 = 1;
+
+async fn is_turn_identity_repair_done(pool: &SqlitePool) -> StoreResult<bool> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(false);
+    }
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT settings_json FROM app_settings WHERE settings_id = ?1")
+            .bind(TURN_IDENTITY_REPAIR_MARKER_ID)
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?;
+    Ok(raw
+        .as_deref()
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
+        .is_some_and(|json| {
+            json.get("status").and_then(|v| v.as_str()) == Some("done")
+                && json.get("version").and_then(|v| v.as_i64())
+                    == Some(TURN_IDENTITY_REPAIR_VERSION)
+        }))
+}
+
+async fn write_turn_identity_repair_marker(pool: &SqlitePool, repaired: usize) -> StoreResult<()> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(());
+    }
+    let payload = serde_json::json!({
+        "status": "done",
+        "version": TURN_IDENTITY_REPAIR_VERSION,
+        "repaired": repaired,
+        "completed_at": chrono::Utc::now().to_rfc3339(),
+    });
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET \
+            schema_version = excluded.schema_version, \
+            settings_json = excluded.settings_json, \
+            updated_at = excluded.updated_at",
+    )
+    .bind(TURN_IDENTITY_REPAIR_MARKER_ID)
+    .bind(payload.to_string())
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
+}
 
 pub(crate) async fn repair_positional_turn_identities(pool: &SqlitePool) -> StoreResult<usize> {
+    if is_turn_identity_repair_done(pool).await? {
+        return Ok(0);
+    }
     let repaired = repair_family(pool, ConversationRecordKind::Session).await?;
-    Ok(repaired + repair_family(pool, ConversationRecordKind::Web).await?)
+    let total = repaired + repair_family(pool, ConversationRecordKind::Web).await?;
+    write_turn_identity_repair_marker(pool, total).await?;
+    Ok(total)
 }
 
 #[derive(Debug)]

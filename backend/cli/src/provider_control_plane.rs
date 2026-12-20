@@ -24,6 +24,7 @@ pub(crate) type CliProviderHandle = ControlPlaneBootstrap;
 pub(crate) async fn bootstrap(
     main_pool_port: MainDbManagedStreamPort,
 ) -> Result<CliProviderHandle> {
+    let _span = tracing::info_span!("assetiweave.bootstrap.control_plane").entered();
     let options = ProviderServiceOptions {
         managed_stream_port: Some(Arc::new(main_pool_port)),
         ..ProviderServiceOptions::default()

@@ -102,7 +102,7 @@ pub(crate) async fn fold_legacy_subagent_pseudo_turns(
         return Ok(SubagentFoldReport::default());
     }
     let marker = load_fold_marker(pool).await?;
-    if fold_already_done(pool, marker.as_ref()).await? {
+    if fold_already_done(marker.as_ref()) {
         return Ok(SubagentFoldReport {
             skipped_already_done: true,
             ..Default::default()
@@ -161,18 +161,8 @@ async fn load_fold_marker(pool: &SqlitePool) -> StoreResult<Option<FoldMarker>> 
         .and_then(|value| serde_json::from_str::<FoldMarker>(value).ok()))
 }
 
-async fn fold_already_done(pool: &SqlitePool, marker: Option<&FoldMarker>) -> StoreResult<bool> {
-    let Some(marker) = marker else {
-        return Ok(false);
-    };
-    if marker.status != "done" {
-        return Ok(false);
-    }
-    let Some(recorded) = marker.data_generation.as_ref() else {
-        // 首版标记只写了 status；补跑一次，顺便把数据代际写进标记。
-        return Ok(false);
-    };
-    Ok(*recorded == current_data_generation(pool).await?)
+fn fold_already_done(marker: Option<&FoldMarker>) -> bool {
+    marker.is_some_and(|m| m.status == "done")
 }
 
 async fn current_data_generation(pool: &SqlitePool) -> StoreResult<FoldDataGeneration> {

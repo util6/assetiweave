@@ -137,6 +137,45 @@ impl AppRuntime {
         .await
     }
 
+    /// Pure read-only runtime bootstrap: performs zero database or filesystem writes.
+    pub async fn bootstrap_readonly_with_database(
+        db_path: PathBuf,
+        db: Database,
+        target_catalog_dir: PathBuf,
+        target_catalog: TargetCatalog,
+        config: Arc<super::config::RuntimeConfig>,
+    ) -> InfraResult<Arc<Self>> {
+        let initial_settings =
+            crate::backend::infrastructure::app_settings::load_app_settings_readonly_sqlx(
+                db.read_pool(),
+            )
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
+        let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
+        Ok(Arc::new(Self {
+            db_path,
+            db,
+            agent_execution_port: ArcSwap::from_pointee(unconfigured_execution_port()),
+            task_runtime,
+            conversation_import_gate: tokio::sync::Mutex::new(()),
+            shutdown: ShutdownState::new(),
+            shutdown_gate: tokio::sync::Mutex::new(()),
+            coordinator_timed_out: AtomicBool::new(false),
+            dispatcher: Mutex::new(None),
+            session_memory_coordinator: Mutex::new(None),
+            session_streams: session_streams::SessionStreamRegistry::default(),
+            web_bridge_state: Arc::new(
+                crate::backend::infrastructure::web_bridge::WebBridgeState::new(),
+            ),
+            target_catalog_dir,
+            target_catalog: RegistrySnapshot::new(target_catalog),
+            builtin_conversation_adapters: Arc::new(Vec::new()),
+            config,
+            settings: ArcSwap::from_pointee(initial_settings),
+            conversation_search_results: Mutex::new(ConversationSearchResultCache::default()),
+        }))
+    }
+
     pub async fn bootstrap_with_database(
         db_path: PathBuf,
         db: Database,

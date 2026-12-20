@@ -40,6 +40,9 @@ mod json_gate_cli_tests;
 #[path = "cli_tests/provider_cli_tests.rs"]
 mod provider_cli_tests;
 
+#[path = "cli_tests/readonly_startup_cli_tests.rs"]
+mod readonly_startup_cli_tests;
+
 #[path = "cli_tests/skill_cli_tests.rs"]
 mod skill_cli_tests;
 
@@ -49,8 +52,20 @@ mod switch_mounts_cli_tests;
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI
     // invocations inside one test still share state when the scenario requires it.
-    static CLI_TEST_HOME: tempfile::TempDir = tempfile::tempdir()
-        .expect("create isolated CLI test home");
+    // Initialize once via a writable command (`doctor`) so read-only commands (#487)
+    // exercise a real initialized database rather than triggering the uninitialized guard.
+    static CLI_TEST_HOME: tempfile::TempDir = {
+        let dir = tempfile::tempdir().expect("create isolated CLI test home");
+        Command::cargo_bin("aiwc")
+            .expect("aiwc binary is built")
+            .env("HOME", dir.path())
+            .env("ASSETIWEAVE_HOME", dir.path())
+            .env("ASSETIWEAVE_DB_PATH", dir.path().join("app.db"))
+            .args(["doctor", "--format", "json"])
+            .assert()
+            .success();
+        dir
+    };
 }
 
 fn aiwc_command() -> Command {
@@ -3647,7 +3662,7 @@ fn conversation_data_compact_requires_confirmation_and_reports_health() {
     let json: Value = serde_json::from_str(&output).unwrap();
     assert!(json["data"]["page_count"].is_number(), "{json}");
     assert!(json["data"]["freelist_count"].is_number(), "{json}");
-    assert_eq!(json["data"]["auto_vacuum_mode"], 0);
+    assert_eq!(json["data"]["auto_vacuum_mode"], 2);
 
     let mut unconfirmed = aiwc_command();
     let assert = unconfirmed

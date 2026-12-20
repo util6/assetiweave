@@ -305,6 +305,101 @@ pub(super) async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
     Ok(())
 }
 
+fn readonly_pool_options(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+    read_only_mode: bool,
+) -> (u32, SqliteConnectOptions) {
+    // Deliberately omit `journal_mode` and `synchronous`: setting them on a read-only
+    // connection can trigger SQLITE_READONLY or attempt a write lock. Never set `immutable=1`
+    // in production so uncommitted WAL frames remain visible.
+    let base = SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(false)
+        .read_only(read_only_mode)
+        .busy_timeout(Duration::from_secs(10))
+        .pragma("query_only", "ON")
+        .pragma("temp_store", "MEMORY")
+        .optimize_on_close(false, None);
+    match profile {
+        DatabasePoolProfile::ResidentHost => (
+            RESIDENT_READ_MAX_CONNECTIONS,
+            base.pragma("cache_size", RESIDENT_CACHE_SIZE_KIB.to_string())
+                .pragma("mmap_size", RESIDENT_READ_MMAP_SIZE_BYTES.to_string())
+                .statement_cache_capacity(RESIDENT_STATEMENT_CACHE_CAPACITY),
+        ),
+        DatabasePoolProfile::Cli => (
+            1,
+            base.pragma("cache_size", CLI_CACHE_SIZE_KIB.to_string())
+                .pragma("mmap_size", "0")
+                .statement_cache_capacity(CLI_STATEMENT_CACHE_CAPACITY),
+        ),
+    }
+}
+
+async fn try_connect_readonly_pool(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+    read_only_mode: bool,
+) -> Result<SqlitePool, sqlx::Error> {
+    let (max_connections, options) = readonly_pool_options(db_path, profile, read_only_mode);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(max_connections)
+        .connect_with(options)
+        .await?;
+    match sqlx::query_scalar::<_, i64>("SELECT 1 FROM sqlite_master LIMIT 1")
+        .fetch_optional(&pool)
+        .await
+    {
+        Ok(_) => Ok(pool),
+        Err(err) => {
+            pool.close().await;
+            Err(err)
+        }
+    }
+}
+
+/// 以纯只读模式打开已初始化的主数据库（不建库、不迁移、不播种、不修复）。
+/// 首选 `mode=ro`；若遇到干净关闭 WAL 缺 sidecar 或恢复态 Error 14，则回退一次
+/// `mode=rw` + `create_if_missing(false)` + `PRAGMA query_only = ON`（禁用 `immutable=1`）。
+pub async fn open_readonly_database(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+) -> StoreResult<Database> {
+    if !db_path.exists() {
+        return Err(StoreError::NotFound(format!(
+            "database is not initialized at {}; run a writable command or launch AssetIWeave first",
+            db_path.display()
+        )));
+    }
+    let pool = match try_connect_readonly_pool(db_path, profile, true).await {
+        Ok(pool) => pool,
+        Err(primary_err) => {
+            tracing::debug!(
+                path = %db_path.display(),
+                error = %primary_err,
+                "read-only SQLite open failed; retrying once with mode=rw + PRAGMA query_only=ON"
+            );
+            try_connect_readonly_pool(db_path, profile, false)
+                .await
+                .map_err(|fallback_err| {
+                    StoreError::external(format!(
+                        "failed to open database read-only at {} (ro: {primary_err}; rw+query_only: {fallback_err})",
+                        db_path.display()
+                    ))
+                })?
+        }
+    };
+    if !super::database::table_exists(&pool, "app_settings").await? {
+        pool.close().await;
+        return Err(StoreError::NotFound(format!(
+            "database is not initialized at {}; run a writable command or launch AssetIWeave first",
+            db_path.display()
+        )));
+    }
+    Ok(Database::from_readonly_pool(pool))
+}
+
 /// 打开并迁移主数据库，返回按 `DatabasePoolProfile` 物理隔离的读写双池句柄。
 pub async fn open_migrated_database(
     db_path: &Path,

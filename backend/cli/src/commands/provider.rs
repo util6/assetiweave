@@ -17,8 +17,11 @@ use crate::view_models::{
 };
 use anyhow::Result;
 
-pub async fn handle_provider(args: ProviderArgs, renderer: &OutputRenderer) -> Result<()> {
-    let service = CliService::bootstrap().await?;
+pub async fn handle_provider(
+    args: ProviderArgs,
+    service: &CliService,
+    renderer: &OutputRenderer,
+) -> Result<()> {
     let ops = service.provider();
     match args.command {
         ProviderCommands::List(list) => {

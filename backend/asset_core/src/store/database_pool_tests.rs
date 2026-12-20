@@ -266,3 +266,234 @@ fn retryable_db_lock_matching_uses_exact_sqlite_busy_codes() {
         );
     }
 }
+
+#[tokio::test]
+async fn fresh_database_enables_incremental_auto_vacuum_and_one_time_markers() {
+    let db_path = temp_db_path("auto-vacuum-markers");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("open fresh db");
+
+    let mut rconn = db.read_pool().acquire().await.expect("acquire read");
+    assert_eq!(
+        pragma_i64(&mut rconn, "auto_vacuum").await,
+        2,
+        "fresh database must enable PRAGMA auto_vacuum = INCREMENTAL (2)"
+    );
+    drop(rconn);
+
+    for marker_id in [
+        "conversation.turn_identity_repair_v1",
+        "conversation.path_convergence_v1",
+        "conversation.subagent_session_fold_v1",
+    ] {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM app_settings WHERE settings_id = ?1")
+                .bind(marker_id)
+                .fetch_one(db.read_pool())
+                .await
+                .expect("check marker");
+        assert_eq!(count, 1, "expected one-time marker {marker_id}");
+    }
+
+    db.read_pool().close().await;
+    db.write_pool().expect("write pool").close().await;
+    cleanup_db(&db_path);
+}
+
+#[tokio::test]
+async fn open_readonly_database_handles_missing_clean_closed_pending_wal_and_write_lock() {
+    // 1. Missing DB returns NotFound and creates zero files.
+    let missing_dir = std::env::temp_dir().join(format!(
+        "assetiweave-ro-missing-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let missing_db = missing_dir.join("app.db");
+    let err = match open_readonly_database(&missing_db, DatabasePoolProfile::Cli).await {
+        Ok(_) => panic!("missing db must fail"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, StoreError::NotFound(_)), "got {err:?}");
+    assert!(!missing_db.exists(), "missing db file must not be created");
+    assert!(!missing_dir.exists(), "missing dir must not be created");
+
+    // 2. Clean-closed WAL (no -wal/-shm sidecars) opens cleanly and rejects writes.
+    let db_path = temp_db_path("ro-clean-closed");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("init db");
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) VALUES ('probe-row', 1, '{\"ok\":true}', 'now')",
+    )
+    .execute(db.write_pool().expect("write pool"))
+    .await
+    .expect("insert probe");
+    let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(db.write_pool().expect("write pool"))
+        .await;
+    db.read_pool().close().await;
+    db.write_pool().expect("write pool").close().await;
+    let _ = std::fs::remove_file(db_path.with_file_name("app.db-wal"));
+    let _ = std::fs::remove_file(db_path.with_file_name("app.db-shm"));
+
+    let ro = open_readonly_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("open clean-closed WAL readonly");
+    assert!(ro.write_pool().is_err());
+    let val: String = sqlx::query_scalar(
+        "SELECT settings_json FROM app_settings WHERE settings_id = 'probe-row'",
+    )
+    .fetch_one(ro.read_pool())
+    .await
+    .expect("read probe row");
+    assert_eq!(val, "{\"ok\":true}");
+    let write_err = sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) VALUES ('ro-deny', 1, '{}', 'now')",
+    )
+    .execute(ro.read_pool())
+    .await
+    .expect_err("readonly must reject writes");
+    assert!(
+        write_err.to_string().to_ascii_lowercase().contains("readonly"),
+        "expected readonly error, got {write_err}"
+    );
+    ro.read_pool().close().await;
+
+    // 3. Pending WAL + active external BEGIN IMMEDIATE lock: read-only succeeds immediately.
+    let writer = open_migrated_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("open writer");
+    let mut tx = writer.begin_write().await.expect("hold BEGIN IMMEDIATE");
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) VALUES ('locked-committed-probe', 1, '{}', 'now')",
+    )
+    .execute(&mut *tx)
+    .await
+    .expect("write inside tx");
+    tx.commit().await.expect("commit probe into WAL");
+
+    let mut held_tx = writer.begin_write().await.expect("acquire blocking lock");
+    sqlx::query("DELETE FROM app_settings WHERE settings_id = 'non-existent'")
+        .execute(&mut *held_tx)
+        .await
+        .expect("acquire reserved write lock");
+
+    let ro_locked = open_readonly_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("readonly open must bypass writer lock");
+    let started = std::time::Instant::now();
+    let seen: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM app_settings WHERE settings_id = 'locked-committed-probe'",
+    )
+    .fetch_one(ro_locked.read_pool())
+    .await
+    .expect("readonly must see pending WAL row while write lock held");
+    assert_eq!(seen, 1, "pending WAL row must be visible (no immutable=1)");
+    assert!(
+        started.elapsed() < Duration::from_millis(300),
+        "readonly query blocked on write lock: {:?}",
+        started.elapsed()
+    );
+    ro_locked.read_pool().close().await;
+    held_tx.rollback().await.expect("release held tx");
+    writer.read_pool().close().await;
+    writer.write_pool().expect("write pool").close().await;
+    cleanup_db(&db_path);
+}
+
+#[tokio::test]
+async fn reopen_after_new_session_sync_short_circuits_all_startup_markers_with_zero_writes() {
+    let db_path = temp_db_path("markers-short-circuit");
+    let db = open_migrated_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("init db");
+
+    // Insert a brand-new session and turn after initial migration markers are stamped.
+    sqlx::query(
+        "INSERT OR IGNORE INTO conversation_adapters (\
+            id, name, kind, version, enabled, trust_state, capabilities, input_kinds, created_at, updated_at\
+         ) VALUES ('adp-1', 'Adapter', 'external', '1.0.0', 1, 'trusted', '[]', '[]', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+    )
+    .execute(db.write_pool().expect("write pool"))
+    .await
+    .expect("insert adapter");
+    sqlx::query(
+        "INSERT OR IGNORE INTO conversation_streams (\
+            id, adapter_id, name, kind, location, created_at, updated_at\
+         ) VALUES ('src-1', 'adp-1', 'Source', 'directory', '/tmp/src-1', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+    )
+    .execute(db.write_pool().expect("write pool"))
+    .await
+    .expect("insert stream");
+    sqlx::query(
+        "INSERT INTO conversation_sessions (\
+            id, source_id, adapter_id, external_id, title, missing, created_at, imported_at\
+         ) VALUES ('sess-new', 'src-1', 'adp-1', 'ext-new', 'New Session', 0, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+    )
+    .execute(db.write_pool().expect("write pool"))
+    .await
+    .expect("insert session");
+    sqlx::query(
+        "INSERT INTO conversation_turns (\
+            id, session_id, turn_index, prompt, started_at, imported_at\
+         ) VALUES ('turn-new', 'sess-new', 0, 'hello', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+    )
+    .execute(db.write_pool().expect("write pool"))
+    .await
+    .expect("insert turn");
+
+    // Record marker rows before reopening.
+    let markers_before: Vec<(String, String)> = sqlx::query_as(
+        "SELECT settings_id, updated_at FROM app_settings \
+         WHERE settings_id IN (\
+            'conversation.turn_identity_repair_v1',\
+            'conversation.path_convergence_v1',\
+            'conversation.subagent_session_fold_v1'\
+         ) ORDER BY settings_id",
+    )
+    .fetch_all(db.read_pool())
+    .await
+    .expect("read markers before");
+    assert_eq!(markers_before.len(), 3);
+
+    // Independent watcher connection checks PRAGMA data_version across reopen.
+    let watcher = connect_read_pool(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("open watcher");
+    let mut wconn = watcher.acquire().await.expect("acquire watcher");
+    let dv_before = pragma_i64(&mut wconn, "data_version").await;
+
+    db.read_pool().close().await;
+    db.write_pool().expect("write pool").close().await;
+
+    let reopened = open_migrated_database(&db_path, DatabasePoolProfile::Cli)
+        .await
+        .expect("reopen migrated db");
+    let dv_after = pragma_i64(&mut wconn, "data_version").await;
+    assert_eq!(
+        dv_after, dv_before,
+        "reopening a migrated DB after new session insert must execute zero writes"
+    );
+
+    let markers_after: Vec<(String, String)> = sqlx::query_as(
+        "SELECT settings_id, updated_at FROM app_settings \
+         WHERE settings_id IN (\
+            'conversation.turn_identity_repair_v1',\
+            'conversation.path_convergence_v1',\
+            'conversation.subagent_session_fold_v1'\
+         ) ORDER BY settings_id",
+    )
+    .fetch_all(reopened.read_pool())
+    .await
+    .expect("read markers after");
+    assert_eq!(
+        markers_after, markers_before,
+        "one-time markers must not be rewritten on steady-state reopen"
+    );
+
+    drop(wconn);
+    watcher.close().await;
+    reopened.read_pool().close().await;
+    reopened.write_pool().expect("write pool").close().await;
+    cleanup_db(&db_path);
+}

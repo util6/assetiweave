@@ -17,6 +17,18 @@ impl TargetCatalog {
 
     pub fn load_with_overrides(directory: &Path) -> InfraResult<Self> {
         std::fs::create_dir_all(directory).map_err(InfraError::external)?;
+        Self::load_with_overrides_inner(directory)
+    }
+
+    /// Pure read-only variant: never creates the overrides directory on disk.
+    pub fn load_with_overrides_readonly(directory: &Path) -> InfraResult<Self> {
+        if !directory.is_dir() {
+            return Self::from_descriptors(Self::builtin_descriptors()?);
+        }
+        Self::load_with_overrides_inner(directory)
+    }
+
+    fn load_with_overrides_inner(directory: &Path) -> InfraResult<Self> {
         let mut descriptors = Self::builtin_descriptors()?
             .into_iter()
             .map(|descriptor| (descriptor.id.clone(), descriptor))

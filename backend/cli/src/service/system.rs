@@ -66,13 +66,13 @@ impl<'a> SystemOperations<'a> {
         })
     }
 
-    pub fn generate_completion(&self, shell: Shell) {
+    pub fn generate_completion_static(shell: Shell) {
         let mut cmd = crate::args::CliArgs::command();
         let bin_name = cmd.get_name().to_string();
         generate(shell, &mut cmd, bin_name, &mut io::stdout());
     }
 
-    pub fn schema_list(&self) -> Result<Value> {
+    pub fn schema_list_static() -> Result<Value> {
         let contract: Value = serde_json::from_str(CONTRACT_JSON)
             .context("failed to parse embedded contract.json")?;
         let methods = contract
@@ -82,7 +82,7 @@ impl<'a> SystemOperations<'a> {
         Ok(json!({ "methods": methods }))
     }
 
-    pub fn schema_get(&self, method: &str) -> Result<Value> {
+    pub fn schema_get_static(method: &str) -> Result<Value> {
         let contract: Value = serde_json::from_str(CONTRACT_JSON)
             .context("failed to parse embedded contract.json")?;
         let commands = contract

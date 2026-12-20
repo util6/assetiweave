@@ -436,6 +436,32 @@ pub async fn read_app_settings_value_sqlx(pool: &sqlx::SqlitePool) -> InfraResul
     load_or_import_app_settings_sqlx(pool).await
 }
 
+/// Pure read-only settings load: never creates directories, never imports or writes back.
+pub async fn load_app_settings_readonly_sqlx(pool: &sqlx::SqlitePool) -> InfraResult<Value> {
+    if let Some((schema_version, stored)) = store::load_app_settings_sqlx(pool).await? {
+        if schema_version > SETTINGS_SCHEMA_VERSION {
+            return Err(InfraError::Validation(format!(
+                "settings schema version {schema_version} is newer than supported version {SETTINGS_SCHEMA_VERSION}"
+            )));
+        }
+        return canonicalize_settings(stored);
+    }
+    canonicalize_settings(default_document().settings)
+}
+
+/// Pure read-only variant of `get_app_settings_with_home_sqlx` with zero filesystem or DB writes.
+pub async fn get_app_settings_readonly_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
+    let settings = load_app_settings_readonly_sqlx(pool).await?;
+    Ok(paths.into_file(settings))
+}
+
 /// Load the authoritative SQLite settings row. The legacy JSON document is
 /// consulted exactly once, only when the row does not exist yet.
 pub async fn load_or_import_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraResult<Value> {

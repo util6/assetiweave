@@ -97,6 +97,12 @@ pub async fn upsert_conversation_adapter_sqlx(
     pool: &SqlitePool,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
+    // Fast read-only guard: steady-state startup seeds / path checks skip opening a write
+    // transaction altogether when business-visible fields match.
+    let preflight = load_conversation_adapter_sqlx(pool, &adapter.id).await?;
+    if preflight.is_some() && !adapter_business_state_changed(preflight.as_ref(), adapter) {
+        return Ok(());
+    }
     // #345: registration / enable-disable / install / version change all funnel
     // through this upsert. Bump `adapters` once per write, in the same
     // transaction, and only when business-visible fields actually moved so
@@ -110,15 +116,17 @@ pub async fn upsert_conversation_adapter_sqlx(
         .as_ref()
         .map(map_sqlx_conversation_adapter)
         .transpose()?;
-    upsert_conversation_adapter_with_executor(&mut *tx, adapter).await?;
-    if adapter_business_state_changed(existing.as_ref(), adapter) {
-        crate::backend::store::bump_state_revision_sqlx(
-            &mut tx,
-            crate::backend::domain::StateDomain::Adapters,
-        )
-        .await
-        .map_err(StoreError::external)?;
+    if existing.is_some() && !adapter_business_state_changed(existing.as_ref(), adapter) {
+        tx.commit().await.map_err(StoreError::external)?;
+        return Ok(());
     }
+    upsert_conversation_adapter_with_executor(&mut *tx, adapter).await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        crate::backend::domain::StateDomain::Adapters,
+    )
+    .await
+    .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)
 }
 
@@ -198,19 +206,35 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
         return upsert_conversation_adapter_sqlx(pool, adapter).await;
     }
 
-    let mut tx = crate::backend::store::begin_immediate(pool).await?;
-    sqlx::query("DELETE FROM conversation_adapters WHERE id = ?1 AND trust_state != 'built_in'")
-        .bind(adapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
-    // #345: dropping an adapter projection is an `adapters` write.
-    crate::backend::store::bump_state_revision_sqlx(
-        &mut tx,
-        crate::backend::domain::StateDomain::Adapters,
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM conversation_adapters WHERE id = ?1 AND trust_state != 'built_in' LIMIT 1",
     )
+    .bind(adapter_id)
+    .fetch_optional(pool)
     .await
     .map_err(StoreError::external)?;
+    if exists.is_none() {
+        return Ok(());
+    }
+
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
+    let deleted = sqlx::query(
+        "DELETE FROM conversation_adapters WHERE id = ?1 AND trust_state != 'built_in'",
+    )
+    .bind(adapter_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::external)?
+    .rows_affected();
+    // #345: dropping an adapter projection is an `adapters` write.
+    if deleted > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            crate::backend::domain::StateDomain::Adapters,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
     tx.commit().await.map_err(StoreError::external)
 }
 

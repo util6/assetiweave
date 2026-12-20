@@ -1,6 +1,6 @@
 pub use super::database_pool::{
     begin_immediate, begin_immediate_with_retry, begin_read_snapshot, open_migrated_database,
-    Database, DatabasePoolProfile,
+    open_readonly_database, Database, DatabasePoolProfile,
 };
 pub(super) use super::database_pool::connect_pool;
 use super::database_pool::run_optimizer_pragma;
@@ -32,9 +32,33 @@ pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<Sql
 }
 
 pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult<()> {
+    let mut should_optimize = false;
     if is_untracked_legacy_database(pool).await? {
         upgrade_legacy_schema(pool).await?;
+        should_optimize = true;
     }
+    let has_migration_ledger = table_exists(pool, "_sqlx_migrations").await?;
+    if !has_migration_ledger {
+        // WAL 连接建连时可能已写首页，必须跟随一次空库 VACUUM 才能使 auto_vacuum=INCREMENTAL 真正生效；稳态老库零写入。
+        let mut conn = pool.acquire().await.map_err(StoreError::external)?;
+        sqlx::query("PRAGMA auto_vacuum = INCREMENTAL")
+            .execute(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+        sqlx::query("VACUUM")
+            .execute(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+        should_optimize = true;
+    }
+    let migrations_before = if has_migration_ledger {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(pool)
+            .await
+            .map_err(StoreError::external)?
+    } else {
+        0
+    };
     repair_legacy_migration_ledger_versions(pool).await?;
     repair_known_modified_conversation_question_contract_migration(pool).await?;
     repair_known_modified_cleanup_util6_orphans_migration(pool).await?;
@@ -42,14 +66,33 @@ pub(super) async fn run_migrations_and_repairs(pool: &SqlitePool) -> StoreResult
     repair_superseded_skill_domain_convergence_migration(pool).await?;
     normalize_legacy_part_ids(pool).await?;
     MIGRATOR.run(pool).await.map_err(StoreError::external)?;
+    let migrations_after = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(pool)
+        .await
+        .map_err(StoreError::external)?;
+    if migrations_after > migrations_before {
+        should_optimize = true;
+    }
     // 迁移脚本算不出 SHA-256，轮次位置主键必须由 Rust 在迁移后就地重算并级联 Parts / FTS / 父引用。
-    crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(pool)
-        .await?;
+    let repaired_turns =
+        crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(pool)
+            .await?;
+    if repaired_turns > 0 {
+        should_optimize = true;
+    }
     // ADR-0022：把存量 subagent / continuation 伪轮次原地折算成"完整父轮次 + 独立子代理会话"。
-    crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(pool)
-        .await?;
+    let fold_report =
+        crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(pool)
+            .await?;
+    if !fold_report.skipped_already_done
+        && (fold_report.folded_session_count > 0 || fold_report.converged_subagent_session_count > 0)
+    {
+        should_optimize = true;
+    }
     super::path_convergence::converge_portable_paths(pool).await?;
-    run_optimizer_pragma(pool).await?;
+    if should_optimize {
+        run_optimizer_pragma(pool).await?;
+    }
     Ok(())
 }
 
@@ -81,6 +124,14 @@ async fn upgrade_legacy_schema(pool: &SqlitePool) -> StoreResult<()> {
 
 async fn repair_legacy_migration_ledger_versions(pool: &SqlitePool) -> StoreResult<()> {
     if !table_exists(pool, "_sqlx_migrations").await? {
+        return Ok(());
+    }
+    let needs_repair: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM _sqlx_migrations WHERE version < 10000000000000 LIMIT 1")
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?;
+    if needs_repair.is_none() {
         return Ok(());
     }
     sqlx::query(

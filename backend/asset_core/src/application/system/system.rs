@@ -16,6 +16,28 @@ impl AppService {
         Ok(Self::from_runtime(&runtime))
     }
 
+    /// Opens an already-initialized database strictly read-only for CLI query commands.
+    /// Does not create directories/files, run migrations/seeds/repairs, or touch control plane.
+    pub async fn open_readonly_for_engine() -> AppResult<Self> {
+        let config = crate::backend::infrastructure::runtime::RuntimeConfig::from_environment()?;
+        let runtime = AppService::bootstrap_readonly_runtime(
+            config.db_path,
+            crate::backend::infrastructure::runtime::RuntimeRole::Cli,
+        )
+        .await?;
+        Ok(Self::from_runtime(&runtime))
+    }
+
+    #[cfg(test)]
+    pub async fn open_readonly_with_db_path(db_path: PathBuf) -> AppResult<Self> {
+        let runtime = AppService::bootstrap_readonly_runtime_isolated(
+            db_path,
+            crate::backend::infrastructure::runtime::RuntimeRole::Cli,
+        )
+        .await?;
+        Ok(Self::from_runtime(&runtime))
+    }
+
     /// Bind a request to the process-level runtime without I/O.
     pub fn from_runtime(
         runtime: &std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
@@ -194,11 +216,19 @@ impl AppService {
         &self,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
-        let file = crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
-            self.db.pool(),
-            Some(&home),
-        )
-        .await?;
+        let file = if self.db.write_pool().is_err() {
+            crate::backend::infrastructure::app_settings::get_app_settings_readonly_with_home_sqlx(
+                self.read_pool(),
+                Some(&home),
+            )
+            .await?
+        } else {
+            crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
+                self.db.pool(),
+                Some(&home),
+            )
+            .await?
+        };
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)

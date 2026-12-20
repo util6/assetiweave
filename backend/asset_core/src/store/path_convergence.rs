@@ -38,8 +38,60 @@ const JSON_PATH_COLUMNS: [(&str, &str, &str, bool); 3] = [
 /// `capability_meta_json.source_url` 单独列出：它既可能是本地目录也可能是 URL。
 const CAPABILITY_META_COLUMN: (&str, &str, &str) =
     ("app_extensions", "capability_meta_json", "source_url");
+/// 一次性路径收敛完成标记（不推进 `state_revisions`）。
+const PATH_CONVERGENCE_MARKER_ID: &str = "conversation.path_convergence_v1";
+const PATH_CONVERGENCE_VERSION: i64 = 1;
+
+async fn is_path_convergence_done(pool: &SqlitePool) -> StoreResult<bool> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(false);
+    }
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT settings_json FROM app_settings WHERE settings_id = ?1")
+            .bind(PATH_CONVERGENCE_MARKER_ID)
+            .fetch_optional(pool)
+            .await
+            .map_err(StoreError::external)?;
+    Ok(raw
+        .as_deref()
+        .and_then(|value| serde_json::from_str::<Value>(value).ok())
+        .is_some_and(|json| {
+            json.get("status").and_then(Value::as_str) == Some("done")
+                && json.get("version").and_then(Value::as_i64) == Some(PATH_CONVERGENCE_VERSION)
+        }))
+}
+
+async fn write_path_convergence_marker(pool: &SqlitePool) -> StoreResult<()> {
+    if !table_exists(pool, "app_settings").await? {
+        return Ok(());
+    }
+    let payload = serde_json::json!({
+        "status": "done",
+        "version": PATH_CONVERGENCE_VERSION,
+        "completed_at": chrono::Utc::now().to_rfc3339(),
+    });
+    let mut tx = begin_immediate(pool).await?;
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET \
+            schema_version = excluded.schema_version, \
+            settings_json = excluded.settings_json, \
+            updated_at = excluded.updated_at",
+    )
+    .bind(PATH_CONVERGENCE_MARKER_ID)
+    .bind(payload.to_string())
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
+}
 
 pub(crate) async fn converge_portable_paths(pool: &SqlitePool) -> StoreResult<()> {
+    if is_path_convergence_done(pool).await? {
+        return Ok(());
+    }
     for (table, column) in SCALAR_PATH_COLUMNS {
         converge_scalar_path_column(pool, table, column).await?;
     }
@@ -48,6 +100,7 @@ pub(crate) async fn converge_portable_paths(pool: &SqlitePool) -> StoreResult<()
     }
     let (table, column, key) = CAPABILITY_META_COLUMN;
     converge_json_path_column(pool, table, column, key, false).await?;
+    write_path_convergence_marker(pool).await?;
     Ok(())
 }
 

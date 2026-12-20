@@ -493,7 +493,7 @@ async fn fold_is_short_circuited_by_the_once_marker() {
 }
 
 #[tokio::test]
-async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
+async fn marker_short_circuits_permanently_even_after_new_sessions_arrive() {
     let db_path = temp_db_path("late-arrival");
     let database = Database::open_async(&db_path).await.expect("open database");
     let pool = database.pool();
@@ -503,9 +503,8 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
         .expect("first fold");
     assert_eq!(first.folded_subagent_session_count, 3);
 
-    // 模拟标记写入后又有一次旧格式导入：会话导入时刻推进，并带进两个新伪轮次。
+    // 模拟标记写入后又有一次新会话导入：永久一次性标记必须继续短路，零扫描零写入。
     sqlx::query("UPDATE conversation_sessions SET imported_at = ?1 WHERE id = 'parent-session-id'")
-        // 子会话在本轮折算时用的是当前时间，因此模拟值必须晚于它才能推进 MAX(imported_at)。
         .bind("2999-01-01T00:00:00Z")
         .execute(pool)
         .await
@@ -544,13 +543,20 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
         .expect("insert late turn");
     }
 
+    let skipped = fold_legacy_subagent_pseudo_turns(pool)
+        .await
+        .expect("skipped fold");
+    assert!(
+        skipped.skipped_already_done,
+        "永久一次性标记命中后不得因新会话落库而重新全表扫描"
+    );
+
+    // 显式清空标记重跑时，仍保持从 legacy-4 继续编号、不覆盖旧子会话。
+    clear_fold_marker(pool).await;
     let replay = fold_legacy_subagent_pseudo_turns(pool)
         .await
         .expect("replay fold");
-    assert!(
-        !replay.skipped_already_done,
-        "数据代际变化后必须补折算，不能被一次性标记挡住"
-    );
+    assert!(!replay.skipped_already_done);
     assert_eq!(replay.folded_session_count, 1);
     assert_eq!(replay.folded_subagent_session_count, 1);
 
@@ -580,7 +586,7 @@ async fn marker_replays_when_new_legacy_turns_arrive_after_the_first_fold() {
 }
 
 #[tokio::test]
-async fn first_generation_marker_without_data_generation_is_replayed_once() {
+async fn first_generation_marker_without_data_generation_short_circuits_immediately() {
     let db_path = temp_db_path("legacy-marker");
     let database = Database::open_async(&db_path).await.expect("open database");
     let pool = database.pool();
@@ -602,18 +608,17 @@ async fn first_generation_marker_without_data_generation_is_replayed_once() {
     let report = fold_legacy_subagent_pseudo_turns(pool)
         .await
         .expect("fold with legacy marker");
-    assert!(!report.skipped_already_done);
-    assert_eq!(report.folded_session_count, 1);
-    let marker: String =
-        sqlx::query_scalar("SELECT settings_json FROM app_settings WHERE settings_id = ?1")
+    assert!(report.skipped_already_done);
+    assert_eq!(report.folded_session_count, 0);
+    let updated_at: String =
+        sqlx::query_scalar("SELECT updated_at FROM app_settings WHERE settings_id = ?1")
             .bind(FOLD_MARKER_SETTINGS_ID)
             .fetch_one(pool)
             .await
-            .expect("load upgraded marker");
-    let upgraded: serde_json::Value = serde_json::from_str(&marker).expect("parse marker");
-    assert!(
-        upgraded.get("data_generation").is_some(),
-        "旧标记补跑后必须升级为代际标记"
+            .expect("load marker updated_at");
+    assert_eq!(
+        updated_at, "2026-11-01T00:00:00Z",
+        "命中旧版 done 标记时不得回写 app_settings"
     );
 
     drop(database);

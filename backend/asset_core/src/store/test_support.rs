@@ -31,7 +31,7 @@ use uuid::Uuid;
 /// Directory name under the OS temp directory that holds cached templates.
 pub(crate) const TEMPLATE_CACHE_DIR_NAME: &str = "assetiweave-test-sqlite-templates";
 
-const FINGERPRINT_PREFIX: &[u8] = b"assetiweave-sqlite-template-v1\0";
+const FINGERPRINT_PREFIX: &[u8] = b"assetiweave-sqlite-template-v3\0";
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 

@@ -2,8 +2,18 @@ use assert_cmd::Command;
 use serde_json::Value;
 
 thread_local! {
-    static CLI_TEST_HOME: tempfile::TempDir = tempfile::tempdir()
-        .expect("create isolated CLI test home");
+    static CLI_TEST_HOME: tempfile::TempDir = {
+        let dir = tempfile::tempdir().expect("create isolated CLI test home");
+        Command::cargo_bin("aiwc")
+            .expect("aiwc binary is built")
+            .env("HOME", dir.path())
+            .env("ASSETIWEAVE_HOME", dir.path())
+            .env("ASSETIWEAVE_DB_PATH", dir.path().join("app.db"))
+            .args(["doctor", "--format", "json"])
+            .assert()
+            .success();
+        dir
+    };
 }
 
 fn aiwc_command() -> Command {

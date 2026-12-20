@@ -62,12 +62,69 @@ impl AppService {
         Self::bootstrap_runtime_with_config(db_path, role, managed_root, runtime_config).await
     }
 
+    /// Pure read-only runtime bootstrap for short-lived read-only CLI commands.
+    /// Creates zero directories/files, runs zero migrations, seeds, repairs, or disk walks.
+    pub async fn bootstrap_readonly_runtime(
+        db_path: PathBuf,
+        role: RuntimeRole,
+    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+        let runtime_config = RuntimeConfig::from_environment()?;
+        Self::bootstrap_readonly_runtime_with_config(db_path, role, runtime_config).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn bootstrap_readonly_runtime_isolated(
+        db_path: PathBuf,
+        role: RuntimeRole,
+    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+        let runtime_config = RuntimeConfig::for_isolated_db(db_path.clone());
+        Self::bootstrap_readonly_runtime_with_config(db_path, role, runtime_config).await
+    }
+
+    async fn bootstrap_readonly_runtime_with_config(
+        db_path: PathBuf,
+        role: RuntimeRole,
+        runtime_config: RuntimeConfig,
+    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+        let _span = tracing::info_span!(
+            "assetiweave.bootstrap",
+            mode = "readonly",
+            role = ?role
+        )
+        .entered();
+        let profile = match role {
+            RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,
+            RuntimeRole::Cli => store::DatabasePoolProfile::Cli,
+        };
+        let db = store::open_readonly_database(&db_path, profile).await?;
+        let target_catalog_dir = db_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("target-providers");
+        let target_catalog = TargetCatalog::load_with_overrides_readonly(&target_catalog_dir)?;
+        let runtime = AppRuntime::bootstrap_readonly_with_database(
+            db_path,
+            db,
+            target_catalog_dir,
+            target_catalog,
+            std::sync::Arc::new(runtime_config),
+        )
+        .await?;
+        Ok(runtime)
+    }
+
     async fn bootstrap_runtime_with_config(
         db_path: PathBuf,
         role: RuntimeRole,
         managed_root: PathBuf,
         runtime_config: RuntimeConfig,
     ) -> AppResult<std::sync::Arc<AppRuntime>> {
+        let _bootstrap_span = tracing::info_span!(
+            "assetiweave.bootstrap",
+            mode = "writable",
+            role = ?role
+        )
+        .entered();
         if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent).map_err(AppError::external)?;
         }
@@ -81,7 +138,10 @@ impl AppService {
             RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,
             RuntimeRole::Cli => store::DatabasePoolProfile::Cli,
         };
-        let db = store::open_migrated_database(&db_path, profile).await?;
+        let db = {
+            let _migrate_span = tracing::info_span!("assetiweave.bootstrap.migrate").entered();
+            store::open_migrated_database(&db_path, profile).await?
+        };
         let pool = db.write_pool()?.clone();
         ensure_app_library_dirs_at(&runtime_config.home_dir)?;
         // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
@@ -106,25 +166,32 @@ impl AppService {
             .unwrap_or_else(|| std::path::Path::new("."))
             .join("target-providers");
         let target_catalog = TargetCatalog::load_with_overrides(&target_catalog_dir)?;
-        crate::backend::application::system::defaults::seed_defaults_with_catalog(
-            &pool,
-            &target_catalog,
-        )
-        .await?;
-        crate::backend::application::system::icons::seed_builtin_brand_icons_on_startup(&pool)
+        {
+            let _seed_span = tracing::info_span!("assetiweave.bootstrap.seed").entered();
+            crate::backend::application::system::defaults::seed_defaults_with_catalog(
+                &pool,
+                &target_catalog,
+            )
             .await?;
+            crate::backend::application::system::icons::seed_builtin_brand_icons_on_startup(&pool)
+                .await?;
+        }
         // #195：遗留 `dev_override` 迁移会复制目录并计算 hash，只在启动对账执行，
         // 不再挂在租户切换的同步请求路径上（ADR-0017）。失败只 warn，不阻断启动。
         crate::backend::application::system::conversation_adapters::migrate_legacy_dev_override_packages_on_startup(&pool)
             .await;
-        let managed_conversation_adapters = tokio::task::spawn_blocking(move || {
-            crate::backend::infrastructure::conversations::discover_managed_conversation_adapters_at(
-                &managed_root,
-            )
-        })
-        .await
-        .map_err(AppError::external)?
-        .map_err(AppError::external)?;
+        let managed_conversation_adapters = {
+            let _discover_span =
+                tracing::info_span!("assetiweave.bootstrap.discover_adapters").entered();
+            tokio::task::spawn_blocking(move || {
+                crate::backend::infrastructure::conversations::discover_managed_conversation_adapters_at(
+                    &managed_root,
+                )
+            })
+            .await
+            .map_err(AppError::external)?
+            .map_err(AppError::external)?
+        };
         seed_discovered_conversation_adapters(&pool, &managed_conversation_adapters).await?;
         crate::backend::application::system::icons::migrate_legacy_shortcut_icons_once(&pool)
             .await?;
