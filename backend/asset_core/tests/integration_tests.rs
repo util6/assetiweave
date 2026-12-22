@@ -6,15 +6,6 @@
 //! redundant link overhead. `providers_live_verify` remains a separate target
 //! for `pnpm providers:verify-live`.
 
-#[path = "integration_tests/adversarial_memory_m1.rs"]
-mod adversarial_memory_m1;
-
-#[path = "integration_tests/adversarial_memory_m2.rs"]
-mod adversarial_memory_m2;
-
-#[path = "integration_tests/adversarial_memory_m2_challenger2.rs"]
-mod adversarial_memory_m2_challenger2;
-
 #[path = "integration_tests/conversation_adapter_builtin_source_seeding.rs"]
 mod conversation_adapter_builtin_source_seeding;
 

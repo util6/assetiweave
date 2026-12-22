@@ -2612,11 +2612,9 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
         .to_string();
 
     // Write watermarks to .state/projects/<slug>.json in mem_dir
-    let storage = asset_core::infrastructure::memory::MemoryStorage::new_with_root(
-        mem_dir.path().to_path_buf(),
-    );
+    let storage = asset_service::memory::MemoryStorage::new_with_root(mem_dir.path().to_path_buf());
     storage.init_dirs().unwrap();
-    let mut proj_state = asset_core::domain::memory::ProjectMemoryState::new(&project_slug);
+    let mut proj_state = asset_service::memory::ProjectMemoryState::new(&project_slug);
     proj_state.set_watermark(&sess_a_id, 2);
     proj_state.set_watermark(&sess_b_id, 1);
     storage

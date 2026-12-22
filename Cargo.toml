@@ -10,6 +10,7 @@ members = [
     "backend/brand_icons",
     "backend/cli",
     "backend/conversations",
+    "backend/memory",
     "backend/plugin_manager",
     "backend/skills",
     "workspace-hack",
@@ -24,6 +25,7 @@ default-members = [
     "backend/brand_icons",
     "backend/cli",
     "backend/conversations",
+    "backend/memory",
     "backend/plugin_manager",
     "backend/skills",
 ]

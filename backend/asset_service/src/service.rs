@@ -58,7 +58,7 @@ impl AppService {
     }
 
     pub fn start_session_memory_coordinator(&self) {
-        crate::memory::session_coordinator::start_session_memory_coordinator(self.memory.clone());
+        crate::memory::start_session_memory_coordinator(self.memory.clone());
     }
 
     pub async fn start_local_web_bridge(&self) {
@@ -71,7 +71,7 @@ impl AppService {
     }
 
     /// 记忆存储的唯一构造入口，委托至 [`MemoryService::memory_storage`]。
-    pub fn memory_storage(&self) -> asset_core::infrastructure::memory::storage::MemoryStorage {
+    pub fn memory_storage(&self) -> crate::memory::MemoryStorage {
         self.memory.memory_storage()
     }
 

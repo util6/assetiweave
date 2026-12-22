@@ -1,22 +1,19 @@
 use crate::conversations::{ConversationBlockDetail, ConversationSessionListItem};
 use crate::memory::{
     GlobalMemoryWorkflowReport, MemoryMarkdownPipelineReport, MemoryPipelineParams,
-    MemoryRebuildResult, MemoryRecallSearchParams, MemoryRecallSessionCreateParams,
-    MemoryRecallSessionGetParams, MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams,
-    MemoryScopeRebuildParams, MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams,
-    MemoryTaskView, RecentAndProjectWorkflowReport, SessionBranchWorkflowReport,
-    UnprocessedSessionScanParams,
+    MemoryRebuildResult, MemoryRecallContentReference, MemoryRecallSearchParams,
+    MemoryRecallSearchResult, MemoryRecallSession, MemoryRecallSessionCreateParams,
+    MemoryRecallSessionGetParams, MemoryRecallSessionReference, MemoryRecallTurn,
+    MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams, MemoryScope,
+    MemoryScopeRebuildParams, MemoryStorage, MemoryTaskGetParams, MemoryTaskListParams,
+    MemoryTaskRetryParams, MemoryTaskView, RecentAndProjectWorkflowReport,
+    SessionBranchWorkflowReport, UnprocessedSessionScanParams,
 };
 use crate::AppService;
 use agent_contracts::AgentExecutionPort;
 use asset_core::application::prelude::*;
 use asset_core::application::AppResult;
 use asset_core::domain::agents::AgentId;
-use asset_core::domain::memory::{
-    MemoryRecallContentReference, MemoryRecallSearchResult, MemoryRecallSession,
-    MemoryRecallSessionReference, MemoryRecallTurn, MemoryScope,
-};
-use asset_core::infrastructure::memory::storage::MemoryStorage;
 use asset_core::infrastructure::tasks::TaskHandle;
 use chrono::{DateTime, Utc};
 
