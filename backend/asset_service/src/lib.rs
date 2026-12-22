@@ -16,6 +16,7 @@ mod state_revisions;
 mod system;
 mod task_retry;
 mod tasks_public;
+pub mod web_bridge;
 pub mod workbench;
 
 pub use asset_core::application::{AppError, AppResult};
@@ -47,9 +48,22 @@ pub mod skills {
     pub use asset_core::application::mounting;
 }
 
-/// Accounts 纵切能力（T10 前暂由 `asset_core` 承载）。
+/// Accounts 纵切能力（ADR-0029 / T10）。
 pub mod accounts {
-    pub use asset_core::application::accounts;
+    pub use ::accounts::{
+        cleanup_legacy_web_capture_artifacts_once,
+        cleanup_legacy_web_capture_artifacts_once_on_startup, dto, legacy_cleanup, params,
+        project_acp_account, provider_for_site_id, store, Account, AccountAuthType,
+        AccountConversationBindingPort, AccountConversationStreamSpec, AccountCreateParams,
+        AccountCredentialSnapshot, AccountCredentialStore, AccountDeleteParams,
+        AccountDeleteResult, AccountDomain, AccountHealthUpdateParams, AccountListFilter,
+        AccountListParams, AccountSetEnabledParams, AccountStatus, AccountUpdateParams,
+        AccountVerifyParams, AccountVerifyResult, AccountView, AccountsService, CredentialCookie,
+        CredentialCookieJar, OAuthCredential, ResolvedWebBindingContext, WebAccountCreateParams,
+        WebSyncSourceRebindHook,
+        WebBrowserEngine, WebSyncAccountConfig, ACCOUNT_CREDENTIALS_DIR_NAME,
+        ACCOUNT_CREDENTIAL_SCHEMA_VERSION, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
+    };
 }
 
 /// Conversations 纵切能力（T11 前暂由 `asset_core` 承载）。
@@ -60,11 +74,6 @@ pub mod conversations {
 /// Memory 纵切能力（T12 前暂由 `asset_core` 承载）。
 pub mod memory {
     pub use asset_core::application::memory;
-}
-
-/// Web bridge 纵切能力（T13 前暂由 `asset_core` 承载）。
-pub mod web_bridge {
-    pub use asset_core::application::web_bridge;
 }
 
 /// Agents 编排胶水（T14 前暂由 `asset_core` 承载）。

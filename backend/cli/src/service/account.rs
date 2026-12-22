@@ -3,7 +3,7 @@ use crate::args::account::AccountListArgs;
 use crate::error::CliError;
 use crate::view_models::{AccountListItemViewModel, AccountVerifyViewModel};
 use anyhow::{Context, Result};
-use asset_core::application::accounts::params::{AccountListParams, AccountVerifyParams};
+use asset_service::accounts::params::{AccountListParams, AccountVerifyParams};
 use asset_core::application::{AppError};
 
 pub struct AccountOperations<'a> {

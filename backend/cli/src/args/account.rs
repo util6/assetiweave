@@ -1,4 +1,4 @@
-use asset_core::domain::{AccountDomain, AccountStatus};
+use asset_service::accounts::{AccountDomain, AccountStatus};
 use clap::{Args, Subcommand, ValueEnum};
 
 #[derive(Args, Debug)]

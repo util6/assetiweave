@@ -149,13 +149,13 @@ impl AppService {
                 RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,
                 RuntimeRole::Cli => store::DatabasePoolProfile::Cli,
             };
-            let db = store::open_migrated_database_with_hooks(
-                &db_path,
-                profile,
-                &[&store::conversations::ConversationsMigrationHook],
-            )
-            .instrument(tracing::info_span!("assetiweave.bootstrap.migrate"))
-            .await?;
+            let migration_hook =
+                store::conversations::ConversationsMigrationHook::with_source_id_rebind(
+                    std::sync::Arc::new(crate::accounts::WebSyncSourceRebindHook),
+                );
+            let db = store::open_migrated_database_with_hooks(&db_path, profile, &[&migration_hook])
+                .instrument(tracing::info_span!("assetiweave.bootstrap.migrate"))
+                .await?;
             let pool = db.write_pool()?.clone();
             ensure_app_library_dirs_at(&runtime_config.home_dir)?;
             // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
@@ -174,7 +174,7 @@ impl AppService {
                 Some(&runtime_config.home_dir),
             )
             .await?;
-            asset_core::application::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once_on_startup(&pool, &runtime_config).await;
+            crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once_on_startup(&pool, &runtime_config).await;
             let target_catalog_dir = db_path
                 .parent()
                 .unwrap_or_else(|| std::path::Path::new("."))

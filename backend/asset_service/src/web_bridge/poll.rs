@@ -7,10 +7,10 @@
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{CursorRef, DisabledAccountRef, PollRequest, PollResponse, SyncConfig};
 use super::service::WebBridgeService;
-use crate::backend::application::conversations::conversation_sync_support::is_web_record_adapter;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::{AccountDomain, AccountListFilter, AccountStatus};
-use crate::backend::infrastructure::web_bridge::CompanionSyncTask;
+use asset_core::application::conversations::conversation_sync_support::is_web_record_adapter;
+use asset_core::application::{AppError, AppResult};
+use crate::accounts::{AccountDomain, AccountListFilter, AccountStatus};
+use asset_core::infrastructure::web_bridge::CompanionSyncTask;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -33,9 +33,9 @@ impl WebBridgeService {
         let _tenant_id = "default";
         let enablement = self.conversations.load_plugin_enablement().await?;
         let adapters =
-            crate::backend::application::conversations::conversation_storage::list_adapters(pool)
+            asset_core::application::conversations::conversation_storage::list_adapters(pool)
             .await
-            .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
+            .map_err(asset_core::application::conversations::conversation_adapters::conversation_storage_error)?;
 
         let supported_filter: Option<BTreeSet<String>> = supported_sites.map(|sites| {
             sites
@@ -60,7 +60,7 @@ impl WebBridgeService {
             .collect();
         let enabled_set: BTreeSet<&str> = enabled_sites.iter().map(String::as_str).collect();
 
-        let accounts = crate::backend::store::list_accounts_sqlx(
+        let accounts = crate::accounts::store::list_accounts_sqlx(
             pool,
             &AccountListFilter {
                 domain: Some(AccountDomain::Web),
@@ -69,7 +69,7 @@ impl WebBridgeService {
         )
         .await
         .map_err(AppError::Store)?;
-        let configs = crate::backend::store::list_web_sync_configs_sqlx(pool)
+        let configs = crate::accounts::store::list_web_sync_configs_sqlx(pool)
             .await
             .map_err(AppError::Store)?;
 
@@ -93,7 +93,7 @@ impl WebBridgeService {
                 continue;
             }
             let source =
-                crate::backend::application::conversations::conversation_streams::load_source(
+                asset_core::application::conversations::conversation_streams::load_source(
                     pool,
                     &config.source_id,
                 )

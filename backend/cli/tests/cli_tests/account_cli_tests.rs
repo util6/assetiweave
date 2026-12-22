@@ -1,12 +1,15 @@
 use asset_service::AppService;
 use assert_cmd::Command;
-use asset_core::application::accounts::params::{
+use asset_service::accounts::params::{
     AccountCreateParams, AccountSetEnabledParams, WebAccountCreateParams,
 };
 use asset_core::domain::{
-    AccountAuthType, AccountCredentialSnapshot, AccountDomain, ConversationAdapter,
-    ConversationAdapterKind, ConversationAdapterTrustState, ConversationSourceKind,
-    CredentialCookie, CredentialCookieJar, WebBrowserEngine,
+    ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
+    ConversationSourceKind,
+};
+use asset_service::accounts::{
+    AccountAuthType, AccountCredentialSnapshot, AccountDomain, CredentialCookie,
+    CredentialCookieJar, WebBrowserEngine,
 };
 use asset_service::RuntimeRole;
 use chrono::Utc;

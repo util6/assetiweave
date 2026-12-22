@@ -2,6 +2,7 @@
 //! cross-cutting `store/database.rs` kernel.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use sqlx::SqlitePool;
 
@@ -14,7 +15,32 @@ use crate::backend::store::database::{
 };
 use crate::backend::store::{StoreError, StoreResult};
 
-pub struct ConversationsMigrationHook;
+/// Conversations migration hook.
+///
+/// The hook owns conversation-table convergence only; other slices that need
+/// to rebind their own rows when polluted ChatGPT source ids are normalized
+/// inject a [`SourceIdRebindHook`] at the composition root (ADR-0029 / T10).
+#[derive(Default)]
+pub struct ConversationsMigrationHook {
+    source_id_rebind: Option<Arc<dyn SourceIdRebindHook>>,
+}
+
+impl ConversationsMigrationHook {
+    /// Hook with no cross-slice source-id rebinding (kernel defaults / tests).
+    pub const fn new() -> Self {
+        Self {
+            source_id_rebind: None,
+        }
+    }
+
+    /// Hook that also notifies the given cross-slice rebind hook inside the
+    /// convergence transaction.
+    pub fn with_source_id_rebind(source_id_rebind: Arc<dyn SourceIdRebindHook>) -> Self {
+        Self {
+            source_id_rebind: Some(source_id_rebind),
+        }
+    }
+}
 
 impl MigrationHook for ConversationsMigrationHook {
     fn before_migrate<'a>(
@@ -57,7 +83,7 @@ impl MigrationHook for ConversationsMigrationHook {
             if converge_legacy_conversation_tables(
                 db_path,
                 pool,
-                Some(&AccountWebSyncSourceRebindHook),
+                self.source_id_rebind.as_deref(),
             )
             .await?
             {
@@ -130,25 +156,4 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
     }
 
     Ok(())
-}
-
-struct AccountWebSyncSourceRebindHook;
-
-#[async_trait::async_trait]
-impl SourceIdRebindHook for AccountWebSyncSourceRebindHook {
-    async fn on_chatgpt_sources_rebound(
-        &self,
-        conn: &mut sqlx::SqliteConnection,
-        old_source_ids: &std::collections::HashSet<String>,
-        canonical_source_id: &str,
-    ) -> StoreResult<()> {
-        crate::backend::store::accounts::account_repo::rebind_web_sync_source_ids_sqlx_tx(
-            conn,
-            "chatgpt-web",
-            old_source_ids,
-            canonical_source_id,
-        )
-        .await
-        .map(|_| ())
-    }
 }

@@ -4,10 +4,10 @@
 //! Spec 2/3 的 Team 切号可以零返工复用统一账号底层。`web` 账号永远投影为 `None`，
 //! 两类域的生命周期互不干扰。
 
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::agents::account::{AccountProvider, AgentAccount, AuthType};
-use crate::backend::domain::{Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain};
-use crate::backend::infrastructure::path_utils::expand_path;
+use crate::domain::{Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain};
+use agent_engine::domain::account::{AccountProvider, AgentAccount, AuthType};
+use asset_core::application::{AppError, AppResult};
+use asset_core::infrastructure::path_utils::expand_path;
 
 pub fn project_acp_account(
     account: &Account,

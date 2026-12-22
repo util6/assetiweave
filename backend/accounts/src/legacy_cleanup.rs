@@ -1,5 +1,7 @@
-use crate::backend::application::prelude::*;
-use crate::backend::infrastructure::runtime::RuntimeConfig;
+use crate::domain::{AccountAuthType, AccountCredentialSnapshot};
+use asset_core::application::AppResult;
+use asset_core::infrastructure::runtime::RuntimeConfig;
+use asset_core::store::upsert_setting_marker_sqlx;
 use sqlx::SqlitePool;
 
 const LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID: &str = "legacy_web_capture_cleanup_v1";
@@ -99,7 +101,7 @@ pub async fn cleanup_legacy_web_capture_artifacts_once(
         "removed_profile_dirs": removed_profile_dirs,
         "completed_at": chrono::Utc::now().to_rfc3339(),
     });
-    crate::backend::store::upsert_setting_marker_sqlx(
+    upsert_setting_marker_sqlx(
         pool,
         LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID,
         &payload.to_string(),
@@ -112,16 +114,14 @@ fn is_legacy_web_credential_snapshot(path: &std::path::Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return false;
     };
-    let Ok(snapshot) =
-        serde_json::from_str::<crate::backend::domain::AccountCredentialSnapshot>(&raw)
-    else {
+    let Ok(snapshot) = serde_json::from_str::<AccountCredentialSnapshot>(&raw) else {
         return false;
     };
     matches!(
         snapshot.auth_type,
-        crate::backend::domain::AccountAuthType::CookieJar
-            | crate::backend::domain::AccountAuthType::BrowserProfile
-            | crate::backend::domain::AccountAuthType::CompanionBridge
+        AccountAuthType::CookieJar
+            | AccountAuthType::BrowserProfile
+            | AccountAuthType::CompanionBridge
     ) || (snapshot.cookie_jar.is_some()
         && snapshot.oauth.is_none()
         && snapshot.api_key.is_none()

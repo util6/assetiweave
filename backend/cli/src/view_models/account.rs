@@ -1,5 +1,5 @@
-use asset_core::application::accounts::dto::{AccountVerifyResult, AccountView};
-use asset_core::domain::{AccountAuthType, AccountDomain, AccountStatus};
+use asset_service::accounts::dto::{AccountVerifyResult, AccountView};
+use asset_service::accounts::{AccountAuthType, AccountDomain, AccountStatus};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

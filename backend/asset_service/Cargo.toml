@@ -18,6 +18,7 @@ test-support = []
 
 [dependencies]
 asset_core = { path = "../asset_core" }
+accounts = { path = "../accounts" }
 brand_icons = { path = "../brand_icons" }
 agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
@@ -26,6 +27,7 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 arc-swap = "1.7"
 async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 chrono = { version = "0.4", features = ["serde"] }
 schemars = "1.2.1"
 serde = { version = "1", features = ["derive"] }

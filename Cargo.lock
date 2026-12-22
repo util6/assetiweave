@@ -3,6 +3,25 @@
 version = 4
 
 [[package]]
+name = "accounts"
+version = "0.7.0"
+dependencies = [
+ "agent_engine",
+ "asset_core",
+ "async-trait",
+ "chrono",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -353,12 +372,14 @@ dependencies = [
 name = "asset_service"
 version = "0.7.0"
 dependencies = [
+ "accounts",
  "agent_contracts",
  "agent_engine",
  "agent_providers",
  "arc-swap",
  "asset_core",
  "async-trait",
+ "axum",
  "brand_icons",
  "chrono",
  "plugin_manager",

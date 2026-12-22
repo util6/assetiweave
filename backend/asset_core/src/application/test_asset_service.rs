@@ -205,3 +205,340 @@ pub mod brand_icons_stub {
         Ok(())
     }
 }
+
+/// Minimal in-crate stand-in for the `accounts` slice crate so the test shim
+/// compiles without linking a second `asset_core` instance. `asset_core` unit
+/// tests do not exercise account behavior; real coverage lives in
+/// `backend/accounts` and `asset_service` tests.
+pub mod accounts_stub {
+    #![allow(dead_code)]
+    use std::sync::Arc;
+
+    use crate::backend::application::account_ports::AccountConversationBindingPort;
+    use crate::backend::application::{AppError, AppResult};
+    use crate::backend::domain::agents::account::AgentAccount;
+    use crate::backend::infrastructure::runtime::KernelRuntime;
+
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountCreateParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountDeleteParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountDeleteResult;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountHealthUpdateParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountListParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountSetEnabledParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountUpdateParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountVerifyParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountVerifyResult;
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountView;
+
+    #[derive(Clone, Debug, Default)]
+    pub struct AccountCredentialStore;
+
+    fn unsupported<T>() -> AppResult<T> {
+        Err(AppError::Validation(
+            "accounts slice is not wired inside asset_core test shim".to_string(),
+        ))
+    }
+
+    #[derive(Clone)]
+    pub struct AccountsService {
+        _kernel: Arc<KernelRuntime>,
+    }
+
+    impl AccountsService {
+        pub fn new(
+            kernel: Arc<KernelRuntime>,
+            _conversation_binding: Arc<dyn AccountConversationBindingPort>,
+        ) -> Self {
+            Self { _kernel: kernel }
+        }
+
+        pub fn account_credential_store(&self) -> AccountCredentialStore {
+            AccountCredentialStore
+        }
+
+        pub async fn list_accounts(
+            &self,
+            _params: AccountListParams,
+        ) -> AppResult<Vec<AccountView>> {
+            unsupported()
+        }
+
+        pub async fn get_account(&self, _account_id: &str) -> AppResult<AccountView> {
+            unsupported()
+        }
+
+        pub async fn create_account(
+            &self,
+            _params: AccountCreateParams,
+        ) -> AppResult<AccountView> {
+            unsupported()
+        }
+
+        pub async fn update_account(
+            &self,
+            _params: AccountUpdateParams,
+        ) -> AppResult<AccountView> {
+            unsupported()
+        }
+
+        pub async fn set_account_enabled(
+            &self,
+            _params: AccountSetEnabledParams,
+        ) -> AppResult<AccountView> {
+            unsupported()
+        }
+
+        pub async fn update_account_health(
+            &self,
+            _params: AccountHealthUpdateParams,
+        ) -> AppResult<AccountView> {
+            unsupported()
+        }
+
+        pub async fn verify_account(
+            &self,
+            _params: AccountVerifyParams,
+        ) -> AppResult<AccountVerifyResult> {
+            unsupported()
+        }
+
+        pub async fn delete_account(
+            &self,
+            _params: AccountDeleteParams,
+        ) -> AppResult<AccountDeleteResult> {
+            unsupported()
+        }
+
+        pub async fn project_account_as_agent(
+            &self,
+            _account_id: &str,
+        ) -> AppResult<Option<AgentAccount>> {
+            unsupported()
+        }
+
+        pub fn remove_web_profile_directory(&self, _account_id: &str, _stored_path: &str) -> bool {
+            false
+        }
+    }
+
+    pub mod legacy_cleanup {
+        use crate::backend::application::AppResult;
+        use crate::backend::infrastructure::runtime::RuntimeConfig;
+        use sqlx::SqlitePool;
+
+        pub async fn cleanup_legacy_web_capture_artifacts_once_on_startup(
+            _pool: &SqlitePool,
+            _runtime_config: &RuntimeConfig,
+        ) {
+        }
+
+        pub async fn cleanup_legacy_web_capture_artifacts_once(
+            _pool: &SqlitePool,
+            _runtime_config: &RuntimeConfig,
+        ) -> AppResult<(usize, usize)> {
+            Ok((0, 0))
+        }
+    }
+
+    pub struct WebSyncSourceRebindHook;
+
+    #[async_trait::async_trait]
+    impl crate::backend::store::SourceIdRebindHook for WebSyncSourceRebindHook {
+        async fn on_chatgpt_sources_rebound(
+            &self,
+            _conn: &mut sqlx::SqliteConnection,
+            _old_source_ids: &std::collections::HashSet<String>,
+            _canonical_source_id: &str,
+        ) -> crate::backend::store::StoreResult<()> {
+            Ok(())
+        }
+    }
+}
+
+/// Minimal in-crate stand-in for the `web_bridge` orchestration module that
+/// lived in `asset_service` after T10. `asset_core` unit tests do not exercise
+/// web-bridge behavior; integration tests drive the real `asset_service` crate.
+pub mod web_bridge_stub {
+    #![allow(dead_code)]
+    use std::sync::Arc;
+
+    use crate::backend::application::conversations::ConversationsService;
+    use crate::backend::application::system::TaskView;
+    use crate::backend::application::{AppError, AppResult};
+    use crate::backend::infrastructure::runtime::{KernelRuntime, WebBridgeRuntime};
+    use crate::backend::infrastructure::tasks::TaskHandle;
+    use crate::backend::store::WebCompanionPairing;
+
+    use super::accounts_stub::AccountsService;
+
+    #[derive(Clone, Debug, Default)]
+    pub struct BridgeAuthError;
+    #[derive(Clone, Debug, Default)]
+    pub struct WebBridgePairingCodeView;
+    #[derive(Clone, Debug, Default)]
+    pub struct WebBridgeStatusView;
+    #[derive(Clone, Debug, Default)]
+    pub struct WebCompanionInstanceView;
+    #[derive(Clone, Debug, Default)]
+    pub struct WebCompanionSyncParams;
+    #[derive(Clone, Debug, Default)]
+    pub struct WebCompanionSyncResult;
+    #[derive(Clone, Debug, Default)]
+    pub struct IngestRequest;
+    #[derive(Clone, Debug, Default)]
+    pub struct IngestResponse;
+    #[derive(Clone, Debug, Default)]
+    pub struct PairRequest;
+    #[derive(Clone, Debug, Default)]
+    pub struct PairResponse;
+    #[derive(Clone, Debug, Default)]
+    pub struct PollRequest;
+    #[derive(Clone, Debug, Default)]
+    pub struct PollResponse;
+    #[derive(Clone, Debug, Default)]
+    pub struct SyncConfig;
+    #[derive(Clone, Debug, Default)]
+    pub struct TaskResultRequest;
+    #[derive(Clone, Debug, Default)]
+    pub struct TaskResultResponse;
+
+    fn unsupported<T>() -> AppResult<T> {
+        Err(AppError::Validation(
+            "web_bridge slice is not wired inside asset_core test shim".to_string(),
+        ))
+    }
+
+    #[derive(Clone)]
+    pub struct WebBridgeService {
+        _kernel: Arc<KernelRuntime>,
+        _web_bridge: Arc<WebBridgeRuntime>,
+        _accounts: AccountsService,
+        _conversations: ConversationsService,
+    }
+
+    impl WebBridgeService {
+        pub fn new(
+            kernel: Arc<KernelRuntime>,
+            web_bridge: Arc<WebBridgeRuntime>,
+            accounts: AccountsService,
+            conversations: ConversationsService,
+        ) -> Self {
+            Self {
+                _kernel: kernel,
+                _web_bridge: web_bridge,
+                _accounts: accounts,
+                _conversations: conversations,
+            }
+        }
+
+        pub fn local_web_bridge_server_id(&self) -> String {
+            String::new()
+        }
+
+        pub async fn local_web_bridge_status(&self) -> AppResult<WebBridgeStatusView> {
+            unsupported()
+        }
+
+        pub fn generate_local_web_bridge_pairing_code(&self) -> WebBridgePairingCodeView {
+            WebBridgePairingCodeView
+        }
+
+        pub async fn list_web_companion_instances(
+            &self,
+        ) -> AppResult<Vec<WebCompanionInstanceView>> {
+            unsupported()
+        }
+
+        pub async fn revoke_web_companion_instance(&self, _instance_id: &str) -> AppResult<bool> {
+            unsupported()
+        }
+
+        pub async fn pair_web_companion(
+            &self,
+            _request: &PairRequest,
+            _origin: &str,
+        ) -> Result<PairResponse, BridgeAuthError> {
+            Err(BridgeAuthError)
+        }
+
+        pub async fn authenticate_web_companion(
+            &self,
+            _token: Option<&str>,
+            _origin: Option<&str>,
+        ) -> Result<WebCompanionPairing, BridgeAuthError> {
+            Err(BridgeAuthError)
+        }
+
+        pub async fn has_online_web_companion(&self) -> AppResult<bool> {
+            unsupported()
+        }
+
+        pub async fn web_companion_sync_config(&self) -> AppResult<SyncConfig> {
+            unsupported()
+        }
+
+        pub async fn web_companion_sync_config_for_sites(
+            &self,
+            _supported_sites: Option<&[String]>,
+        ) -> AppResult<SyncConfig> {
+            unsupported()
+        }
+
+        pub async fn poll_web_companion(
+            &self,
+            _request: &PollRequest,
+        ) -> AppResult<Option<PollResponse>> {
+            unsupported()
+        }
+
+        pub async fn ingest_web_companion_sessions(
+            &self,
+            _request: &IngestRequest,
+        ) -> AppResult<IngestResponse> {
+            unsupported()
+        }
+
+        pub fn settle_web_companion_task(
+            &self,
+            _task_id: &str,
+            _request: TaskResultRequest,
+        ) -> AppResult<TaskResultResponse> {
+            unsupported()
+        }
+
+        pub fn start_web_companion_sync_task_view(
+            &self,
+            _params: WebCompanionSyncParams,
+        ) -> AppResult<TaskView> {
+            unsupported()
+        }
+
+        pub fn start_web_companion_sync_task(
+            &self,
+            _params: WebCompanionSyncParams,
+        ) -> AppResult<TaskHandle<WebCompanionSyncResult>> {
+            unsupported()
+        }
+
+        pub async fn set_local_web_bridge_port(
+            &self,
+            _port: u16,
+        ) -> AppResult<WebBridgeStatusView> {
+            unsupported()
+        }
+    }
+
+    pub async fn start_local_web_bridge(_service: Arc<WebBridgeService>) {}
+
+    pub async fn start_local_web_bridge_on_port(_service: Arc<WebBridgeService>, _port: u16) {}
+}

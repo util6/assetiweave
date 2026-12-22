@@ -8,11 +8,12 @@
 //! 被用户手动停用（`Disabled`）的账号绝不越权改回 `Active`。
 
 use super::service::WebBridgeService;
-use crate::backend::application::accounts::params::WebAccountCreateParams;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::{
-    provider_for_site_id, Account, AccountAuthType, AccountDomain, AccountStatus, StateDomain,
+use crate::accounts::params::WebAccountCreateParams;
+use crate::accounts::{
+    provider_for_site_id, Account, AccountAuthType, AccountDomain, AccountStatus,
 };
+use asset_core::application::{AppError, AppResult};
+use asset_core::domain::StateDomain;
 use chrono::Utc;
 use uuid::Uuid;
 
@@ -40,7 +41,7 @@ pub(crate) async fn resolve_or_create_companion_account(
     let _tenant_id = "default";
 
     if let Some(existing) =
-        crate::backend::store::find_web_account_by_identifier_sqlx(pool, site_id, identifier)
+        crate::accounts::store::find_web_account_by_identifier_sqlx(pool, site_id, identifier)
             .await
             .map_err(AppError::Store)?
     {
@@ -89,10 +90,10 @@ pub(crate) async fn resolve_or_create_companion_account(
         )
         .await?;
 
-    let mut tx = crate::backend::store::begin_immediate(pool)
+    let mut tx = asset_core::store::begin_immediate(pool)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::insert_account_sqlx_tx(&mut tx, &account)
+    crate::accounts::store::insert_account_tx(&mut tx, &account)
         .await
         .map_err(AppError::Store)?;
     if let Some(stream) = &plan.new_stream {
@@ -101,10 +102,10 @@ pub(crate) async fn resolve_or_create_companion_account(
             .upsert_account_stream_tx(&mut tx, stream)
             .await?;
     }
-    crate::backend::store::insert_web_sync_config_sqlx_tx(&mut tx, &plan.config)
+    crate::accounts::store::insert_web_sync_config_tx(&mut tx, &plan.config)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+    asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
@@ -157,13 +158,13 @@ async fn refresh_identity(
         account.last_verified_at = Some(now.clone());
     }
     account.updated_at = now;
-    let mut tx = crate::backend::store::begin_immediate(service.kernel.pool())
+    let mut tx = asset_core::store::begin_immediate(service.kernel.pool())
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::update_account_sqlx_tx(&mut tx, &account)
+    crate::accounts::store::update_account_tx(&mut tx, &account)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+    asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;

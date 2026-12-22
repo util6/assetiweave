@@ -3,26 +3,27 @@
 //! 所有账号读写都经过这里：Application 负责编排事务、凭据副作用与来源绑定，
 //! Store 只做 SQL，Infrastructure 只做受限权限文件读写。
 
-use super::dto::{AccountDeleteResult, AccountVerifyResult, AccountView};
-use super::params::{
-    clean_optional, AccountCreateParams, AccountDeleteParams, AccountHealthUpdateParams,
-    AccountListParams, AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
-};
-use super::ports::AccountConversationBindingPort;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::agents::account::AgentAccount;
-use crate::backend::domain::{
+use crate::credentials::AccountCredentialStore;
+use crate::domain::{
     Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain, AccountStatus,
     WebSyncAccountConfig,
 };
-use crate::backend::infrastructure::account_credentials::AccountCredentialStore;
-use crate::backend::infrastructure::path_utils::expand_path;
-use crate::backend::infrastructure::runtime::KernelRuntime;
-use crate::backend::store::{
-    begin_immediate, delete_account_sqlx_tx, insert_account_sqlx_tx,
-    insert_web_sync_config_sqlx_tx, list_accounts_sqlx, list_web_sync_configs_sqlx,
-    load_account_sqlx, load_web_sync_config_sqlx, update_account_sqlx_tx,
+use crate::dto::{AccountDeleteResult, AccountVerifyResult, AccountView};
+use crate::params::{
+    clean_optional, AccountCreateParams, AccountDeleteParams, AccountHealthUpdateParams,
+    AccountListParams, AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
 };
+use crate::store::{
+    delete_account_tx, insert_account_tx, insert_web_sync_config_tx, list_accounts_sqlx,
+    list_web_sync_configs_sqlx, load_account_sqlx, load_web_sync_config_sqlx, update_account_tx,
+};
+use agent_engine::domain::account::AgentAccount;
+use asset_core::application::account_ports::AccountConversationBindingPort;
+use asset_core::application::{AppError, AppResult};
+use asset_core::domain::StateDomain;
+use asset_core::infrastructure::path_utils::expand_path;
+use asset_core::infrastructure::runtime::KernelRuntime;
+use asset_core::store::{begin_immediate, bump_state_revision_sqlx};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -148,7 +149,7 @@ impl AccountsService {
             let mut tx = begin_immediate(self.kernel.pool())
                 .await
                 .map_err(AppError::Store)?;
-            insert_account_sqlx_tx(&mut tx, &account)
+            insert_account_tx(&mut tx, &account)
                 .await
                 .map_err(AppError::Store)?;
             if let Some(plan) = &plan {
@@ -157,10 +158,13 @@ impl AccountsService {
                         .upsert_stream_tx(&mut tx, stream)
                         .await?;
                 }
-                insert_web_sync_config_sqlx_tx(&mut tx, &plan.config)
+                insert_web_sync_config_tx(&mut tx, &plan.config)
                     .await
                     .map_err(AppError::Store)?;
             }
+            bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+                .await
+                .map_err(AppError::Store)?;
             tx.commit().await.map_err(AppError::Db)?;
             Ok::<(), AppError>(())
         }
@@ -194,7 +198,10 @@ impl AccountsService {
         let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, &account)
+        update_account_tx(&mut tx, &account)
+            .await
+            .map_err(AppError::Store)?;
+        bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -221,7 +228,10 @@ impl AccountsService {
         let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, &account)
+        update_account_tx(&mut tx, &account)
+            .await
+            .map_err(AppError::Store)?;
+        bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -242,7 +252,10 @@ impl AccountsService {
         let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, &account)
+        update_account_tx(&mut tx, &account)
+            .await
+            .map_err(AppError::Store)?;
+        bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -299,7 +312,10 @@ impl AccountsService {
         let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
-        update_account_sqlx_tx(&mut tx, &account)
+        update_account_tx(&mut tx, &account)
+            .await
+            .map_err(AppError::Store)?;
+        bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -365,9 +381,14 @@ impl AccountsService {
                     .await?;
             }
         }
-        delete_account_sqlx_tx(&mut tx, &account.id)
+        let deleted = delete_account_tx(&mut tx, &account.id)
             .await
             .map_err(AppError::Store)?;
+        if deleted {
+            bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+                .await
+                .map_err(AppError::Store)?;
+        }
         tx.commit().await.map_err(AppError::Db)?;
 
         let removed_credentials = match self.account_credential_store().delete(&account.id) {
@@ -411,7 +432,7 @@ impl AccountsService {
             .account_credential_store()
             .read(&account.id)
             .map_err(AppError::Infra)?;
-        super::acp_projection::project_acp_account(&account, credentials.as_ref())
+        crate::acp_projection::project_acp_account(&account, credentials.as_ref())
     }
 
     /// 统一构造 `AccountView` 并补齐 `synced_session_count`。
@@ -536,5 +557,5 @@ pub(super) fn require_text(value: &str, field: &str) -> AppResult<String> {
 }
 
 #[cfg(test)]
-#[path = "account_service_tests.rs"]
+#[path = "service_tests.rs"]
 mod tests;

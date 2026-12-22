@@ -1,4 +1,7 @@
 //! Narrow cross-slice port keeping `accounts` free of any `conversations` dependency (ADR-0029 / #502).
+//!
+//! The `accounts` slice crate re-exports these types at its root; `ConversationsService`
+//! implements [`AccountConversationBindingPort`] and the composition root wires it in.
 
 use crate::backend::application::AppResult;
 use sqlx::SqliteConnection;

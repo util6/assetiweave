@@ -1,6 +1,6 @@
-use crate::backend::application::accounts::AccountsService;
-use crate::backend::application::conversations::ConversationsService;
-use crate::backend::infrastructure::runtime::{KernelRuntime, WebBridgeRuntime};
+use crate::accounts::AccountsService;
+use asset_core::application::conversations::ConversationsService;
+use asset_core::infrastructure::runtime::{KernelRuntime, WebBridgeRuntime};
 use std::sync::Arc;
 
 #[derive(Clone)]

@@ -1,12 +1,12 @@
-use super::super::params::WebAccountCreateParams;
 use super::*;
-use crate::backend::application::AppService;
-use crate::backend::domain::{
-    AccountCredentialSnapshot, ConversationAdapter, ConversationAdapterKind,
-    ConversationAdapterTrustState, ConversationSourceKind, ConversationStream, CredentialCookie,
-    CredentialCookieJar, WebBrowserEngine,
+use crate::domain::{CredentialCookie, CredentialCookieJar, WebBrowserEngine};
+use crate::params::WebAccountCreateParams;
+use crate::test_support::AppService;
+use asset_core::domain::{
+    ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
+    ConversationSourceKind, ConversationStream,
 };
-use crate::backend::infrastructure::path_utils::expand_path;
+use asset_core::infrastructure::path_utils::expand_path;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,7 +44,7 @@ async fn seed_web_adapter(service: &AppService, adapter_id: &str) {
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    asset_core::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("seed web adapter");
 }
@@ -91,10 +91,10 @@ fn web_create(site_id: &str, display_name: &str) -> AccountCreateParams {
 }
 
 async fn insert_web_record(service: &AppService, source_id: &str, adapter_id: &str, id: &str) {
-    crate::backend::store::test_support::seed_three_tier_session_sqlx(
+    asset_core::store::test_support::seed_three_tier_session_sqlx(
         service.db.pool(),
-        &crate::backend::store::test_support::SeedSessionRow {
-            kind: crate::backend::domain::ConversationRecordKind::Web,
+        &asset_core::store::test_support::SeedSessionRow {
+            kind: asset_core::domain::ConversationRecordKind::Web,
             id_hint: id,
             source_id,
             adapter_id,
@@ -145,7 +145,7 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
     );
     // 落盘形态必须是归一化后的便携形态（折叠不了的外部路径按 ADR-0020 允许保留绝对形式）。
     assert_eq!(
-        crate::backend::infrastructure::path_utils::normalize_path_for_storage(
+        asset_core::infrastructure::path_utils::normalize_path_for_storage(
             &web.profile_stored_path
         )
         .unwrap(),
@@ -157,13 +157,13 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
         .is_some_and(|path| path.starts_with("~/")));
 
     let source =
-        crate::backend::store::load_conversation_stream_sqlx(service.db.pool(), &web.source_id)
+        asset_core::store::load_conversation_stream_sqlx(service.db.pool(), &web.source_id)
             .await
             .expect("load source")
             .expect("auto-created source");
     assert_eq!(source.adapter_id, "chatgpt-web");
     assert_eq!(
-        crate::backend::infrastructure::path_utils::normalize_path_for_storage(&source.location)
+        asset_core::infrastructure::path_utils::normalize_path_for_storage(&source.location)
             .unwrap(),
         source.location
     );
@@ -379,13 +379,12 @@ async fn purge_on_unbind_removes_records_source_and_profile_directory() {
     assert!(result.purged_history);
     assert!(result.removed_profile_directory);
     assert_eq!(count_web_records(&service, &web.source_id).await, 0);
-    assert!(crate::backend::store::load_conversation_stream_sqlx(
-        service.db.pool(),
-        &web.source_id,
-    )
-    .await
-    .unwrap()
-    .is_none());
+    assert!(
+        asset_core::store::load_conversation_stream_sqlx(service.db.pool(), &web.source_id,)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(!profile.exists());
 
     drop(service);
@@ -556,7 +555,7 @@ async fn reusing_a_source_from_another_site_is_rejected() {
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &foreign_source)
+    asset_core::store::upsert_conversation_stream_sqlx(service.db.pool(), &foreign_source)
         .await
         .expect("seed foreign source");
 
@@ -670,6 +669,112 @@ async fn update_and_toggle_preserve_synced_session_count() {
         .await
         .expect("get account");
     assert_eq!(fetched.synced_session_count, Some(2));
+
+    drop(service);
+    fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn account_service_writes_bump_accounts_revision_exactly_once() {
+    let root = fixture_root("revision-exactly-once");
+    let service = open_service(&root).await;
+    seed_web_adapter(&service, "chatgpt-web").await;
+
+    let before = service.accounts_revision().await;
+    let view = service
+        .create_account(web_create("chatgpt-web", "Revision"))
+        .await
+        .expect("create web account");
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 1,
+        "create_account must bump StateDomain::Accounts exactly +1"
+    );
+
+    service
+        .update_account(AccountUpdateParams {
+            account_id: view.account.id.clone(),
+            display_name: Some("Renamed".to_string()),
+            account_identifier: None,
+            avatar_url: None,
+            metadata_json: None,
+        })
+        .await
+        .expect("update account");
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 2,
+        "update_account must bump StateDomain::Accounts exactly +1"
+    );
+
+    service
+        .update_account_health(AccountHealthUpdateParams {
+            account_id: view.account.id.clone(),
+            status: AccountStatus::Expiring,
+            last_verified_at: None,
+            expires_at: None,
+            last_error_code: None,
+            last_error_message: None,
+        })
+        .await
+        .expect("update account health");
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 3,
+        "update_account_health must bump StateDomain::Accounts exactly +1"
+    );
+
+    service
+        .set_account_enabled(AccountSetEnabledParams {
+            account_id: view.account.id.clone(),
+            enabled: false,
+        })
+        .await
+        .expect("disable account");
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 4,
+        "set_account_enabled must bump StateDomain::Accounts exactly +1"
+    );
+
+    service
+        .verify_account(AccountVerifyParams {
+            account_id: view.account.id.clone(),
+        })
+        .await
+        .expect("verify account");
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 5,
+        "verify_account must bump StateDomain::Accounts exactly +1"
+    );
+
+    service
+        .delete_account(AccountDeleteParams {
+            account_id: view.account.id.clone(),
+            purge_history: false,
+        })
+        .await
+        .expect("delete account");
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 6,
+        "delete_account must bump StateDomain::Accounts exactly +1"
+    );
+
+    let missing = service
+        .delete_account(AccountDeleteParams {
+            account_id: "missing-account".to_string(),
+            purge_history: false,
+        })
+        .await
+        .expect_err("deleting a missing account fails");
+    assert!(missing.to_string().contains("account not found"));
+    assert_eq!(
+        service.accounts_revision().await,
+        before + 6,
+        "deleting a nonexistent account must bump StateDomain::Accounts +0"
+    );
 
     drop(service);
     fs::remove_dir_all(&root).ok();

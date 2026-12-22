@@ -1,4 +1,4 @@
-use crate::backend::application::accounts::ports::{
+use crate::backend::application::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
 use crate::backend::application::{AppError, AppResult};
@@ -32,11 +32,14 @@ impl ConversationsService {
         }
     }
 
-    pub(crate) fn import_gate(&self) -> &tokio::sync::Mutex<()> {
+    /// Serializes conversation imports; exposed so the web-bridge orchestration
+    /// layer in `asset_service` can hold the same gate as native imports.
+    pub fn import_gate(&self) -> &tokio::sync::Mutex<()> {
         self.conversations.import_gate()
     }
 
-    pub(crate) async fn upsert_account_stream_tx(
+    /// Transactional stream upsert used by account binding and companion ingest.
+    pub async fn upsert_account_stream_tx(
         &self,
         conn: &mut SqliteConnection,
         spec: &AccountConversationStreamSpec,

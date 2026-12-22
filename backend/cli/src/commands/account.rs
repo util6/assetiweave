@@ -5,7 +5,7 @@ use crate::render::core::CommandOutput;
 use crate::render::{self, OutputRenderer};
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::{AccountAuthType, AccountStatus};
+use asset_service::accounts::{AccountAuthType, AccountStatus};
 
 pub async fn handle_account(
     args: AccountArgs,
