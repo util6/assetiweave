@@ -12,6 +12,7 @@
 //! 两条命令都不发射任何私有事件轨道：写控制面专库后由既有的 `ProviderPump`
 //! `PRAGMA data_version` 门铃发现变化并发射 `providers` 域失效。
 
+use asset_service::AppService;
 use std::sync::Arc;
 
 use tauri::State;

@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
@@ -13,7 +14,7 @@ use crate::backend::application::{
 
 fn start_conversation_data_maintenance_background(
     app: AppHandle,
-    runtime: std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    runtime: std::sync::Arc<asset_service::AppHost>,
     background_tasks: std::sync::Arc<BackgroundTaskRegistry>,
     operation: &'static str,
     audit_params: ConversationDataAuditParams,

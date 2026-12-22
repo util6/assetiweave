@@ -1,5 +1,6 @@
+use asset_service::AppService;
 use anyhow::{Context, Result};
-use asset_core::application::{AppService, MemoryRecentQueryParams};
+use asset_core::application::{MemoryRecentQueryParams};
 use asset_core::domain::{
     LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, RecentMemoryStatus,
     TopicEvolutionCommitPayload,

@@ -139,7 +139,7 @@ impl AccountsService {
     ///
     /// 只允许删除落在 `web_profiles_root` 之下的目录：`profile_stored_path` 允许被
     /// 手工改成任意锚点，清理逻辑必须自我保护，绝不能把用户目录当 Profile 删掉。
-    pub(crate) fn remove_web_profile_directory(&self, account_id: &str, stored_path: &str) -> bool {
+    pub fn remove_web_profile_directory(&self, account_id: &str, stored_path: &str) -> bool {
         let Ok(stored_root) = normalize_std_path_for_storage(
             &self
                 .kernel

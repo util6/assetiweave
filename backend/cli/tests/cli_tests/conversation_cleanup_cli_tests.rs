@@ -1,14 +1,14 @@
+use asset_service::AppService;
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use assert_cmd::Command;
-use asset_core::application::AppService;
 use asset_core::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
 use asset_core::domain::{
     stable_id, ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use asset_core::store::{
     import_conversation_sessions_advanced_sqlx, upsert_conversation_stream_sqlx,
 };

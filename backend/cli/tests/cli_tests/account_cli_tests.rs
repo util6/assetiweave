@@ -1,14 +1,14 @@
+use asset_service::AppService;
 use assert_cmd::Command;
 use asset_core::application::accounts::params::{
     AccountCreateParams, AccountSetEnabledParams, WebAccountCreateParams,
 };
-use asset_core::application::AppService;
 use asset_core::domain::{
     AccountAuthType, AccountCredentialSnapshot, AccountDomain, ConversationAdapter,
     ConversationAdapterKind, ConversationAdapterTrustState, ConversationSourceKind,
     CredentialCookie, CredentialCookieJar, WebBrowserEngine,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use chrono::Utc;
 use serde_json::Value;
 use std::path::Path;

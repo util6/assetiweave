@@ -137,7 +137,7 @@ impl MemoryRuntime {
         }
     }
 
-    pub(super) async fn stop_session_coordinator_until(&self, deadline: Instant) -> bool {
+    pub async fn stop_session_coordinator_until(&self, deadline: Instant) -> bool {
         let handle = self
             .session_coordinator
             .lock()
@@ -150,11 +150,11 @@ impl MemoryRuntime {
         }
     }
 
-    pub(super) fn mark_coordinator_timed_out(&self) {
+    pub fn mark_coordinator_timed_out(&self) {
         self.coordinator_timed_out.store(true, Ordering::Release);
     }
 
-    pub(super) fn coordinator_timed_out(&self) -> bool {
+    pub fn coordinator_timed_out(&self) -> bool {
         self.coordinator_timed_out.load(Ordering::Acquire)
     }
 }

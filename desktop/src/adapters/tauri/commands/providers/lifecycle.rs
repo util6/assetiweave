@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use std::sync::Arc;
 
 use tauri::State;
@@ -286,7 +287,7 @@ async fn run_uninstall_pipeline(
 }
 
 pub(super) fn spawn_install_or_upgrade_task(
-    runtime: &Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    runtime: &Arc<asset_service::AppHost>,
     provider: Arc<ProviderService>,
     source: String,
     agent_id: String,
@@ -328,7 +329,7 @@ pub(super) fn spawn_install_or_upgrade_task(
 }
 
 pub(super) fn spawn_uninstall_task(
-    runtime: &Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    runtime: &Arc<asset_service::AppHost>,
     provider: Arc<ProviderService>,
     driver: DriverKind,
     disable_instances: bool,

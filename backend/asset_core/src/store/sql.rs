@@ -74,8 +74,6 @@ FROM skill_mount_targets
 WHERE id = ?1
 "#;
 
-pub use super::sql_system::*;
-
 pub const LIST_ASSET_MOUNTS: &str = r#"
 SELECT m.skill_id, m.target_id, m.enabled, t.strategy, m.created_at, m.updated_at
 FROM skill_mounts m

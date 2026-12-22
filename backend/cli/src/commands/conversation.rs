@@ -84,9 +84,9 @@ pub async fn handle_conversation(
         }
         ConversationCommands::Outline(o) => {
             if let Some(ref layer_id) = o.layer {
-                if asset_core::backend::domain::conversations::find_layer(layer_id).is_none() {
+                if asset_core::domain::conversations::find_layer(layer_id).is_none() {
                     let available =
-                        asset_core::backend::domain::conversations::available_layer_ids()
+                        asset_core::domain::conversations::available_layer_ids()
                             .join(", ");
                     return Err(CliError::new_with_hint(
                         "INVALID_LAYER",

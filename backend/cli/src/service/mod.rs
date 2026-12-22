@@ -1,10 +1,8 @@
+use asset_service::AppService;
 use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
-use asset_core::application::{
-    conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, AppService,
-    ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams,
-};
+use asset_core::application::{conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams};
 use asset_core::domain::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
 use std::sync::Arc;
 
@@ -60,11 +58,11 @@ impl CliService {
                     ControlPlaneMode::Skip => None,
                     ControlPlaneMode::Eager => {
                         let providers = crate::provider_control_plane::bootstrap(
-                            MainDbManagedStreamPort::from_app_service(&app_service),
+                            MainDbManagedStreamPort::new(app_service.pool().clone()),
                         )
                         .await?;
                         if let Some(runtime) =
-                            asset_core::infrastructure::runtime::current_process_runtime()
+                            asset_service::current_process_runtime()
                         {
                             runtime.replace_execution_port(providers.execution_bridge.clone());
                         }

@@ -1,7 +1,6 @@
 //! Engine 命令注册表：Unified Accounts 领域
 
 use super::types::*;
-use crate::backend::application::AppService;
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]

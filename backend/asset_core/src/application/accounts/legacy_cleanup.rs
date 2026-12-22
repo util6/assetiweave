@@ -8,7 +8,7 @@ const LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID: &str = "legacy_web_capture_cleanup_v
 /// - 删除属于 `web` 域（含已被 #410 迁移清理掉主行的孤儿 Cookie 快照）的凭据文件；
 /// - 删除隔离受控浏览器缓存目录（`web-profiles` / `web_profiles`）；
 /// - 严格保护 `acp` 域凭据文件与 `web-sources` / `web_sources` 标准化会话快照不受任何触碰。
-pub(crate) async fn cleanup_legacy_web_capture_artifacts_once_on_startup(
+pub async fn cleanup_legacy_web_capture_artifacts_once_on_startup(
     pool: &SqlitePool,
     runtime_config: &RuntimeConfig,
 ) {
@@ -30,7 +30,7 @@ pub(crate) async fn cleanup_legacy_web_capture_artifacts_once_on_startup(
     }
 }
 
-pub(crate) async fn cleanup_legacy_web_capture_artifacts_once(
+pub async fn cleanup_legacy_web_capture_artifacts_once(
     pool: &SqlitePool,
     runtime_config: &RuntimeConfig,
 ) -> AppResult<(usize, usize)> {

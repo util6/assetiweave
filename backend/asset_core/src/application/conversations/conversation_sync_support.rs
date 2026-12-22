@@ -51,7 +51,7 @@ impl ConversationsService {
     /// 可见性是 `pub(crate)`：对外的**唯一**前置同步入口是
     /// [`Self::sync_conversations_for_presync_with_budget`]（#422 review 收敛双入口）。
     /// 这里保留不带预算的形态只因为 `with_budget` 需要复用同一段编排。
-    pub(crate) async fn sync_conversations_for_presync(
+    pub async fn sync_conversations_for_presync(
         &self,
         params: ConversationSyncParams,
         cancellation: Option<&tokio_util::sync::CancellationToken>,

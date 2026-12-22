@@ -6,10 +6,11 @@
 //! [`bump_state_revision_sqlx`] inside the business transaction. What is under test
 //! here is the *observation* contract, not the write contract (#345 covers that).
 
+use asset_service::AppService;
 use super::{RevisionPump, Trigger};
-use crate::backend::application::AppService;
 use crate::backend::domain::StateDomain;
-use crate::backend::infrastructure::runtime::{AppRuntime, RuntimeRole};
+
+use asset_service::{AppHost as AppRuntime, RuntimeRole};
 use crate::backend::store::bump_state_revision_sqlx;
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::StateInvalidatedPayload;

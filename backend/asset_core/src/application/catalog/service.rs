@@ -39,7 +39,7 @@ impl SkillsService {
         Ok(self.skills.publish_target_catalog(catalog))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn refresh_target_catalog(
         &self,
         descriptors: Vec<TargetProfileDescriptor>,

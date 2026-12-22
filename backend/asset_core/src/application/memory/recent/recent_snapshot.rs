@@ -434,8 +434,8 @@ impl MemoryService {
             .await
     }
 
-    #[cfg(test)]
-    pub(crate) async fn get_recent_memory_snapshot_with_storage(
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn get_recent_memory_snapshot_with_storage(
         &self,
         storage: &MemoryStorage,
     ) -> AppResult<RecentMemoryStateView> {
@@ -471,7 +471,7 @@ impl MemoryService {
             .await
     }
 
-    pub(crate) async fn query_recent_memory_snapshot_with_storage(
+    pub async fn query_recent_memory_snapshot_with_storage(
         &self,
         params: MemoryRecentQueryParams,
         storage: &MemoryStorage,
@@ -492,7 +492,7 @@ impl MemoryService {
             .await
     }
 
-    pub(crate) async fn query_recent_memory_markdown_and_snapshot_with_storage(
+    pub async fn query_recent_memory_markdown_and_snapshot_with_storage(
         &self,
         params: MemoryRecentQueryParams,
         storage: &MemoryStorage,
@@ -541,7 +541,7 @@ impl MemoryService {
             .await
     }
 
-    pub(crate) async fn get_memory_project_state_view_with_storage(
+    pub async fn get_memory_project_state_view_with_storage(
         &self,
         project_slug: &str,
         storage: &MemoryStorage,

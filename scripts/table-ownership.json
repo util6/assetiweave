@@ -53,35 +53,23 @@
     },
     "navigation_state": {
       "owner_crate": "asset_service",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql_system.rs",
-        "backend/asset_core/src/store/system/menu_repo.rs"
-      ],
-      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T07 起由 backend/asset_service/src/workbench/ 独占（navigation_state 等 4 张工作台导航表）。"
     },
     "rail_menu_items": {
       "owner_crate": "asset_service",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql_system.rs",
-        "backend/asset_core/src/store/system/menu_repo.rs"
-      ],
-      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T07 起由 backend/asset_service/src/workbench/ 独占（navigation_state 等 4 张工作台导航表）。"
     },
     "header_tab_items": {
       "owner_crate": "asset_service",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql_system.rs",
-        "backend/asset_core/src/store/system/menu_repo.rs"
-      ],
-      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T07 起由 backend/asset_service/src/workbench/ 独占（navigation_state 等 4 张工作台导航表）。"
     },
     "sub_nav_items": {
       "owner_crate": "asset_service",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql_system.rs",
-        "backend/asset_core/src/store/system/menu_repo.rs"
-      ],
-      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T07 起由 backend/asset_service/src/workbench/ 独占（navigation_state 等 4 张工作台导航表）。"
     },
     "brand_icon_catalog": {
       "owner_crate": "brand_icons",

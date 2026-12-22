@@ -1,12 +1,8 @@
+use asset_service::AppService;
 use std::io::{IsTerminal, Write};
 
 use anyhow::{Context, Result};
-use asset_core::application::{
-    AppService, ConversationAdapterPackageInspectParams, ConversationAdapterWorkspaceUpgradeParams,
-    ConversationCardGetParams, ConversationCleanupCandidateParams, ConversationDataAuditParams,
-    ConversationDataRepairParams, ConversationDataRollbackParams, ConversationOutlineParams,
-    ConversationSyncMode, ConversationSyncParams,
-};
+use asset_core::application::{ConversationAdapterPackageInspectParams, ConversationAdapterWorkspaceUpgradeParams, ConversationCardGetParams, ConversationCleanupCandidateParams, ConversationDataAuditParams, ConversationDataRepairParams, ConversationDataRollbackParams, ConversationOutlineParams, ConversationSyncMode, ConversationSyncParams};
 use asset_core::domain::conversations::ConversationCardDetail;
 use serde_json::Value;
 
@@ -254,7 +250,7 @@ impl<'a> ConversationOperations<'a> {
     pub async fn get_outline(
         &self,
         id: String,
-        detail_level: asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel,
+        detail_level: asset_core::domain::conversations::outline::ConversationOutlineDetailLevel,
         layer: Option<String>,
     ) -> Result<Value> {
         let params = ConversationOutlineParams {
@@ -273,7 +269,7 @@ impl<'a> ConversationOperations<'a> {
     pub async fn get_outlines(
         &self,
         ids: Vec<String>,
-        detail_level: asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel,
+        detail_level: asset_core::domain::conversations::outline::ConversationOutlineDetailLevel,
         layer: Option<String>,
     ) -> Result<Value> {
         let outline = self

@@ -13,7 +13,6 @@ fn stable_sqlx_repositories_have_zero_positional_try_get() {
             "memory_recall_repo.rs",
             include_str!("memory/memory_recall_repo/mod.rs"),
         ),
-        ("menu_repo.rs", include_str!("system/menu_repo.rs")),
     ];
     let re = regex::Regex::new(r#"\.try_get(?:::<[^>]+>)?\s*\("#).unwrap();
     let mut violations = Vec::new();

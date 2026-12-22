@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
@@ -7,7 +8,6 @@ use crate::backend::application::conversations::{
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
     ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };
-use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
     ConversationAdapterToggleParams, ConversationAdapterUnregisterParams,

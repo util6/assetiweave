@@ -11,15 +11,13 @@
 //! 4. 全量同步指令仍强制重解析；
 //! 5. 全过程不修改任何编译期常量。
 
-use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationSyncMode,
-    ConversationSyncParams,
-};
+use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSyncMode, ConversationSyncParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
 use asset_core::infrastructure::conversations::adapter_runtime_content_hash;
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 

@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
@@ -9,7 +10,6 @@ use crate::backend::application::conversations::card_translation::{
     ConversationTranslationResult, PreparedConversationCardTranslation, PromptOptimizationRequest,
     PromptOptimizationResult,
 };
-use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::ConversationPartTranslationUpdateParams;
 use crate::backend::infrastructure::agent_execution::{

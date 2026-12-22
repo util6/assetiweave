@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
@@ -8,7 +9,7 @@ use crate::backend::application::{BackgroundTaskGetParams, ConversationSyncParam
 
 pub(crate) fn start_conversation_sync_background(
     app: AppHandle,
-    runtime: std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    runtime: std::sync::Arc<asset_service::AppHost>,
     background_tasks: std::sync::Arc<
         crate::adapters::tauri::background_tasks::BackgroundTaskRegistry,
     >,

@@ -2,15 +2,15 @@
 
 use crate::backend::{
     application::system::default_data::{
-        active_default_sources, default_app_shortcuts, default_navigation_model,
-        default_profiles_from_catalog, default_sources,
+        active_default_sources, default_app_shortcuts, default_profiles_from_catalog,
+        default_sources,
     },
     application::AppResult,
     domain::TargetProfile,
     infrastructure::target_catalog::TargetCatalog,
     store::{
-        count_rows_sqlx, ensure_default_app_shortcuts_sqlx, ensure_navigation_model_items_sqlx,
-        load_profiles_sqlx, load_source_sqlx, load_sources_sqlx, seed_navigation_model_sqlx,
+        count_rows_sqlx, ensure_default_app_shortcuts_sqlx, load_profiles_sqlx, load_source_sqlx,
+        load_sources_sqlx,
         upsert_profile_sqlx, upsert_source_sqlx,
     },
 };
@@ -45,13 +45,6 @@ pub async fn seed_defaults_with_catalog(
     // 一次性 SQL 迁移完成；常驻启动路径覆盖用户已保存的 `target_paths`
     // 会让「改成正确路径 → 下次启动被改回去」无限重演。
     normalize_existing_profiles_sqlx(pool).await?;
-
-    let default_navigation_model = default_navigation_model();
-    if count_rows_sqlx(pool, "navigation_state").await? == 0 {
-        seed_navigation_model_sqlx(pool, &default_navigation_model).await?;
-    } else {
-        ensure_navigation_model_items_sqlx(pool, &default_navigation_model).await?;
-    }
 
     ensure_default_app_shortcuts_sqlx(pool, &default_app_shortcuts()).await?;
 

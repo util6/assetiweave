@@ -5,15 +5,13 @@
 //! `~/.assetiweave`。
 
 use asset_core::application::conversations::conversation_script_catalog::discover_local_conversation_adapter_packages;
-use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationAdapterPackageCatalogParams,
-    ConversationAdapterPackageUpdateCheckParams,
-};
+use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationAdapterPackageCatalogParams, ConversationAdapterPackageUpdateCheckParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackageOrigin, ConversationAdapterTrustState,
 };
 use asset_core::infrastructure::path_utils::expand_path;
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

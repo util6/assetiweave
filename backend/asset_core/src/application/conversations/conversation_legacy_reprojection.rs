@@ -10,7 +10,7 @@ use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::{AppError, AppResult};
 
 impl ConversationsService {
-    pub(crate) async fn reproject_legacy_stored_sessions(
+    pub async fn reproject_legacy_stored_sessions(
         &self,
         source_id: Option<&str>,
         adapter_id: Option<&str>,

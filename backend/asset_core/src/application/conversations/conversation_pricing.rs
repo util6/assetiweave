@@ -254,8 +254,8 @@ impl ConversationsService {
     /// Test-only variant of [`rebind_model_pricing_alias`] that prices an unknown
     /// base id through an injected fetcher instead of the network. Returns the task
     /// handle so callers can await the asynchronous pricing result.
-    #[cfg(test)]
-    pub(crate) async fn rebind_model_pricing_alias_with_fetcher<Fetch>(
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn rebind_model_pricing_alias_with_fetcher<Fetch>(
         &self,
         raw_model: String,
         target_model_id: Option<String>,

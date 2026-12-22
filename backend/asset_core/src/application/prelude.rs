@@ -2,7 +2,8 @@ pub use super::accounts::params::*;
 pub use super::memory::recent::recent::{
     RecentConversationSession, RecentConversationSessionListParams, RecentConversationView,
 };
-pub use super::service::AppService;
+#[cfg(test)]
+pub use crate::application::test_asset_service::AppService;
 pub use super::system::icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
 pub use super::system::icons_acp_cache::AcpMarketIconCandidate;
 pub use super::system::icons_registry::{IconRegistrySourceView, SetIconRegistrySourceParams};

@@ -66,12 +66,6 @@ impl MainDbManagedStreamPort {
         Self { pool }
     }
 
-    /// Builds a port bound to an [`AppService`](crate::backend::application::AppService)'s main
-    /// database.
-    pub fn from_app_service(service: &crate::backend::application::AppService) -> Self {
-        Self::new(service.pool().clone())
-    }
-
     pub fn from_conversations_service(service: &super::service::ConversationsService) -> Self {
         Self::new(service.kernel.pool().clone())
     }

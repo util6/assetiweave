@@ -4,10 +4,8 @@
 //! 是进程级环境变量，放在单元测试模块里会与其他并行用例互相踩踏，也会污染真实
 //! `~/.assetiweave`。
 
-use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationSessionGetParams,
-    ConversationSyncMode, ConversationSyncParams,
-};
+use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSessionGetParams, ConversationSyncMode, ConversationSyncParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
@@ -15,7 +13,7 @@ use asset_core::infrastructure::conversations::{
     ensure_reproject_runner_scripts, ensure_shell_command_projector,
     project_external_adapter_command_parts_with_settings, ConversationCommandProjectionPart,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

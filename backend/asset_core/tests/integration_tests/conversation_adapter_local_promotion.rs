@@ -5,10 +5,8 @@
 //! `~/.assetiweave`。
 
 use asset_core::application::conversations::conversation_adapter_installer::install_conversation_adapter_package_from_spec;
-use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationAdapterPackageCatalogParams,
-    ConversationAdapterPackageInstallParams,
-};
+use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationAdapterPackageCatalogParams, ConversationAdapterPackageInstallParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
 };
@@ -16,7 +14,7 @@ use asset_core::infrastructure::conversations::{
     validate_conversation_adapter_package_dir, ConversationAdapterPackageInstallSource,
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

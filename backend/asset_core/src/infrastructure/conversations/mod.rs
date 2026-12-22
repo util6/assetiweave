@@ -33,7 +33,7 @@ pub mod pricing_source;
 pub mod readers;
 pub mod runtime_probe;
 pub mod runtime_requirements;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_fixtures;
 #[cfg(test)]
 mod tests;

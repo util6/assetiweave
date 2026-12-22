@@ -5,11 +5,10 @@
 //! 上启动桥接服务，然后只用 HTTP 线级协议与 SQLite 断言行为。
 
 use asset_core::application::accounts::AccountSetEnabledParams;
-use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationSearchParams,
-};
+use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSearchParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
-use asset_core::infrastructure::runtime::{AppRuntime, RuntimeRole};
+use asset_service::{AppHost as AppRuntime, RuntimeRole};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::fs;

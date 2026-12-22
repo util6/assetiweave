@@ -172,7 +172,7 @@ macro_rules! command {
             handler: command!(@service_handler $exposure,
                 |params| $crate::adapters::engine::registry::dispatch::dispatch_service(
                     params,
-                    |$service: &AppService, $typed_params: $params_type| $handler,
+                    |$service: &asset_service::AppService, $typed_params: $params_type| $handler,
                 )
             ),
             cli: $cli,
@@ -205,7 +205,7 @@ macro_rules! command {
             handler: command!(@service_handler $exposure,
                 |params| $crate::adapters::engine::registry::dispatch::dispatch_service_async(
                     params,
-                    |$service: AppService, $typed_params: $params_type| {
+                    |$service: asset_service::AppService, $typed_params: $params_type| {
                         Box::pin(async move { $handler })
                     },
                 )

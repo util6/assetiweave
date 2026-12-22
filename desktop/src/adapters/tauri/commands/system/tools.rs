@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use std::collections::BTreeMap;
 use tauri::{AppHandle, State};
 
@@ -5,7 +6,6 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::prompt_clipboard::{
     copy_prompt_card_to_clipboard as copy_prompt_card_to_clipboard_impl, PromptClipboardParams,
 };
-use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::infrastructure::logs::LogSnapshot;
 

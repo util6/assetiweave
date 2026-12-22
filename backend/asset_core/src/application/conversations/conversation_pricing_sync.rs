@@ -114,8 +114,8 @@ impl ConversationsService {
             .map_err(AppError::from)
     }
 
-    #[cfg(test)]
-    pub(crate) fn start_model_pricing_sync_with_fetcher<Fetch>(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn start_model_pricing_sync_with_fetcher<Fetch>(
         &self,
         force: bool,
         fetcher: Fetch,
