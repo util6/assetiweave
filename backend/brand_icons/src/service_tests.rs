@@ -1,7 +1,8 @@
 use super::*;
-use crate::backend::application::AppService;
-use crate::backend::domain::{AppShortcutIconPath, BrandIconSource, StateDomain};
-use crate::backend::store;
+use crate::test_support::AppService;
+use asset_core::domain::{AppShortcutIconPath, StateDomain};
+use crate::domain::BrandIconSource;
+use asset_core::store;
 use std::fs;
 use uuid::Uuid;
 

@@ -12,19 +12,21 @@ use chrono::Utc;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use super::icons::BrandIconsService;
-use crate::backend::{
+use crate::service::BrandIconsService;
+use asset_core::{
     application::AppResult,
-    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     infrastructure::{
         app_registry::{accent_color_for, builtin_brand_icon_seeds},
-        svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
         tasks::{
             stages, ConflictPolicy, PipelineDescriptor, TaskAdmission, TaskKind, TaskOutput,
             TaskSpec,
         },
     },
+};
+use crate::{
+    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     store::{load_brand_icon_catalog_sqlx, upsert_brand_icon_catalog_batch_sqlx},
+    svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
 };
 
 /// Official ACP CDN URL prefix allowed to serve marketplace SVG icons.
@@ -132,7 +134,7 @@ impl BrandIconsService {
                         upsert_brand_icon_catalog_batch_sqlx(&pool, &entries, true)
                             .await
                             .map_err(|err| {
-                                crate::backend::infrastructure::tasks::InfraError::External(
+                                asset_core::infrastructure::tasks::InfraError::External(
                                     err.to_string(),
                                 )
                             })?
@@ -147,7 +149,7 @@ impl BrandIconsService {
                     "ACP 市场图标离线缓存完成",
                 ))
             })
-            .map_err(crate::backend::application::AppError::from)?;
+            .map_err(asset_core::application::AppError::from)?;
 
         Ok(true)
     }
@@ -336,5 +338,5 @@ async fn fetch_one_candidate(
 }
 
 #[cfg(test)]
-#[path = "icons_acp_cache_tests.rs"]
+#[path = "acp_cache_tests.rs"]
 mod tests;

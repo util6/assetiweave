@@ -232,7 +232,7 @@ async fn setup_isolated_host(
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open test app.db");
-    crate::backend::application::system::icons::seed_builtin_brand_icons_on_startup(&pool)
+    asset_service::brand_icons::seed_builtin_brand_icons_on_startup(&pool)
         .await
         .expect("seed builtin brand icons");
     let target_dir = dir.join("target-providers");
@@ -647,7 +647,7 @@ async fn market_refresh_bridges_acp_icons_into_brand_icon_catalog_respecting_db_
         .expect("cline must be cached");
     assert_eq!(
         cline.source,
-        crate::backend::domain::BrandIconSource::AcpMarket
+        asset_service::brand_icons::BrandIconSource::AcpMarket
     );
     assert!(cline.svg_content.contains("currentColor"));
     assert!(view.icons.iter().all(|entry| entry.brand_key != "dirac"));
@@ -662,7 +662,7 @@ async fn market_refresh_bridges_acp_icons_into_brand_icon_catalog_respecting_db_
         .expect("builtin opencode");
     assert_eq!(
         opencode.source,
-        crate::backend::domain::BrandIconSource::Builtin
+        asset_service::brand_icons::BrandIconSource::Builtin
     );
 
     let _ = runtime.shutdown_with_grace(Duration::from_secs(2)).await;

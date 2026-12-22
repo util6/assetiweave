@@ -1,16 +1,18 @@
 //! Application service methods & startup seeding for the SQLite brand icon
 //! center (#391).
 
-use crate::backend::{
+use asset_core::{
     application::{AppError, AppResult},
-    domain::{
-        normalize_brand_key, AppShortcutIconSvg, BrandIconCatalogEntry, BrandIconOverride,
-        BrandIconRegistryView, BrandIconSource,
-    },
+    domain::AppShortcutIconSvg,
     infrastructure::{
         app_registry::{accent_color_for, builtin_brand_icon_seeds, legacy_icon_for},
         runtime::KernelRuntime,
-        svg_sanitizer::{sanitize_svg, svg_content_hash},
+    },
+};
+use crate::{
+    domain::{
+        normalize_brand_key, BrandIconCatalogEntry, BrandIconOverride, BrandIconRegistryView,
+        BrandIconSource,
     },
     store::{
         apply_brand_icon_legacy_migration_sqlx, delete_brand_icon_override_sqlx,
@@ -18,6 +20,7 @@ use crate::backend::{
         load_brand_icon_registry_sqlx, upsert_brand_icon_catalog_batch_sqlx,
         upsert_brand_icon_override_sqlx,
     },
+    svg_sanitizer::{sanitize_svg, svg_content_hash},
 };
 use chrono::Utc;
 use schemars::JsonSchema;
@@ -343,5 +346,5 @@ pub(crate) fn is_valid_hex_color(value: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "icons_tests.rs"]
+#[path = "service_tests.rs"]
 mod tests;

@@ -9,8 +9,17 @@
     "test"
   ],
   "forbiddenDirectDeps": {
-    "asset_core": [],
-    "assetiweave": [],
-    "cli": []
+    "asset_core": [
+      "brand_icons",
+      "quick-xml"
+    ],
+    "assetiweave": [
+      "brand_icons",
+      "quick-xml"
+    ],
+    "cli": [
+      "brand_icons",
+      "quick-xml"
+    ]
   }
 }

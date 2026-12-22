@@ -73,24 +73,18 @@
     },
     "brand_icon_catalog": {
       "owner_crate": "brand_icons",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/icons/"
-      ],
-      "notes": "T08 迁出 brand_icons 前暂允许 store/icons/。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T08 起由 backend/brand_icons/src/store.rs 独占。"
     },
     "brand_icon_overrides": {
       "owner_crate": "brand_icons",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/icons/"
-      ],
-      "notes": "T08 迁出 brand_icons 前暂允许 store/icons/。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T08 起由 backend/brand_icons/src/store.rs 独占。"
     },
     "brand_icon_migrations": {
       "owner_crate": "brand_icons",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/icons/"
-      ],
-      "notes": "T08 迁出 brand_icons 前暂允许 store/icons/。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T08 起由 backend/brand_icons/src/store.rs 独占。"
     },
     "skills": {
       "owner_crate": "skills",

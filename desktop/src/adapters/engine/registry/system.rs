@@ -193,7 +193,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SetBrandIconOverrideParams,
+        asset_service::brand_icons::SetBrandIconOverrideParams,
         ServiceAsync => |service, params| service.set_brand_icon_override(params).await,
         &[
             param!("brand_key", "Canonical brand key", ["brandKey"]),
@@ -210,7 +210,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ResetBrandIconOverrideParams,
+        asset_service::brand_icons::ResetBrandIconOverrideParams,
         ServiceAsync => |service, params| service.reset_brand_icon_override(&params.brand_key).await,
         &[param!("brand_key", "Canonical brand key", ["brandKey"])],
         None
@@ -234,7 +234,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SetIconRegistrySourceParams,
+        asset_service::brand_icons::SetIconRegistrySourceParams,
         ServiceAsync => |service, params| service.set_icon_registry_source(&params.source).await,
         &[param!("source", "Remote icon-registry.json URL")],
         None

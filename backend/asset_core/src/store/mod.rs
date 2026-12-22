@@ -9,7 +9,6 @@ pub mod conversations;
 pub mod database;
 pub mod database_pool;
 pub mod error;
-pub mod icons;
 pub mod memory;
 pub mod mounting;
 pub mod path_codec;
@@ -55,7 +54,6 @@ pub async fn open_migrated_database(
     .await
 }
 pub use error::*;
-pub use icons::*;
 pub use memory::*;
 pub use mounting::*;
 pub use path_codec::*;
@@ -69,7 +67,7 @@ pub use system::*;
 pub use web_companion::*;
 
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) mod test_support;
+pub mod test_support;
 
 #[cfg(test)]
 #[path = "migrations_254_tests.rs"]

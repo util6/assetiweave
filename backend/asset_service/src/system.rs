@@ -46,7 +46,7 @@ impl AppService {
         use std::sync::Arc;
         let kernel = Arc::clone(runtime.kernel());
         let brand_icons =
-            asset_core::application::system::BrandIconsService::new(Arc::clone(&kernel));
+            crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
         let skills = asset_core::application::catalog::SkillsService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.skills()),

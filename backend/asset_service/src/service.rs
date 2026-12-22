@@ -3,7 +3,7 @@ use asset_core::application::accounts::AccountsService;
 use asset_core::application::catalog::SkillsService;
 use asset_core::application::conversations::ConversationsService;
 use asset_core::application::memory::MemoryService;
-use asset_core::application::system::BrandIconsService;
+use crate::brand_icons::BrandIconsService;
 use asset_core::application::web_bridge::WebBridgeService;
 use asset_core::infrastructure::runtime::KernelRuntime;
 use crate::AppHost;
