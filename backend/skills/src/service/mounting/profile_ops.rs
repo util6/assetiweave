@@ -2,12 +2,12 @@ use sqlx::SqlitePool;
 
 use super::mount_ops::*;
 use super::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::AssetKind;
 use crate::domain::mounting::{
     AppKind, DeploymentStrategy, PhysicalMountStateDto, ProfileSafety, RuleSet, TargetProfile,
     TargetScope,
 };
+use crate::service::{AppError, AppResult};
 
 pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetProfile> {
     let name = input.name.trim().to_string();
@@ -99,7 +99,9 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
             }
         }
         if projection_path.is_none() {
-            projection_path = Some(format!("~/.assetiweave/projections/workspace-{id}.skills.json"));
+            projection_path = Some(format!(
+                "~/.assetiweave/projections/workspace-{id}.skills.json"
+            ));
         }
     }
 
@@ -229,9 +231,7 @@ pub fn ensure_default_profile_update_is_allowed(
     existing: &TargetProfile,
     next: &TargetProfile,
 ) -> AppResult<()> {
-    if crate::infra::app_registry::is_default_profile_id(&existing.id)
-        && existing.id != next.id
-    {
+    if crate::infra::app_registry::is_default_profile_id(&existing.id) && existing.id != next.id {
         return Err(AppError::Conflict(format!(
             "default app profile id cannot be changed: {}",
             existing.id

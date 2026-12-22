@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::targeting::target_link_name;
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::{Asset, Source};
 use crate::domain::mounting::{AssetNameConflict, AssetNameConflictMember};
+use crate::service::{AppError, AppResult};
 use serde_json::json;
 
 /// Stable [`AppError::Domain`] code carried by mount-preflight name conflicts.

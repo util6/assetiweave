@@ -2,8 +2,6 @@ use std::path::Path;
 use walkdir::WalkDir;
 
 use super::service::SkillsService;
-use crate::service::prelude::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::{
     AssetKind, Source, SourceKind, SourceOrigin, SourceProbeCandidate, SourceProbeResult,
     SourceScannerKind,
@@ -13,6 +11,8 @@ use crate::infra::path_utils::{
     normalize_std_path_for_storage,
 };
 use crate::infra::scanner::skill_paths::git_repository_for_path;
+use crate::service::prelude::*;
+use crate::service::{AppError, AppResult};
 
 pub fn probe_source_path_inner(raw_path: &str) -> AppResult<SourceProbeResult> {
     let root = expand_path(raw_path)?;

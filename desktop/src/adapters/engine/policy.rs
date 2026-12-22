@@ -138,7 +138,8 @@ fn method_glob_matches(tokens: &[MethodGlobToken], text: &[char]) -> bool {
             text.first() == Some(expected) && method_glob_matches(&tokens[1..], &text[1..])
         }
         Some(MethodGlobToken::Class(ranges)) => {
-            text.first().is_some_and(|ch| ranges.iter().any(|(start, end)| ch >= start && ch <= end))
+            text.first()
+                .is_some_and(|ch| ranges.iter().any(|(start, end)| ch >= start && ch <= end))
                 && method_glob_matches(&tokens[1..], &text[1..])
         }
     }

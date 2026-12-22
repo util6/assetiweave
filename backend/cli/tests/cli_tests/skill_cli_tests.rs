@@ -1498,11 +1498,7 @@ fn skill_doctor_reconcile_rehydrate_and_enriched_list_contracts_work_end_to_end(
     run_git_cli(Some(&bare), &["init", "--bare"]);
     run_git_cli(
         None,
-        &[
-            "clone",
-            &bare.to_string_lossy(),
-            &seed.to_string_lossy(),
-        ],
+        &["clone", &bare.to_string_lossy(), &seed.to_string_lossy()],
     );
     run_git_cli(Some(&seed), &["checkout", "-b", "main"]);
     let skill_dir = seed.join("cli-rehydrate-skill");
@@ -1558,7 +1554,8 @@ fn skill_doctor_reconcile_rehydrate_and_enriched_list_contracts_work_end_to_end(
     // Simulate Antigravity manifest inherits removal & verify drift_reason on mounts
     let ag_manifest = sandbox.home.join(".gemini/config/skills.json");
     std::fs::write(&ag_manifest, r#"{"entries": [], "inherits": []}"#).unwrap();
-    let mounts_before_delete = sandbox.run_json_ok(&["skill", "mounts", "--profile", "antigravity"]);
+    let mounts_before_delete =
+        sandbox.run_json_ok(&["skill", "mounts", "--profile", "antigravity"]);
     let ag_row_before = mounts_before_delete
         .as_array()
         .unwrap()
@@ -1593,12 +1590,10 @@ fn skill_doctor_reconcile_rehydrate_and_enriched_list_contracts_work_end_to_end(
     // Record `skills` revision before read-only `doctor` and `--dry-run` reconcile
     let rev_before = runtime.block_on(async {
         let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
-        sqlx::query_scalar::<_, i64>(
-            "SELECT revision FROM state_revisions WHERE domain = 'skills'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM state_revisions WHERE domain = 'skills'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     });
 
     // 3. `aiwc skill doctor --format json` detects issues with zero DB writes
@@ -1636,12 +1631,10 @@ fn skill_doctor_reconcile_rehydrate_and_enriched_list_contracts_work_end_to_end(
 
     let rev_after_readonly = runtime.block_on(async {
         let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
-        sqlx::query_scalar::<_, i64>(
-            "SELECT revision FROM state_revisions WHERE domain = 'skills'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM state_revisions WHERE domain = 'skills'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     });
     assert_eq!(
         rev_before, rev_after_readonly,

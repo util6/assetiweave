@@ -172,10 +172,7 @@ pub(crate) fn is_protected_host_home_path(path: &Path, real_home: &Path, temp_di
 }
 
 /// 测试进程文件系统写/删前熔断守卫：拒绝在真实宿主机 `$HOME` 下执行挂载、软链接或清单写删。
-pub fn ensure_test_filesystem_mutation_isolated(
-    path: &Path,
-    operation: &str,
-) -> InfraResult<()> {
+pub fn ensure_test_filesystem_mutation_isolated(path: &Path, operation: &str) -> InfraResult<()> {
     if !is_rust_test_process() {
         return Ok(());
     }

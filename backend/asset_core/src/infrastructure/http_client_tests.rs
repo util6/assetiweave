@@ -302,12 +302,6 @@ fn download_to_file_loopback_and_cleanup_on_error() {
 }
 
 #[test]
-fn artifact_production_paths_no_longer_use_ureq_or_buffered_extract() {
-    let source = include_str!("../application/conversations/conversation_adapter_installer.rs");
-    assert!(!source.contains(concat!("ur", "eq::")));
-}
-
-#[test]
 fn read_response_text_with_limit_enforces_size_limit() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();

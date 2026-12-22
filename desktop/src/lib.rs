@@ -6,16 +6,34 @@ mod state_invalidation;
 #[allow(ambiguous_glob_reexports)]
 pub mod backend {
     pub use asset_core::infrastructure;
-    pub use asset_core::store;
+    pub mod store {
+        pub use asset_core::store::*;
+        pub use asset_service::conversations::{
+            import_conversation_sessions_sqlx, import_web_record_sessions_sqlx,
+            list_conversation_adapters_sqlx, list_conversation_streams_sqlx,
+            load_conversation_adapter_sqlx, load_conversation_stream_sqlx,
+            upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
+        };
+    }
 
     #[allow(ambiguous_glob_reexports)]
     pub mod application {
         pub use asset_core::application::*;
+        pub use asset_service::conversations;
+        pub use asset_service::conversations::*;
+        pub use asset_service::memory;
+        pub use asset_service::memory::*;
         pub use asset_service::skills::*;
 
         #[allow(ambiguous_glob_reexports)]
         pub mod prelude {
             pub use asset_core::application::prelude::*;
+            pub use asset_service::conversations::*;
+            pub use asset_service::memory::recent::recent::{
+                RecentConversationSession, RecentConversationSessionListParams,
+                RecentConversationView,
+            };
+            pub use asset_service::memory::*;
             pub use asset_service::skills::*;
         }
 
@@ -29,6 +47,27 @@ pub mod backend {
     #[allow(ambiguous_glob_reexports)]
     pub mod domain {
         pub use asset_core::domain::*;
+        pub use asset_service::conversations;
+        pub use asset_service::conversations::{
+            ConversationAdapter, ConversationAdapterCatalogRelease, ConversationAdapterKind,
+            ConversationAdapterPackage, ConversationAdapterPackageChangeAction,
+            ConversationAdapterPackageChangeRisk, ConversationAdapterPackageOrigin,
+            ConversationAdapterPackageRecordKind, ConversationAdapterPackageVersion,
+            ConversationAdapterReleaseChannel, ConversationAdapterRuntimeGateStatus,
+            ConversationAdapterTrustState, ConversationBlockDetail, ConversationBlockLocator,
+            ConversationCardDetail, ConversationCardKindDefinition, ConversationCardKindLabels,
+            ConversationCardRenderer, ConversationContentCardDescriptor, ConversationContentNode,
+            ConversationExportContentFilter, ConversationOutline, ConversationOutlineDetailLevel,
+            ConversationPackageUpdatePolicy, ConversationPart, ConversationPartKind,
+            ConversationPartRole, ConversationRecordKind, ConversationSearchHit,
+            ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus,
+            ConversationSearchPage, ConversationSearchScope, ConversationSession,
+            ConversationSessionDetail, ConversationSessionListItem, ConversationSourceKind,
+            ConversationStream, ConversationSyncRun, ConversationSyncStatus, ConversationTurn,
+            ConversationTurnDetail, ConversationTurnOutline, InstallSourceKind,
+            NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
+            SessionSyncFailure, SessionSyncWarning, TurnUsage,
+        };
         pub use asset_service::skills::*;
     }
 }
@@ -38,8 +77,7 @@ use memory_recall_mcp::memory_recall_mcp_tools_result;
 use crate::{
     adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState},
     backend::infrastructure::{
-        backup::backup_database_from_settings_value,
-        logs::write_startup_log,
+        backup::backup_database_from_settings_value, logs::write_startup_log,
         path_utils::app_db_path,
     },
 };
@@ -792,9 +830,7 @@ pub fn run_engine_stdio() {
             Ok::<_, String>(runtime)
         }) {
             Ok(runtime) => {
-                if let Err(error) =
-                    asset_service::install_process_runtime(runtime.clone())
-                {
+                if let Err(error) = asset_service::install_process_runtime(runtime.clone()) {
                     eprintln!("failed to install Engine AppRuntime: {error}");
                     drop(_logging_guard);
                     std::process::exit(1);

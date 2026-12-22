@@ -13,7 +13,7 @@ use asset_core::application::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
 use asset_core::application::{AppError, AppResult};
-use asset_core::domain::{ConversationSourceKind, ConversationStream, StateDomain};
+use asset_core::domain::StateDomain;
 use asset_core::infrastructure::path_utils::ensure_app_library_dirs_at;
 use asset_core::infrastructure::runtime::{KernelRuntime, RuntimeConfig};
 use asset_core::infrastructure::tasks::TaskRuntime;
@@ -30,9 +30,16 @@ struct TestConversationBindingPort {
 #[async_trait::async_trait]
 impl AccountConversationBindingPort for TestConversationBindingPort {
     async fn count_web_sessions_by_source(&self) -> AppResult<HashMap<String, u64>> {
-        asset_core::store::count_web_record_sessions_by_source_sqlx(self.kernel.pool())
-            .await
-            .map_err(AppError::Store)
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT source_id, COUNT(*) FROM web_record_sessions GROUP BY source_id",
+        )
+        .fetch_all(self.kernel.pool())
+        .await
+        .map_err(AppError::Db)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(source_id, count)| u64::try_from(count).ok().map(|c| (source_id, c)))
+            .collect())
     }
 
     async fn resolve_web_binding_context(
@@ -41,19 +48,24 @@ impl AccountConversationBindingPort for TestConversationBindingPort {
         existing_source_id: Option<&str>,
     ) -> AppResult<ResolvedWebBindingContext> {
         let pool = self.kernel.pool();
-        let adapter_exists = asset_core::store::load_conversation_adapter_sqlx(pool, site_id)
-            .await
-            .map_err(AppError::Store)?
-            .is_some();
-        let existing_stream_adapter_id = match existing_source_id {
-            Some(source_id) => asset_core::store::load_conversation_stream_sqlx(pool, source_id)
+        let adapter_exists: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM conversation_adapters WHERE id = ?1 LIMIT 1")
+                .bind(site_id)
+                .fetch_optional(pool)
                 .await
-                .map_err(AppError::Store)?
-                .map(|stream| stream.adapter_id),
+                .map_err(AppError::Db)?;
+        let existing_stream_adapter_id = match existing_source_id {
+            Some(source_id) => sqlx::query_scalar::<_, String>(
+                "SELECT adapter_id FROM conversation_streams WHERE id = ?1 LIMIT 1",
+            )
+            .bind(source_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(AppError::Db)?,
             None => None,
         };
         Ok(ResolvedWebBindingContext {
-            adapter_exists,
+            adapter_exists: adapter_exists.is_some(),
             existing_stream_adapter_id,
         })
     }
@@ -63,19 +75,25 @@ impl AccountConversationBindingPort for TestConversationBindingPort {
         conn: &mut SqliteConnection,
         spec: &AccountConversationStreamSpec,
     ) -> AppResult<()> {
-        let stream = ConversationStream {
-            id: spec.id.clone(),
-            adapter_id: spec.adapter_id.clone(),
-            name: spec.name.clone(),
-            kind: ConversationSourceKind::Directory,
-            location: spec.location.clone(),
-            config_json: None,
-            created_at: spec.created_at.clone(),
-            updated_at: spec.updated_at.clone(),
-        };
-        asset_core::store::upsert_conversation_stream_sqlx_tx(conn, &stream)
-            .await
-            .map_err(AppError::Store)
+        sqlx::query(
+            "INSERT INTO conversation_streams (id, adapter_id, name, kind, location, config_json, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, 'directory', ?4, NULL, ?5, ?6) \
+             ON CONFLICT(id) DO UPDATE SET \
+               adapter_id = excluded.adapter_id, \
+               name = excluded.name, \
+               location = excluded.location, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(&spec.id)
+        .bind(&spec.adapter_id)
+        .bind(&spec.name)
+        .bind(&spec.location)
+        .bind(&spec.created_at)
+        .bind(&spec.updated_at)
+        .execute(&mut *conn)
+        .await
+        .map_err(AppError::Db)?;
+        Ok(())
     }
 
     async fn purge_stream_history_tx(
@@ -83,15 +101,21 @@ impl AccountConversationBindingPort for TestConversationBindingPort {
         conn: &mut SqliteConnection,
         source_id: &str,
     ) -> AppResult<()> {
-        asset_core::store::purge_web_records_for_source_sqlx_tx(conn, source_id)
+        sqlx::query("DELETE FROM web_record_sessions WHERE source_id = ?1")
+            .bind(source_id)
+            .execute(&mut *conn)
             .await
-            .map_err(AppError::Store)?;
-        asset_core::store::clear_legacy_conversation_records_for_source_sqlx_tx(conn, source_id)
+            .map_err(AppError::Db)?;
+        sqlx::query("DELETE FROM conversation_sessions WHERE source_id = ?1")
+            .bind(source_id)
+            .execute(&mut *conn)
             .await
-            .map_err(AppError::Store)?;
-        asset_core::store::delete_conversation_stream_sqlx_tx(conn, source_id)
+            .map_err(AppError::Db)?;
+        sqlx::query("DELETE FROM conversation_streams WHERE id = ?1")
+            .bind(source_id)
+            .execute(&mut *conn)
             .await
-            .map_err(AppError::Store)?;
+            .map_err(AppError::Db)?;
         asset_core::store::bump_state_revision_sqlx(conn, StateDomain::Conversations)
             .await
             .map_err(AppError::Store)?;

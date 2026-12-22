@@ -101,8 +101,7 @@ fn inspect_mount_treats_identical_existing_target_as_not_mounted() {
     fs::write(asset_path.join("SKILL.md"), "description: same").expect("write source skill");
     fs::write(target_path.join("SKILL.md"), "description: same").expect("write target skill");
     let mut asset = test_asset("code-review-and-quality", &asset_path);
-    asset.content_hash =
-        Some(crate::infra::path_utils::hash_path(&asset_path).unwrap());
+    asset.content_hash = Some(crate::infra::path_utils::hash_path(&asset_path).unwrap());
     let profile = test_profile(&target_root);
 
     let inspection = inspect_mount(&profile, &asset).expect("inspect identical target");

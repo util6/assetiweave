@@ -45,14 +45,13 @@ impl SkillsService {
         if let Some(asset_id) = custom_skill_id {
             let asset = self.validate_generation_skill_asset(asset_id).await?;
             return fs::read_to_string(
-                crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?
-                    .join("SKILL.md"),
+                crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?.join("SKILL.md"),
             )
             .map_err(AppError::external);
         }
 
-        let template_root = builtin_skills::system_skill_root()?
-            .join("assetiweave-memory-generation");
+        let template_root =
+            builtin_skills::system_skill_root()?.join("assetiweave-memory-generation");
         let entry_path = template_root.join("SKILL.md");
         if entry_path.exists() {
             return fs::read_to_string(entry_path).map_err(AppError::external);
@@ -100,8 +99,7 @@ impl SkillsService {
             )));
         }
 
-        let skill_dir =
-            crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
+        let skill_dir = crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
         let entry_path = skill_dir.join("SKILL.md");
 
         if !entry_path.exists() || !entry_path.is_file() {
@@ -148,8 +146,7 @@ impl SkillsService {
         if let Some(asset_id) = custom_skill_id {
             // 用户配置了自定义 Skill，必须严格校验；失败时不静默回退
             let asset = self.validate_generation_skill_asset(asset_id).await?;
-            let skill_dir =
-                crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
+            let skill_dir = crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
             let entry_path = skill_dir.join("SKILL.md");
 
             let entry_bytes = fs::read(&entry_path).map_err(AppError::external)?;
@@ -171,8 +168,8 @@ impl SkillsService {
             })
         } else {
             // 使用系统内置模板
-            let template_root = builtin_skills::system_skill_root()?
-                .join("assetiweave-memory-generation");
+            let template_root =
+                builtin_skills::system_skill_root()?.join("assetiweave-memory-generation");
             let entry_path = template_root.join("SKILL.md");
 
             let (entry_bytes, manifest_bytes) = if entry_path.exists() {
@@ -215,8 +212,8 @@ impl SkillsService {
 
         fs::create_dir_all(&target_dir).map_err(AppError::external)?;
 
-        let template_dir = builtin_skills::system_skill_root()?
-            .join("assetiweave-memory-generation");
+        let template_dir =
+            builtin_skills::system_skill_root()?.join("assetiweave-memory-generation");
         let skill_md_content = if template_dir.join("SKILL.md").exists() {
             fs::read_to_string(template_dir.join("SKILL.md")).map_err(AppError::external)?
         } else {
@@ -287,14 +284,12 @@ impl SkillsService {
             );
             current_settings["memory"] = Value::Object(mem_obj);
         }
-        self.persist_generation_skill_settings(current_settings).await?;
+        self.persist_generation_skill_settings(current_settings)
+            .await?;
 
         // 转换为 CatalogAsset
-        let catalog_assets = catalog_ops::catalog_assets_sqlx(
-            self.kernel.pool(),
-            Some(AssetKind::Skill),
-        )
-        .await?;
+        let catalog_assets =
+            catalog_ops::catalog_assets_sqlx(self.kernel.pool(), Some(AssetKind::Skill)).await?;
         catalog_assets
             .into_iter()
             .find(|ca| ca.asset.id == new_asset.id)
@@ -310,11 +305,10 @@ impl SkillsService {
         {
             mem.remove("generationSkillAssetId");
         }
-        self.persist_generation_skill_settings(current_settings).await?;
+        self.persist_generation_skill_settings(current_settings)
+            .await?;
         Ok(())
     }
-
-
 
     async fn persist_generation_skill_settings(&self, settings: Value) -> AppResult<()> {
         asset_core::application::system::validation::validate_ai_business_bindings(&settings)?;

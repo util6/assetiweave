@@ -176,7 +176,7 @@ function ensureReleaseBinaries(skipBuild) {
     };
     execFileSync(
       "cargo",
-      ["build", "--release", "-p", "asset_core", "--example", "storage_bench"],
+      ["build", "--release", "-p", "conversations", "--example", "storage_bench"],
       { cwd: REPO_ROOT, env: buildEnv, stdio: "inherit" },
     );
     execFileSync(

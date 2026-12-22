@@ -339,10 +339,7 @@ async fn create_asset_group_with_members_is_atomic_and_bumps_revision_once() {
         )
         .await
         .expect_err("invalid member must roll back the whole create");
-        assert!(matches!(
-            error,
-            crate::store::StoreError::Validation(_)
-        ));
+        assert!(matches!(error, crate::store::StoreError::Validation(_)));
 
         let group_count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM skill_groups WHERE id = ?1")

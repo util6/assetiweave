@@ -3,7 +3,10 @@ use crate::args::OutputFormat;
 use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::{LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload};
+use asset_core::domain::{
+    LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
+    NodeStatus, TopicEvolutionCommitPayload,
+};
 use std::collections::HashSet;
 
 pub async fn handle_commit(
@@ -102,7 +105,7 @@ pub async fn handle_commit(
                             .or(c.project.as_deref())
                             .unwrap_or("");
                         let proj = if raw_proj.contains('/') || raw_proj.contains('\\') {
-                            asset_core::application::memory::project_path_to_slug(raw_proj)
+                            asset_service::memory::project_path_to_slug(raw_proj)
                         } else {
                             raw_proj.to_string()
                         };
@@ -193,7 +196,7 @@ pub async fn handle_commit(
         .project
         .ok_or_else(|| anyhow::anyhow!("--project is required when not providing --payload"))?;
     let project_slug = if raw_project.contains('/') || raw_project.contains('\\') {
-        asset_core::application::memory::project_path_to_slug(&raw_project)
+        asset_service::memory::project_path_to_slug(&raw_project)
     } else {
         raw_project
     };
@@ -326,7 +329,7 @@ async fn value_to_commit_payload(
         }
         if payload.project_slug.contains('/') || payload.project_slug.contains('\\') {
             payload.project_slug =
-                asset_core::application::memory::project_path_to_slug(&payload.project_slug);
+                asset_service::memory::project_path_to_slug(&payload.project_slug);
         }
         let resolved = service
             .memory()
@@ -350,7 +353,7 @@ async fn value_to_commit_payload(
         .or(cli_fallback_project)
         .ok_or_else(|| anyhow::anyhow!("'project' or 'project_slug' is required"))?;
     let project_slug = if raw_project.contains('/') || raw_project.contains('\\') {
-        asset_core::application::memory::project_path_to_slug(raw_project)
+        asset_service::memory::project_path_to_slug(raw_project)
     } else {
         raw_project.to_string()
     };

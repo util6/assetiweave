@@ -1,24 +1,22 @@
-use asset_core::infrastructure::runtime::KernelRuntime;
+use crate::conversations::{ConversationAdapter, ConversationSearchResult, ConversationsRuntime};
+use crate::skills::{SkillsRuntime, TargetCatalog};
+use agent_contracts::AgentExecutionPort;
 use asset_core::infrastructure::runtime::session_streams;
-use asset_core::infrastructure::runtime::{
-    AgentsRuntime, ConversationsRuntime, MemoryRuntime, WebBridgeRuntime,
-};
+use asset_core::infrastructure::runtime::KernelRuntime;
+use asset_core::infrastructure::runtime::{AgentsRuntime, MemoryRuntime, WebBridgeRuntime};
 use asset_core::{
-    domain::ConversationAdapter,
     infrastructure::agent_execution::unconfigured_execution_port,
     infrastructure::error::{InfraError, InfraResult},
     infrastructure::tasks::TaskRuntime,
     store::Database,
 };
-use crate::skills::{SkillsRuntime, TargetCatalog};
-use agent_contracts::AgentExecutionPort;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
 
 #[cfg(test)]
-use asset_core::domain::ConversationAdapterTrustState;
+use crate::conversations::ConversationAdapterTrustState;
 
 /// Process role of a bootstrapped runtime.
 ///
@@ -218,7 +216,7 @@ impl AppHost {
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("target-providers");
-        let adapters = asset_core::store::list_conversation_adapters_sqlx(db.pool())
+        let adapters = crate::conversations::list_conversation_adapters_sqlx(db.pool())
             .await
             .unwrap_or_default();
         let builtin_conversation_adapters = adapters
@@ -237,9 +235,11 @@ impl AppHost {
                 )
                 .unwrap_or_else(|_| serde_json::json!({}))
             });
-        let config = Arc::new(asset_core::infrastructure::runtime::config::RuntimeConfig::for_isolated_db(
-            db_path.clone(),
-        ));
+        let config = Arc::new(
+            asset_core::infrastructure::runtime::config::RuntimeConfig::for_isolated_db(
+                db_path.clone(),
+            ),
+        );
         let kernel = KernelRuntime::new(
             db_path,
             db,
@@ -338,16 +338,14 @@ impl AppHost {
     }
 
     /// 本地网页桥接的进程内运行态（#410）。
-    pub fn web_bridge_state(
-        &self,
-    ) -> Arc<asset_core::infrastructure::web_bridge::WebBridgeState> {
+    pub fn web_bridge_state(&self) -> Arc<asset_core::infrastructure::web_bridge::WebBridgeState> {
         self.web_bridge.state()
     }
 
     pub fn store_conversation_search_result(
         &self,
         task_id: impl Into<String>,
-        result: asset_core::domain::conversations::ConversationSearchResult,
+        result: ConversationSearchResult,
     ) {
         self.conversations.store_search_result(task_id, result);
     }
@@ -355,7 +353,7 @@ impl AppHost {
     pub fn get_conversation_search_result(
         &self,
         task_id: &str,
-    ) -> Option<asset_core::domain::conversations::ConversationSearchResult> {
+    ) -> Option<ConversationSearchResult> {
         self.conversations.get_search_result(task_id)
     }
 

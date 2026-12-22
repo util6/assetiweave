@@ -13,6 +13,11 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::service::BrandIconsService;
+use crate::{
+    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
+    store::{load_brand_icon_catalog_sqlx, upsert_brand_icon_catalog_batch_sqlx},
+    svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
+};
 use asset_core::{
     application::AppResult,
     infrastructure::{
@@ -22,11 +27,6 @@ use asset_core::{
             TaskSpec,
         },
     },
-};
-use crate::{
-    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
-    store::{load_brand_icon_catalog_sqlx, upsert_brand_icon_catalog_batch_sqlx},
-    svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
 };
 
 /// Official ACP CDN URL prefix allowed to serve marketplace SVG icons.

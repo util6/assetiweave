@@ -1,13 +1,13 @@
 use super::MountDriver;
-use crate::service::mounting::name_conflicts::ensure_no_asset_name_conflicts;
-use crate::service::mounting::targeting::{resolve_link_target, same_path, MountInspection};
-use crate::service::{AppError, AppResult};
 use crate::domain::{
     Asset, PhysicalMountState, Source, TargetProfile, TargetReconcileResult, TargetScope,
 };
 use crate::infra::host_filesystem::HostFilesystem;
 use crate::infra::path_utils::{app_home_dir, expand_path};
 use crate::infra::scanner::skill_paths::resolve_asset_path;
+use crate::service::mounting::name_conflicts::ensure_no_asset_name_conflicts;
+use crate::service::mounting::targeting::{resolve_link_target, same_path, MountInspection};
+use crate::service::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,12 +46,7 @@ pub(crate) fn resolve_manifest_paths(target: &TargetProfile) -> AppResult<(PathB
                     .as_deref()
                     .map(str::trim)
                     .filter(|ws| !ws.is_empty())
-                    .map(|ws| {
-                        format!(
-                            "{}/.agents/skills.json",
-                            ws.trim_end_matches(['/', '\\'])
-                        )
-                    })
+                    .map(|ws| format!("{}/.agents/skills.json", ws.trim_end_matches(['/', '\\'])))
             } else {
                 None
             }
@@ -129,7 +124,11 @@ fn build_projection_payload(enabled_assets: &[Asset]) -> AppResult<ProjectionMan
     Ok(ProjectionManifestFile { entries })
 }
 
-fn projection_contains_skill(projection: &ProjectionManifestFile, parent_dir: &Path, entry_name: &str) -> bool {
+fn projection_contains_skill(
+    projection: &ProjectionManifestFile,
+    parent_dir: &Path,
+    entry_name: &str,
+) -> bool {
     projection.entries.iter().any(|entry| {
         let entry_path = Path::new(&entry.path);
         (entry_path == parent_dir || same_path(entry_path, parent_dir))
@@ -138,7 +137,9 @@ fn projection_contains_skill(projection: &ProjectionManifestFile, parent_dir: &P
     })
 }
 
-pub(crate) fn read_json_object_or_empty(path: &Path) -> AppResult<(Map<String, Value>, Option<String>)> {
+pub(crate) fn read_json_object_or_empty(
+    path: &Path,
+) -> AppResult<(Map<String, Value>, Option<String>)> {
     match fs::read_to_string(path) {
         Ok(raw) => {
             let value: Value = serde_json::from_str(&raw).map_err(|error| {
@@ -160,7 +161,10 @@ pub(crate) fn read_json_object_or_empty(path: &Path) -> AppResult<(Map<String, V
     }
 }
 
-pub(crate) fn inherits_includes_projection(manifest_obj: &Map<String, Value>, projection_path: &Path) -> bool {
+pub(crate) fn inherits_includes_projection(
+    manifest_obj: &Map<String, Value>,
+    projection_path: &Path,
+) -> bool {
     let Some(inherits) = manifest_obj.get("inherits").and_then(Value::as_array) else {
         return false;
     };
@@ -172,10 +176,7 @@ pub(crate) fn inherits_includes_projection(manifest_obj: &Map<String, Value>, pr
     })
 }
 
-fn remove_inherits_registration(
-    manifest_obj: &mut Map<String, Value>,
-    projection_path: &Path,
-) {
+fn remove_inherits_registration(manifest_obj: &mut Map<String, Value>, projection_path: &Path) {
     let Some(Value::Array(list)) = manifest_obj.get_mut("inherits") else {
         return;
     };
@@ -372,29 +373,30 @@ impl MountDriver for AntigravityManifestDriver {
             Err(_) => false,
         };
 
-        let (state, drift_reason, linked_source) = match (in_projection, has_inherits, legacy_residual) {
-            (true, true, true) => (
-                PhysicalMountState::Mounted,
-                Some("legacy_symlink_residual".to_string()),
-                Some(source_path.to_string_lossy().to_string()),
-            ),
-            (true, true, false) => (
-                PhysicalMountState::Mounted,
-                None,
-                Some(source_path.to_string_lossy().to_string()),
-            ),
-            (true, false, _) => (
-                PhysicalMountState::Broken,
-                Some("missing_inherits".to_string()),
-                Some(source_path.to_string_lossy().to_string()),
-            ),
-            (false, _, true) => (
-                PhysicalMountState::NotMounted,
-                Some("legacy_symlink_residual".to_string()),
-                None,
-            ),
-            (false, _, false) => (PhysicalMountState::NotMounted, None, None),
-        };
+        let (state, drift_reason, linked_source) =
+            match (in_projection, has_inherits, legacy_residual) {
+                (true, true, true) => (
+                    PhysicalMountState::Mounted,
+                    Some("legacy_symlink_residual".to_string()),
+                    Some(source_path.to_string_lossy().to_string()),
+                ),
+                (true, true, false) => (
+                    PhysicalMountState::Mounted,
+                    None,
+                    Some(source_path.to_string_lossy().to_string()),
+                ),
+                (true, false, _) => (
+                    PhysicalMountState::Broken,
+                    Some("missing_inherits".to_string()),
+                    Some(source_path.to_string_lossy().to_string()),
+                ),
+                (false, _, true) => (
+                    PhysicalMountState::NotMounted,
+                    Some("legacy_symlink_residual".to_string()),
+                    None,
+                ),
+                (false, _, false) => (PhysicalMountState::NotMounted, None, None),
+            };
 
         Ok(MountInspection {
             target_dir: target_dir_label,
@@ -416,7 +418,12 @@ impl MountDriver for AntigravityManifestDriver {
         let (manifest_path, projection_path) = resolve_manifest_paths(target)?;
 
         if target.scope == TargetScope::Workspace && enabled_assets.is_empty() {
-            return cleanup_workspace_manifest_target(target, &manifest_path, &projection_path, dry_run);
+            return cleanup_workspace_manifest_target(
+                target,
+                &manifest_path,
+                &projection_path,
+                dry_run,
+            );
         }
 
         let projection = build_projection_payload(enabled_assets)?;
@@ -424,7 +431,8 @@ impl MountDriver for AntigravityManifestDriver {
             .map_err(|error| AppError::External(error.to_string()))?;
         projection_text.push('\n');
         let existing_projection_text = fs::read_to_string(&projection_path).ok();
-        let projection_changed = existing_projection_text.as_deref() != Some(projection_text.as_str());
+        let projection_changed =
+            existing_projection_text.as_deref() != Some(projection_text.as_str());
 
         let (mut manifest_obj, existing_manifest_raw) = read_json_object_or_empty(&manifest_path)?;
         ensure_inherits_registered(&mut manifest_obj, &projection_path)?;

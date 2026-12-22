@@ -1,0 +1,194 @@
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+//! Conversations vertical slice (ADR-0029 / T11).
+//!
+//! Default-private four sublayers (`domain`, `store`, `infra`, `service`) with
+//! curated re-exports only; no root-level wildcard re-export is allowed.
+
+mod domain;
+mod infra;
+mod service;
+mod store;
+
+#[cfg(test)]
+mod test_harness;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
+// Core service, runtime, migration hook, event consumer & managed stream port
+pub use service::adapter_bootstrap::{
+    initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
+    migrate_legacy_dev_override_packages_on_startup, reconcile_app_conversation_adapters,
+    seed_discovered_conversation_adapters,
+};
+pub use service::card_translation::{
+    ActionAvailability, ConversationTranslationModelsResult, ConversationTranslationProvider,
+    ConversationTranslationRequest, ConversationTranslationResult,
+    PreparedConversationCardTranslation, PromptOptimizationRequest, PromptOptimizationResult,
+};
+pub use service::conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus;
+pub use service::conversation_adapter_installer::install_conversation_adapter_package_from_spec;
+pub use service::conversation_adapters::conversation_storage_error;
+pub use service::conversation_cleanup::{
+    ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
+    ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
+    ConversationCleanupTarget, CONVERSATION_CLEANUP_SCHEMA_VERSION,
+};
+pub use service::conversation_cleanup_candidates::{
+    ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
+    ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
+    ConversationCleanupCategoryCounts, CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION,
+    DEFAULT_LOW_VALUE_KEYWORDS, DEFAULT_LOW_VALUE_MAX_CHARS, DEFAULT_LOW_VALUE_MAX_TURNS,
+    DEFAULT_STALE_GRACE_DAYS, FIRST_PROMPT_SUMMARY_CHARS,
+};
+pub use service::conversation_merge::{
+    ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION,
+};
+pub use service::conversation_plugin_enablement::{
+    ConversationAdapterEnablement, PluginEnablement,
+};
+pub use service::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
+pub use service::conversation_records::{resolve_time_window_bounds, resolve_unified_time};
+pub use service::conversation_script_catalog::{
+    discover_local_conversation_adapter_packages, ConversationAdapterPackageCatalogEntry,
+    ConversationAdapterPackageChangePreflight, ConversationAdapterPackageInspection,
+    ConversationScriptCatalogEntry,
+};
+pub use service::conversation_storage::{list_adapters, load_adapter};
+pub use service::conversation_streams::load_source;
+pub use service::conversation_sync_support::is_web_record_adapter;
+pub use service::event_handlers::SearchIndexAdvanceConsumer;
+pub use service::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
+pub use service::managed_stream_port::{
+    managed_stream_id, MainDbManagedStreamPort, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
+};
+pub use service::params::{
+    ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,
+    ConversationAdapterPackageCatalogParams, ConversationAdapterPackageChangeParams,
+    ConversationAdapterPackageInspectParams, ConversationAdapterPackageInstallParams,
+    ConversationAdapterPackageReleaseListParams, ConversationAdapterPackageUninstallParams,
+    ConversationAdapterPackageUpdateCheckParams, ConversationAdapterPackageUpdatePolicyParams,
+    ConversationAdapterPackageVersionChangeParams, ConversationAdapterToggleParams,
+    ConversationAdapterUnregisterParams, ConversationAdapterWorkspaceUpgradeParams,
+    ConversationBlockGetParams, ConversationBlockListParams, ConversationCardGetParams,
+    ConversationCleanupCandidateParams, ConversationCleanupParams, ConversationDataAuditParams,
+    ConversationDataRepairParams, ConversationDataRollbackParams, ConversationDatabaseMergeParams,
+    ConversationIncrementalSearchParams, ConversationNoisePolicyParams, ConversationOutlineParams,
+    ConversationPartTranslationUpdateParams, ConversationScriptCatalogParams,
+    ConversationScriptInstallParams, ConversationSearchParams, ConversationSearchResult,
+    ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
+    ConversationSessionExportParams, ConversationSessionGetParams, ConversationSessionListParams,
+    ConversationSessionOutlineParams, ConversationSyncMode, ConversationSyncParams,
+    ConversationTurnGetParams, ConversationTurnListParams,
+};
+pub use service::runtime::ConversationsRuntime;
+pub use service::service::ConversationsService;
+pub use service::usage_dto::{
+    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
+    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
+    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
+    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
+    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
+    UsageSourceBreakdownDto,
+};
+
+// Curated infra exports
+pub use infra::conversations::{
+    adapter_runtime_content_hash, discover_managed_conversation_adapters_at,
+    ensure_reproject_runner_scripts, ensure_shell_command_projector,
+    project_external_adapter_command_parts_with_settings,
+    read_source_sessions_with_adapter_with_settings, validate_conversation_adapter_package_dir,
+    ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
+    ConversationAdapterPackageInstallSpec, ConversationAdapterRuntimeKind,
+    ConversationAdapterRuntimeStatus, ConversationCommandProjection,
+    ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+    ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
+    ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
+    ExternalAdapterValidateParams, ExternalAdapterValidationResult,
+};
+pub use infra::search::gc::{
+    cleanup_old_generations, cleanup_old_generations_at, cleanup_orphan_temporary_generations,
+    reclaim_orphan_index_roots, reclaim_orphan_index_roots_at, ORPHAN_INDEX_ROOT_QUIET_TTL,
+    ORPHAN_TMP_TTL,
+};
+pub use infra::search::ownership::write_index_owner_marker;
+pub use infra::search::storage::{
+    conversation_search_index_hash, conversation_search_index_root, measure_index_disk_usage,
+    migrate_legacy_default_search_index_dir_if_needed,
+};
+pub use infra::search::{
+    search_generation_index, search_generation_session_ids, ConversationCardQuery,
+    ConversationSessionQuery,
+};
+
+// Curated domain exports
+pub use domain::grouping::{
+    conversation_card_id_fragment, conversation_id_fragment, conversation_id_fragment_len,
+    conversation_id_hex_digest, conversation_id_search_fragment, conversation_id_search_term,
+    fold_legacy_pseudo_turns, fold_legacy_pseudo_turns_with_meta, FoldedTurnGroup,
+    CARD_SHORT_ID_BASE_LEN, MIN_ID_PREFIX_LEN, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
+};
+pub use domain::id::{
+    derive_conversation_part_id, derive_conversation_turn_id, derive_part_id, derive_part_id_key,
+    derive_session_id_parts, derive_turn_id, derive_turn_id_key, format_canonical_session_id,
+    parse_canonical_session_id_parts, parse_session_id_prefix, split_session_id_for_storage,
+    stable_id, IdPrefixEntityKind, SessionIdBytes, SessionIdKeyLookup, SessionIdTail,
+};
+pub use domain::outline::{ConversationOutline, ConversationOutlineDetailLevel, SessionTurnRow};
+pub use domain::outline_layers::{available_layer_ids, find_layer};
+pub use domain::triad::{TriadPart, TurnProcess};
+pub use domain::{
+    parse_conversation_timestamp, strip_prompt_system_shells,
+    validate_conversation_adapter_entry_path, validate_portable_stream_id,
+    validate_portable_stream_id_with_os_usernames, ConversationAdapter,
+    ConversationAdapterCatalogRelease, ConversationAdapterEntryPathError, ConversationAdapterKind,
+    ConversationAdapterPackage, ConversationAdapterPackageChangeAction,
+    ConversationAdapterPackageChangeRisk, ConversationAdapterPackageOrigin,
+    ConversationAdapterPackageRecordKind, ConversationAdapterPackageVersion,
+    ConversationAdapterReleaseChannel, ConversationAdapterRuntimeGateStatus,
+    ConversationAdapterTrustState, ConversationBlockDetail, ConversationBlockLocator,
+    ConversationCardDetail, ConversationCardKindDefinition, ConversationCardKindLabels,
+    ConversationCardRenderer, ConversationContentCardDescriptor, ConversationContentNode,
+    ConversationExportContentFilter, ConversationPackageUpdatePolicy, ConversationPart,
+    ConversationPartKind, ConversationPartRole, ConversationRecordKind, ConversationSearchHit,
+    ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus, ConversationSearchPage,
+    ConversationSearchScope, ConversationSession, ConversationSessionDetail,
+    ConversationSessionListItem, ConversationSourceKind, ConversationStream, ConversationSyncRun,
+    ConversationSyncStatus, ConversationTurn, ConversationTurnDetail, ConversationTurnOutline,
+    InstallSourceKind, NormalizedConversationPart, NormalizedConversationSession,
+    NormalizedConversationTurn, SessionSyncFailure, SessionSyncWarning, TurnUsage,
+};
+
+// Curated store & ADR-0025 *_tx primitives
+pub use store::conversation_repo::prefixes::query_sessions_by_binary_lookup;
+pub use store::conversation_repo::{
+    activate_conversation_adapter_package_sqlx, activate_conversation_adapter_workspace_sqlx,
+    deactivate_conversation_adapter_package_sqlx, delete_conversation_adapter_package_version_sqlx,
+    delete_conversation_stream_tx, import_conversation_sessions_advanced_sqlx,
+    import_conversation_sessions_sqlx, list_conversation_adapter_catalog_releases_sqlx,
+    list_conversation_adapter_package_versions_sqlx, list_conversation_adapter_packages_sqlx,
+    list_conversation_adapters_sqlx, list_conversation_block_locators_sqlx,
+    list_conversation_sessions_filtered_sqlx, list_conversation_streams_sqlx,
+    list_recent_conversation_sessions_sqlx, load_conversation_adapter_package_sqlx,
+    load_conversation_adapter_sqlx, load_conversation_block_detail_sqlx,
+    load_conversation_session_detail_sqlx, load_conversation_stream_sqlx,
+    load_session_model_turn_counts_sqlx, resolve_conversation_session_id_prefix_sqlx,
+    resolve_conversation_turn_id_prefix_sqlx, resolve_outline_target_sqlx,
+    update_conversation_adapter_package_version_install_dir_sqlx,
+    upsert_conversation_adapter_catalog_release_sqlx, upsert_conversation_adapter_package_sqlx,
+    upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
+    upsert_conversation_stream_tx, ConversationImportResult, ConversationSessionListFilter,
+    LegacyReprojectionReport,
+};
+pub use store::migration_hook::ConversationsMigrationHook;
+pub use store::search_index_repo::bump_conversation_search_source_revision_sqlx_tx;
+pub use store::stream_id_os::host_os_usernames;
+pub use store::three_tier::{
+    decode_turn_doc_row, decode_turn_qa_row, load_session_outline_qa_sqlx,
+    resolve_turn_id_by_key_sqlx, resolve_turn_prompt_sqlx, ThreeTierTables,
+};
+pub use store::web_record_repo::{
+    clear_legacy_conversation_records_for_source_tx, count_web_record_sessions_by_source_sqlx,
+    import_web_record_sessions_sqlx, import_web_record_sessions_tx,
+    purge_web_records_for_source_tx,
+};

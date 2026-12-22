@@ -25,6 +25,7 @@ const GLOBAL_SCAN_DIRS = [
   "backend/agent_engine/src",
   "backend/agent_providers/src",
   "backend/asset_core/src",
+  "backend/conversations/src",
   "desktop/src",
   "frontend/src",
   "backend/cli/src",
@@ -33,7 +34,7 @@ const GLOBAL_SCAN_DIRS = [
 ];
 
 const SURFACE_SCAN_DIRS = ["frontend/src", "backend/cli/src"];
-const CONTRACT_SCAN_FILE = "cli/internal/schema/contract.json";
+const CONTRACT_SCAN_FILE = "backend/cli/schema/contract.json";
 
 const TEXT_EXTENSIONS = new Set([
   ".rs",

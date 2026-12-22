@@ -14,6 +14,11 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::service::{is_valid_hex_color, BrandIconsService};
+use crate::{
+    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
+    store::upsert_brand_icon_catalog_batch_sqlx,
+    svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
+};
 use asset_core::{
     application::system::settings_persistence::{
         get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
@@ -29,11 +34,6 @@ use asset_core::{
             TaskKind, TaskOutput, TaskSpec,
         },
     },
-};
-use crate::{
-    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
-    store::upsert_brand_icon_catalog_batch_sqlx,
-    svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
 };
 
 /// Environment override for the remote icon registry manifest URL.

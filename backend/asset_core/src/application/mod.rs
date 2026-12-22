@@ -1,6 +1,5 @@
 pub mod account_ports;
 pub mod agents;
-pub mod conversations;
 pub mod memory;
 pub mod system;
 
@@ -16,57 +15,8 @@ pub use error::{AppError, AppResult};
 #[cfg(test)]
 mod tests;
 
-pub use conversations::{
-    conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus,
-    conversation_cleanup::{
-        ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
-        ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
-        ConversationCleanupTarget,
-    },
-    conversation_cleanup_candidates::{
-        ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
-        ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
-        ConversationCleanupCategoryCounts,
-    },
-    conversation_merge::{ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION},
-    conversation_plugin_enablement::ConversationAdapterEnablement,
-    conversation_script_catalog::{
-        ConversationAdapterPackageCatalogEntry, ConversationAdapterPackageChangePreflight,
-        ConversationAdapterPackageInspection, ConversationScriptCatalogEntry,
-    },
-    params::{
-        ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,
-        ConversationAdapterPackageCatalogParams, ConversationAdapterPackageChangeParams,
-        ConversationAdapterPackageInspectParams, ConversationAdapterPackageInstallParams,
-        ConversationAdapterPackageReleaseListParams, ConversationAdapterPackageUninstallParams,
-        ConversationAdapterPackageUpdateCheckParams, ConversationAdapterPackageUpdatePolicyParams,
-        ConversationAdapterPackageVersionChangeParams, ConversationAdapterToggleParams,
-        ConversationAdapterUnregisterParams, ConversationAdapterWorkspaceUpgradeParams,
-        ConversationBlockGetParams, ConversationBlockListParams, ConversationCardGetParams,
-        ConversationCleanupCandidateParams, ConversationCleanupParams, ConversationDataAuditParams,
-        ConversationDataRepairParams, ConversationDataRollbackParams,
-        ConversationDatabaseMergeParams, ConversationIncrementalSearchParams,
-        ConversationNoisePolicyParams, ConversationOutlineParams,
-        ConversationPartTranslationUpdateParams, ConversationScriptCatalogParams,
-        ConversationScriptInstallParams, ConversationSearchParams, ConversationSearchResult,
-        ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
-        ConversationSessionExportParams, ConversationSessionGetParams,
-        ConversationSessionListParams, ConversationSessionOutlineParams, ConversationSyncMode,
-        ConversationSyncParams, ConversationTurnGetParams, ConversationTurnListParams,
-    },
-    resolve_time_window_bounds, resolve_unified_time,
-};
-pub use memory::params::{
-    MemoryContextResolveParams, MemoryNodeStatusUpdateParams, MemoryProjectGetParams,
-    MemoryProjectStateGetParams, MemoryRebuildReason, MemoryRebuildTarget,
-    MemoryRecallSearchParams, MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams,
-    MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams, MemoryRecentQueryParams,
-    MemoryRecentRefreshParams, MemoryScopeRebuildParams, MemoryTaskGetParams, MemoryTaskListParams,
-    MemoryTaskRetryParams,
-};
 pub use system::params::{
     BackgroundTaskGetParams, InitializeAppLocaleParams, LogsGetSnapshotParams,
-    LogsWriteOperationParams, SaveAppSettingsParams,
-    UpdateNavigationModelParams,
+    LogsWriteOperationParams, SaveAppSettingsParams, UpdateNavigationModelParams,
 };
 pub use system::state_revisions::StateRevisionsView;

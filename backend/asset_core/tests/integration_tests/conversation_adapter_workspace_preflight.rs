@@ -3,7 +3,7 @@
 //! 这些用例走 `AppService` 公共接缝，并在独立测试进程里运行：`ASSETIWEAVE_HOME`
 //! 与当前工作目录都是进程级状态。
 
-use asset_core::application::{ConversationAdapterWorkspaceUpgradeParams};
+use asset_service::conversations::ConversationAdapterWorkspaceUpgradeParams;
 use asset_service::AppService;
 use asset_service::RuntimeRole;
 use serde_json::Value;

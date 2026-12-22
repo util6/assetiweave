@@ -159,7 +159,7 @@ pub struct MemoryRecallSessionReference {
 
 /// 将历史 Recall 中的 `conversation-question-*` / `web-record-question-*`
 /// 归一化为当前 `*-turn-*` 主键前缀；其它值（如自定义测试 ID）原样返回。
-pub(crate) fn normalize_legacy_recall_turn_id(id: &str) -> String {
+pub fn normalize_legacy_recall_turn_id(id: &str) -> String {
     let trimmed = id.trim();
     if let Some(rest) = trimmed.strip_prefix("conversation-question-") {
         format!("conversation-turn-{rest}")
@@ -172,7 +172,7 @@ pub(crate) fn normalize_legacy_recall_turn_id(id: &str) -> String {
 
 /// 将历史 Recall 的 Prompt 块 ID（`{turn_id}-question` 及旧 `-question-` 前缀）
 /// 归一化为 `{normalized_turn_id}-prompt`；非 Prompt 块 ID（如 `turn-1-answer`、`conversation-part-*`）保持原样。
-pub(crate) fn normalize_legacy_recall_block_id(block_id: &str) -> String {
+pub fn normalize_legacy_recall_block_id(block_id: &str) -> String {
     let trimmed = block_id.trim();
     if let Some(prefix) = trimmed
         .strip_suffix("-question")

@@ -1,6 +1,6 @@
 use crate::skills::*;
-use asset_core::application::AppResult;
 use crate::AppService;
+use asset_core::application::AppResult;
 use asset_core::infrastructure::tasks::TaskHandle;
 
 impl AppService {

@@ -1,14 +1,6 @@
 //! Application service methods & startup seeding for the SQLite brand icon
 //! center (#391).
 
-use asset_core::{
-    application::{AppError, AppResult},
-    domain::AppShortcutIconSvg,
-    infrastructure::{
-        app_registry::{accent_color_for, builtin_brand_icon_seeds, legacy_icon_for},
-        runtime::KernelRuntime,
-    },
-};
 use crate::{
     domain::{
         normalize_brand_key, BrandIconCatalogEntry, BrandIconOverride, BrandIconRegistryView,
@@ -21,6 +13,14 @@ use crate::{
         upsert_brand_icon_override_sqlx,
     },
     svg_sanitizer::{sanitize_svg, svg_content_hash},
+};
+use asset_core::{
+    application::{AppError, AppResult},
+    domain::AppShortcutIconSvg,
+    infrastructure::{
+        app_registry::{accent_color_for, builtin_brand_icon_seeds, legacy_icon_for},
+        runtime::KernelRuntime,
+    },
 };
 use chrono::Utc;
 use schemars::JsonSchema;

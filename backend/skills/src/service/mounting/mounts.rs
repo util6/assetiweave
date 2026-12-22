@@ -114,11 +114,10 @@ impl SkillsService {
         }
 
         let pool = self.kernel.pool();
-        let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
-            pool, profile_id,
-        )
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
+        let profile =
+            crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
 
         let all_assets = crate::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
@@ -211,11 +210,9 @@ pub async fn load_mount_asset_and_profile(
     let asset = crate::store::load_asset_sqlx(pool, asset_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
-    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
-        pool, profile_id,
-    )
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
     AppResult::Ok((asset, profile))
 }
 

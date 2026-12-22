@@ -47,15 +47,15 @@ test("detects reqwest::blocking in plugin/adapter paths with exact file:line and
   withFixtureRepo((root) => {
     writeTempFile(
       root,
-      "backend/asset_core/src/application/conversations/bad.rs",
+      "backend/conversations/src/service/bad.rs",
       "// comment reqwest::blocking\npub fn fetch() {\n    let _ = reqwest::blocking::Client::new();\n}\n",
     );
     const { violations } = checkPluginArchitectureGuards(root);
     assert.equal(violations.length, 1);
     assert.equal(violations[0].rule, RULE_NO_BLOCKING_HTTP);
-    assert.equal(violations[0].file, "backend/asset_core/src/application/conversations/bad.rs");
+    assert.equal(violations[0].file, "backend/conversations/src/service/bad.rs");
     assert.equal(violations[0].line, 3);
-    assert.match(formatViolation(violations[0]), /^backend\/asset_core\/src\/application\/conversations\/bad\.rs:3 \[no-blocking-http-in-plugin-paths\]/);
+    assert.match(formatViolation(violations[0]), /^backend\/conversations\/src\/service\/bad\.rs:3 \[no-blocking-http-in-plugin-paths\]/);
   });
 });
 

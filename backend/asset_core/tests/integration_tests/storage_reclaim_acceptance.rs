@@ -18,18 +18,16 @@ use asset_core::infrastructure::backup::{
     apply_backup_retention, backup_database_to_directories, BackupRetentionPolicy,
     DatabaseBackupTarget, DEFAULT_MAX_MANAGED_FILES,
 };
-use asset_core::infrastructure::search::conversation::gc::{
-    cleanup_old_generations_at, reclaim_orphan_index_roots_at, ORPHAN_INDEX_ROOT_QUIET_TTL,
-    ORPHAN_TMP_TTL,
-};
-use asset_core::infrastructure::search::conversation::storage::measure_index_disk_usage;
-use asset_core::infrastructure::search::conversation::{
-    conversation_search_index_hash, write_index_owner_marker,
-};
 use asset_core::infrastructure::sqlite_space::{
     read_database_space_health, reclaim_database_space, DatabaseSpaceReclaimOptions,
     AUTO_VACUUM_INCREMENTAL,
 };
+use asset_service::conversations::measure_index_disk_usage;
+use asset_service::conversations::{
+    cleanup_old_generations_at, reclaim_orphan_index_roots_at, ORPHAN_INDEX_ROOT_QUIET_TTL,
+    ORPHAN_TMP_TTL,
+};
+use asset_service::conversations::{conversation_search_index_hash, write_index_owner_marker};
 use chrono::Utc;
 use rusqlite::{params, Connection};
 use uuid::Uuid;

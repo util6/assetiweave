@@ -1,7 +1,7 @@
 use super::service::SkillsService;
+use crate::infra::tasks::TaskContext;
 use crate::service::prelude::*;
 use crate::service::{AppError, AppResult};
-use crate::infra::tasks::TaskContext;
 
 #[derive(Debug, Clone)]
 pub struct GitSourcePullItemOutcome {
@@ -49,8 +49,7 @@ impl SourceScanWorkflow {
 
         // 阶段 2: 扫描资产目录
         {
-            let mut guard =
-                cx.enter_stage(crate::infra::tasks::stages::SCAN_FILES);
+            let mut guard = cx.enter_stage(crate::infra::tasks::stages::SCAN_FILES);
             let mut scanned_count = 0u64;
             super::source_scanner::scan_selected_sources_with_progress(
                 service.kernel.pool(),
@@ -79,8 +78,7 @@ impl SourceScanWorkflow {
 
         // 阶段 3: 建立资产索引
         let assets = {
-            let mut guard =
-                cx.enter_stage(crate::infra::tasks::stages::PERSIST_INDEX);
+            let mut guard = cx.enter_stage(crate::infra::tasks::stages::PERSIST_INDEX);
             let result = super::catalog_ops::catalog_assets_sqlx(
                 service.kernel.pool(),
                 if skill_sources_only {
@@ -220,18 +218,9 @@ impl SkillsService {
         skill_sources_only: bool,
     ) -> AppResult<Vec<CatalogAsset>> {
         let pipeline = crate::infra::tasks::PipelineDescriptor::builder()
-            .stage(
-                crate::infra::tasks::stages::DISCOVER,
-                "发现资产来源",
-            )
-            .stage(
-                crate::infra::tasks::stages::SCAN_FILES,
-                "扫描资产目录",
-            )
-            .stage(
-                crate::infra::tasks::stages::PERSIST_INDEX,
-                "建立资产索引",
-            )
+            .stage(crate::infra::tasks::stages::DISCOVER, "发现资产来源")
+            .stage(crate::infra::tasks::stages::SCAN_FILES, "扫描资产目录")
+            .stage(crate::infra::tasks::stages::PERSIST_INDEX, "建立资产索引")
             .build();
         let spec = crate::infra::tasks::TaskSpec::new(
             crate::infra::tasks::TaskKind::Scan,
@@ -253,11 +242,9 @@ impl SkillsService {
                     .await
                     .map_err(crate::infra::error::InfraError::external)?;
                 let summary = format!("扫描完成，共 {} 项资产", assets.len());
-                Ok(
-                    crate::infra::tasks::TaskOutput::with_summary(
-                        assets, summary,
-                    ),
-                )
+                Ok(crate::infra::tasks::TaskOutput::with_summary(
+                    assets, summary,
+                ))
             })
             .await?;
 
@@ -278,18 +265,9 @@ impl SkillsService {
         skill_sources_only: bool,
     ) -> AppResult<crate::infra::tasks::TaskHandle<SourceScanSummary>> {
         let pipeline = crate::infra::tasks::PipelineDescriptor::builder()
-            .stage(
-                crate::infra::tasks::stages::DISCOVER,
-                "发现资产来源",
-            )
-            .stage(
-                crate::infra::tasks::stages::SCAN_FILES,
-                "扫描资产目录",
-            )
-            .stage(
-                crate::infra::tasks::stages::PERSIST_INDEX,
-                "建立资产索引",
-            )
+            .stage(crate::infra::tasks::stages::DISCOVER, "发现资产来源")
+            .stage(crate::infra::tasks::stages::SCAN_FILES, "扫描资产目录")
+            .stage(crate::infra::tasks::stages::PERSIST_INDEX, "建立资产索引")
             .build();
         let spec = crate::infra::tasks::TaskSpec::new(
             crate::infra::tasks::TaskKind::Scan,
@@ -310,12 +288,10 @@ impl SkillsService {
                     .map_err(crate::infra::error::InfraError::external)?;
                 let total_assets = assets.len();
                 let summary = format!("扫描完成，共 {} 项资产", total_assets);
-                Ok(
-                    crate::infra::tasks::TaskOutput::with_summary(
-                        SourceScanSummary { total_assets },
-                        summary,
-                    ),
-                )
+                Ok(crate::infra::tasks::TaskOutput::with_summary(
+                    SourceScanSummary { total_assets },
+                    summary,
+                ))
             })
             .map_err(AppError::from)
     }
@@ -331,9 +307,7 @@ impl SkillsService {
         OnItem: FnMut(usize, usize, &GitSourcePullItemOutcome),
     {
         use crate::infra::path_utils::{expand_path, find_git_root};
-        use crate::infra::scanner::skill_paths::{
-            pull_git_repository, GitPullOutcome,
-        };
+        use crate::infra::scanner::skill_paths::{pull_git_repository, GitPullOutcome};
 
         let all_sources = self.list_sources().await.unwrap_or_default();
         let mut item_results = Vec::new();
@@ -491,8 +465,7 @@ fn normalize_source_inner(
         return super::builtin_skills::system_skill_source().unwrap_or(source);
     }
 
-    let Ok(root_path) = crate::infra::path_utils::expand_path(&source.root_path)
-    else {
+    let Ok(root_path) = crate::infra::path_utils::expand_path(&source.root_path) else {
         return source;
     };
 
@@ -508,9 +481,7 @@ fn normalize_source_inner(
 
     if let Some(catalog) = catalog {
         if let Some((provider_id, app_kind)) =
-            crate::infra::target_catalog::detect_target_provider(
-                &root_path, catalog,
-            )
+            crate::infra::target_catalog::detect_target_provider(&root_path, catalog)
         {
             source.source_origin = SourceOrigin::AppTarget;
             source.scanner_kind = SourceScannerKind::Skill;
@@ -529,21 +500,18 @@ fn normalize_source_inner(
 }
 
 pub fn populate_git_metadata_for_source(source: &mut Source) {
-    let Ok(root_path) = crate::infra::path_utils::expand_path(&source.root_path)
-    else {
+    let Ok(root_path) = crate::infra::path_utils::expand_path(&source.root_path) else {
         return;
     };
-    let Some(metadata) =
-        crate::infra::scanner::skill_paths::inspect_git_repo_metadata(&root_path)
+    let Some(metadata) = crate::infra::scanner::skill_paths::inspect_git_repo_metadata(&root_path)
     else {
         return;
     };
     source.source_origin = SourceOrigin::GitRepo;
-    source.repo_root = crate::infra::path_utils::normalize_std_path_for_storage(
-        &metadata.repo_root,
-    )
-    .ok()
-    .or_else(|| source.repo_root.clone());
+    source.repo_root =
+        crate::infra::path_utils::normalize_std_path_for_storage(&metadata.repo_root)
+            .ok()
+            .or_else(|| source.repo_root.clone());
     source.scan_root = root_path
         .strip_prefix(&metadata.repo_root)
         .ok()
@@ -562,9 +530,7 @@ pub fn populate_git_metadata_for_source(source: &mut Source) {
 }
 
 fn normalize_source_paths(source: &mut Source) {
-    if let Ok(root_path) =
-        crate::infra::path_utils::normalize_path_for_storage(&source.root_path)
-    {
+    if let Ok(root_path) = crate::infra::path_utils::normalize_path_for_storage(&source.root_path) {
         source.root_path = root_path;
     }
     source.repo_root = source.repo_root.as_deref().map(|path| {

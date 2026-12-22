@@ -1,10 +1,10 @@
-use asset_service::AppService;
 use crate::args::account::AccountListArgs;
 use crate::error::CliError;
 use crate::view_models::{AccountListItemViewModel, AccountVerifyViewModel};
 use anyhow::{Context, Result};
+use asset_core::application::AppError;
 use asset_service::accounts::params::{AccountListParams, AccountVerifyParams};
-use asset_core::application::{AppError};
+use asset_service::AppService;
 
 pub struct AccountOperations<'a> {
     app_service: &'a AppService,

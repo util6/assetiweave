@@ -14,7 +14,7 @@ impl AppService {
         }
 
         if snapshot.kind == asset_core::infrastructure::tasks::TaskKind::Memory {
-            self.retry_memory_task(asset_core::application::MemoryTaskRetryParams {
+            self.retry_memory_task(crate::memory::MemoryTaskRetryParams {
                 task_id: params.task_id.clone(),
             })
             .await?;

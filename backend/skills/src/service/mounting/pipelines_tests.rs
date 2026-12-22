@@ -1,11 +1,11 @@
-use crate::service::mounting::mounts::BatchMountWorkflowInput;
-use crate::service::mounting::types::TargetProfileInput;
-use crate::service::prelude::*;
 use crate::domain::{
     AppKind, AssetKind, DeploymentStrategy, PhysicalMountStateDto, RehydrateParams, Source,
     SourceKind, SourceOrigin, SourceScannerKind,
 };
 use crate::infra::tasks::{stages, StageStatus, TaskState};
+use crate::service::mounting::mounts::BatchMountWorkflowInput;
+use crate::service::mounting::types::TargetProfileInput;
+use crate::service::prelude::*;
 use std::fs;
 use uuid::Uuid;
 
@@ -58,12 +58,9 @@ async fn mounting_migrate_and_rehydrate_pipelines_report_three_adr_stages() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    crate::store::upsert_source_sqlx(
-        service.db.pool(),
-        &fixture_source("src-pipe", &src_dir),
-    )
-    .await
-    .unwrap();
+    crate::store::upsert_source_sqlx(service.db.pool(), &fixture_source("src-pipe", &src_dir))
+        .await
+        .unwrap();
     let catalog = service.scan_skill_sources().await.unwrap();
     let alpha = catalog
         .iter()
@@ -80,8 +77,16 @@ async fn mounting_migrate_and_rehydrate_pipelines_report_three_adr_stages() {
             target_provider_id: Some("antigravity".to_string()),
             target_paths: Some(vec![root.join("ag-skills").to_string_lossy().to_string()]),
             deployment_strategy: Some(DeploymentStrategy::ManifestReference),
-            manifest_path: Some(root.join("gemini/skills.json").to_string_lossy().to_string()),
-            projection_path: Some(root.join("proj/ag.skills.json").to_string_lossy().to_string()),
+            manifest_path: Some(
+                root.join("gemini/skills.json")
+                    .to_string_lossy()
+                    .to_string(),
+            ),
+            projection_path: Some(
+                root.join("proj/ag.skills.json")
+                    .to_string_lossy()
+                    .to_string(),
+            ),
             ..Default::default()
         })
         .await
@@ -110,12 +115,7 @@ async fn mounting_migrate_and_rehydrate_pipelines_report_three_adr_stages() {
 
     // 2. Skill batch unmount pipeline
     let h2 = service
-        .start_skill_batch_mount_pipeline(
-            vec![alpha.id.clone()],
-            vec![ag.id.clone()],
-            false,
-            false,
-        )
+        .start_skill_batch_mount_pipeline(vec![alpha.id.clone()], vec![ag.id.clone()], false, false)
         .unwrap();
     let snap2 = h2
         .wait_until_finished(service.runtime.task_runtime())

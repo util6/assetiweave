@@ -37,6 +37,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/brand_icons/", crate: "brand_icons" },
   { prefix: "backend/skills/", crate: "skills" },
   { prefix: "backend/accounts/", crate: "accounts" },
+  { prefix: "backend/conversations/", crate: "conversations" },
   { prefix: "backend/asset_service/", crate: "asset_service" },
   { prefix: "backend/cli/", crate: "cli" },
   { prefix: "desktop/", crate: "assetiweave" },
@@ -53,6 +54,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "brand_icons",
   "skills",
   "accounts",
+  "conversations",
   "asset_service",
   "cli",
   "assetiweave",
@@ -389,7 +391,7 @@ const CLI_SCRIPT_FILES = new Set([
 ]);
 
 const SURFACE_CONTRACT_FILES = new Set([
-  "cli/internal/schema/contract.json",
+  "backend/cli/schema/contract.json",
   "agent-docs/generated/surface-matrix.md",
   "scripts/surface-matrix-exemptions.txt",
   "scripts/gen-surface-matrix.py",
@@ -606,6 +608,7 @@ const RUST_DOMAIN_RULES = [
   {
     domain: "conversations",
     patterns: [
+      /^backend\/conversations\//,
       /^backend\/asset_core\/src\/(?:application|domain|store|infrastructure)\/conversations\//,
       /^backend\/asset_core\/src\/store\/conversation_/,
       /^backend\/asset_core\/src\/infrastructure\/search\//,
@@ -620,6 +623,7 @@ const RUST_DOMAIN_RULES = [
   {
     domain: "memory",
     patterns: [
+      /^backend\/asset_service\/src\/memory\//,
       /^backend\/asset_core\/src\/(?:application|domain|store|infrastructure)\/memory\//,
       /^backend\/asset_core\/tests\/integration_tests\/adversarial_memory_/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/memory/,

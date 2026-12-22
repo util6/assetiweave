@@ -7,9 +7,9 @@
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{CursorRef, DisabledAccountRef, PollRequest, PollResponse, SyncConfig};
 use super::service::WebBridgeService;
-use asset_core::application::conversations::conversation_sync_support::is_web_record_adapter;
-use asset_core::application::{AppError, AppResult};
 use crate::accounts::{AccountDomain, AccountListFilter, AccountStatus};
+use crate::conversations::is_web_record_adapter;
+use asset_core::application::{AppError, AppResult};
 use asset_core::infrastructure::web_bridge::CompanionSyncTask;
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -32,10 +32,9 @@ impl WebBridgeService {
         let pool = self.kernel.pool();
         let _tenant_id = "default";
         let enablement = self.conversations.load_plugin_enablement().await?;
-        let adapters =
-            asset_core::application::conversations::conversation_storage::list_adapters(pool)
+        let adapters = crate::conversations::list_adapters(pool)
             .await
-            .map_err(asset_core::application::conversations::conversation_adapters::conversation_storage_error)?;
+            .map_err(crate::conversations::conversation_storage_error)?;
 
         let supported_filter: Option<BTreeSet<String>> = supported_sites.map(|sites| {
             sites
@@ -92,12 +91,7 @@ impl WebBridgeService {
             if !enabled_set.contains(config.site_id.as_str()) {
                 continue;
             }
-            let source =
-                asset_core::application::conversations::conversation_streams::load_source(
-                    pool,
-                    &config.source_id,
-                )
-                .await?;
+            let source = crate::conversations::load_source(pool, &config.source_id).await?;
             let cursor = source.as_ref().and_then(super::ingest::companion_cursor);
             cursors.push(CursorRef {
                 site_id: config.site_id.clone(),

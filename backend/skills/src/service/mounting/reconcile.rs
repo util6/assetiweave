@@ -4,18 +4,16 @@ use super::profile_ops::{
     load_target_profile_sqlx, load_target_profiles_sqlx, upsert_target_profile_sqlx,
 };
 use super::targeting::{resolve_link_target, same_path};
-use crate::service::catalog::SkillsService;
-use crate::service::prelude::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::{
     Asset, DeploymentStrategy, MigrateTargetToManifestResult, PhysicalMountState, Source,
     TargetProfile, TargetReconcileResult,
 };
 use crate::infra::host_filesystem::HostFilesystem;
-use crate::infra::path_utils::{
-    app_home_dir, expand_path, normalize_std_path_for_storage,
-};
+use crate::infra::path_utils::{app_home_dir, expand_path, normalize_std_path_for_storage};
 use crate::infra::scanner::skill_paths::resolve_asset_path;
+use crate::service::catalog::SkillsService;
+use crate::service::prelude::*;
+use crate::service::{AppError, AppResult};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,8 +50,7 @@ impl SkillsService {
             } else {
                 "partial_conflicts"
             };
-            crate::store::update_target_reconcile_status_sqlx(pool, &target.id, status)
-                .await?;
+            crate::store::update_target_reconcile_status_sqlx(pool, &target.id, status).await?;
         }
         Ok(result)
     }
@@ -66,8 +63,7 @@ impl SkillsService {
         let targets = load_target_profiles_sqlx(pool).await?;
         let all_assets = crate::store::load_assets_sqlx(pool, None).await?;
         let all_sources = crate::store::load_sources_sqlx(pool).await?;
-        let enabled_mounts =
-            crate::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
+        let enabled_mounts = crate::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
 
         let mut mount_map: HashMap<String, Vec<_>> = HashMap::new();
         for mount in enabled_mounts {
@@ -93,10 +89,7 @@ impl SkillsService {
                 } else {
                     "partial_conflicts"
                 };
-                crate::store::update_target_reconcile_status_sqlx(
-                    pool, &target.id, status,
-                )
-                .await?;
+                crate::store::update_target_reconcile_status_sqlx(pool, &target.id, status).await?;
             }
             results.push(result);
         }
@@ -203,8 +196,7 @@ impl SkillsService {
                     .await?;
                 }
             }
-            crate::store::update_target_reconcile_status_sqlx(pool, &next_target.id, "ok")
-                .await?;
+            crate::store::update_target_reconcile_status_sqlx(pool, &next_target.id, "ok").await?;
 
             // 4. Only now remove verified managed legacy symlinks.
             for symlink_path in &scan.managed_symlinks {

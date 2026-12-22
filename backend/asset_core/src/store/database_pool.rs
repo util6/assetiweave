@@ -280,7 +280,7 @@ fn write_pool_options(db_path: &Path, profile: DatabasePoolProfile) -> SqliteCon
     }
 }
 
-pub(super) async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
+pub async fn connect_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     SqlitePoolOptions::new()
         .max_connections(5)
         .connect_with(sqlite_pool_options(db_path))
@@ -538,7 +538,9 @@ pub async fn open_migrated_database_with_hooks(
     hooks: &[&dyn super::database::MigrationHook],
 ) -> StoreResult<Database> {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(template_pool) = super::test_support::try_open_template_pool(db_path).await? {
+    if let Some(template_pool) =
+        super::test_support::try_open_template_pool_with_hooks(db_path, hooks).await?
+    {
         template_pool.close().await;
         let write_pool = connect_write_pool(db_path, profile).await?;
         let read_pool = connect_read_pool(db_path, profile).await?;

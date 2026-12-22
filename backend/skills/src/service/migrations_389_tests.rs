@@ -10,8 +10,9 @@ use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Row, SqlitePool};
 
 /// #389 迁移原文；测试通过与迁移注册完全相同的 SQL 文本执行。
-const MIGRATION_389_SQL: &str =
-    include_str!("../../../asset_core/migrations/20261208000001_fix_builtin_target_profile_anchors.sql");
+const MIGRATION_389_SQL: &str = include_str!(
+    "../../../asset_core/migrations/20261208000001_fix_builtin_target_profile_anchors.sql"
+);
 
 /// 真实 `profiles` 表形状（`assets` 目录族经 20260627000002 收敛为
 /// `(tenant_id, id, payload)`），逐字对齐。

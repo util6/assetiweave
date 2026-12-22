@@ -121,16 +121,10 @@ async fn upsert_asset_group_tx(
     Ok(())
 }
 
-async fn bump_skills_revision_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-) -> StoreResult<()> {
+async fn bump_skills_revision_tx(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> StoreResult<()> {
     // ADR-0025 / ADR-0028: skill-group writes are `skills` writes; bump once in the
     // same transaction so a rolled-back write never moves the revision.
-    crate::store::bump_state_revision_sqlx(
-        tx,
-        crate::domain::StateDomain::Skills,
-    )
-    .await?;
+    crate::store::bump_state_revision_sqlx(tx, crate::domain::StateDomain::Skills).await?;
     Ok(())
 }
 
@@ -288,9 +282,7 @@ async fn load_asset_groups_by_kind_sqlx(
     if kind != AssetKind::Skill {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query(sql::LIST_ASSET_GROUPS)
-        .fetch_all(pool)
-        .await?;
+    let rows = sqlx::query(sql::LIST_ASSET_GROUPS).fetch_all(pool).await?;
     rows.iter().map(map_sqlx_asset_group_row).collect()
 }
 

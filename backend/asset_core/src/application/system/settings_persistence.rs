@@ -180,4 +180,3 @@ pub async fn load_or_import_app_settings_with_home_sqlx(
     store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &imported).await?;
     Ok(imported)
 }
-

@@ -1,16 +1,22 @@
-use asset_core::application::conversations::conversation_cleanup::ConversationCleanupReport;
-use asset_core::application::conversations::conversation_cleanup_candidates::ConversationCleanupCandidateReport;
-use asset_core::application::conversations::conversation_merge::ConversationDatabaseMergeReport;
-use asset_core::application::conversations::{UsageDashboardDto, UsageDashboardFilter};
+use crate::conversations::{
+    ConversationBlockDetail, ConversationBlockGetParams, ConversationBlockListParams,
+    ConversationBlockLocator, ConversationCardDetail, ConversationCardGetParams,
+    ConversationCleanupCandidateParams, ConversationCleanupCandidateReport,
+    ConversationCleanupParams, ConversationCleanupReport, ConversationDataAuditParams,
+    ConversationDataRepairParams, ConversationDataRollbackParams, ConversationDatabaseMergeParams,
+    ConversationDatabaseMergeReport, ConversationIncrementalSearchParams, ConversationOutline,
+    ConversationOutlineDetailLevel, ConversationOutlineParams,
+    ConversationPartTranslationUpdateParams, ConversationSearchIndexRebuildReport,
+    ConversationSearchIndexStatus, ConversationSearchParams, ConversationSearchResult,
+    ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
+    ConversationSessionDetail, ConversationSessionExportParams, ConversationSessionGetParams,
+    ConversationSessionListItem, ConversationSessionListParams, ConversationSessionOutlineParams,
+    ConversationTurnDetail, ConversationTurnGetParams, ConversationTurnListParams,
+    UsageDashboardDto, UsageDashboardFilter,
+};
+use crate::AppService;
 use asset_core::application::prelude::*;
 use asset_core::application::AppResult;
-use crate::AppService;
-use asset_core::domain::conversations::{
-    ConversationBlockDetail, ConversationBlockLocator, ConversationCardDetail, ConversationOutline,
-    ConversationOutlineDetailLevel, ConversationSearchIndexRebuildReport,
-    ConversationSearchIndexStatus, ConversationSessionDetail, ConversationSessionListItem,
-    ConversationTurnDetail,
-};
 use asset_core::infrastructure::tasks::TaskHandle;
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;

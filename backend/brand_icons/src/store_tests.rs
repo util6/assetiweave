@@ -1,7 +1,7 @@
 use super::*;
-use asset_core::domain::StateDomain;
 use crate::domain::BrandIconSource;
 use crate::test_support::create_test_pool;
+use asset_core::domain::StateDomain;
 
 const TENANT: &str = "default";
 

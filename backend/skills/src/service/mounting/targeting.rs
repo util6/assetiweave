@@ -1,6 +1,6 @@
-use crate::service::{AppError, AppResult};
 use crate::domain::{Asset, AssetFormat, PhysicalMountState, TargetProfile};
 use crate::infra::path_utils::{expand_path, hash_path};
+use crate::service::{AppError, AppResult};
 use std::{
     fs::{self, Metadata},
     io::ErrorKind,
@@ -76,9 +76,11 @@ fn inspect_symlink_mount_at_dir(
     if !raw_source.exists() {
         let linked_source = fs::symlink_metadata(&target_path).ok().and_then(|meta| {
             if meta.file_type().is_symlink() {
-                fs::read_link(&target_path)
-                    .ok()
-                    .map(|linked| resolve_link_target(&target_path, &linked).to_string_lossy().to_string())
+                fs::read_link(&target_path).ok().map(|linked| {
+                    resolve_link_target(&target_path, &linked)
+                        .to_string_lossy()
+                        .to_string()
+                })
             } else {
                 None
             }
@@ -212,8 +214,7 @@ pub(crate) fn resolve_link_target(link_path: &Path, linked_path: &Path) -> PathB
 }
 
 pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
-    crate::infra::host_filesystem::HostFilesystem::current()
-        .same_path(left, right)
+    crate::infra::host_filesystem::HostFilesystem::current().same_path(left, right)
 }
 
 pub fn canonical_source_path(asset: &Asset) -> AppResult<PathBuf> {

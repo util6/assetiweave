@@ -1,6 +1,6 @@
-use asset_service::AppService;
 use asset_core::domain::memory::{MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload};
 use asset_core::infrastructure::memory::storage::MemoryStorage;
+use asset_service::AppService;
 use std::fs;
 use std::path::PathBuf;
 use tokio::sync::Mutex;
@@ -31,12 +31,10 @@ impl TestHarness {
     }
 
     async fn create_service(&self) -> AppService {
-        let runtime = AppService::bootstrap_runtime(
-            self.db_path.clone(),
-            asset_service::RuntimeRole::Cli,
-        )
-        .await
-        .unwrap();
+        let runtime =
+            AppService::bootstrap_runtime(self.db_path.clone(), asset_service::RuntimeRole::Cli)
+                .await
+                .unwrap();
         AppService::from_runtime(&runtime)
     }
 

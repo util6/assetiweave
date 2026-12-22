@@ -1,7 +1,7 @@
 use clap::{Args, Subcommand};
 
 use super::time_filter::TimeFilterArgs;
-use asset_core::application::ConversationNoisePolicyParams;
+use asset_service::conversations::ConversationNoisePolicyParams;
 
 // `data candidates` 与 `data cleanup --category` 共享的噪声 / 宽限期参数。
 //
@@ -239,15 +239,13 @@ pub struct ConversationOutlineArgs {
 }
 
 impl ConversationOutlineArgs {
-    pub fn detail_level(
-        &self,
-    ) -> asset_core::domain::conversations::outline::ConversationOutlineDetailLevel {
+    pub fn detail_level(&self) -> asset_service::conversations::ConversationOutlineDetailLevel {
         if self.prompts {
-            asset_core::domain::conversations::outline::ConversationOutlineDetailLevel::Prompts
+            asset_service::conversations::ConversationOutlineDetailLevel::Prompts
         } else if self.full {
-            asset_core::domain::conversations::outline::ConversationOutlineDetailLevel::Full
+            asset_service::conversations::ConversationOutlineDetailLevel::Full
         } else {
-            asset_core::domain::conversations::outline::ConversationOutlineDetailLevel::Default
+            asset_service::conversations::ConversationOutlineDetailLevel::Default
         }
     }
 }

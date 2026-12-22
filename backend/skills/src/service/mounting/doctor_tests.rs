@@ -1,9 +1,9 @@
-use crate::service::mounting::types::TargetProfileInput;
-use crate::service::prelude::*;
 use crate::domain::{
     AppKind, AssetKind, DeploymentStrategy, GitSyncStatus, Source, SourceKind, SourceOrigin,
     SourceScannerKind, StateDomain,
 };
+use crate::service::mounting::types::TargetProfileInput;
+use crate::service::prelude::*;
 use std::fs;
 use uuid::Uuid;
 
@@ -126,15 +126,27 @@ async fn doctor_detects_all_issue_categories_and_performs_zero_writes() {
     assert_eq!(rev_before, rev_after, "doctor must perform zero DB writes");
     assert!(!report.healthy);
     let categories: Vec<&str> = report.issues.iter().map(|i| i.category.as_str()).collect();
-    assert!(categories.contains(&"missing_local_git_source"), "{categories:?}");
-    assert!(categories.contains(&"unmanaged_app_import"), "{categories:?}");
+    assert!(
+        categories.contains(&"missing_local_git_source"),
+        "{categories:?}"
+    );
+    assert!(
+        categories.contains(&"unmanaged_app_import"),
+        "{categories:?}"
+    );
     assert!(categories.contains(&"missing_inherits"), "{categories:?}");
-    assert!(categories.contains(&"legacy_symlink_residual"), "{categories:?}");
+    assert!(
+        categories.contains(&"legacy_symlink_residual"),
+        "{categories:?}"
+    );
 
     // 4. Delete projection_path after restoring inherits -> broken_mount must still report unhealthy
     service.reconcile_target(&ag.id, false).await.unwrap();
     let _ = fs::remove_file(legacy_dir.join("alpha-legacy"));
-    let reconciled_report = service.diagnose_skill_health().await.expect("reconciled doctor");
+    let reconciled_report = service
+        .diagnose_skill_health()
+        .await
+        .expect("reconciled doctor");
     assert!(
         !reconciled_report
             .issues
@@ -143,7 +155,10 @@ async fn doctor_detects_all_issue_categories_and_performs_zero_writes() {
         "{reconciled_report:?}"
     );
     fs::remove_file(&projection_path).unwrap();
-    let missing_proj = service.diagnose_skill_health().await.expect("missing proj doctor");
+    let missing_proj = service
+        .diagnose_skill_health()
+        .await
+        .expect("missing proj doctor");
     assert!(!missing_proj.healthy, "{missing_proj:?}");
     assert!(missing_proj.issues.iter().any(|i| {
         i.target_id.as_deref() == Some(ag.id.as_str()) && i.category == "broken_mount"

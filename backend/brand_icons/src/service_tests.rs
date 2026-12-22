@@ -1,7 +1,7 @@
 use super::*;
+use crate::domain::BrandIconSource;
 use crate::test_support::AppService;
 use asset_core::domain::StateDomain;
-use crate::domain::BrandIconSource;
 use std::fs;
 use uuid::Uuid;
 
@@ -166,4 +166,3 @@ async fn set_and_reset_override_enforce_sanitization_priority_and_settings_revis
     drop(service);
     fs::remove_dir_all(root).ok();
 }
-

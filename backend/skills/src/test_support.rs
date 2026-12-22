@@ -93,7 +93,11 @@ async fn bootstrap_host(db_path: PathBuf) -> AppResult<Arc<TestRuntime>> {
         initial_settings,
     );
     let skills = SkillsRuntime::new(
-        kernel.db_path().parent().unwrap_or_else(|| std::path::Path::new(".")).join("target-providers"),
+        kernel
+            .db_path()
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("target-providers"),
         catalog,
     );
     Ok(Arc::new(TestRuntime { kernel, skills }))
@@ -160,10 +164,8 @@ impl AppService {
 
 /// Create a fresh migrated SQLite pool for isolated store tests.
 pub async fn create_test_pool() -> sqlx::SqlitePool {
-    let dir = std::env::temp_dir().join(format!(
-        "assetiweave-skills-store-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("assetiweave-skills-store-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     asset_core::store::open_migrated_pool(&dir.join("app.db"))
         .await

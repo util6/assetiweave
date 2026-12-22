@@ -18,7 +18,7 @@ impl std::fmt::Display for AppErrorView {
 }
 
 /// 无堆分配判断 `Display` 输出是否与目标字符串完全一致。
-pub(crate) fn display_eq(value: &impl std::fmt::Display, expected: &str) -> bool {
+pub fn display_eq(value: &impl std::fmt::Display, expected: &str) -> bool {
     use std::fmt::Write;
     struct MatchWriter<'a>(&'a str);
     impl Write for MatchWriter<'_> {

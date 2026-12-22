@@ -9,6 +9,7 @@ import { isExplicitlyTestOnlyRustFile, walkRustFiles } from "./rust-test-files.m
 
 const BACKEND_SCAN_ROOTS = [
   "backend/asset_core/src",
+  "backend/conversations/src",
   "backend/agent_engine/src",
   "backend/agent_providers/src",
   "backend/agent_contracts/src",

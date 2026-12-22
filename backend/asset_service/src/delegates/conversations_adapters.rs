@@ -1,30 +1,29 @@
-use asset_core::application::conversations::conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus;
-use asset_core::application::conversations::conversation_plugin_enablement::ConversationAdapterEnablement;
-#[cfg(test)]
-use asset_core::application::conversations::conversation_plugin_enablement::PluginEnablement;
-use asset_core::application::conversations::conversation_script_catalog::{
-    ConversationAdapterPackageCatalogEntry, ConversationAdapterPackageChangePreflight,
-    ConversationAdapterPackageInspection, ConversationScriptCatalogEntry,
-};
-#[cfg(test)]
-use asset_core::application::conversations::conversation_sync_pipeline::ConversationSyncOptions;
-use asset_core::application::conversations::{
-    ConversationAdapterRuntimeStatus, ConversationCommandProjection,
-    ConversationCommandProjectionParams, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
+use crate::conversations::{
+    ConversationAdapter, ConversationAdapterCatalogRefreshParams,
+    ConversationAdapterCatalogRelease, ConversationAdapterEnablement,
+    ConversationAdapterLocalRegisterParams, ConversationAdapterPackage,
+    ConversationAdapterPackageCatalogEntry, ConversationAdapterPackageCatalogParams,
+    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeParams,
+    ConversationAdapterPackageChangePreflight, ConversationAdapterPackageInspectParams,
+    ConversationAdapterPackageInspection, ConversationAdapterPackageInstallParams,
+    ConversationAdapterPackageReleaseListParams, ConversationAdapterPackageUninstallParams,
+    ConversationAdapterPackageUpdateCheckParams, ConversationAdapterPackageUpdatePolicyParams,
+    ConversationAdapterPackageUpdateStatus, ConversationAdapterPackageVersion,
+    ConversationAdapterPackageVersionChangeParams, ConversationAdapterRuntimeStatus,
+    ConversationAdapterUnregisterParams, ConversationAdapterWorkspaceUpgradeParams,
+    ConversationCommandProjection, ConversationCommandProjectionParams, ConversationRecordKind,
+    ConversationScriptCatalogEntry, ConversationScriptCatalogParams,
+    ConversationScriptInstallParams, ConversationStream, ConversationSyncParams,
+    ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
-    ExternalAdapterValidateParams, ExternalAdapterValidationResult,
+    ExternalAdapterValidateParams, ExternalAdapterValidationResult, LegacyReprojectionReport,
 };
+#[cfg(test)]
+use crate::conversations::{ConversationSyncOptions, PluginEnablement};
+use crate::AppService;
 use asset_core::application::prelude::*;
 use asset_core::application::AppResult;
-use crate::AppService;
-use asset_core::domain::conversations::{
-    ConversationAdapter, ConversationAdapterCatalogRelease, ConversationAdapterPackage,
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageVersion,
-    ConversationRecordKind, ConversationStream,
-};
-use asset_core::infrastructure::conversations::ExternalAdapterProgressListener;
 use asset_core::infrastructure::tasks::TaskHandle;
-use asset_core::store::LegacyReprojectionReport;
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;

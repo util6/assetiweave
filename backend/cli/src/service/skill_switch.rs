@@ -6,7 +6,10 @@
 //! 同名冲突在预览/执行前均整批原子拒绝并映射为 `NAME_CONFLICT`。
 
 use anyhow::{Context, Result};
-use asset_service::skills::{Asset, AssetMountStatus, SkillGroupExclusiveMountError, SkillGroupExclusiveMountPreview, TargetProfile};
+use asset_service::skills::{
+    Asset, AssetMountStatus, SkillGroupExclusiveMountError, SkillGroupExclusiveMountPreview,
+    TargetProfile,
+};
 use std::collections::{HashMap, HashSet};
 
 use crate::error::CliError;

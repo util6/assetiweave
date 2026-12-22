@@ -1,11 +1,11 @@
+use crate::brand_icons::BrandIconRegistryView;
 use crate::brand_icons::{
     AcpMarketIconCandidate, IconRegistrySourceView, ResetBrandIconOverrideParams,
     SetBrandIconOverrideParams,
 };
+use crate::AppService;
 use asset_core::application::system::TaskView;
 use asset_core::application::AppResult;
-use crate::AppService;
-use crate::brand_icons::BrandIconRegistryView;
 #[cfg(test)]
 use asset_core::infrastructure::tasks::TaskHandle;
 #[cfg(test)]

@@ -2,11 +2,11 @@ use sqlx::SqlitePool;
 use std::path::PathBuf;
 
 pub use super::mount_symlinks::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::{Asset, AssetKind, Source, SourceOrigin};
 use crate::domain::mounting::{
     AssetMount, AssetMountUpdateResult, DeploymentStrategy, TargetProfile,
 };
+use crate::service::{AppError, AppResult};
 
 pub async fn set_asset_mount_record(
     pool: &SqlitePool,
@@ -23,20 +23,14 @@ pub async fn set_asset_mount_record(
 
     let (asset, source, profile) = load_mount_target_sqlx(pool, asset_id, profile_id).await?;
     let default_strategy = validate_mount_target(&source, &profile)?;
-    let inspection =
-        crate::service::mounting::targeting::inspect_mount(&profile, &asset)?;
+    let inspection = crate::service::mounting::targeting::inspect_mount(&profile, &asset)?;
     let is_manifest_target = matches!(
         profile.deployment_strategy,
         DeploymentStrategy::ManifestReference | DeploymentStrategy::ConfigMerge
     );
-    if matches!(
-        inspection.state,
-        crate::domain::PhysicalMountState::Mounted
-    ) || (is_manifest_target
-        && matches!(
-            inspection.state,
-            crate::domain::PhysicalMountState::Broken
-        ))
+    if matches!(inspection.state, crate::domain::PhysicalMountState::Mounted)
+        || (is_manifest_target
+            && matches!(inspection.state, crate::domain::PhysicalMountState::Broken))
     {
         return unmount_asset_mount_record(pool, asset_id, profile_id)
             .await
@@ -44,14 +38,9 @@ pub async fn set_asset_mount_record(
     }
 
     let strategy_to_save = strategy.unwrap_or(default_strategy);
-    let result = crate::store::set_asset_mount_sqlx(
-        pool,
-        asset_id,
-        profile_id,
-        enabled,
-        strategy_to_save,
-    )
-    .await;
+    let result =
+        crate::store::set_asset_mount_sqlx(pool, asset_id, profile_id, enabled, strategy_to_save)
+            .await;
     match &result {
         Ok(_) => {
             tracing::info!(
@@ -126,8 +115,7 @@ pub async fn mount_preloaded_asset_mount_record(
             )));
         }
 
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+        let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
         match inspection.state {
             crate::domain::PhysicalMountState::Mounted => {
                 let inspection = repair_mounted_symlink_to_real_source(asset, profile, inspection)?;
@@ -149,12 +137,8 @@ pub async fn mount_preloaded_asset_mount_record(
 
         let target_path = PathBuf::from(&inspection.target_path);
         create_mount_symlink(asset, profile, &target_path)?;
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(profile, asset)?;
-        if !matches!(
-            inspection.state,
-            crate::domain::PhysicalMountState::Mounted
-        ) {
+        let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+        if !matches!(inspection.state, crate::domain::PhysicalMountState::Mounted) {
             remove_created_mount_symlink(&target_path).ok();
             return Err(AppError::Conflict(format!(
                 "mount verification failed for {asset_id} on {profile_id}: {}",
@@ -230,13 +214,9 @@ pub async fn unmount_preloaded_asset_mount_record(
             return unmount_manifest_reference_record(pool, asset, profile).await;
         }
 
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+        let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
         let target_path = PathBuf::from(&inspection.target_path);
-        let removed_link = matches!(
-            inspection.state,
-            crate::domain::PhysicalMountState::Mounted
-        );
+        let removed_link = matches!(inspection.state, crate::domain::PhysicalMountState::Mounted);
 
         match inspection.state {
             crate::domain::PhysicalMountState::Mounted => {
@@ -253,8 +233,7 @@ pub async fn unmount_preloaded_asset_mount_record(
             }
         }
 
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+        let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
         if !matches!(
             inspection.state,
             crate::domain::PhysicalMountState::NotMounted
@@ -318,10 +297,7 @@ pub async fn load_mount_asset_and_profile_sqlx(
     let asset = crate::store::load_asset_sqlx(pool, asset_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("asset not found: {asset_id}")))?;
-    let profile =
-        crate::service::mounting::profile_ops::load_target_profile_sqlx(
-            pool, profile_id,
-        )
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
     Ok((asset, profile))
@@ -334,10 +310,7 @@ pub async fn load_batch_mount_inputs_sqlx(
 ) -> AppResult<(Vec<Asset>, Vec<Source>, TargetProfile)> {
     let assets = crate::store::load_assets_sqlx(pool, None).await?;
     let sources = crate::store::load_sources_sqlx(pool).await?;
-    let profile =
-        crate::service::mounting::profile_ops::load_target_profile_sqlx(
-            pool, profile_id,
-        )
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
     Ok((assets, sources, profile))
@@ -354,16 +327,16 @@ async fn load_mount_target_sqlx(
     let source = crate::store::load_source_sqlx(pool, &asset.source_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("source not found: {}", asset.source_id)))?;
-    let profile =
-        crate::service::mounting::profile_ops::load_target_profile_sqlx(
-            pool, profile_id,
-        )
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
     Ok((asset, source, profile))
 }
 
-pub(super) fn validate_immediate_mount_support(asset: &Asset, profile: &TargetProfile) -> AppResult<()> {
+pub(super) fn validate_immediate_mount_support(
+    asset: &Asset,
+    profile: &TargetProfile,
+) -> AppResult<()> {
     if !profile.enabled {
         return Err(AppError::Validation(format!(
             "profile is disabled: {}",
@@ -389,10 +362,7 @@ async fn persist_verified_mount(
     profile: &TargetProfile,
     strategy: DeploymentStrategy,
 ) -> AppResult<AssetMount> {
-    Ok(
-        crate::store::persist_verified_mount_sqlx(pool, &asset.id, &profile.id, strategy)
-            .await?,
-    )
+    Ok(crate::store::persist_verified_mount_sqlx(pool, &asset.id, &profile.id, strategy).await?)
 }
 
 async fn persist_verified_unmount(

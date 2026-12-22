@@ -1,9 +1,9 @@
 pub mod manifest_driver;
 pub mod symlink_driver;
 
+use crate::domain::{Asset, DeploymentStrategy, Source, TargetProfile, TargetReconcileResult};
 use crate::service::mounting::targeting::MountInspection;
 use crate::service::AppResult;
-use crate::domain::{Asset, DeploymentStrategy, Source, TargetProfile, TargetReconcileResult};
 
 pub trait MountDriver: Send + Sync {
     /// Strictly read-only physical state inspection (must never mutate disk).

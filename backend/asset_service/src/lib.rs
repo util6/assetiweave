@@ -8,14 +8,15 @@
 mod bootstrap;
 mod database_space;
 mod delegates;
+mod host;
+pub mod memory;
+mod service;
+mod settings;
+mod shutdown;
 #[path = "delegates/skills_catalog.rs"]
 mod skills_catalog_delegate;
 #[path = "delegates/skills_mounting.rs"]
 mod skills_mounting_delegate;
-mod host;
-mod service;
-mod settings;
-mod shutdown;
 mod state_revisions;
 mod system;
 mod task_retry;
@@ -24,7 +25,9 @@ pub mod web_bridge;
 pub mod workbench;
 
 pub use asset_core::application::{AppError, AppResult};
-pub use host::{current_process_runtime, install_process_runtime, AppHost, AppRuntime, RuntimeRole};
+pub use host::{
+    current_process_runtime, install_process_runtime, AppHost, AppRuntime, RuntimeRole,
+};
 pub use service::AppService;
 
 /// 内核运行时视界（零业务 `KernelRuntime` 及运行时配置）。
@@ -35,60 +38,60 @@ pub mod kernel {
     pub use asset_core::store::Database;
 }
 
-/// 品牌图标纵切能力（T08 前暂由 `asset_core` 承载）。
+/// 品牌图标纵切能力（ADR-0029 / T08）。
 pub mod brand_icons {
     pub use ::brand_icons::{
+        migrate_legacy_shortcut_icons_once, seed_builtin_brand_icons_on_startup,
         AcpMarketIconCandidate, BrandIconCatalogEntry, BrandIconEntry, BrandIconOverride,
         BrandIconRegistryView, BrandIconSource, BrandIconsService, IconRegistrySourceView,
         LegacyShortcutIconRow, ResetBrandIconOverrideParams, SetBrandIconOverrideParams,
-        SetIconRegistrySourceParams, migrate_legacy_shortcut_icons_once,
-        seed_builtin_brand_icons_on_startup,
+        SetIconRegistrySourceParams,
     };
 }
 
 pub mod skills {
     pub use ::skills::{
-        compute_skill_metadata, detect_format_from_extension, extract_description_from_text,
-        normalize_markdown_text, normalize_skill_slug, parse_skill_frontmatter, stable_asset_id,
-        AppOverview, Asset, AssetFormat, AssetKind, CatalogAsset, GitRepositoryInfo,
-        GitSyncStatus, ParsedSkillFrontmatter, RehydrateMode, RehydrateParams, RehydrateResult,
-        RehydrateSourceOutcome, RehydrateUpstreamOutcome, skill_backup_root_with_home_sqlx, SkillBackupAssetStatus,
-        SkillBackupSettings, SkillBackupState, SkillInvocationMode, SkillMetadata,
-        SkillRemoteSource, Source, SourceKind, SourceOrigin, SourceProbeCandidate,
-        SourceProbeResult, SourceScannerKind, SYSTEM_SKILL_SOURCE_ID, SKILL_BYTE_BUDGET_LIMIT,
-        SKILL_LINE_BUDGET_LIMIT, SKILL_PRELOAD_BYTE_BUDGET_LIMIT, AppKind, AppShortcut,
-        ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult, AssetGroup,
-        AssetGroupDetail, AssetGroupIconPath, AssetGroupIconSvg, AssetGroupMemberOrigin,
-        AssetGroupMountError, AssetGroupResolvedMember, AssetGroupRules, AssetMount,
-        AssetMountStatus, AssetMountUpdateResult, AssetNameConflict, AssetNameConflictMember,
-        DeploymentStrategy, MigrateTargetToManifestResult, PhysicalMountState,
-        PhysicalMountStateDto, ProfileSafety, RuleSet, SkillBatchMountOutcome,
+        asset_name_conflict_error, compute_skill_metadata, count_rows_sqlx,
+        detect_asset_name_conflicts, detect_format_from_extension, detect_target_provider,
+        ensure_no_asset_name_conflicts, extract_description_from_text, get_builtin_skill_markdown,
+        install_builtin_skills, latest_scan_status_sqlx, list_builtin_skills,
+        load_app_shortcut_settings_sqlx, normalize_markdown_text, normalize_skill_slug,
+        parse_skill_frontmatter, save_app_shortcuts_sqlx, seed_skill_defaults_sqlx,
+        seed_skill_defaults_with_catalog, skill_backup_root_with_home_sqlx, stable_asset_id,
+        AppKind, AppOverview, AppShortcut, ApplyAssetGroupMountResult,
+        ApplySkillGroupExclusiveMountResult, ApplySkillGroupMountParams, Asset, AssetFormat,
+        AssetGroup, AssetGroupDetail, AssetGroupIconPath, AssetGroupIconSvg, AssetGroupInput,
+        AssetGroupMemberOrigin, AssetGroupMountError, AssetGroupResolvedMember, AssetGroupRules,
+        AssetIdParams, AssetKind, AssetMount, AssetMountStatus, AssetMountUpdateResult,
+        AssetNameConflict, AssetNameConflictMember, AssetProfileParams, AssetRefParams,
+        BatchMountItemError, BatchMountPipelineSummary, BatchMountWorkflowInput,
+        BatchMountWorkflowOutput, BatchMountWorkflowResult, BuiltinSkillInstallResult,
+        BuiltinSkillMetadata, CatalogAsset, CreateProfileParams, CreateSkillGroupParams,
+        CreateSourceParams, DeleteAssetParams, DeploymentStrategy, ExecutionResult,
+        GitRepositoryInfo, GitSourcePullItemOutcome, GitSyncStatus, GroupIdParams, IdParams,
+        ImportSkillParams, ListAssetsParams, MigrateTargetPipelineSummary,
+        MigrateTargetToManifestResult, ParsedSkillFrontmatter, PhysicalMountState,
+        PhysicalMountStateDto, ProbeSourcePathParams, ProfileSafety, RehydrateMode,
+        RehydrateParams, RehydratePipelineSummary, RehydrateResult, RehydrateSourceOutcome,
+        RehydrateUpstreamOutcome, RequiredAssetIdParams, RuleSet, SetAssetMountParams,
+        SetSkillGroupManualMembersParams, SkillAcquireParams, SkillBackupAssetStatus,
+        SkillBackupSettings, SkillBackupState, SkillBackupTaskParams, SkillBatchMountOutcome,
         SkillBatchProfileOutcome, SkillDoctorIssue, SkillDoctorReport,
-        SkillGroupExclusiveMountError, SkillGroupExclusiveMountItem,
-        SkillGroupExclusiveMountPreview, SkillGroupExclusiveMountSkippedItem,
-        SkillGroupUnionMountOutcome, SkillGroupUnionSummary, SkillMountOperationError,
-        TargetPathRule, TargetProfile, TargetProfileDescriptor, TargetReconcileResult,
-        TargetScope, detect_target_provider, TargetCatalog, get_builtin_skill_markdown,
-        install_builtin_skills, list_builtin_skills, BuiltinSkillInstallResult,
-        BuiltinSkillMetadata, AssetIdParams, AssetRefParams, CreateSourceParams,
-        DeleteAssetParams, ImportSkillParams, ListAssetsParams, ProbeSourcePathParams,
-        RequiredAssetIdParams, SkillAcquireParams, SkillBackupTaskParams, SkillRemoteCheckParams,
-        SkillSearchParams, SkillSearchResult, SourceAddParams, SourceRemoveParams,
-        SourceScanParams, SplitContainerSourceParams, UpdateAssetDescriptionParams,
-        UpdateSkillBackupSettingsParams, UpdateSourceParams, SkillsService, SkillSearchCandidate,
-        GitSourcePullItemOutcome, SourceScanSummary, seed_skill_defaults_sqlx,
-        seed_skill_defaults_with_catalog, MAX_SKILL_FILE_SIZE_BYTES, MEMORY_GENERATION_SKILL_ID,
-        BatchMountItemError, BatchMountWorkflowInput, BatchMountWorkflowOutput,
-        BatchMountWorkflowResult, asset_name_conflict_error, detect_asset_name_conflicts,
-        ensure_no_asset_name_conflicts, ASSET_NAME_CONFLICT_CODE, ApplySkillGroupMountParams,
-        AssetProfileParams, CreateProfileParams, CreateSkillGroupParams, GroupIdParams, IdParams,
-        SetAssetMountParams, SetSkillGroupManualMembersParams, SkillGroupExclusiveMountParams,
-        SkillGroupMountParams, UpdateAppShortcutsParams, UpdateProfileParams,
-        UpdateSkillGroupParams, BatchMountPipelineSummary, MigrateTargetPipelineSummary,
-        RehydratePipelineSummary, AssetGroupInput, ExecutionResult,
-        SkillGroupExclusiveMountInput, SourceInput, TargetProfileInput, SkillsGenerationLibrary,
-        SkillsSourceRootLookup, SkillsRuntime, count_rows_sqlx, latest_scan_status_sqlx,
-        load_app_shortcut_settings_sqlx, save_app_shortcuts_sqlx,
+        SkillGroupExclusiveMountError, SkillGroupExclusiveMountInput, SkillGroupExclusiveMountItem,
+        SkillGroupExclusiveMountParams, SkillGroupExclusiveMountPreview,
+        SkillGroupExclusiveMountSkippedItem, SkillGroupMountParams, SkillGroupUnionMountOutcome,
+        SkillGroupUnionSummary, SkillInvocationMode, SkillMetadata, SkillMountOperationError,
+        SkillRemoteCheckParams, SkillRemoteSource, SkillSearchCandidate, SkillSearchParams,
+        SkillSearchResult, SkillsGenerationLibrary, SkillsRuntime, SkillsService,
+        SkillsSourceRootLookup, Source, SourceAddParams, SourceInput, SourceKind, SourceOrigin,
+        SourceProbeCandidate, SourceProbeResult, SourceRemoveParams, SourceScanParams,
+        SourceScanSummary, SourceScannerKind, SplitContainerSourceParams, TargetCatalog,
+        TargetPathRule, TargetProfile, TargetProfileDescriptor, TargetProfileInput,
+        TargetReconcileResult, TargetScope, UpdateAppShortcutsParams, UpdateAssetDescriptionParams,
+        UpdateProfileParams, UpdateSkillBackupSettingsParams, UpdateSkillGroupParams,
+        UpdateSourceParams, ASSET_NAME_CONFLICT_CODE, MAX_SKILL_FILE_SIZE_BYTES,
+        MEMORY_GENERATION_SKILL_ID, SKILL_BYTE_BUDGET_LIMIT, SKILL_LINE_BUDGET_LIMIT,
+        SKILL_PRELOAD_BYTE_BUDGET_LIMIT, SYSTEM_SKILL_SOURCE_ID,
     };
 }
 
@@ -104,21 +107,179 @@ pub mod accounts {
         AccountListParams, AccountSetEnabledParams, AccountStatus, AccountUpdateParams,
         AccountVerifyParams, AccountVerifyResult, AccountView, AccountsService, CredentialCookie,
         CredentialCookieJar, OAuthCredential, ResolvedWebBindingContext, WebAccountCreateParams,
-        WebSyncSourceRebindHook,
-        WebBrowserEngine, WebSyncAccountConfig, ACCOUNT_CREDENTIALS_DIR_NAME,
-        ACCOUNT_CREDENTIAL_SCHEMA_VERSION, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
+        WebBrowserEngine, WebSyncAccountConfig, WebSyncSourceRebindHook,
+        ACCOUNT_CREDENTIALS_DIR_NAME, ACCOUNT_CREDENTIAL_SCHEMA_VERSION,
+        DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
     };
 }
 
-/// Conversations 纵切能力（T11 前暂由 `asset_core` 承载）。
+/// Conversations 纵切能力（ADR-0029 / T11）。
 pub mod conversations {
-    pub use asset_core::application::conversations;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use ::conversations::test_support;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use ::conversations::test_support::{ConversationSyncOptions, TieredFetchOutcome};
+
+    pub use ::conversations::{
+        activate_conversation_adapter_package_sqlx, activate_conversation_adapter_workspace_sqlx,
+        adapter_runtime_content_hash, available_layer_ids,
+        bump_conversation_search_source_revision_sqlx_tx, cleanup_old_generations,
+        cleanup_old_generations_at, cleanup_orphan_temporary_generations,
+        clear_legacy_conversation_records_for_source_tx, conversation_card_id_fragment,
+        conversation_id_fragment, conversation_id_fragment_len, conversation_id_hex_digest,
+        conversation_id_search_fragment, conversation_id_search_term,
+        conversation_search_index_hash, conversation_search_index_root, conversation_storage_error,
+        count_web_record_sessions_by_source_sqlx, deactivate_conversation_adapter_package_sqlx,
+        decode_turn_doc_row, decode_turn_qa_row, delete_conversation_adapter_package_version_sqlx,
+        delete_conversation_stream_tx, derive_conversation_part_id, derive_conversation_turn_id,
+        derive_part_id, derive_part_id_key, derive_session_id_parts, derive_turn_id,
+        derive_turn_id_key, discover_local_conversation_adapter_packages,
+        discover_managed_conversation_adapters_at, ensure_pricing_ledger_calibrated_sqlx,
+        ensure_reproject_runner_scripts, ensure_shell_command_projector, find_layer,
+        fold_legacy_pseudo_turns, fold_legacy_pseudo_turns_with_meta, format_canonical_session_id,
+        host_os_usernames, import_conversation_sessions_advanced_sqlx,
+        import_conversation_sessions_sqlx, import_web_record_sessions_sqlx,
+        import_web_record_sessions_tx, initialize_plugin_enablements_once_on_startup,
+        install_conversation_adapter_package_from_spec, is_web_record_adapter, list_adapters,
+        list_conversation_adapter_catalog_releases_sqlx,
+        list_conversation_adapter_package_versions_sqlx, list_conversation_adapter_packages_sqlx,
+        list_conversation_adapters_sqlx, list_conversation_block_locators_sqlx,
+        list_conversation_sessions_filtered_sqlx, list_conversation_streams_sqlx,
+        list_recent_conversation_sessions_sqlx, load_adapter,
+        load_conversation_adapter_package_sqlx, load_conversation_adapter_sqlx,
+        load_conversation_block_detail_sqlx, load_conversation_session_detail_sqlx,
+        load_conversation_stream_sqlx, load_session_model_turn_counts_sqlx,
+        load_session_outline_qa_sqlx, load_source, managed_stream_id, measure_index_disk_usage,
+        migrate_legacy_adapter_hashes, migrate_legacy_default_search_index_dir_if_needed,
+        migrate_legacy_dev_override_packages_on_startup, migrate_legacy_plugin_ids_on_startup,
+        parse_canonical_session_id_parts, parse_conversation_timestamp, parse_session_id_prefix,
+        project_external_adapter_command_parts_with_settings, purge_web_records_for_source_tx,
+        query_sessions_by_binary_lookup, read_source_sessions_with_adapter_with_settings,
+        reclaim_orphan_index_roots, reclaim_orphan_index_roots_at,
+        reconcile_app_conversation_adapters, resolve_conversation_session_id_prefix_sqlx,
+        resolve_conversation_turn_id_prefix_sqlx, resolve_outline_target_sqlx,
+        resolve_time_window_bounds, resolve_turn_id_by_key_sqlx, resolve_turn_prompt_sqlx,
+        resolve_unified_time, search_generation_index, search_generation_session_ids,
+        seed_discovered_conversation_adapters, split_session_id_for_storage, stable_id,
+        strip_prompt_system_shells, update_conversation_adapter_package_version_install_dir_sqlx,
+        upsert_conversation_adapter_catalog_release_sqlx, upsert_conversation_adapter_package_sqlx,
+        upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
+        upsert_conversation_stream_tx, validate_conversation_adapter_entry_path,
+        validate_conversation_adapter_package_dir, validate_portable_stream_id,
+        validate_portable_stream_id_with_os_usernames, write_index_owner_marker,
+        ActionAvailability, BaseModelEntryDto, ConversationAdapter,
+        ConversationAdapterCatalogRefreshParams, ConversationAdapterCatalogRelease,
+        ConversationAdapterEnablement, ConversationAdapterEntryPathError, ConversationAdapterKind,
+        ConversationAdapterLocalRegisterParams, ConversationAdapterPackage,
+        ConversationAdapterPackageCatalogEntry, ConversationAdapterPackageCatalogParams,
+        ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeParams,
+        ConversationAdapterPackageChangePreflight, ConversationAdapterPackageChangeRisk,
+        ConversationAdapterPackageInspectParams, ConversationAdapterPackageInspection,
+        ConversationAdapterPackageInstallParams, ConversationAdapterPackageInstallSource,
+        ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+        ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
+        ConversationAdapterPackageReleaseListParams, ConversationAdapterPackageUninstallParams,
+        ConversationAdapterPackageUpdateCheckParams, ConversationAdapterPackageUpdatePolicyParams,
+        ConversationAdapterPackageUpdateStatus, ConversationAdapterPackageVersion,
+        ConversationAdapterPackageVersionChangeParams, ConversationAdapterReleaseChannel,
+        ConversationAdapterRuntimeGateStatus, ConversationAdapterRuntimeKind,
+        ConversationAdapterRuntimeStatus, ConversationAdapterToggleParams,
+        ConversationAdapterTrustState, ConversationAdapterUnregisterParams,
+        ConversationAdapterWorkspaceUpgradeParams, ConversationBlockDetail,
+        ConversationBlockGetParams, ConversationBlockListParams, ConversationBlockLocator,
+        ConversationCardDetail, ConversationCardGetParams, ConversationCardKindDefinition,
+        ConversationCardKindLabels, ConversationCardQuery, ConversationCardRenderer,
+        ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
+        ConversationCleanupCandidateParams, ConversationCleanupCandidateReport,
+        ConversationCleanupCandidateSummary, ConversationCleanupCategoryCounts,
+        ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupParams,
+        ConversationCleanupPostCheck, ConversationCleanupReport, ConversationCleanupRequest,
+        ConversationCleanupSkipped, ConversationCleanupTarget, ConversationCommandProjection,
+        ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+        ConversationContentCardDescriptor, ConversationContentNode, ConversationDataAuditParams,
+        ConversationDataRepairParams, ConversationDataRollbackParams,
+        ConversationDatabaseMergeParams, ConversationDatabaseMergeReport,
+        ConversationExportContentFilter, ConversationImportResult,
+        ConversationIncrementalSearchParams, ConversationNoisePolicyParams, ConversationOutline,
+        ConversationOutlineDetailLevel, ConversationOutlineParams, ConversationPackageUpdatePolicy,
+        ConversationPart, ConversationPartKind, ConversationPartRole,
+        ConversationPartTranslationUpdateParams, ConversationRecordKind,
+        ConversationScriptCatalogEntry, ConversationScriptCatalogParams,
+        ConversationScriptInstallParams, ConversationSearchHit,
+        ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus,
+        ConversationSearchPage, ConversationSearchParams, ConversationSearchResult,
+        ConversationSearchScope, ConversationSearchTaskResultGetParams,
+        ConversationSearchTaskSummary, ConversationSession, ConversationSessionDetail,
+        ConversationSessionExportParams, ConversationSessionGetParams,
+        ConversationSessionListFilter, ConversationSessionListItem, ConversationSessionListParams,
+        ConversationSessionOutlineParams, ConversationSessionQuery, ConversationSourceKind,
+        ConversationStream, ConversationSyncMode, ConversationSyncParams, ConversationSyncRun,
+        ConversationSyncStatus, ConversationTranslationModelsResult,
+        ConversationTranslationProvider, ConversationTranslationRequest,
+        ConversationTranslationResult, ConversationTurn, ConversationTurnDetail,
+        ConversationTurnGetParams, ConversationTurnListParams, ConversationTurnOutline,
+        ConversationsMigrationHook, ConversationsRuntime, ConversationsService, CurrencyCostDto,
+        ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
+        ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
+        ExternalAdapterValidateParams, ExternalAdapterValidationResult, FoldedTurnGroup,
+        IdPrefixEntityKind, InstallSourceKind, LegacyReprojectionReport, MainDbManagedStreamPort,
+        ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
+        ModelPricingSyncResultDto, ModelTagDefinitionDto, ModelTagTone, ModelTagUpsertInputDto,
+        NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
+        PluginEnablement, PreparedConversationCardTranslation, PromptOptimizationRequest,
+        PromptOptimizationResult, RawModelBindingEntryDto, SearchIndexAdvanceConsumer,
+        SessionIdBytes, SessionIdKeyLookup, SessionIdTail, SessionModelTagSummaryDto,
+        SessionSyncFailure, SessionSyncWarning, SessionTurnRow, ThreeTierTables, TriadPart,
+        TurnProcess, TurnUsage, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
+        UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto,
+        UsageProjectBreakdownDto, UsageSourceBreakdownDto, CARD_SHORT_ID_BASE_LEN,
+        CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION, CONVERSATION_CLEANUP_SCHEMA_VERSION,
+        CONVERSATION_MERGE_SCHEMA_VERSION, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
+        MIN_ID_PREFIX_LEN, ORPHAN_INDEX_ROOT_QUIET_TTL, ORPHAN_TMP_TTL, PACKAGES_DIR_NAME,
+        SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
+    };
+
+    pub mod card_translation {
+        pub use ::conversations::{
+            ActionAvailability, ConversationTranslationModelsResult,
+            ConversationTranslationProvider, ConversationTranslationRequest,
+            ConversationTranslationResult, PreparedConversationCardTranslation,
+            PromptOptimizationRequest, PromptOptimizationResult,
+        };
+    }
+
+    pub mod managed_stream_port {
+        pub use ::conversations::{
+            managed_stream_id, MainDbManagedStreamPort, MANAGED_STREAM_ADAPTER_ID,
+            MANAGED_STREAM_ID_PREFIX,
+        };
+    }
+
+    pub mod conversation_sync_support {
+        pub use ::conversations::is_web_record_adapter;
+    }
+
+    pub mod conversation_storage {
+        pub use ::conversations::{list_adapters, load_adapter};
+    }
+
+    pub mod conversation_streams {
+        pub use ::conversations::load_source;
+    }
+
+    pub mod conversation_adapters {
+        pub use ::conversations::conversation_storage_error;
+    }
+
+    pub mod conversation_adapter_installer {
+        pub use ::conversations::install_conversation_adapter_package_from_spec;
+    }
 }
 
-/// Memory 纵切能力（T12 前暂由 `asset_core` 承载）。
-pub mod memory {
-    pub use asset_core::application::memory;
-}
+#[cfg(test)]
+mod bootstrap_tests;
+#[cfg(test)]
+mod system_tests;
 
 /// Agents 编排胶水（T14 前暂由 `asset_core` 承载）。
 pub mod agents {

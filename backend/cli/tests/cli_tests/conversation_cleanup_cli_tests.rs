@@ -4,14 +4,14 @@ use std::path::Path;
 
 use assert_cmd::Command;
 use asset_core::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
-use asset_core::domain::{
+use asset_service::conversations::{
+    import_conversation_sessions_advanced_sqlx, upsert_conversation_stream_sqlx,
+};
+use asset_service::conversations::{
     stable_id, ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use asset_service::RuntimeRole;
-use asset_core::store::{
-    import_conversation_sessions_advanced_sqlx, upsert_conversation_stream_sqlx,
-};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 

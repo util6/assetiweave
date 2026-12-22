@@ -59,10 +59,19 @@ fn inspect_git_sync_status(root: &Path) -> GitSyncStatus {
     if git_output(root, &["status", "--porcelain"]).is_some() {
         return GitSyncStatus::Dirty;
     }
-    if let Some(counts) = git_output(root, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]) {
+    if let Some(counts) = git_output(
+        root,
+        &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+    ) {
         let mut parts = counts.split_whitespace();
-        let ahead = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let behind = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let ahead = parts
+            .next()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let behind = parts
+            .next()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
         return match (ahead, behind) {
             (0, 0) => GitSyncStatus::Clean,
             (a, 0) if a > 0 => GitSyncStatus::Ahead,

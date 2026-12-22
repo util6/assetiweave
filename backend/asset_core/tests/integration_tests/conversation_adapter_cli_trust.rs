@@ -4,7 +4,7 @@
 //! `ASSETIWEAVE_HOME` 与当前工作目录都是进程级状态，放进单元测试会互相踩踏，
 //! 也会污染真实 `~/.assetiweave`。
 
-use asset_core::application::{ConversationAdapterWorkspaceUpgradeParams};
+use asset_service::conversations::ConversationAdapterWorkspaceUpgradeParams;
 use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::collections::BTreeMap;

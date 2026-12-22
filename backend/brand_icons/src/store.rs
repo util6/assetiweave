@@ -4,11 +4,11 @@
 //! state domain in the same transaction — but only when the row really changed,
 //! so idempotent re-seeding and ETag 304 re-runs never inflate the revision.
 
-use asset_core::domain::StateDomain;
 use crate::domain::{
     merge_brand_icon, normalize_brand_key, BrandIconCatalogEntry, BrandIconOverride,
     BrandIconRegistryView, BrandIconSource,
 };
+use asset_core::domain::StateDomain;
 use asset_core::store::{bump_state_revision_sqlx, StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row, SqlitePool};

@@ -250,13 +250,11 @@ fn single_line(text: &str) -> String {
 /// **或** id 以 `-web` 结尾）。这里只负责按 id 从已水合列表里挑出目标适配器。
 /// 不能只判 id 后缀——带 capability 的自定义 web 包会被漏掉。
 pub fn adapter_is_web_scope(
-    adapters: &[asset_core::domain::conversations::ConversationAdapter],
+    adapters: &[asset_service::conversations::ConversationAdapter],
     adapter_id: &str,
 ) -> bool {
     let target = adapters.iter().find(|adapter| adapter.id == adapter_id);
-    asset_core::application::conversations::conversation_sync_support::is_web_record_adapter(
-        target, adapter_id,
-    )
+    asset_service::conversations::is_web_record_adapter(target, adapter_id)
 }
 
 #[cfg(test)]

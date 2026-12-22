@@ -74,7 +74,6 @@ async fn load_test_assets(service: &AppService) -> Vec<Asset> {
         .expect("load assets")
 }
 
-
 #[tokio::test(flavor = "multi_thread")]
 async fn system_skill_source_cannot_be_edited_or_removed() {
     let root = std::env::temp_dir().join(format!(
@@ -94,10 +93,7 @@ async fn system_skill_source_cannot_be_edited_or_removed() {
         .await
         .expect_err("system source update should fail");
     let remove_error = service
-        .delete_source(
-            crate::service::catalog::builtin_skills::SYSTEM_SKILL_SOURCE_ID
-                .to_string(),
-        )
+        .delete_source(crate::service::catalog::builtin_skills::SYSTEM_SKILL_SOURCE_ID.to_string())
         .await
         .expect_err("system source removal should fail");
 
@@ -1394,10 +1390,9 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
         last_scanned_at: None,
         last_scan_status: None,
     };
-    let backup_source =
-        crate::service::catalog::catalog_ops::assetiweave_library_source_with_root(
-            current_backup_root.to_string_lossy().to_string(),
-        );
+    let backup_source = crate::service::catalog::catalog_ops::assetiweave_library_source_with_root(
+        current_backup_root.to_string_lossy().to_string(),
+    );
     upsert_test_source(&service, &source).await;
     upsert_test_source(&service, &backup_source).await;
 
@@ -1667,10 +1662,8 @@ async fn refreshing_target_catalog_keeps_saved_paths_and_seeds_missing_profiles(
     assert_eq!(
         seeded.target_paths,
         vec![
-            crate::infra::path_utils::normalize_std_path_for_storage(
-                &seeded_skill_target
-            )
-            .expect("normalized seeded skill target"),
+            crate::infra::path_utils::normalize_std_path_for_storage(&seeded_skill_target)
+                .expect("normalized seeded skill target"),
         ]
     );
 
@@ -2217,8 +2210,8 @@ async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn mount_intent_writes_bump_only_skills() {
     use crate::domain::DeploymentStrategy;
-    use asset_core::domain::StateDomain;
     use crate::store::set_asset_mount_sqlx;
+    use asset_core::domain::StateDomain;
     use asset_core::store::load_state_revisions_sqlx;
 
     let pool = crate::test_support::create_test_pool().await;

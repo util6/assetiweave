@@ -7,9 +7,12 @@
 //! unregisters it, and asserts that listing, `plugin_enablements` and sync agree
 //! that the adapter is now off without deleting the `conversation_adapters` row.
 
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationAdapterUnregisterParams, ConversationSyncMode, ConversationSyncParams};
+use asset_service::conversations::ConversationAdapterPackageOrigin;
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationAdapterUnregisterParams,
+    ConversationSyncMode, ConversationSyncParams,
+};
 use asset_service::AppService;
-use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;

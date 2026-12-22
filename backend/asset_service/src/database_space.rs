@@ -11,9 +11,7 @@
 
 use crate::AppService;
 use asset_core::application::{AppError, AppResult};
-use asset_core::domain::system::database_space::{
-    DatabaseSpaceHealth, DatabaseSpaceReclaimReport,
-};
+use asset_core::domain::system::database_space::{DatabaseSpaceHealth, DatabaseSpaceReclaimReport};
 use asset_core::infrastructure::sqlite_space::{
     read_database_space_health, reclaim_database_space, DatabaseSpaceReclaimOptions,
 };
@@ -49,8 +47,7 @@ impl AppService {
     /// 磁盘不足或写锁持续占用会以 `degraded = true` 返回而不是让任务失败。
     pub fn start_database_space_reclaim_task(
         &self,
-    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<DatabaseSpaceReclaimReport>>
-    {
+    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<DatabaseSpaceReclaimReport>> {
         use asset_core::infrastructure::tasks;
 
         let pipeline = tasks::PipelineDescriptor::builder()

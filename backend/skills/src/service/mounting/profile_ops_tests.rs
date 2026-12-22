@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    service::AppService,
     domain::{DeploymentStrategy, ProfileSafety, RuleSet, StateDomain},
+    service::AppService,
     store::Database,
 };
 use std::path::PathBuf;
@@ -454,8 +454,7 @@ async fn ensure_profile_can_be_deleted_allows_unmounted_profile() {
         .contains("default app cannot be deleted"));
 
     // Deleting custom unmounted profile should succeed:
-    let result =
-        ensure_profile_can_be_deleted_sqlx(database.pool(), "custom-profile").await;
+    let result = ensure_profile_can_be_deleted_sqlx(database.pool(), "custom-profile").await;
     assert!(
         result.is_ok(),
         "unmounted profile must be allowed to be deleted"

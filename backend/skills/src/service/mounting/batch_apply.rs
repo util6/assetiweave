@@ -5,11 +5,11 @@ use super::mount_symlinks::{
     remove_created_mount_symlink, remove_mounted_symlink, repair_mounted_symlink_to_real_source,
 };
 use super::targeting::inspect_mount;
-use crate::service::{AppError, AppResult};
 use crate::domain::{
     Asset, AssetMount, AssetMountUpdateResult, DeploymentStrategy, PhysicalMountState, Source,
     TargetProfile,
 };
+use crate::service::{AppError, AppResult};
 use crate::store::BatchAssetMountWrite;
 use sqlx::SqlitePool;
 use std::collections::{HashMap, HashSet};
@@ -157,11 +157,7 @@ where
     }
 
     let mut outcomes = Vec::with_capacity(plans.len());
-    for ((plan, pending), errors) in plans
-        .iter()
-        .zip(pending_by_profile)
-        .zip(errors_by_profile)
-    {
+    for ((plan, pending), errors) in plans.iter().zip(pending_by_profile).zip(errors_by_profile) {
         let driver = driver_for_target(plan.profile);
         let mut updates = Vec::with_capacity(pending.len());
         for item in pending {
@@ -381,7 +377,10 @@ where
     Ok(())
 }
 
-fn apply_single_symlink_unmount(profile: &TargetProfile, asset: &Asset) -> AppResult<Option<PathBuf>> {
+fn apply_single_symlink_unmount(
+    profile: &TargetProfile,
+    asset: &Asset,
+) -> AppResult<Option<PathBuf>> {
     let inspection = inspect_mount(profile, asset)?;
     let target_path = PathBuf::from(&inspection.target_path);
     let removed_link = match inspection.state {

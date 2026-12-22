@@ -44,7 +44,7 @@ pub struct ConversationSessionsViewModel {
 
 impl ConversationSessionsViewModel {
     pub fn new(
-        sessions: &[asset_core::domain::conversations::ConversationSessionListItem],
+        sessions: &[asset_service::conversations::ConversationSessionListItem],
         window_expr: Option<String>,
         watermarks: &HashMap<String, u32>,
         last_sync: LastSyncView,

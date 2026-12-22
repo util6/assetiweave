@@ -2,17 +2,18 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use asset_service::accounts::{
-    AccountCreateParams, AccountDeleteParams, AccountDeleteResult, AccountListParams, AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
-    AccountVerifyResult, AccountView,
-};
-use asset_service::web_bridge::{
-    WebBridgePairingCodeView, WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncParams,
-};
 use crate::backend::application::prelude::*;
 use crate::backend::application::system::TaskView;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::infrastructure::tasks::TaskHandle;
+use asset_service::accounts::{
+    AccountCreateParams, AccountDeleteParams, AccountDeleteResult, AccountListParams,
+    AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams, AccountVerifyResult,
+    AccountView,
+};
+use asset_service::web_bridge::{
+    WebBridgePairingCodeView, WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncParams,
+};
 
 /// 将 `AppService` 派发的后台任务句柄映射为前端展示所需的 `TaskView`。
 fn task_view_from_handle<T>(state: &AppState, handle: TaskHandle<T>) -> RuntimeAppResult<TaskView> {

@@ -12,7 +12,7 @@ use agent_providers::{
     ProviderServiceOptions,
 };
 use anyhow::{Context, Result};
-use asset_core::application::conversations::managed_stream_port::MainDbManagedStreamPort;
+use asset_service::conversations::MainDbManagedStreamPort;
 
 pub(crate) type CliProviderHandle = ControlPlaneBootstrap;
 

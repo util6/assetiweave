@@ -5,10 +5,7 @@ use crate::service::{AppError, AppResult};
 impl SkillsService {
     /// Read-only raw skill listing (without catalog content-hash deduplication).
     pub async fn list_raw_skill_assets(&self) -> AppResult<Vec<Asset>> {
-        Ok(
-            crate::store::load_assets_sqlx(self.kernel.pool(), Some(AssetKind::Skill))
-                .await?,
-        )
+        Ok(crate::store::load_assets_sqlx(self.kernel.pool(), Some(AssetKind::Skill)).await?)
     }
 
     /// Read-only group listing: never mutates SQLite or prunes rows.
@@ -27,11 +24,8 @@ impl SkillsService {
 
     pub async fn create_skill_group(&self, input: AssetGroupInput) -> AppResult<AssetGroupDetail> {
         let now = Utc::now().to_rfc3339();
-        let group = crate::service::mounting::groups::asset_group_from_input(
-            input,
-            now.clone(),
-            now,
-        );
+        let group =
+            crate::service::mounting::groups::asset_group_from_input(input, now.clone(), now);
         let pool = self.kernel.pool();
         let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         crate::store::upsert_asset_group_sqlx(pool, &group).await?;
@@ -46,11 +40,8 @@ impl SkillsService {
         member_asset_ids: Vec<String>,
     ) -> AppResult<AssetGroupDetail> {
         let now = Utc::now().to_rfc3339();
-        let group = crate::service::mounting::groups::asset_group_from_input(
-            input,
-            now.clone(),
-            now,
-        );
+        let group =
+            crate::service::mounting::groups::asset_group_from_input(input, now.clone(), now);
         let pool = self.kernel.pool();
         let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         crate::store::create_asset_group_with_members_sqlx(
@@ -69,9 +60,7 @@ impl SkillsService {
         let pool = self.kernel.pool();
         let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let before_detail =
-            match crate::store::load_skill_group_detail_sqlx(pool, &group.id, &assets)
-                .await
-            {
+            match crate::store::load_skill_group_detail_sqlx(pool, &group.id, &assets).await {
                 Ok(detail) => Some(detail),
                 Err(crate::store::StoreError::NotFound(_)) => None,
                 Err(error) => return Err(error.into()),
@@ -107,10 +96,8 @@ impl SkillsService {
         let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let before_detail =
             crate::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?;
-        crate::store::replace_asset_group_members_sqlx(
-            pool, &group_id, &asset_ids, &assets,
-        )
-        .await?;
+        crate::store::replace_asset_group_members_sqlx(pool, &group_id, &asset_ids, &assets)
+            .await?;
         let after_detail =
             crate::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?;
         crate::service::mounting::groups::auto_mount_added_group_members_sqlx(
@@ -135,14 +122,9 @@ impl SkillsService {
         }
         if params.dry_run {
             let pool = self.kernel.pool();
-            let assets =
-                crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
-            let detail = crate::store::load_skill_group_detail_sqlx(
-                pool,
-                &params.group_id,
-                &assets,
-            )
-            .await?;
+            let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+            let detail =
+                crate::store::load_skill_group_detail_sqlx(pool, &params.group_id, &assets).await?;
             if enabled {
                 let sources = crate::store::load_sources_sqlx(pool).await?;
                 let asset_by_id = assets
@@ -206,9 +188,7 @@ impl SkillsService {
             )
             .await?
         {
-            crate::service::mounting::mounts::BatchMountWorkflowOutput::Group(
-                result,
-            ) => Ok(result),
+            crate::service::mounting::mounts::BatchMountWorkflowOutput::Group(result) => Ok(result),
             _ => unreachable!("group workflow returns a group result"),
         }
     }
@@ -250,9 +230,9 @@ impl SkillsService {
             )
             .await?
         {
-            crate::service::mounting::mounts::BatchMountWorkflowOutput::Exclusive(
-                result,
-            ) => Ok(result),
+            crate::service::mounting::mounts::BatchMountWorkflowOutput::Exclusive(result) => {
+                Ok(result)
+            }
             _ => unreachable!("exclusive workflow returns an exclusive result"),
         }
     }

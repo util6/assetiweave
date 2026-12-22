@@ -1,21 +1,17 @@
 use chrono::Utc;
 use sqlx::SqlitePool;
 
-use crate::service::AppResult;
 use crate::domain::{Asset, AssetKind, GitSyncStatus, Source, SourceOrigin};
 use crate::infra::path_utils::expand_path;
+use crate::service::AppResult;
 use std::collections::{HashMap, HashSet};
 
 pub fn scan_source(source: &Source) -> AppResult<Vec<Asset>> {
-    Ok(crate::infra::scanner::scan_source(
-        source,
-    )?)
+    Ok(crate::infra::scanner::scan_source(source)?)
 }
 
 pub fn scan_skill_source(source: &Source) -> AppResult<Vec<Asset>> {
-    Ok(crate::infra::scanner::scan_skill_source(
-        source,
-    )?)
+    Ok(crate::infra::scanner::scan_skill_source(source)?)
 }
 
 pub async fn scan_selected_sources(
@@ -170,8 +166,7 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool) -> AppResult<Vec<Asset>>
             continue;
         };
 
-        match crate::infra::scanner::refresh_recorded_asset(source, &asset, &now)
-        {
+        match crate::infra::scanner::refresh_recorded_asset(source, &asset, &now) {
             Ok(Some(refreshed)) => {
                 if refreshed.content_hash != asset.content_hash
                     || refreshed.description != asset.description

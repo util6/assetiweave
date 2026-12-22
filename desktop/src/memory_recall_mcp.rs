@@ -11,12 +11,10 @@ use crate::backend::infrastructure::path_utils::app_db_path;
 pub async fn run_memory_recall_mcp_stdio_async() -> Result<(), String> {
     let db_path = app_db_path()
         .map_err(|error| format!("failed to resolve Memory Recall MCP db path: {error}"))?;
-    let runtime = asset_service::AppService::bootstrap_runtime(
-        db_path,
-        asset_service::RuntimeRole::Cli,
-    )
-    .await
-    .map_err(|error| format!("failed to initialize Memory Recall MCP runtime: {error}"))?;
+    let runtime =
+        asset_service::AppService::bootstrap_runtime(db_path, asset_service::RuntimeRole::Cli)
+            .await
+            .map_err(|error| format!("failed to initialize Memory Recall MCP runtime: {error}"))?;
     let service = asset_service::AppService::from_runtime(&runtime);
     let session_id = std::env::var("ASSETIWEAVE_MEMORY_RECALL_SESSION_ID").unwrap_or_default();
     if session_id.trim().is_empty() {

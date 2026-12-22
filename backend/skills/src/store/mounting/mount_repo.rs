@@ -111,11 +111,7 @@ pub async fn set_asset_mounts_batch_sqlx(
         }
     }
 
-    crate::store::bump_state_revision_sqlx(
-        &mut tx,
-        crate::domain::StateDomain::Skills,
-    )
-    .await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(persisted)
 }
@@ -141,12 +137,9 @@ async fn set_asset_mount_tx(
     enabled: bool,
     fallback_strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
-    let mount = upsert_asset_mount_row_tx(tx, asset_id, profile_id, enabled, fallback_strategy).await?;
-    crate::store::bump_state_revision_sqlx(
-        tx,
-        crate::domain::StateDomain::Skills,
-    )
-    .await?;
+    let mount =
+        upsert_asset_mount_row_tx(tx, asset_id, profile_id, enabled, fallback_strategy).await?;
+    crate::store::bump_state_revision_sqlx(tx, crate::domain::StateDomain::Skills).await?;
     Ok(mount)
 }
 

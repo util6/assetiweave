@@ -186,8 +186,7 @@ pub fn detect_target_provider(
         .iter()
         .flat_map(|descriptor| {
             descriptor.default_targets.iter().filter_map(|target| {
-                let target_path =
-                    crate::infra::path_utils::expand_path(&target.path).ok()?;
+                let target_path = crate::infra::path_utils::expand_path(&target.path).ok()?;
                 filesystem.is_within(path, &target_path).then(|| {
                     (
                         target_path.components().count(),

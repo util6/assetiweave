@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use asset_core::application::StateRevisionsView;
 use asset_core::application::AppResult;
+use asset_core::application::StateRevisionsView;
 use asset_core::infrastructure::runtime::KernelRuntime;
 use asset_core::infrastructure::tasks::{TaskHandle, TaskRuntime};
 use asset_core::store::Database;
@@ -80,7 +80,10 @@ impl AppService {
         self.inner.set_brand_icon_override(params).await
     }
 
-    pub async fn reset_brand_icon_override(&self, brand_key: &str) -> AppResult<BrandIconRegistryView> {
+    pub async fn reset_brand_icon_override(
+        &self,
+        brand_key: &str,
+    ) -> AppResult<BrandIconRegistryView> {
         self.inner.reset_brand_icon_override(brand_key).await
     }
 
@@ -139,7 +142,6 @@ impl AppService {
         self.inner.spawn_sync_icon_registry_task(env_source)
     }
 
-
     pub async fn state_revisions(&self) -> AppResult<StateRevisionsView> {
         let snapshot = asset_core::store::load_state_revisions_sqlx(self.db.pool()).await?;
         Ok(StateRevisionsView {
@@ -149,9 +151,7 @@ impl AppService {
                 .collect(),
         })
     }
-
 }
-
 
 /// Create a fresh migrated SQLite pool for isolated store tests.
 pub async fn create_test_pool() -> sqlx::SqlitePool {

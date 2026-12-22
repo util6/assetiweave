@@ -1,9 +1,9 @@
 use super::*;
-use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::domain::system::DomainEvent;
+use crate::backend::domain::system::OutboxRecord;
 use crate::backend::infrastructure::events::ConsumerFuture;
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::system::outbox_repo::append_outbox_event_sqlx_tx;
-use crate::backend::domain::system::OutboxRecord;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -31,11 +31,7 @@ impl DomainEventConsumer for TestConsumer {
         true
     }
 
-    fn handle<'a>(
-        &'a self,
-        _batch: &'a [OutboxRecord],
-        _cx: &'a ConsumerCx,
-    ) -> ConsumerFuture<'a> {
+    fn handle<'a>(&'a self, _batch: &'a [OutboxRecord], _cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let delay = self.delay;
         let fail = self.fail;
@@ -83,11 +79,7 @@ impl DomainEventConsumer for BackfillTestConsumer {
         true
     }
 
-    fn handle<'a>(
-        &'a self,
-        _batch: &'a [OutboxRecord],
-        _cx: &'a ConsumerCx,
-    ) -> ConsumerFuture<'a> {
+    fn handle<'a>(&'a self, _batch: &'a [OutboxRecord], _cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
         Box::pin(async move { Ok(()) })
     }
 }
@@ -234,11 +226,7 @@ impl DomainEventConsumer for SuccessfulBackfillConsumer {
         true
     }
 
-    fn handle<'a>(
-        &'a self,
-        _batch: &'a [OutboxRecord],
-        _cx: &'a ConsumerCx,
-    ) -> ConsumerFuture<'a> {
+    fn handle<'a>(&'a self, _batch: &'a [OutboxRecord], _cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
         Box::pin(async move { Ok(()) })
     }
 }

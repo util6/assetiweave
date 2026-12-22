@@ -1,10 +1,10 @@
 use super::*;
-use crate::service::mounting::test_support::*;
-use crate::service::mounting::types::TargetProfileInput;
 use crate::domain::catalog::{Asset, AssetKind};
 use crate::domain::mounting::{
     AppKind, AssetGroupRules, DeploymentStrategy, PhysicalMountStateDto, TargetProfile,
 };
+use crate::service::mounting::test_support::*;
+use crate::service::mounting::types::TargetProfileInput;
 use std::fs;
 use std::path::PathBuf;
 

@@ -69,7 +69,7 @@ pub struct ConversationSessionViewModel {
 
 impl ConversationSessionViewModel {
     pub fn from_item(
-        item: &asset_core::domain::conversations::ConversationSessionListItem,
+        item: &asset_service::conversations::ConversationSessionListItem,
         now: chrono::DateTime<chrono::Utc>,
         watermark: u32,
     ) -> Self {
@@ -102,7 +102,7 @@ impl ConversationSessionViewModel {
             .unwrap_or_else(|| "(global)".to_string());
 
         let project_slug =
-            asset_core::application::memory::project_path_to_slug(effective_path.unwrap_or(""));
+            asset_service::memory::project_path_to_slug(effective_path.unwrap_or(""));
         let unprocessed_turns = (item.turn_count as u32).saturating_sub(watermark);
 
         Self {
@@ -134,7 +134,7 @@ impl ConversationSessionViewModel {
     ///
     /// 渲染层不再自行读取/收敛记忆状态文件，避免逐行 I/O 与业务规则重复。
     pub fn from_item_with_watermark(
-        item: &asset_core::domain::conversations::ConversationSessionListItem,
+        item: &asset_service::conversations::ConversationSessionListItem,
         now: chrono::DateTime<chrono::Utc>,
         watermark: u32,
     ) -> Self {

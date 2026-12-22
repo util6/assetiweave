@@ -3,13 +3,13 @@
 //! 用例走 `AppService` 公共接缝，并且必须在独立测试进程里运行：`ASSETIWEAVE_HOME`
 //! 是进程级环境变量，和单元测试并行会互相踩踏，也会污染真实 `~/.assetiweave`。
 
-use asset_service::AppService;
-use asset_core::domain::conversations::{
+use asset_core::infrastructure::path_utils::expand_path;
+use asset_service::conversations::{
     ConversationAdapterPackage, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
     ConversationPackageUpdatePolicy,
 };
-use asset_core::infrastructure::path_utils::expand_path;
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
@@ -251,7 +251,7 @@ async fn startup_migrates_legacy_dev_override_into_managed_snapshot() {
         "migration must never delete the user's source directory"
     );
 
-    let adapters = asset_core::store::list_conversation_adapters_sqlx(service.pool())
+    let adapters = asset_service::conversations::list_conversation_adapters_sqlx(service.pool())
         .await
         .expect("list adapters");
     let adapter = adapters
@@ -492,7 +492,7 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
     )
     .expect("tamper snapshot script");
 
-    let adapter = asset_core::store::list_conversation_adapters_sqlx(service.pool())
+    let adapter = asset_service::conversations::list_conversation_adapters_sqlx(service.pool())
         .await
         .expect("list adapters")
         .into_iter()

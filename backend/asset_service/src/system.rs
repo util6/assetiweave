@@ -1,5 +1,5 @@
-use crate::AppService;
 use crate::skills::*;
+use crate::AppService;
 use asset_core::application::prelude::*;
 use asset_core::application::{AppError, AppResult};
 
@@ -10,11 +10,8 @@ impl AppService {
         }
 
         let config = asset_core::infrastructure::runtime::RuntimeConfig::from_environment()?;
-        let runtime = AppService::bootstrap_runtime(
-            config.db_path,
-            crate::RuntimeRole::Cli,
-        )
-        .await?;
+        let runtime =
+            AppService::bootstrap_runtime(config.db_path, crate::RuntimeRole::Cli).await?;
         Ok(Self::from_runtime(&runtime))
     }
 
@@ -22,46 +19,36 @@ impl AppService {
     /// Does not create directories/files, run migrations/seeds/repairs, or touch control plane.
     pub async fn open_readonly_for_engine() -> AppResult<Self> {
         let config = asset_core::infrastructure::runtime::RuntimeConfig::from_environment()?;
-        let runtime = AppService::bootstrap_readonly_runtime(
-            config.db_path,
-            crate::RuntimeRole::Cli,
-        )
-        .await?;
+        let runtime =
+            AppService::bootstrap_readonly_runtime(config.db_path, crate::RuntimeRole::Cli).await?;
         Ok(Self::from_runtime(&runtime))
     }
 
     #[cfg(test)]
     pub async fn open_readonly_with_db_path(db_path: PathBuf) -> AppResult<Self> {
-        let runtime = AppService::bootstrap_readonly_runtime_isolated(
-            db_path,
-            crate::RuntimeRole::Cli,
-        )
-        .await?;
+        let runtime =
+            AppService::bootstrap_readonly_runtime_isolated(db_path, crate::RuntimeRole::Cli)
+                .await?;
         Ok(Self::from_runtime(&runtime))
     }
 
     /// Bind a request to the process-level runtime without I/O.
-    pub fn from_runtime(
-        runtime: &std::sync::Arc<crate::AppHost>,
-    ) -> Self {
+    pub fn from_runtime(runtime: &std::sync::Arc<crate::AppHost>) -> Self {
         use std::sync::Arc;
         let kernel = Arc::clone(runtime.kernel());
-        let brand_icons =
-            crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
-        let skills = crate::skills::SkillsService::new(
-            Arc::clone(&kernel),
-            Arc::clone(runtime.skills()),
-        );
+        let brand_icons = crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
+        let skills =
+            crate::skills::SkillsService::new(Arc::clone(&kernel), Arc::clone(runtime.skills()));
         let memory_ref_store: Arc<dyn asset_core::domain::system::ports::MemoryReferencePort> =
-            Arc::new(
-                asset_core::application::memory::MemoryReferenceStore::new(Arc::clone(&kernel)),
-            );
+            Arc::new(crate::memory::MemoryReferenceStore::new(Arc::clone(
+                &kernel,
+            )));
         let source_roots: Arc<dyn asset_core::domain::system::ports::SourceRootLookupPort> =
             Arc::new(crate::skills::SkillsSourceRootLookup::new(skills.clone()));
         let generation_skills: Arc<
             dyn asset_core::application::memory::generation_skill::GenerationSkillLibraryPort,
         > = Arc::new(crate::skills::SkillsGenerationLibrary::new(skills.clone()));
-        let conversations = asset_core::application::conversations::ConversationsService::new(
+        let conversations = crate::conversations::ConversationsService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.conversations()),
             memory_ref_store,
@@ -71,7 +58,7 @@ impl AppService {
             Arc::clone(&kernel),
             Arc::new(conversations.clone()),
         );
-        let memory = asset_core::application::memory::MemoryService::new(
+        let memory = crate::memory::MemoryService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.memory()),
             Arc::clone(runtime.agents()),
@@ -122,11 +109,8 @@ impl AppService {
 
     #[cfg(test)]
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
-        let runtime = AppService::bootstrap_runtime_isolated(
-            db_path,
-            crate::RuntimeRole::Cli,
-        )
-        .await?;
+        let runtime =
+            AppService::bootstrap_runtime_isolated(db_path, crate::RuntimeRole::Cli).await?;
         Ok(Self::from_runtime(&runtime))
     }
 
@@ -136,13 +120,12 @@ impl AppService {
         agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
     ) -> AppResult<Self> {
         let service = Self::open_with_db_path(db_path).await?;
-        let runtime =
-            crate::AppHost::for_test_with_execution_port(
-                service.db_path.clone(),
-                service.db.clone(),
-                agent_execution_port.clone(),
-            )
-            .await;
+        let runtime = crate::AppHost::for_test_with_execution_port(
+            service.db_path.clone(),
+            service.db.clone(),
+            agent_execution_port.clone(),
+        )
+        .await;
         Ok(Self::from_runtime(&runtime))
     }
 
@@ -192,8 +175,7 @@ impl AppService {
     pub async fn refresh_target_catalog(
         &self,
         descriptors: Vec<crate::skills::TargetProfileDescriptor>,
-    ) -> AppResult<std::sync::Arc<crate::skills::TargetCatalog>>
-    {
+    ) -> AppResult<std::sync::Arc<crate::skills::TargetCatalog>> {
         self.skills.refresh_target_catalog(descriptors).await
     }
 
@@ -287,11 +269,7 @@ impl AppService {
     pub async fn run_doctor(&self) -> AppResult<Value> {
         let home = self.runtime.config().home_dir.clone();
         let backup_root =
-            crate::skills::skill_backup_root_with_home_sqlx(
-                self.db.pool(),
-                Some(&home),
-            )
-            .await?;
+            crate::skills::skill_backup_root_with_home_sqlx(self.db.pool(), Some(&home)).await?;
         let runtime_statuses = self.list_conversation_adapter_runtime_statuses().await?;
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
@@ -323,8 +301,8 @@ impl AppService {
     }
 }
 
-fn conversation_runtime_doctor_summary(
-    runtime_statuses: &[asset_core::infrastructure::conversations::ConversationAdapterRuntimeStatus],
+pub(crate) fn conversation_runtime_doctor_summary(
+    runtime_statuses: &[crate::conversations::ConversationAdapterRuntimeStatus],
 ) -> (&'static str, String) {
     let available_runtime_count = runtime_statuses
         .iter()
@@ -357,7 +335,3 @@ fn conversation_runtime_doctor_summary(
         )
     }
 }
-
-#[cfg(test)]
-#[path = "system_tests.rs"]
-mod tests;

@@ -1,11 +1,11 @@
-use crate::service::mounting::types::TargetProfileInput;
-use crate::service::AppService;
 use crate::domain::catalog::{
     Asset, AssetFormat, AssetKind, Source, SourceKind, SourceOrigin, SourceScannerKind,
 };
 use crate::domain::mounting::{
     AppKind, AssetGroup, AssetGroupRules, DeploymentStrategy, TargetProfile,
 };
+use crate::service::mounting::types::TargetProfileInput;
+use crate::service::AppService;
 use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -209,14 +209,9 @@ impl TestMountContext {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>();
-        crate::store::replace_asset_group_members_sqlx(
-            pool,
-            &group.id,
-            &member_ids,
-            assets,
-        )
-        .await
-        .unwrap();
+        crate::store::replace_asset_group_members_sqlx(pool, &group.id, &member_ids, assets)
+            .await
+            .unwrap();
         group
     }
 }

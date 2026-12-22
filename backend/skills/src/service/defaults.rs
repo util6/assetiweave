@@ -9,8 +9,7 @@ use crate::{
     infra::target_catalog::TargetCatalog,
     store::{
         count_rows_sqlx, ensure_default_app_shortcuts_sqlx, load_profiles_sqlx, load_source_sqlx,
-        load_sources_sqlx,
-        upsert_profile_sqlx, upsert_source_sqlx,
+        load_sources_sqlx, upsert_profile_sqlx, upsert_source_sqlx,
     },
 };
 use sqlx::SqlitePool;
@@ -73,15 +72,11 @@ async fn ensure_default_profiles_sqlx(pool: &SqlitePool, catalog: &TargetCatalog
 
 async fn ensure_library_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
     let default_root = crate::infra::scanner::skill_paths::default_skill_backup_root()
-        .and_then(|path| {
-            crate::infra::path_utils::normalize_std_path_for_storage(&path)
-        })
+        .and_then(|path| crate::infra::path_utils::normalize_std_path_for_storage(&path))
         .unwrap_or_else(|_| "~/.assetiweave/skills".to_string());
     if let Some(mut existing) = load_source_sqlx(pool, "assetiweave-library-skills").await? {
         if !crate::service::catalog::catalog_ops::is_os_temp_dir_path(&default_root)
-            && crate::service::catalog::catalog_ops::is_os_temp_dir_path(
-                &existing.root_path,
-            )
+            && crate::service::catalog::catalog_ops::is_os_temp_dir_path(&existing.root_path)
         {
             existing.root_path = default_root;
             upsert_source_sqlx(pool, &existing).await?;
@@ -104,8 +99,7 @@ async fn ensure_system_skill_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
     {
         return Ok(());
     }
-    let source =
-        crate::domain::system_skill_source("~/.assetiweave/skills/.system".to_string());
+    let source = crate::domain::system_skill_source("~/.assetiweave/skills/.system".to_string());
     Ok(upsert_source_sqlx(pool, &source).await?)
 }
 
@@ -114,23 +108,16 @@ async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
         let before = source.clone();
         if matches!(
             source.source_origin,
-            crate::domain::SourceOrigin::GitRepo
-                | crate::domain::SourceOrigin::LocalFolder
+            crate::domain::SourceOrigin::GitRepo | crate::domain::SourceOrigin::LocalFolder
         ) && (source.repo_root.is_none()
             || source.git_remote_url.is_none()
             || source.git_branch.is_none()
             || source.git_commit_sha.is_none())
         {
-            let is_app_or_library = crate::infra::path_utils::expand_path(
-                &source.root_path,
-            )
-            .is_ok_and(|path| {
-                crate::infra::scanner::skill_paths::is_app_library_path(&path)
-            });
+            let is_app_or_library = crate::infra::path_utils::expand_path(&source.root_path)
+                .is_ok_and(|path| crate::infra::scanner::skill_paths::is_app_library_path(&path));
             if !is_app_or_library {
-                crate::service::catalog::sources::populate_git_metadata_for_source(
-                    &mut source,
-                );
+                crate::service::catalog::sources::populate_git_metadata_for_source(&mut source);
             }
         }
         if source == before {

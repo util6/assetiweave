@@ -406,7 +406,10 @@ pub struct SkillReconcileArgs {
     )]
     pub target: Option<String>,
 
-    #[arg(long, help = "Preview reconcile plan without modifying manifests or symlinks")]
+    #[arg(
+        long,
+        help = "Preview reconcile plan without modifying manifests or symlinks"
+    )]
     pub dry_run: bool,
 }
 
@@ -457,6 +460,9 @@ pub struct SkillRehydrateArgs {
     )]
     pub no_reconcile: bool,
 
-    #[arg(long, help = "Preview rehydration plan without cloning repositories or writing files")]
+    #[arg(
+        long,
+        help = "Preview rehydration plan without cloning repositories or writing files"
+    )]
     pub dry_run: bool,
 }

@@ -1,9 +1,6 @@
 use sqlx::SqlitePool;
 
 pub mod codec;
-pub(crate) mod conversation_subagent_fold;
-pub(crate) mod conversation_turn_identity;
-pub mod conversations;
 pub mod database;
 pub mod database_pool;
 pub mod error;
@@ -16,10 +13,8 @@ pub mod system;
 pub mod web_companion;
 
 pub use codec::*;
-#[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
-pub use conversations::*;
 pub use database::{
-    open_migrated_pool_with_hooks, MigrationHook, MigrationHookFuture,
+    open_migrated_pool_with_hooks, MigrationHook, MigrationHookFuture, SourceIdRebindHook,
 };
 pub use database_pool::{
     begin_immediate, begin_immediate_on_connection, begin_immediate_with_retry,
@@ -28,26 +23,17 @@ pub use database_pool::{
     IdleMaintenanceReport,
 };
 
-/// 默认迁移入口：组合 conversations 业务迁移钩子。
+/// 纯内核默认迁移入口（不绑定业务切片钩子；组合根通过 `*_with_hooks` 注入）。
 pub async fn open_migrated_pool(db_path: &std::path::Path) -> StoreResult<SqlitePool> {
-    database::open_migrated_pool_with_hooks(
-        db_path,
-        &[&conversations::ConversationsMigrationHook::default()],
-    )
-        .await
+    database::open_migrated_pool_with_hooks(db_path, &[]).await
 }
 
-/// 默认迁移入口：组合 conversations 业务迁移钩子。
+/// 纯内核默认迁移入口（不绑定业务切片钩子；组合根通过 `*_with_hooks` 注入）。
 pub async fn open_migrated_database(
     db_path: &std::path::Path,
     profile: DatabasePoolProfile,
 ) -> StoreResult<Database> {
-    database_pool::open_migrated_database_with_hooks(
-        db_path,
-        profile,
-        &[&conversations::ConversationsMigrationHook::default()],
-    )
-    .await
+    database_pool::open_migrated_database_with_hooks(db_path, profile, &[]).await
 }
 pub use error::*;
 pub use memory::*;

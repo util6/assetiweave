@@ -11,14 +11,12 @@ async fn sqlx_app_shortcuts_round_trip_settings_and_enabled_list() {
     let database = crate::store::Database::open_async(&db_path)
         .await
         .expect("open database");
-    let catalog =
-        crate::infra::target_catalog::TargetCatalog::builtin_for_tests()
-            .expect("builtin target descriptors");
-    let profiles =
-        crate::service::default_data::default_profiles_from_catalog(&catalog)
-            .into_iter()
-            .take(2)
-            .collect::<Vec<_>>();
+    let catalog = crate::infra::target_catalog::TargetCatalog::builtin_for_tests()
+        .expect("builtin target descriptors");
+    let profiles = crate::service::default_data::default_profiles_from_catalog(&catalog)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
 
     for profile in &profiles {
         crate::store::upsert_profile_sqlx(database.pool(), profile)

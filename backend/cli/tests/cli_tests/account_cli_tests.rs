@@ -1,16 +1,16 @@
-use asset_service::AppService;
 use assert_cmd::Command;
 use asset_service::accounts::params::{
     AccountCreateParams, AccountSetEnabledParams, WebAccountCreateParams,
-};
-use asset_core::domain::{
-    ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationSourceKind,
 };
 use asset_service::accounts::{
     AccountAuthType, AccountCredentialSnapshot, AccountDomain, CredentialCookie,
     CredentialCookieJar, WebBrowserEngine,
 };
+use asset_service::conversations::{
+    ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
+    ConversationSourceKind,
+};
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use chrono::Utc;
 use serde_json::Value;
@@ -48,7 +48,7 @@ async fn seed_web_adapter(service: &AppService, adapter_id: &str) {
         created_at: now.clone(),
         updated_at: now,
     };
-    asset_core::store::upsert_conversation_adapter_sqlx(service.pool(), &adapter)
+    asset_service::conversations::upsert_conversation_adapter_sqlx(service.pool(), &adapter)
         .await
         .expect("seed web adapter");
 }

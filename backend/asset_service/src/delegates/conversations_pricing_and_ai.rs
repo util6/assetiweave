@@ -1,23 +1,20 @@
-use asset_core::application::conversations::card_translation::{
+#[cfg(test)]
+use crate::conversations::TieredFetchOutcome;
+use crate::conversations::{
     ActionAvailability, ConversationTranslationModelsResult, ConversationTranslationRequest,
-    ConversationTranslationResult, PreparedConversationCardTranslation, PromptOptimizationRequest,
+    ConversationTranslationResult, ModelPriceEntryDto, ModelPricingCatalogDto,
+    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
+    ModelTagUpsertInputDto, PreparedConversationCardTranslation, PromptOptimizationRequest,
     PromptOptimizationResult,
 };
-use asset_core::application::conversations::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
-    ModelPricingSyncResultDto, ModelTagDefinitionDto, ModelTagUpsertInputDto,
-};
-use asset_core::application::AppResult;
 use crate::AppService;
+use agent_contracts::AiBusinessSlot;
+use asset_core::application::AppResult;
 use asset_core::infrastructure::agent_execution::{
     AiExecutionCancellation, AiExecutionError, AiExecutionProgressSink, AiExecutionResult,
 };
 use asset_core::infrastructure::tasks::TaskHandle;
-use agent_contracts::AiBusinessSlot;
 use std::sync::Arc;
-
-#[cfg(test)]
-use asset_core::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome;
 
 impl AppService {
     pub async fn get_model_pricing_status(&self) -> AppResult<ModelPricingStatusDto> {

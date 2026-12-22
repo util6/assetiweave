@@ -10,7 +10,7 @@
 
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit;
-use asset_core::application::ConversationAdapterEnablement;
+use asset_service::conversations::ConversationAdapterEnablement;
 use serde_json::{json, Value};
 use std::io::{self, Write};
 

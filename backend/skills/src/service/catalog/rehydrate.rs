@@ -1,6 +1,4 @@
 use super::service::SkillsService;
-use crate::service::prelude::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::{
     GitSyncStatus, RehydrateMode, RehydrateParams, RehydrateResult, RehydrateSourceOutcome,
     RehydrateUpstreamOutcome, SourceOrigin,
@@ -9,9 +7,9 @@ use crate::infra::host_process::{
     run_host_command_async, HostCommandSpec, HostInput, HostProcessError,
 };
 use crate::infra::path_utils::expand_path;
-use crate::infra::scanner::skill_paths::{
-    inspect_git_repo_metadata, resolve_asset_path,
-};
+use crate::infra::scanner::skill_paths::{inspect_git_repo_metadata, resolve_asset_path};
+use crate::service::prelude::*;
+use crate::service::{AppError, AppResult};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -75,8 +73,7 @@ impl SkillsService {
         let mut reacquired_library = false;
         if include_upstreams {
             let upstreams = crate::store::list_skill_remote_sources_sqlx(pool).await?;
-            let all_assets =
-                crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+            let all_assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
             let asset_by_id: HashMap<String, Asset> = all_assets
                 .into_iter()
                 .map(|asset| (asset.id.clone(), asset))
@@ -503,8 +500,7 @@ async fn clone_upstream_to_dir(
             let _ = fs::remove_dir(skill_dir);
         }
     }
-    crate::infra::filesystem::copy_dir(&source_skill_dir, skill_dir)
-        .map_err(AppError::external)
+    crate::infra::filesystem::copy_dir(&source_skill_dir, skill_dir).map_err(AppError::external)
 }
 
 async fn run_git_command(args: Vec<String>, working_dir: Option<PathBuf>) -> AppResult<()> {

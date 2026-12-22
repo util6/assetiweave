@@ -1,7 +1,11 @@
 //! 统一引用解析器单测：精确 ID、唯一前缀、source:name、大小写与歧义报错。
 
 use super::*;
-use asset_service::skills::{AppKind, Asset, AssetFormat, AssetGroup, AssetGroupDetail, AssetGroupMemberOrigin, AssetGroupResolvedMember, AssetGroupRules, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, Source, SourceKind, SourceOrigin, SourceScannerKind, TargetProfile};
+use asset_service::skills::{
+    AppKind, Asset, AssetFormat, AssetGroup, AssetGroupDetail, AssetGroupMemberOrigin,
+    AssetGroupResolvedMember, AssetGroupRules, AssetKind, DeploymentStrategy, ProfileSafety,
+    RuleSet, Source, SourceKind, SourceOrigin, SourceScannerKind, TargetProfile,
+};
 
 fn source(id: &str, name: &str) -> Source {
     Source {

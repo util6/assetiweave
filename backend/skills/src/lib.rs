@@ -20,8 +20,8 @@ pub use domain::catalog::{
     RehydrateSourceOutcome, RehydrateUpstreamOutcome, SkillBackupAssetStatus, SkillBackupSettings,
     SkillBackupState, SkillInvocationMode, SkillMetadata, SkillRemoteSource, Source, SourceKind,
     SourceOrigin, SourceProbeCandidate, SourceProbeResult, SourceScannerKind,
-    SYSTEM_SKILL_SOURCE_ID, SKILL_BYTE_BUDGET_LIMIT, SKILL_LINE_BUDGET_LIMIT,
-    SKILL_PRELOAD_BYTE_BUDGET_LIMIT,
+    SKILL_BYTE_BUDGET_LIMIT, SKILL_LINE_BUDGET_LIMIT, SKILL_PRELOAD_BYTE_BUDGET_LIMIT,
+    SYSTEM_SKILL_SOURCE_ID,
 };
 pub use domain::mounting::{
     AppKind, AppShortcut, ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult,
@@ -40,6 +40,8 @@ pub use service::catalog::builtin_skills::{
     get_builtin_skill_markdown, install_builtin_skills, list_builtin_skills,
     BuiltinSkillInstallResult, BuiltinSkillMetadata,
 };
+pub use service::catalog::catalog_ops::skill_backup_root_with_home_sqlx;
+pub use service::catalog::params::SkillSearchCandidate;
 pub use service::catalog::params::{
     AssetIdParams, AssetRefParams, CreateSourceParams, DeleteAssetParams, ImportSkillParams,
     ListAssetsParams, ProbeSourcePathParams, RequiredAssetIdParams, SkillAcquireParams,
@@ -47,14 +49,13 @@ pub use service::catalog::params::{
     SourceAddParams, SourceRemoveParams, SourceScanParams, SplitContainerSourceParams,
     UpdateAssetDescriptionParams, UpdateSkillBackupSettingsParams, UpdateSourceParams,
 };
-pub use service::catalog::catalog_ops::skill_backup_root_with_home_sqlx;
 pub use service::catalog::service::SkillsService;
-pub use service::catalog::params::SkillSearchCandidate;
 pub use service::catalog::sources::{GitSourcePullItemOutcome, SourceScanSummary};
 pub use service::defaults::{seed_skill_defaults_sqlx, seed_skill_defaults_with_catalog};
 pub use service::generation_skill::{MAX_SKILL_FILE_SIZE_BYTES, MEMORY_GENERATION_SKILL_ID};
 pub use service::mounting::mounts::{
-    BatchMountItemError, BatchMountWorkflowInput, BatchMountWorkflowOutput, BatchMountWorkflowResult,
+    BatchMountItemError, BatchMountWorkflowInput, BatchMountWorkflowOutput,
+    BatchMountWorkflowResult,
 };
 pub use service::mounting::name_conflicts::{
     asset_name_conflict_error, detect_asset_name_conflicts, ensure_no_asset_name_conflicts,
@@ -75,9 +76,9 @@ pub use service::mounting::types::{
 };
 pub use service::ports::{SkillsGenerationLibrary, SkillsSourceRootLookup};
 pub use service::runtime::SkillsRuntime;
-pub use store::query_helpers::{
-    count_rows as count_rows_sqlx, latest_scan_status as latest_scan_status_sqlx,
-};
 pub use store::mounting::shortcut_repo::{
     load_app_shortcut_settings_sqlx, save_app_shortcuts_sqlx,
+};
+pub use store::query_helpers::{
+    count_rows as count_rows_sqlx, latest_scan_status as latest_scan_status_sqlx,
 };

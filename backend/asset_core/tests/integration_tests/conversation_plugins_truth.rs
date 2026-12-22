@@ -7,11 +7,14 @@
 //! independent service instances without a restart and without touching the
 //! real `~/.assetiweave`.
 
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSessionListParams, ConversationSyncMode, ConversationSyncParams};
-use asset_service::AppService;
-use asset_core::domain::conversations::{
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationSessionListParams, ConversationSyncMode,
+    ConversationSyncParams,
+};
+use asset_service::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;

@@ -1,9 +1,9 @@
-use crate::service::mounting::types::TargetProfileInput;
-use crate::service::prelude::*;
 use crate::domain::{
     AppKind, Asset, AssetFormat, AssetKind, DeploymentStrategy, PhysicalMountStateDto, Source,
     SourceKind, SourceOrigin, SourceScannerKind,
 };
+use crate::service::mounting::types::TargetProfileInput;
+use crate::service::prelude::*;
 use serde_json::Value;
 use std::fs;
 use uuid::Uuid;
@@ -133,7 +133,10 @@ async fn single_skill_mount_unmount_and_migration_work_for_antigravity_manifest_
         .unwrap();
 
     // Also ensure read-only inspection sees legacy symlink without writing files
-    let statuses_before = service.list_asset_mount_statuses(Some(&alpha.id)).await.unwrap();
+    let statuses_before = service
+        .list_asset_mount_statuses(Some(&alpha.id))
+        .await
+        .unwrap();
     let alpha_before = statuses_before
         .iter()
         .find(|s| s.profile_id == target.id)
@@ -185,7 +188,10 @@ async fn single_skill_mount_unmount_and_migration_work_for_antigravity_manifest_
         .unmount_asset_by_id(&alpha.id, &target.id)
         .await
         .unwrap();
-    assert_eq!(unmount_alpha.status.state, PhysicalMountStateDto::NotMounted);
+    assert_eq!(
+        unmount_alpha.status.state,
+        PhysicalMountStateDto::NotMounted
+    );
     let proj_after_unmount: Value =
         serde_json::from_str(&fs::read_to_string(&projection_path).unwrap()).unwrap();
     assert_eq!(

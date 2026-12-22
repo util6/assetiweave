@@ -1,9 +1,9 @@
 use super::*;
-use crate::test_support::AppService;
 use crate::domain::{
     MemoryJobPurpose, MemoryWindow, MemoryWorkOrder, MemoryWorkOrderScope,
     ALLOWED_MEMORY_GENERATION_TOOLS,
 };
+use crate::test_support::AppService;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_generation_skill_lifecycle_and_work_order() {
@@ -31,12 +31,10 @@ async fn test_generation_skill_lifecycle_and_work_order() {
     // 隔离测试 Skill Library，避免泄漏到用户宿主环境 ~/.assetiweave/
     let test_library_dir = root.join("library").join("skills");
     service
-        .update_skill_backup_settings(
-            crate::service::UpdateSkillBackupSettingsParams {
-                root_path: test_library_dir.to_string_lossy().to_string(),
-                migrate: false,
-            },
-        )
+        .update_skill_backup_settings(crate::service::UpdateSkillBackupSettingsParams {
+            root_path: test_library_dir.to_string_lossy().to_string(),
+            migrate: false,
+        })
         .await
         .expect("configure test backup root");
 

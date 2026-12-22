@@ -64,7 +64,6 @@ pub async fn upsert_consumer_offset_sqlx(
     Ok(())
 }
 
-
 pub async fn upsert_consumer_offset_max_sqlx_tx(
     conn: &mut sqlx::SqliteConnection,
     consumer_id: &str,

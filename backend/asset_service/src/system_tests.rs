@@ -1,13 +1,14 @@
-use super::*;
-use asset_core::infrastructure::conversations::{
-    ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
-};
+use crate::conversations::{ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus};
+use crate::system::conversation_runtime_doctor_summary;
+use crate::AppService;
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, ModelDescriptor,
 };
 use async_trait::async_trait;
+use std::fs;
 use std::sync::Arc;
+use uuid::Uuid;
 
 struct FakeAgentPort;
 
@@ -129,4 +130,62 @@ fn runtime_status(
         error: None,
         hint: None,
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_reports_conversation_adapter_runtime_statuses() {
+    let root = std::env::temp_dir().join(format!("assetiweave-doctor-runtime-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("create temp dir");
+    ::conversations::test_support::copy_builtin_adapter(
+        "codex",
+        &root
+            .join("home")
+            .join("conversation-adapters")
+            .join("codex"),
+    )
+    .expect("stage codex adapter fixture");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open application service");
+    // #346: doctor derives runtime requirements from declared/enabled plugins.
+    service
+        .set_conversation_adapter_enabled("codex", true)
+        .await
+        .expect("declare codex plugin enabled");
+
+    let report = service.run_doctor().await.expect("run doctor");
+    let checks = report["checks"].as_array().expect("doctor checks");
+    let runtime_check = checks
+        .iter()
+        .find(|check| check["name"] == "conversation_adapter_runtimes")
+        .expect("runtime check");
+    let details = runtime_check["details"]
+        .as_array()
+        .expect("runtime details");
+    let kinds = details
+        .iter()
+        .filter_map(|detail| detail["kind"].as_str())
+        .collect::<Vec<_>>();
+    let node_available = details
+        .iter()
+        .find(|detail| detail["kind"].as_str() == Some("node"))
+        .and_then(|detail| detail["available"].as_bool())
+        .unwrap_or(false);
+    let node_required_version = details
+        .iter()
+        .find(|detail| detail["kind"].as_str() == Some("node"))
+        .and_then(|detail| detail["required_version"].as_str());
+
+    assert_eq!(
+        runtime_check["status"].as_str(),
+        Some(if node_available { "pass" } else { "warn" })
+    );
+    assert_eq!(kinds, vec!["node", "python", "bash"]);
+    assert_eq!(node_required_version, Some(">=20"));
+    assert!(runtime_check["message"]
+        .as_str()
+        .expect("runtime message")
+        .contains("runtimes available"));
+
+    fs::remove_dir_all(root).ok();
 }

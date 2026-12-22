@@ -125,10 +125,9 @@ impl TryFrom<SourceRow> for Source {
             SourceOrigin::AppTarget | SourceOrigin::AppLocal => SourceKind::Import,
             _ => SourceKind::Local,
         };
-        let origin_app_kind = row
-            .provider_id
-            .as_deref()
-            .and_then(|provider| serde_json::from_value(serde_json::Value::String(provider.to_string())).ok());
+        let origin_app_kind = row.provider_id.as_deref().and_then(|provider| {
+            serde_json::from_value(serde_json::Value::String(provider.to_string())).ok()
+        });
 
         let git_sync_status = row
             .git_sync_status
@@ -200,12 +199,9 @@ pub async fn upsert_source_sqlx(pool: &SqlitePool, source: &Source) -> StoreResu
     if !upsert_source_tx(&mut tx, source).await? {
         return Ok(());
     }
-    crate::store::bump_state_revision_sqlx(
-        &mut tx,
-        crate::domain::StateDomain::Skills,
-    )
-    .await
-    .map_err(StoreError::external)?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills)
+        .await
+        .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)
 }
 
@@ -217,12 +213,9 @@ pub async fn persist_source_scan_result_sqlx(
     let mut tx = crate::store::begin_immediate(pool).await?;
     super::asset_repo::replace_source_assets_tx(&mut tx, &source.id, assets).await?;
     let _ = upsert_source_tx(&mut tx, source).await?;
-    crate::store::bump_state_revision_sqlx(
-        &mut tx,
-        crate::domain::StateDomain::Skills,
-    )
-    .await
-    .map_err(StoreError::external)?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills)
+        .await
+        .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)
 }
 
@@ -279,12 +272,9 @@ pub async fn delete_source_sqlx(pool: &SqlitePool, id: &str) -> StoreResult<()> 
         .map_err(StoreError::external)?
         .rows_affected();
     if deleted > 0 {
-        crate::store::bump_state_revision_sqlx(
-            &mut tx,
-            crate::domain::StateDomain::Skills,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills)
+            .await
+            .map_err(StoreError::external)?;
     }
     tx.commit().await.map_err(StoreError::external)
 }

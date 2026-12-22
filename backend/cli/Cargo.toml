@@ -37,6 +37,7 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 [dev-dependencies]
 # CLI integration tests share the asset_core SQLite template cache (#441 review).
 asset_core = { path = "../asset_core", features = ["test-support"] }
+asset_service = { path = "../asset_service", features = ["test-support"] }
 assert_cmd = "2"
 predicates = "3"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite"] }
