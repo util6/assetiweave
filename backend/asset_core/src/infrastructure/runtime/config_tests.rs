@@ -324,3 +324,37 @@ fn test_process_guardrail_allows_isolated_env_and_non_test_binaries() {
     assert!(!exe_is_in_deps_dir(Path::new("/repo/target/debug/aiwc")));
     assert!(!exe_is_in_deps_dir(Path::new("/repo/target/release/aiwc")));
 }
+
+#[test]
+fn host_home_mutation_guard_blocks_real_home_and_allows_temp_and_external_paths() {
+    let real_home = Path::new("/fixture/home");
+    let unix_temp = Path::new("/tmp/assetiweave-tests");
+    assert!(is_protected_host_home_path(
+        &real_home.join(".workbuddy/skills/assetiweave-memory"),
+        real_home,
+        unix_temp,
+    ));
+    assert!(is_protected_host_home_path(
+        &real_home.join(".gemini/config/skills.json"),
+        real_home,
+        unix_temp,
+    ));
+    assert!(!is_protected_host_home_path(
+        Path::new("/tmp/assetiweave-test/skills/a"),
+        real_home,
+        unix_temp,
+    ));
+    assert!(!is_protected_host_home_path(
+        Path::new("/external/sandbox/skills/a"),
+        real_home,
+        unix_temp,
+    ));
+
+    // Windows 布局：temp_dir 嵌套在 real_home\AppData\Local\Temp 之内，必须放行
+    let windows_temp = real_home.join("AppData/Local/Temp");
+    assert!(!is_protected_host_home_path(
+        &windows_temp.join("assetiweave-test/skills/a"),
+        real_home,
+        &windows_temp,
+    ));
+}

@@ -163,6 +163,17 @@ async fn git_repo_metadata_persisted_backfilled_and_idempotent() {
     let _ = fs::remove_dir_all(&root);
 }
 
+async fn isolate_rehydrate_test_db(service: &AppService) {
+    sqlx::query("UPDATE skill_mount_targets SET enabled = 0")
+        .execute(service.db.pool())
+        .await
+        .expect("disable seeded default host targets in isolated rehydrate test");
+    sqlx::query("DELETE FROM skill_sources")
+        .execute(service.db.pool())
+        .await
+        .expect("clear seeded default host sources in isolated rehydrate test");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets() {
     let root = std::env::temp_dir().join(format!("assetiweave-rehydrate-{}", Uuid::new_v4()));
@@ -172,6 +183,7 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
+    isolate_rehydrate_test_db(&service).await;
 
     let _source = service
         .add_source(SourceInput {
@@ -389,6 +401,7 @@ async fn rehydrate_restores_missing_loose_skill_upstream_and_mounts() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
+    isolate_rehydrate_test_db(&service).await;
 
     let lib_root = root.join("lib-skills");
     let gamma_dir = lib_root.join("downloaded/gamma");

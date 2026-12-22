@@ -165,6 +165,10 @@ impl HostFilesystem {
         target: &Path,
         kind: SymlinkKind,
     ) -> InfraResult<()> {
+        crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+            target,
+            "create_symlink",
+        )?;
         create_symlink_with_kind(source, target, kind)
     }
 
@@ -187,6 +191,10 @@ impl HostFilesystem {
     }
 
     pub fn remove_symlink(&self, path: &Path) -> InfraResult<()> {
+        crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+            path,
+            "remove_symlink",
+        )?;
         let kind = self.symlink_kind(path)?;
         match symlink_removal(self.platform, kind) {
             SymlinkRemoval::File => fs::remove_file(path),
@@ -196,6 +204,10 @@ impl HostFilesystem {
     }
 
     pub fn remove_path(&self, path: &Path) -> InfraResult<()> {
+        crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+            path,
+            "remove_path",
+        )?;
         let metadata = fs::symlink_metadata(path)?;
         if metadata.file_type().is_symlink() {
             return self.remove_symlink(path);
