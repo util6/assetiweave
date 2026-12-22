@@ -53,6 +53,15 @@ fn contains_os_username_segment(lower: &str, username: &str) -> bool {
 /// Validates that a `stream_id` / `source_id` is portable across machines and
 /// contains no host paths, home markers, harvesters directories, or OS usernames.
 pub fn validate_portable_stream_id(stream_id: &str) -> Result<(), String> {
+    validate_portable_stream_id_with_os_usernames(stream_id, &[])
+}
+
+/// Pure variant that checks the supplied OS usernames without reading process
+/// environment variables, keeping the domain layer free of host IO.
+pub fn validate_portable_stream_id_with_os_usernames(
+    stream_id: &str,
+    os_usernames: &[&str],
+) -> Result<(), String> {
     let trimmed = stream_id.trim();
     if trimmed.is_empty() {
         return Err("stream_id must not be empty".to_string());
@@ -89,13 +98,11 @@ pub fn validate_portable_stream_id(stream_id: &str) -> Result<(), String> {
             ));
         }
     }
-    for env_key in ["USER", "USERNAME"] {
-        if let Ok(username) = std::env::var(env_key) {
-            if contains_os_username_segment(&lower, &username) {
-                return Err(format!(
-                    "stream_id must not contain host username segment: {stream_id:?}"
-                ));
-            }
+    for username in os_usernames {
+        if contains_os_username_segment(&lower, username) {
+            return Err(format!(
+                "stream_id must not contain host username segment: {stream_id:?}"
+            ));
         }
     }
     Ok(())
@@ -106,9 +113,19 @@ pub fn normalize_polluted_chatgpt_web_source_id(
     adapter_id: &str,
     source_id: &str,
 ) -> Option<&'static str> {
+    normalize_polluted_chatgpt_web_source_id_with_os_usernames(adapter_id, source_id, &[])
+}
+
+/// Pure variant of [`normalize_polluted_chatgpt_web_source_id`] that checks the
+/// supplied OS usernames instead of reading process environment variables.
+pub fn normalize_polluted_chatgpt_web_source_id_with_os_usernames(
+    adapter_id: &str,
+    source_id: &str,
+    os_usernames: &[&str],
+) -> Option<&'static str> {
     if adapter_id == "chatgpt-web"
         && (source_id == LEGACY_POLLUTED_CHATGPT_WEB_SOURCE_ID
-            || validate_portable_stream_id(source_id).is_err())
+            || validate_portable_stream_id_with_os_usernames(source_id, os_usernames).is_err())
     {
         return Some(CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID);
     }
