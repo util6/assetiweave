@@ -234,26 +234,6 @@ impl AppService {
         Ok(file)
     }
 
-    pub async fn save_app_settings(
-        &self,
-        settings: Value,
-    ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
-        self.validate_ai_business_bindings(&settings)?;
-        self.validate_memory_settings(&settings).await?;
-        let home = self.runtime.config().home_dir.clone();
-        // #345: a settings save bumps the `settings` revision in the
-        // same transaction as the persisted document.
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_with_revision_and_home_sqlx(
-            self.db.pool(),
-            settings,
-            Some(&home),
-        )
-        .await?;
-        self.runtime
-            .update_app_settings_value(file.settings.clone());
-        Ok(file)
-    }
-
     pub async fn initialize_app_locale_if_unset(
         &self,
         locale: crate::backend::infrastructure::app_settings::AppLocale,
@@ -301,7 +281,7 @@ impl AppService {
     /// persistable so the UI can present it as「绑定需修复」. Rejecting it here would force
     /// the migration layer to silently drop the user's record. Only malformed shapes
     /// (unknown slot, non-string id, unparseable instance slug) are refused.
-    fn validate_ai_business_bindings(&self, settings: &Value) -> AppResult<()> {
+    pub(crate) fn validate_ai_business_bindings(&self, settings: &Value) -> AppResult<()> {
         let Some(bindings) = settings
             .get(crate::backend::infrastructure::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY)
             .and_then(Value::as_object)

@@ -67,20 +67,6 @@ impl AppService {
         Ok(crate::backend::store::delete_profile_sqlx(self.db.pool(), &id).await?)
     }
 
-    pub async fn navigation_model(
-        &self,
-    ) -> RuntimeAppResult<crate::backend::application::system::NavigationModel> {
-        Ok(crate::backend::store::load_navigation_model_sqlx(self.db.pool()).await?)
-    }
-
-    pub async fn update_navigation_model(
-        &self,
-        model: NavigationModel,
-    ) -> RuntimeAppResult<NavigationModel> {
-        crate::backend::store::save_navigation_model_sqlx(self.db.pool(), &model).await?;
-        Ok(crate::backend::store::load_navigation_model_sqlx(self.db.pool()).await?)
-    }
-
     pub async fn list_app_shortcuts(
         &self,
     ) -> RuntimeAppResult<Vec<crate::backend::domain::system::AppShortcut>> {

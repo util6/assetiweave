@@ -6,10 +6,7 @@ use crate::backend::{
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto,
         UsageSourceBreakdownDto,
     },
-    infrastructure::{
-        app_registry,
-        project_path::{resolve_project_directory, UNASSIGNED_PROJECT_KEY},
-    },
+    domain::system::UNASSIGNED_PROJECT_KEY,
     store::StoreResult,
 };
 use chrono::{Datelike, Duration, NaiveDate, Utc};
@@ -322,10 +319,19 @@ fn cny_costs(amount: f64) -> Vec<CurrencyCostDto> {
     }]
 }
 
-pub async fn query_usage_dashboard_sqlx(
+pub async fn query_usage_dashboard_sqlx<RP, NK, ND>(
     pool: &SqlitePool,
     filter: &UsageDashboardFilter,
-) -> StoreResult<UsageDashboardDto> {
+    registered_roots: &[String],
+    resolve_project: RP,
+    normalize_app_kind: NK,
+    app_display_name: ND,
+) -> StoreResult<UsageDashboardDto>
+where
+    RP: Fn(&str, &[String]) -> Option<String>,
+    NK: Fn(&str) -> Option<&'static str>,
+    ND: Fn(&str) -> Option<&'static str>,
+{
     let tz_offset_duration = Duration::minutes(filter.timezone_offset_minutes.unwrap_or(0) as i64);
     let (start_date_local, end_date_local, is_all_time) =
         resolve_date_range(filter, tz_offset_duration);
@@ -369,13 +375,6 @@ pub async fn query_usage_dashboard_sqlx(
         adapter_meta_map.insert(id, (name, app_kind));
     }
 
-    let registered_roots = crate::backend::store::load_sources_sqlx(pool)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|source| source.repo_root)
-        .collect::<Vec<_>>();
-
     let target_project_filter = filter
         .project_path
         .as_deref()
@@ -385,7 +384,7 @@ pub async fn query_usage_dashboard_sqlx(
             if path == UNASSIGNED_PROJECT_KEY {
                 UNASSIGNED_PROJECT_KEY.to_string()
             } else {
-                resolve_project_directory(path, &registered_roots)
+                resolve_project(path, registered_roots)
                     .unwrap_or_else(|| path.to_string())
             }
         });
@@ -473,7 +472,7 @@ pub async fn query_usage_dashboard_sqlx(
             let raw = turn.project_path.as_str();
             let resolved = project_cache
                 .entry(raw.to_string())
-                .or_insert_with(|| resolve_project_directory(raw, &registered_roots));
+                .or_insert_with(|| resolve_project(raw, registered_roots));
             match resolved {
                 Some(path) => {
                     let name = std::path::Path::new(path)
@@ -692,8 +691,17 @@ pub async fn query_usage_dashboard_sqlx(
                 .get(&agg.adapter_id)
                 .map(|(name, kind)| (Some(name.as_str()), kind.as_deref()))
                 .unwrap_or((None, None));
-            let app_kind = resolve_source_app_kind(&agg.adapter_id, declared_app_kind);
-            let app_name = resolve_source_app_name(&agg.adapter_id, &app_kind, adapter_name);
+            let app_kind = resolve_source_app_kind(
+                &agg.adapter_id,
+                declared_app_kind,
+                &normalize_app_kind,
+            );
+            let app_name = resolve_source_app_name(
+                &agg.adapter_id,
+                &app_kind,
+                adapter_name,
+                &app_display_name,
+            );
             UsageSourceBreakdownDto {
                 adapter_id: agg.adapter_id,
                 app_kind,
@@ -756,16 +764,20 @@ pub async fn query_usage_dashboard_sqlx(
     })
 }
 
-fn resolve_source_app_kind(adapter_id: &str, declared_app_kind: Option<&str>) -> String {
+fn resolve_source_app_kind(
+    adapter_id: &str,
+    declared_app_kind: Option<&str>,
+    normalize_app_kind: &impl Fn(&str) -> Option<&'static str>,
+) -> String {
     if let Some(declared) = declared_app_kind
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        return app_registry::normalize_app_kind(declared)
+        return normalize_app_kind(declared)
             .map(str::to_string)
             .unwrap_or_else(|| declared.to_string());
     }
-    if let Some(canonical) = app_registry::normalize_app_kind(adapter_id) {
+    if let Some(canonical) = normalize_app_kind(adapter_id) {
         return canonical.to_string();
     }
     adapter_id.to_string()
@@ -775,8 +787,9 @@ fn resolve_source_app_name(
     adapter_id: &str,
     resolved_app_kind: &str,
     adapter_manifest_name: Option<&str>,
+    app_display_name: &impl Fn(&str) -> Option<&'static str>,
 ) -> String {
-    if let Some(canonical_name) = app_registry::display_name(resolved_app_kind) {
+    if let Some(canonical_name) = app_display_name(resolved_app_kind) {
         return canonical_name.to_string();
     }
     if let Some(manifest_name) = adapter_manifest_name

@@ -1,5 +1,6 @@
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
+use crate::backend::domain::system::ports::SourceRootLookupPort;
 use crate::backend::store;
 use sha2::{Digest, Sha256};
 
@@ -141,11 +142,10 @@ impl AppService {
         let Some(raw_path) = raw_path.filter(|path| !path.trim().is_empty()) else {
             return Ok(None);
         };
-        let roots = crate::backend::store::load_sources_sqlx(self.db.pool())
-            .await?
-            .into_iter()
-            .filter_map(|source| source.repo_root)
-            .collect::<Vec<_>>();
+        let roots = self
+            .list_registered_repo_roots()
+            .await
+            .map_err(AppError::from)?;
         crate::backend::application::memory::recent::recent::resolve_project_directory(
             raw_path, &roots,
         )

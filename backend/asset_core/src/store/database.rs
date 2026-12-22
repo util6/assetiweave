@@ -114,7 +114,9 @@ pub(super) async fn run_migrations_and_repairs(
     }
     // #492: converge staged `_legacy_v1_*` tables into 3-tier `BLOB(16)` schema.
     if crate::backend::store::conversations::three_tier::converge_legacy_conversation_tables(
-        db_path, pool,
+        db_path,
+        pool,
+        Some(&AccountWebSyncSourceRebindHook),
     )
     .await?
     {
@@ -132,6 +134,30 @@ pub(super) async fn run_migrations_and_repairs(
         run_optimizer_pragma(pool).await?;
     }
     Ok(())
+}
+
+
+struct AccountWebSyncSourceRebindHook;
+
+#[async_trait::async_trait]
+impl crate::backend::store::conversations::three_tier::migration::SourceIdRebindHook
+    for AccountWebSyncSourceRebindHook
+{
+    async fn on_chatgpt_sources_rebound(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        old_source_ids: &std::collections::HashSet<String>,
+        canonical_source_id: &str,
+    ) -> crate::backend::store::StoreResult<()> {
+        crate::backend::store::accounts::account_repo::rebind_web_sync_source_ids_sqlx_tx(
+            conn,
+            "chatgpt-web",
+            old_source_ids,
+            canonical_source_id,
+        )
+        .await
+        .map(|_| ())
+    }
 }
 
 async fn is_untracked_legacy_database(pool: &SqlitePool) -> StoreResult<bool> {

@@ -68,28 +68,3 @@ ON CONFLICT(parent_tab_id, id) DO UPDATE SET
     enabled = excluded.enabled,
     sort_order = excluded.sort_order
 "#;
-
-pub const LIST_APP_SHORTCUTS: &str = r#"
-SELECT id, display_icon, icon_svg, accent_color, shortcut_enabled, name, provider_id, config_json
-FROM skill_mount_targets
-WHERE shortcut_enabled = 1
-ORDER BY shortcut_sort_order ASC, id ASC
-"#;
-
-pub const LIST_APP_SHORTCUT_SETTINGS: &str = r#"
-SELECT id, name, provider_id, config_json, display_icon, icon_svg, accent_color,
-       shortcut_enabled, shortcut_sort_order
-FROM skill_mount_targets
-ORDER BY shortcut_sort_order ASC, id ASC
-"#;
-
-pub const UPDATE_TARGET_SHORTCUT: &str = r#"
-UPDATE skill_mount_targets
-SET display_icon = ?2,
-    icon_svg = ?3,
-    accent_color = ?4,
-    shortcut_enabled = ?5,
-    shortcut_sort_order = ?6,
-    updated_at = ?7
-WHERE id = ?1
-"#;

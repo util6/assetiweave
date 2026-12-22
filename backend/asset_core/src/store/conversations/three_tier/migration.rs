@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use sqlx::{AssertSqlSafe, Row, Sqlite, SqlitePool, Transaction};
+use sqlx::{AssertSqlSafe, Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 
 use super::turn_write::{
     insert_three_tier_turn_tx, prepare_three_tier_turn, refresh_session_hot_stats_tx,
@@ -134,6 +134,20 @@ pub(crate) async fn maybe_create_pre_492_backup(
     Ok(Some(backup_path))
 }
 
+
+/// Hook invoked inside the convergence transaction after polluted ChatGPT web
+/// source ids are normalized, so other domains can rebind their own rows
+/// atomically without this module knowing their tables.
+#[async_trait::async_trait]
+pub trait SourceIdRebindHook: Send + Sync {
+    async fn on_chatgpt_sources_rebound(
+        &self,
+        conn: &mut SqliteConnection,
+        old_source_ids: &HashSet<String>,
+        canonical_source_id: &str,
+    ) -> StoreResult<()>;
+}
+
 struct LegacySessionMeta {
     old_id: String,
     session_id: SessionIdBytes,
@@ -169,6 +183,7 @@ async fn drop_legacy_staging_tables(tx: &mut Transaction<'_, Sqlite>) -> StoreRe
 pub(crate) async fn converge_legacy_conversation_tables(
     db_path: &Path,
     pool: &SqlitePool,
+    on_chatgpt_sources_rebound: Option<&dyn SourceIdRebindHook>,
 ) -> StoreResult<bool> {
     let has_conv = table_exists(pool, "_legacy_v1_conversation_sessions").await?;
     let has_web = table_exists(pool, "_legacy_v1_web_record_sessions").await?;
@@ -202,6 +217,14 @@ pub(crate) async fn converge_legacy_conversation_tables(
 
     let mut tx = begin_immediate(pool).await?;
     let polluted_sources = collect_and_normalize_polluted_chatgpt_streams(&mut tx).await?;
+    if let Some(hook) = on_chatgpt_sources_rebound {
+        hook.on_chatgpt_sources_rebound(
+            &mut tx,
+            &polluted_sources,
+            CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
+        )
+        .await?;
+    }
     if has_conv && conv_count > 0 {
         migrate_conversation_family(&mut tx, &polluted_sources).await?;
     }
@@ -399,18 +422,6 @@ async fn collect_and_normalize_polluted_chatgpt_streams(
                 }
             }
         }
-    }
-
-    for source_id in &polluted {
-        sqlx::query(
-            "UPDATE web_sync_account_configs SET source_id = ?1 \
-             WHERE site_id = 'chatgpt-web' AND source_id = ?2",
-        )
-        .bind(canonical)
-        .bind(source_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(StoreError::external)?;
     }
 
     Ok(polluted)

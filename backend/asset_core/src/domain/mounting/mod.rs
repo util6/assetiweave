@@ -3,8 +3,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub mod read_models;
+pub mod shortcuts;
 
 pub use read_models::*;
+pub use shortcuts::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalMountState {

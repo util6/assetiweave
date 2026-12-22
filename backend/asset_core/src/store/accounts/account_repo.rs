@@ -8,7 +8,7 @@ use crate::backend::domain::{
     WebSyncAccountConfig,
 };
 use crate::backend::store::{StoreError, StoreResult};
-use sqlx::{Row, Sqlite, SqlitePool, Transaction};
+use sqlx::{Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 
 const LIST_ACCOUNTS_SQL: &str = r#"
     SELECT id, domain, provider, auth_type, display_name, account_identifier, avatar_url,
@@ -351,6 +351,30 @@ pub async fn update_web_sync_config_sqlx_tx(
         )));
     }
     Ok(())
+}
+
+
+pub async fn rebind_web_sync_source_ids_sqlx_tx(
+    conn: &mut SqliteConnection,
+    site_id: &str,
+    old_source_ids: &std::collections::HashSet<String>,
+    canonical_source_id: &str,
+) -> StoreResult<u64> {
+    let mut updated = 0u64;
+    for source_id in old_source_ids {
+        let result = sqlx::query(
+            "UPDATE web_sync_account_configs SET source_id = ?1 \
+             WHERE site_id = ?2 AND source_id = ?3",
+        )
+        .bind(canonical_source_id)
+        .bind(site_id)
+        .bind(source_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+        updated += result.rows_affected();
+    }
+    Ok(updated)
 }
 
 pub async fn find_web_account_by_identifier_sqlx(

@@ -2,13 +2,11 @@
 
 use crate::backend::{
     application::{AppError, AppResult, AppService},
-    domain::{ConversationAdapter, ConversationAdapterKind},
     infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME,
     infrastructure::runtime::{AppRuntime, RuntimeConfig, RuntimeRole},
     infrastructure::{path_utils::ensure_app_library_dirs_at, target_catalog::TargetCatalog},
     store,
 };
-use sqlx::SqlitePool;
 use std::path::PathBuf;
 
 /// Initialize the infrastructure runtime under Application-owned startup
@@ -151,11 +149,11 @@ impl AppService {
             // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
             // `open_migrated_pool` 内跑完（只改 id 与目录 url），这里补磁盘目录改名、
             // 本地路径列与 plugins.json 的归一化；失败会整体回滚，不阻断启动。
-            crate::backend::application::system::legacy_plugin_ids::migrate_legacy_plugin_ids_on_startup(
+            crate::backend::application::conversations::legacy_plugin_ids::migrate_legacy_plugin_ids_on_startup(
                 &pool,
                 &runtime_config.home_dir,
                 &managed_root.join(
-                    crate::backend::application::system::legacy_plugin_ids::PACKAGES_DIR_NAME,
+                    crate::backend::application::conversations::legacy_plugin_ids::PACKAGES_DIR_NAME,
                 ),
             )
             .await;
@@ -164,7 +162,7 @@ impl AppService {
                 Some(&runtime_config.home_dir),
             )
             .await?;
-            cleanup_legacy_web_capture_artifacts_once_on_startup(&pool, &runtime_config).await;
+            crate::backend::application::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once_on_startup(&pool, &runtime_config).await;
             let target_catalog_dir = db_path
                 .parent()
                 .unwrap_or_else(|| std::path::Path::new("."))
@@ -184,7 +182,7 @@ impl AppService {
             .await?;
             // #195：遗留 `dev_override` 迁移会复制目录并计算 hash，只在启动对账执行，
             // 不再挂在租户切换的同步请求路径上（ADR-0017）。失败只 warn，不阻断启动。
-            crate::backend::application::system::conversation_adapters::migrate_legacy_dev_override_packages_on_startup(&pool)
+            crate::backend::application::conversations::adapter_bootstrap::migrate_legacy_dev_override_packages_on_startup(&pool)
                 .await;
             let managed_conversation_adapters = async {
                 tokio::task::spawn_blocking(move || {
@@ -198,13 +196,28 @@ impl AppService {
             }
             .instrument(tracing::info_span!("assetiweave.bootstrap.discover_adapters"))
             .await?;
-            seed_discovered_conversation_adapters(&pool, &managed_conversation_adapters).await?;
-            crate::backend::application::system::icons::migrate_legacy_shortcut_icons_once(&pool)
-                .await?;
+            crate::backend::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, &managed_conversation_adapters).await?;
+            let legacy_shortcut_rows = store::load_app_shortcut_settings_sqlx(&pool)
+                .await?
+                .into_iter()
+                .map(|shortcut| {
+                    crate::backend::application::system::icons::LegacyShortcutIconRow {
+                        profile_id: shortcut.profile_id,
+                        display_icon: shortcut.display_icon,
+                        accent_color: shortcut.accent_color,
+                        icon_svg: shortcut.icon_svg,
+                    }
+                })
+                .collect::<Vec<_>>();
+            crate::backend::application::system::icons::migrate_legacy_shortcut_icons_once(
+                &pool,
+                &legacy_shortcut_rows,
+            )
+            .await?;
             // SQLite `plugin_enablements` is the single declarative enablement authority.
             // Import legacy `plugins.json` once if present, otherwise seed once from
             // valid enabled adapters and mark completion so empty states stay empty.
-            crate::backend::application::system::conversation_adapters::initialize_plugin_enablements_once_on_startup(
+            crate::backend::application::conversations::adapter_bootstrap::initialize_plugin_enablements_once_on_startup(
                 &pool,
                 &runtime_config.home_dir,
             )
@@ -230,7 +243,7 @@ impl AppService {
             )
             .await?;
             runtime.refresh_app_settings().await;
-            migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
+            crate::backend::application::conversations::adapter_bootstrap::migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
             // #410：14 位迁移已清理空邮箱的瘫痪网页账号壳（保留关联历史会话与数据流），
             // 启动阶段不再对未绑定的 web 数据流自动补建 `cookie_jar` 空壳账号，避免复活已清理壳。
             if role == RuntimeRole::ResidentHost {
@@ -246,204 +259,11 @@ impl AppService {
     }
 }
 
-/// Seed the immutable built-in environment prepared by `AppRuntime`.
-/// This boundary performs no filesystem writes.
-pub async fn seed_discovered_conversation_adapters(
-    pool: &SqlitePool,
-    adapters: &[ConversationAdapter],
-) -> AppResult<()> {
-    crate::backend::application::system::conversation_adapters::seed_discovered_conversation_adapters(
-        pool, adapters,
-    )
-    .await
-}
-
-pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool) -> AppResult<()> {
-    for mut adapter in
-        crate::backend::application::conversations::conversation_storage::list_adapters(pool)
-            .await?
-    {
-        if adapter.kind != ConversationAdapterKind::External {
-            continue;
-        }
-        let Some(manifest_path) = adapter.manifest_path.clone() else {
-            continue;
-        };
-        let Ok(validation) =
-            crate::backend::infrastructure::conversations::validate_external_adapter(
-                crate::backend::infrastructure::conversations::ExternalAdapterValidateParams {
-                    manifest_path,
-                },
-            )
-        else {
-            continue;
-        };
-        let Some(trusted_hash) = adapter.trusted_hash.as_deref() else {
-            continue;
-        };
-        let content_hash = validation.content_hash.as_str();
-        if trusted_hash == content_hash {
-            if adapter.content_hash.as_deref() != Some(content_hash) {
-                adapter.content_hash = Some(validation.content_hash);
-                crate::backend::application::conversations::conversation_storage::save_adapter(
-                    pool, &adapter,
-                )
-                .await?;
-            }
-            continue;
-        }
-        if Some(trusted_hash) == validation.executable_hash.as_deref()
-            || trusted_hash == validation.manifest_hash
-        {
-            adapter.content_hash = Some(validation.content_hash.clone());
-            adapter.trusted_hash = Some(validation.content_hash);
-            crate::backend::application::conversations::conversation_storage::save_adapter(
-                pool, &adapter,
-            )
-            .await?;
-        }
-    }
-    Ok(())
-}
-
 fn purge_legacy_agent_market_cache_disk_files(home_dir: &std::path::Path) {
     let target = home_dir.join("cache").join("agent-market");
     if target.exists() {
         let _ = std::fs::remove_dir_all(&target);
     }
-}
-
-const LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID: &str = "legacy_web_capture_cleanup_v1";
-
-/// #413：启动期一次性安全清理旧网页采集管线遗留产物：
-/// - 删除属于 `web` 域（含已被 #410 迁移清理掉主行的孤儿 Cookie 快照）的凭据文件；
-/// - 删除隔离受控浏览器缓存目录（`web-profiles` / `web_profiles`）；
-/// - 严格保护 `acp` 域凭据文件与 `web-sources` / `web_sources` 标准化会话快照不受任何触碰。
-async fn cleanup_legacy_web_capture_artifacts_once_on_startup(
-    pool: &SqlitePool,
-    runtime_config: &RuntimeConfig,
-) {
-    match cleanup_legacy_web_capture_artifacts_once(pool, runtime_config).await {
-        Ok((0, 0)) => {}
-        Ok((removed_credentials, removed_profile_dirs)) => tracing::info!(
-            target: "assetiweave.operation",
-            operation = "app.legacy_web_capture.cleanup",
-            removed_credentials,
-            removed_profile_dirs,
-            "cleaned up legacy web capture credentials and isolated profile directories"
-        ),
-        Err(error) => tracing::warn!(
-            target: "assetiweave.operation",
-            operation = "app.legacy_web_capture.cleanup",
-            error = %error,
-            "failed to clean up legacy web capture artifacts; will retry on next startup"
-        ),
-    }
-}
-
-pub(crate) async fn cleanup_legacy_web_capture_artifacts_once(
-    pool: &SqlitePool,
-    runtime_config: &RuntimeConfig,
-) -> AppResult<(usize, usize)> {
-    let already_done: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM app_settings WHERE settings_id = ?1 LIMIT 1")
-            .bind(LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID)
-            .fetch_optional(pool)
-            .await?;
-    if already_done.is_some() {
-        return Ok((0, 0));
-    }
-
-    let rows: Vec<(String, String)> = sqlx::query_as("SELECT DISTINCT id, domain FROM accounts")
-        .fetch_all(pool)
-        .await?;
-    let mut web_ids = std::collections::HashSet::new();
-    let mut non_web_ids = std::collections::HashSet::new();
-    for (id, domain) in rows {
-        if domain == "web" {
-            web_ids.insert(id);
-        } else {
-            non_web_ids.insert(id);
-        }
-    }
-
-    let mut removed_credentials = 0usize;
-    let credentials_root = &runtime_config.credentials_root;
-    if credentials_root.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(credentials_root) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|ext| ext.to_str()) != Some("json") || !path.is_file()
-                {
-                    continue;
-                }
-                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                if non_web_ids.contains(stem) {
-                    continue;
-                }
-                let should_remove = if web_ids.contains(stem) {
-                    true
-                } else {
-                    is_legacy_web_credential_snapshot(&path)
-                };
-                if should_remove && std::fs::remove_file(&path).is_ok() {
-                    removed_credentials += 1;
-                }
-            }
-        }
-    }
-
-    let mut removed_profile_dirs = 0usize;
-    let state_root = runtime_config.isolated_state_root();
-    for dir_name in ["web-profiles", "web_profiles"] {
-        let dir = state_root.join(dir_name);
-        if dir.is_dir() && std::fs::remove_dir_all(&dir).is_ok() {
-            removed_profile_dirs += 1;
-        }
-    }
-
-    let payload = serde_json::json!({
-        "status": "done",
-        "removed_credentials": removed_credentials,
-        "removed_profile_dirs": removed_profile_dirs,
-        "completed_at": chrono::Utc::now().to_rfc3339(),
-    });
-    let mut tx = store::begin_immediate(pool).await?;
-    sqlx::query(
-        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
-         VALUES (?1, 1, ?2, ?3) \
-         ON CONFLICT(settings_id) DO UPDATE SET settings_json = excluded.settings_json, \
-         updated_at = excluded.updated_at",
-    )
-    .bind(LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID)
-    .bind(payload.to_string())
-    .bind(chrono::Utc::now().to_rfc3339())
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await.map_err(AppError::Db)?;
-    Ok((removed_credentials, removed_profile_dirs))
-}
-
-fn is_legacy_web_credential_snapshot(path: &std::path::Path) -> bool {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    let Ok(snapshot) =
-        serde_json::from_str::<crate::backend::domain::AccountCredentialSnapshot>(&raw)
-    else {
-        return false;
-    };
-    matches!(
-        snapshot.auth_type,
-        crate::backend::domain::AccountAuthType::CookieJar
-            | crate::backend::domain::AccountAuthType::BrowserProfile
-            | crate::backend::domain::AccountAuthType::CompanionBridge
-    ) || (snapshot.cookie_jar.is_some()
-        && snapshot.oauth.is_none()
-        && snapshot.api_key.is_none()
-        && snapshot.env_overrides.is_empty())
 }
 
 #[cfg(test)]

@@ -1,16 +1,39 @@
 use crate::backend::domain::{AppKind, TargetProfile};
 use crate::backend::{
-    domain::system::{AppShortcut, AppShortcutIconSvg},
+    domain::mounting::{AppShortcut, AppShortcutIconSvg},
     store::{StoreError, StoreResult},
 };
 use chrono::Utc;
 use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
 use std::collections::HashMap;
 
-use super::{
-    codec::{decode_json_app, encode_enum_app, encode_json_app},
-    sql,
-};
+use super::codec::{decode_json_app, encode_enum_app, encode_json_app};
+
+const LIST_APP_SHORTCUTS: &str = r#"
+SELECT id, display_icon, icon_svg, accent_color, shortcut_enabled, name, provider_id, config_json
+FROM skill_mount_targets
+WHERE shortcut_enabled = 1
+ORDER BY shortcut_sort_order ASC, id ASC
+"#;
+
+const LIST_APP_SHORTCUT_SETTINGS: &str = r#"
+SELECT id, name, provider_id, config_json, display_icon, icon_svg, accent_color,
+       shortcut_enabled, shortcut_sort_order
+FROM skill_mount_targets
+ORDER BY shortcut_sort_order ASC, id ASC
+"#;
+
+const UPDATE_TARGET_SHORTCUT: &str = r#"
+UPDATE skill_mount_targets
+SET display_icon = ?2,
+    icon_svg = ?3,
+    accent_color = ?4,
+    shortcut_enabled = ?5,
+    shortcut_sort_order = ?6,
+    updated_at = ?7
+WHERE id = ?1
+"#;
+
 
 pub async fn seed_app_shortcuts_sqlx(
     pool: &SqlitePool,
@@ -20,7 +43,7 @@ pub async fn seed_app_shortcuts_sqlx(
     for (sort_order, (profile_id, display_icon, accent_color, enabled)) in
         shortcuts.iter().enumerate()
     {
-        sqlx::query(sql::UPDATE_TARGET_SHORTCUT)
+        sqlx::query(UPDATE_TARGET_SHORTCUT)
             .bind(profile_id)
             .bind(display_icon)
             .bind(Option::<String>::None)
@@ -73,7 +96,7 @@ pub async fn ensure_default_app_shortcuts_sqlx(
         if !existing_icon.is_empty() {
             continue;
         }
-        sqlx::query(sql::UPDATE_TARGET_SHORTCUT)
+        sqlx::query(UPDATE_TARGET_SHORTCUT)
             .bind(profile_id)
             .bind(display_icon)
             .bind(Option::<String>::None)
@@ -90,7 +113,7 @@ pub async fn ensure_default_app_shortcuts_sqlx(
 }
 
 pub async fn load_app_shortcuts_sqlx(pool: &SqlitePool) -> StoreResult<Vec<AppShortcut>> {
-    let rows = sqlx::query(sql::LIST_APP_SHORTCUTS)
+    let rows = sqlx::query(LIST_APP_SHORTCUTS)
         .fetch_all(pool)
         .await
         .map_err(|error| StoreError::External(error.to_string()))?;
@@ -98,7 +121,7 @@ pub async fn load_app_shortcuts_sqlx(pool: &SqlitePool) -> StoreResult<Vec<AppSh
 }
 
 pub async fn load_app_shortcut_settings_sqlx(pool: &SqlitePool) -> StoreResult<Vec<AppShortcut>> {
-    let rows = sqlx::query(sql::LIST_APP_SHORTCUT_SETTINGS)
+    let rows = sqlx::query(LIST_APP_SHORTCUT_SETTINGS)
         .fetch_all(pool)
         .await
         .map_err(|error| StoreError::External(error.to_string()))?;
@@ -117,7 +140,7 @@ pub async fn save_app_shortcuts_sqlx(
             .as_ref()
             .map(encode_json_app)
             .transpose()?;
-        sqlx::query(sql::UPDATE_TARGET_SHORTCUT)
+        sqlx::query(UPDATE_TARGET_SHORTCUT)
             .bind(&shortcut.profile_id)
             .bind(&shortcut.display_icon)
             .bind(icon_svg)

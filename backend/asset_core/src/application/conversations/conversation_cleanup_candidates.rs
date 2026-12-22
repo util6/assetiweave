@@ -20,6 +20,7 @@
 //! 一条会话只归入一个分类，汇总计数因此可直接相加。
 
 use crate::backend::application::prelude::*;
+use crate::backend::domain::system::ports::MemoryReferencePort;
 use crate::backend::store::{
     list_conversation_cleanup_candidates_sqlx, ConversationCleanupCandidateFilter,
     ConversationCleanupCandidateRow,
@@ -225,7 +226,10 @@ impl AppService {
         .await?;
 
         // 记忆锚点一次全量装载：绝不逐条会话回查，也不在本模块碰文件系统。
-        let memory_references = self.memory_session_reference_index().await?;
+        let memory_references = self
+            .referenced_session_ids()
+            .await
+            .map_err(AppError::from)?;
 
         // 「实质产出」只在低轮次候选里查一次，避免为明显不可能命中的会话付查询成本。
         let needs_activity_probe: Vec<String> = rows

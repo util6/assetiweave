@@ -5,6 +5,7 @@ pub mod conversation_adapter_catalog_v2_registry;
 pub mod conversation_adapter_install_pipeline;
 pub mod conversation_adapter_installer;
 pub mod conversation_adapter_installer_fetch;
+pub mod adapter_bootstrap;
 pub mod conversation_adapters;
 pub mod conversation_cleanup;
 pub mod conversation_cleanup_candidates;
@@ -29,6 +30,7 @@ pub mod conversation_sync_pipeline;
 pub mod conversation_sync_support;
 pub mod conversation_usage;
 pub mod event_handlers;
+pub mod legacy_plugin_ids;
 pub mod managed_stream_port;
 pub mod params;
 pub mod usage_dto;
@@ -48,7 +50,7 @@ pub use conversation_cleanup_candidates::{
 pub use conversation_merge::{ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION};
 pub use conversation_plugin_enablement::ConversationAdapterEnablement;
 pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time};
-pub use event_handlers::{SearchIndexAdvanceConsumer, SessionMemoryConsumer};
+pub use event_handlers::SearchIndexAdvanceConsumer;
 pub use usage_dto::{
     BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
     ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
