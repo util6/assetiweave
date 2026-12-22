@@ -1,7 +1,7 @@
 use super::types::*;
 use crate::backend::application::conversations::conversation_adapter_installer;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapterPackageOrigin, ConversationAdapterRuntimeGateStatus,
 };
@@ -137,7 +137,7 @@ pub fn validate_managed_package_version_delete_target(
 }
 
 pub async fn install_conversation_adapter_package_from_item(
-    service: &AppService,
+    service: &ConversationsService,
     item: &ConversationScriptCatalogItem,
     dry_run: bool,
     catalog_url: Option<&str>,
@@ -153,7 +153,7 @@ pub async fn install_conversation_adapter_package_from_item(
 }
 
 pub async fn install_conversation_adapter_package_from_item_with_progress(
-    service: &AppService,
+    service: &ConversationsService,
     item: &ConversationScriptCatalogItem,
     dry_run: bool,
     catalog_url: Option<&str>,

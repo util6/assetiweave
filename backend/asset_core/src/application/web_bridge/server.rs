@@ -5,15 +5,15 @@
 //!   * 只在常驻桌面宿主（`RuntimeRole::ResidentHost`）由 bootstrap 启动，
 //!     短命 `Cli` 进程与启动自检不抢占端口；
 //!   * 端口被占用时**不崩溃**，只在桥接状态快照里记录端口冲突诊断；
-//!   * 所有路由 100% 经 `AppService` 编排。
+//!   * 所有路由 100% 经 `WebBridgeService` 编排。
 
 use super::pairing::BridgeAuthError;
 use super::protocol::{
     envelope_err, envelope_ok, HelloRequest, HelloResponse, IngestRequest, PairRequest,
     PollRequest, TaskResultRequest, BRIDGE_PROTOCOL_VERSION, BRIDGE_SERVER_VERSION,
 };
-use crate::backend::application::AppService;
-use crate::backend::infrastructure::runtime::AppRuntime;
+use super::service::WebBridgeService;
+use crate::backend::infrastructure::runtime::KernelRuntime;
 use crate::backend::infrastructure::web_bridge::BridgeListenerStatus;
 use crate::backend::store::WebCompanionPairing;
 use axum::body::Bytes;
@@ -31,8 +31,8 @@ pub const DEFAULT_BRIDGE_PORT: u16 = 47329;
 const LOOPBACK: &str = "127.0.0.1";
 
 /// 从应用设置解析桥接端口；未配置时回落到默认端口。
-pub fn configured_bridge_port(runtime: &Arc<AppRuntime>) -> u16 {
-    let settings = runtime.app_settings_value();
+pub fn configured_bridge_port(kernel: &KernelRuntime) -> u16 {
+    let settings = kernel.app_settings_value();
     let candidate = settings
         .get("web_bridge")
         .and_then(|value| value.get("port"))
@@ -49,15 +49,15 @@ pub fn configured_bridge_port(runtime: &Arc<AppRuntime>) -> u16 {
 }
 
 /// 按应用设置启动桥接服务。
-pub async fn start_local_web_bridge(runtime: &Arc<AppRuntime>) {
-    runtime.web_bridge_state().set_resident_active(true);
-    let port = configured_bridge_port(runtime);
-    start_local_web_bridge_on_port(runtime, port).await;
+pub async fn start_local_web_bridge(service: Arc<WebBridgeService>) {
+    service.web_bridge.state().set_resident_active(true);
+    let port = configured_bridge_port(&service.kernel);
+    start_local_web_bridge_on_port(service, port).await;
 }
 
 /// 在显式端口上启动桥接服务；端口冲突只记录诊断，不崩溃。
-pub async fn start_local_web_bridge_on_port(runtime: &Arc<AppRuntime>, port: u16) {
-    let state = runtime.web_bridge_state();
+pub async fn start_local_web_bridge_on_port(service: Arc<WebBridgeService>, port: u16) {
+    let state = service.web_bridge.state();
     if let Some(previous) = state.replace_listener_shutdown(None) {
         let _ = previous.send(());
         tokio::task::yield_now().await;
@@ -75,7 +75,7 @@ pub async fn start_local_web_bridge_on_port(runtime: &Arc<AppRuntime>, port: u16
                 port: bound_port,
                 diagnostic: None,
             });
-            let router = build_router(Arc::clone(runtime));
+            let router = build_router(Arc::clone(&service));
             tokio::spawn(async move {
                 let server = axum::serve(listener, router).with_graceful_shutdown(async move {
                     let _ = shutdown_rx.await;
@@ -107,7 +107,7 @@ pub async fn start_local_web_bridge_on_port(runtime: &Arc<AppRuntime>, port: u16
     }
 }
 
-impl AppService {
+impl WebBridgeService {
     /// 修改本地网页桥接端口：持久化设置并立即在常驻宿主热重绑监听端口（#412）。
     pub async fn set_local_web_bridge_port(
         &self,
@@ -118,7 +118,13 @@ impl AppService {
                 "local web bridge port must be between 1024 and 65535".to_string(),
             ));
         }
-        let mut file = self.get_app_settings().await?;
+        let home = self.kernel.config().home_dir.clone();
+        let mut file =
+            crate::backend::application::system::settings_persistence::get_app_settings_with_home_sqlx(
+                self.kernel.pool(),
+                Some(&home),
+            )
+            .await?;
         let root = file.settings.as_object_mut().ok_or_else(|| {
             crate::backend::application::AppError::Validation(
                 "settings document must be a JSON object".to_string(),
@@ -134,26 +140,32 @@ impl AppService {
         if let Some(obj) = entry.as_object_mut() {
             obj.insert("port".to_string(), serde_json::json!(port));
         }
-        self.save_app_settings(file.settings).await?;
+        let saved = crate::backend::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
+            self.kernel.pool(),
+            file.settings,
+            Some(&home),
+        )
+        .await?;
+        self.kernel.update_app_settings_value(saved.settings);
 
-        if self.runtime.web_bridge_state().is_resident_active()
-            || self.runtime.web_bridge_state().listener_status().port != 0
+        if self.web_bridge.state().is_resident_active()
+            || self.web_bridge.state().listener_status().port != 0
         {
-            start_local_web_bridge_on_port(&self.runtime, port).await;
+            start_local_web_bridge_on_port(Arc::new(self.clone()), port).await;
         }
         self.local_web_bridge_status().await
     }
 }
 
 /// 构造 `/v1/*` 路由表。
-pub fn build_router(runtime: Arc<AppRuntime>) -> Router {
+pub fn build_router(service: Arc<WebBridgeService>) -> Router {
     Router::new()
         .route("/v1/hello", post(handle_hello))
         .route("/v1/pair", post(handle_pair))
         .route("/v1/ext/poll", post(handle_poll))
         .route("/v1/ext/ingest", post(handle_ingest))
         .route("/v1/ext/tasks/{task_id}/result", post(handle_task_result))
-        .with_state(runtime)
+        .with_state(service)
 }
 
 fn json_response(status: StatusCode, value: Value) -> Response {
@@ -220,7 +232,7 @@ fn app_error_response(error: crate::backend::application::AppError) -> Response 
 }
 
 async fn authenticate_request(
-    service: &AppService,
+    service: &WebBridgeService,
     headers: &HeaderMap,
 ) -> Result<WebCompanionPairing, Box<Response>> {
     service
@@ -233,7 +245,7 @@ async fn authenticate_request(
 }
 
 async fn handle_hello(
-    State(runtime): State<Arc<AppRuntime>>,
+    State(service): State<Arc<WebBridgeService>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -255,7 +267,6 @@ async fn handle_hello(
             format!("protocol_version must be {BRIDGE_PROTOCOL_VERSION}"),
         );
     }
-    let service = AppService::from_runtime(&runtime);
     let paired = authenticate_request(&service, &headers).await.is_ok();
     json_response(
         StatusCode::OK,
@@ -269,7 +280,7 @@ async fn handle_hello(
 }
 
 async fn handle_pair(
-    State(runtime): State<Arc<AppRuntime>>,
+    State(service): State<Arc<WebBridgeService>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -280,7 +291,6 @@ async fn handle_pair(
     let Some(origin) = origin_header(&headers) else {
         return error_response(StatusCode::FORBIDDEN, "forbidden", "missing origin header");
     };
-    let service = AppService::from_runtime(&runtime);
     match service.pair_web_companion(&request, &origin).await {
         Ok(response) => json_response(StatusCode::OK, envelope_ok(response)),
         Err(error) => auth_error_response(error),
@@ -288,7 +298,7 @@ async fn handle_pair(
 }
 
 async fn handle_poll(
-    State(runtime): State<Arc<AppRuntime>>,
+    State(service): State<Arc<WebBridgeService>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -296,7 +306,6 @@ async fn handle_poll(
         Ok(value) => value,
         Err(response) => return *response,
     };
-    let service = AppService::from_runtime(&runtime);
     if let Err(response) = authenticate_request(&service, &headers).await {
         return *response;
     }
@@ -308,7 +317,7 @@ async fn handle_poll(
 }
 
 async fn handle_ingest(
-    State(runtime): State<Arc<AppRuntime>>,
+    State(service): State<Arc<WebBridgeService>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -316,7 +325,6 @@ async fn handle_ingest(
         Ok(value) => value,
         Err(response) => return *response,
     };
-    let service = AppService::from_runtime(&runtime);
     if let Err(response) = authenticate_request(&service, &headers).await {
         return *response;
     }
@@ -327,7 +335,7 @@ async fn handle_ingest(
 }
 
 async fn handle_task_result(
-    State(runtime): State<Arc<AppRuntime>>,
+    State(service): State<Arc<WebBridgeService>>,
     Path(task_id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -336,7 +344,6 @@ async fn handle_task_result(
         Ok(value) => value,
         Err(response) => return *response,
     };
-    let service = AppService::from_runtime(&runtime);
     if let Err(response) = authenticate_request(&service, &headers).await {
         return *response;
     }

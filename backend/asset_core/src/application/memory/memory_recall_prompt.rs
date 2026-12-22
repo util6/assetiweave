@@ -29,7 +29,7 @@ pub fn build_recall_prompt(session: &MemoryRecallSession, turn: &MemoryRecallTur
 }
 
 pub async fn parse_and_validate_recall_output(
-    service: &AppService,
+    service: &super::service::MemoryService,
     scope: &MemoryScope,
     raw: &str,
 ) -> AppResult<MemoryRecallStructuredOutput> {

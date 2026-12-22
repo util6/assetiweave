@@ -7,6 +7,7 @@ pub mod mounting;
 pub mod system;
 pub mod web_bridge;
 
+mod delegates;
 pub mod error;
 pub mod prelude;
 pub mod service;
@@ -29,6 +30,7 @@ pub use catalog::params::{
     SourceAddParams, SourceRemoveParams, SourceScanParams, SplitContainerSourceParams,
     UpdateAssetDescriptionParams, UpdateSkillBackupSettingsParams, UpdateSourceParams,
 };
+pub use catalog::sources::GitSourcePullItemOutcome;
 pub use conversations::{
     conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus,
     conversation_cleanup::{

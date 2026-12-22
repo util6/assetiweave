@@ -7,8 +7,9 @@
 //!
 //! 被用户手动停用（`Disabled`）的账号绝不越权改回 `Active`。
 
+use super::service::WebBridgeService;
 use crate::backend::application::accounts::params::WebAccountCreateParams;
-use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
     provider_for_site_id, Account, AccountAuthType, AccountDomain, AccountStatus, StateDomain,
 };
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 /// 幂等匹配或自动创建 `companion_bridge` 网页账号。
 pub(crate) async fn resolve_or_create_companion_account(
-    service: &AppService,
+    service: &WebBridgeService,
     site_id: &str,
     account_identifier: &str,
     display_name: Option<&str>,
@@ -35,7 +36,7 @@ pub(crate) async fn resolve_or_create_companion_account(
             "account_identifier must not be empty".to_string(),
         ));
     }
-    let pool = service.pool();
+    let pool = service.kernel.pool();
     let _tenant_id = "default";
 
     if let Some(existing) =
@@ -72,6 +73,7 @@ pub(crate) async fn resolve_or_create_companion_account(
         updated_at: now,
     };
     let plan = service
+        .accounts
         .plan_web_binding(
             &account,
             &WebAccountCreateParams {
@@ -93,9 +95,12 @@ pub(crate) async fn resolve_or_create_companion_account(
     crate::backend::store::insert_account_sqlx_tx(&mut tx, &account)
         .await
         .map_err(AppError::Store)?;
-    crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, &plan.source)
-        .await
-        .map_err(AppError::Store)?;
+    if let Some(stream) = &plan.new_stream {
+        service
+            .conversations
+            .upsert_account_stream_tx(&mut tx, stream)
+            .await?;
+    }
     crate::backend::store::insert_web_sync_config_sqlx_tx(&mut tx, &plan.config)
         .await
         .map_err(AppError::Store)?;
@@ -103,13 +108,13 @@ pub(crate) async fn resolve_or_create_companion_account(
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
-    service.runtime.notify_domain_events();
+    service.kernel.notify_domain_events();
     Ok(account)
 }
 
 /// 命中既有账号时刷新展示身份，并在账号此前为可恢复异常态时自动恢复为 `Active`（`Disabled` 绝不越权改写）。
 async fn refresh_identity(
-    service: &AppService,
+    service: &WebBridgeService,
     mut account: Account,
     display_name: Option<&str>,
     avatar_url: Option<&str>,
@@ -152,7 +157,7 @@ async fn refresh_identity(
         account.last_verified_at = Some(now.clone());
     }
     account.updated_at = now;
-    let mut tx = crate::backend::store::begin_immediate(service.pool())
+    let mut tx = crate::backend::store::begin_immediate(service.kernel.pool())
         .await
         .map_err(AppError::Store)?;
     crate::backend::store::update_account_sqlx_tx(&mut tx, &account)
@@ -162,6 +167,6 @@ async fn refresh_identity(
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
-    service.runtime.notify_domain_events();
+    service.kernel.notify_domain_events();
     Ok(account)
 }

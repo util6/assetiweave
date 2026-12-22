@@ -1,6 +1,7 @@
 use std::path::Path;
 use walkdir::WalkDir;
 
+use super::service::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
@@ -174,7 +175,7 @@ fn count_skills_in_dir(path: &Path) -> usize {
     count
 }
 
-impl AppService {
+impl SkillsService {
     pub async fn probe_source_path(&self, raw_path: &str) -> AppResult<SourceProbeResult> {
         probe_source_path_inner(raw_path)
     }

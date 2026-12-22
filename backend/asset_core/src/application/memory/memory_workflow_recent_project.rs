@@ -1,4 +1,5 @@
-use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::application::memory::service::MemoryService;
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::memory::projection::sync_project_markdown;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 use std::fs;
@@ -193,7 +194,7 @@ pub struct RecentAndProjectWorkflowReport {
     pub project_count: usize,
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn run_recent_and_project_workflow(
         &self,
         storage: &MemoryStorage,

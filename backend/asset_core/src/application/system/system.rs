@@ -42,11 +42,58 @@ impl AppService {
     pub fn from_runtime(
         runtime: &std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
     ) -> Self {
+        use std::sync::Arc;
+        let kernel = Arc::clone(runtime.kernel());
+        let brand_icons =
+            crate::backend::application::system::BrandIconsService::new(Arc::clone(&kernel));
+        let skills = crate::backend::application::catalog::SkillsService::new(
+            Arc::clone(&kernel),
+            Arc::clone(runtime.skills()),
+        );
+        let memory_ref_store: Arc<dyn crate::backend::domain::system::ports::MemoryReferencePort> =
+            Arc::new(
+                crate::backend::application::memory::MemoryReferenceStore::new(Arc::clone(&kernel)),
+            );
+        let source_roots: Arc<dyn crate::backend::domain::system::ports::SourceRootLookupPort> =
+            Arc::new(skills.clone());
+        let generation_skills: Arc<
+            dyn crate::backend::application::memory::generation_skill::GenerationSkillLibraryPort,
+        > = Arc::new(skills.clone());
+        let conversations = crate::backend::application::conversations::ConversationsService::new(
+            Arc::clone(&kernel),
+            Arc::clone(runtime.conversations()),
+            memory_ref_store,
+            Arc::clone(&source_roots),
+        );
+        let accounts = crate::backend::application::accounts::AccountsService::new(
+            Arc::clone(&kernel),
+            Arc::new(conversations.clone()),
+        );
+        let memory = crate::backend::application::memory::MemoryService::new(
+            Arc::clone(&kernel),
+            Arc::clone(runtime.memory()),
+            Arc::clone(runtime.agents()),
+            source_roots,
+            generation_skills,
+            Arc::new(conversations.clone()),
+        );
+        let web_bridge = crate::backend::application::web_bridge::WebBridgeService::new(
+            Arc::clone(&kernel),
+            Arc::clone(runtime.web_bridge()),
+            accounts.clone(),
+            conversations.clone(),
+        );
         Self {
             runtime: runtime.clone(),
             db: runtime.db().clone(),
             db_path: runtime.db_path().to_path_buf(),
             agent_execution_port: runtime.agent_execution_port(),
+            brand_icons,
+            skills,
+            accounts,
+            conversations,
+            memory,
+            web_bridge,
         }
     }
 
@@ -94,12 +141,7 @@ impl AppService {
                 agent_execution_port.clone(),
             )
             .await;
-        Ok(Self {
-            runtime: runtime.clone(),
-            db: service.db,
-            db_path: service.db_path,
-            agent_execution_port,
-        })
+        Ok(Self::from_runtime(&runtime))
     }
 
     pub fn pool(&self) -> &sqlx::SqlitePool {
@@ -135,33 +177,13 @@ impl AppService {
     pub fn list_target_profile_descriptors(
         &self,
     ) -> AppResult<Vec<crate::backend::domain::TargetProfileDescriptor>> {
-        Ok(self.runtime.target_catalog().descriptors().to_vec())
+        self.skills.list_target_profile_descriptors()
     }
 
     pub async fn refresh_target_profile_descriptors(
         &self,
     ) -> AppResult<Vec<crate::backend::domain::TargetProfileDescriptor>> {
-        Ok(self
-            .refresh_target_catalog_from_disk()
-            .await?
-            .descriptors()
-            .to_vec())
-    }
-
-    async fn refresh_target_catalog_from_disk(
-        &self,
-    ) -> AppResult<std::sync::Arc<crate::backend::infrastructure::target_catalog::TargetCatalog>>
-    {
-        let catalog =
-            crate::backend::infrastructure::target_catalog::TargetCatalog::load_with_overrides(
-                self.runtime.target_catalog_dir(),
-            )?;
-        crate::backend::application::system::defaults::seed_defaults_with_catalog(
-            self.pool(),
-            &catalog,
-        )
-        .await?;
-        Ok(self.runtime.publish_target_catalog(catalog))
+        self.skills.refresh_target_profile_descriptors().await
     }
 
     #[cfg(test)]
@@ -170,16 +192,7 @@ impl AppService {
         descriptors: Vec<crate::backend::domain::TargetProfileDescriptor>,
     ) -> AppResult<std::sync::Arc<crate::backend::infrastructure::target_catalog::TargetCatalog>>
     {
-        let catalog =
-            crate::backend::infrastructure::target_catalog::TargetCatalog::from_descriptors(
-                descriptors,
-            )?;
-        crate::backend::application::system::defaults::seed_defaults_with_catalog(
-            self.pool(),
-            &catalog,
-        )
-        .await?;
-        Ok(self.runtime.publish_target_catalog(catalog))
+        self.skills.refresh_target_catalog(descriptors).await
     }
 
     pub fn logs_get_snapshot(
@@ -257,75 +270,16 @@ impl AppService {
     pub async fn run_idle_database_maintenance(
         &self,
     ) -> AppResult<crate::backend::store::IdleMaintenanceReport> {
-        let Ok(write_pool) = self.db.write_pool() else {
-            return Ok(crate::backend::store::IdleMaintenanceReport {
-                skipped_busy: true,
-                ..Default::default()
-            });
-        };
-        let Ok(_import_guard) = self.runtime.conversation_import_gate().try_lock() else {
-            return Ok(crate::backend::store::IdleMaintenanceReport {
-                skipped_busy: true,
-                ..Default::default()
-            });
-        };
-        crate::backend::store::run_idle_maintenance_on_write_pool(write_pool)
+        self.runtime
+            .kernel()
+            .run_idle_database_maintenance(Some(self.runtime.conversations().import_gate()))
             .await
             .map_err(AppError::from)
     }
 
     /// Structural validation of the four AI business binding slots.
-    ///
-    /// Deliberately **not** a liveness gate: a binding whose instance was uninstalled,
-    /// disabled or no longer satisfies the slot's capability class must still be
-    /// persistable so the UI can present it as「绑定需修复」. Rejecting it here would force
-    /// the migration layer to silently drop the user's record. Only malformed shapes
-    /// (unknown slot, non-string id, unparseable instance slug) are refused.
     pub(crate) fn validate_ai_business_bindings(&self, settings: &Value) -> AppResult<()> {
-        let Some(bindings) = settings
-            .get(crate::backend::infrastructure::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY)
-            .and_then(Value::as_object)
-        else {
-            return Ok(());
-        };
-        for (slot_id, value) in bindings {
-            let Some(slot) = agent_contracts::AiBusinessSlot::parse(slot_id) else {
-                return Err(AppError::Validation(format!(
-                    "ai_binding_slot_unknown: {slot_id}"
-                )));
-            };
-            let Some(object) = value.as_object() else {
-                return Err(AppError::Validation(format!(
-                    "ai_binding_invalid: {slot_id} must be an object"
-                )));
-            };
-            let Some(instance_id) = object
-                .get("providerInstanceId")
-                .and_then(Value::as_str)
-                .map(str::trim)
-            else {
-                return Err(AppError::Validation(format!(
-                    "ai_binding_invalid: {slot_id} providerInstanceId must be a string"
-                )));
-            };
-            if !instance_id.is_empty()
-                && agent_contracts::ProviderInstanceId::parse(instance_id).is_err()
-            {
-                return Err(AppError::Validation(format!(
-                    "ai_binding_invalid: {} providerInstanceId is not a valid instance slug",
-                    slot.as_str()
-                )));
-            }
-            if let Some(model) = object.get("modelId") {
-                if !model.is_null() && !model.is_string() {
-                    return Err(AppError::Validation(format!(
-                        "ai_binding_invalid: {} modelId must be a string or null",
-                        slot.as_str()
-                    )));
-                }
-            }
-        }
-        Ok(())
+        validate_ai_business_bindings(settings)
     }
 
     pub async fn run_doctor(&self) -> AppResult<Value> {
@@ -365,6 +319,53 @@ impl AppService {
             ]
         }))
     }
+}
+
+pub(crate) fn validate_ai_business_bindings(settings: &Value) -> AppResult<()> {
+    let Some(bindings) = settings
+        .get(crate::backend::infrastructure::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY)
+        .and_then(Value::as_object)
+    else {
+        return Ok(());
+    };
+    for (slot_id, value) in bindings {
+        let Some(slot) = agent_contracts::AiBusinessSlot::parse(slot_id) else {
+            return Err(AppError::Validation(format!(
+                "ai_binding_slot_unknown: {slot_id}"
+            )));
+        };
+        let Some(object) = value.as_object() else {
+            return Err(AppError::Validation(format!(
+                "ai_binding_invalid: {slot_id} must be an object"
+            )));
+        };
+        let Some(instance_id) = object
+            .get("providerInstanceId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+        else {
+            return Err(AppError::Validation(format!(
+                "ai_binding_invalid: {slot_id} providerInstanceId must be a string"
+            )));
+        };
+        if !instance_id.is_empty()
+            && agent_contracts::ProviderInstanceId::parse(instance_id).is_err()
+        {
+            return Err(AppError::Validation(format!(
+                "ai_binding_invalid: {} providerInstanceId is not a valid instance slug",
+                slot.as_str()
+            )));
+        }
+        if let Some(model) = object.get("modelId") {
+            if !model.is_null() && !model.is_string() {
+                return Err(AppError::Validation(format!(
+                    "ai_binding_invalid: {} modelId must be a string or null",
+                    slot.as_str()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn conversation_runtime_doctor_summary(

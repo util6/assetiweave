@@ -1,26 +1,85 @@
 use super::prelude::*;
+use crate::backend::application::accounts::AccountsService;
+use crate::backend::application::catalog::SkillsService;
+use crate::backend::application::conversations::ConversationsService;
+use crate::backend::application::memory::MemoryService;
+use crate::backend::application::system::BrandIconsService;
+use crate::backend::application::web_bridge::WebBridgeService;
+use crate::backend::infrastructure::runtime::{AppHost, KernelRuntime};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppService {
-    /// 请求绑定的进程级运行时。生产与测试都必须通过同一运行时边界创建。
-    pub(super) runtime: std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    /// 请求绑定的进程级宿主运行时。生产与测试都必须通过同一运行时边界创建。
+    pub(super) runtime: Arc<AppHost>,
     pub(super) db: crate::backend::store::Database,
     pub(super) db_path: PathBuf,
-    pub(super) agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
+    pub(super) agent_execution_port: Arc<dyn agent_contracts::AgentExecutionPort>,
+    pub(super) brand_icons: BrandIconsService,
+    pub(super) skills: SkillsService,
+    pub(super) accounts: AccountsService,
+    pub(super) conversations: ConversationsService,
+    pub(super) memory: MemoryService,
+    pub(super) web_bridge: WebBridgeService,
 }
 
 impl AppService {
-    /// 记忆存储的唯一构造入口。
-    ///
-    /// 根目录由绑定当前实例的运行时配置决定：生产环境是用户主目录下的
-    /// `memories`（允许 `ASSETIWEAVE_MEMORY_ROOT` 覆盖），测试与临时库则强制落在
-    /// 数据库同级的隔离目录。业务层禁止绕过本方法自建 `MemoryStorage`，
-    /// 否则测试会与生产记忆目录互相污染，甚至被重建流程清空。
-    pub fn memory_storage(&self) -> crate::backend::infrastructure::memory::storage::MemoryStorage {
-        crate::backend::infrastructure::memory::storage::MemoryStorage::new_with_root(
-            self.runtime.config().memory_root.clone(),
+    pub fn host(&self) -> &Arc<AppHost> {
+        &self.runtime
+    }
+
+    pub fn kernel(&self) -> &Arc<KernelRuntime> {
+        self.runtime.kernel()
+    }
+
+    pub fn brand_icons(&self) -> &BrandIconsService {
+        &self.brand_icons
+    }
+
+    pub fn skills(&self) -> &SkillsService {
+        &self.skills
+    }
+
+    pub fn accounts(&self) -> &AccountsService {
+        &self.accounts
+    }
+
+    pub fn conversations(&self) -> &ConversationsService {
+        &self.conversations
+    }
+
+    pub fn memory(&self) -> &MemoryService {
+        &self.memory
+    }
+
+    pub fn web_bridge(&self) -> &WebBridgeService {
+        &self.web_bridge
+    }
+
+    pub fn start_session_memory_coordinator(&self) {
+        crate::backend::application::memory::session_coordinator::start_session_memory_coordinator(
+            self.memory.clone(),
+        );
+    }
+
+    pub async fn start_local_web_bridge(&self) {
+        crate::backend::application::web_bridge::start_local_web_bridge(Arc::new(
+            self.web_bridge.clone(),
+        ))
+        .await;
+    }
+
+    pub async fn start_local_web_bridge_on_port(&self, port: u16) {
+        crate::backend::application::web_bridge::start_local_web_bridge_on_port(
+            Arc::new(self.web_bridge.clone()),
+            port,
         )
-        .with_legacy_slug_prefix(crate::backend::application::memory::legacy_project_slug_prefix())
+        .await;
+    }
+
+    /// 记忆存储的唯一构造入口，委托至 [`MemoryService::memory_storage`]。
+    pub fn memory_storage(&self) -> crate::backend::infrastructure::memory::storage::MemoryStorage {
+        self.memory.memory_storage()
     }
 
     pub fn backend_settings(
@@ -40,6 +99,7 @@ impl AppService {
         let session_ref = params.session_ref;
         if let Some(snapshot) = self
             .runtime
+            .agents()
             .session_streams()
             .get_by_ref(&session_ref.value)
         {
@@ -76,18 +136,13 @@ impl AppService {
             > + Send
             + 'static,
     {
-        Ok(self.runtime.task_runtime().run(spec, task)?)
+        Ok(self.runtime.kernel().spawn_pipeline_task(spec, task)?)
     }
 
-    /// 统一自适应任务执行门面 (ADR-0017 / Issue #79)
-    ///
-    /// 依据 `spec.admission` 的策略决定实际执行模式：
-    /// - `Managed`：全量托管，按资源域入队执行并广播 UI 实时事件；
-    /// - `Shadow`：影子观察，后台静默执行 (强制 user_visible = false)，收集内存滑动窗口指标；
-    /// - `Direct`：受控穿透直跑，使用 TaskContext::direct() 原地执行，返回已完成的 Fast-path TaskHandle。
+    /// 统一自适应任务执行门面 (ADR-0017 / Issue #79)。
     pub async fn execute_task<T, F, Fut>(
         &self,
-        mut spec: crate::backend::infrastructure::tasks::TaskSpec,
+        spec: crate::backend::infrastructure::tasks::TaskSpec,
         task: F,
     ) -> AppResult<crate::backend::infrastructure::tasks::TaskHandle<T>>
     where
@@ -100,30 +155,7 @@ impl AppService {
             > + Send
             + 'static,
     {
-        use crate::backend::infrastructure::tasks::TaskAdmission;
-        match spec.admission {
-            TaskAdmission::Managed => self.spawn_pipeline_task(spec, task),
-            TaskAdmission::Shadow => {
-                spec.user_visible = Some(false);
-                self.spawn_pipeline_task(spec, task)
-            }
-            TaskAdmission::Direct => {
-                let task_id = spec
-                    .task_id
-                    .clone()
-                    .unwrap_or_else(|| format!("direct:{}", uuid::Uuid::new_v4()));
-                let context = crate::backend::infrastructure::tasks::TaskContext::direct();
-                let output = task(context)
-                    .await
-                    .map_err(crate::backend::application::AppError::from)?;
-                Ok(
-                    crate::backend::infrastructure::tasks::TaskHandle::completed(
-                        task_id,
-                        output.data,
-                    ),
-                )
-            }
-        }
+        Ok(self.runtime.kernel().execute_task(spec, task).await?)
     }
 }
 

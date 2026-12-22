@@ -6,8 +6,9 @@
 //! **无在线伴侣时秒级返回 `companion_offline` 结构化跳过摘要，绝不拉起任何浏览器。**
 
 use super::protocol::{TaskResultRequest, TaskResultResponse};
+use super::service::WebBridgeService;
 use crate::backend::application::system::TaskView;
-use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::error::InfraError;
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, PipelineDescriptor, StageStatus, TaskContext, TaskHandle, TaskKind,
@@ -63,8 +64,8 @@ pub struct WebCompanionSyncResult {
     pub site_ids: Vec<String>,
 }
 
-impl AppService {
-    /// `/v1/ext/tasks/{task_id}/result` 结算入口（100% 经 `AppService` 校验与收口）。
+impl WebBridgeService {
+    /// `/v1/ext/tasks/{task_id}/result` 结算入口（100% 经 `WebBridgeService` 校验与收口）。
     pub fn settle_web_companion_task(
         &self,
         task_id: &str,
@@ -82,7 +83,7 @@ impl AppService {
                 request.status.trim()
             ))
         })?;
-        let settled = self.runtime.web_bridge_state().settle_task(
+        let settled = self.web_bridge.state().settle_task(
             trimmed_id,
             CompanionTaskSettlement {
                 status,
@@ -99,7 +100,7 @@ impl AppService {
     ) -> AppResult<TaskView> {
         let handle = self.start_web_companion_sync_task(params)?;
         let snapshot = self
-            .runtime
+            .kernel
             .task_runtime()
             .get(handle.task_id())
             .ok_or_else(|| AppError::NotFound(format!("任务未找到: {}", handle.task_id())))?;
@@ -125,106 +126,108 @@ impl AppService {
         .with_pipeline(pipeline);
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |ctx| async move {
-            let dispatch_guard = ctx.enter_stage(stages::COMPANION_DISPATCH);
-            let online = service
-                .has_online_web_companion()
-                .await
-                .map_err(|error| InfraError::external(error.to_string()))?;
-            if !online {
-                return Ok(skipped_output(
-                    &ctx,
-                    dispatch_guard,
-                    WebCompanionSyncOutcome::CompanionOffline,
-                    "无在线伴侣扩展，已跳过本次同步",
-                ));
-            }
-
-            let config = service
-                .web_companion_sync_config()
-                .await
-                .map_err(|error| InfraError::external(error.to_string()))?;
-            let enabled_set: BTreeSet<&str> =
-                config.enabled_sites.iter().map(String::as_str).collect();
-            let site_ids: Vec<String> = if params.site_ids.is_empty() {
-                config.enabled_sites.clone()
-            } else {
-                let mut seen = BTreeSet::new();
-                params
-                    .site_ids
-                    .iter()
-                    .map(|value| value.trim())
-                    .filter(|value| !value.is_empty() && enabled_set.contains(*value))
-                    .filter(|value| seen.insert(*value))
-                    .map(str::to_string)
-                    .collect()
-            };
-            if site_ids.is_empty() {
-                return Ok(skipped_output(
-                    &ctx,
-                    dispatch_guard,
-                    WebCompanionSyncOutcome::NoEnabledSites,
-                    "没有已启用的网页对话适配器，已跳过本次同步",
-                ));
-            }
-
-            let task = CompanionSyncTask {
-                task_id: format!("companion-{}", Uuid::new_v4()),
-                site_ids: site_ids.clone(),
-                account_identifiers: params.account_identifiers.clone(),
-                mode: params
-                    .mode
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| *value == "full")
-                    .unwrap_or("incremental")
-                    .to_string(),
-            };
-            let task_id = task.task_id.clone();
-            let receiver = service.runtime.web_bridge_state().enqueue_task(task);
-            drop(dispatch_guard);
-
-            let mut collect_guard = ctx.enter_stage(stages::COMPANION_COLLECT);
-            let cancellation = ctx.cancellation();
-            tokio::select! {
-                _ = cancellation.cancelled() => {
-                    service.runtime.web_bridge_state().cancel_task(&task_id);
-                    collect_guard.finish_with_status(StageStatus::Canceled);
-                    Err(InfraError::Cancelled("网页伴侣同步已取消".to_string()))
+        self.kernel
+            .spawn_pipeline_task(spec, move |ctx| async move {
+                let dispatch_guard = ctx.enter_stage(stages::COMPANION_DISPATCH);
+                let online = service
+                    .has_online_web_companion()
+                    .await
+                    .map_err(|error| InfraError::external(error.to_string()))?;
+                if !online {
+                    return Ok(skipped_output(
+                        &ctx,
+                        dispatch_guard,
+                        WebCompanionSyncOutcome::CompanionOffline,
+                        "无在线伴侣扩展，已跳过本次同步",
+                    ));
                 }
-                received = receiver => {
-                    let settlement = received.ok();
-                    let status = settlement.as_ref().map(|item| item.status);
-                    let summary = match status {
-                        Some(CompanionTaskSettlementStatus::Failed) => {
-                            collect_guard.finish_with_status(StageStatus::Failed);
-                            "网页伴侣同步失败"
-                        }
-                        Some(CompanionTaskSettlementStatus::Partial) => {
-                            collect_guard.finish_with_status(StageStatus::PartialSuccess);
-                            "网页伴侣同步部分完成"
-                        }
-                        Some(CompanionTaskSettlementStatus::Succeeded) => "网页伴侣同步完成",
-                        None => {
-                            collect_guard.finish_with_status(StageStatus::Failed);
-                            "网页伴侣任务通道异常关闭"
-                        }
-                    };
-                    Ok(TaskOutput::with_summary(
-                        settlement_result(settlement, &task_id, site_ids),
-                        summary,
-                    ))
+
+                let config = service
+                    .web_companion_sync_config()
+                    .await
+                    .map_err(|error| InfraError::external(error.to_string()))?;
+                let enabled_set: BTreeSet<&str> =
+                    config.enabled_sites.iter().map(String::as_str).collect();
+                let site_ids: Vec<String> = if params.site_ids.is_empty() {
+                    config.enabled_sites.clone()
+                } else {
+                    let mut seen = BTreeSet::new();
+                    params
+                        .site_ids
+                        .iter()
+                        .map(|value| value.trim())
+                        .filter(|value| !value.is_empty() && enabled_set.contains(*value))
+                        .filter(|value| seen.insert(*value))
+                        .map(str::to_string)
+                        .collect()
+                };
+                if site_ids.is_empty() {
+                    return Ok(skipped_output(
+                        &ctx,
+                        dispatch_guard,
+                        WebCompanionSyncOutcome::NoEnabledSites,
+                        "没有已启用的网页对话适配器，已跳过本次同步",
+                    ));
                 }
-                _ = tokio::time::sleep(SETTLEMENT_TIMEOUT) => {
-                    service.runtime.web_bridge_state().cancel_task(&task_id);
-                    collect_guard.finish_with_status(StageStatus::Failed);
-                    Ok(TaskOutput::with_summary(
-                        settlement_result(None, &task_id, site_ids),
-                        "等待伴侣同步回执超时",
-                    ))
+
+                let task = CompanionSyncTask {
+                    task_id: format!("companion-{}", Uuid::new_v4()),
+                    site_ids: site_ids.clone(),
+                    account_identifiers: params.account_identifiers.clone(),
+                    mode: params
+                        .mode
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| *value == "full")
+                        .unwrap_or("incremental")
+                        .to_string(),
+                };
+                let task_id = task.task_id.clone();
+                let receiver = service.web_bridge.state().enqueue_task(task);
+                drop(dispatch_guard);
+
+                let mut collect_guard = ctx.enter_stage(stages::COMPANION_COLLECT);
+                let cancellation = ctx.cancellation();
+                tokio::select! {
+                    _ = cancellation.cancelled() => {
+                        service.web_bridge.state().cancel_task(&task_id);
+                        collect_guard.finish_with_status(StageStatus::Canceled);
+                        Err(InfraError::Cancelled("网页伴侣同步已取消".to_string()))
+                    }
+                    received = receiver => {
+                        let settlement = received.ok();
+                        let status = settlement.as_ref().map(|item| item.status);
+                        let summary = match status {
+                            Some(CompanionTaskSettlementStatus::Failed) => {
+                                collect_guard.finish_with_status(StageStatus::Failed);
+                                "网页伴侣同步失败"
+                            }
+                            Some(CompanionTaskSettlementStatus::Partial) => {
+                                collect_guard.finish_with_status(StageStatus::PartialSuccess);
+                                "网页伴侣同步部分完成"
+                            }
+                            Some(CompanionTaskSettlementStatus::Succeeded) => "网页伴侣同步完成",
+                            None => {
+                                collect_guard.finish_with_status(StageStatus::Failed);
+                                "网页伴侣任务通道异常关闭"
+                            }
+                        };
+                        Ok(TaskOutput::with_summary(
+                            settlement_result(settlement, &task_id, site_ids),
+                            summary,
+                        ))
+                    }
+                    _ = tokio::time::sleep(SETTLEMENT_TIMEOUT) => {
+                        service.web_bridge.state().cancel_task(&task_id);
+                        collect_guard.finish_with_status(StageStatus::Failed);
+                        Ok(TaskOutput::with_summary(
+                            settlement_result(None, &task_id, site_ids),
+                            "等待伴侣同步回执超时",
+                        ))
+                    }
                 }
-            }
-        })
+            })
+            .map_err(AppError::from)
     }
 }
 

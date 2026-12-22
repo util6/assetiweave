@@ -312,9 +312,7 @@ pub fn run() {
             }
         });
     }
-    crate::backend::application::memory::session_coordinator::start_session_memory_coordinator(
-        &runtime,
-    );
+    AppService::from_runtime(&runtime).start_session_memory_coordinator();
     {
         let refresh_runtime = runtime.clone();
         tauri::async_runtime::spawn(async move {

@@ -6,10 +6,10 @@
 
 use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_support::ensure_conversation_sync_not_cancelled;
-use crate::backend::application::prelude::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::{AppError, AppResult};
 
-impl AppService {
+impl ConversationsService {
     pub(crate) async fn reproject_legacy_stored_sessions(
         &self,
         source_id: Option<&str>,
@@ -19,7 +19,7 @@ impl AppService {
     ) -> AppResult<crate::backend::store::LegacyReprojectionReport> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         let origins = crate::backend::store::load_sessions_for_reprojection_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             source_id,
             adapter_id,
             exclude_session_ids,
@@ -33,7 +33,7 @@ impl AppService {
         let runner_path =
             crate::backend::infrastructure::conversations::ensure_reproject_runner_scripts()
                 .map_err(|error| AppError::External(error.to_string()))?;
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         let node_program =
             crate::backend::infrastructure::conversations::runtime_requirements::configured_runtime_program(
                 &crate::backend::infrastructure::conversations::ConversationAdapterRuntimeKind::Node,
@@ -70,7 +70,7 @@ impl AppService {
                 AppError::External(format!("invalid reproject runner output: {err}"))
             })?;
             let report = crate::backend::store::apply_reprojected_sessions_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 chunk,
                 &parsed.sessions,
             )

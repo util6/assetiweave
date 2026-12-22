@@ -1,3 +1,4 @@
+use crate::backend::application::catalog::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
@@ -42,7 +43,7 @@ pub enum BatchMountWorkflowOutput {
     Exclusive(ApplySkillGroupExclusiveMountResult),
 }
 
-impl AppService {
+impl SkillsService {
     pub async fn run_batch_mount_workflow_with_progress<BeforeItem>(
         &self,
         input: BatchMountWorkflowInput,
@@ -65,7 +66,7 @@ impl AppService {
                 profile_id,
                 enabled,
             } => super::groups::apply_skill_group_mount_record_with_progress(
-                self.db.pool(),
+                self.kernel.pool(),
                 &group_id,
                 &profile_id,
                 enabled,
@@ -77,7 +78,7 @@ impl AppService {
                 group_ids,
                 profile_id,
             } => super::groups::apply_skill_group_exclusive_mount_record_with_progress(
-                self.db.pool(),
+                self.kernel.pool(),
                 &SkillGroupExclusiveMountInput {
                     group_ids,
                     profile_id,
@@ -112,7 +113,7 @@ impl AppService {
             });
         }
 
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let profile = crate::backend::application::mounting::profile_ops::load_target_profile_sqlx(
             pool, profile_id,
         )

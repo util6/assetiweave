@@ -1,6 +1,6 @@
 //! `/v1/ext/ingest` 入库编排（#410）。
 //!
-//! 流程（全部经 `AppService` 收口）：
+//! 流程（全部经 `WebBridgeService` 收口）：
 //!   1. 按 `(site_id, 规范化小写 account_identifier)` 幂等匹配或自动建号；
 //!   2. 账号 `Disabled` → 拒绝写入，绝不越权改回 `Active`；
 //!   3. 在会话导入互斥门禁内，把增量会话按 `external_id` 幂等合并进该账号工作区的
@@ -11,7 +11,8 @@
 
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{IngestRequest, IngestResponse};
-use crate::backend::application::{AppError, AppResult, AppService};
+use super::service::WebBridgeService;
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
     AccountStatus, ConversationStream, NormalizedConversationSession, StateDomain,
 };
@@ -23,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// 标准化快照文件名（与 `gemini-web` 等适配器的 `resolveSessionsPath` 首选项一致）。
 const SNAPSHOT_FILE_NAME: &str = "sessions.json";
 
-impl AppService {
+impl WebBridgeService {
     /// 伴侣扩展回传增量会话的入库入口。
     pub async fn ingest_web_companion_sessions(
         &self,
@@ -37,6 +38,7 @@ impl AppService {
         }
         // 先校验插件启用态，避免停用插件通过 ingest 越权自动建号。
         if !self
+            .conversations
             .load_plugin_enablement()
             .await?
             .is_adapter_enabled(site_id)
@@ -59,17 +61,18 @@ impl AppService {
                 account.id
             )));
         }
-        let web_sync = crate::backend::store::load_web_sync_config_sqlx(self.pool(), &account.id)
-            .await
-            .map_err(AppError::Store)?
-            .ok_or_else(|| {
-                AppError::NotFound(format!(
-                    "web sync binding not found for account {}",
-                    account.id
-                ))
-            })?;
+        let web_sync =
+            crate::backend::store::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
+                .await
+                .map_err(AppError::Store)?
+                .ok_or_else(|| {
+                    AppError::NotFound(format!(
+                        "web sync binding not found for account {}",
+                        account.id
+                    ))
+                })?;
         let source = crate::backend::application::conversations::conversation_streams::load_source(
-            self.pool(),
+            self.kernel.pool(),
             &web_sync.source_id,
         )
         .await?
@@ -80,7 +83,7 @@ impl AppService {
             ))
         })?;
 
-        let _import_guard = self.runtime.conversation_import_gate().lock().await;
+        let _import_guard = self.conversations.import_gate().lock().await;
 
         let work_dir = self.resolve_snapshot_dir(&source)?;
         let sessions_for_snapshot = request.sessions.clone();
@@ -102,7 +105,7 @@ impl AppService {
         let result = self
             .persist_companion_ingest(&account.id, &source, &projected, request.cursor.as_ref())
             .await?;
-        self.runtime.notify_domain_events();
+        self.kernel.notify_domain_events();
 
         Ok(IngestResponse {
             account_id: account.id,
@@ -125,12 +128,12 @@ impl AppService {
     ) -> AppResult<Vec<NormalizedConversationSession>> {
         let adapter =
             crate::backend::application::conversations::conversation_storage::load_adapter(
-                self.pool(),
+                self.kernel.pool(),
                 &source.adapter_id,
             )
             .await
             .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         crate::backend::infrastructure::conversations::read_source_sessions_with_adapter_with_settings(
             adapter.as_ref(),
             source,
@@ -148,7 +151,7 @@ impl AppService {
         sessions: &[NormalizedConversationSession],
         cursor: Option<&Value>,
     ) -> AppResult<crate::backend::store::ConversationImportResult> {
-        let pool = self.pool();
+        let pool = self.kernel.pool();
         let _tenant_id = "default";
         let mut tx = crate::backend::store::begin_immediate(pool)
             .await

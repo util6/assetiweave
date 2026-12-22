@@ -21,32 +21,32 @@ pub async fn delete_web_record_session_sqlx_tx(
 
 /// 连带清除某个来源下的全部网页记录（#260 解绑账号的显式清理选项）。
 pub async fn purge_web_records_for_source_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
 ) -> StoreResult<()> {
     sqlx::query("DELETE FROM web_record_sessions WHERE source_id = ?1")
         .bind(source_id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-    mark_search_index_behind_sqlx_tx(tx).await?;
+    mark_search_index_behind_sqlx_tx(conn).await?;
     Ok(())
 }
 
 pub async fn clear_legacy_conversation_records_for_source_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
 ) -> StoreResult<()> {
     sqlx::query("DELETE FROM conversation_sessions WHERE source_id = ?1")
         .bind(source_id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-    mark_search_index_behind_sqlx_tx(tx).await?;
+    mark_search_index_behind_sqlx_tx(conn).await?;
     Ok(())
 }
 
-async fn mark_search_index_behind_sqlx_tx(tx: &mut Transaction<'_, Sqlite>) -> StoreResult<()> {
-    super::super::conversation_repo::bump_conversation_search_source_revision_sqlx_tx(tx).await?;
+async fn mark_search_index_behind_sqlx_tx(conn: &mut sqlx::SqliteConnection) -> StoreResult<()> {
+    super::super::conversation_repo::bump_conversation_search_source_revision_sqlx_tx(conn).await?;
     Ok(())
 }

@@ -5,7 +5,7 @@ use std::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::app_runtime::AppRuntime;
+use super::app_runtime::AppHost;
 use crate::backend::infrastructure::events::EventDispatcherShutdownReport;
 
 #[derive(Debug, Default)]
@@ -78,33 +78,7 @@ impl ShutdownReport {
     }
 }
 
-pub(super) struct SessionMemoryCoordinatorHandle {
-    pub(super) cancellation: CancellationToken,
-    pub(super) join: Option<tokio::task::JoinHandle<()>>,
-}
-
-impl SessionMemoryCoordinatorHandle {
-    pub(super) async fn stop_until(&mut self, deadline: Instant) -> bool {
-        self.cancellation.cancel();
-        if let Some(join) = self.join.as_mut() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match tokio::time::timeout(remaining, &mut *join).await {
-                Ok(res) => {
-                    let _ = res;
-                    true
-                }
-                Err(_) => {
-                    join.abort();
-                    false
-                }
-            }
-        } else {
-            true
-        }
-    }
-}
-
-impl AppRuntime {
+impl AppHost {
     /// Stop accepting work and wait for resident tasks before close-time
     /// persistence runs. The final dispatcher/database shutdown remains in
     /// `shutdown_with_grace` so callers can persist through this same runtime.
@@ -114,28 +88,16 @@ impl AppRuntime {
     }
 
     pub async fn stop_tasks_until(&self, deadline: Instant) -> Vec<String> {
-        let clean = self.stop_session_memory_coordinator_until(deadline).await;
+        let clean = self.memory().stop_session_coordinator_until(deadline).await;
         if !clean {
-            self.coordinator_timed_out.store(true, Ordering::Release);
+            self.memory().mark_coordinator_timed_out();
         }
-        self.task_runtime.stop_accepting();
-        self.task_runtime
+        self.kernel().task_runtime().stop_accepting();
+        self.kernel()
+            .task_runtime()
             .shutdown_until(deadline)
             .await
             .unfinished_task_ids
-    }
-
-    pub(super) async fn stop_session_memory_coordinator_until(&self, deadline: Instant) -> bool {
-        let handle = self
-            .session_memory_coordinator
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        if let Some(mut handle) = handle {
-            handle.stop_until(deadline).await
-        } else {
-            true
-        }
     }
 
     pub fn register_session_memory_coordinator(
@@ -143,43 +105,42 @@ impl AppRuntime {
         cancellation: CancellationToken,
         join: tokio::task::JoinHandle<()>,
     ) {
-        if let Ok(mut slot) = self.session_memory_coordinator.lock() {
-            *slot = Some(SessionMemoryCoordinatorHandle {
-                cancellation,
-                join: Some(join),
-            });
-        }
+        self.memory()
+            .register_session_coordinator(cancellation, join);
     }
 
     pub async fn shutdown_until(&self, deadline: Instant) -> ShutdownReport {
-        let _gate = self.shutdown_gate.lock().await;
-        if let Some(report) = self.shutdown.get_finished_report() {
+        let _gate = self.kernel().shutdown_gate().lock().await;
+        let shutdown = self.kernel().shutdown_state();
+        if let Some(report) = shutdown.get_finished_report() {
             return report;
         }
 
-        self.shutdown.begin();
-        self.task_runtime.stop_accepting();
-        self.web_bridge_state.set_resident_active(false);
-        if let Some(shutdown_tx) = self.web_bridge_state.replace_listener_shutdown(None) {
+        shutdown.begin();
+        self.kernel().task_runtime().stop_accepting();
+
+        // 1. web_bridge listener shutdown
+        self.web_bridge().state().set_resident_active(false);
+        if let Some(shutdown_tx) = self.web_bridge().state().replace_listener_shutdown(None) {
             let _ = shutdown_tx.send(());
         }
 
         let mut unfinished_stages = Vec::new();
 
-        // 1. Session memory coordinator
-        let coordinator_clean = self.stop_session_memory_coordinator_until(deadline).await;
-        if !coordinator_clean || self.coordinator_timed_out.load(Ordering::Acquire) {
+        // 2. Session memory coordinator
+        let coordinator_clean = self.memory().stop_session_coordinator_until(deadline).await;
+        if !coordinator_clean || self.memory().coordinator_timed_out() {
             unfinished_stages.push("session_memory_coordinator".to_string());
         }
 
-        // 2. Task runtime: cancels active tasks and awaits tracked tasks until deadline
-        let task_report = self.task_runtime.shutdown_until(deadline).await;
+        // 3. Task runtime: cancels active tasks and awaits tracked tasks until deadline
+        let task_report = self.kernel().task_runtime().shutdown_until(deadline).await;
         if !task_report.unfinished_task_ids.is_empty() {
             unfinished_stages.push("tasks".to_string());
         }
 
-        // 3. Dispatcher: drain domain events until deadline
-        let mut dispatcher_handle = self.dispatcher.lock().ok().and_then(|mut slot| slot.take());
+        // 4. Dispatcher: drain domain events until deadline
+        let mut dispatcher_handle = self.kernel().take_dispatcher();
         let dispatcher_report = match dispatcher_handle.as_mut() {
             Some(handle) => handle.stop_until(deadline).await,
             None => EventDispatcherShutdownReport::default(),
@@ -188,11 +149,11 @@ impl AppRuntime {
             unfinished_stages.push("dispatcher".to_string());
         }
 
-        // 4. Session streams
-        self.session_streams.clear();
+        // 5. Session streams
+        self.agents().session_streams().clear();
 
-        // 5. Database pool: close bounded by remaining deadline
-        let pool = self.db.pool().clone();
+        // 6. Database pool: close bounded by remaining deadline
+        let pool = self.kernel().pool().clone();
         let remaining = deadline.saturating_duration_since(Instant::now());
         if tokio::time::timeout(remaining, pool.close()).await.is_err() {
             unfinished_stages.push("database_pool".to_string());
@@ -206,7 +167,9 @@ impl AppRuntime {
             unfinished_stages,
         };
 
-        self.shutdown.set_finished_report(report.clone());
+        self.kernel()
+            .shutdown_state()
+            .set_finished_report(report.clone());
         report
     }
 

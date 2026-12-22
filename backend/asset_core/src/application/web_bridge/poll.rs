@@ -6,8 +6,9 @@
 
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{CursorRef, DisabledAccountRef, PollRequest, PollResponse, SyncConfig};
+use super::service::WebBridgeService;
 use crate::backend::application::conversations::conversation_sync_support::is_web_record_adapter;
-use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{AccountDomain, AccountListFilter, AccountStatus};
 use crate::backend::infrastructure::web_bridge::CompanionSyncTask;
 use std::collections::BTreeSet;
@@ -16,7 +17,7 @@ use std::time::Duration;
 /// `wait` 模式无任务时的最长挂起时间。
 pub const POLL_WAIT_TIMEOUT: Duration = Duration::from_secs(25);
 
-impl AppService {
+impl WebBridgeService {
     /// 构造下发给伴侣的同步配置（不按扩展站点过滤）。
     pub async fn web_companion_sync_config(&self) -> AppResult<SyncConfig> {
         self.web_companion_sync_config_for_sites(None).await
@@ -28,9 +29,9 @@ impl AppService {
         &self,
         supported_sites: Option<&[String]>,
     ) -> AppResult<SyncConfig> {
-        let pool = self.pool();
+        let pool = self.kernel.pool();
         let _tenant_id = "default";
-        let enablement = self.load_plugin_enablement().await?;
+        let enablement = self.conversations.load_plugin_enablement().await?;
         let adapters =
             crate::backend::application::conversations::conversation_storage::list_adapters(pool)
             .await
@@ -118,7 +119,7 @@ impl AppService {
         request: &PollRequest,
     ) -> AppResult<Option<PollResponse>> {
         if let Some(discovered) = request.discovered_accounts.as_deref() {
-            let enablement = self.load_plugin_enablement().await?;
+            let enablement = self.conversations.load_plugin_enablement().await?;
             for item in discovered {
                 let site_id = item.site_id.trim();
                 if site_id.is_empty() || !enablement.is_adapter_enabled(site_id) {
@@ -134,7 +135,7 @@ impl AppService {
                 .await?;
             }
         }
-        let state = self.runtime.web_bridge_state();
+        let state = self.web_bridge.state();
         let immediate = matches!(request.poll_mode.as_deref(), Some("immediate"));
         if immediate {
             let sync_config = self
@@ -160,7 +161,7 @@ impl AppService {
             Err(error) => {
                 // 任务已出队但配置构造失败：立即作废结算通道，让桌面端流水线秒级失败，
                 // 而不是让它一直挂到 `SETTLEMENT_TIMEOUT`。
-                self.runtime.web_bridge_state().cancel_task(&task.task_id);
+                self.web_bridge.state().cancel_task(&task.task_id);
                 return Err(error);
             }
         };
@@ -183,7 +184,7 @@ impl AppService {
         inflight: &[String],
         timeout: Duration,
     ) -> Option<CompanionSyncTask> {
-        let state = self.runtime.web_bridge_state();
+        let state = self.web_bridge.state();
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let notified = state.task_notifier().notified();

@@ -1,16 +1,17 @@
 use super::types::MemoryTaskView;
+use crate::backend::application::memory::service::MemoryService;
 use crate::backend::application::prelude::*;
 use crate::backend::{
     infrastructure::tasks::{CancelOutcome, TaskFilter, TaskKind, TaskState},
     store,
 };
 
-impl AppService {
+impl MemoryService {
     pub fn list_memory_task_views(
         &self,
         params: MemoryTaskListParams,
     ) -> AppResult<Vec<MemoryTaskView>> {
-        let snapshots = self.runtime.task_runtime().list_for_tenant(
+        let snapshots = self.kernel.task_runtime().list_for_tenant(
             "default",
             TaskFilter {
                 kind: Some(TaskKind::Memory),
@@ -26,7 +27,7 @@ impl AppService {
         params: MemoryTaskGetParams,
     ) -> AppResult<Option<MemoryTaskView>> {
         let snapshot = self
-            .runtime
+            .kernel
             .task_runtime()
             .get_for_tenant("default", &params.task_id);
         snapshot.map(memory_task_view).transpose()
@@ -37,7 +38,7 @@ impl AppService {
         params: MemoryTaskGetParams,
     ) -> AppResult<MemoryTaskView> {
         match self
-            .runtime
+            .kernel
             .task_runtime()
             .cancel_for_tenant("default", &params.task_id)
         {
@@ -56,7 +57,7 @@ impl AppService {
         params: MemoryTaskRetryParams,
     ) -> AppResult<MemoryTaskView> {
         let snapshot = self
-            .runtime
+            .kernel
             .task_runtime()
             .get_for_tenant("default", &params.task_id)
             .ok_or_else(|| {
@@ -76,7 +77,7 @@ impl AppService {
             })?;
         let tenant_id = "default".to_string();
         if domain == "memory_pipeline" || params.task_id.starts_with("memory-pipeline:") {
-            let _ = self.runtime.task_runtime().remove_terminal(&params.task_id);
+            let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
             let _ = self
                 .start_memory_pipeline(super::memory_pipeline::MemoryPipelineParams::rebuild(
                     MemoryRebuildTarget::All,
@@ -98,13 +99,13 @@ impl AppService {
                 .ok_or_else(|| {
                     AppError::Validation("Memory recall task has no durable job id".to_string())
                 })?;
-            let changed = store::retry_memory_recall_turn_sqlx(self.db.pool(), job_id).await?;
+            let changed = store::retry_memory_recall_turn_sqlx(self.kernel.pool(), job_id).await?;
             if !changed {
                 return Err(AppError::Conflict(
                     "Memory recall task is not in a retryable durable state".to_string(),
                 ));
             }
-            let _ = self.runtime.task_runtime().remove_terminal(&params.task_id);
+            let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
             self.schedule_memory_recall_turn(job_id).await?;
             return self
                 .find_memory_task_by_durable_job(&tenant_id, domain, job_id)
@@ -117,7 +118,7 @@ impl AppService {
     }
 
     pub async fn wait_for_memory_task(&self, task_id: &str) -> AppResult<Option<MemoryTaskView>> {
-        let task_runtime = self.runtime.task_runtime();
+        let task_runtime = self.kernel.task_runtime();
         let mut rx = task_runtime.subscribe();
         if let Some(snap) = task_runtime.get_for_tenant("default", task_id) {
             if snap.state.is_terminal() {
@@ -140,7 +141,7 @@ impl AppService {
         domain: &str,
         job_id: &str,
     ) -> Option<MemoryTaskView> {
-        self.runtime
+        self.kernel
             .task_runtime()
             .list_for_tenant(
                 tenant_id,

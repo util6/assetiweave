@@ -1,9 +1,10 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::ConversationAdapterPackageChangeAction;
 use plugin_manager::ProgressReporter;
 
-impl AppService {
+impl ConversationsService {
     pub async fn install_conversation_adapter_package(
         &self,
         params: ConversationAdapterPackageInstallParams,
@@ -190,7 +191,7 @@ impl AppService {
         }
 
         let uninstalled = super::super::conversation_storage::deactivate_package(
-            self.db.pool(),
+            self.kernel.pool(),
             &package.package_id,
             &package.adapter_id,
         )
@@ -236,7 +237,7 @@ pub(crate) fn conversation_update_blocked(
 }
 
 async fn ensure_update_not_behind_remote(
-    service: &AppService,
+    service: &ConversationsService,
     package_id: &str,
     target_version: &str,
 ) -> AppResult<()> {

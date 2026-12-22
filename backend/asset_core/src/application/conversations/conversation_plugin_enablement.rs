@@ -15,6 +15,7 @@
 //! are the manifest ids (`claude-code`). The package table is the bridge; an
 //! adapter is enabled when either its package id or its adapter id is declared.
 
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::ConversationAdapter;
@@ -192,10 +193,10 @@ pub(crate) fn adapter_manifest_unavailable_reason(adapter: &ConversationAdapter)
     None
 }
 
-impl AppService {
+impl ConversationsService {
     /// Load the effective declaration plus the adapter→package bridge from SQLite.
     pub(crate) async fn load_plugin_enablement(&self) -> AppResult<PluginEnablement> {
-        let enabled_ids = crate::backend::store::list_enabled_plugin_ids_sqlx(self.db.pool())
+        let enabled_ids = crate::backend::store::list_enabled_plugin_ids_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         let mut declared = EnabledPlugins::new();
@@ -211,7 +212,7 @@ impl AppService {
             }
         }
         let packages =
-            crate::backend::store::list_conversation_adapter_packages_sqlx(self.db.pool())
+            crate::backend::store::list_conversation_adapter_packages_sqlx(self.kernel.pool())
                 .await
                 .map_err(AppError::Store)?;
         let plugin_by_adapter = packages
@@ -232,7 +233,7 @@ impl AppService {
         normalized: &str,
     ) -> AppResult<(String, Vec<String>)> {
         let packages =
-            crate::backend::store::list_conversation_adapter_packages_sqlx(self.db.pool())
+            crate::backend::store::list_conversation_adapter_packages_sqlx(self.kernel.pool())
                 .await
                 .map_err(AppError::Store)?;
         let mut aliases = std::collections::BTreeSet::new();
@@ -263,7 +264,7 @@ impl AppService {
             .await?;
         let alias_refs = aliases.iter().map(String::as_str).collect::<Vec<_>>();
         crate::backend::store::set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             &plugin_id,
             &alias_refs,
             true,
@@ -290,7 +291,7 @@ impl AppService {
         let alias_refs = aliases.iter().map(String::as_str).collect::<Vec<_>>();
 
         crate::backend::store::set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             &plugin_id,
             &alias_refs,
             enabled,

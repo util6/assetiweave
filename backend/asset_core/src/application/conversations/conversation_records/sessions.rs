@@ -1,6 +1,6 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::domain::conversations::{ConversationOutline, ConversationRecordKind};
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
 struct SessionListTagPlan {
@@ -34,12 +34,12 @@ async fn prepare_session_list_tag_plan(
     }))
 }
 
-impl AppService {
+impl ConversationsService {
     pub async fn list_conversation_sessions(
         &self,
         params: ConversationSessionListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationSessionListItem>> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let adapter_id = params.adapter_id;
         let source_id = params.source_id;
         let query = params.query;
@@ -134,7 +134,7 @@ impl AppService {
         &self,
         params: ConversationSessionGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -215,7 +215,7 @@ impl AppService {
         &self,
         params: ConversationSessionListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationSessionListItem>> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let adapter_id = params.adapter_id;
         let source_id = params.source_id;
         let query = params.query;
@@ -284,7 +284,7 @@ impl AppService {
         &self,
         params: ConversationSessionGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let session_id = crate::backend::store::resolve_web_record_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -309,7 +309,7 @@ impl AppService {
         &self,
         session_id: &str,
     ) -> AppResult<crate::backend::domain::conversations::ConversationSessionDetail> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let resolved_id =
             crate::backend::store::resolve_conversation_session_id_prefix_sqlx(pool, session_id)
                 .await?;
@@ -339,7 +339,7 @@ impl AppService {
             ))
         })?;
 
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         let read_result =
             crate::backend::infrastructure::conversations::run_external_adapter_read_session(
                 adapter_ref,
@@ -374,7 +374,7 @@ impl AppService {
             crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
         let projection_version = adapter_ref.projection_version;
 
-        let write_pool = self.write_pool()?;
+        let write_pool = self.kernel.write_pool().map_err(AppError::from)?;
         crate::backend::store::reproject_conversation_session_sqlx(
             write_pool,
             &source,
@@ -452,7 +452,7 @@ async fn hydrate_session_detail_short_id(
 }
 
 async fn resolve_body_match_session_ids(
-    service: &AppService,
+    service: &ConversationsService,
     record_kind: ConversationRecordKind,
     query: Option<&str>,
     adapter_id: Option<&str>,
@@ -469,9 +469,9 @@ async fn resolve_body_match_session_ids(
     // project_path 在 SQL 里是子串语义，交给外层的唯一筛选权威处理，索引侧不预先收窄。
     if let Some(session_ids) =
         super::super::conversation_search::search_conversation_session_ids_with_pools(
-            service.read_pool(),
-            service.db.write_pool().ok(),
-            &service.db_path,
+            service.kernel.read_pool(),
+            service.kernel.write_pool().ok(),
+            service.kernel.db_path(),
             query,
             index_kind,
             adapter_id,
@@ -485,7 +485,7 @@ async fn resolve_body_match_session_ids(
     }
     Ok(Some(
         crate::backend::store::search_session_ids_by_corpus_sqlx(
-            service.read_pool(),
+            service.kernel.read_pool(),
             record_kind,
             query,
             aggregate_to_parent,

@@ -6,6 +6,7 @@
 //! `price_locked`.
 
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::domain::conversations::local_pricing::{
     match_remote_reference, normalize_raw_model,
 };
@@ -25,7 +26,7 @@ use crate::backend::store::conversations::local_pricing_repo::{
 use chrono::{Duration, Utc};
 use std::collections::HashSet;
 
-impl AppService {
+impl ConversationsService {
     /// Production entry point: prices unknown models, allowing a real remote fetch
     /// once the JSON cache cooldown has elapsed.
     pub(crate) async fn ensure_models_priced(
@@ -33,7 +34,8 @@ impl AppService {
         targets: &[(String, String)],
     ) -> AppResult<usize> {
         let source = self.resolve_pricing_catalog_source().await?;
-        let fetcher = super::network_pricing_fetcher(self.db_path.clone(), source.clone());
+        let fetcher =
+            super::network_pricing_fetcher(self.kernel.db_path().to_path_buf(), source.clone());
         self.ensure_models_priced_inner(targets, false, source, fetcher)
             .await
     }
@@ -84,7 +86,7 @@ impl AppService {
         if targets.is_empty() {
             return Ok(0);
         }
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let rate = load_usd_to_cny_rate_sqlx(pool)
             .await
             .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
@@ -154,7 +156,7 @@ impl AppService {
             return Ok(0);
         }
 
-        let cache = PricingCache::for_db_path_and_source(&self.db_path, &source);
+        let cache = PricingCache::for_db_path_and_source(self.kernel.db_path(), &source);
         let cached = cache.load();
         let now = Utc::now();
 

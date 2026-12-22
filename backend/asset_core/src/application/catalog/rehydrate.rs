@@ -1,3 +1,4 @@
+use super::service::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
@@ -15,12 +16,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-impl AppService {
+impl SkillsService {
     /// Rehydrate missing local `git_repo` sources and loose `skill_upstreams`
     /// downloads from their recorded upstream remotes, then rescan affected
     /// sources with zero `skills.id` drift and reconcile all enabled targets.
     pub async fn rehydrate_skills(&self, params: RehydrateParams) -> AppResult<RehydrateResult> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let all_sources = self.list_sources().await?;
 
         let selected_git_sources: Vec<Source> = if let Some(source_id) = params
@@ -52,7 +53,8 @@ impl AppService {
 
         for mut source in selected_git_sources {
             let was_missing = source.git_sync_status == Some(GitSyncStatus::MissingLocal);
-            let outcome = rehydrate_single_git_source(&mut source, params.mode, params.dry_run).await;
+            let outcome =
+                rehydrate_single_git_source(&mut source, params.mode, params.dry_run).await;
             if outcome.action == "cloned" {
                 crate::backend::store::upsert_source_sqlx(pool, &source).await?;
                 sources_to_rescan.push(source);
@@ -82,13 +84,13 @@ impl AppService {
             let backup_root = if params.dry_run {
                 super::catalog_ops::skill_backup_root_with_home_readonly_sqlx(
                     pool,
-                    Some(self.runtime.config().home_dir.as_path()),
+                    Some(self.kernel.config().home_dir.as_path()),
                 )
                 .await?
             } else {
                 super::catalog_ops::skill_backup_root_with_home_sqlx(
                     pool,
-                    Some(self.runtime.config().home_dir.as_path()),
+                    Some(self.kernel.config().home_dir.as_path()),
                 )
                 .await?
             };
@@ -516,10 +518,14 @@ async fn run_git_command(args: Vec<String>, working_dir: Option<PathBuf>) -> App
         stdout_limit: 1024 * 1024,
         stderr_limit: 256 * 1024,
     };
-    let output = run_host_command_async(spec, None).await.map_err(|error| match error {
-        HostProcessError::Cancelled => AppError::Cancelled("git operation cancelled".to_string()),
-        other => AppError::Process(format!("failed to execute git: {other:?}")),
-    })?;
+    let output = run_host_command_async(spec, None)
+        .await
+        .map_err(|error| match error {
+            HostProcessError::Cancelled => {
+                AppError::Cancelled("git operation cancelled".to_string())
+            }
+            other => AppError::Process(format!("failed to execute git: {other:?}")),
+        })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(AppError::Process(format!("git command failed: {stderr}")));

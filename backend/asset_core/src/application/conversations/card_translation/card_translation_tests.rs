@@ -1,6 +1,6 @@
 use super::workflow::parse_model_lines;
 use super::*;
-use crate::backend::application::agents::ResolvedAiBinding;
+use crate::backend::application::AppError;
 use crate::backend::infrastructure::agent_execution::AiExecutionError;
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
@@ -99,20 +99,15 @@ impl AgentExecutionPort for FakeRuntime {
     }
 }
 
-fn bound(instance: &str, model: Option<&str>) -> ResolvedAiBinding {
-    ResolvedAiBinding {
-        slot: AiBusinessSlot::TranslationCard,
-        instance_id: ProviderInstanceId::parse(instance).expect("valid instance slug"),
-        model: model.map(str::to_string),
-    }
+fn bound(instance: &str, model: Option<&str>) -> BoundSlotTarget {
+    (
+        ProviderInstanceId::parse(instance).expect("valid instance slug"),
+        model.map(str::to_string),
+    )
 }
 
-fn bound_for(slot: AiBusinessSlot, instance: &str, model: Option<&str>) -> ResolvedAiBinding {
-    ResolvedAiBinding {
-        slot,
-        instance_id: ProviderInstanceId::parse(instance).expect("valid instance slug"),
-        model: model.map(str::to_string),
-    }
+fn bound_for(_slot: AiBusinessSlot, instance: &str, model: Option<&str>) -> BoundSlotTarget {
+    bound(instance, model)
 }
 
 #[tokio::test]

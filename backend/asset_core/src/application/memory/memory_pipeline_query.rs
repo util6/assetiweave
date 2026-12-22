@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 
+use super::service::MemoryService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::domain::conversations::ConversationSessionListItem;
 use std::collections::HashMap;
 
@@ -21,7 +21,7 @@ pub struct UnprocessedSessionScanParams {
     pub offset: usize,
 }
 
-impl AppService {
+impl MemoryService {
     /// 检查当前租户是否存在待处理的 Memory 任务或事实。
     /// 脱钩旧 SQLite 水位表与 48h 窗口，只要存在未处理轮次的会话即返回 true。
     pub async fn has_pending_memory_work(&self, _now: DateTime<Utc>) -> AppResult<bool> {
@@ -54,7 +54,10 @@ impl AppService {
             page_params.order_asc = true;
             page_params.limit = Some(UNPROCESSED_SCAN_PAGE_SIZE);
             page_params.offset = Some(page_offset);
-            let page = self.list_conversation_sessions(page_params).await?;
+            let page = self
+                .conversations
+                .list_conversation_sessions(page_params)
+                .await?;
             let page_len = page.len();
             scanned += page_len;
             collected.extend(

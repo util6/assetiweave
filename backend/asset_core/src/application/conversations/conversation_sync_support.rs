@@ -1,4 +1,5 @@
 use super::conversation_adapters::{conversation_external_error, conversation_storage_error};
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use serde_json::Value;
@@ -10,7 +11,7 @@ pub use super::conversation_sync_contract::*;
 
 pub const CONVERSATION_SYNC_PERSISTING_PHASE: &str = "写入会话";
 
-impl AppService {
+impl ConversationsService {
     pub async fn sync_conversations(&self, params: ConversationSyncParams) -> AppResult<Value> {
         self.sync_conversations_with_progress(params, |_, _, _, _| {})
             .await
@@ -130,7 +131,7 @@ impl AppService {
     ) -> AppResult<Option<Value>> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         let mut adapter =
-            super::conversation_storage::load_adapter(self.db.pool(), &source.adapter_id)
+            super::conversation_storage::load_adapter(self.kernel.pool(), &source.adapter_id)
                 .await
                 .map_err(conversation_storage_error)?;
         if !sync_source_matches_record_kind(adapter.as_ref(), &source.adapter_id, record_kind) {
@@ -145,7 +146,8 @@ impl AppService {
         };
         if ready_check.is_ok() && adapter.is_some() {
             if let Ok(Some(refreshed)) =
-                super::conversation_storage::load_adapter(self.db.pool(), &source.adapter_id).await
+                super::conversation_storage::load_adapter(self.kernel.pool(), &source.adapter_id)
+                    .await
             {
                 adapter = Some(refreshed);
             }
@@ -178,7 +180,7 @@ impl AppService {
             crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
         let known_versions = if params.mode.uses_known_versions() {
             crate::backend::store::load_conversation_session_versions_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 &source.id,
                 source_record_kind,
                 adapter_content_hash.as_deref(),
@@ -216,13 +218,13 @@ impl AppService {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         // 当多数据源并发读取完成后，落库入库环节通过门禁排队进入，杜绝多个长写事务并发争抢 SQLite 写锁导致锁冲突与降级雪崩
         let _import_guard = if !params.dry_run {
-            Some(self.runtime.conversation_import_gate().lock().await)
+            Some(self.conversations.import_gate().lock().await)
         } else {
             None
         };
         let sync_result = match read_result {
             Ok(read) if web_record_source => {
-                let pool = self.db.pool();
+                let pool = self.kernel.pool();
                 let result = crate::backend::store::import_web_record_sessions_sqlx(
                     pool,
                     source,
@@ -256,8 +258,11 @@ impl AppService {
                 ))
             }
             Ok(read) => {
-                let read_pool = self.read_pool();
-                let write_pool = self.db.write_pool().map_err(conversation_storage_error)?;
+                let read_pool = self.kernel.read_pool();
+                let write_pool = self
+                    .kernel
+                    .write_pool()
+                    .map_err(conversation_storage_error)?;
                 let discovered_external_ids = read.incremental.then(|| {
                     read.session_descriptors
                         .iter()

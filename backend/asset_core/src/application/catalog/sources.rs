@@ -1,12 +1,22 @@
+use super::service::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::tasks::TaskContext;
+
+#[derive(Debug, Clone)]
+pub struct GitSourcePullItemOutcome {
+    pub source_id: String,
+    pub source_name: String,
+    pub success: bool,
+    pub changed: bool,
+    pub message: String,
+}
 
 struct SourceScanWorkflow;
 
 impl SourceScanWorkflow {
     async fn run(
-        service: &AppService,
+        service: &SkillsService,
         params: SourceScanParams,
         cx: &TaskContext,
         skill_sources_only: bool,
@@ -15,16 +25,17 @@ impl SourceScanWorkflow {
             return Err(AppError::Cancelled("source scan cancelled".to_string()));
         }
         if params.dry_run {
-            return super::catalog_ops::catalog_assets_sqlx(service.db.pool(), params.kind).await;
+            return super::catalog_ops::catalog_assets_sqlx(service.kernel.pool(), params.kind)
+                .await;
         }
 
         // 阶段 1: 发现资产来源
         let sources = {
             let mut guard = cx.enter_stage(crate::backend::infrastructure::tasks::stages::DISCOVER);
             let raw_sources = if skill_sources_only {
-                crate::backend::store::load_skill_sources_sqlx(service.db.pool()).await?
+                crate::backend::store::load_skill_sources_sqlx(service.kernel.pool()).await?
             } else {
-                crate::backend::store::load_sources_sqlx(service.db.pool()).await?
+                crate::backend::store::load_sources_sqlx(service.kernel.pool()).await?
             };
             guard.record_metric("total_sources", raw_sources.len() as u64);
             raw_sources
@@ -42,7 +53,7 @@ impl SourceScanWorkflow {
                 cx.enter_stage(crate::backend::infrastructure::tasks::stages::SCAN_FILES);
             let mut scanned_count = 0u64;
             super::source_scanner::scan_selected_sources_with_progress(
-                service.db.pool(),
+                service.kernel.pool(),
                 sources,
                 scan,
                 |index, total, source| {
@@ -71,7 +82,7 @@ impl SourceScanWorkflow {
             let mut guard =
                 cx.enter_stage(crate::backend::infrastructure::tasks::stages::PERSIST_INDEX);
             let result = super::catalog_ops::catalog_assets_sqlx(
-                service.db.pool(),
+                service.kernel.pool(),
                 if skill_sources_only {
                     Some(AssetKind::Skill)
                 } else {
@@ -95,30 +106,30 @@ pub struct SourceScanSummary {
     pub total_assets: usize,
 }
 
-impl AppService {
+impl SkillsService {
     pub async fn refresh_recorded_assets(&self) -> AppResult<Vec<Asset>> {
-        super::source_scanner::refresh_recorded_assets(self.db.pool()).await
+        super::source_scanner::refresh_recorded_assets(self.kernel.pool()).await
     }
 
     pub async fn list_sources(&self) -> AppResult<Vec<Source>> {
-        Ok(crate::backend::store::load_sources_sqlx(self.db.pool()).await?)
+        Ok(crate::backend::store::load_sources_sqlx(self.kernel.pool()).await?)
     }
 
     pub async fn list_skill_sources(&self) -> AppResult<Vec<Source>> {
-        Ok(crate::backend::store::load_skill_sources_sqlx(self.db.pool()).await?)
+        Ok(crate::backend::store::load_skill_sources_sqlx(self.kernel.pool()).await?)
     }
 
     pub async fn list_source_assets(
         &self,
         kind: Option<AssetKind>,
     ) -> AppResult<Vec<CatalogAsset>> {
-        super::catalog_ops::source_assets_sqlx(self.db.pool(), kind).await
+        super::catalog_ops::source_assets_sqlx(self.kernel.pool(), kind).await
     }
 
     pub async fn add_source(&self, source: SourceInput) -> AppResult<Source> {
-        let catalog = self.runtime.target_catalog();
+        let catalog = self.skills.target_catalog();
         let source = source_from_input(source, catalog.as_ref());
-        crate::backend::store::upsert_source_sqlx(self.db.pool(), &source).await?;
+        crate::backend::store::upsert_source_sqlx(self.kernel.pool(), &source).await?;
         Ok(source)
     }
 
@@ -128,7 +139,7 @@ impl AppService {
                 "AssetIWeave-managed Skill sources cannot be edited".to_string(),
             ));
         }
-        let catalog = self.runtime.target_catalog();
+        let catalog = self.skills.target_catalog();
         let source = normalize_source_with_catalog(&source, catalog.as_ref());
         if !self
             .list_sources()
@@ -141,7 +152,7 @@ impl AppService {
                 source.id
             )));
         }
-        crate::backend::store::upsert_source_sqlx(self.db.pool(), &source).await?;
+        crate::backend::store::upsert_source_sqlx(self.kernel.pool(), &source).await?;
         Ok(source)
     }
 
@@ -156,12 +167,12 @@ impl AppService {
     }
 
     pub async fn add_source_with_options(&self, params: SourceAddParams) -> AppResult<Value> {
-        let catalog = self.runtime.target_catalog();
+        let catalog = self.skills.target_catalog();
         let source = source_from_input(params.source, catalog.as_ref());
         if params.dry_run {
             return Ok(json!({ "dry_run": true, "source": source }));
         }
-        crate::backend::store::upsert_source_sqlx(self.db.pool(), &source).await?;
+        crate::backend::store::upsert_source_sqlx(self.kernel.pool(), &source).await?;
         Ok(json!({ "dry_run": false, "source": source }))
     }
 
@@ -184,7 +195,7 @@ impl AppService {
         if params.dry_run {
             return Ok(json!({ "removed": false, "dry_run": true, "source": source }));
         }
-        crate::backend::store::delete_source_sqlx(self.db.pool(), &source.id).await?;
+        crate::backend::store::delete_source_sqlx(self.kernel.pool(), &source.id).await?;
         Ok(json!({ "removed": true, "source_id": source.id }))
     }
 
@@ -235,7 +246,7 @@ impl AppService {
 
         let service = self.clone();
         let snapshot = self
-            .runtime
+            .kernel
             .task_runtime()
             .run_inline(spec, move |cx| async move {
                 let assets = SourceScanWorkflow::run(&service, params, &cx, skill_sources_only)
@@ -292,19 +303,105 @@ impl AppService {
         });
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let assets = SourceScanWorkflow::run(&service, params, &cx, skill_sources_only)
-                .await
-                .map_err(crate::backend::infrastructure::error::InfraError::external)?;
-            let total_assets = assets.len();
-            let summary = format!("扫描完成，共 {} 项资产", total_assets);
-            Ok(
-                crate::backend::infrastructure::tasks::TaskOutput::with_summary(
-                    SourceScanSummary { total_assets },
-                    summary,
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let assets = SourceScanWorkflow::run(&service, params, &cx, skill_sources_only)
+                    .await
+                    .map_err(crate::backend::infrastructure::error::InfraError::external)?;
+                let total_assets = assets.len();
+                let summary = format!("扫描完成，共 {} 项资产", total_assets);
+                Ok(
+                    crate::backend::infrastructure::tasks::TaskOutput::with_summary(
+                        SourceScanSummary { total_assets },
+                        summary,
+                    ),
+                )
+            })
+            .map_err(AppError::from)
+    }
+
+    pub async fn pull_git_sources_with_progress<IsCancelled, OnItem>(
+        &self,
+        source_ids: &[String],
+        is_cancelled: IsCancelled,
+        mut on_item: OnItem,
+    ) -> AppResult<Vec<GitSourcePullItemOutcome>>
+    where
+        IsCancelled: Fn() -> bool,
+        OnItem: FnMut(usize, usize, &GitSourcePullItemOutcome),
+    {
+        use crate::backend::infrastructure::path_utils::{expand_path, find_git_root};
+        use crate::backend::infrastructure::scanner::skill_paths::{
+            pull_git_repository, GitPullOutcome,
+        };
+
+        let all_sources = self.list_sources().await.unwrap_or_default();
+        let mut item_results = Vec::new();
+        let mut pulled_repos: std::collections::HashMap<std::path::PathBuf, GitPullOutcome> =
+            std::collections::HashMap::new();
+        let total = source_ids.len();
+
+        for (index, sid) in source_ids.iter().enumerate() {
+            if is_cancelled() {
+                break;
+            }
+            let source = all_sources.iter().find(|s| s.id == *sid);
+            let (source_name, outcome) = match source {
+                Some(s) => {
+                    let name = s.name.clone();
+                    let raw_path = s.repo_root.as_deref().unwrap_or(&s.root_path);
+                    let outcome = match expand_path(raw_path) {
+                        Ok(expanded) => {
+                            let repo_root = find_git_root(&expanded).unwrap_or(expanded);
+                            if let Some(cached) = pulled_repos.get(&repo_root) {
+                                cached.clone()
+                            } else {
+                                let pull_res =
+                                    pull_git_repository(&repo_root).unwrap_or_else(|err| {
+                                        GitPullOutcome {
+                                            success: false,
+                                            changed: false,
+                                            message: err.to_string(),
+                                        }
+                                    });
+                                pulled_repos.insert(repo_root, pull_res.clone());
+                                pull_res
+                            }
+                        }
+                        Err(err) => GitPullOutcome {
+                            success: false,
+                            changed: false,
+                            message: err.to_string(),
+                        },
+                    };
+                    (name, outcome)
+                }
+                None => (
+                    sid.clone(),
+                    GitPullOutcome {
+                        success: false,
+                        changed: false,
+                        message: "Source not found".to_string(),
+                    },
                 ),
-            )
-        })
+            };
+
+            let item = GitSourcePullItemOutcome {
+                source_id: sid.clone(),
+                source_name,
+                success: outcome.success,
+                changed: outcome.changed,
+                message: outcome.message,
+            };
+            item_results.push(item.clone());
+            on_item(index + 1, total, &item);
+        }
+
+        if item_results.iter().any(|r| r.success && r.changed) {
+            let _ = self.scan_skill_sources().await;
+        }
+
+        Ok(item_results)
     }
 
     pub async fn scan_sources_with_task_context(
@@ -410,7 +507,9 @@ fn normalize_source_inner(
 
     if let Some(catalog) = catalog {
         if let Some((provider_id, app_kind)) =
-            crate::backend::infrastructure::target_catalog::detect_target_provider(&root_path, catalog)
+            crate::backend::infrastructure::target_catalog::detect_target_provider(
+                &root_path, catalog,
+            )
         {
             source.source_origin = SourceOrigin::AppTarget;
             source.scanner_kind = SourceScannerKind::Skill;
@@ -439,12 +538,11 @@ pub fn populate_git_metadata_for_source(source: &mut Source) {
         return;
     };
     source.source_origin = SourceOrigin::GitRepo;
-    source.repo_root =
-        crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(
-            &metadata.repo_root,
-        )
-        .ok()
-        .or_else(|| source.repo_root.clone());
+    source.repo_root = crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(
+        &metadata.repo_root,
+    )
+    .ok()
+    .or_else(|| source.repo_root.clone());
     source.scan_root = root_path
         .strip_prefix(&metadata.repo_root)
         .ok()

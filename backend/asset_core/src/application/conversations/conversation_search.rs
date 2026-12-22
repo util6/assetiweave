@@ -1,3 +1,4 @@
+use crate::backend::application::conversations::service::ConversationsService;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -10,7 +11,6 @@ use super::conversation_search_storage::{
     cleanup_generations_async, persist_index_disk_metrics, refresh_index_owner_marker,
     report_generation_cleanup,
 };
-use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::{
     ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus,
@@ -606,7 +606,7 @@ async fn mark_index_unusable(pool: &SqlitePool, error: &str) {
     let _ = crate::backend::store::mark_conversation_search_index_unusable_sqlx(pool, error).await;
 }
 
-impl AppService {
+impl ConversationsService {
     pub async fn rebuild_conversation_search_index(
         &self,
     ) -> AppResult<ConversationSearchIndexRebuildReport> {
@@ -618,11 +618,11 @@ impl AppService {
         &self,
         cancellation: Option<&tokio_util::sync::CancellationToken>,
     ) -> AppResult<ConversationSearchIndexRebuildReport> {
-        let write_pool = self.db.write_pool()?;
+        let write_pool = self.kernel.write_pool()?;
         rebuild_conversation_search_index_with_pools(
-            self.read_pool(),
+            self.kernel.read_pool(),
             write_pool,
-            &self.db_path,
+            self.kernel.db_path(),
             None,
             cancellation,
         )
@@ -632,10 +632,10 @@ impl AppService {
     pub async fn get_conversation_search_index_status(
         &self,
     ) -> AppResult<ConversationSearchIndexStatus> {
-        if self.db.write_pool().is_err() {
+        if self.kernel.write_pool().is_err() {
             return Ok(
                 match crate::backend::store::load_conversation_search_index_state_sqlx(
-                    self.read_pool(),
+                    self.kernel.read_pool(),
                 )
                 .await?
                 {
@@ -663,9 +663,10 @@ impl AppService {
                 },
             );
         }
-        let state =
-            crate::backend::store::load_or_create_conversation_search_index_state_sqlx(self.pool())
-                .await?;
+        let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+            self.kernel.pool(),
+        )
+        .await?;
 
         Ok(status_from_state(state))
     }
@@ -694,35 +695,40 @@ impl AppService {
         .with_title("重建会话搜索索引");
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            {
-                let stage = cx.enter_stage(tasks::stages::PREPARE);
-                stage.progress(0, None, Some("检查索引代际与租约".to_string()));
-            }
-            let report = rebuild_conversation_search_index(service.pool(), &service.db_path)
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                {
+                    let stage = cx.enter_stage(tasks::stages::PREPARE);
+                    stage.progress(0, None, Some("检查索引代际与租约".to_string()));
+                }
+                let report = rebuild_conversation_search_index(
+                    service.kernel.pool(),
+                    service.kernel.db_path(),
+                )
                 .await
                 .map_err(|error| {
                     crate::backend::infrastructure::error::InfraError::external(error.to_string())
                 })?;
-            let summary = format!("会话搜索索引重建完成，共 {} 份文档", report.document_count);
-            {
-                let mut stage = cx.enter_stage(tasks::stages::PERSIST_INDEX);
-                stage.record_metric(
-                    "documents",
-                    u64::try_from(report.document_count).unwrap_or(0),
-                );
-                stage.progress(1, Some(1), Some(summary.clone()));
-            }
-            {
-                let mut stage = cx.enter_stage(tasks::stages::VERIFY);
-                stage.record_metric(
-                    "indexed_revision",
-                    u64::try_from(report.indexed_revision).unwrap_or(0),
-                );
-                stage.progress(1, Some(1), Some("索引可用性已校验".to_string()));
-            }
-            Ok(tasks::TaskOutput::with_summary(report, summary))
-        })
+                let summary = format!("会话搜索索引重建完成，共 {} 份文档", report.document_count);
+                {
+                    let mut stage = cx.enter_stage(tasks::stages::PERSIST_INDEX);
+                    stage.record_metric(
+                        "documents",
+                        u64::try_from(report.document_count).unwrap_or(0),
+                    );
+                    stage.progress(1, Some(1), Some(summary.clone()));
+                }
+                {
+                    let mut stage = cx.enter_stage(tasks::stages::VERIFY);
+                    stage.record_metric(
+                        "indexed_revision",
+                        u64::try_from(report.indexed_revision).unwrap_or(0),
+                    );
+                    stage.progress(1, Some(1), Some("索引可用性已校验".to_string()));
+                }
+                Ok(tasks::TaskOutput::with_summary(report, summary))
+            })
+            .map_err(AppError::from)
     }
 
     /// 索引代际或语料口径落后时做一次受控整代重建。
@@ -730,10 +736,11 @@ impl AppService {
     /// 判据只看"这一代索引是否还能对外服务"：模式代际/分词器/语料策略任一不一致，
     /// 或索引尚未追平已提交事实，就重建一代并原子发布。返回是否发生了重建。
     pub async fn ensure_conversation_search_index_current(&self) -> AppResult<bool> {
-        let _ = migrate_legacy_default_search_index_dir_if_needed(&self.db_path);
-        let state =
-            crate::backend::store::load_or_create_conversation_search_index_state_sqlx(self.pool())
-                .await?;
+        let _ = migrate_legacy_default_search_index_dir_if_needed(self.kernel.db_path());
+        let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+            self.kernel.pool(),
+        )
+        .await?;
         self.schedule_index_storage_reclaim(state.active_generation.clone())
             .await;
         let usable = state.is_compatible()

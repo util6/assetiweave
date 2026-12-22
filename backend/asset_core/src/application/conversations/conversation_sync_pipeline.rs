@@ -1,6 +1,7 @@
 use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_outcome::{apply_sync_task_outcome, diagnose_sync};
 use super::conversation_sync_support::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::pricing::canonical_base_model;
@@ -59,7 +60,7 @@ pub(crate) struct ConversationSyncOptions {
     pub skip_price_lookup: bool,
 }
 
-impl AppService {
+impl ConversationsService {
     pub async fn sync_conversations_with_control<F>(
         &self,
         params: ConversationSyncParams,
@@ -97,8 +98,8 @@ impl AppService {
     {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         let record_kind = normalize_sync_record_kind(params.record_kind.as_deref())?;
-        let settings = self.app_settings_value();
-        let adapters = super::conversation_storage::list_adapters(self.db.pool())
+        let settings = self.kernel.app_settings_value();
+        let adapters = super::conversation_storage::list_adapters(self.kernel.pool())
             .await
             .map_err(conversation_storage_error)?;
         let adapter_map: std::collections::BTreeMap<String, ConversationAdapter> = adapters
@@ -108,7 +109,7 @@ impl AppService {
         let enablement = self.load_plugin_enablement().await?;
         let mut skipped = Vec::new();
         let mut matched_any_source = false;
-        let sources = super::conversation_streams::list_sources(self.db.pool())
+        let sources = super::conversation_streams::list_sources(self.kernel.pool())
             .await
             .map_err(conversation_storage_error)?
             .into_iter()
@@ -180,7 +181,7 @@ impl AppService {
                 .push(source);
         }
 
-        let task_runtime = self.runtime.task_runtime();
+        let task_runtime = self.kernel.task_runtime();
         if let Some(task_id) = task_id {
             let is_single_adapter = adapter_groups.len() == 1;
             let mut stages = Vec::new();
@@ -630,7 +631,7 @@ impl AppService {
         }
 
         if !params.dry_run && !results.is_empty() {
-            self.runtime.notify_domain_events();
+            self.kernel.notify_domain_events();
         }
 
         if results.is_empty()
@@ -702,7 +703,7 @@ impl AppService {
             {
                 Ok(report) => {
                     if report.updated_sessions > 0 {
-                        self.runtime.notify_domain_events();
+                        self.kernel.notify_domain_events();
                     }
                     legacy_reprojection = report;
                 }
@@ -724,7 +725,7 @@ impl AppService {
             && errors.is_empty()
         {
             crate::backend::store::mark_conversation_payload_policy_applied_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
             )
             .await
@@ -847,7 +848,7 @@ impl AppService {
                 })
                 .collect();
             if let Err(error) = upsert_auto_bindings_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 &binding_inputs,
                 AutoBindingWriteMode::InsertMissingOnly,
             )
@@ -867,7 +868,7 @@ impl AppService {
 
         let usage_observed =
             match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 &session_ids,
             )
             .await
@@ -911,7 +912,7 @@ impl AppService {
             return Vec::new();
         }
         match crate::backend::store::load_observed_provider_models_for_sessions_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             session_ids,
             record_kind,
         )

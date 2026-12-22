@@ -1,10 +1,11 @@
 //! 桥接配对、鉴权与状态查询（#410）。
 //!
-//! 所有写操作都经 `AppService` 收口：配对码只在进程内存活，令牌明文只在
+//! 所有写操作都经 `WebBridgeService` 收口：配对码只在进程内存活，令牌明文只在
 //! `/v1/pair` 响应出现一次，库内只保存 SHA-256 十六进制摘要。
 
 use super::protocol::{PairRequest, PairResponse};
-use crate::backend::application::{AppError, AppResult, AppService};
+use super::service::WebBridgeService;
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::web_bridge::{
     generate_bearer_token, is_valid_extension_origin, sha256_hex, PairingCodeError,
 };
@@ -77,14 +78,14 @@ impl BridgeAuthError {
     }
 }
 
-impl AppService {
+impl WebBridgeService {
     fn bridge_state(
         &self,
     ) -> std::sync::Arc<crate::backend::infrastructure::web_bridge::WebBridgeState> {
-        self.runtime.web_bridge_state()
+        self.web_bridge.state()
     }
 
-    /// 返回当前常驻桥接实例 ID（供 `/v1/hello` 经 `AppService` 读取）。
+    /// 返回当前常驻桥接实例 ID（供 `/v1/hello` 经 `WebBridgeService` 读取）。
     pub fn local_web_bridge_server_id(&self) -> String {
         self.bridge_state().server_id().to_string()
     }
@@ -93,7 +94,7 @@ impl AppService {
     pub async fn local_web_bridge_status(&self) -> AppResult<WebBridgeStatusView> {
         let state = self.bridge_state();
         let listener = state.listener_status();
-        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.pool())
+        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         let online = pairings
@@ -103,7 +104,7 @@ impl AppService {
         let port = if listener.port != 0 {
             listener.port
         } else {
-            super::server::configured_bridge_port(&self.runtime)
+            super::server::configured_bridge_port(&self.kernel)
         };
         Ok(WebBridgeStatusView {
             server_id: state.server_id().to_string(),
@@ -128,7 +129,7 @@ impl AppService {
 
     /// 列出全部已配对实例（不含令牌摘要）。
     pub async fn list_web_companion_instances(&self) -> AppResult<Vec<WebCompanionInstanceView>> {
-        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.pool())
+        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         Ok(pairings
@@ -153,7 +154,7 @@ impl AppService {
                 "instance_id must not be empty".to_string(),
             ));
         }
-        crate::backend::store::delete_web_companion_pairing_sqlx(self.pool(), trimmed)
+        crate::backend::store::delete_web_companion_pairing_sqlx(self.kernel.pool(), trimmed)
             .await
             .map_err(AppError::Store)
     }
@@ -196,7 +197,7 @@ impl AppService {
             paired_at: now.clone(),
             last_seen_at: now,
         };
-        crate::backend::store::insert_web_companion_pairing_sqlx(self.pool(), &pairing)
+        crate::backend::store::insert_web_companion_pairing_sqlx(self.kernel.pool(), &pairing)
             .await
             .map_err(|error| BridgeAuthError::Unauthorized(error.to_string()))?;
         Ok(PairResponse {
@@ -226,7 +227,7 @@ impl AppService {
             ));
         }
         let pairing = crate::backend::store::find_web_companion_pairing_by_token_sha256_sqlx(
-            self.pool(),
+            self.kernel.pool(),
             &sha256_hex(token),
         )
         .await
@@ -239,7 +240,7 @@ impl AppService {
         }
         let now = Utc::now().to_rfc3339();
         let _ = crate::backend::store::touch_web_companion_pairing_sqlx(
-            self.pool(),
+            self.kernel.pool(),
             &pairing.instance_id,
             &now,
         )
@@ -249,7 +250,7 @@ impl AppService {
 
     /// 某实例是否在 90 秒活跃窗口内（供状态查询与 `companion_offline` 判定复用）。
     pub async fn has_online_web_companion(&self) -> AppResult<bool> {
-        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.pool())
+        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         Ok(pairings

@@ -97,7 +97,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::infrastructure::conversations::ConversationCommandProjectionParams,
+        crate::backend::application::conversations::ConversationCommandProjectionParams,
         ServiceAsync => |service, params| service.project_conversation_command_parts(params).await,
         &[
             param!("adapter_id", "Source conversation adapter identifier", ["adapterId"]),
@@ -397,7 +397,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::infrastructure::conversations::ConversationCommandProjectionParams,
+        crate::backend::application::conversations::ConversationCommandProjectionParams,
         ServiceAsync => |service, params| service.project_conversation_command_parts(params).await,
         &[
             param!("adapter_id", "Source conversation adapter identifier", ["adapterId"]),

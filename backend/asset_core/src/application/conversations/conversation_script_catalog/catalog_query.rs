@@ -1,7 +1,8 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 
-impl AppService {
+impl ConversationsService {
     pub async fn list_conversation_adapter_packages(
         &self,
         params: ConversationAdapterPackageCatalogParams,
@@ -19,7 +20,7 @@ impl AppService {
                 .await?;
             if cached_releases.is_empty() {
                 cached_releases = crate::backend::store::list_latest_cached_conversation_adapter_catalog_releases_sqlx(
-                    self.db.pool(),
+                    self.kernel.pool(),
                 )
                 .await?;
             }
@@ -34,7 +35,7 @@ impl AppService {
             }
         }
         for item in discover_local_conversation_adapter_packages(
-            &self.runtime.config().conversation_adapter_dir(),
+            &self.kernel.config().conversation_adapter_dir(),
         )? {
             if let Some(existing) = catalog
                 .items
@@ -90,21 +91,22 @@ impl AppService {
     pub async fn load_conversation_adapter_packages(
         &self,
     ) -> AppResult<Vec<ConversationAdapterPackage>> {
-        super::super::conversation_storage::list_packages(self.db.pool()).await
+        super::super::conversation_storage::list_packages(self.kernel.pool()).await
     }
 
     pub async fn load_conversation_adapter_package(
         &self,
         package_id: &str,
     ) -> AppResult<Option<ConversationAdapterPackage>> {
-        super::super::conversation_storage::load_package(self.db.pool(), package_id).await
+        super::super::conversation_storage::load_package(self.kernel.pool(), package_id).await
     }
 
     pub async fn load_conversation_adapter_package_versions(
         &self,
         package_id: &str,
     ) -> AppResult<Vec<crate::backend::domain::ConversationAdapterPackageVersion>> {
-        super::super::conversation_storage::list_package_versions(self.db.pool(), package_id).await
+        super::super::conversation_storage::list_package_versions(self.kernel.pool(), package_id)
+            .await
     }
 
     pub async fn list_installed_conversation_adapter_package_versions(
@@ -119,7 +121,7 @@ impl AppService {
         &self,
         adapter_id: &str,
     ) -> AppResult<Option<ConversationAdapterPackage>> {
-        super::super::conversation_storage::load_package_by_adapter(self.db.pool(), adapter_id)
+        super::super::conversation_storage::load_package_by_adapter(self.kernel.pool(), adapter_id)
             .await
     }
 
@@ -127,7 +129,7 @@ impl AppService {
         &self,
         package: &ConversationAdapterPackage,
     ) -> AppResult<()> {
-        super::super::conversation_storage::save_package(self.db.pool(), package).await
+        super::super::conversation_storage::save_package(self.kernel.pool(), package).await
     }
 }
 

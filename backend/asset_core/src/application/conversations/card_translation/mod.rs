@@ -1,10 +1,7 @@
 use std::sync::Arc;
 
-use agent_contracts::AiBusinessSlot;
-
+use super::service::ConversationsService;
 use crate::backend::{
-    application::agents::resolve_binding,
-    application::prelude::*,
     application::AppResult as RuntimeAppResult,
     infrastructure::agent_execution::{
         execute_bound_via_port, AgentSessionMode, AiExecutionCancellation, AiExecutionError,
@@ -26,20 +23,19 @@ pub type PreparedConversationCardTranslation = (
     Option<String>,
 );
 
-impl AppService {
+impl ConversationsService {
     pub async fn prepare_conversation_card_translation(
         &self,
         params: ConversationTranslationRequest,
+        binding: BoundSlotTarget,
     ) -> RuntimeAppResult<PreparedConversationCardTranslation> {
         validate_translation_prompt(&params.prompt)?;
-        let binding = self
-            .resolve_ai_binding(AiBusinessSlot::TranslationCard)
-            .await?;
-        let agent_id = crate::backend::domain::agents::AgentId::parse(binding.instance_id.as_str())
+        let (instance_id, model) = binding;
+        let agent_id = crate::backend::domain::agents::AgentId::parse(instance_id.as_str())
             .map_err(|error| {
                 crate::backend::application::AppError::Validation(error.to_string())
             })?;
-        Ok((agent_id, params.prompt.trim().to_string(), binding.model))
+        Ok((agent_id, params.prompt.trim().to_string(), model))
     }
 
     pub async fn execute_prepared_conversation_card_translation(
@@ -50,8 +46,9 @@ impl AppService {
         progress: Option<Arc<dyn AiExecutionProgressSink>>,
     ) -> Result<AiExecutionResult, AiExecutionError> {
         let (instance_id, prompt, model) = prepared;
+        let port = self.kernel.agent_execution_port();
         execute_bound_via_port(
-            self.agent_execution_port.as_ref(),
+            port.as_ref(),
             AiExecutionRequest {
                 execution_id,
                 agent_id: instance_id,
@@ -73,23 +70,12 @@ impl AppService {
         .await
     }
 
-    pub async fn check_translation_availability(&self) -> RuntimeAppResult<ActionAvailability> {
-        Ok(self
-            .slot_availability(AiBusinessSlot::TranslationCard)
-            .await)
-    }
-
-    pub async fn check_prompt_optimization_availability(
+    pub fn check_binding_availability(
         &self,
-    ) -> RuntimeAppResult<ActionAvailability> {
-        Ok(self
-            .slot_availability(AiBusinessSlot::PromptOptimization)
-            .await)
-    }
-
-    async fn slot_availability(&self, slot: AiBusinessSlot) -> ActionAvailability {
-        match self.resolve_ai_binding(slot).await {
-            Ok(binding) => binding_availability(Some(&binding), None),
+        binding: RuntimeAppResult<BoundSlotTarget>,
+    ) -> ActionAvailability {
+        match binding {
+            Ok(target) => binding_availability(Some(&target), None),
             Err(error) => binding_availability(None, Some(error.to_string())),
         }
     }
@@ -97,33 +83,31 @@ impl AppService {
     pub async fn translate_conversation_card(
         &self,
         params: ConversationTranslationRequest,
+        binding: BoundSlotTarget,
     ) -> RuntimeAppResult<ConversationTranslationResult> {
-        let binding = self
-            .resolve_ai_binding(AiBusinessSlot::TranslationCard)
-            .await?;
-        translate_conversation_card(self.agent_execution_port(), binding, params).await
+        translate_conversation_card(self.kernel.agent_execution_port(), binding, params).await
     }
 
     pub async fn optimize_prompt(
         &self,
         params: PromptOptimizationRequest,
+        binding: BoundSlotTarget,
     ) -> RuntimeAppResult<PromptOptimizationResult> {
-        let binding = self
-            .resolve_ai_binding(AiBusinessSlot::PromptOptimization)
-            .await?;
-        optimize_prompt(self.agent_execution_port(), binding, params).await
+        optimize_prompt(self.kernel.agent_execution_port(), binding, params).await
     }
 
     /// Lists the models of the instance bound to `translation.card`.
     pub async fn list_conversation_translation_models(
         &self,
+        binding: RuntimeAppResult<BoundSlotTarget>,
     ) -> RuntimeAppResult<ConversationTranslationModelsResult> {
-        let settings = crate::backend::infrastructure::app_settings::BackendSettings::from_value(
-            &self.app_settings_value(),
-        )?;
-        let candidates = self.agent_execution_port.list_binding_candidates().await;
-        match resolve_binding(&settings, AiBusinessSlot::TranslationCard, &candidates) {
-            Ok(binding) => Ok(list_bound_models(Some(&binding), &candidates, None)),
+        let candidates = self
+            .kernel
+            .agent_execution_port()
+            .list_binding_candidates()
+            .await;
+        match binding {
+            Ok(target) => Ok(list_bound_models(Some(&target), &candidates, None)),
             Err(error) => Ok(list_bound_models(
                 None,
                 &candidates,

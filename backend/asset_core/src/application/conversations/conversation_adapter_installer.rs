@@ -1,3 +1,4 @@
+use crate::backend::application::conversations::service::ConversationsService;
 use plugin_manager::ProgressReporter;
 
 use crate::backend::application::prelude::*;
@@ -18,7 +19,7 @@ pub use super::conversation_adapter_installer_fetch::*;
 /// version-neutral spec directly; legacy Script Catalog items only reverse-map
 /// into this boundary in `install_conversation_adapter_package_from_item`.
 pub async fn install_conversation_adapter_package_from_spec(
-    service: &AppService,
+    service: &ConversationsService,
     spec: &ConversationAdapterPackageInstallSpec,
     dry_run: bool,
     catalog_url: Option<&str>,
@@ -36,13 +37,13 @@ pub async fn install_conversation_adapter_package_from_spec(
 /// 与 [`install_conversation_adapter_package_from_spec`] 相同，但把
 /// `plugin_manager::ArtifactInstaller` 的字节级进度桥接给调用方（任务流水线）。
 pub async fn install_conversation_adapter_package_from_spec_with_progress(
-    service: &AppService,
+    service: &ConversationsService,
     spec: &ConversationAdapterPackageInstallSpec,
     dry_run: bool,
     catalog_url: Option<&str>,
     progress: ProgressReporter,
 ) -> AppResult<Value> {
-    let managed_root = service.runtime.config().conversation_adapter_dir();
+    let managed_root = service.kernel.config().conversation_adapter_dir();
     let version_dir = conversation_adapter_package_version_dir(&managed_root, spec)?;
     let package_manifest_path = version_dir.join(
         spec.package_manifest_file_name()
@@ -111,7 +112,7 @@ pub async fn install_conversation_adapter_package_from_spec_with_progress(
         }
     };
 
-    let settings = service.app_settings_value();
+    let settings = service.kernel.app_settings_value();
     let preview =
         crate::backend::infrastructure::conversations::register_external_adapter_with_settings(
             crate::backend::infrastructure::conversations::ExternalAdapterRegisterParams {
@@ -179,7 +180,7 @@ pub async fn install_conversation_adapter_package_from_spec_with_progress(
         runtime_gate_status: ConversationAdapterRuntimeGateStatus::Ready,
         installed_at: package.updated_at.clone(),
     };
-    let pool = service.db.pool().clone();
+    let pool = service.kernel.pool().clone();
     let activation =
         crate::backend::application::conversations::conversation_storage::activate_package(
             &pool, &adapter, &package, &version,
@@ -218,7 +219,7 @@ pub async fn install_conversation_adapter_package_from_spec_with_progress(
 }
 
 async fn persist_failed_conversation_adapter_package(
-    service: &AppService,
+    service: &ConversationsService,
     spec: &ConversationAdapterPackageInstallSpec,
     current_dir: &Path,
     error: &str,

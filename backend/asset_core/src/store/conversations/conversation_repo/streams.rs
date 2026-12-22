@@ -52,7 +52,7 @@ pub async fn upsert_conversation_stream_sqlx(
 
 /// 事务内写入数据流，供「账号 + 数据流 + 网页配置」的原子创建复用。
 pub async fn upsert_conversation_stream_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     stream: &ConversationStream,
 ) -> StoreResult<()> {
     let usernames = crate::backend::store::conversations::host_os_usernames();
@@ -71,7 +71,7 @@ pub async fn upsert_conversation_stream_sqlx_tx(
         .bind(&stream.config_json)
         .bind(&stream.created_at)
         .bind(&stream.updated_at)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(())
@@ -79,12 +79,12 @@ pub async fn upsert_conversation_stream_sqlx_tx(
 
 /// 事务内删除数据流，仅在账号显式连带清理历史时使用。
 pub async fn delete_conversation_stream_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     stream_id: &str,
 ) -> StoreResult<()> {
     sqlx::query("DELETE FROM conversation_streams WHERE id = ?1")
         .bind(stream_id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(())

@@ -3,10 +3,11 @@ use std::sync::Arc;
 use agent_contracts::{
     AgentExecutionLimits, AgentExecutionMode, AgentExecutionPort, AgentExecutionPortError,
     AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionTarget, ExecutionCancellation,
+    ProviderInstanceId,
 };
 
 use crate::backend::{
-    application::{agents::ResolvedAiBinding, AppError, AppResult},
+    application::{AppError, AppResult},
     infrastructure::agent_execution::AiExecutionError,
 };
 
@@ -16,19 +17,22 @@ use super::types::{
     PromptOptimizationRequest, PromptOptimizationResult,
 };
 
+/// Resolved AI slot target passed into `card_translation` without depending on `application::agents`.
+pub type BoundSlotTarget = (ProviderInstanceId, Option<String>);
+
 /// Availability probe for one AI business slot.
 ///
 /// The answer is the resolved binding's own state. It never reports "available" because
 /// *some* other instance happens to work — a slot whose binding needs repair stays
 /// unavailable until the user rebinds it.
 pub fn binding_availability(
-    binding: Option<&ResolvedAiBinding>,
+    binding: Option<&BoundSlotTarget>,
     error: Option<String>,
 ) -> ActionAvailability {
     match binding {
-        Some(binding) => ActionAvailability {
+        Some((instance_id, _)) => ActionAvailability {
             available: true,
-            agent_id: Some(binding.instance_id.to_string()),
+            agent_id: Some(instance_id.to_string()),
             installed: true,
             version: None,
             error: None,
@@ -45,7 +49,7 @@ pub fn binding_availability(
 
 pub async fn translate_conversation_card(
     port: Arc<dyn AgentExecutionPort>,
-    binding: ResolvedAiBinding,
+    binding: BoundSlotTarget,
     params: ConversationTranslationRequest,
 ) -> AppResult<ConversationTranslationResult> {
     validate_translation_prompt(&params.prompt)?;
@@ -75,7 +79,7 @@ pub async fn translate_conversation_card(
 /// exactly what #407 removes.
 pub async fn optimize_prompt(
     port: Arc<dyn AgentExecutionPort>,
-    binding: ResolvedAiBinding,
+    binding: BoundSlotTarget,
     params: PromptOptimizationRequest,
 ) -> AppResult<PromptOptimizationResult> {
     validate_translation_prompt(&params.prompt)?;
@@ -99,18 +103,18 @@ pub async fn optimize_prompt(
 
 async fn execute_agent_translation(
     port: Arc<dyn AgentExecutionPort>,
-    binding: ResolvedAiBinding,
+    binding: BoundSlotTarget,
     prompt: String,
     purpose: AgentExecutionPurpose,
     limits: AgentExecutionLimits,
 ) -> AppResult<ConversationTranslationResult> {
     validate_translation_prompt(&prompt)?;
+    let (instance_id, model) = binding;
     // The bound instance is addressed by `provider_instance_id` only. `legacy_agent_id` stays
     // unset so the bridge has nothing to fall back to.
     let request = AgentExecutionRequest {
         execution_id: uuid::Uuid::new_v4().to_string(),
-        target: AgentExecutionTarget::for_instance(binding.instance_id.clone())
-            .with_model(binding.model.clone()),
+        target: AgentExecutionTarget::for_instance(instance_id).with_model(model),
         purpose,
         mode: AgentExecutionMode::OneShot,
         prompt: prompt.trim().to_string(),
@@ -130,11 +134,11 @@ async fn execute_agent_translation(
 ///
 /// An unusable binding returns an explicit error rather than another instance's models.
 pub fn list_bound_models(
-    binding: Option<&ResolvedAiBinding>,
+    binding: Option<&BoundSlotTarget>,
     candidates: &[agent_contracts::AgentBindingCandidate],
     error: Option<String>,
 ) -> ConversationTranslationModelsResult {
-    let Some(binding) = binding else {
+    let Some((instance_id, _)) = binding else {
         return ConversationTranslationModelsResult {
             models: Vec::new(),
             error: error.or_else(|| Some("ai_binding_needs_repair".to_string())),
@@ -142,7 +146,7 @@ pub fn list_bound_models(
     };
     let Some(candidate) = candidates
         .iter()
-        .find(|candidate| candidate.provider_instance_id.as_ref() == Some(&binding.instance_id))
+        .find(|candidate| candidate.provider_instance_id.as_ref() == Some(instance_id))
     else {
         return ConversationTranslationModelsResult {
             models: Vec::new(),

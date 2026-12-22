@@ -1,3 +1,4 @@
+use super::service::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use std::time::Duration;
@@ -28,7 +29,7 @@ fn report_skill_acquire_phase(phase_sink: Option<&(dyn Fn(&str) + Send + Sync)>,
     }
 }
 
-impl AppService {
+impl SkillsService {
     pub fn search_skills(&self, params: SkillSearchParams) -> AppResult<SkillSearchResult> {
         let query = params.query.trim();
         if query.is_empty() {
@@ -103,7 +104,7 @@ impl AppService {
             .or_else(|| location.skill_name_hint())
             .unwrap_or_else(|| location.repo.clone());
         let name = slug_path_segment(&raw_name);
-        let staging_dir = super::catalog_ops::skill_backup_root_sqlx(self.db.pool())
+        let staging_dir = super::catalog_ops::skill_backup_root_sqlx(self.kernel.pool())
             .await?
             .join(".staging")
             .join(format!("{}-{}", slug_path_segment(&name), short_uuid()));
@@ -180,7 +181,7 @@ impl AppService {
                 "Remote source recorded; run skill remote check to detect drift".to_string(),
             ),
         };
-        crate::backend::store::upsert_skill_remote_source_sqlx(self.db.pool(), &remote_source)
+        crate::backend::store::upsert_skill_remote_source_sqlx(self.kernel.pool(), &remote_source)
             .await
             .map_err(AppError::external)?;
         let staging_cleaned = staging_guard.cleanup();
@@ -207,7 +208,7 @@ impl AppService {
     }
 
     pub async fn list_skill_remote_sources(&self) -> AppResult<Vec<SkillRemoteSource>> {
-        crate::backend::store::list_skill_remote_sources_sqlx(self.db.pool())
+        crate::backend::store::list_skill_remote_sources_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::external)
     }
@@ -223,7 +224,7 @@ impl AppService {
             .filter(|id| !id.is_empty())
         {
             vec![
-                crate::backend::store::load_skill_remote_source_sqlx(self.db.pool(), asset_id)
+                crate::backend::store::load_skill_remote_source_sqlx(self.kernel.pool(), asset_id)
                     .await
                     .map_err(AppError::external)?
                     .ok_or_else(|| {
@@ -237,9 +238,12 @@ impl AppService {
         let mut checked = Vec::with_capacity(sources.len());
         for source in sources {
             let source = check_skill_remote_source(source);
-            crate::backend::store::update_skill_remote_check_result_sqlx(self.db.pool(), &source)
-                .await
-                .map_err(AppError::external)?;
+            crate::backend::store::update_skill_remote_check_result_sqlx(
+                self.kernel.pool(),
+                &source,
+            )
+            .await
+            .map_err(AppError::external)?;
             checked.push(source);
         }
         Ok(checked)
@@ -347,7 +351,10 @@ async fn git_output(repo: &Path, args: &[&str]) -> Option<String> {
     }
 }
 
-pub(super) fn resolve_cloned_skill_dir(staging_dir: &Path, skill_path: Option<&str>) -> AppResult<PathBuf> {
+pub(super) fn resolve_cloned_skill_dir(
+    staging_dir: &Path,
+    skill_path: Option<&str>,
+) -> AppResult<PathBuf> {
     if let Some(skill_path) = skill_path {
         let candidate = staging_dir.join(skill_path);
         if candidate.join("SKILL.md").is_file() {

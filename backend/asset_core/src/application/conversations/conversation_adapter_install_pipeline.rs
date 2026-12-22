@@ -13,6 +13,7 @@
 //! - `ArtifactInstaller` 的字节级进度经 150ms 节流写入阶段进度，完成帧即时冲刷；
 //! - 事件只走统一 `task-updated`（由任务运行时广播），不再有私有轨道。
 
+use crate::backend::application::conversations::service::ConversationsService;
 use std::time::{Duration, Instant};
 
 use plugin_manager::{ArtifactProgress, ProgressReporter};
@@ -41,7 +42,7 @@ pub(crate) fn progress_tick_is_emittable(
     last_emitted.is_none_or(|last| now.duration_since(last) >= PROGRESS_THROTTLE)
 }
 
-impl AppService {
+impl ConversationsService {
     /// 启动安装/升级流水线，返回强类型任务句柄。
     pub fn start_conversation_adapter_package_pipeline(
         &self,
@@ -91,23 +92,25 @@ impl AppService {
         });
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let result = run_package_pipeline(&service, &params, action, &cx)
-                .await
-                .map_err(crate::backend::infrastructure::error::InfraError::external)?;
-            let summary = match action {
-                ConversationAdapterPackageChangeAction::Update => {
-                    format!("对话适配器 {package_id} 升级完成")
-                }
-                _ => format!("对话适配器 {package_id} 安装完成"),
-            };
-            Ok(TaskOutput::with_summary(result, summary))
-        })
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let result = run_package_pipeline(&service, &params, action, &cx)
+                    .await
+                    .map_err(crate::backend::infrastructure::error::InfraError::external)?;
+                let summary = match action {
+                    ConversationAdapterPackageChangeAction::Update => {
+                        format!("对话适配器 {package_id} 升级完成")
+                    }
+                    _ => format!("对话适配器 {package_id} 安装完成"),
+                };
+                Ok(TaskOutput::with_summary(result, summary))
+            })
+            .map_err(AppError::from)
     }
 }
 
 async fn run_package_pipeline(
-    service: &AppService,
+    service: &ConversationsService,
     params: &ConversationAdapterPackageInstallParams,
     action: ConversationAdapterPackageChangeAction,
     cx: &TaskContext,
@@ -205,9 +208,9 @@ fn bridge_progress(cx: &TaskContext, stage_id: &'static str) -> ProgressReporter
     })
 }
 
-fn sweep_package_install_leftovers(service: &AppService, package_id: &str) -> u64 {
+fn sweep_package_install_leftovers(service: &ConversationsService, package_id: &str) -> u64 {
     let versions_dir = service
-        .runtime
+        .kernel
         .config()
         .conversation_adapter_dir()
         .join("packages")

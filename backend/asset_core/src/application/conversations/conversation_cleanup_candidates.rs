@@ -19,8 +19,8 @@
 //! 三类判定的优先级固定为 `missing_migrated` → `missing_stale` → `low_value_noise`，
 //! 一条会话只归入一个分类，汇总计数因此可直接相加。
 
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::domain::system::ports::MemoryReferencePort;
 use crate::backend::store::{
     list_conversation_cleanup_candidates_sqlx, ConversationCleanupCandidateFilter,
     ConversationCleanupCandidateRow,
@@ -178,7 +178,7 @@ pub struct ConversationCleanupCandidateReport {
     pub items: Vec<ConversationCleanupCandidate>,
 }
 
-impl AppService {
+impl ConversationsService {
     /// 只读盘点对话清理候选。
     ///
     /// `params.limit = None` 表示不截断；`Some(0)` 同样视为不截断，避免调用方
@@ -216,7 +216,7 @@ impl AppService {
         let limit = params.limit.filter(|limit| *limit > 0);
 
         let rows = list_conversation_cleanup_candidates_sqlx(
-            self.pool(),
+            self.kernel.pool(),
             ConversationCleanupCandidateFilter {
                 source_id: params.source_id.as_deref(),
                 include_missing: true,
@@ -227,6 +227,7 @@ impl AppService {
 
         // 记忆锚点一次全量装载：绝不逐条会话回查，也不在本模块碰文件系统。
         let memory_references = self
+            .memory_references
             .referenced_session_ids()
             .await
             .map_err(AppError::from)?;
@@ -240,7 +241,7 @@ impl AppService {
         let substantive_sessions = if needs_activity_probe.is_empty() {
             HashSet::new()
         } else {
-            load_substantive_activity_sqlx(self.pool(), &needs_activity_probe).await?
+            load_substantive_activity_sqlx(self.kernel.pool(), &needs_activity_probe).await?
         };
 
         let now = Utc::now();

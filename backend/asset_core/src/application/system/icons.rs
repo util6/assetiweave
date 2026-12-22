@@ -2,13 +2,14 @@
 //! center (#391).
 
 use crate::backend::{
-    application::{AppError, AppResult, AppService},
+    application::{AppError, AppResult},
     domain::{
         normalize_brand_key, AppShortcutIconSvg, BrandIconCatalogEntry, BrandIconOverride,
         BrandIconRegistryView, BrandIconSource,
     },
     infrastructure::{
         app_registry::{accent_color_for, builtin_brand_icon_seeds, legacy_icon_for},
+        runtime::KernelRuntime,
         svg_sanitizer::{sanitize_svg, svg_content_hash},
     },
     store::{
@@ -41,10 +42,19 @@ pub struct ResetBrandIconOverrideParams {
     pub brand_key: String,
 }
 
-impl AppService {
+#[derive(Clone)]
+pub struct BrandIconsService {
+    pub(crate) kernel: std::sync::Arc<KernelRuntime>,
+}
+
+impl BrandIconsService {
+    pub fn new(kernel: std::sync::Arc<KernelRuntime>) -> Self {
+        Self { kernel }
+    }
+
     /// Return the merged brand icon registry (`user > remote > builtin > acp_market`).
     pub async fn list_brand_icons(&self) -> AppResult<BrandIconRegistryView> {
-        Ok(load_brand_icon_registry_sqlx(self.db.pool()).await?)
+        Ok(load_brand_icon_registry_sqlx(self.kernel.pool()).await?)
     }
 
     /// Create or update one brand icon override.
@@ -63,7 +73,7 @@ impl AppService {
                 "brandKey must not be empty".to_string(),
             ));
         }
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let existing = load_brand_icon_override_sqlx(pool, &brand_key).await?;
 
         let svg_content = match params.svg_content {
@@ -132,7 +142,7 @@ impl AppService {
                 "brandKey must not be empty".to_string(),
             ));
         }
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         delete_brand_icon_override_sqlx(pool, &normalized).await?;
         Ok(load_brand_icon_registry_sqlx(pool).await?)
     }

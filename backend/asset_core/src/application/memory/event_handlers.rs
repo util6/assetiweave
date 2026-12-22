@@ -21,11 +21,7 @@ impl DomainEventConsumer for SessionMemoryConsumer {
         event.event_type == "conversation_source_committed"
     }
 
-    fn handle<'a>(
-        &'a self,
-        _batch: &'a [OutboxRecord],
-        _cx: &'a ConsumerCx,
-    ) -> ConsumerFuture<'a> {
+    fn handle<'a>(&'a self, _batch: &'a [OutboxRecord], _cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
         Box::pin(async move { Ok(()) })
     }
 }

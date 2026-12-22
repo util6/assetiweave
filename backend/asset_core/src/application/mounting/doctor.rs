@@ -1,6 +1,7 @@
 use super::drivers::driver_for_target;
 use super::profile_ops::load_target_profiles_sqlx;
 use super::targeting::resolve_link_target;
+use crate::backend::application::catalog::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult;
 use crate::backend::domain::{
@@ -13,17 +14,17 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
-impl AppService {
+impl SkillsService {
     /// Strictly read-only health diagnosis across Skill sources, indexed skills,
     /// target manifests, and physical mounts (never mutates SQLite or disk).
     pub async fn diagnose_skill_health(&self) -> AppResult<SkillDoctorReport> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let sources = crate::backend::store::load_sources_sqlx(pool).await?;
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let targets = load_target_profiles_sqlx(pool).await?;
         let enabled_mounts =
             crate::backend::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
-        let catalog = self.runtime.target_catalog();
+        let catalog = self.skills.target_catalog();
 
         let source_by_id: HashMap<&str, &Source> = sources
             .iter()
@@ -45,8 +46,9 @@ impl AppService {
         // 1. Source health checks: missing_local Git repos & polluted library root
         for source in &sources {
             if source.source_origin == SourceOrigin::GitRepo {
-                let path_missing =
-                    expand_path(&source.root_path).map(|p| !p.exists()).unwrap_or(false);
+                let path_missing = expand_path(&source.root_path)
+                    .map(|p| !p.exists())
+                    .unwrap_or(false);
                 if source.git_sync_status == Some(GitSyncStatus::MissingLocal) || path_missing {
                     issues.push(SkillDoctorIssue {
                         category: "missing_local_git_source".to_string(),
@@ -66,7 +68,8 @@ impl AppService {
                 }
             }
 
-            if source.id == crate::backend::application::catalog::catalog_ops::SKILL_BACKUP_SOURCE_ID
+            if source.id
+                == crate::backend::application::catalog::catalog_ops::SKILL_BACKUP_SOURCE_ID
                 && crate::backend::application::catalog::catalog_ops::is_os_temp_dir_path(
                     &source.root_path,
                 )
@@ -82,8 +85,9 @@ impl AppService {
                         "Skill library root '{}' points into an OS temporary directory",
                         source.root_path
                     ),
-                    remediation: "Reset the Skill Library root path outside OS temporary directories."
-                        .to_string(),
+                    remediation:
+                        "Reset the Skill Library root path outside OS temporary directories."
+                            .to_string(),
                 });
             }
         }
@@ -128,7 +132,8 @@ impl AppService {
                 .descriptor(&target.target_provider_id)
                 .map(|descriptor| descriptor.legacy_paths.as_slice())
                 .unwrap_or(&[]);
-            let inspection = driver_for_target(target).inspect_skill(target, asset, legacy_paths)?;
+            let inspection =
+                driver_for_target(target).inspect_skill(target, asset, legacy_paths)?;
 
             match inspection.drift_reason.as_deref() {
                 Some("missing_inherits") => {

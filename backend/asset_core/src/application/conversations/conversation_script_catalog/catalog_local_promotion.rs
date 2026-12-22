@@ -5,6 +5,7 @@
 //! 命中本地候选时绝不发起任何远端请求；显式指定版本仍由调用方走发布安装。
 
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::ConversationAdapterPackageChangeAction;
 
@@ -12,7 +13,7 @@ use crate::backend::domain::ConversationAdapterPackageChangeAction;
 /// 直接执行（或 dry-run 预览）本地晋升并返回结果；否则返回 `None`，
 /// 由调用方继续走远端目录。
 pub async fn promote_pending_local_workspace(
-    service: &AppService,
+    service: &ConversationsService,
     package_id: &str,
     action: ConversationAdapterPackageChangeAction,
     dry_run: bool,
@@ -21,7 +22,7 @@ pub async fn promote_pending_local_workspace(
     if package_id.is_empty() {
         return Ok(None);
     }
-    let managed_root = service.runtime.config().conversation_adapter_dir();
+    let managed_root = service.kernel.config().conversation_adapter_dir();
     let Some(candidate) =
         find_pending_local_workspace(service, &managed_root, package_id, action).await?
     else {
@@ -51,7 +52,7 @@ pub async fn promote_pending_local_workspace(
 }
 
 async fn find_pending_local_workspace(
-    service: &AppService,
+    service: &ConversationsService,
     managed_root: &Path,
     package_id: &str,
     action: ConversationAdapterPackageChangeAction,

@@ -740,7 +740,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         .await
         .expect("open service");
     let first = promote_conversation_adapter_workspace_package(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,
@@ -760,7 +760,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
         );
     let second = promote_conversation_adapter_workspace_package(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,
@@ -790,7 +790,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
     set_version("1.0.2");
     write_executable("#!/bin/sh\ncat >/dev/null\nprintf 'invalid\\n'\n");
     let error = promote_conversation_adapter_workspace_package(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,
@@ -844,7 +844,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":3}}'\n",
         );
     let not_incremented = promote_conversation_adapter_workspace_package(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,
@@ -871,7 +871,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
     // #322：版本倒退必须报错，而不是静默跳过。
     set_version("0.9.0");
     let downgrade = promote_conversation_adapter_workspace_package(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,
@@ -970,7 +970,7 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
     // inside the test tree so the unit suite never writes to the real user home.
     let managed_root = root.join("managed-adapters");
     promote_conversation_adapter_workspace_package_with_options(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,
@@ -1233,7 +1233,7 @@ async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snaps
         .expect("write effective projector");
 
     let promoted = promote_conversation_adapter_workspace_package(
-        &service,
+        service.conversations(),
         &package_dir,
         &managed_root,
         false,

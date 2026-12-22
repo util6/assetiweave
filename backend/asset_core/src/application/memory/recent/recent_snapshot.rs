@@ -1,4 +1,5 @@
 use super::recent_slicer::{resolve_time_range, slice_projects_to_view_and_state};
+use crate::backend::application::memory::service::MemoryService;
 use crate::backend::application::memory::state_loader::{
     load_all_project_states, load_project_state,
 };
@@ -262,7 +263,7 @@ pub fn convert_recent_memory_state_to_file(
     }
 }
 
-impl AppService {
+impl MemoryService {
     async fn resolve_session_meta_for_node(
         &self,
         short_id: &str,
@@ -286,7 +287,7 @@ impl AppService {
         for probe in [lookup, short_id.trim()] {
             if let Some((bin_lookup, _, _)) = parse_session_id_prefix(probe) {
                 if let Ok(found) = query_sessions_by_binary_lookup(
-                    self.db.read_pool(),
+                    self.kernel.read_pool(),
                     ConversationRecordKind::Session,
                     &bin_lookup,
                     10,
@@ -319,7 +320,7 @@ impl AppService {
         sep.push_unseparated(") ORDER BY user_visible DESC, missing ASC LIMIT 1");
         let row = qb
             .build()
-            .fetch_optional(self.db.read_pool())
+            .fetch_optional(self.kernel.read_pool())
             .await
             .ok()
             .flatten()?;

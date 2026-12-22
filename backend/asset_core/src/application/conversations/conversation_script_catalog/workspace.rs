@@ -1,16 +1,17 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
     ConversationAdapterPackageOrigin,
 };
 
-impl AppService {
+impl ConversationsService {
     pub async fn upgrade_conversation_adapter_workspace(
         &self,
         params: ConversationAdapterWorkspaceUpgradeParams,
     ) -> AppResult<Value> {
-        let managed_root = self.runtime.config().conversation_adapter_dir();
+        let managed_root = self.kernel.config().conversation_adapter_dir();
         // #337：显式本地源目录只在开发态有意义，因此它隐含开发模式；
         // 设置后优先级高于 current_dir 的 ancestors 探测。
         let developer = params.developer || params.source_dir.is_some();
@@ -233,7 +234,7 @@ impl AppService {
 
         // #199: local registration no longer stores the source tree as `install_dir`.
         // It promotes an immutable snapshot and only then trusts its content hash.
-        let managed_root = self.runtime.config().conversation_adapter_dir();
+        let managed_root = self.kernel.config().conversation_adapter_dir();
         let options = WorkspacePromotionOptions {
             enforce_directory_name: false,
             origin: params.origin,
@@ -323,7 +324,7 @@ impl AppService {
             )));
         }
 
-        let managed_root = self.runtime.config().conversation_adapter_dir();
+        let managed_root = self.kernel.config().conversation_adapter_dir();
         // #202: `register --developer` and `upgrade --developer` share the same
         // sync-then-promote path. A user-named package directory is promoted
         // as-is; only repository mode copies editable sources into the managed
@@ -424,7 +425,7 @@ impl AppService {
                 .as_ref()
                 .and_then(|inspection| inspection.package.as_ref())
             {
-                let managed_root = self.runtime.config().conversation_adapter_dir();
+                let managed_root = self.kernel.config().conversation_adapter_dir();
                 let mut install_dirs = vec![package.install_dir.clone()];
                 install_dirs.extend(
                     self.load_conversation_adapter_package_versions(&package.package_id)
@@ -455,7 +456,7 @@ impl AppService {
             .or(adapter_id);
         let mut task_conflicts = Vec::new();
         if let Some(adapter_id) = resolved_adapter_id.as_deref() {
-            let running_tasks = self.runtime.task_runtime().list(
+            let running_tasks = self.kernel.task_runtime().list(
                 crate::backend::infrastructure::tasks::TaskFilter {
                     kind: Some(crate::backend::infrastructure::tasks::TaskKind::ConversationSync),
                     active_only: true,

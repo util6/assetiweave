@@ -5,7 +5,6 @@
 //! 上启动桥接服务，然后只用 HTTP 线级协议与 SQLite 断言行为。
 
 use asset_core::application::accounts::AccountSetEnabledParams;
-use asset_core::application::web_bridge::start_local_web_bridge_on_port;
 use asset_core::application::{
     AppService, ConversationAdapterLocalRegisterParams, ConversationSearchParams,
 };
@@ -106,7 +105,7 @@ async fn boot(temp: &TempHome) -> Bridge {
         .await
         .expect("enable gemini-web plugin");
     let port = free_port().await;
-    start_local_web_bridge_on_port(&runtime, port).await;
+    service.start_local_web_bridge_on_port(port).await;
     Bridge {
         service,
         runtime,

@@ -1,5 +1,5 @@
 use super::mounts::{BatchMountWorkflowInput, BatchMountWorkflowOutput};
-use crate::backend::application::prelude::*;
+use crate::backend::application::catalog::SkillsService;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
     MigrateTargetToManifestResult, RehydrateParams, RehydrateResult, SkillBatchMountOutcome,
@@ -94,7 +94,7 @@ fn summarize_batch_outcome(outcome: &SkillBatchMountOutcome) -> BatchMountPipeli
     }
 }
 
-impl AppService {
+impl SkillsService {
     pub fn start_batch_mount_pipeline(
         &self,
         input: BatchMountWorkflowInput,
@@ -117,69 +117,73 @@ impl AppService {
             .with_title("Skill 批量挂载流水线");
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
-                if cx.is_cancelled() {
-                    return Err(InfraError::external(AppError::Cancelled(
-                        "batch mount pipeline cancelled".to_string(),
-                    )));
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external(AppError::Cancelled(
+                            "batch mount pipeline cancelled".to_string(),
+                        )));
+                    }
+                    let profile_id = match &input {
+                        BatchMountWorkflowInput::Explicit { profile_id, .. }
+                        | BatchMountWorkflowInput::Group { profile_id, .. }
+                        | BatchMountWorkflowInput::Exclusive { profile_id, .. } => {
+                            profile_id.as_str()
+                        }
+                    };
+                    super::profile_ops::load_target_profile_sqlx(service.kernel.pool(), profile_id)
+                        .await
+                        .map_err(InfraError::external)?
+                        .ok_or_else(|| {
+                            InfraError::external(AppError::NotFound(format!(
+                                "profile not found: {profile_id}"
+                            )))
+                        })?;
+                    stage.record_metric("preflight_ok", 1);
                 }
-                let profile_id = match &input {
-                    BatchMountWorkflowInput::Explicit { profile_id, .. }
-                    | BatchMountWorkflowInput::Group { profile_id, .. }
-                    | BatchMountWorkflowInput::Exclusive { profile_id, .. } => profile_id.as_str(),
+
+                let output = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
+                    let res = service
+                        .run_batch_mount_workflow_with_progress(
+                            input,
+                            |completed, total, current_id| {
+                                if cx.is_cancelled() {
+                                    return Err(AppError::Cancelled(
+                                        "batch mount pipeline cancelled".to_string(),
+                                    ));
+                                }
+                                cx.progress().progress(
+                                    completed as u64,
+                                    Some(total as u64),
+                                    Some(current_id),
+                                );
+                                Ok(())
+                            },
+                        )
+                        .await
+                        .map_err(InfraError::external)?;
+                    let summary = summarize_workflow_output(&res);
+                    stage.record_metric("updated_count", summary.updated_count as u64);
+                    res
                 };
-                super::profile_ops::load_target_profile_sqlx(service.db.pool(), profile_id)
-                    .await
-                    .map_err(InfraError::external)?
-                    .ok_or_else(|| {
-                        InfraError::external(AppError::NotFound(format!(
-                            "profile not found: {profile_id}"
-                        )))
-                    })?;
-                stage.record_metric("preflight_ok", 1);
-            }
 
-            let output = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
-                let res = service
-                    .run_batch_mount_workflow_with_progress(
-                        input,
-                        |completed, total, current_id| {
-                            if cx.is_cancelled() {
-                                return Err(AppError::Cancelled(
-                                    "batch mount pipeline cancelled".to_string(),
-                                ));
-                            }
-                            cx.progress().progress(
-                                completed as u64,
-                                Some(total as u64),
-                                Some(current_id),
-                            );
-                            Ok(())
-                        },
-                    )
-                    .await
-                    .map_err(InfraError::external)?;
-                let summary = summarize_workflow_output(&res);
-                stage.record_metric("updated_count", summary.updated_count as u64);
-                res
-            };
+                let summary = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
+                    let summary = summarize_workflow_output(&output);
+                    stage.record_metric("error_count", summary.error_count as u64);
+                    summary
+                };
 
-            let summary = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
-                let summary = summarize_workflow_output(&output);
-                stage.record_metric("error_count", summary.error_count as u64);
-                summary
-            };
-
-            let text = format!(
-                "批量挂载完成：更新 {} 项，失败 {} 项",
-                summary.updated_count, summary.error_count
-            );
-            Ok(TaskOutput::with_summary(summary, text))
-        })
+                let text = format!(
+                    "批量挂载完成：更新 {} 项，失败 {} 项",
+                    summary.updated_count, summary.error_count
+                );
+                Ok(TaskOutput::with_summary(summary, text))
+            })
+            .map_err(AppError::from)
     }
 
     pub fn start_skill_batch_mount_pipeline(
@@ -195,41 +199,43 @@ impl AppService {
             .with_title("跨目标批量挂载 Skill");
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
-                if cx.is_cancelled() {
-                    return Err(InfraError::external(AppError::Cancelled(
-                        "skill batch mount cancelled".to_string(),
-                    )));
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external(AppError::Cancelled(
+                            "skill batch mount cancelled".to_string(),
+                        )));
+                    }
+                    stage.record_metric("requested_skills", asset_ids.len() as u64);
+                    stage.record_metric("requested_targets", profile_ids.len() as u64);
                 }
-                stage.record_metric("requested_skills", asset_ids.len() as u64);
-                stage.record_metric("requested_targets", profile_ids.len() as u64);
-            }
 
-            let outcome = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
-                let outcome = service
-                    .apply_skill_batch_mount(asset_ids, profile_ids, enabled, dry_run)
-                    .await
-                    .map_err(InfraError::external)?;
-                stage.record_metric("updated_count", outcome.updated_count as u64);
-                outcome
-            };
+                let outcome = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
+                    let outcome = service
+                        .apply_skill_batch_mount(asset_ids, profile_ids, enabled, dry_run)
+                        .await
+                        .map_err(InfraError::external)?;
+                    stage.record_metric("updated_count", outcome.updated_count as u64);
+                    outcome
+                };
 
-            let summary = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
-                let summary = summarize_batch_outcome(&outcome);
-                stage.record_metric("error_count", summary.error_count as u64);
-                summary
-            };
+                let summary = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
+                    let summary = summarize_batch_outcome(&outcome);
+                    stage.record_metric("error_count", summary.error_count as u64);
+                    summary
+                };
 
-            let text = format!(
-                "跨目标批量操作完成：更新 {} 项，失败 {} 项",
-                summary.updated_count, summary.error_count
-            );
-            Ok(TaskOutput::with_summary(summary, text))
-        })
+                let text = format!(
+                    "跨目标批量操作完成：更新 {} 项，失败 {} 项",
+                    summary.updated_count, summary.error_count
+                );
+                Ok(TaskOutput::with_summary(summary, text))
+            })
+            .map_err(AppError::from)
     }
 
     pub fn start_migrate_target_to_manifest_pipeline(
@@ -248,13 +254,15 @@ impl AppService {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         let handle = self.spawn_migrate_target_pipeline_inner(target_id, dry_run, Some(tx))?;
         let task_id = handle.task_id().to_string();
-        let snapshot = handle.wait_until_finished(self.runtime.task_runtime()).await;
+        let snapshot = handle.wait_until_finished(self.kernel.task_runtime()).await;
         if let Ok(result) = rx.try_recv() {
             return Ok(result);
         }
         let message = snapshot
             .and_then(|s| s.error.map(|e| e.message))
-            .unwrap_or_else(|| format!("migrate_target_to_manifest pipeline task {task_id} failed"));
+            .unwrap_or_else(|| {
+                format!("migrate_target_to_manifest pipeline task {task_id} failed")
+            });
         Err(AppError::External(message))
     }
 
@@ -272,65 +280,64 @@ impl AppService {
         .with_title("迁移旧软链至清单投影");
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
-                if cx.is_cancelled() {
-                    return Err(InfraError::external(AppError::Cancelled(
-                        "target migration cancelled".to_string(),
-                    )));
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external(AppError::Cancelled(
+                            "target migration cancelled".to_string(),
+                        )));
+                    }
+                    super::profile_ops::load_target_profile_sqlx(service.kernel.pool(), &target_id)
+                        .await
+                        .map_err(InfraError::external)?
+                        .ok_or_else(|| {
+                            InfraError::external(AppError::NotFound(format!(
+                                "target not found: {target_id}"
+                            )))
+                        })?;
+                    stage.record_metric("target_validated", 1);
                 }
-                super::profile_ops::load_target_profile_sqlx(service.db.pool(), &target_id)
-                    .await
-                    .map_err(InfraError::external)?
-                    .ok_or_else(|| {
-                        InfraError::external(AppError::NotFound(format!(
-                            "target not found: {target_id}"
-                        )))
-                    })?;
-                stage.record_metric("target_validated", 1);
-            }
 
-            let result = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
-                let res = service
-                    .migrate_target_to_manifest(&target_id, dry_run)
-                    .await
-                    .map_err(InfraError::external)?;
-                stage.record_metric("migrated_skills", res.migrated_skills.len() as u64);
-                stage.record_metric("removed_symlinks", res.removed_symlinks.len() as u64);
-                res
-            };
+                let result = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
+                    let res = service
+                        .migrate_target_to_manifest(&target_id, dry_run)
+                        .await
+                        .map_err(InfraError::external)?;
+                    stage.record_metric("migrated_skills", res.migrated_skills.len() as u64);
+                    stage.record_metric("removed_symlinks", res.removed_symlinks.len() as u64);
+                    res
+                };
 
-            {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
-                let reconciled = service
-                    .reconcile_target(&target_id, true)
-                    .await
-                    .map_err(InfraError::external)?;
-                stage.record_metric(
-                    "pending_drift",
-                    u64::from(!dry_run && reconciled.changed),
+                {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
+                    let reconciled = service
+                        .reconcile_target(&target_id, true)
+                        .await
+                        .map_err(InfraError::external)?;
+                    stage.record_metric("pending_drift", u64::from(!dry_run && reconciled.changed));
+                }
+
+                let summary = MigrateTargetPipelineSummary {
+                    target_id: result.target_id.clone(),
+                    dry_run: result.dry_run,
+                    migrated_count: result.migrated_skills.len(),
+                    removed_symlink_count: result.removed_symlinks.len(),
+                    skipped_count: result.skipped_entries.len(),
+                    verified: result.verified,
+                };
+                let text = format!(
+                    "旧软链迁移完成：迁移 {} 个 Skill，清理 {} 个软链接",
+                    summary.migrated_count, summary.removed_symlink_count
                 );
-            }
-
-            let summary = MigrateTargetPipelineSummary {
-                target_id: result.target_id.clone(),
-                dry_run: result.dry_run,
-                migrated_count: result.migrated_skills.len(),
-                removed_symlink_count: result.removed_symlinks.len(),
-                skipped_count: result.skipped_entries.len(),
-                verified: result.verified,
-            };
-            let text = format!(
-                "旧软链迁移完成：迁移 {} 个 Skill，清理 {} 个软链接",
-                summary.migrated_count, summary.removed_symlink_count
-            );
-            if let Some(tx) = result_tx {
-                let _ = tx.send(result);
-            }
-            Ok(TaskOutput::with_summary(summary, text))
-        })
+                if let Some(tx) = result_tx {
+                    let _ = tx.send(result);
+                }
+                Ok(TaskOutput::with_summary(summary, text))
+            })
+            .map_err(AppError::from)
     }
 
     pub fn start_rehydrate_skills_pipeline(
@@ -347,7 +354,7 @@ impl AppService {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         let handle = self.spawn_rehydrate_skills_pipeline_inner(params, Some(tx))?;
         let task_id = handle.task_id().to_string();
-        let snapshot = handle.wait_until_finished(self.runtime.task_runtime()).await;
+        let snapshot = handle.wait_until_finished(self.kernel.task_runtime()).await;
         if let Ok(result) = rx.try_recv() {
             return Ok(result);
         }
@@ -372,71 +379,73 @@ impl AppService {
             .with_title("换机重建恢复 Skill 仓库与挂载");
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
-                if cx.is_cancelled() {
-                    return Err(InfraError::external(AppError::Cancelled(
-                        "rehydrate cancelled".to_string(),
-                    )));
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_PREFLIGHT);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external(AppError::Cancelled(
+                            "rehydrate cancelled".to_string(),
+                        )));
+                    }
+                    let preview = service
+                        .rehydrate_skills(RehydrateParams {
+                            dry_run: true,
+                            reconcile: false,
+                            ..params.clone()
+                        })
+                        .await
+                        .map_err(InfraError::external)?;
+                    stage.record_metric("planned_sources", preview.sources.len() as u64);
+                    stage.record_metric("planned_upstreams", preview.upstreams.len() as u64);
                 }
-                let preview = service
-                    .rehydrate_skills(RehydrateParams {
-                        dry_run: true,
-                        reconcile: false,
-                        ..params.clone()
-                    })
-                    .await
-                    .map_err(InfraError::external)?;
-                stage.record_metric("planned_sources", preview.sources.len() as u64);
-                stage.record_metric("planned_upstreams", preview.upstreams.len() as u64);
-            }
 
-            let result = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
-                let res = service
-                    .rehydrate_skills(params.clone())
-                    .await
-                    .map_err(InfraError::external)?;
-                stage.record_metric("rescanned_skills", res.rescanned_skill_count as u64);
-                stage.record_metric("reconciled_targets", res.reconcile_results.len() as u64);
-                res
-            };
+                let result = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_APPLY);
+                    let res = service
+                        .rehydrate_skills(params.clone())
+                        .await
+                        .map_err(InfraError::external)?;
+                    stage.record_metric("rescanned_skills", res.rescanned_skill_count as u64);
+                    stage.record_metric("reconciled_targets", res.reconcile_results.len() as u64);
+                    res
+                };
 
-            let failed_count = {
-                let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
-                let failed_sources = result
-                    .sources
-                    .iter()
-                    .filter(|item| item.action == "failed")
-                    .count();
-                let failed_upstreams = result
-                    .upstreams
-                    .iter()
-                    .filter(|item| item.action == "failed")
-                    .count();
-                let total_failed = failed_sources + failed_upstreams;
-                stage.record_metric("failed_count", total_failed as u64);
-                total_failed
-            };
+                let failed_count = {
+                    let mut stage = cx.enter_stage(stages::SKILL_MOUNT_VERIFY);
+                    let failed_sources = result
+                        .sources
+                        .iter()
+                        .filter(|item| item.action == "failed")
+                        .count();
+                    let failed_upstreams = result
+                        .upstreams
+                        .iter()
+                        .filter(|item| item.action == "failed")
+                        .count();
+                    let total_failed = failed_sources + failed_upstreams;
+                    stage.record_metric("failed_count", total_failed as u64);
+                    total_failed
+                };
 
-            let summary = RehydratePipelineSummary {
-                dry_run: result.dry_run,
-                source_count: result.sources.len(),
-                upstream_count: result.upstreams.len(),
-                rescanned_skill_count: result.rescanned_skill_count,
-                reconciled_target_count: result.reconcile_results.len(),
-                failed_count,
-            };
-            let text = format!(
-                "换机恢复完成：处理 {} 个仓库来源、{} 个上游散装项，同步 {} 个目标",
-                summary.source_count, summary.upstream_count, summary.reconciled_target_count
-            );
-            if let Some(tx) = result_tx {
-                let _ = tx.send(result);
-            }
-            Ok(TaskOutput::with_summary(summary, text))
-        })
+                let summary = RehydratePipelineSummary {
+                    dry_run: result.dry_run,
+                    source_count: result.sources.len(),
+                    upstream_count: result.upstreams.len(),
+                    rescanned_skill_count: result.rescanned_skill_count,
+                    reconciled_target_count: result.reconcile_results.len(),
+                    failed_count,
+                };
+                let text = format!(
+                    "换机恢复完成：处理 {} 个仓库来源、{} 个上游散装项，同步 {} 个目标",
+                    summary.source_count, summary.upstream_count, summary.reconciled_target_count
+                );
+                if let Some(tx) = result_tx {
+                    let _ = tx.send(result);
+                }
+                Ok(TaskOutput::with_summary(summary, text))
+            })
+            .map_err(AppError::from)
     }
 }
 

@@ -1,3 +1,4 @@
+use super::service::MemoryService;
 use crate::backend::application::memory::project_path_to_slug;
 use crate::backend::application::memory::reasoning_loop::{
     execute_inspect_commit_loop, format_topic_tree_summary,
@@ -5,7 +6,7 @@ use crate::backend::application::memory::reasoning_loop::{
 use crate::backend::application::memory::recent::{
     RecentConversationSessionListParams, RecentConversationView,
 };
-use crate::backend::application::{AppResult, AppService, ConversationOutlineParams};
+use crate::backend::application::{AppResult, ConversationOutlineParams};
 
 use crate::backend::domain::conversations::outline::ConversationOutlineDetailLevel;
 use crate::backend::domain::conversations::ConversationOutline;
@@ -52,7 +53,7 @@ pub trait SessionBranchExtractorAgent: Send + Sync {
     ) -> AppResult<ExtractedSessionBranches>;
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn run_session_branch_workflow(
         &self,
         port_override: Option<&dyn AgentExecutionPort>,
@@ -106,9 +107,13 @@ impl AppService {
 
         // 解析 `memory.cognition` 绑定。绑定失效（实例被停用/卸载/不再满足无痕门控）时
         // 止血关停，绝不静默偷换到其他实例 —— 那会误耗主力付费配额。
+        let port_owned;
         let execution_port: &dyn AgentExecutionPort = match port_override {
             Some(port) => port,
-            None => self.agent_execution_port.as_ref(),
+            None => {
+                port_owned = self.kernel.agent_execution_port();
+                port_owned.as_ref()
+            }
         };
         let binding = match self
             .resolve_ai_binding_with_port(
@@ -151,6 +156,7 @@ impl AppService {
 
             // 拉取 outline 档的主干摘要（Prompt + 回答摘要）
             let outline = self
+                .conversations
                 .get_conversation_outline(ConversationOutlineParams {
                     id: session.id.clone(),
                     detail_level: ConversationOutlineDetailLevel::Default,

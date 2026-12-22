@@ -1,8 +1,8 @@
 use super::memory_workflow_global::GlobalMemoryWorkflowReport;
 use super::memory_workflow_recent_project::RecentAndProjectWorkflowReport;
 use super::session_branch_workflow::SessionBranchWorkflowReport;
+use crate::backend::application::memory::service::MemoryService;
 use crate::backend::application::AppResult;
-use crate::backend::application::AppService;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 use agent_contracts::AgentExecutionPort;
 
@@ -13,7 +13,7 @@ pub struct MemoryMarkdownPipelineReport {
     pub global_report: GlobalMemoryWorkflowReport,
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn run_memory_full_pipeline(
         &self,
         port_override: Option<&dyn AgentExecutionPort>,

@@ -6,7 +6,7 @@
 //! the lock flag are never touched, and no historical recalculation runs.
 
 use super::conversation_pricing_calibration::calibrate_pricing_ledger_sqlx;
-use crate::backend::application::prelude::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::local_pricing::{
     match_remote_reference, normalize_raw_model,
@@ -33,7 +33,7 @@ use chrono::Utc;
 use std::collections::HashSet;
 use tokio_util::sync::CancellationToken;
 
-impl AppService {
+impl ConversationsService {
     /// 价格同步流水线（阶段 id 全部来自 `stages::*` 编译期常量）。
     fn pricing_sync_pipeline() -> PipelineDescriptor {
         PipelineDescriptor::builder()
@@ -85,31 +85,33 @@ impl AppService {
     ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>> {
         let spec = Self::pricing_sync_task_spec(force);
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let cancellation = cx.cancellation();
-            let task_id = cx.task_id().to_string();
-            let source = service
-                .resolve_pricing_catalog_source()
-                .await
-                .map_err(InfraError::external)?;
-            let fetcher = super::conversation_pricing::network_pricing_fetcher(
-                service.db_path.clone(),
-                source.clone(),
-            );
-            let mut noop_progress = |_phase: &str, _message: &str| {};
-            let result = service
-                .run_pricing_sync_inner(
-                    target_models,
-                    Some(&cancellation),
-                    Some(&task_id),
-                    &mut noop_progress,
-                    source,
-                    fetcher,
-                )
-                .await
-                .map_err(InfraError::external)?;
-            Ok(Self::format_pricing_sync_output(result))
-        })
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let cancellation = cx.cancellation();
+                let task_id = cx.task_id().to_string();
+                let source = service
+                    .resolve_pricing_catalog_source()
+                    .await
+                    .map_err(InfraError::external)?;
+                let fetcher = super::conversation_pricing::network_pricing_fetcher(
+                    service.kernel.db_path().to_path_buf(),
+                    source.clone(),
+                );
+                let mut noop_progress = |_phase: &str, _message: &str| {};
+                let result = service
+                    .run_pricing_sync_inner(
+                        target_models,
+                        Some(&cancellation),
+                        Some(&task_id),
+                        &mut noop_progress,
+                        source,
+                        fetcher,
+                    )
+                    .await
+                    .map_err(InfraError::external)?;
+                Ok(Self::format_pricing_sync_output(result))
+            })
+            .map_err(AppError::from)
     }
 
     #[cfg(test)]
@@ -123,27 +125,29 @@ impl AppService {
     {
         let spec = Self::pricing_sync_task_spec(force);
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let cancellation = cx.cancellation();
-            let task_id = cx.task_id().to_string();
-            let mut noop_progress = |_phase: &str, _message: &str| {};
-            let result = service
-                .run_pricing_sync_inner(
-                    None,
-                    Some(&cancellation),
-                    Some(&task_id),
-                    &mut noop_progress,
-                    PricingCatalogSource::default(),
-                    fetcher,
-                )
-                .await
-                .map_err(InfraError::external)?;
-            Ok(Self::format_pricing_sync_output(result))
-        })
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let cancellation = cx.cancellation();
+                let task_id = cx.task_id().to_string();
+                let mut noop_progress = |_phase: &str, _message: &str| {};
+                let result = service
+                    .run_pricing_sync_inner(
+                        None,
+                        Some(&cancellation),
+                        Some(&task_id),
+                        &mut noop_progress,
+                        PricingCatalogSource::default(),
+                        fetcher,
+                    )
+                    .await
+                    .map_err(InfraError::external)?;
+                Ok(Self::format_pricing_sync_output(result))
+            })
+            .map_err(AppError::from)
     }
 }
 
-impl AppService {
+impl ConversationsService {
     async fn run_pricing_sync_inner<F, Fetch>(
         &self,
         target_models: Option<Vec<String>>,
@@ -163,8 +167,8 @@ impl AppService {
             }
         }
 
-        let pool = self.db.pool();
-        let task_runtime = self.runtime.task_runtime();
+        let pool = self.kernel.pool();
+        let task_runtime = self.kernel.task_runtime();
 
         if let Some(tid) = task_id {
             let already_declared = task_runtime
@@ -274,7 +278,7 @@ impl AppService {
 
             let now = Utc::now().to_rfc3339();
             let channel_str = outcome.channel.as_str().to_string();
-            let cache = PricingCache::for_db_path_and_source(&self.db_path, &source);
+            let cache = PricingCache::for_db_path_and_source(self.kernel.db_path(), &source);
             if let Err(error) = cache.record_fetch_outcome(&outcome, &now) {
                 if outcome.downgraded {
                     tracing::warn!("failed to record pricing attempt: {error}");

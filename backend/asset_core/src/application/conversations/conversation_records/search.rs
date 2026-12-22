@@ -1,7 +1,7 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
-impl AppService {
+impl ConversationsService {
     pub async fn search_recent_incremental_conversation_records(
         &self,
         params: ConversationIncrementalSearchParams,
@@ -54,7 +54,7 @@ impl AppService {
             normalize_conversation_record_kind(params.record_kind.as_deref())?;
         let limit = params.limit.unwrap_or(50).clamp(1, 500);
         let offset = params.offset.unwrap_or(0);
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let adapter_id = params.adapter_id.clone();
         let source_id = params.source_id.clone();
         let (allowed_session_ids, incremental_match_by_session, incremental_scope) =
@@ -184,8 +184,8 @@ impl AppService {
         {
             crate::backend::application::conversations::conversation_search::search_ready_conversation_index_with_pools(
                 pool,
-                self.db.write_pool().ok(),
-                &self.db_path,
+                self.kernel.write_pool().ok(),
+                self.kernel.db_path(),
                 search_query.clone(),
                 record_kind_label.clone(),
                 card_kinds.clone(),
@@ -351,7 +351,8 @@ impl AppService {
             .with_title("搜索对话内容");
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
             let task_id = cx.progress.task_id.clone();
 
             {
@@ -422,14 +423,15 @@ impl AppService {
                     format!("未找到与「{}」匹配的对话内容", result.query)
                 };
                 service
-                    .runtime
-                    .store_conversation_search_result(&task_id, result);
+                    .conversations
+                    .store_search_result(&task_id, result);
                 stage.progress(1, Some(1), Some(summary_text.clone()));
                 (payload, summary_text)
             };
 
             Ok(tasks::TaskOutput::with_summary(summary_payload, summary_text))
         })
+        .map_err(AppError::from)
     }
 
     pub fn get_conversation_content_search_task_result(
@@ -440,7 +442,7 @@ impl AppService {
         if task_id.is_empty() {
             return Err(AppError::Validation("task_id is required".to_string()));
         }
-        Ok(self.runtime.get_conversation_search_result(task_id))
+        Ok(self.conversations.get_search_result(task_id))
     }
 }
 

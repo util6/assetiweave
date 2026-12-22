@@ -1,3 +1,4 @@
+use super::service::MemoryService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{AssetKind, MemorySkillBinding};
 use sha2::{Digest, Sha256};
@@ -44,9 +45,9 @@ fn validate_generation_skill_frontmatter_text(raw_content: &str) -> AppResult<()
     Ok(())
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn load_active_generation_skill_text(&self) -> AppResult<String> {
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         let custom_skill_id = settings
             .get("memory")
             .and_then(|memory| memory.get("generationSkillAssetId"))
@@ -63,7 +64,10 @@ impl AppService {
             .map_err(AppError::external);
         }
 
-        let template_root = self.generation_system_skill_root()?.join("assetiweave-memory-generation");
+        let template_root = self
+            .generation_skills
+            .generation_system_skill_root()?
+            .join("assetiweave-memory-generation");
         let entry_path = template_root.join("SKILL.md");
         if entry_path.exists() {
             return fs::read_to_string(entry_path).map_err(AppError::external);
@@ -79,7 +83,10 @@ impl AppService {
 
     /// 校验普通 Skill 是否满足 Memory Generation Skill 准入约束 (M35-SKILL-05/06)
     pub async fn validate_generation_skill_asset(&self, asset_id: &str) -> AppResult<Asset> {
-        let assets = self.load_generation_skill_assets().await?;
+        let assets = self
+            .generation_skills
+            .load_generation_skill_assets()
+            .await?;
         let asset = assets
             .into_iter()
             .find(|a| a.id == asset_id)
@@ -95,7 +102,10 @@ impl AppService {
             )));
         }
 
-        let sources = self.load_generation_skill_sources().await?;
+        let sources = self
+            .generation_skills
+            .load_generation_skill_sources()
+            .await?;
         let source = sources
             .into_iter()
             .find(|s| s.id == asset.source_id)
@@ -111,7 +121,8 @@ impl AppService {
             )));
         }
 
-        let skill_dir = crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&asset)?;
+        let skill_dir =
+            crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&asset)?;
         let entry_path = skill_dir.join("SKILL.md");
 
         if !entry_path.exists() || !entry_path.is_file() {
@@ -147,7 +158,7 @@ impl AppService {
 
     /// 解析当前有效的 Generation Skill 绑定 (M35-SKILL-02/03/06)
     pub async fn get_active_generation_skill_binding(&self) -> AppResult<MemorySkillBinding> {
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         let custom_skill_id = settings
             .get("memory")
             .and_then(|m| m.get("generationSkillAssetId"))
@@ -158,7 +169,8 @@ impl AppService {
         if let Some(asset_id) = custom_skill_id {
             // 用户配置了自定义 Skill，必须严格校验；失败时不静默回退
             let asset = self.validate_generation_skill_asset(asset_id).await?;
-            let skill_dir = crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&asset)?;
+            let skill_dir =
+                crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&asset)?;
             let entry_path = skill_dir.join("SKILL.md");
 
             let entry_bytes = fs::read(&entry_path).map_err(AppError::external)?;
@@ -180,7 +192,10 @@ impl AppService {
             })
         } else {
             // 使用系统内置模板
-            let template_root = self.generation_system_skill_root()?.join("assetiweave-memory-generation");
+            let template_root = self
+                .generation_skills
+                .generation_system_skill_root()?
+                .join("assetiweave-memory-generation");
             let entry_path = template_root.join("SKILL.md");
 
             let (entry_bytes, manifest_bytes) = if entry_path.exists() {
@@ -216,14 +231,20 @@ impl AppService {
 
     /// 复制内置模板到用户 Skill Library，成为普通可编辑副本 (M35-SKILL-02)
     pub async fn duplicate_generation_skill_to_library(&self) -> AppResult<CatalogAsset> {
-        let library_root = self.generation_skill_backup_root().await?;
+        let library_root = self
+            .generation_skills
+            .generation_skill_backup_root()
+            .await?;
         let unique_suffix = uuid::Uuid::new_v4().simple().to_string();
         let target_dir_name = format!("assetiweave-memory-generation-{}", &unique_suffix[..8]);
         let target_dir = library_root.join(&target_dir_name);
 
         fs::create_dir_all(&target_dir).map_err(AppError::external)?;
 
-        let template_dir = self.generation_system_skill_root()?.join("assetiweave-memory-generation");
+        let template_dir = self
+            .generation_skills
+            .generation_system_skill_root()?
+            .join("assetiweave-memory-generation");
         let skill_md_content = if template_dir.join("SKILL.md").exists() {
             fs::read_to_string(template_dir.join("SKILL.md")).map_err(AppError::external)?
         } else {
@@ -259,10 +280,15 @@ impl AppService {
         .map_err(AppError::external)?;
 
         // 重新扫描来源
-        self.refresh_generation_skill_sources().await?;
+        self.generation_skills
+            .refresh_generation_skill_sources()
+            .await?;
 
         // 在资产目录中查找新入库的 Asset
-        let assets = self.load_generation_skill_assets().await?;
+        let assets = self
+            .generation_skills
+            .load_generation_skill_assets()
+            .await?;
         let new_asset = assets
             .into_iter()
             .find(|a| {
@@ -277,7 +303,7 @@ impl AppService {
             })?;
 
         // 自动更新设置中的 generationSkillAssetId
-        let mut current_settings = self.app_settings_value();
+        let mut current_settings = self.kernel.app_settings_value();
         if let Some(mem) = current_settings
             .get_mut("memory")
             .and_then(Value::as_object_mut)
@@ -294,10 +320,13 @@ impl AppService {
             );
             current_settings["memory"] = Value::Object(mem_obj);
         }
-        self.save_app_settings(current_settings).await?;
+        self.persist_memory_settings(current_settings).await?;
 
         // 转换为 CatalogAsset
-        let catalog_assets = self.load_generation_skill_catalog_assets().await?;
+        let catalog_assets = self
+            .generation_skills
+            .load_generation_skill_catalog_assets()
+            .await?;
         catalog_assets
             .into_iter()
             .find(|ca| ca.asset.id == new_asset.id)
@@ -306,14 +335,14 @@ impl AppService {
 
     /// 恢复使用内置默认 Generation Skill (M35-SKILL-02)
     pub async fn reset_generation_skill_to_default(&self) -> AppResult<()> {
-        let mut current_settings = self.app_settings_value();
+        let mut current_settings = self.kernel.app_settings_value();
         if let Some(mem) = current_settings
             .get_mut("memory")
             .and_then(Value::as_object_mut)
         {
             mem.remove("generationSkillAssetId");
         }
-        self.save_app_settings(current_settings).await?;
+        self.persist_memory_settings(current_settings).await?;
         Ok(())
     }
 

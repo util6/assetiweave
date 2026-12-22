@@ -85,7 +85,27 @@ fn collect_sync_entries_for_payload(
     entries
 }
 
-impl AppService {
+use super::service::MemoryService;
+
+pub(crate) fn load_referenced_session_ids_in(
+    storage: &MemoryStorage,
+) -> AppResult<HashSet<String>> {
+    let states = load_all_project_states_readonly(storage)?;
+    let mut referenced = HashSet::new();
+    for state in states {
+        for tree in state.topic_trees.values() {
+            for node in tree.nodes.values() {
+                let session_id = node.source_session_id.trim();
+                if !session_id.is_empty() {
+                    referenced.insert(session_id.to_string());
+                }
+            }
+        }
+    }
+    Ok(referenced)
+}
+
+impl MemoryService {
     /// Query SQLite for started_at of a turn, falling back to session started_at or now.
     async fn resolve_turn_started_at(&self, session_id: &str, turn_index: u32) -> String {
         use crate::backend::domain::conversations::id::parse_session_id_prefix;
@@ -94,7 +114,7 @@ impl AppService {
 
         if let Some((lookup, _, _)) = parse_session_id_prefix(session_id) {
             if let Ok(matches) = query_sessions_by_binary_lookup(
-                self.db.read_pool(),
+                self.kernel.read_pool(),
                 ConversationRecordKind::Session,
                 &lookup,
                 1,
@@ -109,7 +129,7 @@ impl AppService {
                     )
                     .bind(head.as_slice())
                     .bind(turn_index as i64)
-                    .fetch_optional(self.db.read_pool())
+                    .fetch_optional(self.kernel.read_pool())
                     .await;
                     if let Ok(Some(ts)) = turn_res {
                         if !ts.trim().is_empty() {
@@ -122,7 +142,7 @@ impl AppService {
                          WHERE session_id = ?1 AND started_at IS NOT NULL AND started_at != '' LIMIT 1",
                     )
                     .bind(head.as_slice())
-                    .fetch_optional(self.db.read_pool())
+                    .fetch_optional(self.kernel.read_pool())
                     .await;
                     if let Ok(Some(ts)) = sess_res {
                         if !ts.trim().is_empty() {
@@ -211,7 +231,7 @@ impl AppService {
             st
         } else {
             let resolved_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
-                self.pool(),
+                self.kernel.pool(),
                 &source_session_id,
             )
             .await
@@ -225,7 +245,7 @@ impl AppService {
                     "SELECT turn_count FROM conversation_sessions WHERE session_id = ?1",
                 )
                 .bind(head.as_slice())
-                .fetch_optional(self.db.read_pool())
+                .fetch_optional(self.kernel.read_pool())
                 .await
                 .ok()
                 .flatten()
@@ -483,19 +503,7 @@ impl AppService {
         &self,
         storage: &MemoryStorage,
     ) -> AppResult<HashSet<String>> {
-        let states = load_all_project_states_readonly(storage)?;
-        let mut referenced = HashSet::new();
-        for state in states {
-            for tree in state.topic_trees.values() {
-                for node in tree.nodes.values() {
-                    let session_id = node.source_session_id.trim();
-                    if !session_id.is_empty() {
-                        referenced.insert(session_id.to_string());
-                    }
-                }
-            }
-        }
-        Ok(referenced)
+        load_referenced_session_ids_in(storage)
     }
 
     /// 原子写入 `.state/last_sync.json` 轻量同步回执（用于批量提交收口）。
@@ -524,7 +532,7 @@ impl AppService {
 }
 
 #[async_trait::async_trait]
-impl crate::backend::domain::system::ports::MemoryReferencePort for AppService {
+impl crate::backend::domain::system::ports::MemoryReferencePort for MemoryService {
     async fn referenced_session_ids(
         &self,
     ) -> Result<HashSet<String>, crate::backend::domain::AppErrorView> {

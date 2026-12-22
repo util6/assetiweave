@@ -21,6 +21,7 @@ pub mod memory_workflow_recent_project;
 pub mod params;
 pub mod reasoning_loop;
 pub mod recent;
+pub mod service;
 pub mod session_branch_workflow;
 pub mod session_coordinator;
 pub mod state_loader;
@@ -32,6 +33,7 @@ pub use reasoning_loop::{
     execute_inspect_commit_loop, parse_agent_decision, unpeel_json, MemoryAgentDecision,
     MemoryCommitDecision, MemoryInspectDecision,
 };
+pub use service::{MemoryConversationQueryPort, MemoryReferenceStore, MemoryService};
 
 pub use memory_markdown_pipeline::MemoryMarkdownPipelineReport;
 pub use memory_markdown_views::MemoryMarkdownFileView;

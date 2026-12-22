@@ -1,16 +1,16 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::domain::conversations::{
     ConversationAdapter, ConversationExportFormat, ConversationStream,
 };
 use serde_json::{json, Value};
-impl AppService {
+impl ConversationsService {
     pub async fn export_conversation_session(
         &self,
         params: ConversationSessionExportParams,
     ) -> AppResult<Value> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -27,7 +27,7 @@ impl AppService {
             self.ensure_conversation_adapter_package_runtime_ready(&adapter)
                 .await?;
         }
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         export_loaded_conversation_markdown(
             detail,
             adapter,
@@ -44,7 +44,7 @@ impl AppService {
         &self,
         params: ConversationSessionExportParams,
     ) -> AppResult<Value> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let session_id = crate::backend::store::resolve_web_record_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -58,7 +58,7 @@ impl AppService {
             self.ensure_conversation_adapter_package_runtime_ready(&adapter)
                 .await?;
         }
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         export_loaded_conversation_markdown(
             detail, adapter, source, params, "web", "web", &settings,
         )

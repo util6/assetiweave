@@ -1,10 +1,10 @@
+use super::service::MemoryService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::system::ports::SourceRootLookupPort;
 use crate::backend::store;
 use sha2::{Digest, Sha256};
 
-impl AppService {
+impl MemoryService {
     pub async fn resolve_memory_context(
         &self,
         params: MemoryContextResolveParams,
@@ -122,7 +122,7 @@ impl AppService {
             let used_at = Utc::now().to_rfc3339();
             for reference in &compiled.references {
                 store::record_memory_usage_event_sqlx(
-                    self.db.pool(),
+                    self.kernel.pool(),
                     &reference.kind,
                     &reference.id,
                     "context",
@@ -143,6 +143,7 @@ impl AppService {
             return Ok(None);
         };
         let roots = self
+            .source_roots
             .list_registered_repo_roots()
             .await
             .map_err(AppError::from)?;
