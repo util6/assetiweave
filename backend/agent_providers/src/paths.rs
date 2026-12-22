@@ -43,6 +43,8 @@ pub struct PathAnchors {
 
 impl PathAnchors {
     /// Resolves the current host's directory roots.
+    // Explicit host env boundary: provider path anchor resolution (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn current() -> Self {
         let base_dirs = directories::BaseDirs::new();
         let home = base_dirs

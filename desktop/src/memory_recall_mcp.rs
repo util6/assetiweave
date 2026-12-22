@@ -6,6 +6,8 @@ use crate::backend::infrastructure::path_utils::app_db_path;
 /// Runs the session-scoped read-only MCP bridge for Recall Agents.
 /// The bridge intentionally exposes search and locator reads only; mutation
 /// commands are not part of this protocol surface.
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub async fn run_memory_recall_mcp_stdio_async() -> Result<(), String> {
     let db_path = app_db_path()
         .map_err(|error| format!("failed to resolve Memory Recall MCP db path: {error}"))?;

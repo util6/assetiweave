@@ -38,41 +38,9 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "desktop/", crate: "assetiweave" },
 ];
 
-function discoverCrateRoots(rootDir) {
-  const members = parseWorkspaceMembers(rootDir);
-  if (members.length === 0) return DEFAULT_CRATE_ROOTS;
-  const discovered = [];
-  for (const memberRel of members) {
-    const manifestPath = path.join(rootDir, memberRel, "Cargo.toml");
-    if (!fs.existsSync(manifestPath)) continue;
-    const manifest = fs.readFileSync(manifestPath, "utf8");
-    const nameMatch = manifest.match(/\[package\][\s\S]*?^\s*name\s*=\s*"([^"]+)"/m);
-    if (!nameMatch) continue;
-    if (nameMatch[1] === "workspace-hack") continue;
-    const normalizedPrefix = `${memberRel.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
-    discovered.push({ prefix: normalizedPrefix, crate: nameMatch[1] });
-  }
-  return discovered.length > 0 ? discovered : DEFAULT_CRATE_ROOTS;
-}
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CRATE_ROOTS = discoverCrateRoots(REPO_ROOT);
-
-/**
- * 工作区 crate 的直接依赖声明（含跨 crate 测试校验所需的 dev-dependencies）。
- * 当底层 crate 发生变更时，所有直接及传递依赖它的上游 crate 均纳入检查集合。
- */
-const CRATE_DIRECT_DEPS = {
-  agent_contracts: [],
-  plugin_manager: [],
-  agent_engine: ["agent_contracts"],
-  agent_providers: ["agent_contracts", "plugin_manager", "agent_engine"],
-  asset_core: ["agent_contracts", "agent_engine", "plugin_manager", "agent_providers"],
-  cli: ["asset_core", "agent_engine", "agent_providers", "agent_contracts", "plugin_manager"],
-  assetiweave: ["agent_engine", "agent_providers", "asset_core"],
-};
-
-export const ALL_WORKSPACE_CRATES = [
+// Stable ordering keeps affected_crates output deterministic while still allowing
+// newly discovered workspace crates to flow through dynamically.
+const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "agent_contracts",
   "plugin_manager",
   "agent_engine",
@@ -80,10 +48,209 @@ export const ALL_WORKSPACE_CRATES = [
   "asset_core",
   "cli",
   "assetiweave",
-  ...CRATE_ROOTS.map((entry) => entry.crate).filter(
-    (crate) => !Object.hasOwn(CRATE_DIRECT_DEPS, crate),
-  ),
 ];
+
+function orderWorkspaceCrates(names) {
+  const unique = new Set(names);
+  return [
+    ...PREFERRED_WORKSPACE_CRATE_ORDER.filter((name) => unique.has(name)),
+    ...[...unique].filter((name) => !PREFERRED_WORKSPACE_CRATE_ORDER.includes(name)).sort(),
+  ];
+}
+
+const WORKSPACE_GRAPH_CACHE = new Map();
+
+function normalizeCratePrefix(rootDir, absoluteDir) {
+  const relative = path
+    .relative(rootDir, absoluteDir)
+    .split(path.sep)
+    .join("/")
+    .replace(/^\.\//, "");
+  if (!relative || relative === ".") return "";
+  return `${relative.replace(/\/+$/, "")}/`;
+}
+
+function buildGraphFromPackages(rootDir, packages) {
+  const dirToName = new Map(packages.map((pkg) => [pkg.dir, pkg.name]));
+  const nameSet = new Set(packages.map((pkg) => pkg.name));
+  const crateRoots = [];
+  const directDeps = {};
+
+  for (const pkg of packages) {
+    crateRoots.push({
+      prefix: normalizeCratePrefix(rootDir, pkg.dir),
+      crate: pkg.name,
+    });
+    const deps = new Set();
+    for (const depNameRaw of pkg.depNames ?? []) {
+      if (depNameRaw === "workspace-hack") continue;
+      const depName = depNameRaw;
+      const pathResolved =
+        pkg.depPaths?.get(depNameRaw) &&
+        path.resolve(pkg.dir, pkg.depPaths.get(depNameRaw));
+      const depCrate =
+        (pathResolved && dirToName.get(pathResolved)) ??
+        (nameSet.has(depName) ? depName : null);
+      if (depCrate && depCrate !== pkg.name && depCrate !== "workspace-hack") {
+        deps.add(depCrate);
+      }
+    }
+    directDeps[pkg.name] = [...deps];
+  }
+
+  crateRoots.sort((left, right) => left.prefix.localeCompare(right.prefix));
+  return {
+    crateRoots,
+    directDeps,
+    allWorkspaceCrates: orderWorkspaceCrates(packages.map((pkg) => pkg.name)),
+  };
+}
+
+function deriveGraphFromCargoMetadata(rootDir) {
+  if (!fs.existsSync(path.join(rootDir, "Cargo.toml"))) return null;
+
+  let metadata;
+  try {
+    const stdout = execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
+      cwd: rootDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 60_000,
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, CARGO_TERM_COLOR: "never" },
+    });
+    metadata = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+
+  if (
+    !metadata ||
+    !Array.isArray(metadata.packages) ||
+    !Array.isArray(metadata.workspace_members) ||
+    metadata.workspace_members.length === 0
+  ) {
+    return null;
+  }
+
+  const memberIds = new Set(metadata.workspace_members);
+  const packages = [];
+  for (const pkg of metadata.packages) {
+    if (!memberIds.has(pkg.id)) continue;
+    if (!pkg.name || pkg.name === "workspace-hack") continue;
+    if (!pkg.manifest_path) continue;
+    const dir = path.resolve(path.dirname(pkg.manifest_path));
+    const depNames = [];
+    const depPaths = new Map();
+    for (const dep of pkg.dependencies ?? []) {
+      if (!dep?.name) continue;
+      depNames.push(dep.name);
+      if (dep.path) depPaths.set(dep.name, dep.path);
+    }
+    packages.push({ name: pkg.name, dir, depNames, depPaths });
+  }
+  if (packages.length === 0) return null;
+
+  // cargo metadata canonicalizes manifest paths (e.g. /private/var on macOS);
+  // relativize against the canonical root so prefixes match repository paths.
+  let canonicalRoot = rootDir;
+  try {
+    canonicalRoot = fs.realpathSync(rootDir);
+  } catch {
+    canonicalRoot = rootDir;
+  }
+  return { source: "metadata", ...buildGraphFromPackages(canonicalRoot, packages) };
+}
+
+function parseManifestDependencyDeclarations(source) {
+  const depNames = [];
+  const depPaths = new Map();
+  let section = "";
+  const dependencySectionPattern =
+    /^(?:target\.[^.]+\.)?(?:dependencies|dev-dependencies|build-dependencies)$/;
+
+  for (const rawLine of source.split(/\r?\n/)) {
+    const header = rawLine.match(/^\s*\[([^\]]+)\]\s*$/);
+    if (header) {
+      section = header[1].trim();
+      continue;
+    }
+    if (!dependencySectionPattern.test(section)) continue;
+    const declaration = rawLine.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*(.+?)\s*$/);
+    if (!declaration) continue;
+    const depKey = declaration[1];
+    const value = declaration[2];
+    const packageMatch = value.match(/\bpackage\s*=\s*"([^"]+)"/);
+    const depName = packageMatch ? packageMatch[1] : depKey;
+    depNames.push(depName);
+    const pathMatch = value.match(/\bpath\s*=\s*"([^"]+)"/);
+    if (pathMatch) {
+      depPaths.set(depName, pathMatch[1]);
+    }
+  }
+  return { depNames, depPaths };
+}
+
+function deriveGraphFromManifest(rootDir) {
+  const members = parseWorkspaceMembers(rootDir);
+  if (members.length === 0) return null;
+  const packages = [];
+  for (const member of members) {
+    const memberDir = path.resolve(rootDir, member);
+    const manifestPath = path.join(memberDir, "Cargo.toml");
+    if (!fs.existsSync(manifestPath)) continue;
+    const source = fs.readFileSync(manifestPath, "utf8");
+    const nameMatch = source.match(/\[package\][\s\S]*?^\s*name\s*=\s*"([^"]+)"/m);
+    if (!nameMatch) continue;
+    if (nameMatch[1] === "workspace-hack") continue;
+    const { depNames, depPaths } = parseManifestDependencyDeclarations(source);
+    packages.push({ name: nameMatch[1], dir: memberDir, depNames, depPaths });
+  }
+  if (packages.length === 0) return null;
+  return { source: "manifest", ...buildGraphFromPackages(rootDir, packages) };
+}
+
+function defaultWorkspaceGraph() {
+  const directDeps = {};
+  for (const entry of DEFAULT_CRATE_ROOTS) directDeps[entry.crate] = [];
+  return {
+    source: "default",
+    crateRoots: DEFAULT_CRATE_ROOTS,
+    directDeps,
+    allWorkspaceCrates: orderWorkspaceCrates(DEFAULT_CRATE_ROOTS.map((entry) => entry.crate)),
+  };
+}
+
+export function loadWorkspaceGraph(rootDir, { refresh = false } = {}) {
+  const resolvedRoot = path.resolve(rootDir);
+  if (!refresh && WORKSPACE_GRAPH_CACHE.has(resolvedRoot)) {
+    return WORKSPACE_GRAPH_CACHE.get(resolvedRoot);
+  }
+  const graph =
+    deriveGraphFromCargoMetadata(resolvedRoot) ??
+    deriveGraphFromManifest(resolvedRoot) ??
+    defaultWorkspaceGraph();
+  WORKSPACE_GRAPH_CACHE.set(resolvedRoot, graph);
+  return graph;
+}
+
+export function clearWorkspaceGraphCache() {
+  WORKSPACE_GRAPH_CACHE.clear();
+}
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WORKSPACE_GRAPH = loadWorkspaceGraph(REPO_ROOT);
+const CRATE_ROOTS = WORKSPACE_GRAPH.crateRoots;
+
+/**
+ * 工作区 crate 的直接依赖（含普通与 dev-dependencies 中指向工作区成员的边），
+ * 由 `cargo metadata --no-deps` 动态推导（缓存于 loadWorkspaceGraph），
+ * 底层 crate 变更时所有直接及传递上游均纳入检查集合。
+ */
+const CRATE_DIRECT_DEPS = WORKSPACE_GRAPH.directDeps;
+
+export const ALL_WORKSPACE_CRATES = WORKSPACE_GRAPH.allWorkspaceCrates;
+
 
 const FULL_TRIGGER_FILES = new Set([
   "package.json",
@@ -91,6 +258,7 @@ const FULL_TRIGGER_FILES = new Set([
   "pnpm-workspace.yaml",
   "Cargo.toml",
   "Cargo.lock",
+  "clippy.toml",
   "rust-toolchain.toml",
   ".config/nextest.toml",
   "deny.toml",
@@ -156,6 +324,12 @@ const FRONTEND_CONFIG_FILES = new Set([
 const GUARD_ONLY_FILES = new Set([
   "scripts/check-no-tenants.mjs",
   "scripts/check-no-tenants.test.mjs",
+  "scripts/check-sql-table-ownership.mjs",
+  "scripts/check-sql-table-ownership.test.mjs",
+  "scripts/table-ownership.json",
+  "scripts/check-workspace-dep-policy.mjs",
+  "scripts/check-workspace-dep-policy.test.mjs",
+  "scripts/workspace-dep-policy.json",
   "scripts/check-no-conversation-sources.mjs",
   "scripts/check-no-conversation-sources.test.mjs",
   "scripts/check-plugin-architecture-guards.mjs",

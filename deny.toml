@@ -22,6 +22,29 @@ wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
 
+# ADR-0029：严禁工作区 crate 使用会遮蔽标准库 prelude/::core 的保留名。
+deny = [
+    { crate = "core", reason = "Reserved Rust crate name shadows ::core (ADR-0029)" },
+    { crate = "std", reason = "Reserved Rust crate name shadows ::std (ADR-0029)" },
+    { crate = "alloc", reason = "Reserved Rust crate name shadows ::alloc (ADR-0029)" },
+    { crate = "proc_macro", reason = "Reserved Rust crate name shadows ::proc_macro (ADR-0029)" },
+    { crate = "test", reason = "Reserved Rust crate name shadows ::test (ADR-0029)" },
+]
+
+# ADR-0029 wrappers 策略占位（供 T08–T14 随切片迁出逐票启用）：
+# cargo-deny 只接受单一 wrapper 归属，同一底层 crate 被多个 crate 直接依赖时无法表达，
+# 因此本仓库采用双保险：
+#   1) 切片独占重依赖在迁出时启用 wrappers（例如 quick-xml 必须写
+#      ["brand_icons", "plist"]，因为 plist v1.10.0 也直接依赖 quick-xml）；
+#   2) zstd / base64 等被 workspace-hack 与多个切片直接依赖的 crate 不在 deny.toml
+#      使用单一 wrapper 限制（会被 workspace-hack/tantivy-sstable/include-flate-compress 炸穿），
+#      改由 scripts/check-workspace-dep-policy.mjs 基于 `cargo metadata --no-deps`
+#      只校验各受管 crate 的**直接依赖**（免疫传递依赖干扰）。
+# 启用示例：
+# wrappers = [
+#     { wrapper = "quick-xml", crates = ["brand_icons", "plist"] },
+# ]
+
 # 仅豁免 Windows 平台传递依赖组的重复版本；其余多版本仍会出现在 warn 输出中。
 skip-tree = [
     { name = "windows", depth = 20 },

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Aggregated `asset_core` integration test suite (#445).
 //!
 //! Consolidates the 18 standalone integration binaries into a single test binary

@@ -375,6 +375,8 @@ impl<'a> ProviderOperations<'a> {
 
     // ---- helpers ------------------------------------------------------
 
+    // Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     fn market_source(&self) -> String {
         std::env::var(MARKET_SOURCE_ENV)
             .ok()

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { parseWorkspaceMembers } from "./change-impact.mjs";
+import { loadWorkspaceGraph } from "./change-impact.mjs";
 
 /**
  * #440 / #447：全仓 Rust 集成测试入口白名单防反弹守卫。
@@ -50,11 +50,11 @@ function parseCargoTestTargets(rootDir, memberRel) {
 export function scanRustIntegrationEntries(root = REPO_ROOT) {
   const rootDir = path.resolve(root);
   const allowedSet = new Set(ALLOWED_INTEGRATION_TEST_ENTRIES);
-  const members = parseWorkspaceMembers(rootDir);
-  const crateDirs =
-    members.length > 0
-      ? members
-      : ["desktop", "backend/agent_contracts", "backend/agent_engine", "backend/agent_providers", "backend/asset_core", "backend/cli", "backend/plugin_manager"];
+  // Dynamically discovered workspace members (cargo metadata --no-deps with
+  // Cargo.toml fallback) so T07–T13 newly added crates are scanned automatically.
+  const crateDirs = loadWorkspaceGraph(rootDir).crateRoots
+    .map((entry) => entry.prefix.replace(/\/+$/, ""))
+    .filter(Boolean);
 
   const entries = new Set();
   const violations = [];

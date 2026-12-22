@@ -108,6 +108,8 @@ enum SyncFetchOutcome {
 impl AppService {
     /// Return effective remote icon registry configuration, origin (`default` /
     /// `database` / `env`), and last sync status without making network calls.
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub async fn get_icon_registry_settings(&self) -> AppResult<IconRegistrySourceView> {
         let env_source = std::env::var(ICON_REGISTRY_SOURCE_ENV).ok();
         self.get_icon_registry_settings_with_env(env_source.as_deref())
@@ -126,6 +128,8 @@ impl AppService {
 
     /// Persist a custom remote `icon-registry.json` URL into app settings and
     /// advance `StateDomain::Settings`.
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub async fn set_icon_registry_source(
         &self,
         source: &str,
@@ -164,6 +168,8 @@ impl AppService {
 
     /// Clear persisted remote icon registry configuration, returning to silent
     /// default mode (`source = ""`, `origin = "default"` unless env overrides).
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub async fn reset_icon_registry_source(&self) -> AppResult<IconRegistrySourceView> {
         let env_source = std::env::var(ICON_REGISTRY_SOURCE_ENV).ok();
         self.reset_icon_registry_source_with_env(env_source.as_deref())
@@ -195,6 +201,8 @@ impl AppService {
 
     /// Trigger an ADR-0017 two-stage background pipeline sync for the configured
     /// remote icon registry. Returns immediately with the tracked [`TaskView`].
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub async fn sync_icon_registry(&self) -> AppResult<TaskView> {
         let env_source = std::env::var(ICON_REGISTRY_SOURCE_ENV).ok();
         let handle = self.spawn_sync_icon_registry_task(env_source)?;

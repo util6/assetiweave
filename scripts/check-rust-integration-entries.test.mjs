@@ -71,3 +71,28 @@ test("temporary repo rejects unlisted top-level integration test entry and allow
     );
   });
 });
+
+test("newly added workspace crate is discovered dynamically and scanned for integration test entries", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "Cargo.toml",
+      `[workspace]\nmembers = [\n  "backend/asset_core",\n  "backend/skills",\n]\n`,
+    );
+    writeTempFile(root, "backend/asset_core/Cargo.toml", `[package]\nname = "asset_core"\n`);
+    writeTempFile(root, "backend/skills/Cargo.toml", `[package]\nname = "skills"\n`);
+
+    writeTempFile(root, "backend/asset_core/tests/integration_tests.rs", "");
+    writeTempFile(root, "backend/skills/tests/rogue_entry.rs", "");
+
+    const dirty = scanRustIntegrationEntries(root);
+    assert.deepEqual(
+      dirty.violations.map((v) => v.file),
+      ["backend/skills/tests/rogue_entry.rs"],
+    );
+
+    fs.rmSync(path.join(root, "backend/skills/tests/rogue_entry.rs"));
+    const clean = scanRustIntegrationEntries(root);
+    assert.equal(clean.violations.length, 0);
+  });
+});

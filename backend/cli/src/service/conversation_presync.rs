@@ -78,6 +78,8 @@ impl PresyncOutcome {
 }
 
 /// 读取前置同步预算：环境变量毫秒数，缺省或无法解析回落 10 秒。
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn sync_budget() -> Duration {
     sync_budget_from(std::env::var(SYNC_TIMEOUT_ENV).ok().as_deref())
 }

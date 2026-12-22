@@ -196,6 +196,8 @@ fn prune_prompt_clipboard_cache(cache_root: &Path) {
 }
 
 #[cfg(target_os = "macos")]
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn write_prompt_clipboard(text_path: &Path, image_paths: &[PathBuf]) -> AppResult<()> {
     let mut command = Command::new("/usr/bin/osascript");
     command

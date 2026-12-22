@@ -10,6 +10,8 @@ pub use port_adapter::{
 };
 pub use port_mapping::{ai_error_from_port, port_error_from_ai};
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn resolve_agent_execution_workspace_root() -> std::path::PathBuf {
     if let Ok(override_dir) = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR") {
         let trimmed = override_dir.trim();

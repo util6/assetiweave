@@ -5,6 +5,8 @@ pub const ENV_KEY: &str = "ASSETIWEAVE_ENV";
 pub const DEV_KEY: &str = "ASSETIWEAVE_DEV";
 
 /// Checks if development mode is enabled via environment variables.
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn is_development_mode() -> bool {
     let env = std::env::var(ENV_KEY).ok();
     let dev = std::env::var(DEV_KEY).ok();
@@ -31,6 +33,8 @@ pub(crate) fn is_development_mode_values(env: Option<&str>, dev: Option<&str>) -
 }
 
 /// Checks if trampoline is explicitly disabled via env var.
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn is_no_trampoline() -> bool {
     std::env::var(NO_TRAMPOLINE_ENV)
         .map(|v| v.trim() == "1")
@@ -103,6 +107,8 @@ pub fn find_workspace_cli() -> Option<PathBuf> {
 
 /// Trampoline to workspace debug CLI if currently running in development mode
 /// and current executable is not already the workspace CLI.
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn maybe_trampoline() -> Option<i32> {
     if is_no_trampoline() {
         return None;

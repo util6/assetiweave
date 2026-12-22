@@ -1,3 +1,4 @@
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 pub mod affordance;
 mod args;
 mod commands;
@@ -29,6 +30,8 @@ fn main() {
     run_async_main();
 }
 
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 #[tokio::main]
 async fn run_async_main() {
     if std::env::var_os("RUST_LOG").is_some() {

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Real-host acceptance gate for `pnpm providers:verify-live` (issue 388, upgraded by 408).
 //!
 //! Four phases, all against the real host:

@@ -1,3 +1,4 @@
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 //! Database-free plugin substrate for AssetIWeave.
 //!
 //! `plugin_manager` is the lowest layer every plugin surface (conversation

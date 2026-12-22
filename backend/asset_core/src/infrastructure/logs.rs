@@ -444,6 +444,8 @@ fn sanitize_log_text(value: &str) -> String {
         .replace('\n', "\\n")
 }
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn open_directory(path: &Path) -> Result<(), LogAccessError> {
     #[cfg(target_os = "macos")]
     {

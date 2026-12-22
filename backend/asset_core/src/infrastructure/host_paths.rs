@@ -37,6 +37,8 @@ pub struct HostDirectories {
 }
 
 impl HostDirectories {
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn current() -> InfraResult<Self> {
         let base_dirs = directories::BaseDirs::new();
         let home = base_dirs

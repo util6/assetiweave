@@ -587,6 +587,8 @@ async fn run_concurrency_stress(db: &Database, duration: Duration) -> Concurrenc
     }
 }
 
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_args()?;

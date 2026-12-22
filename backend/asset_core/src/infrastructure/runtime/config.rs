@@ -148,6 +148,8 @@ fn path_starts_with_normalized(path: &Path, base: &Path) -> bool {
 ///
 /// 必须先排除 `temp_dir`，以兼容 Windows 上 `temp_dir` 位于
 /// `%USERPROFILE%\AppData\Local\Temp` 之下的目录层级。
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub(crate) fn is_protected_host_home_path(path: &Path, real_home: &Path, temp_dir: &Path) -> bool {
     if path_starts_with_normalized(path, temp_dir) {
         return false;
@@ -369,6 +371,8 @@ impl RuntimeConfig {
     }
 
     #[allow(dead_code)]
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn from_environment() -> InfraResult<Self> {
         record_initial_host_home_dir();
         let defaults = RuntimeConfigDefaults::from_dirs()?;
@@ -402,6 +406,8 @@ impl RuntimeConfig {
     /// 显式绑定数据库路径时解析运行配置：优先读取环境配置并锚定状态根目录；
     /// 在测试进程未配置环境变量时，回落到基于显式隔离 `db_path` 的全隔离配置，
     /// 同时严禁传入真实宿主机生产库路径。
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub(crate) fn from_environment_or_isolated(db_path: &Path) -> InfraResult<Self> {
         record_initial_host_home_dir();
         let is_test = is_rust_test_process();

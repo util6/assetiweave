@@ -127,6 +127,8 @@ fn github_full_name_from_repo_url(repo_url: &str) -> Option<String> {
     }
 }
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn github_api_token() -> Option<String> {
     env::var("GITHUB_TOKEN")
         .or_else(|_| env::var("GH_TOKEN"))

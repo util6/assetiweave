@@ -24,6 +24,8 @@ impl SandboxContext {
         }
     }
 
+    // Explicit host env boundary: profile sandbox root resolution (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn default_system_root() -> PathBuf {
         if let Ok(env_home) = std::env::var("ASSETIWEAVE_HOME") {
             let p = PathBuf::from(env_home);

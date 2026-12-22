@@ -333,6 +333,8 @@ fn configure_windows_user_path(install_dir: &Path) -> AppResult<()> {
     Ok(())
 }
 
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn current_path_env() -> Option<String> {
     env::var_os("PATH").map(|value| value.to_string_lossy().to_string())
 }

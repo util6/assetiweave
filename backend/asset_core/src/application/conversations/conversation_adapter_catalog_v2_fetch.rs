@@ -176,6 +176,8 @@ fn trim_non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn process_env(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }

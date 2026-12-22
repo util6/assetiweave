@@ -171,6 +171,8 @@ fn git_current_branch(root: &Path) -> Option<String> {
         })
 }
 
+// Explicit host process boundary: git metadata read for skill scanner (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn git_output(root: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new("git");
     command
@@ -193,6 +195,8 @@ pub struct GitPullOutcome {
     pub message: String,
 }
 
+// Explicit host process boundary: git pull for skill scanner sources (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn pull_git_repository(root: &Path) -> InfraResult<GitPullOutcome> {
     let resolved_path = match root.to_str() {
         Some(s) if s.starts_with('~') => expand_path(s)?,
