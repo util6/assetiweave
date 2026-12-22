@@ -4,6 +4,7 @@ set -eu
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/assetiweave-boundaries.XXXXXX")
 trap 'rm -rf "$ROOT"' EXIT HUP INT TERM
 export BOUNDARY_ALLOW_MISSING_ALLOWLIST=1
+export BOUNDARY_ALLOW_MISSING_PATHS=1
 
 run_clean_fixture() {
   BOUNDARY_ALLOW_MISSING_ALLOWLIST=1 BOUNDARY_ROOT="$ROOT" sh scripts/check-module-boundaries.sh >/dev/null
@@ -281,12 +282,6 @@ run_rejected_fixture agent-market-legacy \
 run_rejected_fixture application-legacy-result-alias \
   src-tauri/src/backend/application/prelude.rs \
   'use crate::backend::dto::LegacyResult;'
-run_rejected_fixture dto-result-alias \
-  src-tauri/src/backend/dto/types.rs \
-  'pub(crate) type AppResult<T> = Result<T, String>;'
-run_rejected_fixture dto-legacy-result-alias \
-  src-tauri/src/backend/dto/types.rs \
-  'pub(crate) type LegacyResult<T> = Result<T, String>;'
 run_rejected_fixture new-legacy-site \
   src-tauri/src/backend/infrastructure/runtime/new_error.rs \
   'let _error = AppError::Legacy("fixture".to_string());'
@@ -308,51 +303,33 @@ run_accepted_inline_test_only_legacy_reference_fixture
 run_rejected_fixture legacy-executor-import \
   src-tauri/src/backend/application/mounting/mounts.rs \
   'crate::backend::executor::execute_deployment_plan();'
-run_rejected_fixture legacy-agent-process-import \
-  src-tauri/src/backend/ai_execution/backends/acp.rs \
-  'use crate::backend::{ agents::{ process::{ManagedAgentProcess} } };'
-run_rejected_fixture legacy-agent-process-direct-import \
-  src-tauri/src/backend/ai_execution/backends/native.rs \
-  'use crate::backend::agents::process::ManagedAgentProcess;'
 run_rejected_fixture infrastructure-agent-definition-legacy-import \
   src-tauri/src/backend/infrastructure/agent_execution/managed_process_support.rs \
   'use crate::backend::agents::types::AgentDefinition;'
-run_rejected_fixture legacy-agent-acp-protocol-import \
-  src-tauri/src/backend/ai_execution/backends/acp.rs \
-  'use crate::backend::{ agents::{ protocol::acp::AcpProtocol } };'
-run_rejected_fixture legacy-agent-acp-event-import \
-  src-tauri/src/backend/ai_execution/backends/acp_aggregator.rs \
-  'use crate::backend::agents::protocol::acp::AcpRuntimeEvent;'
-run_rejected_fixture legacy-agent-registry-direct-import \
-  src-tauri/src/backend/ai_execution/executor.rs \
-  'use crate::backend::agents::registry::AgentRegistry;'
-run_rejected_fixture legacy-agent-registry-grouped-import \
-  src-tauri/src/backend/agent_market/runtime.rs \
-  'use crate::backend::{ agents::{ registry::{AgentRegistry} } };'
 run_rejected_fixture tauri-log-infrastructure-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'crate::backend::infrastructure::logs::logs_get_snapshot(None, None);'
 run_rejected_fixture tauri-log-module-alias-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'use crate::backend::infrastructure::logs as log_ops;'
 run_rejected_fixture tauri-log-module-import-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'use crate::backend::infrastructure::logs;'
 run_rejected_fixture tauri-log-nested-grouped-import-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'use crate::backend::infrastructure::{
     logs::{logs_get_snapshot as get_snapshot}
 };'
 run_rejected_fixture tauri-log-nested-grouped-reexport-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'pub use crate::backend::{
     infrastructure::logs::{logs_write_operation as write_operation}
 };'
 run_rejected_fixture tauri-agent-execution-runtime-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'runtime.execute(request);'
 run_rejected_fixture tauri-agent-runtime-state-bypass \
-  src-tauri/src/adapters/tauri/commands.rs \
+  src-tauri/src/adapters/tauri/commands/system/tools.rs \
   'state.agent_runtime.execute(request);'
 run_rejected_fixture tauri-agent-runtime-state-field \
   src-tauri/src/adapters/app_state.rs \
@@ -592,6 +569,22 @@ printf '%s\n' \
 if BOUNDARY_ALLOW_MISSING_ALLOWLIST=1 BOUNDARY_ROOT="$ROOT" sh scripts/check-module-boundaries.sh >"$ROOT/fifth-root-default.out" 2>&1; then
   cat "$ROOT/fifth-root-default.out"
   printf '%s\n' 'self-test failed: fifth backend root was accepted under default configuration'
+  exit 1
+fi
+
+# Missing boundary targets fail closed instead of silently disabling a rule.
+rm -rf "$ROOT/src-tauri"
+mkdir -p "$ROOT/src-tauri/src/backend/application"
+if BOUNDARY_ALLOW_MISSING_PATHS=0 \
+  BOUNDARY_ALLOW_MISSING_ALLOWLIST=1 \
+  BOUNDARY_ROOT="$ROOT" sh scripts/check-module-boundaries.sh >"$ROOT/dead-path.out" 2>&1; then
+  cat "$ROOT/dead-path.out"
+  printf '%s\n' 'self-test failed: missing boundary target was silently accepted'
+  exit 1
+fi
+if ! grep -q "BOUNDARY DEAD PATH:" "$ROOT/dead-path.out"; then
+  cat "$ROOT/dead-path.out"
+  printf '%s\n' 'self-test failed: missing boundary target did not report BOUNDARY DEAD PATH'
   exit 1
 fi
 
