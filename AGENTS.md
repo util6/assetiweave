@@ -3,7 +3,7 @@
 ## 1. 项目定位与核心红线 (Core Constraints)
 
 - **产品定位**：AssetIWeave 是本地优先（Local-first）的 AI 文件资产挂载管理器，统一管理 Prompt、Rule、Memory、Skill、MCP、Agent 等本地文件资产与会话记录。
-- **业务唯一收口**：`backend/asset_core/src/application/AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 Engine 直接读写 SQLite 或操作文件挂载。
+- **业务唯一收口**：`backend/asset_core/src/application/AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 Engine 直接读写 SQLite 或操作文件挂载。重构期间目标架构与边界规范以 `agent-docs/adr/0029-pure-kernel-vertical-slices-and-asset-service.md` 为权威事实源（终态唯一业务编排边界将随 T07–T14 迁至 `backend/asset_service`）。
 - **持久化真相源**：SQLite 是应用状态、配置、业务记录与挂载意图（`asset_mounts`）的唯一真相源。数据库变更必须通过 `backend/asset_core/migrations/`。源资产目录默认只读，严禁向第三方仓库写入应用状态。
 - **用户级插件启用唯一声明源（ADR-0025）**：插件启停（`com.assetiweave.*` 是否启用）以 SQLite 独立声明表 `plugin_enablements` 为**唯一声明式真相源**（与包健康状态 `app_extensions.runtime_status` 及适配表行 Projection 完全解耦；仅首次升级时从 `$ASSETIWEAVE_HOME/plugins.json` 只读导入一次，运行时已退役 `plugins.json` 读写与文件监听器）。写声明时必须在同一 SQLite 事务内通过 `bump_state_revision_sqlx` 推进 `adapters` 域修订。SQLite 的业务表、账号资产、同步游标（`conversation_sync_cursors`）与内部数据流身份（`conversation_streams`，无 `enabled` 列、无用户暴露面）不承载启停决策；**严禁**把启用开关写回 `conversation_adapters.enabled`、在常驻进程内存缓存启用集合，或让启动对账/包异常检测反向改写 `plugin_enablements`。网页账号的独立启停继续由 `accounts.status` 管理，执行条件为「插件已声明启用 && 账号 Active」。
 - **单机本地 Cockpit 架构红线（ADR-0027）**：全仓已彻底剥离多租户模型与交互面。**严禁**在 SQLite 业务表、Tauri 命令、Engine 路由、CLI 参数或前端 Query Key 中引入 `tenant_id` / `tenantId` 或任何租户切换状态；所有变更必须通过 `pnpm guards:test`（含 `scripts/check-no-tenants.mjs`）静态守卫。
@@ -22,6 +22,7 @@
     - `backend/agent_engine/`：强 AI 纵切纯引擎（ACP 协议、L1 Profile 沙箱隔离、进程生命周期托管，零数据库依赖）。
     - `backend/asset_core/`：弱 AI 资产纵切（Skill 挂载、对话记录、卡片备忘、SQLite 存储与 migrations、统一业务门面 `AppService`）。
     - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 In-Process CLI 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
+    - **后端架构迁移目标**：正在按 [#496](https://github.com/util6/assetiweave/issues/496) 分阶段迁移至纯内核 `asset_core`、纵切业务切片 crate 与 `asset_service` 组合根，重构期间以 `agent-docs/adr/0029-pure-kernel-vertical-slices-and-asset-service.md` 为权威事实源（T14 收口后再更新本目录清单）。
   - `cli/`：历史 Go Cobra 客户端代码（只读归档，已全面脱钩日常编译、安装与 CI，保留留存纪念；唯 `cli/internal/schema/contract.json` 仍作为 Engine 契约快照被 `backend/cli` 与 `desktop` 嵌入引用）。
 
 ## 3. 开发、契约与验证命令 (Commands & Baseline)
