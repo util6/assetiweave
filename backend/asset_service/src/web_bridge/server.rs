@@ -13,9 +13,9 @@ use super::protocol::{
     PollRequest, TaskResultRequest, BRIDGE_PROTOCOL_VERSION, BRIDGE_SERVER_VERSION,
 };
 use super::service::WebBridgeService;
-use crate::backend::infrastructure::runtime::KernelRuntime;
-use crate::backend::infrastructure::web_bridge::BridgeListenerStatus;
-use crate::backend::store::WebCompanionPairing;
+use asset_core::infrastructure::runtime::KernelRuntime;
+use asset_core::infrastructure::web_bridge::BridgeListenerStatus;
+use asset_core::store::WebCompanionPairing;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -112,21 +112,21 @@ impl WebBridgeService {
     pub async fn set_local_web_bridge_port(
         &self,
         port: u16,
-    ) -> crate::backend::application::AppResult<super::pairing::WebBridgeStatusView> {
+    ) -> asset_core::application::AppResult<super::pairing::WebBridgeStatusView> {
         if port < 1024 {
-            return Err(crate::backend::application::AppError::Validation(
+            return Err(asset_core::application::AppError::Validation(
                 "local web bridge port must be between 1024 and 65535".to_string(),
             ));
         }
         let home = self.kernel.config().home_dir.clone();
         let mut file =
-            crate::backend::application::system::settings_persistence::get_app_settings_with_home_sqlx(
+            asset_core::application::system::settings_persistence::get_app_settings_with_home_sqlx(
                 self.kernel.pool(),
                 Some(&home),
             )
             .await?;
         let root = file.settings.as_object_mut().ok_or_else(|| {
-            crate::backend::application::AppError::Validation(
+            asset_core::application::AppError::Validation(
                 "settings document must be a JSON object".to_string(),
             )
         })?;
@@ -140,7 +140,7 @@ impl WebBridgeService {
         if let Some(obj) = entry.as_object_mut() {
             obj.insert("port".to_string(), serde_json::json!(port));
         }
-        let saved = crate::backend::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
+        let saved = asset_core::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
             self.kernel.pool(),
             file.settings,
             Some(&home),
@@ -220,8 +220,8 @@ fn auth_error_response(error: BridgeAuthError) -> Response {
     error_response(status, error.code(), error.message())
 }
 
-fn app_error_response(error: crate::backend::application::AppError) -> Response {
-    use crate::backend::application::AppError;
+fn app_error_response(error: asset_core::application::AppError) -> Response {
+    use asset_core::application::AppError;
     let (status, code) = match &error {
         AppError::Validation(_) => (StatusCode::BAD_REQUEST, "validation_failed"),
         AppError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),

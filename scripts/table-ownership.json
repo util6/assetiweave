@@ -158,19 +158,13 @@
     },
     "accounts": {
       "owner_crate": "accounts",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/accounts/",
-        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
-      ],
-      "notes": "T04 收口前暂允许 store/accounts/ 与 three_tier/migration.rs 来源重绑逻辑。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T10 起由 backend/accounts/src/store.rs 独占；web_bridge 由 asset_service 承载。"
     },
     "web_sync_account_configs": {
       "owner_crate": "accounts",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/accounts/",
-        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
-      ],
-      "notes": "T04 收口前暂允许 store/accounts/ 与 three_tier/migration.rs 来源重绑逻辑。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T10 起由 backend/accounts/src/store.rs 独占；web_bridge 由 asset_service 承载。"
     },
     "web_companion_pairings": {
       "owner_crate": "web_bridge",

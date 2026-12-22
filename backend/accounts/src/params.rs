@@ -1,4 +1,4 @@
-use crate::backend::domain::{
+use crate::domain::{
     AccountAuthType, AccountCredentialSnapshot, AccountDomain, AccountListFilter, AccountStatus,
     WebBrowserEngine,
 };

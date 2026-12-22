@@ -1,4 +1,4 @@
-use crate::backend::domain::{Account, AccountStatus, WebSyncAccountConfig};
+use crate::domain::{Account, AccountStatus, WebSyncAccountConfig};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

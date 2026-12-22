@@ -5,11 +5,11 @@
 
 use super::protocol::{PairRequest, PairResponse};
 use super::service::WebBridgeService;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::infrastructure::web_bridge::{
+use asset_core::application::{AppError, AppResult};
+use asset_core::infrastructure::web_bridge::{
     generate_bearer_token, is_valid_extension_origin, sha256_hex, PairingCodeError,
 };
-use crate::backend::store::WebCompanionPairing;
+use asset_core::store::WebCompanionPairing;
 use chrono::{DateTime, Duration, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -81,7 +81,7 @@ impl BridgeAuthError {
 impl WebBridgeService {
     fn bridge_state(
         &self,
-    ) -> std::sync::Arc<crate::backend::infrastructure::web_bridge::WebBridgeState> {
+    ) -> std::sync::Arc<asset_core::infrastructure::web_bridge::WebBridgeState> {
         self.web_bridge.state()
     }
 
@@ -94,7 +94,7 @@ impl WebBridgeService {
     pub async fn local_web_bridge_status(&self) -> AppResult<WebBridgeStatusView> {
         let state = self.bridge_state();
         let listener = state.listener_status();
-        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.kernel.pool())
+        let pairings = asset_core::store::list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         let online = pairings
@@ -129,7 +129,7 @@ impl WebBridgeService {
 
     /// 列出全部已配对实例（不含令牌摘要）。
     pub async fn list_web_companion_instances(&self) -> AppResult<Vec<WebCompanionInstanceView>> {
-        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.kernel.pool())
+        let pairings = asset_core::store::list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         Ok(pairings
@@ -154,7 +154,7 @@ impl WebBridgeService {
                 "instance_id must not be empty".to_string(),
             ));
         }
-        crate::backend::store::delete_web_companion_pairing_sqlx(self.kernel.pool(), trimmed)
+        asset_core::store::delete_web_companion_pairing_sqlx(self.kernel.pool(), trimmed)
             .await
             .map_err(AppError::Store)
     }
@@ -197,7 +197,7 @@ impl WebBridgeService {
             paired_at: now.clone(),
             last_seen_at: now,
         };
-        crate::backend::store::insert_web_companion_pairing_sqlx(self.kernel.pool(), &pairing)
+        asset_core::store::insert_web_companion_pairing_sqlx(self.kernel.pool(), &pairing)
             .await
             .map_err(|error| BridgeAuthError::Unauthorized(error.to_string()))?;
         Ok(PairResponse {
@@ -226,7 +226,7 @@ impl WebBridgeService {
                 "origin is not a valid browser extension origin".to_string(),
             ));
         }
-        let pairing = crate::backend::store::find_web_companion_pairing_by_token_sha256_sqlx(
+        let pairing = asset_core::store::find_web_companion_pairing_by_token_sha256_sqlx(
             self.kernel.pool(),
             &sha256_hex(token),
         )
@@ -239,7 +239,7 @@ impl WebBridgeService {
             ));
         }
         let now = Utc::now().to_rfc3339();
-        let _ = crate::backend::store::touch_web_companion_pairing_sqlx(
+        let _ = asset_core::store::touch_web_companion_pairing_sqlx(
             self.kernel.pool(),
             &pairing.instance_id,
             &now,
@@ -250,7 +250,7 @@ impl WebBridgeService {
 
     /// 某实例是否在 90 秒活跃窗口内（供状态查询与 `companion_offline` 判定复用）。
     pub async fn has_online_web_companion(&self) -> AppResult<bool> {
-        let pairings = crate::backend::store::list_web_companion_pairings_sqlx(self.kernel.pool())
+        let pairings = asset_core::store::list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         Ok(pairings

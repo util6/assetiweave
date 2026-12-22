@@ -3,23 +3,23 @@
 //! 每个 `web` 账号独占一个对话来源：来源目录指向账号专属工作区，账号解绑默认
 //! 只停用来源并清理凭据，显式清理时才删除历史网页记录与隔离 Profile 目录。
 
-use super::account_service::AccountsService;
-use super::params::WebAccountCreateParams;
-use super::ports::AccountConversationStreamSpec;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::{Account, WebSyncAccountConfig, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS};
-use crate::backend::infrastructure::path_utils::{
+use crate::domain::{Account, WebSyncAccountConfig, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS};
+use crate::params::WebAccountCreateParams;
+use crate::service::AccountsService;
+use asset_core::application::account_ports::AccountConversationStreamSpec;
+use asset_core::application::{AppError, AppResult};
+use asset_core::infrastructure::path_utils::{
     expand_path, normalize_path_for_storage, normalize_std_path_for_storage,
 };
 
-pub(crate) struct WebBindingPlan {
+pub struct WebBindingPlan {
     /// 来源是否由本次创建（决定事务内是否经 `AccountConversationBindingPort` 写入来源行）。
     pub new_stream: Option<AccountConversationStreamSpec>,
     pub config: WebSyncAccountConfig,
 }
 
 impl AccountsService {
-    pub(crate) async fn plan_web_binding(
+    pub async fn plan_web_binding(
         &self,
         account: &Account,
         params: &WebAccountCreateParams,
@@ -81,8 +81,7 @@ impl AccountsService {
                     )));
                 }
                 let bound =
-                    crate::backend::store::find_web_sync_config_by_source_sqlx(pool, source_id)
-                        .await?;
+                    crate::store::find_web_sync_config_by_source_sqlx(pool, source_id).await?;
                 if bound.is_some() {
                     return Err(AppError::Conflict(format!(
                         "conversation source already bound to an account: {source_id}"

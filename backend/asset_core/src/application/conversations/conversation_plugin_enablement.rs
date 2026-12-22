@@ -104,7 +104,7 @@ impl PluginEnablement {
     ///
     /// Both spellings are accepted: the branded package id from `plugin_enablements`
     /// and the manifest adapter id used by every other surface.
-    pub(crate) fn is_adapter_enabled(&self, adapter_id: &str) -> bool {
+    pub fn is_adapter_enabled(&self, adapter_id: &str) -> bool {
         if self.declared.is_enabled(adapter_id) {
             return true;
         }

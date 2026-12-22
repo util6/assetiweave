@@ -7,14 +7,14 @@
 
 use super::protocol::{TaskResultRequest, TaskResultResponse};
 use super::service::WebBridgeService;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::infrastructure::error::InfraError;
-use crate::backend::infrastructure::tasks::{
+use asset_core::application::system::TaskView;
+use asset_core::application::{AppError, AppResult};
+use asset_core::infrastructure::error::InfraError;
+use asset_core::infrastructure::tasks::{
     stages, ConflictPolicy, PipelineDescriptor, StageStatus, TaskContext, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
 };
-use crate::backend::infrastructure::web_bridge::{
+use asset_core::infrastructure::web_bridge::{
     CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement, CompanionTaskSettlementStatus,
 };
 use schemars::JsonSchema;
@@ -233,7 +233,7 @@ impl WebBridgeService {
 
 fn skipped_output(
     ctx: &TaskContext,
-    mut dispatch_guard: crate::backend::infrastructure::tasks::StageGuard,
+    mut dispatch_guard: asset_core::infrastructure::tasks::StageGuard,
     outcome: WebCompanionSyncOutcome,
     summary: &str,
 ) -> TaskOutput<WebCompanionSyncResult> {

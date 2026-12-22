@@ -3,12 +3,12 @@
 //! 契约：所有路径列只存 ADR-0020 便携锚点形态，仓储层不做路径折叠/展开——
 //! 写入方（Application）负责折叠，读取方负责展开。
 
-use crate::backend::domain::{
+use crate::domain::{
     Account, AccountAuthType, AccountDomain, AccountListFilter, AccountStatus, WebBrowserEngine,
     WebSyncAccountConfig,
 };
-use crate::backend::store::{StoreError, StoreResult};
-use sqlx::{Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
+use asset_core::store::{StoreError, StoreResult};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 
 const LIST_ACCOUNTS_SQL: &str = r#"
     SELECT id, domain, provider, auth_type, display_name, account_identifier, avatar_url,
@@ -151,13 +151,13 @@ pub async fn load_account_sqlx(
         .transpose()
 }
 
-pub async fn load_account_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+pub async fn load_account_tx(
+    conn: &mut SqliteConnection,
     account_id: &str,
 ) -> StoreResult<Option<Account>> {
     sqlx::query(LOAD_ACCOUNT_SQL)
         .bind(account_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(StoreError::external)?
         .as_ref()
@@ -165,10 +165,7 @@ pub async fn load_account_sqlx_tx(
         .transpose()
 }
 
-pub async fn insert_account_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    account: &Account,
-) -> StoreResult<()> {
+pub async fn insert_account_tx(conn: &mut SqliteConnection, account: &Account) -> StoreResult<()> {
     sqlx::query(INSERT_ACCOUNT_SQL)
         .bind(&account.id)
         .bind(account.domain.as_str())
@@ -185,23 +182,13 @@ pub async fn insert_account_sqlx_tx(
         .bind(&account.metadata_json)
         .bind(&account.created_at)
         .bind(&account.updated_at)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-    // #345: one logical account write → one `accounts` bump, same transaction.
-    crate::backend::store::bump_state_revision_sqlx(
-        tx,
-        crate::backend::domain::StateDomain::Accounts,
-    )
-    .await
-    .map_err(StoreError::external)?;
     Ok(())
 }
 
-pub async fn update_account_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    account: &Account,
-) -> StoreResult<()> {
+pub async fn update_account_tx(conn: &mut SqliteConnection, account: &Account) -> StoreResult<()> {
     let result = sqlx::query(UPDATE_ACCOUNT_SQL)
         .bind(&account.id)
         .bind(&account.provider)
@@ -216,7 +203,7 @@ pub async fn update_account_sqlx_tx(
         .bind(&account.last_error_message)
         .bind(&account.metadata_json)
         .bind(&account.updated_at)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     if result.rows_affected() == 0 {
@@ -225,35 +212,21 @@ pub async fn update_account_sqlx_tx(
             account.id
         )));
     }
-    // #345: status / login / logout changes are `accounts` writes.
-    crate::backend::store::bump_state_revision_sqlx(
-        tx,
-        crate::backend::domain::StateDomain::Accounts,
-    )
-    .await
-    .map_err(StoreError::external)?;
     Ok(())
 }
 
-pub async fn delete_account_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    account_id: &str,
-) -> StoreResult<()> {
+/// Deletes the account row (foreign-key cascade removes its web sync config).
+///
+/// Returns `true` when a row was actually deleted so the application layer can
+/// bump `StateDomain::Accounts` exactly once for committed affected writes.
+pub async fn delete_account_tx(conn: &mut SqliteConnection, account_id: &str) -> StoreResult<bool> {
     // 外键级联负责清理 `web_sync_account_configs`，这里不重复删除以保持单一入口。
     let result = sqlx::query("DELETE FROM accounts WHERE id = ?1")
         .bind(account_id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-    if result.rows_affected() > 0 {
-        crate::backend::store::bump_state_revision_sqlx(
-            &mut *tx,
-            crate::backend::domain::StateDomain::Accounts,
-        )
-        .await
-        .map_err(StoreError::external)?;
-    }
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 pub async fn list_web_sync_configs_sqlx(
@@ -280,13 +253,13 @@ pub async fn load_web_sync_config_sqlx(
         .transpose()
 }
 
-pub async fn load_web_sync_config_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+pub async fn load_web_sync_config_tx(
+    conn: &mut SqliteConnection,
     account_id: &str,
 ) -> StoreResult<Option<WebSyncAccountConfig>> {
     sqlx::query(LOAD_WEB_CONFIG_SQL)
         .bind(account_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(StoreError::external)?
         .as_ref()
@@ -309,8 +282,8 @@ pub async fn find_web_sync_config_by_source_sqlx(
         .transpose()
 }
 
-pub async fn insert_web_sync_config_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+pub async fn insert_web_sync_config_tx(
+    conn: &mut SqliteConnection,
     config: &WebSyncAccountConfig,
 ) -> StoreResult<()> {
     sqlx::query(INSERT_WEB_CONFIG_SQL)
@@ -323,14 +296,14 @@ pub async fn insert_web_sync_config_sqlx_tx(
         .bind(if config.keep_alive_enabled { 1 } else { 0 })
         .bind(config.keep_alive_interval_hours)
         .bind(&config.last_synced_at)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(())
 }
 
-pub async fn update_web_sync_config_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+pub async fn update_web_sync_config_tx(
+    conn: &mut SqliteConnection,
     config: &WebSyncAccountConfig,
 ) -> StoreResult<()> {
     let result = sqlx::query(UPDATE_WEB_CONFIG_SQL)
@@ -341,7 +314,7 @@ pub async fn update_web_sync_config_sqlx_tx(
         .bind(if config.keep_alive_enabled { 1 } else { 0 })
         .bind(config.keep_alive_interval_hours)
         .bind(&config.last_synced_at)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     if result.rows_affected() == 0 {
@@ -353,8 +326,7 @@ pub async fn update_web_sync_config_sqlx_tx(
     Ok(())
 }
 
-
-pub async fn rebind_web_sync_source_ids_sqlx_tx(
+pub async fn rebind_web_sync_source_ids_tx(
     conn: &mut SqliteConnection,
     site_id: &str,
     old_source_ids: &std::collections::HashSet<String>,
@@ -467,5 +439,5 @@ fn map_web_config(row: &sqlx::sqlite::SqliteRow) -> StoreResult<WebSyncAccountCo
 }
 
 #[cfg(test)]
-#[path = "account_repo_tests.rs"]
+#[path = "store_tests.rs"]
 mod tests;

@@ -12,10 +12,9 @@
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{IngestRequest, IngestResponse};
 use super::service::WebBridgeService;
-use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::{
-    AccountStatus, ConversationStream, NormalizedConversationSession, StateDomain,
-};
+use asset_core::application::{AppError, AppResult};
+use crate::accounts::AccountStatus;
+use asset_core::domain::{ConversationStream, NormalizedConversationSession, StateDomain};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -62,7 +61,7 @@ impl WebBridgeService {
             )));
         }
         let web_sync =
-            crate::backend::store::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
+            crate::accounts::store::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
                 .await
                 .map_err(AppError::Store)?
                 .ok_or_else(|| {
@@ -71,7 +70,7 @@ impl WebBridgeService {
                         account.id
                     ))
                 })?;
-        let source = crate::backend::application::conversations::conversation_streams::load_source(
+        let source = asset_core::application::conversations::conversation_streams::load_source(
             self.kernel.pool(),
             &web_sync.source_id,
         )
@@ -116,7 +115,7 @@ impl WebBridgeService {
     }
 
     fn resolve_snapshot_dir(&self, source: &ConversationStream) -> AppResult<PathBuf> {
-        let expanded = crate::backend::infrastructure::path_utils::expand_path(&source.location)
+        let expanded = asset_core::infrastructure::path_utils::expand_path(&source.location)
             .map_err(AppError::Infra)?;
         Ok(expanded)
     }
@@ -127,14 +126,14 @@ impl WebBridgeService {
         source: &ConversationStream,
     ) -> AppResult<Vec<NormalizedConversationSession>> {
         let adapter =
-            crate::backend::application::conversations::conversation_storage::load_adapter(
+            asset_core::application::conversations::conversation_storage::load_adapter(
                 self.kernel.pool(),
                 &source.adapter_id,
             )
             .await
-            .map_err(crate::backend::application::conversations::conversation_adapters::conversation_storage_error)?;
+            .map_err(asset_core::application::conversations::conversation_adapters::conversation_storage_error)?;
         let settings = self.kernel.app_settings_value();
-        crate::backend::infrastructure::conversations::read_source_sessions_with_adapter_with_settings(
+        asset_core::infrastructure::conversations::read_source_sessions_with_adapter_with_settings(
             adapter.as_ref(),
             source,
             &settings,
@@ -150,14 +149,14 @@ impl WebBridgeService {
         source: &ConversationStream,
         sessions: &[NormalizedConversationSession],
         cursor: Option<&Value>,
-    ) -> AppResult<crate::backend::store::ConversationImportResult> {
+    ) -> AppResult<asset_core::store::ConversationImportResult> {
         let pool = self.kernel.pool();
         let _tenant_id = "default";
-        let mut tx = crate::backend::store::begin_immediate(pool)
+        let mut tx = asset_core::store::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
         let result =
-            crate::backend::store::import_web_record_sessions_sqlx_tx(&mut tx, source, sessions)
+            asset_core::store::import_web_record_sessions_sqlx_tx(&mut tx, source, sessions)
                 .await
                 .map_err(AppError::Store)?;
 
@@ -172,22 +171,22 @@ impl WebBridgeService {
             config.insert("web_sync_cursor".to_string(), cursor.clone());
             updated.config_json = Some(Value::Object(config).to_string());
             updated.updated_at = Utc::now().to_rfc3339();
-            crate::backend::store::upsert_conversation_stream_sqlx_tx(&mut tx, &updated)
+            asset_core::store::upsert_conversation_stream_sqlx_tx(&mut tx, &updated)
                 .await
                 .map_err(AppError::Store)?;
         }
         let now = Utc::now().to_rfc3339();
         if let Some(mut config) =
-            crate::backend::store::load_web_sync_config_sqlx_tx(&mut tx, account_id)
+            crate::accounts::store::load_web_sync_config_tx(&mut tx, account_id)
                 .await
                 .map_err(AppError::Store)?
         {
             config.last_synced_at = Some(now.clone());
-            crate::backend::store::update_web_sync_config_sqlx_tx(&mut tx, &config)
+            crate::accounts::store::update_web_sync_config_tx(&mut tx, &config)
                 .await
                 .map_err(AppError::Store)?;
         }
-        if let Some(mut account) = crate::backend::store::load_account_sqlx_tx(&mut tx, account_id)
+        if let Some(mut account) = crate::accounts::store::load_account_tx(&mut tx, account_id)
             .await
             .map_err(AppError::Store)?
         {
@@ -197,13 +196,13 @@ impl WebBridgeService {
                 account.last_error_message = None;
                 account.last_verified_at = Some(now.clone());
                 account.updated_at = now;
-                crate::backend::store::update_account_sqlx_tx(&mut tx, &account)
+                crate::accounts::store::update_account_tx(&mut tx, &account)
                     .await
                     .map_err(AppError::Store)?;
             }
         }
         // 一个逻辑写一次 bump：账号域与会话域在同一个事务里一起推进。
-        crate::backend::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+        asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;

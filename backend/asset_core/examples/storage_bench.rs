@@ -599,7 +599,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = open_migrated_database_with_hooks(
         &args.db,
         DatabasePoolProfile::ResidentHost,
-        &[&ConversationsMigrationHook],
+        &[&ConversationsMigrationHook::default()],
     )
     .await?;
     let read_pool = db.read_pool();

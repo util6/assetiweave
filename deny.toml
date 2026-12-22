@@ -30,6 +30,7 @@ deny = [
     { crate = "proc_macro", reason = "Reserved Rust crate name shadows ::proc_macro (ADR-0029)" },
     { crate = "test", reason = "Reserved Rust crate name shadows ::test (ADR-0029)" },
     { crate = "brand_icons", wrappers = ["asset_service"], reason = "Only asset_service may consume brand_icons (ADR-0029)" },
+    { crate = "accounts", wrappers = ["asset_service"], reason = "Only asset_service (and later web_bridge in T13) may consume accounts (ADR-0029)" },
     { crate = "quick-xml", wrappers = ["brand_icons", "plist"], reason = "SVG XML parsing is owned exclusively by brand_icons; plist is a Tauri transitive dep (ADR-0029)" },
 ]
 

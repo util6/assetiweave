@@ -148,7 +148,7 @@ pub(crate) async fn ensure_template(cache_dir: &Path, fingerprint: &str) -> Stor
     let result = async {
         let pool = open_migrated_pool_native_with_hooks(
             &temp_path,
-            &[&crate::backend::store::conversations::ConversationsMigrationHook],
+            &[&crate::backend::store::conversations::ConversationsMigrationHook::default()],
         )
         .await?;
         pool.close().await;

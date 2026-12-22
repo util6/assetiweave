@@ -1,5 +1,5 @@
 use asset_core::application::system::TaskView;
-use asset_core::application::web_bridge::{
+use crate::web_bridge::{
     BridgeAuthError, IngestRequest, IngestResponse, PairRequest, PairResponse, PollRequest,
     PollResponse, SyncConfig, TaskResultRequest, TaskResultResponse, WebBridgePairingCodeView,
     WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncParams, WebCompanionSyncResult,

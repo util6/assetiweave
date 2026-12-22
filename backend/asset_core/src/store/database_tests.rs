@@ -9,7 +9,7 @@ use uuid::Uuid;
 async fn open_migrated_pool_native(db_path: &std::path::Path) -> StoreResult<SqlitePool> {
     super::open_migrated_pool_native_with_hooks(
         db_path,
-        &[&crate::backend::store::conversations::ConversationsMigrationHook],
+        &[&crate::backend::store::conversations::ConversationsMigrationHook::default()],
     )
     .await
 }

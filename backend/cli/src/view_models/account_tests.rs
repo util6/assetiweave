@@ -1,5 +1,5 @@
 use super::*;
-use asset_core::domain::{Account, WebSyncAccountConfig};
+use asset_service::accounts::{Account, WebSyncAccountConfig};
 
 fn sample_web_view(status: AccountStatus, last_verified_at: Option<&str>) -> AccountView {
     AccountView::new(
