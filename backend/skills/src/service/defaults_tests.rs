@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    test_support::AppService,
     domain::{
         AppKind, AssetKind, ConversationAdapter, ConversationAdapterKind,
         ConversationAdapterPackage, ConversationAdapterPackageOrigin,
@@ -8,8 +7,9 @@ use crate::{
         ConversationAdapterRuntimeGateStatus, ConversationAdapterTrustState,
         ConversationPackageUpdatePolicy, DeploymentStrategy, ProfileSafety, RuleSet, TargetProfile,
     },
-    test_support::RuntimeRole,
     store::Database,
+    test_support::AppService,
+    test_support::RuntimeRole,
 };
 use uuid::Uuid;
 
@@ -386,18 +386,15 @@ async fn normalize_conversation_paths_migrates_legacy_paths_outside_store() {
 
     let expected_install_dir =
         "@config/assetiweave/conversation-adapters/path-normalization-fixture";
-    let stored_adapter =
-        crate::store::load_conversation_adapter_sqlx(database.pool(), &adapter.id)
+    let stored_adapter = crate::store::load_conversation_adapter_sqlx(database.pool(), &adapter.id)
+        .await
+        .expect("load normalized adapter")
+        .expect("adapter exists");
+    let stored_package =
+        crate::store::load_conversation_adapter_package_sqlx(database.pool(), &package.package_id)
             .await
-            .expect("load normalized adapter")
-            .expect("adapter exists");
-    let stored_package = crate::store::load_conversation_adapter_package_sqlx(
-        database.pool(),
-        &package.package_id,
-    )
-    .await
-    .expect("load normalized package")
-    .expect("package exists");
+            .expect("load normalized package")
+            .expect("package exists");
     let stored_version = crate::store::list_conversation_adapter_package_versions_sqlx(
         database.pool(),
         &package.package_id,

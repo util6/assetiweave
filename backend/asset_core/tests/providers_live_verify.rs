@@ -66,7 +66,7 @@ use agent_providers::{
     bootstrap_control_plane, ControlPlanePaths, PathAnchors, ProviderService,
     ProviderServiceOptions, ACP_REGISTRY_SOURCE, ACP_TRUSTED_ICON_PREFIX,
 };
-use asset_core::application::conversations::card_translation::{
+use asset_service::conversations::card_translation::{
     ConversationTranslationProvider, ConversationTranslationRequest, PromptOptimizationRequest,
 };
 use asset_service::AppService;

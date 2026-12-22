@@ -1,14 +1,17 @@
 //! Application projection of prepared, application-owned built-in adapters.
 
+use crate::skills::{
+    count_rows_sqlx, load_app_shortcut_settings_sqlx, seed_skill_defaults_with_catalog,
+    TargetCatalog,
+};
+use crate::{AppHost as AppRuntime, AppService, RuntimeRole};
 use asset_core::{
     application::{AppError, AppResult},
     infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME,
-    infrastructure::runtime::RuntimeConfig,
     infrastructure::path_utils::ensure_app_library_dirs_at,
+    infrastructure::runtime::RuntimeConfig,
     store,
 };
-use crate::skills::{count_rows_sqlx, load_app_shortcut_settings_sqlx, seed_skill_defaults_with_catalog, TargetCatalog};
-use crate::{AppHost as AppRuntime, AppService, RuntimeRole};
 use std::path::PathBuf;
 
 /// Initialize the infrastructure runtime under Application-owned startup
@@ -31,8 +34,7 @@ impl AppService {
         role: RuntimeRole,
     ) -> AppResult<std::sync::Arc<AppRuntime>> {
         let defaults =
-            asset_core::infrastructure::runtime::config::RuntimeConfigDefaults::from_dirs()
-                .ok();
+            asset_core::infrastructure::runtime::config::RuntimeConfigDefaults::from_dirs().ok();
         if asset_core::infrastructure::runtime::config::is_host_production_db_path(
             &db_path,
             defaults.as_ref(),
@@ -53,6 +55,7 @@ impl AppService {
     /// the parameter exists so callers can drive startup against a scoped
     /// directory without mutating process-wide environment state.
     #[cfg(test)]
+    #[allow(dead_code)] // Only called by asset_service::bootstrap_tests, excluded from asset_core's test shim.
     pub(crate) async fn bootstrap_runtime_with_managed_root(
         db_path: PathBuf,
         role: RuntimeRole,
@@ -144,14 +147,14 @@ impl AppService {
             if let Some(target_home) = db_path.parent() {
                 let _ = asset_core::infrastructure::runtime::storage_migration::migrate_legacy_skills_library_if_needed(target_home);
             }
-            let _ = asset_core::infrastructure::search::conversation::migrate_legacy_default_search_index_dir_if_needed(&db_path);
+            let _ = crate::conversations::migrate_legacy_default_search_index_dir_if_needed(&db_path);
             purge_legacy_agent_market_cache_disk_files(&runtime_config.home_dir);
             let profile = match role {
                 RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,
                 RuntimeRole::Cli => store::DatabasePoolProfile::Cli,
             };
             let migration_hook =
-                store::conversations::ConversationsMigrationHook::with_source_id_rebind(
+                crate::conversations::ConversationsMigrationHook::with_source_id_rebind(
                     std::sync::Arc::new(crate::accounts::WebSyncSourceRebindHook),
                 );
             let db = store::open_migrated_database_with_hooks(&db_path, profile, &[&migration_hook])
@@ -162,12 +165,10 @@ impl AppService {
             // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
             // `open_migrated_pool` 内跑完（只改 id 与目录 url），这里补磁盘目录改名、
             // 本地路径列与 plugins.json 的归一化；失败会整体回滚，不阻断启动。
-            asset_core::application::conversations::legacy_plugin_ids::migrate_legacy_plugin_ids_on_startup(
+            crate::conversations::migrate_legacy_plugin_ids_on_startup(
                 &pool,
                 &runtime_config.home_dir,
-                &managed_root.join(
-                    asset_core::application::conversations::legacy_plugin_ids::PACKAGES_DIR_NAME,
-                ),
+                &managed_root.join(crate::conversations::PACKAGES_DIR_NAME),
             )
             .await;
             let _ = asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
@@ -210,13 +211,11 @@ impl AppService {
             .await?;
             // #195：遗留 `dev_override` 迁移会复制目录并计算 hash，只在启动对账执行，
             // 不再挂在租户切换的同步请求路径上（ADR-0017）。失败只 warn，不阻断启动。
-            asset_core::application::conversations::adapter_bootstrap::migrate_legacy_dev_override_packages_on_startup(&pool)
+            crate::conversations::migrate_legacy_dev_override_packages_on_startup(&pool)
                 .await;
             let managed_conversation_adapters = async {
                 tokio::task::spawn_blocking(move || {
-                    asset_core::infrastructure::conversations::discover_managed_conversation_adapters_at(
-                        &managed_root,
-                    )
+                    crate::conversations::discover_managed_conversation_adapters_at(&managed_root)
                 })
                 .await
                 .map_err(AppError::external)?
@@ -224,7 +223,11 @@ impl AppService {
             }
             .instrument(tracing::info_span!("assetiweave.bootstrap.discover_adapters"))
             .await?;
-            asset_core::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, &managed_conversation_adapters).await?;
+            crate::conversations::seed_discovered_conversation_adapters(
+                &pool,
+                &managed_conversation_adapters,
+            )
+            .await?;
             let legacy_shortcut_rows = load_app_shortcut_settings_sqlx(&pool)
                 .await?
                 .into_iter()
@@ -245,7 +248,7 @@ impl AppService {
             // SQLite `plugin_enablements` is the single declarative enablement authority.
             // Import legacy `plugins.json` once if present, otherwise seed once from
             // valid enabled adapters and mark completion so empty states stay empty.
-            asset_core::application::conversations::adapter_bootstrap::initialize_plugin_enablements_once_on_startup(
+            crate::conversations::initialize_plugin_enablements_once_on_startup(
                 &pool,
                 &runtime_config.home_dir,
             )
@@ -254,9 +257,8 @@ impl AppService {
             // 由 `model_pricing_metadata` 标记短路，只真正执行一次；纯 SQLite 小表
             // 整理，不扫目录、不触网，故不属于 ADR-0017 关注的长耗时启动任务。失败只 warn，
             // 不阻断启动（下次启动会重试）。
-            if let Err(error) = asset_core::application::conversations::
-                conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(&pool)
-                .await
+            if let Err(error) =
+                crate::conversations::ensure_pricing_ledger_calibrated_sqlx(&pool).await
             {
                 tracing::warn!(%error, "pricing ledger calibration skipped");
             }
@@ -284,7 +286,7 @@ impl AppService {
                 .await
                 .unwrap_or_else(|_| serde_json::json!({}));
             runtime.update_app_settings_value(refreshed_settings);
-            asset_core::application::conversations::adapter_bootstrap::migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
+            crate::conversations::migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
             // #410：14 位迁移已清理空邮箱的瘫痪网页账号壳（保留关联历史会话与数据流），
             // 启动阶段不再对未绑定的 web 数据流自动补建 `cookie_jar` 空壳账号，避免复活已清理壳。
             if role == RuntimeRole::ResidentHost {
@@ -308,7 +310,3 @@ fn purge_legacy_agent_market_cache_disk_files(home_dir: &std::path::Path) {
         let _ = std::fs::remove_dir_all(&target);
     }
 }
-
-#[cfg(test)]
-#[path = "bootstrap_tests.rs"]
-mod tests;

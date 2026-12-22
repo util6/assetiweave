@@ -1,4 +1,5 @@
 mod accounts;
+mod agents;
 mod brand_icons;
 mod conversations_adapters;
 mod conversations_pricing_and_ai;
@@ -6,4 +7,3 @@ mod conversations_records;
 mod memory_state;
 mod memory_workflows;
 mod web_bridge;
-mod agents;

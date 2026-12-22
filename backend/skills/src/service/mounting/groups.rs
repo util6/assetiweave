@@ -4,12 +4,12 @@ use uuid::Uuid;
 
 use super::mount_ops::*;
 use super::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::{Asset, AssetKind, SourceOrigin};
 use crate::domain::mounting::{
     ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult, AssetGroup, AssetGroupDetail,
     AssetGroupMountError, AssetGroupRules, DeploymentStrategy, SkillGroupExclusiveMountError,
 };
+use crate::service::{AppError, AppResult};
 
 #[allow(dead_code)]
 pub async fn apply_skill_group_mount_record(
@@ -35,14 +35,11 @@ where
     BeforeItem: FnMut(usize, usize, &str) -> AppResult<()>,
 {
     let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
-    let detail =
-        crate::store::load_skill_group_detail_sqlx(pool, group_id, &assets).await?;
+    let detail = crate::store::load_skill_group_detail_sqlx(pool, group_id, &assets).await?;
     let sources = crate::store::load_sources_sqlx(pool).await?;
-    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
-        pool, profile_id,
-    )
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
 
     if !detail.group.enabled {
         return Err(AppError::Validation(format!(
@@ -151,11 +148,9 @@ where
     let profile_id = &preview.profile_id;
     let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
     let sources = crate::store::load_sources_sqlx(pool).await?;
-    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
-        pool, profile_id,
-    )
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
     let asset_by_id = assets
         .iter()
         .map(|asset| (asset.id.as_str(), asset))
@@ -169,8 +164,7 @@ where
 
     for item in &preview.keep {
         if let Some(asset) = asset_by_id.get(item.asset_id.as_str()) {
-            let inspection =
-                crate::service::mounting::targeting::inspect_mount(&profile, asset)?;
+            let inspection = crate::service::mounting::targeting::inspect_mount(&profile, asset)?;
             statuses.push(asset_mount_status(&asset.id, &profile.id, inspection));
         }
     }
@@ -339,8 +333,7 @@ pub(crate) async fn try_auto_mount_added_group_members_sqlx(
         }
     }
 
-    let profiles =
-        crate::service::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
+    let profiles = crate::service::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
     let mounted_profiles: Vec<_> = profiles
         .iter()
         .filter(|profile| {

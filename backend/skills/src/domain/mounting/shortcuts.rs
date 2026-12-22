@@ -14,4 +14,3 @@ pub struct AppShortcut {
     pub accent_color: String,
     pub enabled: bool,
 }
-

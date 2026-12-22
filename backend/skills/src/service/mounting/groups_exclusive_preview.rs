@@ -2,14 +2,14 @@ use sqlx::SqlitePool;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::*;
-use crate::service::mounting::targeting::MountInspection;
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::{Asset, AssetKind, Source, SourceOrigin};
 use crate::domain::mounting::{
     AssetGroupDetail, AssetMount, DeploymentStrategy, PhysicalMountState,
     SkillGroupExclusiveMountItem, SkillGroupExclusiveMountPreview,
     SkillGroupExclusiveMountSkippedItem, TargetProfile,
 };
+use crate::service::mounting::targeting::MountInspection;
+use crate::service::{AppError, AppResult};
 
 pub async fn build_skill_group_exclusive_mount_preview_sqlx(
     pool: &SqlitePool,
@@ -23,13 +23,10 @@ pub async fn build_skill_group_exclusive_mount_preview_sqlx(
         .filter(|group_id| !group_id.is_empty())
         .map(str::to_string)
         .collect::<BTreeSet<_>>();
-    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
-        pool, profile_id,
-    )
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
-    let skill_assets =
-        crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+    let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
+    let skill_assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
     let sources = crate::store::load_sources_sqlx(pool).await?;
     let enabled_mounts =
         crate::store::load_enabled_asset_mounts_sqlx(pool, Some(profile_id)).await?;
@@ -127,8 +124,7 @@ where
 
     let mut inspections = HashMap::<String, MountInspection>::with_capacity(skill_assets.len());
     for asset in &skill_assets {
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+        let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
         inspections.insert(asset.id.clone(), inspection);
     }
 

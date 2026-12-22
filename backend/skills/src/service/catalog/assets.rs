@@ -30,8 +30,7 @@ impl SkillsService {
             )));
         }
 
-        let source_path =
-            crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
+        let source_path = crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
         if !source_path.exists() {
             return Err(AppError::NotFound(format!(
                 "asset source path does not exist: {}",
@@ -129,23 +128,18 @@ impl SkillsService {
         asset_id: &str,
         profile_id: &str,
     ) -> AppResult<AssetMount> {
-        let (asset, profile) =
-            crate::service::mounting::mounts::load_mount_asset_and_profile(
-                self.kernel.pool(),
-                asset_id,
-                profile_id,
-            )
-            .await?;
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(&profile, &asset)?;
+        let (asset, profile) = crate::service::mounting::mounts::load_mount_asset_and_profile(
+            self.kernel.pool(),
+            asset_id,
+            profile_id,
+        )
+        .await?;
+        let inspection = crate::service::mounting::targeting::inspect_mount(&profile, &asset)?;
         crate::service::mounting::mount_ops::set_asset_mount_record(
             self.kernel.pool(),
             asset_id,
             profile_id,
-            !matches!(
-                inspection.state,
-                crate::domain::PhysicalMountState::Mounted
-            ),
+            !matches!(inspection.state, crate::domain::PhysicalMountState::Mounted),
             None,
         )
         .await

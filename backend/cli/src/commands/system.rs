@@ -16,8 +16,7 @@ pub fn handle_version(
     renderer: &OutputRenderer,
 ) -> Result<()> {
     if args.check_updates {
-        let service =
-            service.expect("service must be bootstrapped for version --check-updates");
+        let service = service.expect("service must be bootstrapped for version --check-updates");
         let update_info = service.system().check_update(true, false);
         renderer.emit(CommandOutput::structured(LegacyJsonOutput::new(
             update_info,
@@ -113,11 +112,7 @@ pub fn handle_schema(args: SchemaArgs, format: OutputFormat) -> Result<()> {
     Ok(())
 }
 
-pub async fn handle_api(
-    args: ApiArgs,
-    service: &CliService,
-    format: OutputFormat,
-) -> Result<()> {
+pub async fn handle_api(args: ApiArgs, service: &CliService, format: OutputFormat) -> Result<()> {
     match args.command {
         ApiCommand::Call(c) => {
             let res = service

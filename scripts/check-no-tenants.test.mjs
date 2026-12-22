@@ -109,7 +109,7 @@ test("agent_engine and cli contract snapshot reject retired tenant symbols and p
     );
     writeTempFile(
       root,
-      "cli/internal/schema/contract.json",
+      "backend/cli/schema/contract.json",
       JSON.stringify({
         methods: ["list_public_tasks"],
         properties: { tenant_id: {}, all_tenants: {} },
@@ -121,8 +121,8 @@ test("agent_engine and cli contract snapshot reject retired tenant symbols and p
       hits.map((h) => [h.file, h.token]),
       [
         ["backend/agent_engine/src/bad.rs", "switch_tenant"],
-        ["cli/internal/schema/contract.json", "tenant_id"],
-        ["cli/internal/schema/contract.json", "all_tenants"],
+        ["backend/cli/schema/contract.json", "tenant_id"],
+        ["backend/cli/schema/contract.json", "all_tenants"],
       ],
     );
   });

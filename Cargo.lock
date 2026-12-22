@@ -335,9 +335,7 @@ dependencies = [
  "directories",
  "dirs 6.0.0",
  "flate2",
- "futures",
  "libc",
- "plugin_manager",
  "process-wrap",
  "regex",
  "reqwest",
@@ -348,8 +346,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
- "tantivy",
- "tantivy-jieba",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -363,8 +359,6 @@ dependencies = [
  "walkdir",
  "which",
  "workspace-hack",
- "zip",
- "zstd",
 ]
 
 [[package]]
@@ -381,10 +375,14 @@ dependencies = [
  "axum",
  "brand_icons",
  "chrono",
+ "conversations",
+ "dirs 6.0.0",
  "plugin_manager",
+ "rusqlite",
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "skills",
  "sqlx",
  "tempfile",
@@ -1264,6 +1262,41 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "conversations"
+version = "0.7.0"
+dependencies = [
+ "agent_contracts",
+ "asset_core",
+ "async-trait",
+ "chrono",
+ "dirs 6.0.0",
+ "flate2",
+ "futures",
+ "plugin_manager",
+ "reqwest",
+ "rusqlite",
+ "schemars 1.2.1",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tantivy",
+ "tantivy-jieba",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "walkdir",
+ "workspace-hack",
+ "zip",
+ "zstd",
+]
 
 [[package]]
 name = "convert_case"

@@ -10,12 +10,14 @@
 //! conversation list read path never triggers a sync (the desktop ResidentHost
 //! boundary).
 
-use asset_core::application::memory::UnprocessedSessionScanParams;
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSessionListParams};
-use asset_service::AppService;
-use asset_core::domain::conversations::{
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationSessionListParams,
+};
+use asset_service::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
+use asset_service::memory::UnprocessedSessionScanParams;
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;

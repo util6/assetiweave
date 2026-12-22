@@ -11,19 +11,17 @@ pub use config::RuntimeConfig;
 pub use kernel_runtime::KernelRuntime;
 pub use session_streams::*;
 pub use shutdown::{ShutdownReport, ShutdownState};
-pub use slice_runtimes::{
-    AgentsRuntime, ConversationsRuntime, MemoryRuntime, WebBridgeRuntime,
+pub use slice_runtimes::{AgentsRuntime, MemoryRuntime, WebBridgeRuntime};
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_env;
+
+#[cfg(test)]
+pub use crate::application::test_asset_service::{
+    current_process_runtime, install_process_runtime,
 };
-
-#[cfg(test)]
-pub(crate) mod test_env;
-
-#[cfg(test)]
-use slice_runtimes::{ConversationSearchResultCache, CONVERSATION_SEARCH_CACHE_LIMIT};
 #[cfg(test)]
 pub use crate::application::test_asset_service::{AppHost, AppRuntime, RuntimeRole};
-#[cfg(test)]
-pub use crate::application::test_asset_service::{current_process_runtime, install_process_runtime};
 
 #[cfg(test)]
 mod tests;

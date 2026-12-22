@@ -535,10 +535,7 @@ impl StageGuard {
                 .set_stage_progress(&self.task_id, &self.stage_id, current, total, note);
     }
 
-    pub fn set_agent_session_ref(
-        &self,
-        session_ref: Option<agent_contracts::AgentSessionRef>,
-    ) {
+    pub fn set_agent_session_ref(&self, session_ref: Option<agent_contracts::AgentSessionRef>) {
         let _ =
             self.runtime
                 .set_stage_agent_session_ref(&self.task_id, &self.stage_id, session_ref);

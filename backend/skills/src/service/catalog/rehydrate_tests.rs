@@ -1,10 +1,10 @@
-use crate::service::mounting::types::TargetProfileInput;
-use crate::service::prelude::*;
 use crate::domain::{
     AppKind, AssetKind, DeploymentStrategy, GitSyncStatus, PhysicalMountStateDto, RehydrateMode,
     RehydrateParams, SkillRemoteSource, Source, SourceKind, SourceOrigin, SourceScannerKind,
     StateDomain,
 };
+use crate::service::mounting::types::TargetProfileInput;
+use crate::service::prelude::*;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -31,18 +31,16 @@ fn run_git(dir: Option<&Path>, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
-fn init_bare_repo_with_monorepo_skills(root: &Path) -> (std::path::PathBuf, std::path::PathBuf, String) {
+fn init_bare_repo_with_monorepo_skills(
+    root: &Path,
+) -> (std::path::PathBuf, std::path::PathBuf, String) {
     let bare = root.join("remote.git");
     let seed = root.join("seed-work");
     fs::create_dir_all(&bare).unwrap();
     run_git(Some(&bare), &["init", "--bare"]);
     run_git(
         None,
-        &[
-            "clone",
-            &bare.to_string_lossy(),
-            &seed.to_string_lossy(),
-        ],
+        &["clone", &bare.to_string_lossy(), &seed.to_string_lossy()],
     );
     run_git(Some(&seed), &["checkout", "-b", "main"]);
 
@@ -50,8 +48,16 @@ fn init_bare_repo_with_monorepo_skills(root: &Path) -> (std::path::PathBuf, std:
     let beta = seed.join("packages/skills/beta");
     fs::create_dir_all(&alpha).unwrap();
     fs::create_dir_all(&beta).unwrap();
-    fs::write(alpha.join("SKILL.md"), "---\nname: alpha\ndescription: alpha v1\n---\n").unwrap();
-    fs::write(beta.join("SKILL.md"), "---\nname: beta\ndescription: beta v1\n---\n").unwrap();
+    fs::write(
+        alpha.join("SKILL.md"),
+        "---\nname: alpha\ndescription: alpha v1\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        beta.join("SKILL.md"),
+        "---\nname: beta\ndescription: beta v1\n---\n",
+    )
+    .unwrap();
 
     run_git(Some(&seed), &["add", "."]);
     run_git(Some(&seed), &["commit", "-m", "initial skills"]);
@@ -125,12 +131,9 @@ async fn git_repo_metadata_persisted_backfilled_and_idempotent() {
     .unwrap();
 
     let catalog = service.runtime.target_catalog();
-    crate::service::defaults::seed_skill_defaults_with_catalog(
-        service.db.pool(),
-        catalog.as_ref(),
-    )
-    .await
-    .expect("first startup backfill");
+    crate::service::defaults::seed_skill_defaults_with_catalog(service.db.pool(), catalog.as_ref())
+        .await
+        .expect("first startup backfill");
 
     let backfilled = crate::store::load_source_sqlx(service.db.pool(), "git-mono")
         .await
@@ -147,12 +150,9 @@ async fn git_repo_metadata_persisted_backfilled_and_idempotent() {
         .await
         .unwrap()
         .revision(StateDomain::Skills);
-    crate::service::defaults::seed_skill_defaults_with_catalog(
-        service.db.pool(),
-        catalog.as_ref(),
-    )
-    .await
-    .expect("second startup zero-write");
+    crate::service::defaults::seed_skill_defaults_with_catalog(service.db.pool(), catalog.as_ref())
+        .await
+        .expect("second startup zero-write");
     let rev_after = crate::store::load_state_revisions_sqlx(service.db.pool())
         .await
         .unwrap()
@@ -248,8 +248,16 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
             target_provider_id: Some("antigravity".to_string()),
             target_paths: Some(vec![root.join("ag-skills").to_string_lossy().to_string()]),
             deployment_strategy: Some(DeploymentStrategy::ManifestReference),
-            manifest_path: Some(root.join("ag-cfg/skills.json").to_string_lossy().to_string()),
-            projection_path: Some(root.join("proj/ag.skills.json").to_string_lossy().to_string()),
+            manifest_path: Some(
+                root.join("ag-cfg/skills.json")
+                    .to_string_lossy()
+                    .to_string(),
+            ),
+            projection_path: Some(
+                root.join("proj/ag.skills.json")
+                    .to_string_lossy()
+                    .to_string(),
+            ),
             ..Default::default()
         })
         .await
@@ -260,7 +268,10 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
             name: "Codex Test".to_string(),
             app_kind: Some(AppKind::Codex),
             target_provider_id: Some("codex".to_string()),
-            target_paths: Some(vec![root.join("codex-skills").to_string_lossy().to_string()]),
+            target_paths: Some(vec![root
+                .join("codex-skills")
+                .to_string_lossy()
+                .to_string()]),
             deployment_strategy: Some(DeploymentStrategy::SymlinkToSource),
             ..Default::default()
         })
@@ -295,14 +306,20 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
     fs::remove_file(root.join("proj/ag.skills.json")).unwrap();
 
     // Full scan & refresh must NOT delete source/skills/mounts/groups; marks missing_local
-    service.scan_skill_sources().await.expect("scan with missing_local");
+    service
+        .scan_skill_sources()
+        .await
+        .expect("scan with missing_local");
     service.refresh_recorded_assets().await.expect("refresh");
 
     let missing_source = crate::store::load_source_sqlx(service.db.pool(), "git-mono")
         .await
         .unwrap()
         .expect("source must remain");
-    assert_eq!(missing_source.git_sync_status, Some(GitSyncStatus::MissingLocal));
+    assert_eq!(
+        missing_source.git_sync_status,
+        Some(GitSyncStatus::MissingLocal)
+    );
     assert_eq!(
         missing_source.git_remote_url.as_deref(),
         Some(bare.to_string_lossy().as_ref())
@@ -313,12 +330,14 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
         .unwrap();
     assert!(preserved_assets.iter().any(|a| a.id == alpha.id));
     assert!(preserved_assets.iter().any(|a| a.id == beta.id));
-    let preserved_mounts =
-        crate::store::load_enabled_asset_mounts_sqlx(service.db.pool(), None)
-            .await
-            .unwrap();
+    let preserved_mounts = crate::store::load_enabled_asset_mounts_sqlx(service.db.pool(), None)
+        .await
+        .unwrap();
     assert_eq!(preserved_mounts.len(), 2);
-    let group_detail = service.get_skill_group(group.group.id.clone()).await.unwrap();
+    let group_detail = service
+        .get_skill_group(group.group.id.clone())
+        .await
+        .unwrap();
     assert_eq!(group_detail.members.len(), 1);
     assert_eq!(group_detail.members[0].asset_id, alpha.id);
 
@@ -334,7 +353,10 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
         .expect("rehydrate commit sha");
     assert_eq!(res_sha.sources.len(), 1);
     assert_eq!(res_sha.sources[0].action, "cloned");
-    assert_eq!(res_sha.sources[0].checked_out_sha.as_deref(), Some(sha1.as_str()));
+    assert_eq!(
+        res_sha.sources[0].checked_out_sha.as_deref(),
+        Some(sha1.as_str())
+    );
     assert_eq!(run_git(Some(&checkout), &["rev-parse", "HEAD"]), sha1);
 
     let after_sha_assets = service.scan_skill_sources().await.unwrap();
@@ -381,12 +403,16 @@ async fn missing_local_preserves_intents_and_rehydrate_restores_ids_and_targets(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rehydrate_restores_missing_loose_skill_upstream_and_mounts() {
-    let root = std::env::temp_dir().join(format!("assetiweave-upstream-rehydrate-{}", Uuid::new_v4()));
+    let root =
+        std::env::temp_dir().join(format!("assetiweave-upstream-rehydrate-{}", Uuid::new_v4()));
     let bare = root.join("gamma.git");
     let seed = root.join("gamma-seed");
     fs::create_dir_all(&bare).unwrap();
     run_git(Some(&bare), &["init", "--bare"]);
-    run_git(None, &["clone", &bare.to_string_lossy(), &seed.to_string_lossy()]);
+    run_git(
+        None,
+        &["clone", &bare.to_string_lossy(), &seed.to_string_lossy()],
+    );
     run_git(Some(&seed), &["checkout", "-b", "main"]);
     fs::create_dir_all(seed.join("skills/gamma")).unwrap();
     fs::write(
@@ -443,7 +469,9 @@ async fn rehydrate_restores_missing_loose_skill_upstream_and_mounts() {
     let scanned = service.scan_skill_sources().await.expect("scan lib");
     let gamma_asset = scanned
         .into_iter()
-        .find(|item| item.asset.source_id == lib_source.id && item.asset.effective_slug() == "gamma")
+        .find(|item| {
+            item.asset.source_id == lib_source.id && item.asset.effective_slug() == "gamma"
+        })
         .expect("scanned gamma skill")
         .asset;
     crate::store::upsert_skill_remote_source_sqlx(
@@ -473,7 +501,10 @@ async fn rehydrate_restores_missing_loose_skill_upstream_and_mounts() {
             name: "Codex".to_string(),
             app_kind: Some(AppKind::Codex),
             target_provider_id: Some("codex".to_string()),
-            target_paths: Some(vec![root.join("codex-skills").to_string_lossy().to_string()]),
+            target_paths: Some(vec![root
+                .join("codex-skills")
+                .to_string_lossy()
+                .to_string()]),
             deployment_strategy: Some(DeploymentStrategy::SymlinkToSource),
             ..Default::default()
         })

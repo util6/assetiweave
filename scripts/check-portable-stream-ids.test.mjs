@@ -20,7 +20,7 @@ pub async fn upsert_conversation_stream_sqlx(pool: &SqlitePool, stream: &Convers
     validate_portable_stream_id(&stream.id)?;
     Ok(())
 }
-pub async fn upsert_conversation_stream_sqlx_tx(tx: &mut Transaction<'_, Sqlite>, stream: &ConversationStream) -> StoreResult<()> {
+pub async fn upsert_conversation_stream_tx(conn: &mut sqlx::SqliteConnection, stream: &ConversationStream, os_usernames: &[&str]) -> StoreResult<()> {
     validate_portable_stream_id(&stream.id)?;
     Ok(())
 }
@@ -28,7 +28,7 @@ pub async fn upsert_conversation_stream_sqlx_tx(tx: &mut Transaction<'_, Sqlite>
 
 test("passes for clean codebase and validated streams.rs", () => {
   const root = makeFixture({
-    "backend/asset_core/src/store/conversations/conversation_repo/streams.rs":
+    "backend/conversations/src/store/conversation_repo/streams.rs":
       VALID_STREAMS,
     "backend/asset_core/src/example.rs":
       'let source_id = "chatgpt-web-export";\n',
@@ -42,13 +42,13 @@ test("passes for clean codebase and validated streams.rs", () => {
 
 test("rejects polluted chatgpt-web-users- literal and host-path interpolation", () => {
   const root = makeFixture({
-    "backend/asset_core/src/store/conversations/conversation_repo/streams.rs":
+    "backend/conversations/src/store/conversation_repo/streams.rs":
       VALID_STREAMS,
     "backend/asset_core/src/bad_a.rs":
       'const S: &str = "chatgpt-web-users-util6-foo";\n',
     "builtin-assets/adapters/bad_b.mjs":
       "const source_id = `export-${homedir()}`;\n",
-    "backend/asset_core/src/domain/conversations/stream_id.rs":
+    "backend/conversations/src/domain/stream_id.rs":
       'const ALLOW: &str = "chatgpt-web-users-legacy";\n',
   });
   try {
@@ -63,9 +63,9 @@ test("rejects polluted chatgpt-web-users- literal and host-path interpolation", 
 
 test("rejects missing validate_portable_stream_id in streams.rs", () => {
   const root = makeFixture({
-    "backend/asset_core/src/store/conversations/conversation_repo/streams.rs": `
+    "backend/conversations/src/store/conversation_repo/streams.rs": `
 pub async fn upsert_conversation_stream_sqlx() { validate_portable_stream_id(&x); }
-pub async fn upsert_conversation_stream_sqlx_tx() { /* missing */ }
+pub async fn upsert_conversation_stream_tx() { /* missing */ }
 `,
   });
   try {

@@ -1,3 +1,6 @@
+#[cfg(any(test, feature = "test-support"))]
+pub use super::database_pool::connect_pool;
+#[cfg(not(any(test, feature = "test-support")))]
 pub(super) use super::database_pool::connect_pool;
 use super::database_pool::run_optimizer_pragma;
 pub use super::database_pool::{
@@ -8,12 +11,22 @@ use crate::backend::store::{StoreError, StoreResult};
 use sqlx::{migrate::Migrator, AssertSqlSafe, Row, SqlitePool};
 use std::path::Path;
 
+#[cfg(any(test, feature = "test-support"))]
+pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+#[cfg(not(any(test, feature = "test-support")))]
 pub(super) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 pub type MigrationHookFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = StoreResult<bool>> + Send + 'a>>;
 
 pub trait MigrationHook: Send + Sync {
+    /// Stable cache key identifying this hook's deterministic effect on a freshly
+    /// migrated empty database. Returning `None` opts out of the test SQLite
+    /// template cache so the native migration + hook path runs directly.
+    fn template_cache_key(&self) -> Option<&'static str> {
+        None
+    }
+
     fn before_migrate<'a>(
         &'a self,
         _db_path: &'a Path,
@@ -29,6 +42,19 @@ pub trait MigrationHook: Send + Sync {
     ) -> MigrationHookFuture<'a> {
         Box::pin(async { Ok(false) })
     }
+}
+
+/// Hook invoked inside the conversations convergence transaction after polluted
+/// ChatGPT web source ids are normalized, so other slices (such as `accounts`)
+/// can rebind their own rows atomically without coupling slices together.
+#[async_trait::async_trait]
+pub trait SourceIdRebindHook: Send + Sync {
+    async fn on_chatgpt_sources_rebound(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        old_source_ids: &std::collections::HashSet<String>,
+        canonical_source_id: &str,
+    ) -> StoreResult<()>;
 }
 
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
@@ -47,7 +73,9 @@ pub async fn open_migrated_pool_with_hooks(
     hooks: &[&dyn MigrationHook],
 ) -> StoreResult<SqlitePool> {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(pool) = super::test_support::try_open_template_pool(db_path).await? {
+    if let Some(pool) =
+        super::test_support::try_open_template_pool_with_hooks(db_path, hooks).await?
+    {
         return Ok(pool);
     }
     open_migrated_pool_native_with_hooks(db_path, hooks).await
@@ -132,12 +160,11 @@ pub(super) async fn run_migrations_and_repairs(
     Ok(())
 }
 
-
 async fn is_untracked_legacy_database(pool: &SqlitePool) -> StoreResult<bool> {
     Ok(table_exists(pool, "sources").await? && !table_exists(pool, "_sqlx_migrations").await?)
 }
 
-pub(crate) async fn table_exists(pool: &SqlitePool, table: &str) -> StoreResult<bool> {
+pub async fn table_exists(pool: &SqlitePool, table: &str) -> StoreResult<bool> {
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?")
             .bind(table)
@@ -400,11 +427,7 @@ async fn repair_known_modified_cleanup_util6_orphans_migration(
     Ok(())
 }
 
-pub(crate) async fn column_exists(
-    pool: &SqlitePool,
-    table: &str,
-    column: &str,
-) -> StoreResult<bool> {
+pub async fn column_exists(pool: &SqlitePool, table: &str, column: &str) -> StoreResult<bool> {
     let statement = format!("PRAGMA table_info({table})");
     let rows = sqlx::query(AssertSqlSafe(statement))
         .fetch_all(pool)

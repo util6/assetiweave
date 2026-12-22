@@ -10,7 +10,7 @@
 //!
 //! HTTP 204（长轮询超时空闲）是唯一不带信封的响应。
 
-use asset_core::domain::NormalizedConversationSession;
+use crate::conversations::NormalizedConversationSession;
 use asset_core::infrastructure::web_bridge::{CompanionSiteReport, CompanionSyncTask};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

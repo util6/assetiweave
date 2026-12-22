@@ -1,11 +1,12 @@
+use crate::AppService;
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary, AiBusinessSlot,
     ModelDescriptor,
 };
-use asset_core::application::agents::{AgentConnectionCheckRequest, AgentModelsRequest};
 use asset_core::application::agents::ai_bindings::{
     bindings_view, resolve_binding, AiBusinessBindingsView, ResolvedAiBinding,
 };
+use asset_core::application::agents::{AgentConnectionCheckRequest, AgentModelsRequest};
 use asset_core::application::{AppError, AppResult};
 use asset_core::domain::agents::{
     AgentCatalogEntry, AgentConnectionCheckMode, AgentId, DeclaredAgentCapabilities,
@@ -13,7 +14,6 @@ use asset_core::domain::agents::{
 use asset_core::infrastructure::agent_execution::{
     AgentConnectionResult, AgentModelOption, AgentModelsResult,
 };
-use crate::AppService;
 
 fn parse_agent_id(value: String) -> AppResult<AgentId> {
     match AgentId::parse(value) {
@@ -127,7 +127,6 @@ impl AppService {
     }
 }
 
-
 fn catalog_entry_from_target(target: AgentTargetSummary) -> AgentCatalogEntry {
     AgentCatalogEntry {
         id: target.target_id,
@@ -168,4 +167,3 @@ fn model_option_from_descriptor(model: &ModelDescriptor) -> AgentModelOption {
         description: model.badge.clone(),
     }
 }
-

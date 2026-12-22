@@ -1,9 +1,9 @@
-use crate::service::mounting::types::TargetProfileInput;
-use crate::service::prelude::*;
 use crate::domain::{
     AppKind, AssetKind, DeploymentStrategy, PhysicalMountStateDto, Source, SourceKind,
     SourceOrigin, SourceScannerKind, StateDomain, TargetScope,
 };
+use crate::service::mounting::types::TargetProfileInput;
+use crate::service::prelude::*;
 use serde_json::Value;
 use std::fs;
 use uuid::Uuid;
@@ -60,18 +60,12 @@ async fn batch_mount_25_skills_and_exclusive_switch_use_single_tx_and_single_rec
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    crate::store::upsert_source_sqlx(
-        service.db.pool(),
-        &fixture_source("src-main", &src_dir),
-    )
-    .await
-    .unwrap();
-    crate::store::upsert_source_sqlx(
-        service.db.pool(),
-        &fixture_source("src-alt", &src_alt_dir),
-    )
-    .await
-    .unwrap();
+    crate::store::upsert_source_sqlx(service.db.pool(), &fixture_source("src-main", &src_dir))
+        .await
+        .unwrap();
+    crate::store::upsert_source_sqlx(service.db.pool(), &fixture_source("src-alt", &src_alt_dir))
+        .await
+        .unwrap();
 
     let catalog = service.scan_skill_sources().await.unwrap();
     let main_assets: Vec<Asset> = catalog
@@ -109,7 +103,10 @@ async fn batch_mount_25_skills_and_exclusive_switch_use_single_tx_and_single_rec
             name: "Codex Batch".to_string(),
             app_kind: Some(AppKind::Codex),
             target_provider_id: Some("codex".to_string()),
-            target_paths: Some(vec![root.join("codex-skills").to_string_lossy().to_string()]),
+            target_paths: Some(vec![root
+                .join("codex-skills")
+                .to_string_lossy()
+                .to_string()]),
             deployment_strategy: Some(DeploymentStrategy::SymlinkToSource),
             ..Default::default()
         })
@@ -233,12 +230,9 @@ async fn workspace_scoped_targets_mount_and_clean_unmount() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    crate::store::upsert_source_sqlx(
-        service.db.pool(),
-        &fixture_source("src-ws", &src_dir),
-    )
-    .await
-    .unwrap();
+    crate::store::upsert_source_sqlx(service.db.pool(), &fixture_source("src-ws", &src_dir))
+        .await
+        .unwrap();
     let catalog = service.scan_skill_sources().await.unwrap();
     let alpha = catalog
         .iter()
@@ -323,10 +317,7 @@ async fn workspace_scoped_targets_mount_and_clean_unmount() {
     // Unmount all from workspace targets -> project dirs become clean, global untouched
     service
         .unmount_all_managed_skill_mounts(
-            vec![
-                ws_manifest_target.id.clone(),
-                ws_symlink_target.id.clone(),
-            ],
+            vec![ws_manifest_target.id.clone(), ws_symlink_target.id.clone()],
             false,
             true,
         )

@@ -2,8 +2,13 @@ use asset_service::AppService;
 use std::io::{IsTerminal, Write};
 
 use anyhow::{Context, Result};
-use asset_core::application::{ConversationAdapterPackageInspectParams, ConversationAdapterWorkspaceUpgradeParams, ConversationCardGetParams, ConversationCleanupCandidateParams, ConversationDataAuditParams, ConversationDataRepairParams, ConversationDataRollbackParams, ConversationOutlineParams, ConversationSyncMode, ConversationSyncParams};
-use asset_core::domain::conversations::ConversationCardDetail;
+use asset_service::conversations::ConversationCardDetail;
+use asset_service::conversations::{
+    ConversationAdapterPackageInspectParams, ConversationAdapterWorkspaceUpgradeParams,
+    ConversationCardGetParams, ConversationCleanupCandidateParams, ConversationDataAuditParams,
+    ConversationDataRepairParams, ConversationDataRollbackParams, ConversationOutlineParams,
+    ConversationSyncMode, ConversationSyncParams,
+};
 use serde_json::Value;
 
 use crate::args::conversation::{
@@ -150,7 +155,7 @@ impl<'a> ConversationOperations<'a> {
     pub async fn list_cleanup_candidates(
         &self,
         args: &ConversationDataCandidatesArgs,
-    ) -> Result<asset_core::application::ConversationCleanupCandidateReport> {
+    ) -> Result<asset_service::conversations::ConversationCleanupCandidateReport> {
         let params = ConversationCleanupCandidateParams {
             source_id: args.source.clone(),
             categories: args.category.clone(),
@@ -168,8 +173,8 @@ impl<'a> ConversationOperations<'a> {
     pub async fn cleanup_conversations(
         &self,
         args: &ConversationDataCleanupArgs,
-    ) -> Result<asset_core::application::ConversationCleanupReport> {
-        let params = asset_core::application::ConversationCleanupParams {
+    ) -> Result<asset_service::conversations::ConversationCleanupReport> {
+        let params = asset_service::conversations::ConversationCleanupParams {
             session_ids: args.session.clone(),
             categories: args.category.clone(),
             source_id: args.source.clone(),
@@ -188,8 +193,8 @@ impl<'a> ConversationOperations<'a> {
     pub async fn merge_conversation_database(
         &self,
         args: &crate::args::conversation::ConversationDataMergeArgs,
-    ) -> Result<asset_core::application::ConversationDatabaseMergeReport> {
-        let params = asset_core::application::ConversationDatabaseMergeParams {
+    ) -> Result<asset_service::conversations::ConversationDatabaseMergeReport> {
+        let params = asset_service::conversations::ConversationDatabaseMergeParams {
             peer_db_path: args.peer_db.clone(),
             dry_run: args.dry_run,
             yes: args.yes,
@@ -250,7 +255,7 @@ impl<'a> ConversationOperations<'a> {
     pub async fn get_outline(
         &self,
         id: String,
-        detail_level: asset_core::domain::conversations::outline::ConversationOutlineDetailLevel,
+        detail_level: asset_service::conversations::ConversationOutlineDetailLevel,
         layer: Option<String>,
     ) -> Result<Value> {
         let params = ConversationOutlineParams {
@@ -269,7 +274,7 @@ impl<'a> ConversationOperations<'a> {
     pub async fn get_outlines(
         &self,
         ids: Vec<String>,
-        detail_level: asset_core::domain::conversations::outline::ConversationOutlineDetailLevel,
+        detail_level: asset_service::conversations::ConversationOutlineDetailLevel,
         layer: Option<String>,
     ) -> Result<Value> {
         let outline = self
@@ -310,7 +315,7 @@ impl<'a> ConversationOperations<'a> {
     ) -> Result<Value> {
         self.app_service
             .unregister_conversation_adapter(
-                asset_core::application::ConversationAdapterUnregisterParams {
+                asset_service::conversations::ConversationAdapterUnregisterParams {
                     adapter_id,
                     dry_run,
                     yes,
@@ -329,7 +334,7 @@ impl<'a> ConversationOperations<'a> {
         &self,
         adapter_id: String,
         enabled: bool,
-    ) -> Result<asset_core::application::ConversationAdapterEnablement> {
+    ) -> Result<asset_service::conversations::ConversationAdapterEnablement> {
         self.app_service
             .set_conversation_adapter_enabled(&adapter_id, enabled)
             .await
@@ -358,8 +363,8 @@ impl CliService {
     pub async fn search_conversations(
         &self,
         request: ConversationSearchCliRequest,
-    ) -> Result<asset_core::application::ConversationSearchResult> {
-        let params = asset_core::application::ConversationSearchParams {
+    ) -> Result<asset_service::conversations::ConversationSearchResult> {
+        let params = asset_service::conversations::ConversationSearchParams {
             record_kind: None,
             adapter_id: None,
             source_id: None,
@@ -388,7 +393,7 @@ impl CliService {
         &self,
         args: &crate::args::conversation::ConversationListArgs,
         since: Option<String>,
-    ) -> Result<Vec<asset_core::domain::conversations::ConversationSessionListItem>> {
+    ) -> Result<Vec<asset_service::conversations::ConversationSessionListItem>> {
         let project_path = if args.current_project {
             std::env::current_dir()
                 .ok()
@@ -396,7 +401,7 @@ impl CliService {
         } else {
             args.project.clone()
         };
-        let base_params = asset_core::application::ConversationSessionListParams {
+        let base_params = asset_service::conversations::ConversationSessionListParams {
             adapter_id: args.adapter.clone(),
             source_id: None,
             query: args.query.clone(),
@@ -423,7 +428,7 @@ impl CliService {
         // 未处理过滤与分页顺序由后端统一收口（过滤在分页之前完成）。
         self.app_service
             .list_unprocessed_conversation_sessions(
-                asset_core::application::memory::UnprocessedSessionScanParams {
+                asset_service::memory::UnprocessedSessionScanParams {
                     list: base_params,
                     limit: args.limit,
                     offset: args.offset,
@@ -435,7 +440,7 @@ impl CliService {
 
     pub async fn list_conversation_adapters(
         &self,
-    ) -> Result<Vec<asset_core::domain::conversations::ConversationAdapter>> {
+    ) -> Result<Vec<asset_service::conversations::ConversationAdapter>> {
         self.app_service
             .list_conversation_adapters()
             .await

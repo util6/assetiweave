@@ -1,7 +1,10 @@
-use asset_service::AppService;
 use anyhow::{Context, Result};
-use asset_core::application::{MemoryRecentQueryParams};
-use asset_core::domain::{LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, RecentMemoryStatus, TopicEvolutionCommitPayload};
+use asset_core::domain::{
+    LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, RecentMemoryStatus,
+    TopicEvolutionCommitPayload,
+};
+use asset_service::memory::MemoryRecentQueryParams;
+use asset_service::AppService;
 use serde_json::Value;
 
 pub struct MemoryOperations<'a> {
@@ -40,7 +43,7 @@ impl<'a> MemoryOperations<'a> {
     pub async fn get_state(&self, project: Option<String>) -> Result<Value> {
         if let Some(raw_slug) = project {
             let slug = if raw_slug.contains('/') || raw_slug.contains('\\') {
-                asset_core::application::memory::project_path_to_slug(&raw_slug)
+                asset_service::memory::project_path_to_slug(&raw_slug)
             } else {
                 raw_slug
             };
@@ -100,11 +103,14 @@ impl<'a> MemoryOperations<'a> {
         if trimmed.len() == 36 && trimmed.contains('-') {
             return trimmed.to_string();
         }
-        let params = asset_core::application::ConversationOutlineParams::new(trimmed.to_string());
+        let params =
+            asset_service::conversations::ConversationOutlineParams::new(trimmed.to_string());
         if let Ok(outline) = self.app_service.get_conversation_outline(params).await {
             match outline {
-                asset_core::domain::ConversationOutline::Session(s) => return s.session_id,
-                asset_core::domain::ConversationOutline::Turn(t) => return t.session_id,
+                asset_service::conversations::ConversationOutline::Session(s) => {
+                    return s.session_id
+                }
+                asset_service::conversations::ConversationOutline::Turn(t) => return t.session_id,
                 _ => {}
             }
         }

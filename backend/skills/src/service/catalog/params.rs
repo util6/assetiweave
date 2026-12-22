@@ -1,5 +1,5 @@
-use crate::service::mounting::SourceInput;
 use crate::domain::{AssetKind, Source};
+use crate::service::mounting::SourceInput;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

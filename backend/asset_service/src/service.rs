@@ -1,12 +1,12 @@
-use asset_core::application::prelude::*;
 use crate::accounts::AccountsService;
-use crate::skills::SkillsService;
-use asset_core::application::conversations::ConversationsService;
-use asset_core::application::memory::MemoryService;
 use crate::brand_icons::BrandIconsService;
+use crate::conversations::ConversationsService;
+use crate::memory::MemoryService;
+use crate::skills::SkillsService;
 use crate::web_bridge::WebBridgeService;
-use asset_core::infrastructure::runtime::KernelRuntime;
 use crate::AppHost;
+use asset_core::application::prelude::*;
+use asset_core::infrastructure::runtime::KernelRuntime;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -58,24 +58,16 @@ impl AppService {
     }
 
     pub fn start_session_memory_coordinator(&self) {
-        asset_core::application::memory::session_coordinator::start_session_memory_coordinator(
-            self.memory.clone(),
-        );
+        crate::memory::session_coordinator::start_session_memory_coordinator(self.memory.clone());
     }
 
     pub async fn start_local_web_bridge(&self) {
-        crate::web_bridge::start_local_web_bridge(Arc::new(
-            self.web_bridge.clone(),
-        ))
-        .await;
+        crate::web_bridge::start_local_web_bridge(Arc::new(self.web_bridge.clone())).await;
     }
 
     pub async fn start_local_web_bridge_on_port(&self, port: u16) {
-        crate::web_bridge::start_local_web_bridge_on_port(
-            Arc::new(self.web_bridge.clone()),
-            port,
-        )
-        .await;
+        crate::web_bridge::start_local_web_bridge_on_port(Arc::new(self.web_bridge.clone()), port)
+            .await;
     }
 
     /// 记忆存储的唯一构造入口，委托至 [`MemoryService::memory_storage`]。
@@ -114,9 +106,7 @@ impl AppService {
         } else {
             Ok(
                 asset_core::application::agents::AgentSessionGetResult::Unavailable(
-                    asset_core::application::agents::AgentSessionUnavailableView::new(
-                        session_ref,
-                    ),
+                    asset_core::application::agents::AgentSessionUnavailableView::new(session_ref),
                 ),
             )
         }

@@ -5,8 +5,7 @@ use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::domain::{
-    MigrateTargetToManifestResult, PhysicalMountStateDto, SkillDoctorReport,
-    TargetReconcileResult,
+    MigrateTargetToManifestResult, PhysicalMountStateDto, SkillDoctorReport, TargetReconcileResult,
 };
 
 #[tauri::command]
@@ -171,7 +170,11 @@ pub(crate) async fn reconcile_target(
 ) -> RuntimeAppResult<Vec<TargetReconcileResult>> {
     let dry_run = dry_run.unwrap_or(false);
     let service = AppService::from_runtime(&state.runtime);
-    if let Some(id) = target_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+    if let Some(id) = target_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
         Ok(vec![service.reconcile_target(id, dry_run).await?])
     } else {
         service.reconcile_all_targets(dry_run).await

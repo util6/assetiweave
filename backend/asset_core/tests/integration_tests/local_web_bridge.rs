@@ -5,9 +5,11 @@
 //! 上启动桥接服务，然后只用 HTTP 线级协议与 SQLite 断言行为。
 
 use asset_service::accounts::AccountSetEnabledParams;
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSearchParams};
+use asset_service::conversations::ConversationAdapterPackageOrigin;
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationSearchParams,
+};
 use asset_service::AppService;
-use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
 use asset_service::{AppHost as AppRuntime, RuntimeRole};
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -478,7 +480,7 @@ async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() 
     let process_parts: usize = doc_rows
         .iter()
         .map(|row| {
-            asset_core::store::conversations::three_tier::decode_turn_doc_row(row)
+            asset_service::conversations::decode_turn_doc_row(row)
                 .expect("decode web turn doc")
                 .parts
                 .iter()
@@ -493,7 +495,7 @@ async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() 
     let answered_turns: usize = qa_rows
         .iter()
         .filter(|row| {
-            asset_core::store::conversations::three_tier::decode_turn_qa_row(row)
+            asset_service::conversations::decode_turn_qa_row(row)
                 .expect("decode web turn qa")
                 .r
                 .is_some_and(|r| !r.is_empty())
@@ -693,10 +695,10 @@ async fn migration_upgrades_non_empty_accounts_and_preserves_all_history() {
         .execute(pool)
         .await
         .expect("insert legacy stream");
-        asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+        asset_service::conversations::test_support::seed_three_tier_session_sqlx(
             pool,
-            &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
-                kind: asset_core::domain::ConversationRecordKind::Web,
+            &asset_service::conversations::test_support::SeedSessionRow {
+                kind: asset_service::conversations::ConversationRecordKind::Web,
                 id_hint: &format!("{id}-session"),
                 source_id,
                 adapter_id: "gemini-web",
@@ -962,10 +964,10 @@ async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells()
         .execute(pool)
         .await
         .expect("insert zombie stream");
-        asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+        asset_service::conversations::test_support::seed_three_tier_session_sqlx(
             pool,
-            &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
-                kind: asset_core::domain::ConversationRecordKind::Web,
+            &asset_service::conversations::test_support::SeedSessionRow {
+                kind: asset_service::conversations::ConversationRecordKind::Web,
                 id_hint: "zombie-session",
                 source_id: "zombie-stream",
                 adapter_id: "gemini-web",
@@ -1541,7 +1543,7 @@ process.exit(0);
     let process_parts: usize = doc_rows
         .iter()
         .map(|row| {
-            asset_core::store::conversations::three_tier::decode_turn_doc_row(row)
+            asset_service::conversations::decode_turn_doc_row(row)
                 .expect("decode web turn doc")
                 .parts
                 .iter()

@@ -218,7 +218,10 @@ pub fn compute_skill_metadata(skill_dir: Option<&Path>, raw: &str) -> SkillMetad
     let normalized = normalize_markdown_text(raw);
     let entry_lines = normalized.lines().count() as u64;
     let (has_scripts, has_references) = match skill_dir {
-        Some(dir) if dir.is_dir() => (dir.join("scripts").is_dir(), dir.join("references").is_dir()),
+        Some(dir) if dir.is_dir() => (
+            dir.join("scripts").is_dir(),
+            dir.join("references").is_dir(),
+        ),
         _ => (false, false),
     };
 
@@ -355,7 +358,9 @@ fn fold_yaml_block_lines(lines: &[&str]) -> String {
 }
 
 fn leading_spaces(line: &str) -> usize {
-    line.bytes().take_while(|b| *b == b' ' || *b == b'\t').count()
+    line.bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .count()
 }
 
 fn strip_yaml_inline_comment(input: &str) -> &str {

@@ -12,7 +12,7 @@
 //! and keep using the native migration path in
 //! `database::open_migrated_pool_native`.
 
-use super::database::{open_migrated_pool_native_with_hooks, MIGRATOR};
+use super::database::{open_migrated_pool_native_with_hooks, MigrationHook, MIGRATOR};
 use crate::backend::store::{StoreError, StoreResult};
 use sqlx::SqlitePool;
 #[cfg(test)]
@@ -31,11 +31,19 @@ use uuid::Uuid;
 /// Directory name under the OS temp directory that holds cached templates.
 pub(crate) const TEMPLATE_CACHE_DIR_NAME: &str = "assetiweave-test-sqlite-templates";
 
-const FINGERPRINT_PREFIX: &[u8] = b"assetiweave-sqlite-template-v5\0";
+const FINGERPRINT_PREFIX: &[u8] = b"assetiweave-sqlite-template-v6\0";
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
 pub(crate) fn migrations_fingerprint(migrations: &[(i64, &[u8])]) -> String {
+    migrations_fingerprint_with_hooks(migrations, &[])
+}
+
+pub(crate) fn migrations_fingerprint_with_hooks(
+    migrations: &[(i64, &[u8])],
+    hook_keys: &[&str],
+) -> String {
     use sha2::{Digest, Sha256};
 
     let mut hasher = Sha256::new();
@@ -47,10 +55,24 @@ pub(crate) fn migrations_fingerprint(migrations: &[(i64, &[u8])]) -> String {
         hasher.update(checksum);
         hasher.update([0]);
     }
+    if !hook_keys.is_empty() {
+        hasher.update(b"hooks\0");
+        hasher.update((hook_keys.len() as u64).to_le_bytes());
+        for key in hook_keys {
+            hasher.update((key.len() as u64).to_le_bytes());
+            hasher.update(key.as_bytes());
+            hasher.update([0]);
+        }
+    }
     format!("{:x}", hasher.finalize())
 }
 
+#[cfg(test)]
 pub(crate) fn current_migrations_fingerprint() -> String {
+    current_migrations_fingerprint_for_hooks(&[])
+}
+
+pub(crate) fn current_migrations_fingerprint_for_hooks(hook_keys: &[&str]) -> String {
     let migrations: Vec<(i64, Vec<u8>)> = MIGRATOR
         .iter()
         .map(|migration| (migration.version, migration.checksum.to_vec()))
@@ -59,7 +81,7 @@ pub(crate) fn current_migrations_fingerprint() -> String {
         .iter()
         .map(|(version, checksum)| (*version, checksum.as_slice()))
         .collect();
-    migrations_fingerprint(&borrowed)
+    migrations_fingerprint_with_hooks(&borrowed, hook_keys)
 }
 
 pub(crate) fn template_cache_dir() -> PathBuf {
@@ -125,7 +147,16 @@ pub(crate) fn publish_template(temp_path: &Path, cache_path: &Path) -> StoreResu
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn ensure_template(cache_dir: &Path, fingerprint: &str) -> StoreResult<PathBuf> {
+    ensure_template_with_hooks(cache_dir, fingerprint, &[]).await
+}
+
+pub(crate) async fn ensure_template_with_hooks(
+    cache_dir: &Path,
+    fingerprint: &str,
+    hooks: &[&dyn MigrationHook],
+) -> StoreResult<PathBuf> {
     fs::create_dir_all(cache_dir).map_err(|error| {
         StoreError::external(format!(
             "create SQLite template cache directory {}: {error}",
@@ -146,11 +177,7 @@ pub(crate) async fn ensure_template(cache_dir: &Path, fingerprint: &str) -> Stor
     ));
     let mut guard = TempSnapshotGuard::new(temp_path.clone());
     let result = async {
-        let pool = open_migrated_pool_native_with_hooks(
-            &temp_path,
-            &[&crate::backend::store::conversations::ConversationsMigrationHook::default()],
-        )
-        .await?;
+        let pool = open_migrated_pool_native_with_hooks(&temp_path, hooks).await?;
         pool.close().await;
         normalize_template_snapshot(&temp_path)?;
         publish_template(&temp_path, &cache_path)
@@ -161,12 +188,27 @@ pub(crate) async fn ensure_template(cache_dir: &Path, fingerprint: &str) -> Stor
     Ok(path)
 }
 
+#[cfg(test)]
 pub(crate) async fn try_open_template_pool(db_path: &Path) -> StoreResult<Option<SqlitePool>> {
+    try_open_template_pool_with_hooks(db_path, &[]).await
+}
+
+pub(crate) async fn try_open_template_pool_with_hooks(
+    db_path: &Path,
+    hooks: &[&dyn MigrationHook],
+) -> StoreResult<Option<SqlitePool>> {
     if !is_template_eligible(db_path)? {
         return Ok(None);
     }
-    let template =
-        ensure_template(&template_cache_dir(), &current_migrations_fingerprint()).await?;
+    let mut hook_keys = Vec::with_capacity(hooks.len());
+    for hook in hooks {
+        let Some(key) = hook.template_cache_key() else {
+            return Ok(None);
+        };
+        hook_keys.push(key);
+    }
+    let fingerprint = current_migrations_fingerprint_for_hooks(&hook_keys);
+    let template = ensure_template_with_hooks(&template_cache_dir(), &fingerprint, hooks).await?;
     if let Err(error) = fs::copy(&template, db_path) {
         let _ = fs::remove_file(db_path);
         remove_sqlite_sidecars(db_path);
@@ -343,14 +385,6 @@ pub async fn create_test_pool() -> SqlitePool {
         .expect("open test pool");
     pool
 }
-
-#[cfg(any(test, feature = "test-support"))]
-#[allow(unused_imports)]
-pub use super::conversations::three_tier::test_seed::{
-    load_canonical_session_id_by_external_sqlx, load_canonical_session_id_by_source_external_sqlx,
-    load_canonical_session_ids_sqlx, open_pre_492_pool, seed_three_tier_session_sqlx,
-    seed_three_tier_turn_sqlx, SeedSessionRow, SeedTurnRow,
-};
 
 #[cfg(test)]
 #[path = "test_support_tests.rs"]

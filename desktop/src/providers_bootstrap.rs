@@ -23,7 +23,7 @@ use agent_providers::{
     bootstrap::{bootstrap_control_plane, ControlPlaneBootstrap},
     ProviderServiceOptions,
 };
-use asset_core::application::conversations::managed_stream_port::MainDbManagedStreamPort;
+use asset_service::conversations::MainDbManagedStreamPort;
 
 pub(crate) type ProviderBootstrap = ControlPlaneBootstrap;
 

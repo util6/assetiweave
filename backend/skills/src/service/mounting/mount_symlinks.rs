@@ -1,9 +1,9 @@
-use crate::service::catalog::catalog_ops::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::Asset;
 use crate::domain::mounting::{AssetMountStatus, PhysicalMountStateDto, TargetProfile};
 use crate::infra::host_filesystem::{HostFilesystem, SymlinkKind};
 use crate::infra::path_utils::display_path_or_original;
+use crate::service::catalog::catalog_ops::*;
+use crate::service::{AppError, AppResult};
 use sqlx::SqlitePool;
 use std::{
     fs,
@@ -92,8 +92,7 @@ pub(crate) fn create_mount_symlink_with_fs(
     target_path: &Path,
 ) -> AppResult<()> {
     ensure_target_within_profile(profile, target_path)?;
-    let source_path =
-        crate::service::mounting::targeting::canonical_source_path(asset)?;
+    let source_path = crate::service::mounting::targeting::canonical_source_path(asset)?;
     prepare_target_for_mount_symlink(asset, target_path)?;
 
     let parent = target_path
@@ -121,17 +120,13 @@ pub fn prepare_target_for_mount_symlink(asset: &Asset, target_path: &Path) -> Ap
             target_path.display()
         )));
     }
-    if crate::service::mounting::targeting::target_is_asset_source(asset, target_path)?
-    {
+    if crate::service::mounting::targeting::target_is_asset_source(asset, target_path)? {
         return Err(AppError::Conflict(format!(
             "target path is the asset source path: {}",
             target_path.display()
         )));
     }
-    if !crate::service::mounting::targeting::target_content_matches_asset(
-        asset,
-        target_path,
-    )? {
+    if !crate::service::mounting::targeting::target_content_matches_asset(asset, target_path)? {
         return Err(AppError::Conflict(format!(
             "target exists with different content: {}",
             target_path.display()
@@ -179,8 +174,7 @@ pub fn repair_ghost_mount_symlinks_for_assets(
                         | crate::domain::DeploymentStrategy::ConfigMerge
                 )
         }) {
-            let inspection =
-                crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+            let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
             repair_mounted_symlink_to_real_source(asset, profile, inspection)?;
         }
     }
@@ -192,16 +186,12 @@ pub fn repair_mounted_symlink_to_real_source(
     profile: &TargetProfile,
     inspection: crate::service::mounting::targeting::MountInspection,
 ) -> AppResult<crate::service::mounting::targeting::MountInspection> {
-    if !matches!(
-        inspection.state,
-        crate::domain::PhysicalMountState::Mounted
-    ) {
+    if !matches!(inspection.state, crate::domain::PhysicalMountState::Mounted) {
         return Ok(inspection);
     }
 
     let target_path = PathBuf::from(&inspection.target_path);
-    let expected_source_path =
-        crate::service::mounting::targeting::canonical_source_path(asset)?;
+    let expected_source_path = crate::service::mounting::targeting::canonical_source_path(asset)?;
     let linked_source = inspection
         .linked_source
         .as_ref()
@@ -226,8 +216,7 @@ pub fn repair_mounted_symlink_to_real_source(
         &previous_link,
         previous_kind,
         || {
-            let repaired =
-                crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+            let repaired = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
             Ok(matches!(
                 repaired.state,
                 crate::domain::PhysicalMountState::Mounted
@@ -293,8 +282,7 @@ fn restore_previous_link(
 
 pub fn ensure_target_within_profile(profile: &TargetProfile, target_path: &Path) -> AppResult<()> {
     let target_dir = crate::service::mounting::targeting::target_dir(profile)?;
-    if !crate::infra::host_filesystem::HostFilesystem::current()
-        .is_within(target_path, &target_dir)
+    if !crate::infra::host_filesystem::HostFilesystem::current().is_within(target_path, &target_dir)
     {
         return Err(AppError::Conflict(format!(
             "refusing to write outside profile target directory: {}",
@@ -400,8 +388,7 @@ pub async fn load_mount_status_inputs_sqlx(
     pool: &SqlitePool,
 ) -> AppResult<(Vec<Asset>, Vec<TargetProfile>)> {
     let assets = catalog_visible_assets_sqlx(pool, None).await?;
-    let profiles =
-        crate::service::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
+    let profiles = crate::service::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
     Ok((assets, profiles))
 }
 
@@ -410,14 +397,8 @@ pub async fn persist_asset_mount_observation_snapshot(
     statuses: &[AssetMountStatus],
 ) -> AppResult<()> {
     let assets = crate::store::load_assets_sqlx(pool, None).await?;
-    let profiles =
-        crate::service::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
-    Ok(
-        crate::store::persist_asset_mount_snapshot_sqlx(
-            pool, &assets, &profiles, statuses,
-        )
-        .await?,
-    )
+    let profiles = crate::service::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
+    Ok(crate::store::persist_asset_mount_snapshot_sqlx(pool, &assets, &profiles, statuses).await?)
 }
 
 fn inspect_asset_mount_statuses_with_catalog(
@@ -437,10 +418,8 @@ fn inspect_asset_mount_statuses_with_catalog(
                 .and_then(|cat| cat.descriptor(&profile.target_provider_id))
                 .map(|descriptor| descriptor.legacy_paths.as_slice())
                 .unwrap_or(&[]);
-            let inspection = crate::service::mounting::drivers::driver_for_target(
-                profile,
-            )
-            .inspect_skill(profile, asset, legacy_paths)?;
+            let inspection = crate::service::mounting::drivers::driver_for_target(profile)
+                .inspect_skill(profile, asset, legacy_paths)?;
             statuses.push(asset_mount_status(&asset.id, &profile.id, inspection));
         }
     }

@@ -13,12 +13,9 @@ pub fn default_sources() -> Vec<Source> {
     let mut sources = vec![crate::domain::system_skill_source(
         "~/.assetiweave/skills/.system".to_string(),
     )];
-    let default_skill_root =
-        crate::infra::scanner::skill_paths::default_skill_backup_root()
-            .and_then(|path| {
-                crate::infra::path_utils::normalize_std_path_for_storage(&path)
-            })
-            .unwrap_or_else(|_| "~/.assetiweave/skills".to_string());
+    let default_skill_root = crate::infra::scanner::skill_paths::default_skill_backup_root()
+        .and_then(|path| crate::infra::path_utils::normalize_std_path_for_storage(&path))
+        .unwrap_or_else(|_| "~/.assetiweave/skills".to_string());
     let candidates = [
         (
             "assetiweave-library-skills",
@@ -113,9 +110,7 @@ pub fn active_default_sources() -> Vec<Source> {
             {
                 return true;
             }
-            if let Ok(expanded) =
-                crate::infra::path_utils::expand_path(&source.root_path)
-            {
+            if let Ok(expanded) = crate::infra::path_utils::expand_path(&source.root_path) {
                 expanded.exists()
             } else {
                 false

@@ -1,7 +1,7 @@
-use agent_contracts::AgentSessionRef;
 use crate::backend::infrastructure::tasks::{
     StageStatus, TaskOutcome, TaskProgress, TaskSnapshot, TaskStage, TaskState,
 };
+use agent_contracts::AgentSessionRef;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

@@ -19,7 +19,7 @@ pub async fn handle_memory(
     match args.command {
         MemoryCommand::Recent(r) => match r.command {
             MemoryRecentCommand::Get(g) => {
-                let params = asset_core::application::MemoryRecentQueryParams {
+                let params = asset_service::memory::MemoryRecentQueryParams {
                     window: g
                         .time
                         .resolve()
@@ -112,7 +112,7 @@ async fn handle_status(
     }
     let project_slug = st.project.as_deref().map(|p| {
         if p.contains('/') || p.contains('\\') {
-            asset_core::application::memory::project_path_to_slug(p)
+            asset_service::memory::project_path_to_slug(p)
         } else {
             p.to_string()
         }

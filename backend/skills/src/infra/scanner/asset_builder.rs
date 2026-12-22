@@ -31,9 +31,7 @@ pub fn refresh_recorded_asset(
     let slug = if matches!(asset.format, AssetFormat::Directory) {
         crate::domain::normalize_skill_slug(&asset.name)
     } else {
-        crate::domain::normalize_skill_slug(
-            parsed.name.as_deref().unwrap_or(&asset.name),
-        )
+        crate::domain::normalize_skill_slug(parsed.name.as_deref().unwrap_or(&asset.name))
     };
     let content_path = if matches!(asset.format, AssetFormat::Directory) {
         asset_path

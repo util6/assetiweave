@@ -20,8 +20,8 @@ pub(crate) use groups::{
 };
 pub(crate) use mounts::{
     diagnose_skill_health, list_asset_mount_statuses, list_asset_mounts,
-    migrate_target_to_manifest, mount_asset_mount, reconcile_target,
-    refresh_asset_mount_statuses, set_asset_mount, toggle_asset_mount, unmount_asset_mount,
+    migrate_target_to_manifest, mount_asset_mount, reconcile_target, refresh_asset_mount_statuses,
+    set_asset_mount, toggle_asset_mount, unmount_asset_mount,
 };
 pub(crate) use profiles::{
     create_profile, delete_profile, list_profiles, list_target_profile_descriptors,

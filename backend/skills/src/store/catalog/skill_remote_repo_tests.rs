@@ -59,7 +59,10 @@ async fn sqlx_rejects_orphan_skill_remote_source_and_cascades_on_skill_delete() 
     let orphan_err = upsert_skill_remote_source_sqlx(database.pool(), &orphan)
         .await
         .expect_err("FK must reject orphan skill_upstreams row");
-    assert!(orphan_err.to_string().contains("FOREIGN KEY") || orphan_err.to_string().contains("constraint"));
+    assert!(
+        orphan_err.to_string().contains("FOREIGN KEY")
+            || orphan_err.to_string().contains("constraint")
+    );
 
     sqlx::query("DELETE FROM skills WHERE id = 'asset-a'")
         .execute(database.pool())
@@ -69,7 +72,10 @@ async fn sqlx_rejects_orphan_skill_remote_source_and_cascades_on_skill_delete() 
         .await
         .expect("list remaining remote sources");
 
-    assert!(listed.is_empty(), "ON DELETE CASCADE must remove upstream row");
+    assert!(
+        listed.is_empty(),
+        "ON DELETE CASCADE must remove upstream row"
+    );
     drop(database);
     let _ = std::fs::remove_file(&db_path);
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
@@ -86,13 +92,9 @@ async fn seed_source_and_skill(pool: &sqlx::SqlitePool) {
     .execute(pool)
     .await
     .expect("seed skill source");
-    crate::store::replace_source_assets_sqlx(
-        pool,
-        &asset.source_id,
-        std::slice::from_ref(&asset),
-    )
-    .await
-    .expect("replace source assets");
+    crate::store::replace_source_assets_sqlx(pool, &asset.source_id, std::slice::from_ref(&asset))
+        .await
+        .expect("replace source assets");
 }
 
 fn test_asset() -> Asset {

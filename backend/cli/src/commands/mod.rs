@@ -31,7 +31,9 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
     match cli.command {
         Some(Commands::Version(args)) => system::handle_version(args, service.as_ref(), renderer)?,
         Some(Commands::Overview) => system::handle_overview(svc(), renderer).await?,
-        Some(Commands::Skill(args)) => skill::handle_skill(args, service.as_ref(), renderer).await?,
+        Some(Commands::Skill(args)) => {
+            skill::handle_skill(args, service.as_ref(), renderer).await?
+        }
         Some(Commands::Asset(args)) => skill::handle_asset(args, svc(), format).await?,
         Some(Commands::Source(args)) => source::handle_source(args, svc(), format).await?,
         Some(Commands::Profile(args)) => system::handle_profile(args, svc(), renderer).await?,

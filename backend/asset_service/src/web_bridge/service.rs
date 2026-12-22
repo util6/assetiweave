@@ -1,5 +1,5 @@
 use crate::accounts::AccountsService;
-use asset_core::application::conversations::ConversationsService;
+use crate::conversations::ConversationsService;
 use asset_core::infrastructure::runtime::{KernelRuntime, WebBridgeRuntime};
 use std::sync::Arc;
 

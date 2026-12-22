@@ -23,6 +23,8 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
 const SCAN_DIRS = [
   "backend/asset_core/src",
+  "backend/conversations/src",
+  "backend/asset_service/src",
   "desktop/src",
   "frontend/src",
   "backend/cli/src",
@@ -58,7 +60,7 @@ const IGNORED_DIR_NAMES = new Set([
 /** 迁移历史 + 冻结旧 schema 的迁移回填/重放夹具，允许出现旧表名。 */
 const ALLOWLIST = [
   /(^|\/)backend\/asset_core\/migrations\//,
-  /(^|\/)backend\/asset_core\/src\/store\/conversations\/conversation_repo\/sync_cursors_tests\.rs$/,
+  /(^|\/)backend\/conversations\/src\/store\/conversation_repo\/sync_cursors_tests\.rs$/,
   // 迁移重放夹具：为验证 20261024000001 的历史 util6 清理语句，临时重建最小旧表。
   /(^|\/)backend\/asset_core\/src\/store\/database_tests\.rs$/,
 ];

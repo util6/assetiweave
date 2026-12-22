@@ -69,10 +69,8 @@ impl TryFrom<TargetProfileRow> for TargetProfile {
             serde_json::from_value::<TargetProfile>(config_value)
                 .map_err(|error| StoreError::External(error.to_string()))?
         } else {
-            let app_kind = serde_json::from_value(serde_json::Value::String(
-                row.provider_id.clone(),
-            ))
-            .ok();
+            let app_kind =
+                serde_json::from_value(serde_json::Value::String(row.provider_id.clone())).ok();
             TargetProfile {
                 id: row.id.clone(),
                 name: row.name.clone(),
@@ -230,11 +228,7 @@ pub async fn upsert_profile_sqlx(pool: &SqlitePool, profile: &TargetProfile) -> 
         .bind(&now)
         .execute(&mut *tx)
         .await?;
-    crate::store::bump_state_revision_sqlx(
-        &mut tx,
-        crate::domain::StateDomain::Skills,
-    )
-    .await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -254,11 +248,7 @@ pub async fn update_target_reconcile_status_sqlx(
         .await?
         .rows_affected();
     if updated > 0 {
-        crate::store::bump_state_revision_sqlx(
-            &mut tx,
-            crate::domain::StateDomain::Skills,
-        )
-        .await?;
+        crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -285,11 +275,7 @@ pub async fn delete_profile_sqlx(pool: &SqlitePool, profile_id: &str) -> StoreRe
     // delete so cross-process deletion is observed without a partial window —
     // and only when a target row actually disappeared.
     if deleted > 0 {
-        crate::store::bump_state_revision_sqlx(
-            &mut tx,
-            crate::domain::StateDomain::Skills,
-        )
-        .await?;
+        crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     }
     tx.commit().await?;
     Ok(())

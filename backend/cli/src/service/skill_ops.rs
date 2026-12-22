@@ -18,7 +18,8 @@ impl CliService {
     ) -> Result<SkillReconcileViewModel> {
         let results = if let Some(reference) = target_ref {
             let profiles = self.list_profiles().await?;
-            let resolved = resolve_profile_ref(&profiles, &reference).map_err(anyhow::Error::new)?;
+            let resolved =
+                resolve_profile_ref(&profiles, &reference).map_err(anyhow::Error::new)?;
             let outcome = self
                 .app_service
                 .reconcile_target(&resolved.id, dry_run)

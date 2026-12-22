@@ -159,7 +159,7 @@ check_absent_production 'backend::(infrastructure::)?\s*\{[^;]*([{:,]|\s)logs\s*
 
 # The store boundary must not materialize official adapter files or invoke
 # filesystem-backed adapter discovery during normal SQL persistence.
-check_absent 'ensure_official_conversation_adapters' "$BACKEND_ROOT/store/conversations"
+check_absent 'ensure_official_conversation_adapters' "$ROOT/backend/conversations/src/store"
 
 # Store must not reach application/bootstrap or non-type conversation modules.
 check_absent_production 'backend::application|crate::backend::application' "$BACKEND_ROOT/store"
@@ -199,14 +199,14 @@ check_absent 'legacy_gemini' "$BACKEND_ROOT/application"
 # Catalog v2 consumes the version-neutral installer spec directly. A legacy
 # catalog item may remain behind the compatibility mapper, but not in v2.
 check_absent 'ConversationScriptCatalogItem|ConversationScriptCatalogSource' \
-  "$BACKEND_ROOT/application/conversations/conversation_adapter_catalog_v2.rs"
+  "$ROOT/backend/conversations/src/service/conversation_adapter_catalog_v2.rs"
 
 # Installer Core is a module-level boundary: it consumes InstallSpec directly
 # and must not import legacy Script Catalog item/source types anywhere.
 check_absent 'ConversationScriptCatalog(Item|Source)' \
-  "$BACKEND_ROOT/application/conversations/conversation_adapter_installer.rs"
+  "$ROOT/backend/conversations/src/service/conversation_adapter_installer.rs"
 check_absent 'pub\(super\) fn install_conversation_adapter_package_from_spec' \
-  "$BACKEND_ROOT/application/conversations/conversation_script_catalog"
+  "$ROOT/backend/conversations/src/service/conversation_script_catalog"
 
 # TaskRuntime is the only lifecycle authority. The extension coordinator may
 # translate keys, but it must not grow a second reservation map or projection
@@ -327,7 +327,7 @@ fi
 
 # Runtime bridge zero-match check (Issue #24 / B2-R14)
 # 1. Backend code must never contain runtime bridges (block_on/run_sync/Tokio Runtime)
-BACKEND_BRIDGE_HITS=$(grep -R -n -E --include='*.rs' '\.(block_on|run_sync)\(|tokio::runtime::Runtime' "$BACKEND_ROOT" 2>/dev/null || true)
+BACKEND_BRIDGE_HITS=$(grep -R -n -E --include='*.rs' '\.(block_on|run_sync)\(|tokio::runtime::Runtime' "$BACKEND_ROOT" "$ROOT/backend/conversations/src" 2>/dev/null || true)
 if [ -n "$BACKEND_BRIDGE_HITS" ]; then
   printf '%s\n' "RUNTIME BRIDGE VIOLATION: backend code contains runtime bridges (zero-tolerance):"
   printf '%s\n' "$BACKEND_BRIDGE_HITS"

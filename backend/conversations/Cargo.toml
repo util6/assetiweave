@@ -1,0 +1,54 @@
+[package]
+name = "conversations"
+version = "0.7.0"
+description = "Conversations vertical slice: three-tier storage, Tantivy search, pricing, translation, adapters and extension releases"
+authors = ["AssetIWeave"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.96.0"
+publish = false
+
+[lib]
+name = "conversations"
+crate-type = ["rlib"]
+
+[features]
+test-support = []
+
+[dependencies]
+asset_core = { path = "../asset_core" }
+agent_contracts = { path = "../agent_contracts" }
+plugin_manager = { path = "../plugin_manager" }
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+futures = "0.3"
+reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+schemars = "1.2.1"
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tantivy = "0.26.1"
+tantivy-jieba = "0.20.0"
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat", "rt"] }
+tracing = "=0.1.44"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+walkdir = "2"
+zstd = "0.13"
+
+[dev-dependencies]
+asset_core = { path = "../asset_core", features = ["test-support"] }
+flate2 = "1"
+tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

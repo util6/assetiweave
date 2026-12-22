@@ -2,10 +2,6 @@ use super::*;
 use crate::domain::{CredentialCookie, CredentialCookieJar, WebBrowserEngine};
 use crate::params::WebAccountCreateParams;
 use crate::test_support::AppService;
-use asset_core::domain::{
-    ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationSourceKind, ConversationStream,
-};
 use asset_core::infrastructure::path_utils::expand_path;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,30 +19,17 @@ async fn open_service(root: &Path) -> AppService {
 
 async fn seed_web_adapter(service: &AppService, adapter_id: &str) {
     let now = Utc::now().to_rfc3339();
-    let adapter = ConversationAdapter {
-        id: adapter_id.to_string(),
-        name: format!("{adapter_id} adapter"),
-        kind: ConversationAdapterKind::External,
-        version: "1.0.0".to_string(),
-        enabled: true,
-        manifest_path: None,
-        executable_path: None,
-        content_hash: None,
-        trusted_hash: None,
-        trust_state: ConversationAdapterTrustState::Trusted,
-        protocol_version: Some(1),
-        capabilities: vec!["read_session".to_string(), "web_records".to_string()],
-        input_kinds: vec![ConversationSourceKind::Directory],
-        card_contract_version: None,
-        card_kinds: Vec::new(),
-        projection_version: Some(1),
-        app_kind: None,
-        created_at: now.clone(),
-        updated_at: now,
-    };
-    asset_core::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
-        .await
-        .expect("seed web adapter");
+    sqlx::query(
+        "INSERT OR REPLACE INTO conversation_adapters \
+         (id, name, kind, version, enabled, trust_state, protocol_version, capabilities, input_kinds, created_at, updated_at, card_kinds_json, projection_version) \
+         VALUES (?1, ?2, 'external', '1.0.0', 1, 'trusted', 1, '[\"read_session\",\"web_records\"]', '[\"directory\"]', ?3, ?3, '[]', 1)",
+    )
+    .bind(adapter_id)
+    .bind(format!("{adapter_id} adapter"))
+    .bind(&now)
+    .execute(service.db.pool())
+    .await
+    .expect("seed web adapter");
 }
 
 fn cookie_credentials() -> AccountCredentialSnapshot {
@@ -91,20 +74,19 @@ fn web_create(site_id: &str, display_name: &str) -> AccountCreateParams {
 }
 
 async fn insert_web_record(service: &AppService, source_id: &str, adapter_id: &str, id: &str) {
-    asset_core::store::test_support::seed_three_tier_session_sqlx(
-        service.db.pool(),
-        &asset_core::store::test_support::SeedSessionRow {
-            kind: asset_core::domain::ConversationRecordKind::Web,
-            id_hint: id,
-            source_id,
-            adapter_id,
-            external_id: id,
-            title: "fixture conversation",
-            created_at: "2026-11-25T00:00:00Z",
-            imported_at: "2026-11-25T00:00:00Z",
-            ..Default::default()
-        },
+    let sid_bytes = uuid::Uuid::new_v4().as_bytes().to_vec();
+    let tail_bytes = [0u8; 4];
+    sqlx::query(
+        "INSERT INTO web_record_sessions \
+         (session_id, id_hash_tail, source_id, adapter_id, external_id, title, missing, created_at, imported_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 'fixture conversation', 0, '2026-11-25T00:00:00Z', '2026-11-25T00:00:00Z')",
     )
+    .bind(sid_bytes)
+    .bind(tail_bytes.as_slice())
+    .bind(source_id)
+    .bind(adapter_id)
+    .bind(id)
+    .execute(service.db.pool())
     .await
     .expect("insert web record session");
 }
@@ -156,16 +138,17 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
         .as_deref()
         .is_some_and(|path| path.starts_with("~/")));
 
-    let source =
-        asset_core::store::load_conversation_stream_sqlx(service.db.pool(), &web.source_id)
+    let (source_adapter_id, source_location): (String, String) =
+        sqlx::query_as("SELECT adapter_id, location FROM conversation_streams WHERE id = ?1")
+            .bind(&web.source_id)
+            .fetch_one(service.db.pool())
             .await
-            .expect("load source")
-            .expect("auto-created source");
-    assert_eq!(source.adapter_id, "chatgpt-web");
+            .expect("load auto-created source");
+    assert_eq!(source_adapter_id, "chatgpt-web");
     assert_eq!(
-        asset_core::infrastructure::path_utils::normalize_path_for_storage(&source.location)
+        asset_core::infrastructure::path_utils::normalize_path_for_storage(&source_location)
             .unwrap(),
-        source.location
+        source_location
     );
 
     let store = service.account_credential_store();
@@ -380,7 +363,9 @@ async fn purge_on_unbind_removes_records_source_and_profile_directory() {
     assert!(result.removed_profile_directory);
     assert_eq!(count_web_records(&service, &web.source_id).await, 0);
     assert!(
-        asset_core::store::load_conversation_stream_sqlx(service.db.pool(), &web.source_id,)
+        sqlx::query_scalar::<_, i64>("SELECT 1 FROM conversation_streams WHERE id = ?1")
+            .bind(&web.source_id)
+            .fetch_optional(service.db.pool())
             .await
             .unwrap()
             .is_none()
@@ -545,19 +530,14 @@ async fn reusing_a_source_from_another_site_is_rejected() {
     seed_web_adapter(&service, "chatgpt-web").await;
     seed_web_adapter(&service, "qwen-web").await;
     let now = Utc::now().to_rfc3339();
-    let foreign_source = ConversationStream {
-        id: "qwen-legacy".to_string(),
-        adapter_id: "qwen-web".to_string(),
-        name: "Qwen legacy".to_string(),
-        kind: ConversationSourceKind::Directory,
-        location: "~/qwen-legacy".to_string(),
-        config_json: None,
-        created_at: now.clone(),
-        updated_at: now,
-    };
-    asset_core::store::upsert_conversation_stream_sqlx(service.db.pool(), &foreign_source)
-        .await
-        .expect("seed foreign source");
+    sqlx::query(
+        "INSERT OR REPLACE INTO conversation_streams (id, adapter_id, name, kind, location, config_json, created_at, updated_at) \
+         VALUES ('qwen-legacy', 'qwen-web', 'Qwen legacy', 'directory', '~/qwen-legacy', NULL, ?1, ?1)",
+    )
+    .bind(&now)
+    .execute(service.db.pool())
+    .await
+    .expect("seed foreign source");
 
     let mut params = web_create("chatgpt-web", "Wrong site");
     params.web.as_mut().unwrap().source_id = Some("qwen-legacy".to_string());

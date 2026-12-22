@@ -44,14 +44,24 @@ impl Renderable for SkillReconcileViewModel {
         let mut table = kit::table(ctx);
         kit::header(
             &mut table,
-            &["Target", "Strategy", "Changed", "Applied", "Removed", "Conflicts"],
+            &[
+                "Target",
+                "Strategy",
+                "Changed",
+                "Applied",
+                "Removed",
+                "Conflicts",
+            ],
         );
         for item in &self.results {
             table.add_row(vec![
                 Cell::new(&item.target_id),
                 Cell::new(deployment_strategy_label(item.strategy)),
                 if item.changed {
-                    kit::status_cell(if self.dry_run { "would_change" } else { "yes" }, Tone::Warn)
+                    kit::status_cell(
+                        if self.dry_run { "would_change" } else { "yes" },
+                        Tone::Warn,
+                    )
                 } else {
                     kit::status_cell("no", Tone::Ok)
                 },
@@ -88,7 +98,11 @@ impl Renderable for SkillDoctorViewModel {
         writeln!(
             w,
             "Skill Doctor: {} (targets={}, sources={}, skills={}, errors={}, warnings={})",
-            if report.healthy { "HEALTHY" } else { "ISSUES FOUND" },
+            if report.healthy {
+                "HEALTHY"
+            } else {
+                "ISSUES FOUND"
+            },
             report.checked_targets,
             report.checked_sources,
             report.checked_skills,
@@ -99,7 +113,10 @@ impl Renderable for SkillDoctorViewModel {
             return writeln!(w, "No issues detected.");
         }
         let mut table = kit::table(ctx);
-        kit::header(&mut table, &["Severity", "Category", "Message", "Remediation"]);
+        kit::header(
+            &mut table,
+            &["Severity", "Category", "Message", "Remediation"],
+        );
         for issue in &report.issues {
             let sev_cell = if issue.severity == "error" {
                 kit::status_cell("error", Tone::Error)
@@ -131,18 +148,28 @@ impl Renderable for SkillRehydrateViewModel {
         let result = &self.result;
         if !result.sources.is_empty() {
             let mut table = kit::table(ctx);
-            kit::header(&mut table, &["Source", "Action", "Commit", "Root Path", "Error"]);
+            kit::header(
+                &mut table,
+                &["Source", "Action", "Commit", "Root Path", "Error"],
+            );
             for src in &result.sources {
                 let action_cell = match src.action.as_str() {
                     "cloned" => kit::status_cell(&src.action, Tone::Ok),
                     "failed" => kit::status_cell(&src.action, Tone::Error),
-                    "would_clone" | "skipped_no_remote" => kit::status_cell(&src.action, Tone::Warn),
+                    "would_clone" | "skipped_no_remote" => {
+                        kit::status_cell(&src.action, Tone::Warn)
+                    }
                     _ => Cell::new(&src.action),
                 };
                 table.add_row(vec![
                     Cell::new(&src.source_name),
                     action_cell,
-                    Cell::new(src.checked_out_sha.as_deref().map(kit::short_hash).unwrap_or_else(|| "—".to_string())),
+                    Cell::new(
+                        src.checked_out_sha
+                            .as_deref()
+                            .map(kit::short_hash)
+                            .unwrap_or_else(|| "—".to_string()),
+                    ),
                     Cell::new(&src.root_path),
                     Cell::new(src.error.as_deref().unwrap_or("—")),
                 ]);

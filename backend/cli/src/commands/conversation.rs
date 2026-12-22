@@ -84,10 +84,8 @@ pub async fn handle_conversation(
         }
         ConversationCommands::Outline(o) => {
             if let Some(ref layer_id) = o.layer {
-                if asset_core::domain::conversations::find_layer(layer_id).is_none() {
-                    let available =
-                        asset_core::domain::conversations::available_layer_ids()
-                            .join(", ");
+                if asset_service::conversations::find_layer(layer_id).is_none() {
+                    let available = asset_service::conversations::available_layer_ids().join(", ");
                     return Err(CliError::new_with_hint(
                         "INVALID_LAYER",
                         format!("Unknown layer '{layer_id}'. Available layers: {available}"),
@@ -212,13 +210,14 @@ pub async fn handle_conversation(
                 render::render_json_value(&res);
             }
             ConversationAdapterCommands::Upgrade(u) => {
-                let params = asset_core::application::ConversationAdapterWorkspaceUpgradeParams {
-                    package_dir: u.package_dir,
-                    source_dir: u.source_dir,
-                    developer: u.developer,
-                    dry_run: u.dry_run,
-                    yes: u.yes,
-                };
+                let params =
+                    asset_service::conversations::ConversationAdapterWorkspaceUpgradeParams {
+                        package_dir: u.package_dir,
+                        source_dir: u.source_dir,
+                        developer: u.developer,
+                        dry_run: u.dry_run,
+                        yes: u.yes,
+                    };
                 let res = match service
                     .conversation()
                     .upgrade_adapter_workspace(params)

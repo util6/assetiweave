@@ -47,4 +47,3 @@ pub fn validate_ai_business_bindings(settings: &Value) -> AppResult<()> {
     }
     Ok(())
 }
-

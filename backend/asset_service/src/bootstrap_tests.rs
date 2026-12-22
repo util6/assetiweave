@@ -1,8 +1,8 @@
-use asset_core::{
-    domain::{ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState},
-    store,
+use crate::conversations::{
+    ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
 };
 use crate::RuntimeRole;
+use asset_core::store;
 use std::{fs, path::Path};
 
 fn file_snapshot(path: &Path) -> (Vec<u8>, Option<std::time::SystemTime>) {
@@ -26,11 +26,8 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
     let root = isolated_root("bootstrap-managed-adapters");
     let managed_root = root.join("conversation-adapters");
     let adapter_dir = managed_root.join("codex");
-    asset_core::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
-        "codex",
-        &adapter_dir,
-    )
-    .expect("stage adapter package");
+    ::conversations::test_support::copy_builtin_adapter("codex", &adapter_dir)
+        .expect("stage adapter package");
     let script_path = adapter_dir.join("adapter.mjs");
     let policy_path = adapter_dir.join("payload-policy.mjs");
     let manifest_path = adapter_dir.join("conversation-adapter.json");
@@ -51,7 +48,7 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
         )
         .await
         .unwrap_or_else(|error| panic!("bootstrap pass {pass} failed: {error}"));
-        let adapter = store::list_conversation_adapters_sqlx(runtime.db().pool())
+        let adapter = crate::conversations::list_conversation_adapters_sqlx(runtime.db().pool())
             .await
             .expect("list adapters")
             .into_iter()
@@ -68,11 +65,9 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open database");
-    asset_core::application::conversations::adapter_bootstrap::reconcile_app_conversation_adapters(
-        &pool, "default",
-    )
-    .await
-    .expect("reconcile adapters");
+    crate::conversations::reconcile_app_conversation_adapters(&pool, "default")
+        .await
+        .expect("reconcile adapters");
     pool.close().await;
 
     let after = [
@@ -99,7 +94,7 @@ async fn bootstrap_projects_no_built_in_adapters_for_an_empty_managed_directory(
     .await
     .expect("bootstrap fresh installation");
 
-    let adapters = store::list_conversation_adapters_sqlx(runtime.db().pool())
+    let adapters = crate::conversations::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters");
     assert!(
@@ -122,11 +117,8 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     let root = isolated_root("bootstrap-untrusted-drop");
     let managed_root = root.join("conversation-adapters");
     let adapter_dir = managed_root.join("codex");
-    asset_core::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
-        "codex",
-        &adapter_dir,
-    )
-    .expect("stage adapter package");
+    ::conversations::test_support::copy_builtin_adapter("codex", &adapter_dir)
+        .expect("stage adapter package");
     let db_path = root.join("app.db");
 
     let runtime = crate::AppService::bootstrap_runtime_with_managed_root(
@@ -136,7 +128,7 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     )
     .await
     .expect("bootstrap with a dropped package");
-    let first = store::list_conversation_adapters_sqlx(runtime.db().pool())
+    let first = crate::conversations::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters")
         .into_iter()
@@ -175,7 +167,7 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     )
     .await
     .expect("second bootstrap");
-    let second = store::list_conversation_adapters_sqlx(runtime.db().pool())
+    let second = crate::conversations::list_conversation_adapters_sqlx(runtime.db().pool())
         .await
         .expect("list adapters")
         .into_iter()
@@ -254,14 +246,17 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
         updated_at: "now".to_string(),
     };
 
-    let seed_result =
-        asset_core::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&prepared)).await;
+    let seed_result = crate::conversations::seed_discovered_conversation_adapters(
+        &pool,
+        std::slice::from_ref(&prepared),
+    )
+    .await;
 
     restore_writable_directory(&read_only_dir);
     seed_result.expect("store seed should only persist prepared data");
     assert_eq!(directory_entries(&read_only_dir), before);
 
-    let loaded = store::load_conversation_adapter_sqlx(&pool, &prepared.id)
+    let loaded = crate::conversations::load_conversation_adapter_sqlx(&pool, &prepared.id)
         .await
         .expect("load prepared adapter")
         .expect("prepared adapter should be persisted");
@@ -322,12 +317,15 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
         updated_at: "now".to_string(),
     };
 
-    let result =
-        asset_core::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&invalid)).await;
+    let result = crate::conversations::seed_discovered_conversation_adapters(
+        &pool,
+        std::slice::from_ref(&invalid),
+    )
+    .await;
 
     assert!(result.is_err(), "invalid adapter paths should be rejected");
     assert!(
-        store::load_conversation_adapter_sqlx(&pool, "default")
+        crate::conversations::load_conversation_adapter_sqlx(&pool, "default")
             .await
             .expect("load adapter")
             .is_none(),
@@ -425,9 +423,12 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
     .expect("write normalized snapshot");
 
     let (removed_creds, removed_dirs) =
-        crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
-            .await
-            .expect("run one-time cleanup");
+        crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(
+            &pool,
+            &runtime_config,
+        )
+        .await
+        .expect("run one-time cleanup");
     assert_eq!(removed_creds, 2);
     assert_eq!(removed_dirs, 1);
     assert!(!web_cred.exists());
@@ -444,9 +445,12 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
 
     // Marker prevents re-running on subsequent startups.
     fs::write(&web_cred, "recreated-sentinel").expect("write sentinel");
-    let second = crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
-        .await
-        .expect("second cleanup call");
+    let second = crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(
+        &pool,
+        &runtime_config,
+    )
+    .await
+    .expect("second cleanup call");
     assert_eq!(second, (0, 0));
     assert!(web_cred.is_file(), "cleanup runs only once");
 

@@ -12,23 +12,40 @@
     "asset_core": [
       "accounts",
       "brand_icons",
+      "conversations",
+      "futures",
       "globset",
+      "plugin_manager",
       "quick-xml",
-      "skills"
+      "skills",
+      "tantivy",
+      "tantivy-jieba",
+      "zip",
+      "zstd"
     ],
     "assetiweave": [
       "accounts",
       "brand_icons",
+      "conversations",
+      "futures",
       "globset",
       "quick-xml",
-      "skills"
+      "skills",
+      "tantivy",
+      "tantivy-jieba",
+      "zstd"
     ],
     "cli": [
       "accounts",
       "brand_icons",
+      "conversations",
+      "futures",
       "globset",
       "quick-xml",
-      "skills"
+      "skills",
+      "tantivy",
+      "tantivy-jieba",
+      "zstd"
     ]
   }
 }

@@ -627,14 +627,11 @@ impl AutoMountTestCtx {
     }
 
     async fn is_mount_enabled(&self, asset_id: &str, profile_id: &str) -> bool {
-        crate::store::load_enabled_asset_mounts_sqlx(
-            self.service.db.pool(),
-            Some(profile_id),
-        )
-        .await
-        .expect("load enabled mounts")
-        .iter()
-        .any(|mount| mount.asset_id == asset_id && mount.enabled)
+        crate::store::load_enabled_asset_mounts_sqlx(self.service.db.pool(), Some(profile_id))
+            .await
+            .expect("load enabled mounts")
+            .iter()
+            .any(|mount| mount.asset_id == asset_id && mount.enabled)
     }
 
     fn cleanup(self) {

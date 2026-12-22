@@ -13,7 +13,10 @@ use crate::view_models::skill_group::{
 use crate::view_models::skill_group_receipts::SkillRefSummaryView;
 use anyhow::{Context, Result};
 use asset_service::skills::detect_asset_name_conflicts;
-use asset_service::skills::{Asset, AssetGroupDetail, AssetGroupMemberOrigin, AssetGroupRules, AssetMount, CatalogAsset, Source, TargetProfile};
+use asset_service::skills::{
+    Asset, AssetGroupDetail, AssetGroupMemberOrigin, AssetGroupRules, AssetMount, CatalogAsset,
+    Source, TargetProfile,
+};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn parse_members_stdin_text(raw: &str) -> Result<Vec<String>, CliError> {

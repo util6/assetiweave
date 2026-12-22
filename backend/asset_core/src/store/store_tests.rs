@@ -6,10 +6,6 @@ fn stable_sqlx_repositories_have_zero_positional_try_get() {
             include_str!("memory/memory_usage_repo.rs"),
         ),
         (
-            "search_index_repo.rs",
-            include_str!("conversations/search_index_repo.rs"),
-        ),
-        (
             "memory_recall_repo.rs",
             include_str!("memory/memory_recall_repo/mod.rs"),
         ),

@@ -8,13 +8,13 @@
 //!   mount intents;
 //! - structured per-profile outcomes with deterministic counts and errors.
 
-use crate::service::catalog::SkillsService;
-use crate::service::prelude::*;
-use crate::service::{AppError, AppResult};
 use crate::domain::mounting::{
     SkillBatchMountOutcome, SkillBatchProfileOutcome, SkillGroupUnionMountOutcome,
     SkillGroupUnionSummary, SkillMountOperationError,
 };
+use crate::service::catalog::SkillsService;
+use crate::service::prelude::*;
+use crate::service::{AppError, AppResult};
 
 impl SkillsService {
     /// Mount or unmount an explicit list of skill assets on one or more target
@@ -127,8 +127,7 @@ impl SkillsService {
         let mut per_profile_orphans = Vec::with_capacity(profiles.len());
         for profile in &profiles {
             let enabled_mounts =
-                crate::store::load_enabled_asset_mounts_sqlx(pool, Some(&profile.id))
-                    .await?;
+                crate::store::load_enabled_asset_mounts_sqlx(pool, Some(&profile.id)).await?;
             let mut assets = Vec::new();
             let mut orphan_errors = Vec::new();
             for mount in enabled_mounts {
@@ -249,16 +248,14 @@ impl SkillsService {
         }
 
         let pool = self.kernel.pool();
-        let skill_assets =
-            crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+        let skill_assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let sources = crate::store::load_sources_sqlx(pool).await?;
         let profiles = load_profiles_in_order(pool, &profile_ids).await?;
 
         let mut details = Vec::with_capacity(group_ids.len());
         for group_id in &group_ids {
             let detail =
-                crate::store::load_skill_group_detail_sqlx(pool, group_id, &skill_assets)
-                    .await?;
+                crate::store::load_skill_group_detail_sqlx(pool, group_id, &skill_assets).await?;
             if enabled && !detail.group.enabled {
                 return Err(AppError::Validation(format!(
                     "asset group is disabled: {}",
@@ -340,11 +337,10 @@ async fn load_profiles_in_order(
 ) -> AppResult<Vec<TargetProfile>> {
     let mut profiles = Vec::with_capacity(profile_ids.len());
     for profile_id in profile_ids {
-        let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
-            pool, profile_id,
-        )
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
+        let profile =
+            crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
         profiles.push(profile);
     }
     Ok(profiles)
@@ -447,15 +443,12 @@ fn build_dry_run_profile_outcome(
 ) -> AppResult<SkillBatchProfileOutcome> {
     let mut preview = Vec::with_capacity(assets.len());
     for asset in assets {
-        let inspection =
-            crate::service::mounting::targeting::inspect_mount(profile, asset)?;
-        preview.push(
-            crate::service::mounting::mount_ops::asset_mount_status(
-                &asset.id,
-                &profile.id,
-                inspection,
-            ),
-        );
+        let inspection = crate::service::mounting::targeting::inspect_mount(profile, asset)?;
+        preview.push(crate::service::mounting::mount_ops::asset_mount_status(
+            &asset.id,
+            &profile.id,
+            inspection,
+        ));
     }
     Ok(SkillBatchProfileOutcome {
         profile_id: profile.id.clone(),

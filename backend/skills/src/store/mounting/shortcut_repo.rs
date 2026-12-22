@@ -35,7 +35,6 @@ SET display_icon = ?2,
 WHERE id = ?1
 "#;
 
-
 #[allow(dead_code)]
 pub async fn seed_app_shortcuts_sqlx(
     pool: &SqlitePool,
@@ -64,12 +63,10 @@ pub async fn ensure_default_app_shortcuts_sqlx(
     pool: &SqlitePool,
     shortcuts: &[(&str, &str, &str, bool)],
 ) -> StoreResult<()> {
-    let rows = sqlx::query(
-        "SELECT id, display_icon, shortcut_sort_order FROM skill_mount_targets",
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|error| StoreError::External(error.to_string()))?;
+    let rows = sqlx::query("SELECT id, display_icon, shortcut_sort_order FROM skill_mount_targets")
+        .fetch_all(pool)
+        .await
+        .map_err(|error| StoreError::External(error.to_string()))?;
 
     let mut current_icons = HashMap::with_capacity(rows.len());
     let mut max_order: i32 = -1;
@@ -155,12 +152,9 @@ pub async fn save_app_shortcuts_sqlx(
             .map_err(|error| StoreError::External(error.to_string()))?;
     }
     if !shortcuts.is_empty() {
-        crate::store::bump_state_revision_sqlx(
-            &mut tx,
-            crate::domain::StateDomain::Skills,
-        )
-        .await
-        .map_err(StoreError::external)?;
+        crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills)
+            .await
+            .map_err(StoreError::external)?;
     }
     tx.commit()
         .await
@@ -183,10 +177,9 @@ fn resolve_app_kind(provider_id: &str, config_json: &str) -> StoreResult<String>
             }
         }
     }
-    let kind = serde_json::from_value::<AppKind>(serde_json::Value::String(
-        provider_id.to_string(),
-    ))
-    .unwrap_or(AppKind::Custom);
+    let kind =
+        serde_json::from_value::<AppKind>(serde_json::Value::String(provider_id.to_string()))
+            .unwrap_or(AppKind::Custom);
     encode_enum_app(kind)
 }
 

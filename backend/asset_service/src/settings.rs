@@ -1,6 +1,6 @@
+use crate::AppService;
 use asset_core::application::prelude::*;
 use asset_core::application::AppResult;
-use crate::AppService;
 
 impl AppService {
     pub async fn save_app_settings(

@@ -1,11 +1,11 @@
-use asset_core::application::system::TaskView;
 use crate::web_bridge::{
     BridgeAuthError, IngestRequest, IngestResponse, PairRequest, PairResponse, PollRequest,
     PollResponse, SyncConfig, TaskResultRequest, TaskResultResponse, WebBridgePairingCodeView,
     WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncParams, WebCompanionSyncResult,
 };
-use asset_core::application::AppResult;
 use crate::AppService;
+use asset_core::application::system::TaskView;
+use asset_core::application::AppResult;
 use asset_core::infrastructure::tasks::TaskHandle;
 use asset_core::store::WebCompanionPairing;
 

@@ -243,7 +243,7 @@ fn conversation_turn_tauri_methods_expose_turn_contract() {
 #[test]
 fn committed_cli_contract_matches_registry() {
     let committed: Value = serde_json::from_str(include_str!(
-        "../../../../../cli/internal/schema/contract.json"
+        "../../../../../backend/cli/schema/contract.json"
     ))
     .expect("parse committed CLI contract");
     assert_eq!(

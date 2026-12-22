@@ -18,6 +18,8 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 const SCAN_DIRS = [
   "backend/agent_core/src",
   "backend/asset_core/src",
+  "backend/conversations/src",
+  "backend/asset_service/src",
   "desktop/src",
   "backend/cli/src",
   "builtin-assets/adapters",
@@ -46,8 +48,8 @@ const IGNORED_DIR_NAMES = new Set([
 ]);
 
 const ALLOWLIST_FILES = [
-  /(^|\/)backend\/asset_core\/src\/domain\/conversations\/stream_id\.rs$/,
-  /(^|\/)backend\/asset_core\/src\/store\/conversations\/three_tier\/migration\.rs$/,
+  /(^|\/)backend\/conversations\/src\/domain\/stream_id\.rs$/,
+  /(^|\/)backend\/conversations\/src\/store\/three_tier\/migration\.rs$/,
   /_tests\.rs$/,
   /\.test\.(mjs|js|ts|tsx)$/,
 ];
@@ -128,19 +130,19 @@ export function checkPortableStreamIds(root = REPO_ROOT) {
 
   const streamsPath = path.join(
     root,
-    "backend/asset_core/src/store/conversations/conversation_repo/streams.rs",
+    "backend/conversations/src/store/conversation_repo/streams.rs",
   );
   if (fs.existsSync(streamsPath)) {
     const content = fs.readFileSync(streamsPath, "utf8");
     for (const fnName of [
       "upsert_conversation_stream_sqlx",
-      "upsert_conversation_stream_sqlx_tx",
+      "upsert_conversation_stream_tx",
     ]) {
       const body = extractFunctionBody(content, fnName);
       if (!body || !body.includes("validate_portable_stream_id")) {
         violations.push({
           rule: "missing_validate_portable_stream_id",
-          file: "backend/asset_core/src/store/conversations/conversation_repo/streams.rs",
+          file: "backend/conversations/src/store/conversation_repo/streams.rs",
           line: 1,
           snippet: `${fnName} must call validate_portable_stream_id`,
         });
@@ -149,7 +151,7 @@ export function checkPortableStreamIds(root = REPO_ROOT) {
   } else {
     violations.push({
       rule: "missing_streams_file",
-      file: "backend/asset_core/src/store/conversations/conversation_repo/streams.rs",
+      file: "backend/conversations/src/store/conversation_repo/streams.rs",
       line: 1,
       snippet: "streams.rs not found",
     });

@@ -1,10 +1,13 @@
-use asset_service::AppService;
 use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
-use asset_core::application::{conversations::managed_stream_port::MainDbManagedStreamPort};
-use asset_service::skills::{SourceInput, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams};
+use asset_service::conversations::MainDbManagedStreamPort;
 use asset_service::skills::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
+use asset_service::skills::{
+    ImportSkillParams, ListAssetsParams, SourceAddParams, SourceInput, SourceRemoveParams,
+    SourceScanParams,
+};
+use asset_service::AppService;
 use std::sync::Arc;
 
 pub mod account;
@@ -38,8 +41,10 @@ pub struct CliService {
 impl CliService {
     #[allow(dead_code)]
     pub async fn bootstrap() -> Result<Self> {
-        Self::bootstrap_with_intent(crate::commands::startup::StartupIntent::WRITABLE_WITH_CONTROL_PLANE)
-            .await
+        Self::bootstrap_with_intent(
+            crate::commands::startup::StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        )
+        .await
     }
 
     pub async fn bootstrap_with_intent(
@@ -62,9 +67,7 @@ impl CliService {
                             MainDbManagedStreamPort::new(app_service.pool().clone()),
                         )
                         .await?;
-                        if let Some(runtime) =
-                            asset_service::current_process_runtime()
-                        {
+                        if let Some(runtime) = asset_service::current_process_runtime() {
                             runtime.replace_execution_port(providers.execution_bridge.clone());
                         }
                         app_service =

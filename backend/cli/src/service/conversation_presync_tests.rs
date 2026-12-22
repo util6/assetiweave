@@ -240,13 +240,13 @@ fn web_scope_adapter_is_detected_by_capability_or_suffix() {
     assert!(!adapter_is_web_scope(&[session_adapter("codex")], "codex"));
 }
 
-fn web_capability_adapter(id: &str) -> asset_core::domain::conversations::ConversationAdapter {
+fn web_capability_adapter(id: &str) -> asset_service::conversations::ConversationAdapter {
     let mut adapter = session_adapter(id);
     adapter.capabilities = vec!["probe".to_string(), "web_records".to_string()];
     adapter
 }
 
-fn session_adapter(id: &str) -> asset_core::domain::conversations::ConversationAdapter {
+fn session_adapter(id: &str) -> asset_service::conversations::ConversationAdapter {
     serde_json::from_value(serde_json::json!({
         "id": id,
         "name": "fixture",

@@ -1579,20 +1579,20 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             .expect("open migrated pool");
         let now = "2026-10-27T00:00:00Z".to_string();
 
-        let adapter = asset_core::domain::ConversationAdapter {
+        let adapter = asset_service::conversations::ConversationAdapter {
             id: "codex".to_string(),
             name: "Codex Adapter".to_string(),
-            kind: asset_core::domain::ConversationAdapterKind::External,
+            kind: asset_service::conversations::ConversationAdapterKind::External,
             version: "0.1.0".to_string(),
             enabled: true,
             manifest_path: None,
             executable_path: None,
             content_hash: None,
             trusted_hash: None,
-            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            trust_state: asset_service::conversations::ConversationAdapterTrustState::Trusted,
             protocol_version: Some(1),
             capabilities: vec!["read_session".to_string()],
-            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            input_kinds: vec![asset_service::conversations::ConversationSourceKind::Directory],
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
@@ -1600,11 +1600,11 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationStream {
+        let source = asset_service::conversations::ConversationStream {
             id: "codex-source".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex Source".to_string(),
-            kind: asset_core::domain::ConversationSourceKind::Directory,
+            kind: asset_service::conversations::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
             created_at: now.clone(),
@@ -1613,19 +1613,19 @@ fn test_conversation_outline_exposes_subagent_semantics() {
 
         // ADR-0022：一次人类提问 = 一个父 Turn，子代理是独立且不可见的会话，
         // 父 Turn 里只留一枚 `kind = subagent` 的委派锚点。
-        let parent = asset_core::domain::NormalizedConversationSession {
+        let parent = asset_service::conversations::NormalizedConversationSession {
             external_id: "session-subagent-outline".to_string(),
             title: Some("子代理大纲".to_string()),
             started_at: Some(now.clone()),
             updated_at: Some(now.clone()),
-            turns: vec![asset_core::domain::NormalizedConversationTurn {
+            turns: vec![asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some("turn-ext-main".to_string()),
                 turn_index: 0,
                 prompt: "Plan the refactor".to_string(),
                 parts: vec![
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Text,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Text,
                         text: Some("Plan ready.".to_string()),
                         language: None,
                         command: None,
@@ -1637,9 +1637,9 @@ fn test_conversation_outline_exposes_subagent_semantics() {
                         content_card: None,
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Command,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Command,
                         text: None,
                         language: None,
                         command: Some("cargo test -p cli".to_string()),
@@ -1651,9 +1651,9 @@ fn test_conversation_outline_exposes_subagent_semantics() {
                         content_card: None,
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Subagent,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Subagent,
                         text: Some("[委派任务] Review the diff".to_string()),
                         language: None,
                         command: None,
@@ -1679,7 +1679,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             ..Default::default()
         };
 
-        let child = asset_core::domain::NormalizedConversationSession {
+        let child = asset_service::conversations::NormalizedConversationSession {
             external_id: "session-subagent-reviewer".to_string(),
             title: Some("Rust Core Reviewer 2".to_string()),
             started_at: Some(now.clone()),
@@ -1693,14 +1693,14 @@ fn test_conversation_outline_exposes_subagent_semantics() {
                 })
                 .to_string(),
             ),
-            turns: vec![asset_core::domain::NormalizedConversationTurn {
+            turns: vec![asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some("turn-ext-reviewer".to_string()),
                 turn_index: 0,
                 prompt: "Review the diff".to_string(),
                 parts: vec![
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Tool,
-                        kind: asset_core::domain::ConversationPartKind::Tool,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Tool,
+                        kind: asset_service::conversations::ConversationPartKind::Tool,
                         text: Some("子代理内部独有词 CLI_SUBAGENT_TOKEN_4471".to_string()),
                         language: None,
                         command: None,
@@ -1712,9 +1712,9 @@ fn test_conversation_outline_exposes_subagent_semantics() {
                         content_card: None,
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Text,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Text,
                         text: Some(
                             "审阅结论：发现两处越权写库 CLI_SUBAGENT_TOKEN_4471".to_string(),
                         ),
@@ -1734,13 +1734,13 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             ..Default::default()
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+        asset_service::conversations::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
+        asset_service::conversations::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
-        asset_core::store::import_conversation_sessions_sqlx(
+        asset_service::conversations::import_conversation_sessions_sqlx(
             &pool,
             &source,
             &[parent, child],
@@ -2333,20 +2333,20 @@ fn test_conversation_search_command_keyword_vfox() {
             .expect("open migrated pool");
         let now = "2026-10-25T00:00:00Z".to_string();
 
-        let adapter = asset_core::domain::ConversationAdapter {
+        let adapter = asset_service::conversations::ConversationAdapter {
             id: "codex".to_string(),
             name: "Codex Adapter".to_string(),
-            kind: asset_core::domain::ConversationAdapterKind::External,
+            kind: asset_service::conversations::ConversationAdapterKind::External,
             version: "0.1.0".to_string(),
             enabled: true,
             manifest_path: None,
             executable_path: None,
             content_hash: None,
             trusted_hash: None,
-            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            trust_state: asset_service::conversations::ConversationAdapterTrustState::Trusted,
             protocol_version: Some(1),
             capabilities: vec!["list".to_string()],
-            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            input_kinds: vec![asset_service::conversations::ConversationSourceKind::Directory],
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
@@ -2354,26 +2354,26 @@ fn test_conversation_search_command_keyword_vfox() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationStream {
+        let source = asset_service::conversations::ConversationStream {
             id: "codex-source".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex Source".to_string(),
-            kind: asset_core::domain::ConversationSourceKind::Directory,
+            kind: asset_service::conversations::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+        asset_service::conversations::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
+        asset_service::conversations::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
         // 构造会话：prompt 与 response 均不含 'vfox'，仅命令包含 'vfox use nodejs@22'
-        let session = asset_core::domain::NormalizedConversationSession {
+        let session = asset_service::conversations::NormalizedConversationSession {
             external_id: "vfox-session-ext".to_string(),
             title: Some("环境准备测试".to_string()),
             project_path: None,
@@ -2381,7 +2381,7 @@ fn test_conversation_search_command_keyword_vfox() {
             updated_at: None,
             source_locator: None,
             source_fingerprint: None,
-            turns: vec![asset_core::domain::NormalizedConversationTurn {
+            turns: vec![asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some("turn-vfox".to_string()),
                 turn_index: 0,
                 prompt: "请帮我检查并准备 Node.js 运行环境".to_string(),
@@ -2390,9 +2390,9 @@ fn test_conversation_search_command_keyword_vfox() {
                 ended_at: None,
                 model: None,
                 parts: vec![
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Tool,
-                        kind: asset_core::domain::ConversationPartKind::Command,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Tool,
+                        kind: asset_service::conversations::ConversationPartKind::Command,
                         text: None,
                         language: None,
                         command: Some("vfox use nodejs@22".to_string()),
@@ -2404,9 +2404,9 @@ fn test_conversation_search_command_keyword_vfox() {
                         content_card: None,
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Text,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Text,
                         text: Some("已为您成功配置运行环境，可以开始开发调试。".to_string()),
                         language: None,
                         command: None,
@@ -2424,9 +2424,14 @@ fn test_conversation_search_command_keyword_vfox() {
             ..Default::default()
         };
 
-        asset_core::store::import_conversation_sessions_sqlx(&pool, &source, &[session], false)
-            .await
-            .expect("import session");
+        asset_service::conversations::import_conversation_sessions_sqlx(
+            &pool,
+            &source,
+            &[session],
+            false,
+        )
+        .await
+        .expect("import session");
     });
 
     // 1. JSON 格式搜索验证：aiwc conversation search --query vfox --format json
@@ -2483,7 +2488,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
     let mem_dir = tempfile::tempdir().unwrap();
 
     let project_path = "/code/test-unprocessed-proj";
-    let project_slug = asset_core::application::memory::project_path_to_slug(project_path);
+    let project_slug = asset_service::memory::project_path_to_slug(project_path);
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
@@ -2492,20 +2497,20 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             .expect("open migrated pool");
         let now = "2026-11-04T00:00:00Z".to_string();
 
-        let adapter = asset_core::domain::ConversationAdapter {
+        let adapter = asset_service::conversations::ConversationAdapter {
             id: "test-adapter-unproc".to_string(),
             name: "Test Adapter".to_string(),
-            kind: asset_core::domain::ConversationAdapterKind::External,
+            kind: asset_service::conversations::ConversationAdapterKind::External,
             version: "0.1.0".to_string(),
             enabled: true,
             manifest_path: None,
             executable_path: None,
             content_hash: None,
             trusted_hash: None,
-            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            trust_state: asset_service::conversations::ConversationAdapterTrustState::Trusted,
             protocol_version: Some(1),
             capabilities: vec!["list".to_string()],
-            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            input_kinds: vec![asset_service::conversations::ConversationSourceKind::Directory],
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
@@ -2513,32 +2518,32 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationStream {
+        let source = asset_service::conversations::ConversationStream {
             id: "test-source-unproc".to_string(),
             adapter_id: "test-adapter-unproc".to_string(),
             name: "Test Source".to_string(),
-            kind: asset_core::domain::ConversationSourceKind::Directory,
+            kind: asset_service::conversations::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+        asset_service::conversations::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
+        asset_service::conversations::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
         let make_turn =
-            |idx: i64, q: &str, a: &str| asset_core::domain::NormalizedConversationTurn {
+            |idx: i64, q: &str, a: &str| asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some(format!("turn-{idx}")),
                 turn_index: idx,
                 prompt: q.to_string(),
-                parts: vec![asset_core::domain::NormalizedConversationPart {
-                    role: asset_core::domain::ConversationPartRole::Assistant,
-                    kind: asset_core::domain::ConversationPartKind::Text,
+                parts: vec![asset_service::conversations::NormalizedConversationPart {
+                    role: asset_service::conversations::ConversationPartRole::Assistant,
+                    kind: asset_service::conversations::ConversationPartKind::Text,
                     text: Some(a.to_string()),
                     language: None,
                     command: None,
@@ -2553,7 +2558,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
                 ..Default::default()
             };
 
-        let session_a = asset_core::domain::NormalizedConversationSession {
+        let session_a = asset_service::conversations::NormalizedConversationSession {
             external_id: "sess-a-ext".to_string(),
             title: Some("Session A".to_string()),
             project_path: Some(project_path.to_string()),
@@ -2561,7 +2566,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             ..Default::default()
         };
 
-        let session_b = asset_core::domain::NormalizedConversationSession {
+        let session_b = asset_service::conversations::NormalizedConversationSession {
             external_id: "sess-b-ext".to_string(),
             title: Some("Session B".to_string()),
             project_path: Some(project_path.to_string()),
@@ -2573,7 +2578,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             ..Default::default()
         };
 
-        asset_core::store::import_conversation_sessions_sqlx(
+        asset_service::conversations::import_conversation_sessions_sqlx(
             &pool,
             &source,
             &[session_a, session_b],
@@ -2721,20 +2726,20 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             .expect("open migrated pool");
         let now = "2026-11-04T00:00:00Z".to_string();
 
-        let adapter = asset_core::domain::ConversationAdapter {
+        let adapter = asset_service::conversations::ConversationAdapter {
             id: "test-adapter-batch".to_string(),
             name: "Test Adapter".to_string(),
-            kind: asset_core::domain::ConversationAdapterKind::External,
+            kind: asset_service::conversations::ConversationAdapterKind::External,
             version: "0.1.0".to_string(),
             enabled: true,
             manifest_path: None,
             executable_path: None,
             content_hash: None,
             trusted_hash: None,
-            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            trust_state: asset_service::conversations::ConversationAdapterTrustState::Trusted,
             protocol_version: Some(1),
             capabilities: vec!["list".to_string()],
-            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            input_kinds: vec![asset_service::conversations::ConversationSourceKind::Directory],
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
@@ -2742,21 +2747,21 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationStream {
+        let source = asset_service::conversations::ConversationStream {
             id: "test-source-batch".to_string(),
             adapter_id: "test-adapter-batch".to_string(),
             name: "Test Source".to_string(),
-            kind: asset_core::domain::ConversationSourceKind::Directory,
+            kind: asset_service::conversations::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+        asset_service::conversations::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
+        asset_service::conversations::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
@@ -2766,16 +2771,16 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             .chain((0..300).map(|_| 'O'))
             .collect();
 
-        let session1 = asset_core::domain::NormalizedConversationSession {
+        let session1 = asset_service::conversations::NormalizedConversationSession {
             external_id: "batch-s1-ext".to_string(),
             title: Some("Batch S1".to_string()),
-            turns: vec![asset_core::domain::NormalizedConversationTurn {
+            turns: vec![asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some("turn-s1-1".to_string()),
                 turn_index: 0,
                 prompt: "What is machine learning?".to_string(),
-                parts: vec![asset_core::domain::NormalizedConversationPart {
-                    role: asset_core::domain::ConversationPartRole::Assistant,
-                    kind: asset_core::domain::ConversationPartKind::Text,
+                parts: vec![asset_service::conversations::NormalizedConversationPart {
+                    role: asset_service::conversations::ConversationPartRole::Assistant,
+                    kind: asset_service::conversations::ConversationPartKind::Text,
                     text: Some(long_answer),
                     language: None,
                     command: None,
@@ -2792,16 +2797,16 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             ..Default::default()
         };
 
-        let session2 = asset_core::domain::NormalizedConversationSession {
+        let session2 = asset_service::conversations::NormalizedConversationSession {
             external_id: "batch-s2-ext".to_string(),
             title: Some("Batch S2".to_string()),
-            turns: vec![asset_core::domain::NormalizedConversationTurn {
+            turns: vec![asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some("turn-s2-1".to_string()),
                 turn_index: 0,
                 prompt: "Hello".to_string(),
-                parts: vec![asset_core::domain::NormalizedConversationPart {
-                    role: asset_core::domain::ConversationPartRole::Assistant,
-                    kind: asset_core::domain::ConversationPartKind::Text,
+                parts: vec![asset_service::conversations::NormalizedConversationPart {
+                    role: asset_service::conversations::ConversationPartRole::Assistant,
+                    kind: asset_service::conversations::ConversationPartKind::Text,
                     text: Some("World".to_string()),
                     language: None,
                     command: None,
@@ -2818,7 +2823,7 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             ..Default::default()
         };
 
-        asset_core::store::import_conversation_sessions_sqlx(
+        asset_service::conversations::import_conversation_sessions_sqlx(
             &pool,
             &source,
             &[session1, session2],
@@ -2907,20 +2912,20 @@ fn test_conversation_outline_layer_cli() {
             .expect("open migrated pool");
         let now = "2026-11-04T00:00:00Z".to_string();
 
-        let adapter = asset_core::domain::ConversationAdapter {
+        let adapter = asset_service::conversations::ConversationAdapter {
             id: "test-adapter-layer".to_string(),
             name: "Test Adapter".to_string(),
-            kind: asset_core::domain::ConversationAdapterKind::External,
+            kind: asset_service::conversations::ConversationAdapterKind::External,
             version: "0.1.0".to_string(),
             enabled: true,
             manifest_path: None,
             executable_path: None,
             content_hash: None,
             trusted_hash: None,
-            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            trust_state: asset_service::conversations::ConversationAdapterTrustState::Trusted,
             protocol_version: Some(1),
             capabilities: vec!["list".to_string()],
-            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            input_kinds: vec![asset_service::conversations::ConversationSourceKind::Directory],
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
@@ -2928,35 +2933,35 @@ fn test_conversation_outline_layer_cli() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationStream {
+        let source = asset_service::conversations::ConversationStream {
             id: "test-source-layer".to_string(),
             adapter_id: "test-adapter-layer".to_string(),
             name: "Test Source".to_string(),
-            kind: asset_core::domain::ConversationSourceKind::Directory,
+            kind: asset_service::conversations::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
 
-        asset_core::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+        asset_service::conversations::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_stream_sqlx(&pool, &source)
+        asset_service::conversations::upsert_conversation_stream_sqlx(&pool, &source)
             .await
             .expect("upsert source");
 
-        let session1 = asset_core::domain::NormalizedConversationSession {
+        let session1 = asset_service::conversations::NormalizedConversationSession {
             external_id: "layer-s1-ext".to_string(),
             title: Some("Layer S1".to_string()),
-            turns: vec![asset_core::domain::NormalizedConversationTurn {
+            turns: vec![asset_service::conversations::NormalizedConversationTurn {
                 external_id: Some("turn-layer-1".to_string()),
                 turn_index: 0,
                 prompt: "Refactor database engine".to_string(),
                 parts: vec![
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::FileChange,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::FileChange,
                         text: None,
                         language: None,
                         command: None,
@@ -2968,9 +2973,9 @@ fn test_conversation_outline_layer_cli() {
                         content_card: None,
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Command,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Command,
                         text: None,
                         language: None,
                         command: Some("cargo check".to_string()),
@@ -2982,9 +2987,9 @@ fn test_conversation_outline_layer_cli() {
                         content_card: None,
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Text,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Text,
                         text: Some("ambient analysis".to_string()),
                         language: None,
                         command: None,
@@ -2993,17 +2998,19 @@ fn test_conversation_outline_layer_cli() {
                         exit_code: None,
                         command_label: Some("ambient scan".to_string()),
                         source_execution_id: None,
-                        content_card: Some(asset_core::domain::ConversationContentCardDescriptor {
-                            schema_version: 1,
-                            kind: "antigravity.ambient".to_string(),
-                            semantic_role: Some("ambient".to_string()),
-                            renderer: None,
-                        }),
+                        content_card: Some(
+                            asset_service::conversations::ConversationContentCardDescriptor {
+                                schema_version: 1,
+                                kind: "antigravity.ambient".to_string(),
+                                semantic_role: Some("ambient".to_string()),
+                                renderer: None,
+                            },
+                        ),
                         metadata_json: None,
                     },
-                    asset_core::domain::NormalizedConversationPart {
-                        role: asset_core::domain::ConversationPartRole::Assistant,
-                        kind: asset_core::domain::ConversationPartKind::Text,
+                    asset_service::conversations::NormalizedConversationPart {
+                        role: asset_service::conversations::ConversationPartRole::Assistant,
+                        kind: asset_service::conversations::ConversationPartKind::Text,
                         text: Some("Database refactoring complete.".to_string()),
                         language: None,
                         command: None,
@@ -3012,12 +3019,14 @@ fn test_conversation_outline_layer_cli() {
                         exit_code: None,
                         command_label: None,
                         source_execution_id: None,
-                        content_card: Some(asset_core::domain::ConversationContentCardDescriptor {
-                            schema_version: 1,
-                            kind: "result".to_string(),
-                            semantic_role: Some("result".to_string()),
-                            renderer: None,
-                        }),
+                        content_card: Some(
+                            asset_service::conversations::ConversationContentCardDescriptor {
+                                schema_version: 1,
+                                kind: "result".to_string(),
+                                semantic_role: Some("result".to_string()),
+                                renderer: None,
+                            },
+                        ),
                         metadata_json: None,
                     },
                 ],
@@ -3026,9 +3035,14 @@ fn test_conversation_outline_layer_cli() {
             ..Default::default()
         };
 
-        asset_core::store::import_conversation_sessions_sqlx(&pool, &source, &[session1], false)
-            .await
-            .expect("import session");
+        asset_service::conversations::import_conversation_sessions_sqlx(
+            &pool,
+            &source,
+            &[session1],
+            false,
+        )
+        .await
+        .expect("import session");
     });
 
     let mut cmd_init = aiwc_command();
@@ -3727,9 +3741,9 @@ fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_i
             (&s2, "e2", "Beta SQL Session"),
             (&s3, "e3", "Gamma Unique Session"),
         ] {
-            asset_core::store::conversations::three_tier::test_seed::seed_three_tier_session_sqlx(
+            asset_service::conversations::test_support::seed_three_tier_session_sqlx(
                 w,
-                &asset_core::store::conversations::three_tier::test_seed::SeedSessionRow {
+                &asset_service::conversations::test_support::SeedSessionRow {
                     id_hint: id,
                     source_id: "cli-src",
                     adapter_id: "cli-ad",

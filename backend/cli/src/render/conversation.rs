@@ -3,7 +3,7 @@ use crate::args::OutputFormat;
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 
 pub fn render_conversation_search(
-    res: &asset_core::application::ConversationSearchResult,
+    res: &asset_service::conversations::ConversationSearchResult,
     format: OutputFormat,
 ) {
     match format {
@@ -51,7 +51,7 @@ pub fn render_conversation_search(
 }
 
 /// 子代理会话内命中的返回面包屑：`<父会话短 ID>#T<轮次>`。
-fn parent_breadcrumb(hit: &asset_core::domain::conversations::ConversationSearchHit) -> String {
+fn parent_breadcrumb(hit: &asset_service::conversations::ConversationSearchHit) -> String {
     let Some(parent_id) = hit.parent_session_id.as_deref() else {
         return "—".to_string();
     };
@@ -202,7 +202,7 @@ fn print_plugin_skips(skipped_plugins: &[SkippedPluginView]) {
 }
 
 pub fn render_conversation_adapters(
-    adapters: &[asset_core::domain::conversations::ConversationAdapter],
+    adapters: &[asset_service::conversations::ConversationAdapter],
     format: OutputFormat,
 ) {
     match format {
@@ -308,10 +308,10 @@ pub fn render_conversation_data_audit(value: &serde_json::Value, format: OutputF
 
 /// 只读清理候选：JSON 走标准信封，表格按分类分组并显式标出 `PROTECTED`。
 pub fn render_conversation_cleanup_candidates(
-    report: &asset_core::application::ConversationCleanupCandidateReport,
+    report: &asset_service::conversations::ConversationCleanupCandidateReport,
     format: OutputFormat,
 ) {
-    use asset_core::application::ConversationCleanupCandidateCategory;
+    use asset_service::conversations::ConversationCleanupCandidateCategory;
 
     match format {
         OutputFormat::Json => {
@@ -410,7 +410,7 @@ pub fn render_conversation_cleanup_candidates(
 
 /// 受控清理：JSON 走标准信封，表格分「将删除 / 已删除 / 受保护跳过 / 未找到」四段。
 pub fn render_conversation_cleanup(
-    report: &asset_core::application::ConversationCleanupReport,
+    report: &asset_service::conversations::ConversationCleanupReport,
     format: OutputFormat,
 ) {
     match format {
@@ -419,8 +419,12 @@ pub fn render_conversation_cleanup(
         }
         OutputFormat::Table => {
             let headline = match report.requested.mode {
-                asset_core::application::ConversationCleanupMode::Sessions => "explicit sessions",
-                asset_core::application::ConversationCleanupMode::Categories => "category filter",
+                asset_service::conversations::ConversationCleanupMode::Sessions => {
+                    "explicit sessions"
+                }
+                asset_service::conversations::ConversationCleanupMode::Categories => {
+                    "category filter"
+                }
             };
             if report.dry_run {
                 println!("DRY RUN ({headline}): nothing is written without --yes.");
@@ -529,7 +533,7 @@ pub fn render_conversation_cleanup(
 
 /// 跨设备本地库无冲突合并：JSON 走标准信封，表格输出两族变更计数与索引状态。
 pub fn render_conversation_merge(
-    report: &asset_core::application::ConversationDatabaseMergeReport,
+    report: &asset_service::conversations::ConversationDatabaseMergeReport,
     format: OutputFormat,
 ) {
     match format {

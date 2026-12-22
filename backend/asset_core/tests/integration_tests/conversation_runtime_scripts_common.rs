@@ -4,15 +4,18 @@
 //! 是进程级环境变量，放在单元测试模块里会与其他并行用例互相踩踏，也会污染真实
 //! `~/.assetiweave`。
 
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSessionGetParams, ConversationSyncMode, ConversationSyncParams};
-use asset_service::AppService;
-use asset_core::domain::conversations::{
-    ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
-};
-use asset_core::infrastructure::conversations::{
+use asset_service::conversations::{
     ensure_reproject_runner_scripts, ensure_shell_command_projector,
     project_external_adapter_command_parts_with_settings, ConversationCommandProjectionPart,
 };
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationSessionGetParams, ConversationSyncMode,
+    ConversationSyncParams,
+};
+use asset_service::conversations::{
+    ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
+};
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
@@ -273,9 +276,9 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
         "bootstrap and full sync must never rewrite a user-edited common/payload-policy.mjs"
     );
 
-    let session_id = asset_core::store::conversations::three_tier::test_seed::load_canonical_session_id_by_source_external_sqlx(
+    let session_id = asset_service::conversations::test_support::load_canonical_session_id_by_source_external_sqlx(
         service.pool(),
-        asset_core::domain::ConversationRecordKind::Session,
+        asset_service::conversations::ConversationRecordKind::Session,
         source_a,
         "s-1",
     )

@@ -3,7 +3,8 @@ use crate::backend::infrastructure::InfraError;
 use crate::backend::store::{
     count_pending_outbox_events_sqlx, init_consumer_offset_if_missing_sqlx,
     is_consumer_offset_initialized_sqlx, load_consumer_last_seq_sqlx, load_max_outbox_seq_sqlx,
-    load_pending_outbox_records_sqlx, prune_retained_outbox_events_sqlx, upsert_consumer_offset_sqlx,
+    load_pending_outbox_records_sqlx, prune_retained_outbox_events_sqlx,
+    upsert_consumer_offset_sqlx,
 };
 use sqlx::SqlitePool;
 use std::{

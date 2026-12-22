@@ -22,10 +22,10 @@ use sha2::{Digest, Sha256};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 use crate::backend::infrastructure::runtime::config::RuntimeConfig;
-use asset_service::AppHost as AppRuntime;
-use asset_service::skills::TargetCatalog;
 use crate::backend::infrastructure::tasks::{stages, TaskState};
 use crate::backend::store;
+use asset_service::skills::TargetCatalog;
+use asset_service::AppHost as AppRuntime;
 
 use super::lifecycle::{spawn_install_or_upgrade_task, spawn_uninstall_task};
 use super::lifecycle_support::{format_provider_error, DistributionPreference};

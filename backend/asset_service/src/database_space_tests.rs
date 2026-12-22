@@ -64,7 +64,13 @@ async fn reclaim_task_runs_the_pipeline_and_shrinks_a_bloated_database() {
         .await
         .expect("open service");
     // 新建库默认已是 auto_vacuum = INCREMENTAL（#487）；此处回退为 NONE 以继续验证存量老库的全量切换路径。
-    let mut conn = service.db.write_pool().expect("write pool").acquire().await.expect("acquire");
+    let mut conn = service
+        .db
+        .write_pool()
+        .expect("write pool")
+        .acquire()
+        .await
+        .expect("acquire");
     sqlx::query("PRAGMA auto_vacuum = NONE")
         .execute(&mut *conn)
         .await

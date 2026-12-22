@@ -1,4 +1,7 @@
 use super::MountDriver;
+use crate::domain::{Asset, PhysicalMountState, Source, TargetProfile, TargetReconcileResult};
+use crate::infra::host_filesystem::HostFilesystem;
+use crate::infra::path_utils::expand_path;
 use crate::service::mounting::mount_symlinks::{
     cleanup_empty_workspace_target_dir, create_mount_symlink, remove_mounted_symlink,
     repair_mounted_symlink_to_real_source,
@@ -9,11 +12,6 @@ use crate::service::mounting::targeting::{
     MountInspection,
 };
 use crate::service::AppResult;
-use crate::domain::{
-    Asset, PhysicalMountState, Source, TargetProfile, TargetReconcileResult,
-};
-use crate::infra::host_filesystem::HostFilesystem;
-use crate::infra::path_utils::expand_path;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;

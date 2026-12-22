@@ -238,12 +238,9 @@ impl SkillsService {
         let mut checked = Vec::with_capacity(sources.len());
         for source in sources {
             let source = check_skill_remote_source(source);
-            crate::store::update_skill_remote_check_result_sqlx(
-                self.kernel.pool(),
-                &source,
-            )
-            .await
-            .map_err(AppError::external)?;
+            crate::store::update_skill_remote_check_result_sqlx(self.kernel.pool(), &source)
+                .await
+                .map_err(AppError::external)?;
             checked.push(source);
         }
         Ok(checked)
@@ -294,15 +291,14 @@ async fn clone_github_skill(
         stdout_limit: 1024 * 1024,
         stderr_limit: 256 * 1024,
     };
-    let output =
-        crate::infra::host_process::run_host_command_async(spec, cancellation)
-            .await
-            .map_err(|error| match error {
-                crate::infra::host_process::HostProcessError::Cancelled => {
-                    AppError::Cancelled("skill acquire cancelled".to_string())
-                }
-                error => AppError::Process(format!("failed to run git clone: {error:?}")),
-            })?;
+    let output = crate::infra::host_process::run_host_command_async(spec, cancellation)
+        .await
+        .map_err(|error| match error {
+            crate::infra::host_process::HostProcessError::Cancelled => {
+                AppError::Cancelled("skill acquire cancelled".to_string())
+            }
+            error => AppError::Process(format!("failed to run git clone: {error:?}")),
+        })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(AppError::Process(format!("git clone failed: {stderr}")));

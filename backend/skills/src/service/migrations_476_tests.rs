@@ -1,6 +1,6 @@
-use crate::store::{load_state_revisions_sqlx, replace_source_assets_sqlx, Database};
-use crate::service::catalog::catalog_ops::validate_library_backup_root;
 use crate::domain::{Asset, AssetFormat, AssetKind, StateDomain};
+use crate::service::catalog::catalog_ops::validate_library_backup_root;
+use crate::store::{load_state_revisions_sqlx, replace_source_assets_sqlx, Database};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::Row;
 use std::path::Path;
@@ -8,14 +8,13 @@ use uuid::Uuid;
 
 #[tokio::test]
 async fn migration_476_converges_legacy_tables_heals_library_and_drops_old_tables() {
-    let test_root = std::env::temp_dir().join(format!(
-        "assetiweave-migration-476-{}",
-        Uuid::new_v4()
-    ));
+    let test_root =
+        std::env::temp_dir().join(format!("assetiweave-migration-476-{}", Uuid::new_v4()));
     let pre_migrations_dir = test_root.join("migrations_pre_476");
     std::fs::create_dir_all(&pre_migrations_dir).expect("create pre-migration dir");
 
-    let source_migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../asset_core/migrations");
+    let source_migrations_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../asset_core/migrations");
     for entry in std::fs::read_dir(&source_migrations_dir).expect("read migrations dir") {
         let entry = entry.expect("migration dir entry");
         let file_name = entry.file_name();
@@ -273,10 +272,8 @@ async fn migration_476_converges_legacy_tables_heals_library_and_drops_old_table
 
 #[tokio::test]
 async fn rescan_preserves_retained_skill_relations_and_cascades_disappeared_skills() {
-    let db_path = std::env::temp_dir().join(format!(
-        "assetiweave-476-cascade-{}.sqlite",
-        Uuid::new_v4()
-    ));
+    let db_path =
+        std::env::temp_dir().join(format!("assetiweave-476-cascade-{}.sqlite", Uuid::new_v4()));
     let database = Database::open_async(&db_path)
         .await
         .expect("open migrated database");

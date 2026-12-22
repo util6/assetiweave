@@ -175,3 +175,29 @@ fn memory_is_an_independent_default_navigation_module() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn navigation_model_updates_through_sqlx_path() {
+    use crate::AppService;
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("assetiweave-sqlx-navigation-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("create test root");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open application service");
+    let mut model = service
+        .navigation_model()
+        .await
+        .expect("load navigation model");
+    model.active_sub_nav_id = "sqlx-updated-sub-nav".to_string();
+    model.rail_items[0].label = "SQLx Rail".to_string();
+
+    let updated = service
+        .update_navigation_model(model)
+        .await
+        .expect("update navigation model");
+
+    assert_eq!(updated.active_sub_nav_id, "sqlx-updated-sub-nav");
+    assert_eq!(updated.rail_items[0].label, "SQLx Rail");
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}

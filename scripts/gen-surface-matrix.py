@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT = ROOT / "cli/internal/schema/contract.json"
+CONTRACT = ROOT / "backend/cli/schema/contract.json"
 TAURI_COMMANDS = ROOT / "desktop/src/adapters/tauri/commands"
 ENGINE_REGISTRY = ROOT / "desktop/src/adapters/engine/registry"
 EXEMPTIONS = ROOT / "scripts/surface-matrix-exemptions.txt"

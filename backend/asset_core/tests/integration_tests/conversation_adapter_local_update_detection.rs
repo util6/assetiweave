@@ -4,13 +4,16 @@
 //! 是进程级环境变量，放在单元测试模块里会与其他并行用例互相踩踏，也会污染真实
 //! `~/.assetiweave`。
 
-use asset_core::application::conversations::conversation_script_catalog::discover_local_conversation_adapter_packages;
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationAdapterPackageCatalogParams, ConversationAdapterPackageUpdateCheckParams};
-use asset_service::AppService;
-use asset_core::domain::conversations::{
+use asset_core::infrastructure::path_utils::expand_path;
+use asset_service::conversations::discover_local_conversation_adapter_packages;
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationAdapterPackageCatalogParams,
+    ConversationAdapterPackageUpdateCheckParams,
+};
+use asset_service::conversations::{
     ConversationAdapterPackageOrigin, ConversationAdapterTrustState,
 };
-use asset_core::infrastructure::path_utils::expand_path;
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;

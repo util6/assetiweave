@@ -192,9 +192,7 @@ pub mod brand_icons_stub {
         }
     }
 
-    pub async fn seed_builtin_brand_icons_on_startup(
-        _pool: &sqlx::SqlitePool,
-    ) -> AppResult<()> {
+    pub async fn seed_builtin_brand_icons_on_startup(_pool: &sqlx::SqlitePool) -> AppResult<()> {
         Ok(())
     }
 
@@ -412,9 +410,7 @@ pub mod skills_stub {
         }
     }
 
-    pub async fn seed_skill_defaults_sqlx(
-        _pool: &sqlx::SqlitePool,
-    ) -> AppResult<()> {
+    pub async fn seed_skill_defaults_sqlx(_pool: &sqlx::SqlitePool) -> AppResult<()> {
         Ok(())
     }
 
@@ -519,17 +515,11 @@ pub mod accounts_stub {
             unsupported()
         }
 
-        pub async fn create_account(
-            &self,
-            _params: AccountCreateParams,
-        ) -> AppResult<AccountView> {
+        pub async fn create_account(&self, _params: AccountCreateParams) -> AppResult<AccountView> {
             unsupported()
         }
 
-        pub async fn update_account(
-            &self,
-            _params: AccountUpdateParams,
-        ) -> AppResult<AccountView> {
+        pub async fn update_account(&self, _params: AccountUpdateParams) -> AppResult<AccountView> {
             unsupported()
         }
 
@@ -614,7 +604,7 @@ pub mod web_bridge_stub {
     #![allow(dead_code)]
     use std::sync::Arc;
 
-    use crate::backend::application::conversations::ConversationsService;
+    use super::conversations_stub::ConversationsService;
     use crate::backend::application::system::TaskView;
     use crate::backend::application::{AppError, AppResult};
     use crate::backend::infrastructure::runtime::{KernelRuntime, WebBridgeRuntime};
@@ -784,3 +774,9 @@ pub mod web_bridge_stub {
 
     pub async fn start_local_web_bridge_on_port(_service: Arc<WebBridgeService>, _port: u16) {}
 }
+
+#[path = "test_asset_service_conversations.rs"]
+pub mod conversations_stub;
+
+#[path = "test_asset_service_memory.rs"]
+pub mod memory_stub;

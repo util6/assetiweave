@@ -105,4 +105,3 @@ async fn a_rolled_back_bump_never_advances_the_revision() {
         "a rolled back business write must not advance the revision"
     );
 }
-

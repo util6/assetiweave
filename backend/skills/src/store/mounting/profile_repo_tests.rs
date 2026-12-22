@@ -1,7 +1,5 @@
 use super::*;
-use crate::domain::{
-    AppKind, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, StateDomain,
-};
+use crate::domain::{AppKind, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, StateDomain};
 use crate::store::{load_state_revisions_sqlx, Database, StoreError};
 use uuid::Uuid;
 
@@ -206,10 +204,7 @@ async fn sqlx_profile_repo_only_writes_and_bumps_skills_on_real_changes() {
         writes_after_noop, 1,
         "unchanged profile upsert must not write to skill_mount_targets table"
     );
-    assert_eq!(
-        after_noop.revision(StateDomain::Skills),
-        asset_baseline + 1
-    );
+    assert_eq!(after_noop.revision(StateDomain::Skills), asset_baseline + 1);
 
     let mut renamed = profile.clone();
     renamed.name = "Renamed store profile".to_string();

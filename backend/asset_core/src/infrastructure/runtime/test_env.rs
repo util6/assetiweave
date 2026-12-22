@@ -27,19 +27,20 @@ fn process_env_lock() -> &'static Arc<Mutex<()>> {
 ///
 /// 持有全局异步互斥锁直到 `Drop`，并在 `Drop` 执行时仍在持锁状态下还原全部
 /// 被跟踪环境变量，确保并发单元测试与 panic 场景下都不会污染宿主环境。
-pub(crate) struct ScopedTestEnv {
+pub struct ScopedTestEnv {
     captured: Vec<(&'static str, Option<OsString>)>,
     // 必须放在最后一个字段，保证 Drop::drop 先执行变量还原再释放互斥锁。
     _guard: OwnedMutexGuard<()>,
 }
 
+#[cfg_attr(feature = "test-support", allow(dead_code, clippy::disallowed_methods))]
 impl ScopedTestEnv {
-    pub(crate) async fn acquire() -> Self {
+    pub async fn acquire() -> Self {
         let guard = Arc::clone(process_env_lock()).lock_owned().await;
         Self::capture_with_guard(guard)
     }
 
-    pub(crate) fn acquire_blocking() -> Self {
+    pub fn acquire_blocking() -> Self {
         let guard = Arc::clone(process_env_lock()).blocking_lock_owned();
         Self::capture_with_guard(guard)
     }
@@ -56,7 +57,7 @@ impl ScopedTestEnv {
         }
     }
 
-    pub(crate) fn set_assetiweave_home(&self, home: &Path) {
+    pub fn set_assetiweave_home(&self, home: &Path) {
         env::set_var("ASSETIWEAVE_HOME", home);
     }
 

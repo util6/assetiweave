@@ -115,7 +115,12 @@ function checkInfraBridge(file, source) {
   }
 
   // Also reject declaring bridge modules like `mod cards;` or `pub mod cards;` in conversations/mod.rs
-  if (file.endsWith("infrastructure/conversations/mod.rs") || file.endsWith("infrastructure\\conversations\\mod.rs")) {
+  if (
+    file.endsWith("infrastructure/conversations/mod.rs") ||
+    file.endsWith("infrastructure\\conversations\\mod.rs") ||
+    file.endsWith("infra/conversations/mod.rs") ||
+    file.endsWith("infra\\conversations\\mod.rs")
+  ) {
     const bridgeMod = /\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+(?:cards|pricing|usage_repo)\s*;/g;
     while ((match = bridgeMod.exec(source)) !== null) {
       reportMatch(file, source, match.index, `forbidden conversations bridge module '${match[0]}'`);

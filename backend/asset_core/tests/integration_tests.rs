@@ -15,9 +15,6 @@ mod adversarial_memory_m2;
 #[path = "integration_tests/adversarial_memory_m2_challenger2.rs"]
 mod adversarial_memory_m2_challenger2;
 
-#[path = "integration_tests/adversarial_store_m4.rs"]
-mod adversarial_store_m4;
-
 #[path = "integration_tests/conversation_adapter_builtin_source_seeding.rs"]
 mod conversation_adapter_builtin_source_seeding;
 

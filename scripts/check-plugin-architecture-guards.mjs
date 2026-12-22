@@ -25,8 +25,8 @@ export const RULE_NO_COMPANION_CONTENT_SCRIPTS = "no-companion-ai-content-script
  */
 const PLUGIN_BLOCKING_HTTP_SCOPES = [
   "backend/plugin_manager/src",
-  "backend/asset_core/src/application/conversations",
-  "backend/asset_core/src/infrastructure/conversations",
+  "backend/conversations/src/service",
+  "backend/conversations/src/infra/conversations",
   "backend/asset_core/src/application/system/legacy_plugin_ids.rs",
   "desktop/src/adapters/tauri/commands/conversations",
   "desktop/src/adapters/tauri/background_tasks/conversations",

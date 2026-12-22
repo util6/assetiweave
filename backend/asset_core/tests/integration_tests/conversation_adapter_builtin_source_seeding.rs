@@ -7,13 +7,16 @@
 //! 必须在**独立测试进程**里运行：`ASSETIWEAVE_HOME` 是进程级环境变量，会和
 //! 其它并行用例互相踩踏，也会污染真实 `~/.assetiweave`。
 
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationAdapterUnregisterParams, ConversationSessionListParams};
-use asset_service::AppService;
-use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
-use asset_core::domain::{
+use asset_service::conversations::ConversationAdapterPackageOrigin;
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationAdapterUnregisterParams,
+    ConversationSessionListParams,
+};
+use asset_service::conversations::{
     ConversationPartKind, ConversationPartRole, NormalizedConversationPart,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
@@ -329,7 +332,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
         .into_iter()
         .find(|source| source.id == "codex-live")
         .expect("codex-live source");
-    asset_core::store::import_conversation_sessions_sqlx(
+    asset_service::conversations::import_conversation_sessions_sqlx(
         service.pool(),
         &source,
         &[make_session("codex-session-1")],

@@ -1,15 +1,15 @@
 use super::drivers::driver_for_target;
 use super::profile_ops::load_target_profiles_sqlx;
 use super::targeting::resolve_link_target;
-use crate::service::catalog::SkillsService;
-use crate::service::prelude::*;
-use crate::service::AppResult;
 use crate::domain::{
     DeploymentStrategy, GitSyncStatus, PhysicalMountState, SkillDoctorIssue, SkillDoctorReport,
     SourceOrigin, TargetProfile,
 };
 use crate::infra::host_filesystem::HostFilesystem;
 use crate::infra::path_utils::expand_path;
+use crate::service::catalog::SkillsService;
+use crate::service::prelude::*;
+use crate::service::AppResult;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
@@ -22,8 +22,7 @@ impl SkillsService {
         let sources = crate::store::load_sources_sqlx(pool).await?;
         let assets = crate::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let targets = load_target_profiles_sqlx(pool).await?;
-        let enabled_mounts =
-            crate::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
+        let enabled_mounts = crate::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
         let catalog = self.skills.target_catalog();
 
         let source_by_id: HashMap<&str, &Source> = sources
@@ -68,11 +67,8 @@ impl SkillsService {
                 }
             }
 
-            if source.id
-                == crate::service::catalog::catalog_ops::SKILL_BACKUP_SOURCE_ID
-                && crate::service::catalog::catalog_ops::is_os_temp_dir_path(
-                    &source.root_path,
-                )
+            if source.id == crate::service::catalog::catalog_ops::SKILL_BACKUP_SOURCE_ID
+                && crate::service::catalog::catalog_ops::is_os_temp_dir_path(&source.root_path)
             {
                 issues.push(SkillDoctorIssue {
                     category: "polluted_library_path".to_string(),

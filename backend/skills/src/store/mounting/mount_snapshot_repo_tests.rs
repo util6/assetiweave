@@ -60,10 +60,9 @@ async fn sqlx_mount_snapshot_persists_mounts_directly() {
     .await
     .expect("persist unmounted snapshot directly");
 
-    let mounts_after =
-        crate::store::load_asset_mounts_sqlx(database.pool(), Some("asset-a"))
-            .await
-            .expect("load mounts after unmount");
+    let mounts_after = crate::store::load_asset_mounts_sqlx(database.pool(), Some("asset-a"))
+        .await
+        .expect("load mounts after unmount");
     assert_eq!(mounts_after.len(), 1);
     assert!(!mounts_after[0].enabled);
 
@@ -106,10 +105,9 @@ async fn sqlx_mount_snapshot_does_not_insert_unmounted_asset_into_mounts() {
     .await
     .expect("persist unmounted snapshot");
 
-    let mounts =
-        crate::store::load_asset_mounts_sqlx(database.pool(), Some("asset-unmounted"))
-            .await
-            .expect("load mounts");
+    let mounts = crate::store::load_asset_mounts_sqlx(database.pool(), Some("asset-unmounted"))
+        .await
+        .expect("load mounts");
     assert!(
         mounts.is_empty(),
         "unmounted asset must not be inserted into asset_mounts if not previously mounted"

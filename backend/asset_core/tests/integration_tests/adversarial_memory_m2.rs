@@ -1,16 +1,16 @@
 use agent_contracts::{
     AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest, AgentExecutionResponse,
 };
-use asset_core::application::memory::project_path_to_slug;
-use asset_core::application::memory::reasoning_loop::{execute_inspect_commit_loop, unpeel_json};
-use asset_service::AppService;
 use asset_core::domain::memory::NodeStatus;
-use asset_core::domain::{
+use asset_core::infrastructure::memory::storage::MemoryStorage;
+use asset_service::conversations::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationTurn,
 };
-use asset_core::infrastructure::memory::storage::MemoryStorage;
+use asset_service::memory::project_path_to_slug;
+use asset_service::memory::reasoning_loop::{execute_inspect_commit_loop, unpeel_json};
+use asset_service::AppService;
 use async_trait::async_trait;
 use std::fs;
 use std::path::PathBuf;
@@ -41,12 +41,10 @@ impl TestHarness {
     }
 
     async fn create_service(&self) -> AppService {
-        let runtime = AppService::bootstrap_runtime(
-            self.db_path.clone(),
-            asset_service::RuntimeRole::Cli,
-        )
-        .await
-        .unwrap();
+        let runtime =
+            AppService::bootstrap_runtime(self.db_path.clone(), asset_service::RuntimeRole::Cli)
+                .await
+                .unwrap();
         let service = AppService::from_runtime(&runtime);
         // The memory chains read their binding from app settings; an unbound slot stops the
         // pipeline instead of silently picking an engine (#407).
@@ -567,8 +565,8 @@ fn make_session(
     timestamp: &str,
     project_path: Option<&str>,
     turns: Vec<NormalizedConversationTurn>,
-) -> asset_core::domain::NormalizedConversationSession {
-    asset_core::domain::NormalizedConversationSession {
+) -> asset_service::conversations::NormalizedConversationSession {
+    asset_service::conversations::NormalizedConversationSession {
         external_id: ext_id.to_string(),
         title: Some(format!("Test Session {}", ext_id)),
         project_path: project_path.map(|s| s.to_string()),
@@ -622,10 +620,10 @@ async fn insert_adapter_source(
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
 
-    asset_core::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    asset_service::conversations::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
-    asset_core::store::upsert_conversation_stream_sqlx(pool, &source)
+    asset_service::conversations::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .unwrap();
     source
@@ -680,7 +678,7 @@ async fn test_adv_out_of_order_sessions_processed_chronologically() {
     );
 
     // Insert into DB completely scrambled: s3 (5h), s5 (1h), s1 (24h), s4 (2h), s2 (10h)
-    asset_core::store::import_conversation_sessions_sqlx(
+    asset_service::conversations::import_conversation_sessions_sqlx(
         pool,
         &source,
         &[s3.clone(), s5.clone(), s1.clone(), s4.clone(), s2.clone()],
@@ -774,7 +772,7 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
         vec![make_turn(0, "fresh question", "fresh answer", &ts)],
     );
 
-    asset_core::store::import_conversation_sessions_sqlx(
+    asset_service::conversations::import_conversation_sessions_sqlx(
         pool,
         &source,
         &[
@@ -789,21 +787,23 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
     .unwrap();
 
     // Query DB session IDs
-    let id_equal = asset_core::store::conversations::three_tier::test_seed::load_canonical_session_id_by_external_sqlx(
-        pool,
-        asset_core::domain::ConversationRecordKind::Session,
-        "sess-wm-equal",
-    )
-    .await
-    .unwrap();
+    let id_equal =
+        asset_service::conversations::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            asset_service::conversations::ConversationRecordKind::Session,
+            "sess-wm-equal",
+        )
+        .await
+        .unwrap();
 
-    let id_above = asset_core::store::conversations::three_tier::test_seed::load_canonical_session_id_by_external_sqlx(
-        pool,
-        asset_core::domain::ConversationRecordKind::Session,
-        "sess-wm-above",
-    )
-    .await
-    .unwrap();
+    let id_above =
+        asset_service::conversations::test_support::load_canonical_session_id_by_external_sqlx(
+            pool,
+            asset_service::conversations::ConversationRecordKind::Session,
+            "sess-wm-above",
+        )
+        .await
+        .unwrap();
 
     // Pre-record watermarks in .state/projects/<slug>.json
     service

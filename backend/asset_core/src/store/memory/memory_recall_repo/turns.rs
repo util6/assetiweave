@@ -32,28 +32,10 @@ pub(super) struct RecoveryTurnRow {
     pub(super) status: String,
 }
 
-async fn resolve_recall_turn_prompt(pool: &SqlitePool, conversation_turn_id: &str) -> String {
-    use crate::backend::domain::ConversationRecordKind;
-    use crate::backend::store::conversations::three_tier::{
-        decode_turn_qa_row, resolve_turn_id_by_key_sqlx,
-    };
-    let Ok(Some((sid_bytes, _, turn_index))) =
-        resolve_turn_id_by_key_sqlx(pool, ConversationRecordKind::Session, conversation_turn_id)
-            .await
-    else {
-        return String::new();
-    };
-    let Ok(Some(row)) = sqlx::query(
-        "SELECT codec, qa_blob FROM conversation_turn_qa WHERE session_id = ?1 AND turn_index = ?2",
-    )
-    .bind(sid_bytes.as_slice())
-    .bind(turn_index)
-    .fetch_optional(pool)
-    .await
-    else {
-        return String::new();
-    };
-    decode_turn_qa_row(&row).map(|qa| qa.p).unwrap_or_default()
+async fn resolve_recall_turn_prompt(_pool: &SqlitePool, _conversation_turn_id: &str) -> String {
+    // Hydrated above the kernel store boundary in `asset_service::memory`
+    // (avoids pulling `conversations` / `zstd` into pure-kernel `asset_core`).
+    String::new()
 }
 
 pub async fn load_memory_recall_turn_sqlx(

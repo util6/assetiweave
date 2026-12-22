@@ -227,40 +227,11 @@ async fn sqlx_row_error_preserves_database_source_and_wire_code() {
 }
 
 #[test]
-fn projection_and_log_error_wire_parity() {
-    use crate::backend::domain::conversations::projection::ProjectionError;
+fn log_error_wire_parity() {
     use crate::backend::infrastructure::logs::LogAccessError;
     use std::error::Error;
 
-    // 1. 未知 card schema (UnsupportedSchemaVersion) -> Validation, wire code validation_error, non-retryable
-    let proj_schema_err = ProjectionError::UnsupportedSchemaVersion {
-        expected: 1,
-        actual: Some(999),
-    };
-    let app_err = AppError::Validation(proj_schema_err.to_string());
-    assert!(matches!(app_err, AppError::Validation(_)));
-    assert_eq!(app_err.code(), "validation_error");
-    assert!(!app_err.retryable());
-    let view = app_err.view();
-    assert_eq!(view.code, "validation_error");
-    assert!(!view.retryable);
-    assert!(view.message.contains("schema_version"));
-    assert!(view.message.contains("1"));
-
-    // 2. 非法 renderer (UnsupportedRenderer) -> Validation, wire code validation_error, non-retryable
-    let proj_renderer_err = ProjectionError::UnsupportedRenderer {
-        renderer: "unknown_3d_canvas".to_string(),
-    };
-    let app_err = AppError::Validation(proj_renderer_err.to_string());
-    assert!(matches!(app_err, AppError::Validation(_)));
-    assert_eq!(app_err.code(), "validation_error");
-    assert!(!app_err.retryable());
-    let view = app_err.view();
-    assert_eq!(view.code, "validation_error");
-    assert!(!view.retryable);
-    assert!(view.message.contains("unknown_3d_canvas"));
-
-    // 3. 日志路径逃逸 (PathEscape) -> Validation, wire code validation_error, non-retryable
+    // 1. 日志路径逃逸 (PathEscape) -> Validation, wire code validation_error, non-retryable
     let log_escape_err = LogAccessError::PathEscape("../../etc/passwd".to_string());
     let app_err = AppError::from(log_escape_err);
     assert!(matches!(app_err, AppError::Validation(_)));
@@ -271,7 +242,7 @@ fn projection_and_log_error_wire_parity() {
     assert!(!view.retryable);
     assert!(view.message.contains("非法日志路径访问"));
 
-    // 4. 日志读取 I/O (Io) -> Io, wire code storage_error, retryable, 保留 std::io::Error source
+    // 2. 日志读取 I/O (Io) -> Io, wire code storage_error, retryable, 保留 std::io::Error source
     let io_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "permission denied");
     let log_io_err = LogAccessError::Io {
         action: "打开日志文件",

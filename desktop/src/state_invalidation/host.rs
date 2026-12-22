@@ -14,12 +14,12 @@
 //! The window callback only ever pushes a `()` into an unbounded channel; it never
 //! touches SQLite on the UI thread.
 
-use asset_service::AppHost as AppRuntime;
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::{StateInvalidatedPayload, STATE_INVALIDATED_EVENT};
 use crate::state_invalidation::provider_pump::{ProviderChangeHook, ProviderPump};
 use crate::state_invalidation::pump::RevisionPump;
 use agent_providers::AssetCoreExecutionBridge;
+use asset_service::AppHost as AppRuntime;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};

@@ -1,8 +1,8 @@
-use agent_contracts::{
-    AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
-};
 use crate::backend::infrastructure::agent_execution::session_events::{
     SessionEventProjection, SessionSnapshot,
+};
+use agent_contracts::{
+    AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
 use std::{
     collections::{HashMap, VecDeque},

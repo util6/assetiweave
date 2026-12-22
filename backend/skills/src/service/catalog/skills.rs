@@ -29,8 +29,7 @@ impl SkillsService {
                 "skill backup root path is required".to_string(),
             ));
         }
-        let root_path =
-            crate::infra::path_utils::normalize_path_for_storage(raw_root_path)?;
+        let root_path = crate::infra::path_utils::normalize_path_for_storage(raw_root_path)?;
 
         let home = self.kernel.config().home_dir.clone();
         let current = super::catalog_ops::skill_backup_settings_with_home_sqlx(
@@ -41,8 +40,7 @@ impl SkillsService {
         let current_root = PathBuf::from(&current.expanded_root_path);
         let next_root = crate::infra::path_utils::expand_path(&root_path)?;
         super::catalog_ops::validate_library_backup_root(self.kernel.db_path(), &next_root)?;
-        if crate::infra::filesystem::same_path_or_text(&current_root, &next_root)
-        {
+        if crate::infra::filesystem::same_path_or_text(&current_root, &next_root) {
             let source = super::catalog_ops::assetiweave_library_source_with_root(root_path);
             crate::store::upsert_source_sqlx(self.kernel.pool(), &source).await?;
             return super::catalog_ops::skill_backup_settings_with_home_sqlx(
@@ -60,10 +58,7 @@ impl SkillsService {
                 ));
             }
             fs::create_dir_all(&next_root)?;
-            crate::infra::filesystem::copy_dir_without_conflicts(
-                &current_root,
-                &next_root,
-            )?;
+            crate::infra::filesystem::copy_dir_without_conflicts(&current_root, &next_root)?;
         } else {
             fs::create_dir_all(&next_root)?;
         }
@@ -145,9 +140,8 @@ impl SkillsService {
             let target_dir = if source_is_library {
                 crate::infra::scanner::skill_paths::resolve_asset_path(asset)?
             } else {
-                let asset_name =
-                    crate::infra::host_filesystem::HostFilesystem::current()
-                        .validate_path_segment(&asset.name)?;
+                let asset_name = crate::infra::host_filesystem::HostFilesystem::current()
+                    .validate_path_segment(&asset.name)?;
                 let origin_bucket = source
                     .origin_app_kind
                     .map(|kind| format!("{kind:?}").to_ascii_lowercase())
@@ -168,14 +162,10 @@ impl SkillsService {
             let target = &targets[index];
             if !target.source_is_library {
                 let source_path =
-                    &crate::infra::scanner::skill_paths::resolve_asset_path(
-                        &target.asset,
-                    )?;
+                    &crate::infra::scanner::skill_paths::resolve_asset_path(&target.asset)?;
                 if target.target_dir.exists() {
-                    let source_hash =
-                        crate::infra::path_utils::hash_path(source_path)?;
-                    let target_hash =
-                        crate::infra::path_utils::hash_path(&target.target_dir)?;
+                    let source_hash = crate::infra::path_utils::hash_path(source_path)?;
+                    let target_hash = crate::infra::path_utils::hash_path(&target.target_dir)?;
                     if source_hash != target_hash {
                         return Err(AppError::Conflict(format!(
                             "backup skill target already exists with different content: {}",
@@ -183,10 +173,7 @@ impl SkillsService {
                         )));
                     }
                 } else {
-                    crate::infra::filesystem::copy_dir(
-                        source_path,
-                        &target.target_dir,
-                    )?;
+                    crate::infra::filesystem::copy_dir(source_path, &target.target_dir)?;
                 }
             }
             let next_asset_id = targets
@@ -212,10 +199,8 @@ impl SkillsService {
                 .iter()
                 .find(|candidate| {
                     candidate.asset.id == target.asset.id
-                        || crate::infra::scanner::skill_paths::resolve_asset_path(
-                            &candidate.asset,
-                        )
-                        .is_ok_and(|path| path == target_dir)
+                        || crate::infra::scanner::skill_paths::resolve_asset_path(&candidate.asset)
+                            .is_ok_and(|path| path == target_dir)
                         || (target.asset.content_hash.is_some()
                             && candidate.asset.content_hash.as_deref()
                                 == target.asset.content_hash.as_deref())
@@ -308,15 +293,9 @@ impl SkillsService {
         );
         let pool = self.kernel.pool();
         crate::store::upsert_source_sqlx(pool, &library_source).await?;
-        let library_assets =
-            crate::infra::scanner::scan_skill_source(&library_source)
-                .map_err(AppError::external)?;
-        crate::store::replace_source_assets_sqlx(
-            pool,
-            &library_source.id,
-            &library_assets,
-        )
-        .await?;
+        let library_assets = crate::infra::scanner::scan_skill_source(&library_source)
+            .map_err(AppError::external)?;
+        crate::store::replace_source_assets_sqlx(pool, &library_source.id, &library_assets).await?;
         let asset = library_assets
             .into_iter()
             .find(|candidate| {
@@ -344,10 +323,8 @@ impl SkillsService {
                 return Err(AppError::Validation("profile_id is required".to_string()));
             }
             let profile =
-                crate::service::mounting::profile_ops::load_target_profile_sqlx(
-                    pool, profile_id,
-                )
-                .await?;
+                crate::service::mounting::profile_ops::load_target_profile_sqlx(pool, profile_id)
+                    .await?;
             if profile.is_none() {
                 return Err(AppError::NotFound(format!(
                     "profile not found: {profile_id}"
@@ -393,11 +370,9 @@ impl SkillsService {
             )
             .await?;
         }
-        let asset_path =
-            crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
+        let asset_path = crate::infra::scanner::skill_paths::resolve_asset_path(&asset)?;
         if asset_path.exists() {
-            crate::infra::host_filesystem::HostFilesystem::current()
-                .remove_path(&asset_path)?;
+            crate::infra::host_filesystem::HostFilesystem::current().remove_path(&asset_path)?;
         }
         super::source_scanner::refresh_recorded_assets(pool).await?;
         Ok(json!({ "deleted": true, "asset_id": asset.id }))
@@ -410,16 +385,14 @@ impl SkillsService {
             .ok_or_else(|| AppError::Validation("profile_id is required".to_string()))?;
         let asset = self.resolve_skill_asset(&params.asset_ref).await?;
         if params.dry_run {
-            let profile =
-                crate::service::mounting::profile_ops::load_target_profile_sqlx(
-                    self.kernel.pool(),
-                    profile_id,
-                )
-                .await?;
+            let profile = crate::service::mounting::profile_ops::load_target_profile_sqlx(
+                self.kernel.pool(),
+                profile_id,
+            )
+            .await?;
             let profile = profile
                 .ok_or_else(|| AppError::NotFound(format!("profile not found: {profile_id}")))?;
-            let inspection =
-                crate::service::mounting::targeting::inspect_mount(&profile, &asset)?;
+            let inspection = crate::service::mounting::targeting::inspect_mount(&profile, &asset)?;
             return Ok(json!({
                 "dry_run": true,
                 "asset": asset,
@@ -463,8 +436,7 @@ impl SkillsService {
 }
 
 fn path_contains(parent: &Path, child: &Path) -> bool {
-    crate::infra::host_filesystem::HostFilesystem::current()
-        .is_within(child, parent)
+    crate::infra::host_filesystem::HostFilesystem::current().is_within(child, parent)
 }
 
 fn dedupe_non_empty_strings(values: Vec<String>) -> Vec<String> {

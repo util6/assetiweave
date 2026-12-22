@@ -5,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::service::{AppError, AppResult};
 use crate::domain::catalog::{
     Asset, AssetKind, CatalogAsset, SkillBackupAssetStatus, SkillBackupSettings, SkillBackupState,
     Source, SourceKind, SourceOrigin, SourceScannerKind,
@@ -18,6 +17,7 @@ use crate::infra::scanner::skill_paths::{
     default_skill_backup_root, default_skill_backup_root_at, git_browser_url,
     git_repository_for_path,
 };
+use crate::service::{AppError, AppResult};
 
 pub const SKILL_BACKUP_SOURCE_ID: &str = "assetiweave-library-skills";
 
@@ -40,8 +40,7 @@ pub fn is_os_temp_dir_path(raw_path: &str) -> bool {
     }
     let system_temp = std::env::temp_dir();
     let candidate = expand_path(trimmed).unwrap_or_else(|_| PathBuf::from(trimmed));
-    crate::infra::host_filesystem::HostFilesystem::current()
-        .is_within(&candidate, &system_temp)
+    crate::infra::host_filesystem::HostFilesystem::current().is_within(&candidate, &system_temp)
 }
 
 pub fn validate_library_backup_root(db_path: &Path, next_root: &Path) -> AppResult<()> {

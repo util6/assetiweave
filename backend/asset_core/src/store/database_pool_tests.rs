@@ -445,8 +445,8 @@ async fn reopen_after_new_session_sync_short_circuits_all_startup_markers_with_z
     .execute(db.write_pool().expect("write pool"))
     .await
     .expect("insert stream");
-    let (new_sid, new_tail) =
-        crate::backend::domain::conversations::id::derive_session_id_parts("src-1", "ext-new");
+    let new_sid: [u8; 16] = [0x11; 16];
+    let new_tail: [u8; 16] = [0x22; 16];
     sqlx::query(
         "INSERT INTO conversation_sessions (\
             session_id, id_hash_tail, source_id, adapter_id, external_id, title, missing, created_at, imported_at\

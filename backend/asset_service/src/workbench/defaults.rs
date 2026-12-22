@@ -92,7 +92,6 @@ pub fn default_navigation_model() -> NavigationModel {
     }
 }
 
-
 fn rail_item(id: &str, label: &str, icon: &str, scope: &str, position: &str) -> RailMenuItem {
     RailMenuItem {
         id: id.to_string(),
@@ -124,4 +123,3 @@ fn sub_nav(id: &str, label: &str, route_key: &str) -> SubNavItem {
         enabled: true,
     }
 }
-

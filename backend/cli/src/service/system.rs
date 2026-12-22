@@ -1,12 +1,12 @@
-use asset_service::AppService;
 use anyhow::{bail, Context, Result};
+use asset_service::AppService;
 use clap::CommandFactory;
 use clap_complete::{generate, Shell};
 use serde_json::{json, Value};
 use std::fs;
 use std::io;
 
-const CONTRACT_JSON: &str = include_str!("../../../../cli/internal/schema/contract.json");
+const CONTRACT_JSON: &str = include_str!("../../schema/contract.json");
 
 pub struct SystemOperations<'a> {
     app_service: &'a AppService,

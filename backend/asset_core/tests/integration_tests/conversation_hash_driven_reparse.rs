@@ -11,12 +11,14 @@
 //! 4. 全量同步指令仍强制重解析；
 //! 5. 全过程不修改任何编译期常量。
 
-use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSyncMode, ConversationSyncParams};
-use asset_service::AppService;
-use asset_core::domain::conversations::{
+use asset_service::conversations::adapter_runtime_content_hash;
+use asset_service::conversations::{
+    ConversationAdapterLocalRegisterParams, ConversationSyncMode, ConversationSyncParams,
+};
+use asset_service::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
-use asset_core::infrastructure::conversations::adapter_runtime_content_hash;
+use asset_service::AppService;
 use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
@@ -301,8 +303,7 @@ async fn session_turns(
     .expect("load session turns");
     rows.iter()
         .map(|row| {
-            let qa = asset_core::store::conversations::three_tier::decode_turn_qa_row(row)
-                .expect("decode turn qa");
+            let qa = asset_service::conversations::decode_turn_qa_row(row).expect("decode turn qa");
             (qa.p, qa.r.unwrap_or_default())
         })
         .collect()

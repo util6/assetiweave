@@ -12,9 +12,10 @@
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{IngestRequest, IngestResponse};
 use super::service::WebBridgeService;
-use asset_core::application::{AppError, AppResult};
 use crate::accounts::AccountStatus;
-use asset_core::domain::{ConversationStream, NormalizedConversationSession, StateDomain};
+use crate::conversations::{ConversationStream, NormalizedConversationSession};
+use asset_core::application::{AppError, AppResult};
+use asset_core::domain::StateDomain;
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -70,17 +71,14 @@ impl WebBridgeService {
                         account.id
                     ))
                 })?;
-        let source = asset_core::application::conversations::conversation_streams::load_source(
-            self.kernel.pool(),
-            &web_sync.source_id,
-        )
-        .await?
-        .ok_or_else(|| {
-            AppError::NotFound(format!(
-                "conversation stream not found: {}",
-                web_sync.source_id
-            ))
-        })?;
+        let source = crate::conversations::load_source(self.kernel.pool(), &web_sync.source_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "conversation stream not found: {}",
+                    web_sync.source_id
+                ))
+            })?;
 
         let _import_guard = self.conversations.import_gate().lock().await;
 
@@ -125,15 +123,11 @@ impl WebBridgeService {
         &self,
         source: &ConversationStream,
     ) -> AppResult<Vec<NormalizedConversationSession>> {
-        let adapter =
-            asset_core::application::conversations::conversation_storage::load_adapter(
-                self.kernel.pool(),
-                &source.adapter_id,
-            )
+        let adapter = crate::conversations::load_adapter(self.kernel.pool(), &source.adapter_id)
             .await
-            .map_err(asset_core::application::conversations::conversation_adapters::conversation_storage_error)?;
+            .map_err(crate::conversations::conversation_storage_error)?;
         let settings = self.kernel.app_settings_value();
-        asset_core::infrastructure::conversations::read_source_sessions_with_adapter_with_settings(
+        crate::conversations::read_source_sessions_with_adapter_with_settings(
             adapter.as_ref(),
             source,
             &settings,
@@ -149,16 +143,20 @@ impl WebBridgeService {
         source: &ConversationStream,
         sessions: &[NormalizedConversationSession],
         cursor: Option<&Value>,
-    ) -> AppResult<asset_core::store::ConversationImportResult> {
+    ) -> AppResult<crate::conversations::ConversationImportResult> {
         let pool = self.kernel.pool();
         let _tenant_id = "default";
         let mut tx = asset_core::store::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
-        let result =
-            asset_core::store::import_web_record_sessions_sqlx_tx(&mut tx, source, sessions)
+        let result = crate::conversations::import_web_record_sessions_tx(&mut tx, source, sessions)
+            .await
+            .map_err(AppError::Store)?;
+        if result.changed_session_count > 0 {
+            asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
                 .await
                 .map_err(AppError::Store)?;
+        }
 
         if let Some(cursor) = cursor.filter(|value| !value.is_null()) {
             let mut updated = source.clone();
@@ -171,9 +169,15 @@ impl WebBridgeService {
             config.insert("web_sync_cursor".to_string(), cursor.clone());
             updated.config_json = Some(Value::Object(config).to_string());
             updated.updated_at = Utc::now().to_rfc3339();
-            asset_core::store::upsert_conversation_stream_sqlx_tx(&mut tx, &updated)
-                .await
-                .map_err(AppError::Store)?;
+            let os_usernames = crate::conversations::host_os_usernames();
+            let os_username_refs: Vec<&str> = os_usernames.iter().map(String::as_str).collect();
+            crate::conversations::upsert_conversation_stream_tx(
+                &mut tx,
+                &updated,
+                &os_username_refs,
+            )
+            .await
+            .map_err(AppError::Store)?;
         }
         let now = Utc::now().to_rfc3339();
         if let Some(mut config) =

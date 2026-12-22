@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::domain::system::DomainEvent;
 
 #[tokio::test]
 async fn outbox_append_is_atomic_with_the_business_transaction() {
