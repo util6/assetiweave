@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { catalogKeys } from "../../app/query/catalogQueries";
 import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
 import {
   ArrowDownWideNarrow,
@@ -58,6 +60,7 @@ export function CatalogPage({
   onReady?: () => void;
 }) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   const { startBackup, task: backupTask } = useSkillBackup();
   const [assetViewMode, setAssetViewMode] = useState<AssetViewMode>("list");
   const [kindFilters, setKindFilters] = useState<AssetKind[]>([]);
@@ -229,6 +232,11 @@ export function CatalogPage({
           candidate.group.id === savedGroup.group.id ? savedGroup : candidate,
         ),
       );
+      if (enabled) {
+        await queryClient.invalidateQueries({
+          queryKey: catalogKeys.mountStatuses(),
+        });
+      }
       notify.success({
         messageKey: "asset.notification.groupUpdated",
         messageParams: { name: editingAsset.name },

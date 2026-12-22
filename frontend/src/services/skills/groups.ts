@@ -131,7 +131,11 @@ export async function setSkillGroupManualMembers(
     if (isTauriRuntime()) {
       throw error;
     }
-    const groups = getStoredFallbackSkillGroups().map((detail) =>
+    const existingGroups = getStoredFallbackSkillGroups();
+    const beforeDetail = existingGroups.find(
+      (detail) => detail.group.id === groupId,
+    );
+    const groups = existingGroups.map((detail) =>
       detail.group.id === groupId
         ? resolveFallbackGroupDetail({
             ...detail,
@@ -140,10 +144,66 @@ export async function setSkillGroupManualMembers(
         : detail,
     );
     setStoredFallbackSkillGroups(groups);
-    return (
+    const afterDetail =
       groups.find((detail) => detail.group.id === groupId) ??
-      getStoredFallbackSkillGroups()[0]!
+      getStoredFallbackSkillGroups()[0]!;
+    syncFallbackAutoMountedMembers(beforeDetail, afterDetail);
+    return afterDetail;
+  }
+}
+
+function syncFallbackAutoMountedMembers(
+  beforeDetail: AssetGroupDetail | undefined,
+  afterDetail: AssetGroupDetail,
+) {
+  if (!beforeDetail?.group.enabled || !afterDetail.group.enabled) {
+    return;
+  }
+  const beforeIds = new Set(beforeDetail.members.map((item) => item.asset_id));
+  if (beforeIds.size === 0) {
+    return;
+  }
+  const addedIds = [
+    ...new Set(
+      afterDetail.members
+        .map((item) => item.asset_id)
+        .filter((assetId) => !beforeIds.has(assetId)),
+    ),
+  ];
+  if (addedIds.length === 0) {
+    return;
+  }
+  const profiles = getStoredFallbackProfiles();
+  const statuses = getStoredFallbackMountStatuses();
+  const nextStatusByKey = new Map(
+    statuses.map((status) => [
+      `${status.asset_id}:${status.profile_id}`,
+      status,
+    ]),
+  );
+  let changed = false;
+  for (const profile of profiles) {
+    if (!profile.enabled || !profile.supported_kinds.includes("skill")) {
+      continue;
+    }
+    const allBeforeMounted = [...beforeIds].every(
+      (assetId) =>
+        nextStatusByKey.get(`${assetId}:${profile.id}`)?.state === "mounted",
     );
+    if (!allBeforeMounted) {
+      continue;
+    }
+    for (const assetId of addedIds) {
+      const key = `${assetId}:${profile.id}`;
+      if (nextStatusByKey.get(key)?.state === "mounted") {
+        continue;
+      }
+      nextStatusByKey.set(key, fallbackMountStatus(assetId, profile.id, true));
+      changed = true;
+    }
+  }
+  if (changed) {
+    setStoredFallbackMountStatuses([...nextStatusByKey.values()]);
   }
 }
 

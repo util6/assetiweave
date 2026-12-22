@@ -1,14 +1,14 @@
 use sqlx::SqlitePool;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 use super::mount_ops::*;
 use super::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::catalog::AssetKind;
+use crate::backend::domain::catalog::{Asset, AssetKind, SourceOrigin};
 use crate::backend::domain::mounting::{
-    ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult, AssetGroup,
-    AssetGroupMountError, AssetGroupRules, SkillGroupExclusiveMountError,
+    ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult, AssetGroup, AssetGroupDetail,
+    AssetGroupMountError, AssetGroupRules, DeploymentStrategy, SkillGroupExclusiveMountError,
 };
 
 pub async fn apply_skill_group_mount_record(
@@ -249,6 +249,291 @@ where
 }
 
 pub use super::groups_exclusive_preview::*;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct AutoMountAddedMembersReport {
+    pub matched_profile_ids: Vec<String>,
+    pub mounted_count: usize,
+    pub skipped_count: usize,
+    pub error_count: usize,
+}
+
+/// Automatically mount newly added members of a group onto every target profile
+/// where all previous effective members of that group were already mounted.
+///
+/// Group membership persistence has already committed before this runs; any
+/// unexpected error is logged and swallowed so saving the group never fails.
+pub async fn auto_mount_added_group_members_sqlx(
+    pool: &SqlitePool,
+    before_detail: &AssetGroupDetail,
+    after_detail: &AssetGroupDetail,
+    skill_assets: &[Asset],
+) {
+    if let Err(error) =
+        try_auto_mount_added_group_members_sqlx(pool, before_detail, after_detail, skill_assets)
+            .await
+    {
+        tracing::warn!(
+            action = "skill_group.members.auto_mount.error",
+            group_id = %after_detail.group.id,
+            group_name = %after_detail.group.name,
+            error = %error,
+            "自动挂载分组成员失败，已忽略以保持分组成员保存成功"
+        );
+    }
+}
+
+pub(crate) async fn try_auto_mount_added_group_members_sqlx(
+    pool: &SqlitePool,
+    before_detail: &AssetGroupDetail,
+    after_detail: &AssetGroupDetail,
+    skill_assets: &[Asset],
+) -> AppResult<AutoMountAddedMembersReport> {
+    let mut report = AutoMountAddedMembersReport::default();
+    if !before_detail.group.enabled || !after_detail.group.enabled {
+        return Ok(report);
+    }
+
+    let skill_by_id: HashMap<&str, &Asset> = skill_assets
+        .iter()
+        .filter(|asset| asset.kind == AssetKind::Skill)
+        .map(|asset| (asset.id.as_str(), asset))
+        .collect();
+
+    let before_member_ids: BTreeSet<&str> = before_detail
+        .members
+        .iter()
+        .map(|member| member.asset_id.as_str())
+        .filter(|asset_id| skill_by_id.contains_key(*asset_id))
+        .collect();
+    if before_member_ids.is_empty() {
+        return Ok(report);
+    }
+
+    let mut seen_added = BTreeSet::new();
+    let added_assets: Vec<&Asset> = after_detail
+        .members
+        .iter()
+        .map(|member| member.asset_id.as_str())
+        .filter(|asset_id| !before_member_ids.contains(*asset_id))
+        .filter(|asset_id| seen_added.insert(*asset_id))
+        .filter_map(|asset_id| skill_by_id.get(asset_id).copied())
+        .collect();
+    if added_assets.is_empty() {
+        return Ok(report);
+    }
+
+    let enabled_mounts = crate::backend::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
+    if enabled_mounts.is_empty() {
+        return Ok(report);
+    }
+    let mut enabled_by_profile: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for mount in &enabled_mounts {
+        if mount.enabled {
+            enabled_by_profile
+                .entry(mount.profile_id.as_str())
+                .or_default()
+                .insert(mount.asset_id.as_str());
+        }
+    }
+
+    let profiles =
+        crate::backend::application::mounting::profile_ops::load_target_profiles_sqlx(pool).await?;
+    let mounted_profiles: Vec<_> = profiles
+        .iter()
+        .filter(|profile| {
+            profile.enabled
+                && profile.supported_kinds.contains(&AssetKind::Skill)
+                && profile.include.kinds.contains(&AssetKind::Skill)
+                && matches!(
+                    profile.deployment_strategy,
+                    DeploymentStrategy::SymlinkToSource
+                        | DeploymentStrategy::ManifestReference
+                        | DeploymentStrategy::ConfigMerge
+                )
+        })
+        .filter(|profile| {
+            enabled_by_profile
+                .get(profile.id.as_str())
+                .is_some_and(|mounted_ids| {
+                    before_member_ids
+                        .iter()
+                        .all(|asset_id| mounted_ids.contains(*asset_id))
+                })
+        })
+        .collect();
+    if mounted_profiles.is_empty() {
+        return Ok(report);
+    }
+
+    report.matched_profile_ids = mounted_profiles
+        .iter()
+        .map(|profile| profile.id.clone())
+        .collect();
+
+    let sources = crate::backend::store::load_sources_sqlx(pool).await?;
+    let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
+    let source_by_id: HashMap<&str, &_> = sources
+        .iter()
+        .map(|source| (source.id.as_str(), source))
+        .collect();
+    let all_asset_by_id: HashMap<&str, &Asset> = all_assets
+        .iter()
+        .map(|asset| (asset.id.as_str(), asset))
+        .collect();
+
+    let mut candidate_assets = Vec::new();
+    for asset in added_assets {
+        let Some(&source) = source_by_id.get(asset.source_id.as_str()) else {
+            report.skipped_count += 1;
+            tracing::warn!(
+                action = "skill_group.members.auto_mount.skipped",
+                group_id = %after_detail.group.id,
+                asset_id = %asset.id,
+                skill_name = %asset.name,
+                reason = "source_not_found",
+                "跳过自动挂载：来源不存在"
+            );
+            continue;
+        };
+        if matches!(
+            source.source_origin,
+            SourceOrigin::AppTarget | SourceOrigin::AppLocal
+        ) {
+            report.skipped_count += 1;
+            tracing::warn!(
+                action = "skill_group.members.auto_mount.skipped",
+                group_id = %after_detail.group.id,
+                asset_id = %asset.id,
+                skill_name = %asset.name,
+                reason = "app_local_source",
+                "跳过自动挂载：应用本地 skill 需先备份"
+            );
+            continue;
+        }
+        candidate_assets.push((asset, source));
+    }
+
+    if candidate_assets.is_empty() {
+        return Ok(report);
+    }
+
+    let mountable_owned: Vec<Asset> = candidate_assets
+        .iter()
+        .map(|(asset, _)| (*asset).clone())
+        .collect();
+    let internal_conflicts =
+        super::name_conflicts::detect_asset_name_conflicts(&mountable_owned, &sources);
+    let conflicted_ids: HashSet<String> = internal_conflicts
+        .into_iter()
+        .flat_map(|conflict| conflict.members.into_iter().map(|member| member.asset_id))
+        .collect();
+    if !conflicted_ids.is_empty() {
+        for (asset, _) in candidate_assets
+            .iter()
+            .filter(|(asset, _)| conflicted_ids.contains(&asset.id))
+        {
+            report.skipped_count += 1;
+            tracing::warn!(
+                action = "skill_group.members.auto_mount.skipped",
+                group_id = %after_detail.group.id,
+                asset_id = %asset.id,
+                skill_name = %asset.name,
+                reason = "added_batch_name_conflict",
+                "跳过自动挂载：新增成员之间存在同名冲突"
+            );
+        }
+        candidate_assets.retain(|(asset, _)| !conflicted_ids.contains(&asset.id));
+    }
+
+    if candidate_assets.is_empty() {
+        return Ok(report);
+    }
+
+    let mut plans = Vec::new();
+    for profile in mounted_profiles {
+        let already_mounted_ids = enabled_by_profile.get(profile.id.as_str());
+        let occupied_link_names: HashSet<String> = already_mounted_ids
+            .into_iter()
+            .flat_map(|ids| ids.iter())
+            .filter_map(|asset_id| all_asset_by_id.get(*asset_id).copied())
+            .map(super::targeting::target_link_name)
+            .collect();
+
+        let mut mount_assets = Vec::new();
+        for &(asset, source) in &candidate_assets {
+            if already_mounted_ids.is_some_and(|ids| ids.contains(asset.id.as_str())) {
+                continue;
+            }
+            let link_name = super::targeting::target_link_name(asset);
+            if occupied_link_names.contains(&link_name) {
+                report.skipped_count += 1;
+                tracing::warn!(
+                    action = "skill_group.members.auto_mount.skipped",
+                    group_id = %after_detail.group.id,
+                    profile_id = %profile.id,
+                    asset_id = %asset.id,
+                    skill_name = %asset.name,
+                    link_name = %link_name,
+                    reason = "target_link_name_conflict",
+                    "跳过自动挂载：目标已挂载同名 skill"
+                );
+                continue;
+            }
+            mount_assets.push((asset, source));
+        }
+
+        if !mount_assets.is_empty() {
+            plans.push(super::batch_apply::ProfileBatchPlan {
+                profile,
+                unmount_assets: Vec::new(),
+                mount_assets,
+            });
+        }
+    }
+
+    if plans.is_empty() {
+        return Ok(report);
+    }
+
+    let applied = super::batch_apply::execute_multi_profile_batch(
+        pool,
+        &plans,
+        &all_assets,
+        &sources,
+        |_, _, _| Ok(()),
+    )
+    .await?;
+    for batch in applied {
+        report.mounted_count += batch.updates.len();
+        report.error_count += batch.errors.len();
+        for error in batch.errors {
+            tracing::warn!(
+                action = "skill_group.members.auto_mount.error",
+                group_id = %after_detail.group.id,
+                profile_id = %batch.profile_id,
+                asset_id = %error.asset_id,
+                error = %error.message,
+                "自动挂载分组成员到目标失败"
+            );
+        }
+    }
+
+    if report.mounted_count > 0 || report.error_count > 0 {
+        tracing::info!(
+            action = "skill_group.members.auto_mount",
+            group_id = %after_detail.group.id,
+            group_name = %after_detail.group.name,
+            profile_count = report.matched_profile_ids.len(),
+            mounted_count = report.mounted_count,
+            skipped_count = report.skipped_count,
+            error_count = report.error_count,
+            "分组成员新增自动挂载完成"
+        );
+    }
+
+    Ok(report)
+}
 
 pub fn asset_group_from_input(
     input: AssetGroupInput,
