@@ -223,7 +223,7 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     crate::backend::application::system::test_support::seed_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
-    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+    crate::backend::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&database_dir),
     )
@@ -293,7 +293,7 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
     crate::backend::application::system::test_support::seed_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
-    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+    crate::backend::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&fixture_root),
     )

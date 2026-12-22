@@ -400,16 +400,16 @@ pub async fn apply_reprojected_sessions_sqlx(
             super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx).await?;
         for (source_id, session_ids) in changed_by_source {
             let sync_run_id = stable_id("conversation-reproject", &[&source_id, &now]);
-            crate::backend::store::append_outbox_event_sqlx_tx(
-                &mut final_tx,
-                &DomainEvent::conversation_source_committed(
-                    &sync_run_id,
-                    &source_id,
-                    revision,
-                    session_ids,
-                ),
-            )
-            .await?;
+            let event = DomainEvent::conversation_source_committed(
+                &sync_run_id,
+                &source_id,
+                revision,
+                session_ids,
+            );
+            let envelope = event
+                .to_outbox_envelope()
+                .map_err(StoreError::external)?;
+            crate::backend::store::append_outbox_event_sqlx_tx(&mut final_tx, &envelope).await?;
         }
         final_tx.commit().await.map_err(StoreError::external)?;
     }

@@ -660,7 +660,8 @@ pub async fn load_single_card_detail_sqlx(
                 &part,
                 &adapter_id,
                 &card_kinds,
-            )?;
+            )
+            .map_err(|err| StoreError::Validation(err.to_string()))?;
         if let Some(card) = cards
             .iter()
             .find(|c| c.node_id == block_id || c.node_id == resolved_part_id)

@@ -50,7 +50,8 @@ impl AppService {
         &self,
         params: AgentConnectionCheckRequest,
     ) -> AppResult<AgentConnectionResult> {
-        let agent_id = AgentId::parse(params.agent_id)?;
+        let agent_id = AgentId::parse(params.agent_id)
+            .map_err(|error| AppError::Validation(error.to_string()))?;
         let target = AgentExecutionTarget::for_legacy_agent(agent_id.as_str());
         let snapshot = match params.mode {
             AgentConnectionCheckMode::Installation => {
@@ -70,7 +71,8 @@ impl AppService {
         &self,
         params: AgentModelsRequest,
     ) -> AppResult<AgentModelsResult> {
-        let agent_id = AgentId::parse(params.agent_id)?;
+        let agent_id = AgentId::parse(params.agent_id)
+            .map_err(|error| AppError::Validation(error.to_string()))?;
         let target = AgentExecutionTarget::for_legacy_agent(agent_id.as_str());
         match self.agent_execution_port.discover_models(&target).await {
             Ok(models) => Ok(AgentModelsResult {
@@ -99,7 +101,8 @@ impl AppService {
         // The provider control plane owns model-discovery coalescing and has no
         // per-caller probe handle to release, so this is a validated no-op that
         // preserves the command contract for the transitional UI.
-        AgentId::parse(agent_id)?;
+        AgentId::parse(agent_id)
+            .map_err(|error| AppError::Validation(error.to_string()))?;
         Ok(())
     }
 

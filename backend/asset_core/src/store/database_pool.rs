@@ -93,7 +93,7 @@ impl Database {
 
     #[cfg(test)]
     pub async fn open_async(db_path: &Path) -> StoreResult<Self> {
-        open_migrated_database(db_path, DatabasePoolProfile::ResidentHost).await
+        super::open_migrated_database(db_path, DatabasePoolProfile::ResidentHost).await
     }
 }
 
@@ -528,6 +528,15 @@ pub async fn open_migrated_database(
     db_path: &Path,
     profile: DatabasePoolProfile,
 ) -> StoreResult<Database> {
+    super::open_migrated_database(db_path, profile).await
+}
+
+/// 显式传入迁移钩子打开并迁移主数据库。
+pub async fn open_migrated_database_with_hooks(
+    db_path: &Path,
+    profile: DatabasePoolProfile,
+    hooks: &[&dyn super::database::MigrationHook],
+) -> StoreResult<Database> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(template_pool) = super::test_support::try_open_template_pool(db_path).await? {
         template_pool.close().await;
@@ -538,7 +547,7 @@ pub async fn open_migrated_database(
     // Always run migration & repair checks on the single write connection so the
     // role-specific budget (especially Cli's 2 MiB cache / 0 mmap) applies end-to-end.
     let write_pool = connect_write_pool(db_path, profile).await?;
-    super::database::run_migrations_and_repairs(db_path, &write_pool).await?;
+    super::database::run_migrations_and_repairs(db_path, &write_pool, hooks).await?;
     let read_pool = connect_read_pool(db_path, profile).await?;
     Ok(Database::from_pools(read_pool, write_pool))
 }

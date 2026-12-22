@@ -182,16 +182,16 @@ pub async fn import_conversation_sessions_with_control_sqlx(
             .await?;
         }
         let revision = super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
-        crate::backend::store::append_outbox_event_sqlx_tx(
-            &mut tx,
-            &DomainEvent::conversation_source_committed(
-                &sync_run_id,
-                &source.id,
-                revision,
-                batch_changed_session_ids,
-            ),
-        )
-        .await?;
+        let event = DomainEvent::conversation_source_committed(
+            &sync_run_id,
+            &source.id,
+            revision,
+            batch_changed_session_ids,
+        );
+        let envelope = event
+            .to_outbox_envelope()
+            .map_err(StoreError::external)?;
+        crate::backend::store::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
         ensure_sync_import_active(cancellation)?;
         tx.commit().await.map_err(StoreError::external)?;
     }
@@ -222,16 +222,16 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         .await?;
     }
     let revision = super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
-    crate::backend::store::append_outbox_event_sqlx_tx(
-        &mut tx,
-        &DomainEvent::conversation_source_committed(
-            &sync_run_id,
-            &source.id,
-            revision,
-            missing_or_restored_session_ids,
-        ),
-    )
-    .await?;
+    let event = DomainEvent::conversation_source_committed(
+        &sync_run_id,
+        &source.id,
+        revision,
+        missing_or_restored_session_ids,
+    );
+    let envelope = event
+        .to_outbox_envelope()
+        .map_err(StoreError::external)?;
+    crate::backend::store::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
     ensure_sync_import_active(cancellation)?;
     tx.commit().await.map_err(StoreError::external)?;
 

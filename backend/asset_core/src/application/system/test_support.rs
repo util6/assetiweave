@@ -25,7 +25,7 @@ pub async fn init_test_database_at(pool: &SqlitePool, db_path: &std::path::Path)
         .home_dir
     });
     crate::backend::infrastructure::path_utils::ensure_app_library_dirs_at(&home)?;
-    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+    crate::backend::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         pool,
         Some(&home),
     )

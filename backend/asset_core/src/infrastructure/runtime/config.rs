@@ -7,10 +7,16 @@ use std::{
 
 use anyhow::Context;
 
-use crate::backend::infrastructure::account_credentials::ACCOUNT_CREDENTIALS_DIR_NAME as CREDENTIALS_DIR_NAME;
 use crate::backend::infrastructure::{InfraError, InfraResult};
 
+pub const CREDENTIALS_DIR_NAME: &str = "credentials";
+
 static INITIAL_HOST_HOME_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+static PROCESS_RUNTIME_CONFIG: OnceLock<std::sync::Arc<RuntimeConfig>> = OnceLock::new();
+
+pub fn install_process_runtime_config(config: std::sync::Arc<RuntimeConfig>) {
+    let _ = PROCESS_RUNTIME_CONFIG.set(config);
+}
 
 pub(crate) fn record_initial_host_home_dir() {
     let _ = INITIAL_HOST_HOME_DIR
@@ -428,8 +434,8 @@ impl RuntimeConfig {
 }
 
 pub fn runtime_config() -> InfraResult<std::sync::Arc<RuntimeConfig>> {
-    if let Some(runtime) = super::current_process_runtime() {
-        return Ok(runtime.config());
+    if let Some(config) = PROCESS_RUNTIME_CONFIG.get() {
+        return Ok(config.clone());
     }
     RuntimeConfig::from_environment().map(std::sync::Arc::new)
 }

@@ -3,11 +3,13 @@ use serde::{Deserialize, Serialize};
 
 pub mod database_space;
 pub mod error;
+pub mod events;
 pub mod navigation;
 pub mod state_revisions;
 
 pub use database_space::*;
 pub use error::*;
+pub use events::*;
 pub use navigation::*;
 pub use state_revisions::*;
 

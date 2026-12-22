@@ -1,11 +1,9 @@
-use super::{
-    ConsumerCx, DomainEventConsumer, EventDispatcherHandle, InitialPosition, SequencedEvent,
-};
+use super::{ConsumerCx, DomainEventConsumer, EventDispatcherHandle, InitialPosition};
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::{
     count_pending_outbox_events_sqlx, init_consumer_offset_if_missing_sqlx,
     is_consumer_offset_initialized_sqlx, load_consumer_last_seq_sqlx, load_max_outbox_seq_sqlx,
-    load_pending_outbox_rows_sqlx, prune_retained_outbox_events_sqlx, upsert_consumer_offset_sqlx,
+    load_pending_outbox_records_sqlx, prune_retained_outbox_events_sqlx, upsert_consumer_offset_sqlx,
 };
 use sqlx::SqlitePool;
 use std::{
@@ -168,25 +166,15 @@ impl EventDispatcher {
         consumer: &Arc<dyn DomainEventConsumer>,
     ) -> Result<(usize, usize), InfraError> {
         let consumer_id = consumer.id().to_string();
-        let rows =
-            load_pending_outbox_rows_sqlx(&self.pool, &consumer_id, Self::BATCH_SIZE).await?;
+        let batch =
+            load_pending_outbox_records_sqlx(&self.pool, &consumer_id, Self::BATCH_SIZE).await?;
 
-        if rows.is_empty() {
+        if batch.is_empty() {
             return Ok((0, 0));
         }
-        let batch = rows
-            .into_iter()
-            .map(|(seq, payload)| {
-                Ok(SequencedEvent {
-                    seq,
-                    event: serde_json::from_str(&payload)
-                        .map_err(|error| InfraError::External(error.to_string()))?,
-                })
-            })
-            .collect::<Result<Vec<_>, InfraError>>()?;
         let interested = batch
             .iter()
-            .filter(|item| consumer.interested(&item.event))
+            .filter(|item| consumer.interested(item))
             .cloned()
             .collect::<Vec<_>>();
         if !interested.is_empty() {

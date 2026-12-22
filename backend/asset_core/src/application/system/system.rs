@@ -217,13 +217,13 @@ impl AppService {
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
         let file = if self.db.write_pool().is_err() {
-            crate::backend::infrastructure::app_settings::get_app_settings_readonly_with_home_sqlx(
+            crate::backend::application::system::settings_persistence::get_app_settings_readonly_with_home_sqlx(
                 self.read_pool(),
                 Some(&home),
             )
             .await?
         } else {
-            crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
+            crate::backend::application::system::settings_persistence::get_app_settings_with_home_sqlx(
                 self.db.pool(),
                 Some(&home),
             )
@@ -243,7 +243,7 @@ impl AppService {
         let home = self.runtime.config().home_dir.clone();
         // #345: a settings save bumps the `settings` revision in the
         // same transaction as the persisted document.
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_with_revision_and_home_sqlx(
+        let file = crate::backend::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
             self.db.pool(),
             settings,
             Some(&home),
@@ -260,7 +260,7 @@ impl AppService {
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
         let file =
-            crate::backend::infrastructure::app_settings::initialize_app_locale_with_home_sqlx(
+            crate::backend::application::system::settings_persistence::initialize_app_locale_with_home_sqlx(
                 self.db.pool(),
                 locale,
                 Some(&home),

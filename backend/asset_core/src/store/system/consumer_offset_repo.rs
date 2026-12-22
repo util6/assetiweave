@@ -64,13 +64,6 @@ pub async fn upsert_consumer_offset_sqlx(
     Ok(())
 }
 
-pub async fn load_all_tenant_ids_sqlx(pool: &SqlitePool) -> StoreResult<Vec<String>> {
-    sqlx::query_scalar::<_, String>("SELECT id FROM tenants ORDER BY id")
-        .fetch_all(pool)
-        .await
-        .map_err(StoreError::Db)
-}
-
 #[cfg(test)]
 #[path = "consumer_offset_repo_tests.rs"]
 mod tests;

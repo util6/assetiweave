@@ -1,3 +1,5 @@
+use sqlx::SqlitePool;
+
 pub mod accounts;
 pub mod catalog;
 pub mod codec;
@@ -25,13 +27,34 @@ pub use catalog::*;
 pub use codec::*;
 #[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
 pub use conversations::*;
-pub use database::open_migrated_pool;
+pub use database::{
+    open_migrated_pool_with_hooks, MigrationHook, MigrationHookFuture,
+};
 pub use database_pool::{
     begin_immediate, begin_immediate_on_connection, begin_immediate_with_retry,
-    begin_read_snapshot, begin_read_snapshot_on_connection, open_migrated_database,
+    begin_read_snapshot, begin_read_snapshot_on_connection, open_migrated_database_with_hooks,
     open_readonly_database, run_idle_maintenance_on_write_pool, Database, DatabasePoolProfile,
     IdleMaintenanceReport,
 };
+
+/// 默认迁移入口：组合 conversations 业务迁移钩子。
+pub async fn open_migrated_pool(db_path: &std::path::Path) -> StoreResult<SqlitePool> {
+    database::open_migrated_pool_with_hooks(db_path, &[&conversations::ConversationsMigrationHook])
+        .await
+}
+
+/// 默认迁移入口：组合 conversations 业务迁移钩子。
+pub async fn open_migrated_database(
+    db_path: &std::path::Path,
+    profile: DatabasePoolProfile,
+) -> StoreResult<Database> {
+    database_pool::open_migrated_database_with_hooks(
+        db_path,
+        profile,
+        &[&conversations::ConversationsMigrationHook],
+    )
+    .await
+}
 pub use error::*;
 pub use icons::*;
 pub use memory::*;

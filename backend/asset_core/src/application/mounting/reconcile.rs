@@ -10,8 +10,9 @@ use crate::backend::domain::{
 };
 use crate::backend::infrastructure::host_filesystem::HostFilesystem;
 use crate::backend::infrastructure::path_utils::{
-    app_home_dir, expand_path, normalize_std_path_for_storage, resolve_asset_path,
+    app_home_dir, expand_path, normalize_std_path_for_storage,
 };
+use crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -398,7 +398,7 @@ fn normalize_source_inner(
         return source;
     };
 
-    if crate::backend::infrastructure::path_utils::is_app_library_path(&root_path) {
+    if crate::backend::infrastructure::scanner::skill_paths::is_app_library_path(&root_path) {
         source.source_origin = SourceOrigin::AssetiweaveLibrary;
         source.scanner_kind = SourceScannerKind::Skill;
         source.repo_root = None;
@@ -410,7 +410,7 @@ fn normalize_source_inner(
 
     if let Some(catalog) = catalog {
         if let Some((provider_id, app_kind)) =
-            crate::backend::infrastructure::path_utils::detect_target_provider(&root_path, catalog)
+            crate::backend::infrastructure::target_catalog::detect_target_provider(&root_path, catalog)
         {
             source.source_origin = SourceOrigin::AppTarget;
             source.scanner_kind = SourceScannerKind::Skill;
@@ -434,7 +434,7 @@ pub fn populate_git_metadata_for_source(source: &mut Source) {
         return;
     };
     let Some(metadata) =
-        crate::backend::infrastructure::path_utils::inspect_git_repo_metadata(&root_path)
+        crate::backend::infrastructure::scanner::skill_paths::inspect_git_repo_metadata(&root_path)
     else {
         return;
     };

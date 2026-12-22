@@ -12,6 +12,7 @@ pub mod state_revisions;
 // 保持对外公开的子模块命名路径 `application::system::system` 不变。
 #[allow(clippy::module_inception)]
 pub mod system;
+pub mod settings_persistence;
 pub mod task_view;
 pub mod tasks_public;
 #[cfg(test)]

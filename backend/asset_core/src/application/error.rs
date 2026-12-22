@@ -10,12 +10,6 @@ pub enum AppError {
     #[error("{0}")]
     Validation(String),
     #[error("{0}")]
-    AgentDefinition(
-        #[from]
-        #[source]
-        crate::backend::domain::agents::definition::AgentDefinitionError,
-    ),
-    #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
@@ -81,7 +75,7 @@ impl AppError {
 
     pub fn code(&self) -> String {
         match self {
-            Self::Validation(_) | Self::AgentDefinition(_) => "validation_error".to_string(),
+            Self::Validation(_) => "validation_error".to_string(),
             Self::NotFound(_) => "not_found".to_string(),
             Self::Conflict(_) => "conflict".to_string(),
             Self::Io(_) | Self::Db(_) | Self::Codec(_) | Self::Storage(_) => {
@@ -97,7 +91,6 @@ impl AppError {
                 StoreError::Db(_) | StoreError::Codec(_) | StoreError::Storage(_) => {
                     "storage_error".to_string()
                 }
-                StoreError::Projection(_) => "validation_error".to_string(),
             },
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.code().to_string(),
@@ -151,7 +144,6 @@ impl AppError {
                 | StoreError::Validation(message) => sanitize_public_message(message),
                 StoreError::Cancelled(_) => "The operation was cancelled.".to_string(),
                 StoreError::External(_) => "An external operation failed.".to_string(),
-                StoreError::Projection(err) => sanitize_public_message(&err.to_string()),
             },
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.public_message(),
@@ -176,19 +168,17 @@ impl AppError {
             | Self::NotFound(message)
             | Self::Conflict(message)
             | Self::Domain { message, .. } => sanitize_public_message(message),
-            Self::AgentDefinition(error) => sanitize_public_message(&error.to_string()),
         }
     }
 
     pub fn retryable(&self) -> bool {
         match self {
-            Self::Validation(_) | Self::AgentDefinition(_) | Self::NotFound(_) => false,
+            Self::Validation(_) | Self::NotFound(_) => false,
             Self::Store(store_err) => !matches!(
                 store_err,
                 StoreError::NotFound(_)
                     | StoreError::AmbiguousId { .. }
                     | StoreError::Validation(_)
-                    | StoreError::Projection(_)
             ),
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.retryable(),
@@ -260,7 +250,6 @@ impl From<StoreError> for AppError {
             StoreError::Codec(e) => Self::Codec(e),
             StoreError::External(m) => Self::External(m),
             StoreError::Cancelled(m) => Self::Cancelled(m),
-            StoreError::Projection(e) => Self::from(e),
         }
     }
 }
@@ -322,25 +311,6 @@ impl From<AppErrorView> for AppError {
 impl From<&AppError> for AppErrorView {
     fn from(error: &AppError) -> Self {
         error.view()
-    }
-}
-
-impl From<crate::backend::domain::conversations::projection::ProjectionError> for AppError {
-    fn from(error: crate::backend::domain::conversations::projection::ProjectionError) -> Self {
-        use crate::backend::domain::conversations::projection::ProjectionError;
-        match error {
-            ProjectionError::UnsupportedSchemaVersion { .. }
-            | ProjectionError::MissingCardKind
-            | ProjectionError::InvalidCardKind { .. }
-            | ProjectionError::UndeclaredCardKind { .. }
-            | ProjectionError::UnsupportedRenderer { .. }
-            | ProjectionError::RendererNotAllowed { .. }
-            | ProjectionError::MissingContractVersion { .. }
-            | ProjectionError::AmbiguousLegacySemanticRole { .. }
-            | ProjectionError::LegacyConflict { .. }
-            | ProjectionError::ManifestValidation(_) => Self::Validation(error.to_string()),
-            ProjectionError::Other(message) => Self::Validation(message),
-        }
     }
 }
 

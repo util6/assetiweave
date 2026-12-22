@@ -107,9 +107,6 @@ impl From<crate::backend::store::error::StoreError> for InfraError {
             crate::backend::store::error::StoreError::Codec(err) => {
                 InfraError::Storage(err.to_string())
             }
-            crate::backend::store::error::StoreError::Projection(err) => {
-                InfraError::Storage(err.to_string())
-            }
         }
     }
 }

@@ -25,6 +25,7 @@ pub mod official;
 pub mod official_runtime;
 pub mod package;
 pub mod package_manifest;
+pub mod path_normalization;
 pub mod prelude;
 pub mod pricing_cache;
 pub mod pricing_fetcher;

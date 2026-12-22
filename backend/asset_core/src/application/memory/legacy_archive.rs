@@ -32,7 +32,7 @@ struct LegacyMemoryArchive {
 /// The reader never writes to SQLite and the resulting file is deliberately
 /// outside all source directories. New Memory workflows do not consume it.
 pub fn archive_legacy_memory_once(db_path: &Path) -> AppResult<Option<std::path::PathBuf>> {
-    let root = path_utils::memory_legacy_archive_root()?;
+    let root = memory_legacy_archive_root()?;
     let archive_path = root.join(ARCHIVE_FILE_NAME);
     if archive_path.exists() {
         return Ok(Some(archive_path));
@@ -117,3 +117,8 @@ fn encode_hex(value: &[u8]) -> String {
 #[cfg(test)]
 #[path = "legacy_archive_tests.rs"]
 mod tests;
+
+fn memory_legacy_archive_root() -> AppResult<std::path::PathBuf> {
+    let home = path_utils::app_home_dir().map_err(AppError::from)?;
+    Ok(home.join("library").join("memory-legacy"))
+}

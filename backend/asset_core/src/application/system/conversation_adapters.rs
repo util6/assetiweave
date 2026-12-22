@@ -171,16 +171,11 @@ async fn write_plugin_enablements_marker_tx(
         "seeded_plugins": seeded,
         "completed_at": chrono::Utc::now().to_rfc3339(),
     });
-    sqlx::query(
-        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
-         VALUES (?1, 1, ?2, ?3) \
-         ON CONFLICT(settings_id) DO UPDATE SET settings_json = excluded.settings_json, \
-         updated_at = excluded.updated_at",
+    crate::backend::store::upsert_setting_marker_sqlx_tx(
+        connection,
+        PLUGIN_ENABLEMENTS_INIT_MARKER_SETTINGS_ID,
+        &payload.to_string(),
     )
-    .bind(PLUGIN_ENABLEMENTS_INIT_MARKER_SETTINGS_ID)
-    .bind(payload.to_string())
-    .bind(chrono::Utc::now().to_rfc3339())
-    .execute(&mut *connection)
     .await?;
     Ok(())
 }
@@ -221,7 +216,7 @@ pub async fn seed_discovered_conversation_adapters(
 ) -> AppResult<()> {
     let mut discovered_adapters = adapters.to_vec();
     for adapter in &mut discovered_adapters {
-        crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(adapter)?;
+        crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_paths(adapter)?;
     }
 
     store::seed_discovered_conversation_adapters_sqlx(pool, discovered_adapters)
@@ -250,7 +245,7 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -
     for mut adapter in store::list_conversation_adapters_sqlx(pool).await? {
         let prev_manifest = adapter.manifest_path.clone();
         let prev_exec = adapter.executable_path.clone();
-        crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(
+        crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_paths(
             &mut adapter,
         )?;
         if adapter.manifest_path != prev_manifest || adapter.executable_path != prev_exec {
@@ -269,7 +264,7 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -
         let prev_adapter_manifest = package.adapter_manifest_path.clone();
         let prev_source_url = package.source_url.clone();
         let prev_catalog_url = package.catalog_url.clone();
-        crate::backend::infrastructure::path_utils::normalize_conversation_adapter_package_paths(
+        crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_package_paths(
             &mut package,
         )?;
         if package.install_dir != prev_install
@@ -286,7 +281,7 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -
                 .await?
         {
             let prev_dir = version.install_dir.clone();
-            crate::backend::infrastructure::path_utils::normalize_conversation_adapter_version_paths(
+            crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_version_paths(
                 &mut version,
             )?;
             if version.install_dir != prev_dir {
@@ -363,7 +358,7 @@ pub async fn reconcile_app_conversation_adapters(
     tenant_id: &str,
 ) -> AppResult<()> {
     let settings =
-        crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(pool)
+        crate::backend::application::system::settings_persistence::load_or_import_app_settings_sqlx(pool)
             .await?;
     // Self-healing: prune obsolete standalone workbuddy adapter records only if present.
     let has_legacy_workbuddy: i64 = sqlx::query_scalar(
@@ -436,7 +431,7 @@ pub async fn reconcile_app_conversation_adapters(
             None
         };
         if let Some(adapter) = adapter.as_mut() {
-            crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(
+            crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_paths(
                 adapter,
             )?;
         }

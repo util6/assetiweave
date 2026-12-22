@@ -35,3 +35,14 @@ pub(crate) fn display_eq(value: &impl std::fmt::Display, expected: &str) -> bool
     let mut writer = MatchWriter(expected);
     write!(writer, "{value}").is_ok() && writer.0.is_empty()
 }
+
+/// Structured disambiguation candidate returned when a short-ID prefix matches
+/// more than one session, turn, or card (#491).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AmbiguousIdCandidate {
+    pub kind: String,
+    pub full_id: String,
+    pub min_unique_prefix: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}

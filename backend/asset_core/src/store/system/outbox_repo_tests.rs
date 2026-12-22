@@ -12,7 +12,8 @@ async fn outbox_append_is_atomic_with_the_business_transaction() {
         1,
         vec!["s1".to_string()],
     );
-    append_outbox_event_sqlx_tx(&mut tx, &event)
+    let envelope = event.to_outbox_envelope().expect("to outbox envelope");
+    append_outbox_event_sqlx_tx(&mut tx, &envelope)
         .await
         .expect("append outbox");
     tx.commit().await.expect("commit tx");
@@ -20,9 +21,11 @@ async fn outbox_append_is_atomic_with_the_business_transaction() {
     let max_seq = load_max_outbox_seq_sqlx(&pool).await.expect("load max seq");
     assert!(max_seq >= 1);
 
-    let rows = load_pending_outbox_rows_sqlx(&pool, "test_consumer", 10)
+    let records = load_pending_outbox_records_sqlx(&pool, "test_consumer", 10)
         .await
-        .expect("load pending rows");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, max_seq);
+        .expect("load pending records");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].seq, max_seq);
+    assert_eq!(records[0].event_type, "conversation_source_committed");
+    assert_eq!(records[0].payload, envelope.payload);
 }
