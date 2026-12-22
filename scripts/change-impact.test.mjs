@@ -9,9 +9,13 @@ import test from "node:test";
 import {
   ALL_WORKSPACE_CRATES,
   GITHUB_OUTPUT_KEYS,
+  RUST_DOMAINS,
   analyzeImpact,
+  buildRustNextestFilter,
+  classifyRustDomain,
   classifyWindowsSensitivity,
   collectGitChangedFiles,
+  expandCoupledRustDomains,
   formatGithubOutputs,
   resolveImpactFromGit,
 } from "./change-impact.mjs";
@@ -500,4 +504,78 @@ test("cross-domain embedded builtin-assets and app-icon-display propagate to ass
   assert.equal(ciConsistencyTest.is_full, false);
   assert.equal(ciConsistencyTest.run_guards, true);
   assert.equal(ciConsistencyTest.run_rust, false);
+});
+
+test("Rust domain classification, coupling expansion, and nextest filter building stay accurate and fail-open", () => {
+  assert.deepEqual(RUST_DOMAINS, ["skills", "conversations", "memory", "accounts", "agents"]);
+
+  assert.equal(classifyRustDomain("backend/asset_core/src/application/mounting/reconcile.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/asset_core/src/application/catalog/rehydrate.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/asset_core/src/infrastructure/target_catalog.rs"), "skills");
+  assert.equal(classifyRustDomain("builtin-assets/targets/workbuddy.json"), "skills");
+  assert.equal(classifyRustDomain("builtin-assets/skills/assetiweave-memory/SKILL.md"), "skills");
+  assert.equal(classifyRustDomain("backend/cli/src/commands/skill.rs"), "skills");
+  assert.equal(classifyRustDomain("desktop/src/adapters/tauri/commands/mounting/mounts.rs"), "skills");
+
+  assert.equal(
+    classifyRustDomain("backend/asset_core/src/application/conversations/conversation_storage.rs"),
+    "conversations",
+  );
+  assert.equal(classifyRustDomain("backend/asset_core/src/infrastructure/search/mod.rs"), "conversations");
+  assert.equal(classifyRustDomain("builtin-assets/adapters/common/payload-policy.mjs"), "conversations");
+  assert.equal(classifyRustDomain("backend/asset_core/src/application/memory/service.rs"), "memory");
+  assert.equal(classifyRustDomain("backend/asset_core/src/application/accounts/service.rs"), "accounts");
+  assert.equal(classifyRustDomain("backend/agent_engine/src/lib.rs"), "agents");
+  assert.equal(classifyRustDomain("backend/asset_core/src/store/database.rs"), "shared");
+  assert.equal(classifyRustDomain("backend/asset_core/src/application/system/bootstrap.rs"), "shared");
+  assert.equal(classifyRustDomain("builtin-assets/pricing/model_prices.json"), "shared");
+  assert.equal(classifyRustDomain("frontend/src/App.tsx"), null);
+
+  assert.deepEqual(expandCoupledRustDomains(["skills"]), ["skills"]);
+  assert.deepEqual(expandCoupledRustDomains(["conversations"]), ["conversations", "memory"]);
+  assert.deepEqual(expandCoupledRustDomains(["accounts"]), ["accounts", "agents"]);
+  assert.deepEqual(expandCoupledRustDomains(["memory"]), ["memory"]);
+  assert.deepEqual(expandCoupledRustDomains(["agents"]), ["agents"]);
+
+  const convImpact = analyzeImpact([
+    "backend/asset_core/src/application/conversations/conversation_storage.rs",
+  ]);
+  assert.equal(convImpact.rust_domain_full, false);
+  assert.deepEqual(convImpact.rust_domains, ["conversations"]);
+  assert.deepEqual(convImpact.rust_coupled_domains, ["conversations", "memory"]);
+  assert.match(convImpact.rust_nextest_filter ?? "", /^not binary\(providers_live_verify\) and \(/);
+  assert.match(convImpact.rust_nextest_filter ?? "", /package\(asset_core\)/);
+  assert.match(convImpact.rust_nextest_filter ?? "", /conversations/);
+  assert.match(convImpact.rust_nextest_filter ?? "", /memory/);
+  assert.doesNotMatch(convImpact.rust_nextest_filter ?? "", /mounting|rehydrate/);
+
+  const skillsImpact = analyzeImpact(["backend/asset_core/src/application/mounting/reconcile.rs"]);
+  assert.equal(skillsImpact.rust_domain_full, false);
+  assert.deepEqual(skillsImpact.rust_domains, ["skills"]);
+  assert.deepEqual(skillsImpact.rust_coupled_domains, ["skills"]);
+  assert.match(skillsImpact.rust_nextest_filter ?? "", /rehydrate|mounting/);
+  assert.doesNotMatch(skillsImpact.rust_nextest_filter ?? "", /conversations|memory/);
+
+  const accountsImpact = analyzeImpact(["backend/asset_core/src/application/accounts/service.rs"]);
+  assert.equal(accountsImpact.rust_domain_full, false);
+  assert.deepEqual(accountsImpact.rust_domains, ["accounts"]);
+  assert.deepEqual(accountsImpact.rust_coupled_domains, ["accounts", "agents"]);
+
+  const sharedImpact = analyzeImpact([
+    "backend/asset_core/src/application/conversations/conversation_storage.rs",
+    "backend/asset_core/src/store/database.rs",
+  ]);
+  assert.equal(sharedImpact.rust_domain_full, true);
+  assert.deepEqual(sharedImpact.rust_domains, ["conversations", "shared"]);
+  assert.deepEqual(sharedImpact.rust_coupled_domains, []);
+  assert.equal(sharedImpact.rust_nextest_filter, "not binary(providers_live_verify)");
+
+  assert.equal(
+    buildRustNextestFilter(["asset_core"], ["skills"], { domainFull: true }),
+    "not binary(providers_live_verify)",
+  );
+  assert.match(
+    buildRustNextestFilter(["agent_engine"], ["agents"], { domainFull: false }),
+    /not binary\(providers_live_verify\) and \(package\(agent_engine\)\)/,
+  );
 });

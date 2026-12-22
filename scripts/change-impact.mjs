@@ -175,6 +175,8 @@ const GUARD_ONLY_FILES = new Set([
   "scripts/worktree-runner.test.mjs",
   "scripts/verify-hook.mjs",
   "scripts/verify-hook.test.mjs",
+  "scripts/rust-test-entry.mjs",
+  "scripts/rust-test-entry.test.mjs",
   "scripts/ci-workflow-consistency.test.mjs",
   ".worktree-copy.json",
   ".claude/settings.json",
@@ -392,6 +394,188 @@ export function normalizeRepoPath(filePath) {
   return normalized;
 }
 
+export const RUST_DOMAINS = ["skills", "conversations", "memory", "accounts", "agents"];
+
+export const RUST_DOMAIN_COUPLING = {
+  skills: ["skills"],
+  conversations: ["conversations", "memory"],
+  memory: ["memory"],
+  accounts: ["accounts", "agents"],
+  agents: ["agents"],
+};
+
+const RUST_DOMAIN_RULES = [
+  {
+    domain: "skills",
+    patterns: [
+      /^backend\/asset_core\/src\/(?:application|domain|store)\/(?:catalog|mounting)\//,
+      /^backend\/asset_core\/src\/infrastructure\/(?:scanner\/|target_catalog)/,
+      /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:skill|source|profile|mount_state)/,
+      /^backend\/cli\/tests\/cli_tests\/(?:skill_cli_tests|group_cli_tests|switch_mounts_cli_tests)\.rs$/,
+      /^desktop\/src\/adapters\/tauri\/commands\/(?:catalog|mounting)\//,
+      /^desktop\/src\/adapters\/engine\/registry\/(?:catalog|mounting)\.rs$/,
+      /^desktop\/src\/adapters\/tauri\/background_tasks\/mounting\.rs$/,
+      /^desktop\/src\/adapters\/tauri\/background_tasks\/git_source_pull/,
+      /^builtin-assets\/(?:skills|targets)\//,
+    ],
+  },
+  {
+    domain: "conversations",
+    patterns: [
+      /^backend\/asset_core\/src\/(?:application|domain|store|infrastructure)\/conversations\//,
+      /^backend\/asset_core\/src\/store\/conversation_/,
+      /^backend\/asset_core\/src\/infrastructure\/search\//,
+      /^backend\/asset_core\/tests\/integration_tests\/conversation_/,
+      /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:conversation|adapter_)/,
+      /^backend\/cli\/tests\/cli_tests\/(?:conversation_|adapter_upgrade_cli_tests)/,
+      /^desktop\/src\/adapters\/tauri\/commands\/conversations\//,
+      /^desktop\/src\/adapters\/engine\/registry\/conversations\//,
+      /^builtin-assets\/adapters\//,
+    ],
+  },
+  {
+    domain: "memory",
+    patterns: [
+      /^backend\/asset_core\/src\/(?:application|domain|store|infrastructure)\/memory\//,
+      /^backend\/asset_core\/tests\/integration_tests\/adversarial_memory_/,
+      /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/memory/,
+      /^backend\/cli\/tests\/cli_tests\/adversarial_cli_m2\.rs$/,
+      /^desktop\/src\/adapters\/tauri\/commands\/memory\//,
+      /^desktop\/src\/adapters\/engine\/registry\/memory\.rs$/,
+      /^desktop\/src\/memory_recall_mcp/,
+    ],
+  },
+  {
+    domain: "accounts",
+    patterns: [
+      /^backend\/asset_core\/src\/(?:application|domain|store)\/accounts\//,
+      /^backend\/asset_core\/src\/infrastructure\/account_credentials/,
+      /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:account|provider)/,
+      /^backend\/cli\/tests\/cli_tests\/(?:account_|provider_cli_tests)/,
+      /^desktop\/src\/adapters\/tauri\/commands\/(?:accounts|providers)/,
+      /^desktop\/src\/adapters\/engine\/registry\/accounts\.rs$/,
+    ],
+  },
+  {
+    domain: "agents",
+    patterns: [
+      /^backend\/asset_core\/src\/(?:application|domain)\/agents\//,
+      /^backend\/asset_core\/src\/infrastructure\/agent_execution\//,
+      /^backend\/agent_engine\//,
+      /^backend\/agent_providers\//,
+      /^desktop\/src\/adapters\/tauri\/commands\/agents\//,
+      /^desktop\/src\/adapters\/engine\/registry\/agents\.rs$/,
+    ],
+  },
+];
+
+const RUST_SHARED_FALLBACK_PATTERNS = [
+  /^backend\//,
+  /^desktop\//,
+  /^builtin-assets\/app-registry\.json$/,
+  /^builtin-assets\/pricing\//,
+  /^builtin-assets\/affordance\//,
+  /^cli\/internal\/schema\/contract\.json$/,
+];
+
+const CRATE_DOMAIN_TEST_CLAUSES = {
+  asset_core: {
+    skills:
+      "test(/(::|^)(catalog::|mounting|skill_|rehydrate|reconcile|doctor|mount_|target_catalog|scanner|builtin_skills)/)",
+    conversations:
+      "test(/(::|^)(conversations|conversation_|search|web_record|adapter)/)",
+    memory: "test(/(::|^)(memory|adversarial_memory)/)",
+    accounts: "test(/(::|^)(accounts|account_credentials)/)",
+    agents: "test(/(::|^)(agents|agent_execution)/)",
+  },
+  cli: {
+    skills:
+      "test(/(::|^)(skill|source|profile|group_cli_tests|switch_mounts_cli_tests|mount_state|resolve)/)",
+    conversations: "test(/(::|^)(conversation|adapter_)/)",
+    memory: "test(/(::|^)(memory|adversarial_cli_m2|readonly_startup_cli_tests)/)",
+    accounts: "test(/(::|^)(account|provider)/)",
+    agents: "test(/(::|^)(agent)/)",
+  },
+  assetiweave: {
+    skills: "test(/(::|^)(catalog|mounting|skill|git_source_pull)/)",
+    conversations: "test(/(::|^)(conversation)/)",
+    memory: "test(/(::|^)(memory)/)",
+    accounts: "test(/(::|^)(account|provider)/)",
+    agents: "test(/(::|^)(agent)/)",
+  },
+};
+
+export function classifyRustDomain(rawPath) {
+  const filePath = normalizeRepoPath(rawPath);
+  if (!filePath) return null;
+
+  for (const { domain, patterns } of RUST_DOMAIN_RULES) {
+    if (patterns.some((pattern) => pattern.test(filePath))) {
+      return domain;
+    }
+  }
+
+  if (RUST_SHARED_FALLBACK_PATTERNS.some((pattern) => pattern.test(filePath))) {
+    return "shared";
+  }
+
+  return null;
+}
+
+export function expandCoupledRustDomains(seedDomains) {
+  const expanded = new Set();
+  const queue = [...(seedDomains ?? [])];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || expanded.has(current)) continue;
+    expanded.add(current);
+    for (const coupled of RUST_DOMAIN_COUPLING[current] ?? []) {
+      if (!expanded.has(coupled)) {
+        queue.push(coupled);
+      }
+    }
+  }
+
+  return RUST_DOMAINS.filter((domain) => expanded.has(domain));
+}
+
+export function buildRustNextestFilter(
+  affectedCrates = [],
+  coupledDomains = [],
+  { domainFull = false } = {},
+) {
+  const baseFilter = "not binary(providers_live_verify)";
+  if (
+    domainFull ||
+    !Array.isArray(coupledDomains) ||
+    coupledDomains.length === 0 ||
+    !Array.isArray(affectedCrates) ||
+    affectedCrates.length === 0
+  ) {
+    return baseFilter;
+  }
+
+  const crateClauses = [];
+  for (const crate of affectedCrates) {
+    const domainMap = CRATE_DOMAIN_TEST_CLAUSES[crate];
+    if (!domainMap) {
+      crateClauses.push(`package(${crate})`);
+      continue;
+    }
+    const domainClauses = coupledDomains
+      .map((domain) => domainMap[domain])
+      .filter(Boolean);
+    if (domainClauses.length === 0) {
+      crateClauses.push(`package(${crate})`);
+    } else {
+      crateClauses.push(`(package(${crate}) & (${domainClauses.join(" | ")}))`);
+    }
+  }
+
+  return `${baseFilter} and (${crateClauses.join(" | ")})`;
+}
+
 export function expandReverseDependents(seedCrates) {
   const affected = new Set();
   const queue = [...seedCrates];
@@ -577,6 +761,10 @@ export function analyzeImpact(changedFiles = [], options = {}) {
     rust_has_desktop: false,
     rust_has_cli: false,
     affected_crates: [],
+    rust_domains: [],
+    rust_coupled_domains: [],
+    rust_domain_full: false,
+    rust_nextest_filter: null,
     changed_files: normalizedFiles,
     reasons: [],
   };
@@ -667,6 +855,42 @@ export function analyzeImpact(changedFiles = [], options = {}) {
     if (affectedCrates.length === ALL_WORKSPACE_CRATES.length) {
       state.run_rust_full_workspace = true;
     }
+
+    const seedDomains = new Set();
+    let hasSharedOrUnmappedRustFile = false;
+    for (const item of reasons) {
+      const contributesRust =
+        (Array.isArray(item.crates) && item.crates.length > 0) ||
+        item.category === "crate" ||
+        item.category === "surface-contract" ||
+        item.category === "cli-packaging";
+      if (!contributesRust) continue;
+      const domain = classifyRustDomain(item.path);
+      if (!domain || domain === "shared") {
+        hasSharedOrUnmappedRustFile = true;
+      } else {
+        seedDomains.add(domain);
+      }
+    }
+
+    if (state.is_full || state.run_rust_full_workspace || hasSharedOrUnmappedRustFile) {
+      state.rust_domain_full = true;
+      state.rust_domains =
+        seedDomains.size > 0
+          ? [...RUST_DOMAINS.filter((domain) => seedDomains.has(domain)), "shared"]
+          : ["shared"];
+      state.rust_coupled_domains = [];
+      state.rust_nextest_filter = "not binary(providers_live_verify)";
+    } else {
+      const canonicalDomains = RUST_DOMAINS.filter((domain) => seedDomains.has(domain));
+      const coupledDomains = expandCoupledRustDomains(canonicalDomains);
+      state.rust_domain_full = false;
+      state.rust_domains = canonicalDomains;
+      state.rust_coupled_domains = coupledDomains;
+      state.rust_nextest_filter = buildRustNextestFilter(affectedCrates, coupledDomains, {
+        domainFull: false,
+      });
+    }
   }
 
   if (state.windows_sensitive) {
@@ -705,6 +929,10 @@ function applyFullImpact(state, reasons) {
     rust_has_desktop: true,
     rust_has_cli: true,
     affected_crates: [...ALL_WORKSPACE_CRATES],
+    rust_domains: ["shared"],
+    rust_coupled_domains: [],
+    rust_domain_full: true,
+    rust_nextest_filter: "not binary(providers_live_verify)",
     reasons,
   };
 }
@@ -864,8 +1092,11 @@ function main() {
   if (args.format === "github") {
     process.stdout.write(formatGithubOutputs(impact));
   } else if (args.format === "text") {
+    const domainPart = impact.run_rust
+      ? ` domains=[${(impact.rust_domain_full ? ["shared"] : impact.rust_coupled_domains).join(",")}]`
+      : "";
     console.log(
-      `mode=${impact.mode} files=${impact.changed_files.length} crates=[${impact.affected_crates.join(",")}]`,
+      `mode=${impact.mode} files=${impact.changed_files.length} crates=[${impact.affected_crates.join(",")}]${domainPart}`,
     );
   } else {
     console.log(JSON.stringify(impact, null, 2));

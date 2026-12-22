@@ -472,3 +472,45 @@ test("verify-changed CLI dry-run previews dev fast-track plan by default and ful
   assert.ok(ciIds.includes("frontend:test"));
   assert.ok(ciIds.includes("frontend:build"));
 });
+
+test("rust verification plan uses --profile local and domain-coupled nextest filters in dev mode, falling back in full/CI/shared", () => {
+  const convImpact = analyzeImpact([
+    "backend/asset_core/src/application/conversations/conversation_storage.rs",
+  ]);
+
+  const devPlan = buildVerificationPlan(convImpact, { ci: false, full: false });
+  const devTest = devPlan.find((s) => s.id === "rust:test");
+  assert.ok(devTest);
+  assert.deepEqual(devTest.args.slice(0, 4), ["nextest", "run", "--profile", "local"]);
+  assert.ok(devTest.args.includes("--no-tests=warn"));
+  assert.ok(devTest.args.includes("-p") && devTest.args.includes("asset_core"));
+  assert.ok(devTest.args.includes("cli") && devTest.args.includes("assetiweave"));
+  const devFilter = devTest.args[devTest.args.indexOf("-E") + 1];
+  assert.match(devFilter, /conversations/);
+  assert.match(devFilter, /memory/);
+  assert.doesNotMatch(devFilter, /mounting|rehydrate/);
+  assert.match(devTest.label, /domains: conversations, memory/);
+
+  const fullPlan = buildVerificationPlan(convImpact, { ci: false, full: true });
+  const fullTest = fullPlan.find((s) => s.id === "rust:test");
+  assert.ok(fullTest);
+  assert.deepEqual(fullTest.args.slice(0, 4), ["nextest", "run", "--profile", "local"]);
+  assert.ok(!fullTest.args.includes("--no-tests=warn"));
+  assert.equal(fullTest.args[fullTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
+
+  const ciPlan = buildVerificationPlan(convImpact, { ci: true, full: false });
+  const ciTest = ciPlan.find((s) => s.id === "rust:test");
+  assert.ok(ciTest);
+  assert.deepEqual(ciTest.args.slice(0, 4), ["nextest", "run", "--profile", "ci"]);
+  assert.ok(!ciTest.args.includes("--no-tests=warn"));
+  assert.equal(ciTest.args[ciTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
+
+  const sharedImpact = analyzeImpact(["backend/asset_core/src/store/database.rs"]);
+  const sharedPlan = buildVerificationPlan(sharedImpact, { ci: false, full: false });
+  const sharedTest = sharedPlan.find((s) => s.id === "rust:test");
+  assert.ok(sharedTest);
+  assert.deepEqual(sharedTest.args.slice(0, 4), ["nextest", "run", "--profile", "local"]);
+  assert.ok(!sharedTest.args.includes("--no-tests=warn"));
+  assert.equal(sharedTest.args[sharedTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
+});
+
