@@ -4,10 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { RenderSafeScrollSurface } from "./rendering/RenderSafeScrollSurface";
-import {
-  WorkspacePageShell,
-  WorkspaceToolbarSlot,
-} from "./WorkspacePageShell";
+import { WorkspacePageShell, WorkspaceToolbarSlot } from "./WorkspacePageShell";
 
 afterEach(cleanup);
 
@@ -212,5 +209,104 @@ describe("WorkspacePageShell", () => {
       </WorkspaceToolbarSlot>,
     );
     expect(screen.getByTestId("standalone-toolbar")).toBeTruthy();
+  });
+
+  it("moves collapsible header vertical spacing inside the collapse track for flush mode", () => {
+    render(
+      <WorkspacePageShell
+        header={<h1>Flush Workspace</h1>}
+        toolbar={<div data-testid="flush-toolbar">Toolbar</div>}
+      >
+        <div>Content</div>
+      </WorkspacePageShell>,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Flush Workspace" });
+    const root = heading.closest(".app-bounded-route") as HTMLElement;
+    const headerShell = heading.closest("[data-collapsed]") as HTMLElement;
+    const toolbarHost = screen
+      .getByTestId("flush-toolbar")
+      .closest("[data-workspace-toolbar]") as HTMLElement;
+    const paddingWrapper = heading.parentElement as HTMLElement;
+
+    expect(root.getAttribute("data-collapsed-top-inset")).toBe("flush");
+    expect(root.classList.contains("gap-[var(--app-section-gap)]")).toBe(false);
+    expect(root.classList.contains("py-[var(--app-page-y)]")).toBe(false);
+    expect(root.classList.contains("pt-[var(--app-page-y)]")).toBe(false);
+    expect(root.classList.contains("pt-[3px]")).toBe(false);
+    expect(root.classList.contains("pb-[var(--app-page-y)]")).toBe(true);
+
+    expect(headerShell.contains(paddingWrapper)).toBe(true);
+    expect(paddingWrapper.classList.contains("pt-[var(--app-page-y)]")).toBe(
+      true,
+    );
+    expect(
+      paddingWrapper.classList.contains("pb-[var(--app-section-gap)]"),
+    ).toBe(true);
+    expect(toolbarHost.classList.contains("mb-[var(--app-section-gap)]")).toBe(
+      true,
+    );
+    expect(toolbarHost.classList.contains("empty:hidden")).toBe(true);
+  });
+
+  it("reserves a 3px hairline inset above floating workspaces when collapsed", () => {
+    render(
+      <WorkspacePageShell
+        collapsedTopInset="hairline"
+        header={<h1>Hairline Workspace</h1>}
+      >
+        <div>Content</div>
+      </WorkspacePageShell>,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Hairline Workspace" });
+    const root = heading.closest(".app-bounded-route") as HTMLElement;
+    const paddingWrapper = heading.parentElement as HTMLElement;
+
+    expect(root.getAttribute("data-collapsed-top-inset")).toBe("hairline");
+    expect(root.classList.contains("pt-[3px]")).toBe(true);
+    expect(
+      paddingWrapper.classList.contains("pt-[calc(var(--app-page-y)_-_3px)]"),
+    ).toBe(true);
+    expect(
+      paddingWrapper.classList.contains("pb-[var(--app-section-gap)]"),
+    ).toBe(true);
+  });
+
+  it("keeps outer top padding and omits data-collapsed-top-inset when header is static or absent", () => {
+    const { unmount } = render(
+      <WorkspacePageShell collapsible={false} header={<h1>Pinned Header</h1>}>
+        <div>Content</div>
+      </WorkspacePageShell>,
+    );
+
+    const pinnedHeading = screen.getByRole("heading", {
+      name: "Pinned Header",
+    });
+    const pinnedRoot = pinnedHeading.closest(
+      ".app-bounded-route",
+    ) as HTMLElement;
+    expect(pinnedRoot.hasAttribute("data-collapsed-top-inset")).toBe(false);
+    expect(pinnedRoot.classList.contains("pt-[var(--app-page-y)]")).toBe(true);
+    expect(
+      pinnedHeading.parentElement?.classList.contains(
+        "pb-[var(--app-section-gap)]",
+      ),
+    ).toBe(true);
+
+    unmount();
+
+    const { container } = render(
+      <WorkspacePageShell>
+        <div>Headerless Content</div>
+      </WorkspacePageShell>,
+    );
+    const headerlessRoot = container.querySelector(
+      ".app-bounded-route",
+    ) as HTMLElement;
+    expect(headerlessRoot.hasAttribute("data-collapsed-top-inset")).toBe(false);
+    expect(headerlessRoot.classList.contains("pt-[var(--app-page-y)]")).toBe(
+      true,
+    );
   });
 });

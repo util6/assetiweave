@@ -70,6 +70,7 @@ export function AccountsPage({
 
   return (
     <WorkspacePageShell
+      collapsedTopInset="hairline"
       header={
         <PageHeader
           actions={

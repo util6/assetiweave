@@ -1882,7 +1882,6 @@ export function ConversationShell({
 }) {
   return (
     <WorkspacePageShell
-      className="gap-0 py-6"
       header={
         <PageHeader
           actions={headerActions}
@@ -1892,7 +1891,6 @@ export function ConversationShell({
           titleAction={<ManualHelpButton onOpen={onManualOpen} />}
         />
       }
-      headerClassName="mb-5"
       style={style}
       toolbar={toolbar}
     >
@@ -2405,7 +2403,7 @@ export function SessionTurnWorkspace({
 
   if (turnListCollapsed) {
     return (
-      <section className="conversation-readable conversation-surface mt-5 min-h-0 flex-1 overflow-hidden rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]">
+      <section className="conversation-readable conversation-surface min-h-0 flex-1 overflow-hidden rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]">
         {previewPanel}
       </section>
     );
@@ -2414,7 +2412,7 @@ export function SessionTurnWorkspace({
   return (
     <ResizableColumns
       ariaLabel={t("layout.resizeColumns")}
-      className="conversation-readable conversation-surface mt-5 h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
+      className="conversation-readable conversation-surface h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
       columns={[
         { defaultWeight: 0.42 },
         { defaultWeight: 1.58, minWidthScale: 1.35 },

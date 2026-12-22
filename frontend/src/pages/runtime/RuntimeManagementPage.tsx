@@ -58,6 +58,7 @@ export function RuntimeManagementPage({
 
   return (
     <WorkspacePageShell
+      collapsedTopInset="hairline"
       header={
         <PageHeader
           description="引擎台账、ACP 市场与 AI 业务绑定三块能力平铺在顶部子导航，页面内不再嵌套视图切换。"
