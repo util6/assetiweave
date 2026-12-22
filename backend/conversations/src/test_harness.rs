@@ -11,12 +11,10 @@ use std::sync::Arc;
 
 use agent_contracts::AgentExecutionPort;
 use asset_core::application::{AppError, AppResult};
-use asset_core::domain::memory::ProjectMemoryState;
 use asset_core::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::domain::AppErrorView;
 use asset_core::infrastructure::agent_execution::unconfigured_execution_port;
 use asset_core::infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME;
-use asset_core::infrastructure::memory::storage::MemoryStorage;
 use asset_core::infrastructure::path_utils::ensure_app_library_dirs_at;
 use asset_core::infrastructure::runtime::{KernelRuntime, RuntimeConfig};
 use asset_core::infrastructure::tasks::TaskRuntime;
@@ -76,6 +74,27 @@ pub async fn open_migrated_database(
     open_migrated_database_with_hooks(db_path, profile, &[&hook]).await
 }
 
+/// Test-only projection of the memory slice's `.state/projects/<slug>.json`
+/// schema: conversations never depends on `memory`, so the fixture parser keeps
+/// just the `source_session_id` anchors the cleanup protection logic needs.
+#[derive(serde::Deserialize)]
+struct TestMemoryProjectState {
+    #[serde(default)]
+    topic_trees: std::collections::HashMap<String, TestMemoryTopicTree>,
+}
+
+#[derive(serde::Deserialize)]
+struct TestMemoryTopicTree {
+    #[serde(default)]
+    nodes: std::collections::HashMap<String, TestMemoryTreeNode>,
+}
+
+#[derive(serde::Deserialize)]
+struct TestMemoryTreeNode {
+    #[serde(default)]
+    source_session_id: String,
+}
+
 struct TestMemoryReferencePort {
     kernel: Arc<KernelRuntime>,
 }
@@ -83,9 +102,12 @@ struct TestMemoryReferencePort {
 #[async_trait::async_trait]
 impl MemoryReferencePort for TestMemoryReferencePort {
     async fn referenced_session_ids(&self) -> Result<HashSet<String>, AppErrorView> {
-        let storage = MemoryStorage::new_with_root(self.kernel.config().memory_root.clone())
-            .with_legacy_slug_prefix(legacy_project_slug_prefix());
-        let dir = storage.state_projects_dir();
+        let dir = self
+            .kernel
+            .config()
+            .memory_root
+            .join(".state")
+            .join("projects");
         if !dir.is_dir() {
             return Ok(HashSet::new());
         }
@@ -101,7 +123,7 @@ impl MemoryReferencePort for TestMemoryReferencePort {
             let Ok(raw) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            let Ok(state) = serde_json::from_str::<ProjectMemoryState>(&raw) else {
+            let Ok(state) = serde_json::from_str::<TestMemoryProjectState>(&raw) else {
                 continue;
             };
             for tree in state.topic_trees.values() {
@@ -333,11 +355,6 @@ impl AppService {
             .collect())
     }
 
-    pub fn memory_storage(&self) -> MemoryStorage {
-        MemoryStorage::new_with_root(self.runtime.config().memory_root.clone())
-            .with_legacy_slug_prefix(legacy_project_slug_prefix())
-    }
-
     pub fn task_runtime(&self) -> &TaskRuntime {
         self.runtime.task_runtime()
     }
@@ -458,4 +475,75 @@ async fn bootstrap_test_host(
         kernel,
         conversations: ConversationsRuntime::new(builtin_adapters),
     }))
+}
+
+impl AppService {
+    /// 测试夹具写入 memory 切片的 `.state/projects/<slug>.json` 最小锚点文件。
+    pub fn write_test_memory_project_state(
+        &self,
+        slug: &str,
+        source_session_id: &str,
+    ) -> std::io::Result<PathBuf> {
+        let path = self.memory_state_project_file(slug);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let node_id = format!(
+            "{}#T0",
+            crate::domain::conversation_id_fragment(source_session_id)
+        );
+        let state = serde_json::json!({
+            "project_slug": slug,
+            "topic_trees": {
+                "topic-1": {
+                    "topic_id": "topic-1",
+                    "topic_name": "Demo topic",
+                    "root_node_ids": [node_id],
+                    "nodes": {
+                        node_id.clone(): {
+                            "id": node_id,
+                            "parent_id": null,
+                            "topic_id": "topic-1",
+                            "summary": "remembered ping",
+                            "status": "completed",
+                            "source_session_id": source_session_id,
+                            "turn_index": 0,
+                            "created_at": "2026-01-01T00:00:00Z",
+                            "updated_at": "2026-01-01T00:00:00Z"
+                        }
+                    }
+                }
+            },
+            "session_watermarks": {},
+            "updated_at": "2026-01-01T00:00:00Z"
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&state)?)?;
+        Ok(path)
+    }
+
+    pub fn write_test_memory_markdown(
+        &self,
+        rel_path: &str,
+        content: &str,
+    ) -> std::io::Result<PathBuf> {
+        let path = self.runtime.config().memory_root.join(rel_path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, content)?;
+        Ok(path)
+    }
+
+    pub fn memory_state_project_file(&self, slug: &str) -> PathBuf {
+        self.runtime
+            .config()
+            .memory_root
+            .join(".state")
+            .join("projects")
+            .join(format!("{slug}.json"))
+    }
+
+    pub fn memory_projects_dir(&self) -> PathBuf {
+        self.runtime.config().memory_root.join("projects")
+    }
 }

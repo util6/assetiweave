@@ -259,24 +259,18 @@
     },
     "memory_recall_sessions": {
       "owner_crate": "memory",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/memory/"
-      ],
-      "notes": "T09 迁出 memory 前暂允许 store/memory/。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T12 起由 backend/memory/ 独占。"
     },
     "memory_recall_turns": {
       "owner_crate": "memory",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/memory/"
-      ],
-      "notes": "T09 迁出 memory 前暂允许 store/memory/。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T12 起由 backend/memory/ 独占。"
     },
     "memory_usage_events": {
       "owner_crate": "memory",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/memory/"
-      ],
-      "notes": "T09 迁出 memory 前暂允许 store/memory/。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T12 起由 backend/memory/ 独占。"
     },
     "teams": {
       "owner_crate": "deprecated_readonly",

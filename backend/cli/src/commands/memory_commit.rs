@@ -3,7 +3,7 @@ use crate::args::OutputFormat;
 use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::{
+use asset_service::memory::{
     LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
     NodeStatus, TopicEvolutionCommitPayload,
 };

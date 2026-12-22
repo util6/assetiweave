@@ -5,7 +5,6 @@ use crate::domain::{
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::store::import_conversation_sessions_advanced_sqlx;
-use asset_core::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
 use chrono::{Duration, Utc};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -111,27 +110,8 @@ impl Fixture {
         self.insert_part(&self.ids.parent, 0, "tool").await;
         self.insert_part(&self.ids.child, 0, "tool").await;
 
-        let mut state = ProjectMemoryState::new("demo-project");
-        let mut tree = TopicTree::new("topic-1", "Demo topic");
-        tree.insert_node(
-            MemoryTreeNode {
-                id: format!("{}#T0", conversation_id_fragment(&self.ids.memory)),
-                parent_id: None,
-                topic_id: "topic-1".to_string(),
-                summary: "remembered ping".to_string(),
-                status: NodeStatus::Completed,
-                source_session_id: self.ids.memory.clone(),
-                turn_index: 0,
-                turn_started_at: None,
-                created_at: recent.clone(),
-                updated_at: recent,
-            },
-            true,
-        );
-        state.topic_trees.insert("topic-1".to_string(), tree);
         self.service
-            .memory_storage()
-            .write_project_state_atomic("demo-project", &state)
+            .write_test_memory_project_state("demo-project", &self.ids.memory)
             .expect("write memory state");
     }
 

@@ -4,7 +4,6 @@ pub mod codec;
 pub mod database;
 pub mod database_pool;
 pub mod error;
-pub mod memory;
 pub mod path_codec;
 pub(crate) mod path_convergence;
 pub mod plugin_enablements;
@@ -35,7 +34,6 @@ pub async fn open_migrated_database(
     database_pool::open_migrated_database_with_hooks(db_path, profile, &[]).await
 }
 pub use error::*;
-pub use memory::*;
 pub use path_codec::*;
 pub use plugin_enablements::*;
 pub use state_revisions::{bump_state_revision_sqlx, load_state_revisions_sqlx};
@@ -47,7 +45,3 @@ pub mod test_support;
 #[cfg(test)]
 #[path = "migrations_254_tests.rs"]
 mod migrations_254_tests;
-
-#[cfg(test)]
-#[path = "store_tests.rs"]
-mod tests;

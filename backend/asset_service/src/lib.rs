@@ -9,7 +9,6 @@ mod bootstrap;
 mod database_space;
 mod delegates;
 mod host;
-pub mod memory;
 mod service;
 mod settings;
 mod shutdown;
@@ -51,6 +50,75 @@ pub mod kernel {
         KernelRuntime, RuntimeConfig, ShutdownReport, ShutdownState,
     };
     pub use asset_core::store::Database;
+}
+
+/// 记忆纵切能力（ADR-0029 / T12）。
+pub mod memory {
+    pub use ::memory::{
+        archive_legacy_memory_once, bullet_lines, compute_global_consolidation_fingerprint,
+        compute_project_consolidation_fingerprint, context_revision,
+        convert_recent_memory_state_to_file, convert_recent_state_file_to_view,
+        estimate_context_tokens, execute_inspect_commit_loop, filter_valid_recall_sessions_sqlx,
+        fit_context_section, is_node_ablated, legacy_project_slug_prefix,
+        list_memory_recall_turn_refs_sqlx, load_recall_parts_for_turns_sqlx,
+        lookup_watermark_in_index, normalize_legacy_recall_block_id,
+        normalize_legacy_recall_turn_id, parse_agent_decision, parse_session_markdown,
+        project_path_to_slug, project_state_to_markdown, rank_documents, recent_state_to_markdown,
+        redact_memory_text, run_with_activity_watchdog, session_short_id,
+        start_session_memory_coordinator, sync_project_markdown, unpeel_json,
+        ActiveMemoryAgentSession, ActivityWatchdogConfig, BoundedMemoryBudgetPolicy, BranchItem,
+        CandidateSession, CandidateSessionCoverage, CandidateSessionSummary,
+        ContinuableMemoryItemView, ExtractedSessionBranches, GlobalConsolidationInput,
+        GlobalConsolidationOperation, GlobalConsolidationResult, GlobalMemory, GlobalMemoryJob,
+        GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion, GlobalMemoryVersionStatus,
+        GlobalMemoryWorkflowReport, L2CandidateReferenceView, L2MemoryItemView,
+        L2ProjectMemoryView, L2PromotionCandidate, L2SourceAvailabilityItem, L2SourceReferenceView,
+        L2SupersededIndexItem, L3CandidateReferenceView, L3GlobalMemoryView, L3MemoryItemView,
+        L3PromotionCandidate, L3SourceReferenceView, L3SupersededIndexItem, LastSyncNodeAction,
+        LastSyncNodeEntry, LastSyncReceipt, MemoryAgentDecision, MemoryAgentSessionParams,
+        MemoryCommitDecision, MemoryCommitResult, MemoryContextReference,
+        MemoryContextResolveParams, MemoryContextResult, MemoryConversationQueryPort,
+        MemoryExecutionWorkOrder, MemoryGenerationCoverage, MemoryGenerationItem,
+        MemoryGenerationProject, MemoryGenerationResult, MemoryInspectDecision, MemoryItemCategory,
+        MemoryItemStatus, MemoryJobPurpose, MemoryMaintenanceWorkOrderPayload,
+        MemoryMarkdownFileView, MemoryMarkdownPipelineReport, MemoryNodeStatusUpdateParams,
+        MemoryPipelineParams, MemoryProjectGetParams, MemoryProjectStateGetParams,
+        MemoryProjectStateView, MemoryProjectView, MemoryPromotionNomination, MemoryRebuildReason,
+        MemoryRebuildResult, MemoryRebuildTarget, MemoryRecallContentReference,
+        MemoryRecallSearchHit, MemoryRecallSearchParams, MemoryRecallSearchResult,
+        MemoryRecallSession, MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams,
+        MemoryRecallSessionReference, MemoryRecallSessionStatus, MemoryRecallStructuredOutput,
+        MemoryRecallTurn, MemoryRecallTurnCancelParams, MemoryRecallTurnRef,
+        MemoryRecallTurnSendParams, MemoryRecallTurnStatus, MemoryRecentQueryParams,
+        MemoryRecentRefreshParams, MemoryRecipe, MemoryRecipeSnapshot, MemoryRecordKind,
+        MemoryRedactionResult, MemoryReferenceRepairParams, MemoryReferenceStore, MemoryRuntime,
+        MemoryScope, MemoryScopeRebuildParams, MemoryService, MemorySkillBinding, MemoryStorage,
+        MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams, MemoryTaskView,
+        MemoryTreeNode, MemoryTurnProgressSink, MemoryWindow, MemoryWorkOrder,
+        MemoryWorkOrderScope, NodeStatus, ParsedSessionMarkdown, ProjectConsolidationInput,
+        ProjectConsolidationOperation, ProjectConsolidationResult, ProjectMemory, ProjectMemoryJob,
+        ProjectMemoryJobStatus, ProjectMemorySource, ProjectMemoryState, ProjectMemoryVersion,
+        ProjectMemoryVersionStatus, QuarantineReason, RecallPartFacts,
+        RecentAndProjectWorkflowReport, RecentConversationSession,
+        RecentConversationSessionListParams, RecentConversationView, RecentMemoryErrorView,
+        RecentMemoryEvent, RecentMemoryEventCategory, RecentMemoryEventTarget,
+        RecentMemoryItemView, RecentMemorySnapshotView, RecentMemoryState, RecentMemoryStateView,
+        RecentMemoryStatus, RecentNodeStatus, RecentProjectView, RecentSessionReferenceView,
+        RecentSnapshotPublicationKind, RecentSnapshotSessionEvidence,
+        RecentSnapshotWorkOrderEvidencePack, RecentSnapshotWorkOrderPayload, RecentStateFile,
+        RecentStateProject, RecentTopicView, RecentTreeNodeView, ResolvedEvidenceRef,
+        SemanticDocument, SemanticMatch, SessionBranchExtractorAgent, SessionBranchWorkflowReport,
+        SessionCoverageProjection, SessionCoverageState, SessionJobEvaluationContext,
+        SessionMemory, SessionMemoryConsumer, SessionMemoryJob, SessionMemoryJobStatus,
+        SessionMemorySourceReference, SessionMemoryStatus, SessionWatermarkRecord,
+        SimplifiedBranchItem, SourceAvailability, TopicEvolutionCommitPayload, TopicTree,
+        UnprocessedSessionScanParams, WatchdogTimeoutKind, WatermarksLedger,
+        ALLOWED_MEMORY_GENERATION_TOOLS, DEFAULT_BUDGET_POLICY_V1, DEFAULT_BUDGET_POLICY_VERSION,
+        DEFAULT_MEMORY_CONTRACT_VERSION, DEFAULT_PROJECTION_POLICY,
+        DEFAULT_PROJECTION_POLICY_VERSION, DEFAULT_SNAPSHOT_MEMORY_CONTRACT,
+        MAX_RECALL_ANSWER_CHARS, MAX_RECALL_QUERY_CHARS, MAX_RECALL_REFERENCES, RECALL_ADAPTER_ID,
+        RECALL_SOURCE_ID,
+    };
 }
 
 /// 品牌图标纵切能力（ADR-0029 / T08）。

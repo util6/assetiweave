@@ -54,11 +54,9 @@ impl ConversationSessionsViewModel {
         let sessions = sessions
             .iter()
             .map(|item| {
-                let watermark = asset_core::domain::memory::lookup_watermark_in_index(
-                    watermarks,
-                    &item.session.id,
-                )
-                .unwrap_or(0);
+                let watermark =
+                    asset_service::memory::lookup_watermark_in_index(watermarks, &item.session.id)
+                        .unwrap_or(0);
                 ConversationSessionViewModel::from_item_with_watermark(item, now, watermark)
             })
             .collect();

@@ -9,7 +9,7 @@ use crate::args::OutputFormat;
 use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::NodeStatus;
+use asset_service::memory::NodeStatus;
 
 pub async fn handle_memory(
     args: MemoryArgs,

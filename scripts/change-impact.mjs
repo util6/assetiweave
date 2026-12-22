@@ -38,6 +38,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/skills/", crate: "skills" },
   { prefix: "backend/accounts/", crate: "accounts" },
   { prefix: "backend/conversations/", crate: "conversations" },
+  { prefix: "backend/memory/", crate: "memory" },
   { prefix: "backend/web_bridge/", crate: "web_bridge" },
   { prefix: "backend/asset_service/", crate: "asset_service" },
   { prefix: "backend/cli/", crate: "cli" },
@@ -56,6 +57,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "skills",
   "accounts",
   "conversations",
+  "memory",
   "web_bridge",
   "asset_service",
   "cli",
@@ -625,9 +627,9 @@ const RUST_DOMAIN_RULES = [
   {
     domain: "memory",
     patterns: [
-      /^backend\/asset_service\/src\/memory\//,
-      /^backend\/asset_core\/src\/(?:application|domain|store|infrastructure)\/memory\//,
-      /^backend\/asset_core\/tests\/integration_tests\/adversarial_memory_/,
+      /^backend\/memory\//,
+      /^backend\/asset_core\/src\/application\/memory\//,
+      /^backend\/memory\/tests\/adversarial_memory_/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/memory/,
       /^backend\/cli\/tests\/cli_tests\/adversarial_cli_m2\.rs$/,
       /^desktop\/src\/adapters\/tauri\/commands\/memory\//,

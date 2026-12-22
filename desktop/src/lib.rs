@@ -29,11 +29,11 @@ pub mod backend {
         pub mod prelude {
             pub use asset_core::application::prelude::*;
             pub use asset_service::conversations::*;
-            pub use asset_service::memory::recent::recent::{
+            pub use asset_service::memory::*;
+            pub use asset_service::memory::{
                 RecentConversationSession, RecentConversationSessionListParams,
                 RecentConversationView,
             };
-            pub use asset_service::memory::*;
             pub use asset_service::skills::*;
         }
 
@@ -68,6 +68,7 @@ pub mod backend {
             NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
             SessionSyncFailure, SessionSyncWarning, TurnUsage,
         };
+        pub use asset_service::memory::*;
         pub use asset_service::skills::*;
     }
 }
@@ -278,9 +279,7 @@ pub fn run() {
             panic!("failed to resolve AssetIWeave database path: {error}");
         }
     };
-    if let Err(error) =
-        crate::backend::application::memory::legacy_archive::archive_legacy_memory_once(&db_path)
-    {
+    if let Err(error) = crate::backend::application::memory::archive_legacy_memory_once(&db_path) {
         tracing::warn!(
             action = "app.startup.memory_legacy_archive",
             error = %error,

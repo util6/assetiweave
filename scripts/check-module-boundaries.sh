@@ -106,7 +106,7 @@ else
 fi
 require_path "$BACKEND_ROOT/infrastructure/runtime"
 require_path "$BACKEND_ROOT/infrastructure/extensions"
-require_path "$BACKEND_ROOT/domain/memory/evidence"
+require_path "$ROOT/backend/memory/src/domain/evidence"
 require_path "$ROOT/backend/skills/src/domain/mounting/read_models.rs"
 
 # Enable only for the final structural acceptance; the migration phase keeps
@@ -287,7 +287,7 @@ backend/asset_core/src/application|0
 backend/asset_core/src/infrastructure/backup|0
 backend/asset_core/src/infrastructure/events|0
 backend/asset_core/src/infrastructure/runtime|0
-backend/asset_core/src/infrastructure/search|0
+backend/memory/src|0
 backend/asset_core/src/store|0
 backend/skills/src/service/mounting/target_catalog.rs|0
 EOF

@@ -7,16 +7,9 @@ use std::sync::Arc;
 use crate::backend::application::memory::generation_skill::GenerationSkillLibraryPort;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::agents::AgentId;
-use crate::backend::domain::memory::{
-    LastSyncReceipt, MemoryCommitResult, MemoryProjectStateView, MemoryRecallContentReference,
-    MemoryRecallSearchResult, MemoryRecallSession, MemoryRecallSessionReference, MemoryRecallTurn,
-    MemoryScope, MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryEventTarget,
-    RecentMemoryState, RecentMemoryStateView, TopicEvolutionCommitPayload,
-};
 use crate::backend::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
-use crate::backend::domain::{AppErrorView, L2ProjectMemoryView};
-use crate::backend::infrastructure::memory::storage::MemoryStorage;
-use crate::backend::infrastructure::runtime::{AgentsRuntime, KernelRuntime, MemoryRuntime};
+use crate::backend::domain::AppErrorView;
+use crate::backend::infrastructure::runtime::{AgentsRuntime, KernelRuntime};
 use crate::backend::infrastructure::tasks::TaskHandle;
 use agent_contracts::AgentExecutionPort;
 use chrono::{DateTime, Utc};
@@ -32,19 +25,87 @@ fn unsupported<T>() -> AppResult<T> {
     ))
 }
 
-pub mod recent {
-    #[allow(clippy::module_inception)]
-    pub mod recent {
-        #[derive(Clone, Debug, Default)]
-        pub struct RecentConversationSession;
-        #[derive(Clone, Debug, Default)]
-        pub struct RecentConversationSessionListParams;
+/// Minimal in-crate stand-in for the memory slice's Markdown storage handle.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryStorage;
+
+impl MemoryStorage {
+    pub fn new_with_root(_root: std::path::PathBuf) -> Self {
+        Self
     }
 }
 
-pub mod session_coordinator {
-    pub fn start_session_memory_coordinator(_service: super::MemoryService) {}
+/// In-crate stand-in for the memory slice runtime container. Mirrors the real
+/// coordinator handle lifecycle so asset_core's shutdown-deadline test keeps
+/// exercising bounded-wait behavior through the shim.
+pub struct MemoryRuntime {
+    session_coordinator: std::sync::Mutex<
+        Option<(
+            tokio_util::sync::CancellationToken,
+            tokio::task::JoinHandle<()>,
+        )>,
+    >,
+    coordinator_timed_out: std::sync::atomic::AtomicBool,
 }
+
+impl MemoryRuntime {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            session_coordinator: std::sync::Mutex::new(None),
+            coordinator_timed_out: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    pub async fn stop_session_coordinator_until(&self, deadline: tokio::time::Instant) -> bool {
+        let handle = self
+            .session_coordinator
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if let Some((cancellation, mut join)) = handle {
+            cancellation.cancel();
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            match tokio::time::timeout(remaining, &mut join).await {
+                Ok(_) => true,
+                Err(_) => {
+                    join.abort();
+                    false
+                }
+            }
+        } else {
+            true
+        }
+    }
+
+    pub fn mark_coordinator_timed_out(&self) {
+        self.coordinator_timed_out
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn coordinator_timed_out(&self) -> bool {
+        self.coordinator_timed_out
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn register_session_coordinator(
+        &self,
+        cancellation: tokio_util::sync::CancellationToken,
+        join: tokio::task::JoinHandle<()>,
+    ) {
+        if let Ok(mut slot) = self.session_coordinator.lock() {
+            *slot = Some((cancellation, join));
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RecentConversationSession;
+#[derive(Clone, Debug, Default)]
+pub struct RecentConversationSessionListParams;
+#[derive(Clone, Debug, Default)]
+pub struct RecentConversationView;
+
+pub fn start_session_memory_coordinator(_service: MemoryService) {}
 
 macro_rules! stub_types {
     ($($name:ident),* $(,)?) => {
@@ -57,6 +118,8 @@ macro_rules! stub_types {
 
 stub_types!(
     GlobalMemoryWorkflowReport,
+    LastSyncReceipt,
+    MemoryCommitResult,
     MemoryContextResolveParams,
     MemoryContextResult,
     MemoryMarkdownFileView,
@@ -64,28 +127,48 @@ stub_types!(
     MemoryNodeStatusUpdateParams,
     MemoryPipelineParams,
     MemoryProjectGetParams,
+    MemoryProjectStateView,
     MemoryProjectView,
     MemoryRebuildResult,
+    MemoryRecallContentReference,
     MemoryRecallSearchParams,
+    MemoryRecallSearchResult,
+    MemoryRecallSession,
     MemoryRecallSessionCreateParams,
     MemoryRecallSessionGetParams,
+    MemoryRecallSessionReference,
+    MemoryRecallTurn,
     MemoryRecallTurnCancelParams,
     MemoryRecallTurnSendParams,
     MemoryRecentQueryParams,
     MemoryRecentRefreshParams,
+    MemoryScope,
     MemoryScopeRebuildParams,
     MemoryTaskGetParams,
     MemoryTaskListParams,
     MemoryTaskView,
+    MemoryTreeNode,
+    NodeStatus,
+    ProjectMemoryState,
     RecentAndProjectWorkflowReport,
+    RecentMemoryEventTarget,
+    RecentMemoryState,
+    RecentMemoryStateView,
     SessionBranchWorkflowReport,
+    TopicEvolutionCommitPayload,
     UnprocessedSessionScanParams,
 );
+
+/// Minimal in-crate stand-in for the memory projection's L2 view DTO.
+#[derive(Clone, Debug, Default)]
+pub struct L2ProjectMemoryView;
 
 #[derive(Clone, Debug, Default)]
 pub struct MemoryTaskRetryParams {
     pub task_id: String,
 }
+
+pub use crate::backend::domain::MemorySkillBinding;
 
 #[derive(Clone)]
 pub struct MemoryReferenceStore;
@@ -171,15 +254,15 @@ impl MemoryService {
     }
     pub async fn list_recent_conversation_sessions(
         &self,
-        _p: recent::recent::RecentConversationSessionListParams,
-    ) -> AppResult<Vec<recent::recent::RecentConversationSession>> {
+        _p: RecentConversationSessionListParams,
+    ) -> AppResult<Vec<RecentConversationSession>> {
         unsupported()
     }
     pub async fn list_recent_conversation_sessions_at(
         &self,
-        _p: recent::recent::RecentConversationSessionListParams,
+        _p: RecentConversationSessionListParams,
         _n: DateTime<Utc>,
-    ) -> AppResult<Vec<recent::recent::RecentConversationSession>> {
+    ) -> AppResult<Vec<RecentConversationSession>> {
         unsupported()
     }
     pub async fn get_recent_memory_snapshot(&self) -> AppResult<RecentMemoryStateView> {

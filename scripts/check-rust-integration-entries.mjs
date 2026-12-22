@@ -23,6 +23,7 @@ export const ALLOWED_INTEGRATION_TEST_ENTRIES = [
   "backend/asset_core/tests/providers_live_verify.rs",
   "backend/cli/tests/cli_tests.rs",
   "backend/conversations/tests/integration_tests.rs",
+  "backend/memory/tests/integration_tests.rs",
 ];
 
 function toPosix(relPath) {

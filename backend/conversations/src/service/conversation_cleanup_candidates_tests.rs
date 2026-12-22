@@ -1,6 +1,5 @@
 use super::*;
 use crate::domain::stable_id;
-use asset_core::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
@@ -199,32 +198,9 @@ impl Fixture {
         self.insert_part(&self.ids.noise_with_tool, 0, "tool").await;
 
         // 记忆锚点：只引用 memory-noise，验证「仍入列但被保护」。
-        let mut state = ProjectMemoryState::new("demo-project");
-        let mut tree = TopicTree::new("topic-1", "Demo topic");
-        tree.insert_node(
-            MemoryTreeNode {
-                id: format!("{}#T0", self.service_short_id(&self.ids.memory_noise)),
-                parent_id: None,
-                topic_id: "topic-1".to_string(),
-                summary: "remembered ping".to_string(),
-                status: NodeStatus::Completed,
-                source_session_id: self.ids.memory_noise.clone(),
-                turn_index: 0,
-                turn_started_at: None,
-                created_at: recent.clone(),
-                updated_at: recent.clone(),
-            },
-            true,
-        );
-        state.topic_trees.insert("topic-1".to_string(), tree);
         self.service
-            .memory_storage()
-            .write_project_state_atomic("demo-project", &state)
+            .write_test_memory_project_state("demo-project", &self.ids.memory_noise)
             .expect("write memory state");
-    }
-
-    fn service_short_id(&self, session_id: &str) -> String {
-        crate::domain::conversation_id_fragment(session_id)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -613,48 +589,33 @@ async fn candidate_scan_is_read_only_and_keeps_search_revision() {
 #[tokio::test]
 async fn candidate_scan_never_touches_legacy_memory_files() {
     let fixture = Fixture::open().await;
-    let storage = fixture.service.memory_storage();
 
     let prefix = crate::test_harness::legacy_project_slug_prefix()
         .expect("host home prefix must resolve for this test");
     let canonical = "isolated-legacy-project";
     let legacy_slug = format!("{prefix}-{canonical}");
 
-    let now = Utc::now().to_rfc3339();
-    let mut legacy_state = ProjectMemoryState::new(&legacy_slug);
-    let mut tree = TopicTree::new("legacy-topic", "Legacy topic");
-    tree.insert_node(
-        MemoryTreeNode {
-            id: format!("{}#T0", fixture.service_short_id(&fixture.ids.noise_hi)),
-            parent_id: None,
-            topic_id: "legacy-topic".to_string(),
-            summary: "legacy anchored hi".to_string(),
-            status: NodeStatus::Completed,
-            source_session_id: fixture.ids.noise_hi.clone(),
-            turn_index: 0,
-            turn_started_at: None,
-            created_at: now.clone(),
-            updated_at: now.clone(),
-        },
-        true,
-    );
-    legacy_state
-        .topic_trees
-        .insert("legacy-topic".to_string(), tree);
-
-    let legacy_json = storage.state_project_file(&legacy_slug);
-    let legacy_md = storage.projects_dir().join(format!("{legacy_slug}.md"));
-    storage
-        .write_project_state_atomic(&legacy_slug, &legacy_state)
+    let legacy_json = fixture.service.memory_state_project_file(&legacy_slug);
+    let legacy_md = fixture
+        .service
+        .memory_projects_dir()
+        .join(format!("{legacy_slug}.md"));
+    fixture
+        .service
+        .write_test_memory_project_state(&legacy_slug, &fixture.ids.noise_hi)
         .expect("write legacy state");
-    storage
-        .write_markdown_atomic(
-            format!("projects/{legacy_slug}.md"),
+    fixture
+        .service
+        .write_test_memory_markdown(
+            &format!("projects/{legacy_slug}.md"),
             "# legacy markdown projection\n",
         )
         .expect("write legacy markdown");
 
-    assert!(!storage.state_project_file(canonical).exists());
+    assert!(!fixture
+        .service
+        .memory_state_project_file(canonical)
+        .exists());
 
     let json_before = std::fs::read(&legacy_json).expect("read legacy json");
     let md_before = std::fs::read(&legacy_md).expect("read legacy markdown");
@@ -692,7 +653,10 @@ async fn candidate_scan_never_touches_legacy_memory_files() {
 
     // 规范 slug 文件绝不能被创建。
     assert!(
-        !storage.state_project_file(canonical).exists(),
+        !fixture
+            .service
+            .memory_state_project_file(canonical)
+            .exists(),
         "read-only candidate scan must not materialize the canonical memory file"
     );
 }

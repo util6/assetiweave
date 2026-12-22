@@ -335,7 +335,6 @@ dependencies = [
  "flate2",
  "libc",
  "process-wrap",
- "regex",
  "reqwest",
  "rusqlite",
  "schemars 1.2.1",
@@ -374,6 +373,7 @@ dependencies = [
  "chrono",
  "conversations",
  "dirs 6.0.0",
+ "memory",
  "plugin_manager",
  "rusqlite",
  "schemars 1.2.1",
@@ -3527,6 +3527,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "memory"
+version = "0.7.0"
+dependencies = [
+ "agent_contracts",
+ "asset_core",
+ "asset_service",
+ "async-trait",
+ "chrono",
+ "conversations",
+ "dirs 6.0.0",
+ "regex",
+ "rusqlite",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "walkdir",
+ "workspace-hack",
 ]
 
 [[package]]

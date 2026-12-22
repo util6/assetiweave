@@ -1,9 +1,8 @@
 use anyhow::{Context, Result};
-use asset_core::domain::{
-    LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, RecentMemoryStatus,
-    TopicEvolutionCommitPayload,
+use asset_service::memory::{
+    LastSyncReceipt, MemoryCommitResult, MemoryRecentQueryParams, MemoryTreeNode, NodeStatus,
+    RecentMemoryStatus, TopicEvolutionCommitPayload,
 };
-use asset_service::memory::MemoryRecentQueryParams;
 use asset_service::AppService;
 use serde_json::Value;
 

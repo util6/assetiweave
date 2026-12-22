@@ -1,9 +1,10 @@
 use crate::conversations::{ConversationAdapter, ConversationSearchResult, ConversationsRuntime};
+use crate::memory::MemoryRuntime;
 use crate::skills::{SkillsRuntime, TargetCatalog};
 use agent_contracts::AgentExecutionPort;
 use asset_core::infrastructure::runtime::session_streams;
 use asset_core::infrastructure::runtime::KernelRuntime;
-use asset_core::infrastructure::runtime::{AgentsRuntime, MemoryRuntime};
+use asset_core::infrastructure::runtime::AgentsRuntime;
 use asset_core::{
     infrastructure::agent_execution::unconfigured_execution_port,
     infrastructure::error::{InfraError, InfraResult},
