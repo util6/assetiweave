@@ -11,7 +11,7 @@ pub use config::RuntimeConfig;
 pub use kernel_runtime::KernelRuntime;
 pub use session_streams::*;
 pub use shutdown::{ShutdownReport, ShutdownState};
-pub use slice_runtimes::{AgentsRuntime, WebBridgeRuntime};
+pub use slice_runtimes::AgentsRuntime;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_env;

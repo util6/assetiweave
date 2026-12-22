@@ -20,8 +20,23 @@ mod state_revisions;
 mod system;
 mod task_retry;
 mod tasks_public;
-pub mod web_bridge;
 pub mod workbench;
+
+/// Local web bridge vertical slice (ADR-0029 / T13).
+pub mod web_bridge {
+    pub use ::web_bridge::{
+        build_router, configured_bridge_port, is_valid_extension_origin, start_local_web_bridge,
+        start_local_web_bridge_on_port, BridgeAuthError, BridgeListenerStatus, CompanionSiteReport,
+        CompanionSyncTask, CompanionTaskSettlement, CompanionTaskSettlementStatus, CursorRef,
+        DisabledAccountRef, DiscoveredAccount, HelloRequest, HelloResponse, IngestAccount,
+        IngestRequest, IngestResponse, PairRequest, PairResponse, PairingCodeError,
+        PairingCodeSlot, PollRequest, PollResponse, SyncConfig, TaskResultRequest,
+        TaskResultResponse, WebBridgePairingCodeView, WebBridgeRuntime, WebBridgeService,
+        WebBridgeState, WebBridgeStatusView, WebCompanionInstanceView, WebCompanionPairing,
+        WebCompanionSyncOutcome, WebCompanionSyncParams, WebCompanionSyncResult,
+        DEFAULT_BRIDGE_PORT, PAIRING_CODE_TTL, POLL_WAIT_TIMEOUT,
+    };
+}
 
 pub use asset_core::application::{AppError, AppResult};
 pub use host::{

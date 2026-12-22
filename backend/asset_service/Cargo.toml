@@ -23,6 +23,7 @@ brand_icons = { path = "../brand_icons" }
 conversations = { path = "../conversations" }
 memory = { path = "../memory" }
 skills = { path = "../skills" }
+web_bridge = { path = "../web_bridge" }
 agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
 plugin_manager = { path = "../plugin_manager" }
@@ -30,7 +31,6 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 arc-swap = "1.7"
 async-trait = "0.1"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 rusqlite = { version = "0.37", features = ["bundled"] }

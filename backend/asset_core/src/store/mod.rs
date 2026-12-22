@@ -9,7 +9,6 @@ pub(crate) mod path_convergence;
 pub mod plugin_enablements;
 pub mod state_revisions;
 pub mod system;
-pub mod web_companion;
 
 pub use codec::*;
 pub use database::{
@@ -39,7 +38,6 @@ pub use path_codec::*;
 pub use plugin_enablements::*;
 pub use state_revisions::{bump_state_revision_sqlx, load_state_revisions_sqlx};
 pub use system::*;
-pub use web_companion::*;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

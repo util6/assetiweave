@@ -3,13 +3,18 @@
 //! 所有写操作都经 `WebBridgeService` 收口：配对码只在进程内存活，令牌明文只在
 //! `/v1/pair` 响应出现一次，库内只保存 SHA-256 十六进制摘要。
 
+use super::origin::is_valid_extension_origin;
+use super::pairing_code::PairingCodeError;
 use super::protocol::{PairRequest, PairResponse};
 use super::service::WebBridgeService;
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::web_bridge::{
-    generate_bearer_token, is_valid_extension_origin, sha256_hex, PairingCodeError,
+use super::state::WebBridgeState;
+use super::store::{
+    delete_web_companion_pairing_sqlx, find_web_companion_pairing_by_token_sha256_sqlx,
+    insert_web_companion_pairing_sqlx, list_web_companion_pairings_sqlx,
+    touch_web_companion_pairing_sqlx, WebCompanionPairing,
 };
-use asset_core::store::WebCompanionPairing;
+use super::token::{generate_bearer_token, sha256_hex};
+use asset_core::application::{AppError, AppResult};
 use chrono::{DateTime, Duration, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -79,9 +84,7 @@ impl BridgeAuthError {
 }
 
 impl WebBridgeService {
-    fn bridge_state(
-        &self,
-    ) -> std::sync::Arc<asset_core::infrastructure::web_bridge::WebBridgeState> {
+    fn bridge_state(&self) -> std::sync::Arc<WebBridgeState> {
         self.web_bridge.state()
     }
 
@@ -94,7 +97,7 @@ impl WebBridgeService {
     pub async fn local_web_bridge_status(&self) -> AppResult<WebBridgeStatusView> {
         let state = self.bridge_state();
         let listener = state.listener_status();
-        let pairings = asset_core::store::list_web_companion_pairings_sqlx(self.kernel.pool())
+        let pairings = list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         let online = pairings
@@ -129,7 +132,7 @@ impl WebBridgeService {
 
     /// 列出全部已配对实例（不含令牌摘要）。
     pub async fn list_web_companion_instances(&self) -> AppResult<Vec<WebCompanionInstanceView>> {
-        let pairings = asset_core::store::list_web_companion_pairings_sqlx(self.kernel.pool())
+        let pairings = list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         Ok(pairings
@@ -154,7 +157,7 @@ impl WebBridgeService {
                 "instance_id must not be empty".to_string(),
             ));
         }
-        asset_core::store::delete_web_companion_pairing_sqlx(self.kernel.pool(), trimmed)
+        delete_web_companion_pairing_sqlx(self.kernel.pool(), trimmed)
             .await
             .map_err(AppError::Store)
     }
@@ -197,7 +200,7 @@ impl WebBridgeService {
             paired_at: now.clone(),
             last_seen_at: now,
         };
-        asset_core::store::insert_web_companion_pairing_sqlx(self.kernel.pool(), &pairing)
+        insert_web_companion_pairing_sqlx(self.kernel.pool(), &pairing)
             .await
             .map_err(|error| BridgeAuthError::Unauthorized(error.to_string()))?;
         Ok(PairResponse {
@@ -226,31 +229,25 @@ impl WebBridgeService {
                 "origin is not a valid browser extension origin".to_string(),
             ));
         }
-        let pairing = asset_core::store::find_web_companion_pairing_by_token_sha256_sqlx(
-            self.kernel.pool(),
-            &sha256_hex(token),
-        )
-        .await
-        .map_err(|error| BridgeAuthError::Unauthorized(error.to_string()))?
-        .ok_or_else(|| BridgeAuthError::Unauthorized("unknown bearer token".to_string()))?;
+        let pairing =
+            find_web_companion_pairing_by_token_sha256_sqlx(self.kernel.pool(), &sha256_hex(token))
+                .await
+                .map_err(|error| BridgeAuthError::Unauthorized(error.to_string()))?
+                .ok_or_else(|| BridgeAuthError::Unauthorized("unknown bearer token".to_string()))?;
         if pairing.locked_origin != origin {
             return Err(BridgeAuthError::Forbidden(
                 "origin does not match the paired origin".to_string(),
             ));
         }
         let now = Utc::now().to_rfc3339();
-        let _ = asset_core::store::touch_web_companion_pairing_sqlx(
-            self.kernel.pool(),
-            &pairing.instance_id,
-            &now,
-        )
-        .await;
+        let _ =
+            touch_web_companion_pairing_sqlx(self.kernel.pool(), &pairing.instance_id, &now).await;
         Ok(pairing)
     }
 
     /// 某实例是否在 90 秒活跃窗口内（供状态查询与 `companion_offline` 判定复用）。
     pub async fn has_online_web_companion(&self) -> AppResult<bool> {
-        let pairings = asset_core::store::list_web_companion_pairings_sqlx(self.kernel.pool())
+        let pairings = list_web_companion_pairings_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         Ok(pairings
@@ -306,3 +303,7 @@ fn resolve_web_companion_extension_dir() -> Option<String> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "pairing_tests.rs"]
+mod tests;

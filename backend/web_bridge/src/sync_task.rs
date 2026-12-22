@@ -7,15 +7,15 @@
 
 use super::protocol::{TaskResultRequest, TaskResultResponse};
 use super::service::WebBridgeService;
+use super::state::{
+    CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement, CompanionTaskSettlementStatus,
+};
 use asset_core::application::system::TaskView;
 use asset_core::application::{AppError, AppResult};
 use asset_core::infrastructure::error::InfraError;
 use asset_core::infrastructure::tasks::{
     stages, ConflictPolicy, PipelineDescriptor, StageStatus, TaskContext, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
-};
-use asset_core::infrastructure::web_bridge::{
-    CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement, CompanionTaskSettlementStatus,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

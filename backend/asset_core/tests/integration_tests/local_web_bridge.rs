@@ -1187,7 +1187,7 @@ async fn long_poll_returns_a_concurrently_dispatched_task_in_seconds() {
         let micros = u64::from(jitter % 3000);
         tokio::time::sleep(std::time::Duration::from_micros(micros)).await;
 
-        state.enqueue_task(asset_core::infrastructure::web_bridge::CompanionSyncTask {
+        state.enqueue_task(asset_service::web_bridge::CompanionSyncTask {
             task_id: format!("companion-wakeup-{round}"),
             site_ids: vec!["gemini-web".to_string()],
             account_identifiers: None,
