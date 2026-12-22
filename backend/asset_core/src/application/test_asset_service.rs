@@ -597,21 +597,56 @@ pub mod accounts_stub {
     }
 }
 
-/// Minimal in-crate stand-in for the `web_bridge` orchestration module that
-/// lived in `asset_service` after T10. `asset_core` unit tests do not exercise
+/// Minimal in-crate stand-in for the `web_bridge` slice that moved to
+/// `backend/web_bridge` in T13. `asset_core` unit tests do not exercise
 /// web-bridge behavior; integration tests drive the real `asset_service` crate.
 pub mod web_bridge_stub {
     #![allow(dead_code)]
     use std::sync::Arc;
 
-    use super::conversations_stub::ConversationsService;
     use crate::backend::application::system::TaskView;
     use crate::backend::application::{AppError, AppResult};
-    use crate::backend::infrastructure::runtime::{KernelRuntime, WebBridgeRuntime};
+    use crate::backend::infrastructure::runtime::KernelRuntime;
     use crate::backend::infrastructure::tasks::TaskHandle;
-    use crate::backend::store::WebCompanionPairing;
 
     use super::accounts_stub::AccountsService;
+    use super::conversations_stub::ConversationsService;
+
+    /// In-crate stand-in for `web_bridge::WebBridgeRuntime`; asset_core unit
+    /// tests do not hold real bridge runtime state.
+    pub struct WebBridgeRuntime {
+        state: Arc<WebBridgeState>,
+    }
+
+    impl WebBridgeRuntime {
+        pub fn new() -> Arc<Self> {
+            Arc::new(Self {
+                state: Arc::new(WebBridgeState),
+            })
+        }
+
+        pub fn state(&self) -> Arc<WebBridgeState> {
+            Arc::clone(&self.state)
+        }
+    }
+
+    /// In-crate stand-in for `web_bridge::WebBridgeState`.
+    pub struct WebBridgeState;
+
+    impl WebBridgeState {
+        pub fn set_resident_active(&self, _active: bool) {}
+
+        pub fn replace_listener_shutdown(
+            &self,
+            _next: Option<tokio::sync::oneshot::Sender<()>>,
+        ) -> Option<tokio::sync::oneshot::Sender<()>> {
+            None
+        }
+    }
+
+    /// In-crate stand-in for `web_bridge::WebCompanionPairing`.
+    #[derive(Clone, Debug, Default)]
+    pub struct WebCompanionPairing;
 
     #[derive(Clone, Debug, Default)]
     pub struct BridgeAuthError;

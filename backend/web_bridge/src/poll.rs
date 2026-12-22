@@ -7,10 +7,10 @@
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{CursorRef, DisabledAccountRef, PollRequest, PollResponse, SyncConfig};
 use super::service::WebBridgeService;
-use crate::accounts::{AccountDomain, AccountListFilter, AccountStatus};
-use crate::conversations::is_web_record_adapter;
+use super::state::CompanionSyncTask;
+use ::accounts::{AccountDomain, AccountListFilter, AccountStatus};
+use ::conversations::is_web_record_adapter;
 use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::web_bridge::CompanionSyncTask;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -32,9 +32,9 @@ impl WebBridgeService {
         let pool = self.kernel.pool();
         let _tenant_id = "default";
         let enablement = self.conversations.load_plugin_enablement().await?;
-        let adapters = crate::conversations::list_adapters(pool)
+        let adapters = ::conversations::list_adapters(pool)
             .await
-            .map_err(crate::conversations::conversation_storage_error)?;
+            .map_err(::conversations::conversation_storage_error)?;
 
         let supported_filter: Option<BTreeSet<String>> = supported_sites.map(|sites| {
             sites
@@ -59,7 +59,7 @@ impl WebBridgeService {
             .collect();
         let enabled_set: BTreeSet<&str> = enabled_sites.iter().map(String::as_str).collect();
 
-        let accounts = crate::accounts::store::list_accounts_sqlx(
+        let accounts = ::accounts::store::list_accounts_sqlx(
             pool,
             &AccountListFilter {
                 domain: Some(AccountDomain::Web),
@@ -68,7 +68,7 @@ impl WebBridgeService {
         )
         .await
         .map_err(AppError::Store)?;
-        let configs = crate::accounts::store::list_web_sync_configs_sqlx(pool)
+        let configs = ::accounts::store::list_web_sync_configs_sqlx(pool)
             .await
             .map_err(AppError::Store)?;
 
@@ -91,7 +91,7 @@ impl WebBridgeService {
             if !enabled_set.contains(config.site_id.as_str()) {
                 continue;
             }
-            let source = crate::conversations::load_source(pool, &config.source_id).await?;
+            let source = ::conversations::load_source(pool, &config.source_id).await?;
             let cursor = source.as_ref().and_then(super::ingest::companion_cursor);
             cursors.push(CursorRef {
                 site_id: config.site_id.clone(),
@@ -196,3 +196,7 @@ impl WebBridgeService {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "poll_tests.rs"]
+mod tests;

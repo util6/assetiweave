@@ -327,8 +327,6 @@ dependencies = [
  "asset_core",
  "asset_service",
  "async-trait",
- "axum",
- "base64 0.22.1",
  "camino",
  "chrono",
  "config",
@@ -372,7 +370,6 @@ dependencies = [
  "arc-swap",
  "asset_core",
  "async-trait",
- "axum",
  "brand_icons",
  "chrono",
  "conversations",
@@ -390,6 +387,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "web_bridge",
  "workspace-hack",
 ]
 
@@ -7304,6 +7302,29 @@ dependencies = [
  "phf_codegen 0.14.0",
  "string_cache 0.11.0",
  "string_cache_codegen 0.11.2",
+]
+
+[[package]]
+name = "web_bridge"
+version = "0.7.0"
+dependencies = [
+ "accounts",
+ "asset_core",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "conversations",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "workspace-hack",
 ]
 
 [[package]]

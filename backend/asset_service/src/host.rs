@@ -3,7 +3,7 @@ use crate::skills::{SkillsRuntime, TargetCatalog};
 use agent_contracts::AgentExecutionPort;
 use asset_core::infrastructure::runtime::session_streams;
 use asset_core::infrastructure::runtime::KernelRuntime;
-use asset_core::infrastructure::runtime::{AgentsRuntime, MemoryRuntime, WebBridgeRuntime};
+use asset_core::infrastructure::runtime::{AgentsRuntime, MemoryRuntime};
 use asset_core::{
     infrastructure::agent_execution::unconfigured_execution_port,
     infrastructure::error::{InfraError, InfraResult},
@@ -14,6 +14,8 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
+
+use crate::web_bridge::{WebBridgeRuntime, WebBridgeState};
 
 #[cfg(test)]
 use crate::conversations::ConversationAdapterTrustState;
@@ -338,7 +340,7 @@ impl AppHost {
     }
 
     /// 本地网页桥接的进程内运行态（#410）。
-    pub fn web_bridge_state(&self) -> Arc<asset_core::infrastructure::web_bridge::WebBridgeState> {
+    pub fn web_bridge_state(&self) -> Arc<WebBridgeState> {
         self.web_bridge.state()
     }
 

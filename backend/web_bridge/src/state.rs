@@ -10,7 +10,7 @@ use super::pairing_code::{PairingCodeError, PairingCodeSlot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::{oneshot, Notify};
 
@@ -221,5 +221,22 @@ impl WebBridgeState {
         next: Option<oneshot::Sender<()>>,
     ) -> Option<oneshot::Sender<()>> {
         std::mem::replace(&mut self.lock().listener_shutdown, next)
+    }
+}
+
+/// Web Bridge 纵切运行态容器（由组合根 `AppHost` 持有并在注入 `WebBridgeService` 时传入）。
+pub struct WebBridgeRuntime {
+    state: Arc<WebBridgeState>,
+}
+
+impl WebBridgeRuntime {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Arc::new(WebBridgeState::new()),
+        })
+    }
+
+    pub fn state(&self) -> Arc<WebBridgeState> {
+        Arc::clone(&self.state)
     }
 }

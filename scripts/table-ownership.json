@@ -129,10 +129,8 @@
     },
     "web_companion_pairings": {
       "owner_crate": "web_bridge",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/web_companion.rs"
-      ],
-      "notes": "T08 迁出 web_bridge 前暂允许 store/web_companion.rs。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T13 起由 backend/web_bridge/src/store.rs 独占。"
     },
     "conversation_sessions": {
       "owner_crate": "conversations",

@@ -1,6 +1,21 @@
 use super::*;
-use crate::backend::store::test_support::create_test_pool;
 use sqlx::Row;
+
+/// Fresh migrated SQLite pool with the conversations + accounts migration
+/// hooks wired (mirrors the production composition root).
+async fn create_test_pool() -> sqlx::SqlitePool {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-web-bridge-store-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let hook = ::conversations::ConversationsMigrationHook::with_source_id_rebind(
+        std::sync::Arc::new(::accounts::WebSyncSourceRebindHook),
+    );
+    asset_core::store::open_migrated_pool_with_hooks(&dir.join("app.db"), &[&hook])
+        .await
+        .expect("open migrated pool")
+}
 
 fn pairing(instance_id: &str, token_sha256: &str) -> WebCompanionPairing {
     WebCompanionPairing {
@@ -81,4 +96,54 @@ async fn no_plaintext_token_column_exists() {
         .collect();
     assert!(columns.iter().any(|name| name == "token_sha256"));
     assert!(!columns.iter().any(|name| name == "token"));
+}
+
+#[tokio::test]
+async fn pairing_writes_bump_settings_revision_exactly_once() {
+    use asset_core::domain::StateDomain;
+
+    let pool = create_test_pool().await;
+    let settings_revision = |pool: sqlx::SqlitePool| async move {
+        asset_core::store::load_state_revisions_sqlx(&pool)
+            .await
+            .expect("load state revisions")
+            .revision(StateDomain::Settings)
+    };
+    let baseline = settings_revision(pool.clone()).await;
+
+    insert_web_companion_pairing_sqlx(&pool, &pairing("instance-rev", "digest-rev"))
+        .await
+        .expect("insert pairing");
+    assert_eq!(
+        settings_revision(pool.clone()).await,
+        baseline + 1,
+        "insert must bump StateDomain::Settings exactly once"
+    );
+
+    touch_web_companion_pairing_sqlx(&pool, "instance-rev", "2026-12-11T00:00:00Z")
+        .await
+        .expect("touch pairing");
+    assert_eq!(
+        settings_revision(pool.clone()).await,
+        baseline + 1,
+        "heartbeat touch must not bump any state revision"
+    );
+
+    assert!(delete_web_companion_pairing_sqlx(&pool, "instance-rev")
+        .await
+        .expect("delete pairing"));
+    assert_eq!(
+        settings_revision(pool.clone()).await,
+        baseline + 2,
+        "delete must bump StateDomain::Settings exactly once"
+    );
+
+    assert!(!delete_web_companion_pairing_sqlx(&pool, "instance-rev")
+        .await
+        .expect("delete missing pairing"));
+    assert_eq!(
+        settings_revision(pool.clone()).await,
+        baseline + 2,
+        "deleting a missing row must not bump state_revisions"
+    );
 }

@@ -13,9 +13,9 @@ use super::protocol::{
     PollRequest, TaskResultRequest, BRIDGE_PROTOCOL_VERSION, BRIDGE_SERVER_VERSION,
 };
 use super::service::WebBridgeService;
+use super::state::BridgeListenerStatus;
+use super::store::WebCompanionPairing;
 use asset_core::infrastructure::runtime::KernelRuntime;
-use asset_core::infrastructure::web_bridge::BridgeListenerStatus;
-use asset_core::store::WebCompanionPairing;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
