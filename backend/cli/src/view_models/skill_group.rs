@@ -5,7 +5,7 @@
 
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit::{self, Tone};
-use asset_core::domain::AssetNameConflict;
+use asset_service::skills::AssetNameConflict;
 use comfy_table::Cell;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

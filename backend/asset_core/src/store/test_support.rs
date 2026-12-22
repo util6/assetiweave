@@ -341,9 +341,6 @@ pub async fn create_test_pool() -> SqlitePool {
     let pool = super::open_migrated_pool(&path)
         .await
         .expect("open test pool");
-    crate::backend::application::system::test_support::seed_defaults_sqlx(&pool)
-        .await
-        .expect("seed defaults");
     pool
 }
 

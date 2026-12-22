@@ -3,7 +3,7 @@
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit::{self, Tone};
 use crate::view_models::profile::deployment_strategy_label;
-use asset_core::domain::{RehydrateResult, SkillDoctorReport, TargetReconcileResult};
+use asset_service::skills::{RehydrateResult, SkillDoctorReport, TargetReconcileResult};
 use comfy_table::Cell;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -1,9 +1,7 @@
 pub mod account_ports;
 pub mod agents;
-pub mod catalog;
 pub mod conversations;
 pub mod memory;
-pub mod mounting;
 pub mod system;
 
 pub mod error;
@@ -18,17 +16,6 @@ pub use error::{AppError, AppResult};
 #[cfg(test)]
 mod tests;
 
-pub use catalog::builtin_skills::{
-    get_builtin_skill_markdown, list_builtin_skills, BuiltinSkillMetadata,
-};
-pub use catalog::params::{
-    AssetIdParams, AssetRefParams, CreateSourceParams, DeleteAssetParams, ImportSkillParams,
-    ListAssetsParams, ProbeSourcePathParams, RequiredAssetIdParams, SkillAcquireParams,
-    SkillBackupTaskParams, SkillRemoteCheckParams, SkillSearchParams, SkillSearchResult,
-    SourceAddParams, SourceRemoveParams, SourceScanParams, SplitContainerSourceParams,
-    UpdateAssetDescriptionParams, UpdateSkillBackupSettingsParams, UpdateSourceParams,
-};
-pub use catalog::sources::GitSourcePullItemOutcome;
 pub use conversations::{
     conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus,
     conversation_cleanup::{
@@ -77,22 +64,9 @@ pub use memory::params::{
     MemoryRecentRefreshParams, MemoryScopeRebuildParams, MemoryTaskGetParams, MemoryTaskListParams,
     MemoryTaskRetryParams,
 };
-pub use mounting::{
-    mounts::BatchMountWorkflowInput,
-    name_conflicts::{
-        asset_name_conflict_error, detect_asset_name_conflicts, ensure_no_asset_name_conflicts,
-        ASSET_NAME_CONFLICT_CODE,
-    },
-    params::{
-        ApplySkillGroupMountParams, AssetProfileParams, CreateProfileParams,
-        CreateSkillGroupParams, GroupIdParams, IdParams, SetAssetMountParams,
-        SetSkillGroupManualMembersParams, SkillGroupExclusiveMountParams, SkillGroupMountParams,
-        UpdateProfileParams, UpdateSkillGroupParams,
-    },
-};
 pub use system::params::{
     BackgroundTaskGetParams, InitializeAppLocaleParams, LogsGetSnapshotParams,
-    LogsWriteOperationParams, SaveAppSettingsParams, UpdateAppShortcutsParams,
+    LogsWriteOperationParams, SaveAppSettingsParams,
     UpdateNavigationModelParams,
 };
 pub use system::state_revisions::StateRevisionsView;

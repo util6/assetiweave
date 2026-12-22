@@ -20,6 +20,7 @@ test-support = []
 asset_core = { path = "../asset_core" }
 accounts = { path = "../accounts" }
 brand_icons = { path = "../brand_icons" }
+skills = { path = "../skills" }
 agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
 plugin_manager = { path = "../plugin_manager" }
@@ -41,6 +42,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 [dev-dependencies]
 agent_providers = { path = "../agent_providers" }
 asset_core = { path = "../asset_core", features = ["test-support"] }
+skills = { path = "../skills", features = ["test-support"] }
 tempfile = "3"
 
 [lints]

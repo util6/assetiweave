@@ -1,12 +1,10 @@
 use super::session_streams::SessionStreamRegistry;
 use crate::backend::{
     domain::conversations::ConversationSearchResult, domain::ConversationAdapter,
-    infrastructure::extensions::RegistrySnapshot, infrastructure::target_catalog::TargetCatalog,
     infrastructure::web_bridge::WebBridgeState,
 };
 use std::{
     collections::VecDeque,
-    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, Mutex},
 };
@@ -156,34 +154,6 @@ impl MemoryRuntime {
 
     pub fn coordinator_timed_out(&self) -> bool {
         self.coordinator_timed_out.load(Ordering::Acquire)
-    }
-}
-
-/// Skills 业务切片运行态容器。
-pub struct SkillsRuntime {
-    target_catalog_dir: PathBuf,
-    target_catalog: RegistrySnapshot<TargetCatalog>,
-}
-
-impl SkillsRuntime {
-    pub fn new(target_catalog_dir: PathBuf, target_catalog: TargetCatalog) -> Arc<Self> {
-        Arc::new(Self {
-            target_catalog_dir,
-            target_catalog: RegistrySnapshot::new(target_catalog),
-        })
-    }
-
-    pub fn target_catalog(&self) -> Arc<TargetCatalog> {
-        self.target_catalog.load()
-    }
-
-    pub fn target_catalog_dir(&self) -> &Path {
-        &self.target_catalog_dir
-    }
-
-    pub fn publish_target_catalog(&self, catalog: TargetCatalog) -> Arc<TargetCatalog> {
-        self.target_catalog.replace(catalog);
-        self.target_catalog.load()
     }
 }
 

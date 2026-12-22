@@ -1,4 +1,4 @@
-pub use super::{codec, sql};
+pub use super::codec;
 
 pub mod conversation_repo;
 pub mod extension_catalog_releases;

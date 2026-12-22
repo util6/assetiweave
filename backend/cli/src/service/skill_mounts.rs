@@ -5,7 +5,7 @@
 //! `AppService::refresh_asset_mount_statuses(None)` 主动巡检并回写挂载快照。
 
 use anyhow::{Context, Result};
-use asset_core::domain::{CatalogAsset, Source, TargetProfile};
+use asset_service::skills::{CatalogAsset, Source, TargetProfile};
 use std::collections::{HashMap, HashSet};
 
 use crate::service::resolve::{

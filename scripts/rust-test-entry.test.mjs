@@ -79,6 +79,8 @@ test("rust:test falls back to full crate filter with --profile local for shared 
     "-p",
     "brand_icons",
     "-p",
+    "skills",
+    "-p",
     "accounts",
     "-p",
     "asset_service",

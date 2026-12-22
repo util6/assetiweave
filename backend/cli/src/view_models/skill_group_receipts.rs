@@ -5,7 +5,7 @@
 
 use super::skill_group::{render_name_conflicts, SkillGroupDetailView};
 use crate::render::core::{OutputContext, Renderable};
-use asset_core::domain::AssetNameConflict;
+use asset_service::skills::AssetNameConflict;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, Write};

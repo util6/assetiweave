@@ -88,73 +88,38 @@
     },
     "skills": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "skill_sources": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "skill_upstreams": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "skill_groups": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "skill_group_members": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "skill_mounts": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "skill_mount_targets": {
       "owner_crate": "skills",
-      "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/sql.rs",
-        "backend/asset_core/src/store/catalog/",
-        "backend/asset_core/src/store/mounting/",
-        "backend/asset_core/src/store/system/shortcut_repo.rs"
-      ],
-      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+      "allowed_paths_in_asset_core": [],
+      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
     },
     "accounts": {
       "owner_crate": "accounts",

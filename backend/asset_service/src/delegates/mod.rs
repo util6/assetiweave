@@ -5,7 +5,5 @@ mod conversations_pricing_and_ai;
 mod conversations_records;
 mod memory_state;
 mod memory_workflows;
-mod skills_catalog;
-mod skills_mounting;
 mod web_bridge;
 mod agents;

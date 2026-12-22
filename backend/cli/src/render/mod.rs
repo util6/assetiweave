@@ -11,7 +11,7 @@ mod views;
 pub use core::{CommandOutput, OutputRenderer};
 
 use crate::args::OutputFormat;
-use asset_core::domain::{CatalogAsset, Source};
+use asset_service::skills::{CatalogAsset, Source};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 use legacy::{LegacyJsonOutput, LegacyMode};
 use serde::Serialize;
@@ -62,7 +62,7 @@ pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
 }
 
 pub fn render_builtin_skills(
-    skills: &[asset_core::application::BuiltinSkillMetadata],
+    skills: &[asset_service::skills::BuiltinSkillMetadata],
     format: OutputFormat,
 ) {
     match format {

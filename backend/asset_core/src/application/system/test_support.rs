@@ -1,14 +1,6 @@
 #![allow(clippy::disallowed_methods)]
-use crate::backend::{
-    application::{AppError, AppResult},
-    infrastructure::target_catalog::TargetCatalog,
-};
+use crate::backend::application::{AppError, AppResult};
 use sqlx::SqlitePool;
-
-pub async fn seed_defaults_sqlx(pool: &SqlitePool) -> AppResult<()> {
-    let catalog = TargetCatalog::builtin_for_tests()?;
-    super::defaults::seed_defaults_with_catalog(pool, &catalog).await
-}
 
 pub async fn init_test_database_at(pool: &SqlitePool, db_path: &std::path::Path) -> AppResult<()> {
     let env_home = std::env::var_os("ASSETIWEAVE_HOME")
@@ -31,7 +23,6 @@ pub async fn init_test_database_at(pool: &SqlitePool, db_path: &std::path::Path)
         Some(&home),
     )
     .await?;
-    seed_defaults_sqlx(pool).await?;
     // Production binaries ship no adapter scripts; tests stage a realistic
     // managed directory from the repository fixtures before discovery.
     let managed_root =

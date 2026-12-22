@@ -1,4 +1,4 @@
-use asset_core::domain::{RehydrateMode, SourceOrigin};
+use asset_service::skills::{RehydrateMode, SourceOrigin};
 use clap::{Args, Subcommand, ValueEnum};
 
 pub use super::skill_group::*;
@@ -150,7 +150,7 @@ pub struct SkillListArgs {
 /// `skill list --origin` 的来源类型过滤取值（对应 `SourceOrigin`）。
 ///
 /// 该枚举有意在 CLI 参数层镜像领域枚举，避免把 clap 派生耦合进 `asset_core`；
-/// `asset_core::domain::SourceOrigin` 新增变体时需同步这里及 [`Self::source_origin`]。
+/// `asset_service::skills::SourceOrigin` 新增变体时需同步这里及 [`Self::source_origin`]。
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkillOriginFilter {
     #[value(name = "git_repo")]

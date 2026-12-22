@@ -1,7 +1,7 @@
 //! Shared physical mount-state labels, issue predicates and table cell styling.
 
 use crate::render::kit::{self, Tone};
-use asset_core::domain::{AssetMountStatus, PhysicalMountStateDto};
+use asset_service::skills::{AssetMountStatus, PhysicalMountStateDto};
 use comfy_table::Cell;
 
 /// Stable snake_case label for a physical mount state (JSON contract value).

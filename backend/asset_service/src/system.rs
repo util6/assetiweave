@@ -1,4 +1,5 @@
 use crate::AppService;
+use crate::skills::*;
 use asset_core::application::prelude::*;
 use asset_core::application::{AppError, AppResult};
 
@@ -47,7 +48,7 @@ impl AppService {
         let kernel = Arc::clone(runtime.kernel());
         let brand_icons =
             crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
-        let skills = asset_core::application::catalog::SkillsService::new(
+        let skills = crate::skills::SkillsService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.skills()),
         );
@@ -56,10 +57,10 @@ impl AppService {
                 asset_core::application::memory::MemoryReferenceStore::new(Arc::clone(&kernel)),
             );
         let source_roots: Arc<dyn asset_core::domain::system::ports::SourceRootLookupPort> =
-            Arc::new(skills.clone());
+            Arc::new(crate::skills::SkillsSourceRootLookup::new(skills.clone()));
         let generation_skills: Arc<
             dyn asset_core::application::memory::generation_skill::GenerationSkillLibraryPort,
-        > = Arc::new(skills.clone());
+        > = Arc::new(crate::skills::SkillsGenerationLibrary::new(skills.clone()));
         let conversations = asset_core::application::conversations::ConversationsService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.conversations()),
@@ -160,16 +161,16 @@ impl AppService {
     pub async fn overview(&self) -> AppResult<AppOverview> {
         let pool = self.read_pool();
         Ok(AppOverview {
-            source_count: asset_core::store::count_rows_sqlx(pool, "skill_sources")
+            source_count: crate::skills::count_rows_sqlx(pool, "skill_sources")
                 .await
                 .map_err(AppError::external)?,
-            asset_count: asset_core::store::count_rows_sqlx(pool, "skills")
+            asset_count: crate::skills::count_rows_sqlx(pool, "skills")
                 .await
                 .map_err(AppError::external)?,
-            profile_count: asset_core::store::count_rows_sqlx(pool, "skill_mount_targets")
+            profile_count: crate::skills::count_rows_sqlx(pool, "skill_mount_targets")
                 .await
                 .map_err(AppError::external)?,
-            last_scan_status: asset_core::store::latest_scan_status_sqlx(pool)
+            last_scan_status: crate::skills::latest_scan_status_sqlx(pool)
                 .await
                 .map_err(AppError::external)?,
         })
@@ -177,21 +178,21 @@ impl AppService {
 
     pub fn list_target_profile_descriptors(
         &self,
-    ) -> AppResult<Vec<asset_core::domain::TargetProfileDescriptor>> {
+    ) -> AppResult<Vec<crate::skills::TargetProfileDescriptor>> {
         self.skills.list_target_profile_descriptors()
     }
 
     pub async fn refresh_target_profile_descriptors(
         &self,
-    ) -> AppResult<Vec<asset_core::domain::TargetProfileDescriptor>> {
+    ) -> AppResult<Vec<crate::skills::TargetProfileDescriptor>> {
         self.skills.refresh_target_profile_descriptors().await
     }
 
     #[cfg(test)]
     pub async fn refresh_target_catalog(
         &self,
-        descriptors: Vec<asset_core::domain::TargetProfileDescriptor>,
-    ) -> AppResult<std::sync::Arc<asset_core::infrastructure::target_catalog::TargetCatalog>>
+        descriptors: Vec<crate::skills::TargetProfileDescriptor>,
+    ) -> AppResult<std::sync::Arc<crate::skills::TargetCatalog>>
     {
         self.skills.refresh_target_catalog(descriptors).await
     }
@@ -286,7 +287,7 @@ impl AppService {
     pub async fn run_doctor(&self) -> AppResult<Value> {
         let home = self.runtime.config().home_dir.clone();
         let backup_root =
-            asset_core::application::catalog::catalog_ops::skill_backup_root_with_home_sqlx(
+            crate::skills::skill_backup_root_with_home_sqlx(
                 self.db.pool(),
                 Some(&home),
             )
@@ -295,7 +296,7 @@ impl AppService {
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
         let pool = self.read_pool();
-        let source_count = asset_core::store::count_rows_sqlx(pool, "skill_sources")
+        let source_count = crate::skills::count_rows_sqlx(pool, "skill_sources")
             .await
             .map_err(AppError::external)?;
         Ok(json!({

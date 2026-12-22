@@ -1,8 +1,8 @@
 //! CLI orchestration for `aiwc skill backup` and `aiwc skill delete` (#462 / #465).
 
 use anyhow::{Context, Result};
-use asset_core::application::AssetRefParams;
-use asset_core::domain::{AssetMount, CatalogAsset, SkillBackupState};
+use asset_service::skills::AssetRefParams;
+use asset_service::skills::{AssetMount, CatalogAsset, SkillBackupState};
 use std::collections::HashMap;
 
 use crate::error::CliError;

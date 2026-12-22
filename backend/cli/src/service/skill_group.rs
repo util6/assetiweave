@@ -23,7 +23,7 @@ use crate::view_models::skill_group_receipts::{
     SkillGroupMemberSetViewModel, SkillGroupWriteViewModel,
 };
 use anyhow::{Context, Result};
-use asset_core::application::mounting::AssetGroupInput;
+use asset_service::skills::AssetGroupInput;
 use std::collections::HashSet;
 
 /// 动态规则输入（引用尚未解析）。

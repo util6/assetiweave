@@ -127,10 +127,6 @@ impl AppService {
             Some(&config.home_dir),
         )
         .await?;
-        let catalog =
-            asset_core::infrastructure::target_catalog::TargetCatalog::builtin_for_tests()?;
-        asset_core::application::system::defaults::seed_defaults_with_catalog(&pool, &catalog)
-            .await?;
         let initial_settings =
             asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
                 &pool,

@@ -336,7 +336,6 @@ dependencies = [
  "dirs 6.0.0",
  "flate2",
  "futures",
- "globset",
  "libc",
  "plugin_manager",
  "process-wrap",
@@ -386,6 +385,7 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "skills",
  "sqlx",
  "tempfile",
  "tokio",
@@ -407,7 +407,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
- "globset",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -5330,6 +5329,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05e40b6cf54d988dc1a2223531b969c9a9e30906ad90ef64890c27b4bfbb46ea"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "skills"
+version = "0.7.0"
+dependencies = [
+ "asset_core",
+ "async-trait",
+ "camino",
+ "chrono",
+ "dirs 6.0.0",
+ "globset",
+ "reqwest",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "walkdir",
+ "workspace-hack",
 ]
 
 [[package]]
