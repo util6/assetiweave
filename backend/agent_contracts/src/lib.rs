@@ -1,3 +1,4 @@
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 //! Zero-I/O, zero-database pure domain contracts for the AssetIWeave control plane.
 //!
 //! This crate is the bottom-most leaf of the control-plane topology:

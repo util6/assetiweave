@@ -1,0 +1,650 @@
+{
+  "schema_version": 1,
+  "description": "AssetIWeave SQLite 表归属矩阵（ADR-0029 / #501）：57 张常驻存活表 + 6 张启动期删除过渡表。Expand 期用 allowed_paths_in_asset_core 精准登记尚未迁出 asset_core 的合法写入路径；T07–T13 每迁出一个纵切 crate 即清空对应表的 allowed_paths_in_asset_core。",
+  "bootstrap_migration_allowlist": [
+    "backend/asset_core/src/store/database.rs",
+    "backend/asset_core/src/store/path_convergence.rs",
+    "backend/asset_core/src/infrastructure/runtime/storage_migration.rs"
+  ],
+  "temp_tables": [
+    "temp._merge_plan_conv",
+    "temp._merge_plan_web"
+  ],
+  "tables": {
+    "app_settings": {
+      "owner_crate": "asset_core",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/system/settings_repo.rs",
+        "backend/asset_core/src/application/accounts/legacy_cleanup.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/store/path_convergence.rs"
+      ],
+      "notes": "T03 收敛前暂登记 settings_repo 及 5 处收口 marker 文件（legacy_cleanup/adapter_bootstrap/subagent_fold/turn_identity/path_convergence）；path_convergence 同时命中 bootstrap 白名单。"
+    },
+    "state_revisions": {
+      "owner_crate": "asset_core",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/state_revisions.rs"
+      ],
+      "notes": "仅 store/state_revisions.rs 可写；写声明必须在同一事务内推进对应域修订。"
+    },
+    "plugin_enablements": {
+      "owner_crate": "asset_core",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/plugin_enablements.rs"
+      ],
+      "notes": "ADR-0025 用户级插件启用唯一声明式真相源，仅 store/plugin_enablements.rs 可写。"
+    },
+    "domain_event_outbox": {
+      "owner_crate": "asset_core",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/system/outbox_repo.rs"
+      ],
+      "notes": "领域事件 outbox 仅 store/system/outbox_repo.rs 可写。"
+    },
+    "domain_event_consumer_offsets": {
+      "owner_crate": "asset_core",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/system/consumer_offset_repo.rs"
+      ],
+      "notes": "T04 收敛前若 consumer_offset_repo 未落地不得回退到 conversations 写入；目前仅 store/system/consumer_offset_repo.rs。"
+    },
+    "navigation_state": {
+      "owner_crate": "asset_service",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql_system.rs",
+        "backend/asset_core/src/store/system/menu_repo.rs"
+      ],
+      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+    },
+    "rail_menu_items": {
+      "owner_crate": "asset_service",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql_system.rs",
+        "backend/asset_core/src/store/system/menu_repo.rs"
+      ],
+      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+    },
+    "header_tab_items": {
+      "owner_crate": "asset_service",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql_system.rs",
+        "backend/asset_core/src/store/system/menu_repo.rs"
+      ],
+      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+    },
+    "sub_nav_items": {
+      "owner_crate": "asset_service",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql_system.rs",
+        "backend/asset_core/src/store/system/menu_repo.rs"
+      ],
+      "notes": "T08 迁出 asset_service 前暂允许 store/sql_system.rs 与 store/system/menu_repo.rs。"
+    },
+    "brand_icon_catalog": {
+      "owner_crate": "brand_icons",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/icons/"
+      ],
+      "notes": "T08 迁出 brand_icons 前暂允许 store/icons/。"
+    },
+    "brand_icon_overrides": {
+      "owner_crate": "brand_icons",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/icons/"
+      ],
+      "notes": "T08 迁出 brand_icons 前暂允许 store/icons/。"
+    },
+    "brand_icon_migrations": {
+      "owner_crate": "brand_icons",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/icons/"
+      ],
+      "notes": "T08 迁出 brand_icons 前暂允许 store/icons/。"
+    },
+    "skills": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "skill_sources": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "skill_upstreams": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "skill_groups": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "skill_group_members": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "skill_mounts": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "skill_mount_targets": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/sql.rs",
+        "backend/asset_core/src/store/catalog/",
+        "backend/asset_core/src/store/mounting/",
+        "backend/asset_core/src/store/system/shortcut_repo.rs"
+      ],
+      "notes": "T08/T09 迁出 skills 前暂允许 store/sql.rs 常量与 catalog/mounting 仓储。"
+    },
+    "accounts": {
+      "owner_crate": "accounts",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/accounts/",
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "T04 收口前暂允许 store/accounts/ 与 three_tier/migration.rs 来源重绑逻辑。"
+    },
+    "web_sync_account_configs": {
+      "owner_crate": "accounts",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/accounts/",
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "T04 收口前暂允许 store/accounts/ 与 three_tier/migration.rs 来源重绑逻辑。"
+    },
+    "web_companion_pairings": {
+      "owner_crate": "web_bridge",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/web_companion.rs"
+      ],
+      "notes": "T08 迁出 web_bridge 前暂允许 store/web_companion.rs。"
+    },
+    "conversation_sessions": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_turns": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_turn_qa": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_turn_docs": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_part_index": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_translations": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "web_record_sessions": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "web_record_turns": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "web_record_turn_qa": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "web_record_turn_docs": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "web_record_part_index": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "web_record_translations": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_adapters": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_streams": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_sync_cursors": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_cleanup_tombstones": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_payload_policy_state": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_search_index_state": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "conversation_data_audit_issues": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "local_model_pricing": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "local_model_bindings": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "model_pricing_metadata": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "app_extensions": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "app_extension_versions": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "app_extension_catalog_releases": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/",
+        "backend/asset_core/src/store/conversation_subagent_fold.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_build.rs",
+        "backend/asset_core/src/store/conversation_subagent_fold_legacy.rs",
+        "backend/asset_core/src/store/conversation_turn_identity.rs",
+        "backend/asset_core/src/application/conversations/adapter_bootstrap.rs",
+        "backend/asset_core/src/application/conversations/conversation_maintenance_ops.rs",
+        "backend/asset_core/src/application/conversations/legacy_plugin_ids.rs",
+        "backend/asset_core/src/store/system/extension_catalog_releases.rs"
+      ],
+      "notes": "Expand 期 conversations slice 相关写入暂留 asset_core；T04/T11 收口后清空。"
+    },
+    "memory_recall_sessions": {
+      "owner_crate": "memory",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/memory/"
+      ],
+      "notes": "T09 迁出 memory 前暂允许 store/memory/。"
+    },
+    "memory_recall_turns": {
+      "owner_crate": "memory",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/memory/"
+      ],
+      "notes": "T09 迁出 memory 前暂允许 store/memory/。"
+    },
+    "memory_usage_events": {
+      "owner_crate": "memory",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/memory/"
+      ],
+      "notes": "T09 迁出 memory 前暂允许 store/memory/。"
+    },
+    "teams": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "team_members": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "team_runs": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "team_tasks": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "team_task_claims": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "team_mailbox_messages": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "team_tool_credentials": {
+      "owner_crate": "deprecated_readonly",
+      "allowed_paths_in_asset_core": [],
+      "notes": "已废弃只读僵尸表：严禁任何 crate 写入/删除，仅允许迁移与 SELECT。"
+    },
+    "_legacy_v1_conversation_sessions": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "启动期删除过渡表：仅 conversations::three_tier::migration 可写/删，迁移完成即删除。"
+    },
+    "_legacy_v1_conversation_turns": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "启动期删除过渡表：仅 conversations::three_tier::migration 可写/删，迁移完成即删除。"
+    },
+    "_legacy_v1_conversation_parts": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "启动期删除过渡表：仅 conversations::three_tier::migration 可写/删，迁移完成即删除。"
+    },
+    "_legacy_v1_web_record_sessions": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "启动期删除过渡表：仅 conversations::three_tier::migration 可写/删，迁移完成即删除。"
+    },
+    "_legacy_v1_web_record_turns": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "启动期删除过渡表：仅 conversations::three_tier::migration 可写/删，迁移完成即删除。"
+    },
+    "_legacy_v1_web_record_parts": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [
+        "backend/asset_core/src/store/conversations/three_tier/migration.rs"
+      ],
+      "notes": "启动期删除过渡表：仅 conversations::three_tier::migration 可写/删，迁移完成即删除。"
+    }
+  }
+}

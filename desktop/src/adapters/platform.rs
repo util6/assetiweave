@@ -109,6 +109,8 @@ fn build_file_manager_invocation(
 }
 
 /// 执行文件管理器命令并检查返回状态
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn command_status(invocation: &FileManagerInvocation) -> AppResult<()> {
     let mut command = Command::new(invocation.program);
     command.args(&invocation.args);

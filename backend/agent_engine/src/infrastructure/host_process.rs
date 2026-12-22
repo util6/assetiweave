@@ -102,6 +102,8 @@ pub fn wrap_tokio_command(cmd: tokio::process::Command) -> CommandWrap {
     wrap
 }
 
+// Explicit host env boundary: host executable PATH lookup (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn resolve_host_executable(command_name: &str) -> Option<PathBuf> {
     let command_path = Path::new(command_name);
     if command_path.components().count() > 1 {

@@ -53,6 +53,8 @@ impl StderrTailSnapshot {
     }
 }
 
+// Explicit host env boundary: managed process PATH augmentation (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn augment_path_environment(explicit_path: Option<&str>) -> std::ffi::OsString {
     let mut paths: Vec<PathBuf> = if let Some(explicit) = explicit_path {
         std::env::split_paths(explicit).collect()

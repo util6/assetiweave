@@ -192,6 +192,8 @@ impl AcpRegistrySource {
 
     /// Resolves using the process environment, the persisted setting and the
     /// official default.
+    // Explicit env boundary: ACP market registry source override (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub async fn load(
         repository: &ProviderRepository,
         explicit: Option<&str>,

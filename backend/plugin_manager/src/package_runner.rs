@@ -608,6 +608,8 @@ impl RunnerHost {
     }
 
     /// Build a host from this process's `PATH` and current platform.
+    // Explicit host env boundary: process PATH discovery for package runner (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn from_env() -> Self {
         let search_path = std::env::var_os("PATH")
             .map(|path| std::env::split_paths(&path).collect())

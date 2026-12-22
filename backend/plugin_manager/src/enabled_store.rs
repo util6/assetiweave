@@ -122,6 +122,8 @@ impl EnabledPluginsStore {
     ///
     /// Tests must point `ASSETIWEAVE_HOME` at a temporary directory so the real
     /// user home is never touched.
+    // Explicit host env boundary: enabled-store root resolution entrypoint (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn from_env() -> Result<Self, PluginError> {
         if let Some(home) = std::env::var_os("ASSETIWEAVE_HOME").filter(|value| !value.is_empty()) {
             return Ok(Self::new(home));

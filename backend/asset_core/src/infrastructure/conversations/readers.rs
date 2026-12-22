@@ -391,6 +391,8 @@ fn select_active_session_descriptors(
         .collect())
 }
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn sanitize_with_system_home(message: &str) -> String {
     let mut home_paths = Vec::new();
     let home = std::env::var("HOME").ok();

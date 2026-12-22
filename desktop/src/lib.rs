@@ -1,3 +1,4 @@
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 mod adapters;
 mod memory_recall_mcp;
 mod providers_bootstrap;
@@ -92,6 +93,8 @@ pub fn has_memory_recall_mcp_stdio_arg() -> bool {
     std::env::args().any(|argument| argument == "--memory-recall-mcp-stdio")
 }
 
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn run_memory_recall_mcp_stdio() {
     let _logging_guard = init_app_logging();
     let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -114,6 +117,8 @@ pub fn run_memory_recall_mcp_stdio() {
     }
 }
 
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), String> {
     backend::application::catalog::builtin_skills::install_builtin_skills()
         .map_err(|error| format!("内置 Skill 校验或安装失败: {error}"))?;
@@ -731,6 +736,8 @@ pub(crate) async fn sync_before_close_with_runtime(
     }
 }
 
+// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn run_engine_stdio() {
     let _logging_guard = init_app_logging();
     if let Err(error) = backend::application::catalog::builtin_skills::install_builtin_skills() {

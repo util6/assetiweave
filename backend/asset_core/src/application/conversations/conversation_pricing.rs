@@ -144,6 +144,8 @@ impl AppService {
         })
     }
 
+    // Explicit host/env/process boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub(crate) async fn resolve_pricing_catalog_source(&self) -> AppResult<PricingCatalogSource> {
         let env = std::env::var(MODEL_PRICING_SOURCE_ENV).ok();
         let stored =

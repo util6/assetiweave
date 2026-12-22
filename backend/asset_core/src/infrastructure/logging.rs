@@ -11,6 +11,8 @@ pub struct LoggingGuard {
     pub _worker: WorkerGuard,
 }
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn build_env_filter() -> EnvFilter {
     if let Ok(env_val) = std::env::var("ASSETIWEAVE_LOG") {
         if let Ok(filter) = EnvFilter::try_new(env_val) {

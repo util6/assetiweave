@@ -19,6 +19,8 @@ static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 ///
 /// Honours `ASSETIWEAVE_HOME` so the desktop host, the CLI and tests all resolve the same
 /// root, then falls back to `~/.assetiweave/cache`, then to the system temp directory.
+// Explicit host env boundary: engine scratch cache root (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn app_cache_root() -> PathBuf {
     if let Ok(env_home) = std::env::var("ASSETIWEAVE_HOME") {
         let path = PathBuf::from(env_home);

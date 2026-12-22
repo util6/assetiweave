@@ -60,6 +60,8 @@ pub fn expand_portable_path(value: &str, home: &Path) -> PathBuf {
 /// The host's own XDG configuration root.
 ///
 /// An explicit `XDG_CONFIG_HOME` on the host wins; otherwise `~/.config`.
+// Explicit host env boundary: engine driver native config root (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 pub fn native_config_dir(host_home: &Path) -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)

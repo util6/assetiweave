@@ -1,3 +1,4 @@
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 //! Stateful provider control plane for AssetIWeave.
 //!
 //! `agent_providers` owns the independent `control_plane.sqlite` database (M001),

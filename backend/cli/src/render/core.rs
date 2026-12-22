@@ -31,6 +31,8 @@ impl OutputContext {
     }
 
     /// 从真实进程环境探测：stdout 是否 TTY + `NO_COLOR` 是否生效。
+    // Explicit host/env/process entrypoint boundary (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn from_env(format: OutputFormat) -> Self {
         let is_tty = io::stdout().is_terminal();
         let no_color = std::env::var("NO_COLOR").ok();

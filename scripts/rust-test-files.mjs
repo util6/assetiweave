@@ -82,9 +82,8 @@ export function maskRustNonCode(source) {
   return chars.join("");
 }
 
-export function stripTestOnlyItems(source) {
-  const sanitized = maskRustNonCode(source);
-  const chars = sanitized.split("");
+function findCfgTestItemRanges(sanitized) {
+  const ranges = [];
   const attributePattern = /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g;
   let attribute;
 
@@ -127,9 +126,32 @@ export function stripTestOnlyItems(source) {
     }
 
     if (itemEnd < 0) continue;
-    blankNonNewlineRange(chars, attribute.index, itemEnd);
+    ranges.push([attribute.index, itemEnd]);
   }
 
+  return ranges;
+}
+
+export function stripTestOnlyItems(source) {
+  const sanitized = maskRustNonCode(source);
+  const chars = sanitized.split("");
+  for (const [start, end] of findCfgTestItemRanges(sanitized)) {
+    blankNonNewlineRange(chars, start, end);
+  }
+  return chars.join("");
+}
+
+/**
+ * Strip `#[cfg(test)]` items while preserving string/raw-string literals (unlike
+ * `stripTestOnlyItems`, which masks non-code first). Used by SQL ownership guard
+ * so embedded SQL statements remain visible while test-only code is ignored.
+ */
+export function stripTestOnlyItemsPreservingLiterals(source) {
+  const sanitized = maskRustNonCode(source);
+  const chars = source.split("");
+  for (const [start, end] of findCfgTestItemRanges(sanitized)) {
+    blankNonNewlineRange(chars, start, end);
+  }
   return chars.join("");
 }
 

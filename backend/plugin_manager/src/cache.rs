@@ -71,6 +71,8 @@ impl RegistryCache {
     ///
     /// Tests must point `ASSETIWEAVE_HOME` at a temporary directory so the real
     /// user home is never touched.
+    // Explicit host env boundary: cache root resolution is the plugin_manager entrypoint (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub fn from_env() -> Result<Self, RegistryError> {
         if let Some(home) = std::env::var_os("ASSETIWEAVE_HOME").filter(|v| !v.is_empty()) {
             return Ok(Self::at_home(home));

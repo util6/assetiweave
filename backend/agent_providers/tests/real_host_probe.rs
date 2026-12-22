@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Real-host acceptance probe for the four local engines (Issue #385).
 //!
 //! This test is deliberately **not** a mock: it boots the real control plane with the real

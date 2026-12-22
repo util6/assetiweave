@@ -908,6 +908,8 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
     })
 }
 
+// Explicit host/env/process boundary (ADR-0029 T05).
+#[allow(clippy::disallowed_methods)]
 fn sanitize_store_sync_error_message(message: &str) -> String {
     let mut home_paths = Vec::new();
     let home = std::env::var("HOME").ok();

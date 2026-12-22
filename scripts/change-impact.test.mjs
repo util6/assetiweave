@@ -14,9 +14,11 @@ import {
   buildRustNextestFilter,
   classifyRustDomain,
   classifyWindowsSensitivity,
+  clearWorkspaceGraphCache,
   collectGitChangedFiles,
   expandCoupledRustDomains,
   formatGithubOutputs,
+  loadWorkspaceGraph,
   resolveImpactFromGit,
 } from "./change-impact.mjs";
 
@@ -578,4 +580,88 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
     buildRustNextestFilter(["agent_engine"], ["agents"], { domainFull: false }),
     /not binary\(providers_live_verify\) and \(package\(agent_engine\)\)/,
   );
+});
+
+test("loadWorkspaceGraph discovers workspace members and direct/dev dependency edges dynamically", (t) => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const repoGraph = loadWorkspaceGraph(repoRoot);
+  assert.ok(["metadata", "manifest"].includes(repoGraph.source));
+  assert.deepEqual(
+    repoGraph.allWorkspaceCrates,
+    ["agent_contracts", "plugin_manager", "agent_engine", "agent_providers", "asset_core", "cli", "assetiweave"],
+  );
+  assert.ok(!repoGraph.allWorkspaceCrates.includes("workspace-hack"));
+  assert.ok(repoGraph.crateRoots.some((entry) => entry.prefix === "backend/asset_core/" && entry.crate === "asset_core"));
+  assert.ok(!repoGraph.crateRoots.some((entry) => entry.crate === "workspace-hack"));
+  // dev-dependency edge: agent_providers is a workspace member direct/dev dep of asset_core
+  assert.ok(repoGraph.directDeps.asset_core.includes("agent_providers"));
+  assert.ok(repoGraph.directDeps.cli.includes("asset_core"));
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aiw-workspace-graph-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (rel, content) => {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content, "utf8");
+  };
+  write(
+    "Cargo.toml",
+    ['[workspace]', 'members = ["backend/alpha", "backend/beta", "backend/gamma", "workspace-hack"]', ""].join("\n"),
+  );
+  write(
+    "backend/alpha/Cargo.toml",
+    [
+      "[package]",
+      'name = "alpha"',
+      'version = "0.1.0"',
+      'edition = "2021"',
+      "",
+      "[dependencies]",
+      'workspace-hack = { path = "../../workspace-hack" }',
+      "",
+    ].join("\n"),
+  );
+  write(
+    "backend/beta/Cargo.toml",
+    [
+      "[package]",
+      'name = "beta"',
+      'version = "0.1.0"',
+      'edition = "2021"',
+      "",
+      "[dependencies]",
+      'alpha = { path = "../alpha" }',
+      "",
+      "[dev-dependencies]",
+      'gamma = { path = "../gamma" }',
+      'workspace-hack = { path = "../../workspace-hack" }',
+      "",
+    ].join("\n"),
+  );
+  write(
+    "backend/gamma/Cargo.toml",
+    ['[package]', 'name = "gamma"', 'version = "0.1.0"', 'edition = "2021"', ""].join("\n"),
+  );
+  write(
+    "workspace-hack/Cargo.toml",
+    ['[package]', 'name = "workspace-hack"', 'version = "0.1.0"', 'edition = "2021"', ""].join("\n"),
+  );
+
+  clearWorkspaceGraphCache();
+  const graph = loadWorkspaceGraph(root);
+  assert.deepEqual(
+    graph.crateRoots.map((entry) => `${entry.prefix}:${entry.crate}`).sort(),
+    ["backend/alpha/:alpha", "backend/beta/:beta", "backend/gamma/:gamma"],
+  );
+  assert.deepEqual(graph.allWorkspaceCrates, ["alpha", "beta", "gamma"]);
+  assert.ok(graph.directDeps.beta.includes("alpha"), "normal workspace dependency edge must be tracked");
+  assert.ok(graph.directDeps.beta.includes("gamma"), "dev workspace dependency edge must be tracked");
+  assert.ok(!graph.directDeps.alpha.includes("workspace-hack"));
+});
+
+test("clippy.toml is a full-workspace verification trigger", () => {
+  const impact = analyzeImpact(["clippy.toml"]);
+  assert.equal(impact.mode, "full");
+  assert.equal(impact.is_full, true);
+  assert.equal(impact.run_rust_full_workspace, true);
 });

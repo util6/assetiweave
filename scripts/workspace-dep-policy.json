@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "description": "ADR-0029 / #501 工作区直接依赖策略基线：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。T08–T14 每迁出一个切片即收紧对应 managed crate 的 forbiddenDirectDeps。",
+  "reservedCrateNames": [
+    "core",
+    "std",
+    "alloc",
+    "proc_macro",
+    "test"
+  ],
+  "forbiddenDirectDeps": {
+    "asset_core": [],
+    "assetiweave": [],
+    "cli": []
+  }
+}

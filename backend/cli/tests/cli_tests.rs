@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use assert_cmd::Command;
 use serde_json::Value;
 

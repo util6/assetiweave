@@ -90,6 +90,8 @@ impl AccountImportSourceRoots {
     /// `explicit` is the manually chosen directory; it wins over everything else. A pointer
     /// file whose declared root does not exist is ignored rather than trusted, so a stale
     /// pointer can never make an import read an unrelated directory.
+    // Explicit env boundary: external account import roots probe (ADR-0029 T05).
+    #[allow(clippy::disallowed_methods)]
     pub(super) fn probe(home: &Path, explicit: Option<&Path>) -> Self {
         let per_source = |key: &str| {
             std::env::var_os(key)
