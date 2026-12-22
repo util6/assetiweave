@@ -47,7 +47,11 @@ test("verification plan maps frontend, rust crate, and docs-only impacts accurat
   const docsPlan = buildVerificationPlan(analyzeImpact(["README.md"]));
   assert.deepEqual(
     docsPlan.map((s) => s.id),
-    ["guards:test"],
+    ["guards:test", "guards:boundaries"],
+  );
+  assert.equal(
+    docsPlan.find((s) => s.id === "guards:boundaries").env.BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS,
+    "1",
   );
 
   const frontendPlan = buildVerificationPlan(analyzeImpact(["frontend/src/App.tsx"]), {
@@ -58,6 +62,9 @@ test("verification plan maps frontend, rust crate, and docs-only impacts accurat
   assert.ok(frontendPlan.some((s) => s.id === "frontend:knip"));
   assert.ok(frontendPlan.some((s) => s.id === "frontend:artifacts-test"));
   assert.ok(frontendPlan.some((s) => s.id === "frontend:build" && s.mutexGroup === "frontend-test"));
+  const fullLineLimitsStep = frontendPlan.find((s) => s.id === "frontend:line-limits");
+  assert.ok(fullLineLimitsStep, "full frontend plan must run line limit check");
+  assert.deepEqual(fullLineLimitsStep.args, ["scripts/check-frontend-line-limits.mjs"]);
   assert.ok(!frontendPlan.some((s) => s.id.startsWith("rust:")));
 
   const rustGuardsPlan = buildVerificationPlan(analyzeImpact(["scripts/check-backend-line-limits.mjs"]));
@@ -321,8 +328,18 @@ test("dev fast-track frontend plan runs related tests without knip, artifacts te
     const plan = buildVerificationPlan(impact, { cwd: dir, ci: false });
     assert.deepEqual(
       plan.map((s) => s.id),
-      ["guards:test", "frontend:lint", "frontend:format", "frontend:typecheck", "frontend:test:related"],
+      [
+        "guards:test",
+        "guards:boundaries",
+        "frontend:lint",
+        "frontend:format",
+        "frontend:typecheck",
+        "frontend:test:related",
+        "frontend:line-limits",
+      ],
     );
+    const lineLimitsStep = plan.find((s) => s.id === "frontend:line-limits");
+    assert.deepEqual(lineLimitsStep.args, ["scripts/check-frontend-line-limits.mjs"]);
 
     const relatedStep = plan.find((s) => s.id === "frontend:test:related");
     assert.equal(relatedStep.mutexGroup, "frontend-test");
@@ -426,11 +443,13 @@ test("runVerification routes default dev plans, explicit full plans, and CI plan
     const devIds = await run({});
     assert.ok(devIds.includes("frontend:test:related"));
     assert.ok(!devIds.includes("frontend:build"));
+    assert.ok(devIds.includes("frontend:line-limits"));
 
     const fullIds = await run({ full: true });
     assert.ok(fullIds.includes("frontend:test"));
     assert.ok(fullIds.includes("frontend:knip"));
     assert.ok(fullIds.includes("frontend:build"));
+    assert.ok(fullIds.includes("frontend:line-limits"));
 
     const ciIds = await run({ ci: true });
     assert.ok(ciIds.includes("frontend:test"));
@@ -471,4 +490,55 @@ test("verify-changed CLI dry-run previews dev fast-track plan by default and ful
   const ciIds = ci.plan.map((s) => s.id);
   assert.ok(ciIds.includes("frontend:test"));
   assert.ok(ciIds.includes("frontend:build"));
+});
+
+test("rust verification plan uses --profile local and domain-coupled nextest filters in dev mode, falling back in full/CI/shared", () => {
+  const convImpact = analyzeImpact([
+    "backend/asset_core/src/application/conversations/conversation_storage.rs",
+  ]);
+
+  const devPlan = buildVerificationPlan(convImpact, { ci: false, full: false });
+  const devTest = devPlan.find((s) => s.id === "rust:test");
+  assert.ok(devTest);
+  assert.deepEqual(devTest.args.slice(0, 4), ["nextest", "run", "--profile", "local"]);
+  assert.ok(devTest.args.includes("--no-tests=warn"));
+  assert.ok(devTest.args.includes("-p") && devTest.args.includes("asset_core"));
+  assert.ok(devTest.args.includes("cli") && devTest.args.includes("assetiweave"));
+  const devFilter = devTest.args[devTest.args.indexOf("-E") + 1];
+  assert.match(devFilter, /conversations/);
+  assert.match(devFilter, /memory/);
+  assert.doesNotMatch(devFilter, /mounting|rehydrate/);
+  assert.match(devTest.label, /domains: conversations, memory/);
+
+  const fullPlan = buildVerificationPlan(convImpact, { ci: false, full: true });
+  const fullTest = fullPlan.find((s) => s.id === "rust:test");
+  assert.ok(fullTest);
+  assert.deepEqual(fullTest.args.slice(0, 4), ["nextest", "run", "--profile", "local"]);
+  assert.ok(!fullTest.args.includes("--no-tests=warn"));
+  assert.equal(fullTest.args[fullTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
+
+  const ciPlan = buildVerificationPlan(convImpact, { ci: true, full: false });
+  const ciTest = ciPlan.find((s) => s.id === "rust:test");
+  assert.ok(ciTest);
+  assert.deepEqual(ciTest.args.slice(0, 4), ["nextest", "run", "--profile", "ci"]);
+  assert.ok(!ciTest.args.includes("--no-tests=warn"));
+  assert.equal(ciTest.args[ciTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
+
+  const sharedImpact = analyzeImpact(["backend/asset_core/src/store/database.rs"]);
+  const sharedPlan = buildVerificationPlan(sharedImpact, { ci: false, full: false });
+  const sharedTest = sharedPlan.find((s) => s.id === "rust:test");
+  assert.ok(sharedTest);
+  assert.deepEqual(sharedTest.args.slice(0, 4), ["nextest", "run", "--profile", "local"]);
+  assert.ok(!sharedTest.args.includes("--no-tests=warn"));
+  assert.equal(sharedTest.args[sharedTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
+});
+
+test("rust:deny is planned for root and nested Cargo manifests as well as deny.toml", () => {
+  for (const file of ["Cargo.toml", "Cargo.lock", "deny.toml", "backend/cli/Cargo.toml"]) {
+    const plan = buildVerificationPlan(analyzeImpact([file]), { ci: false });
+    assert.ok(
+      plan.some((s) => s.id === "rust:deny"),
+      `${file} must schedule rust:deny`,
+    );
+  }
 });

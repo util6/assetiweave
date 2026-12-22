@@ -364,6 +364,9 @@ export function SkillGroupsPage({
       await updateSkillGroup(group);
       const detail = await setSkillGroupManualMembers(group.id, manualAssetIds);
       setGroups((current) => upsertGroupDetail(current, detail));
+      await queryClient.invalidateQueries({
+        queryKey: catalogKeys.mountStatuses(),
+      });
       setSelectedGroupId(group.id);
       setExpandedGroupIds((current) => {
         const next = new Set(current);

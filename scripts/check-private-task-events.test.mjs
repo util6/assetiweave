@@ -184,12 +184,12 @@ test("--update 只准收紧基线，拒绝把次数抬高", () => {
   assert.equal(unchanged.events["alpha-task-updated"], 1);
 });
 
-test("真实仓库存量 12 个私有通道全部处于受管范围", () => {
+test("真实仓库存量 10 个私有通道全部处于受管范围", () => {
   const result = spawnSync(process.execPath, [scriptPath, repoRoot], {
     encoding: "utf8",
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /受管通道 12 个/);
+  assert.match(result.stdout, /受管通道 10 个/);
 
   const baseline = JSON.parse(
     fs.readFileSync(
@@ -198,7 +198,7 @@ test("真实仓库存量 12 个私有通道全部处于受管范围", () => {
     ),
   );
   const names = Object.keys(baseline.events);
-  assert.equal(names.length, 12);
+  assert.equal(names.length, 10);
   assert.ok(names.includes("ai-execution://task-updated"));
 });
 

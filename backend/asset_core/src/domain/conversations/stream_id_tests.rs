@@ -48,16 +48,13 @@ fn rejects_host_paths_slugified_paths_and_usernames() {
 }
 
 #[test]
-fn rejects_current_os_username_segment() {
-    if let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("USERNAME")) {
-        let lower = user.trim().to_ascii_lowercase();
-        if lower.len() >= 4 && !GENERIC_USERNAMES.contains(&lower.as_str()) {
-            let mid = format!("chatgpt-web-{lower}-export");
-            let tail = format!("chatgpt-web-{lower}");
-            assert!(validate_portable_stream_id(&mid).is_err());
-            assert!(validate_portable_stream_id(&tail).is_err());
-        }
-    }
+fn rejects_os_username_segment_for_supplied_usernames() {
+    let mid = "chatgpt-web-alice-export";
+    let tail = "chatgpt-web-alice";
+    assert!(validate_portable_stream_id_with_os_usernames(mid, &["alice"]).is_err());
+    assert!(validate_portable_stream_id_with_os_usernames(tail, &["alice"]).is_err());
+    assert!(validate_portable_stream_id_with_os_usernames(mid, &[]).is_ok());
+    assert!(validate_portable_stream_id_with_os_usernames(mid, &["root"]).is_ok());
 }
 
 #[test]

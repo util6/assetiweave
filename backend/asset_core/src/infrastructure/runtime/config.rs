@@ -139,6 +139,64 @@ pub(crate) fn is_host_production_db_path(
     false
 }
 
+fn path_starts_with_normalized(path: &Path, base: &Path) -> bool {
+    normalize_lexical_path(path).starts_with(normalize_lexical_path(base))
+        || canonical_or_lexical_path(path).starts_with(canonical_or_lexical_path(base))
+}
+
+/// 纯函数判定路径是否落在受保护的宿主机 `$HOME` 内（排除 `temp_dir` 及 Unix `/tmp`）。
+///
+/// 必须先排除 `temp_dir`，以兼容 Windows 上 `temp_dir` 位于
+/// `%USERPROFILE%\AppData\Local\Temp` 之下的目录层级。
+pub(crate) fn is_protected_host_home_path(path: &Path, real_home: &Path, temp_dir: &Path) -> bool {
+    if path_starts_with_normalized(path, temp_dir) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        if path_starts_with_normalized(path, Path::new("/tmp"))
+            || path_starts_with_normalized(path, Path::new("/private/tmp"))
+        {
+            return false;
+        }
+    }
+    if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        let target_path = PathBuf::from(target_dir);
+        if !target_path.as_os_str().is_empty() && path_starts_with_normalized(path, &target_path) {
+            return false;
+        }
+    }
+    path_starts_with_normalized(path, real_home)
+}
+
+/// 测试进程文件系统写/删前熔断守卫：拒绝在真实宿主机 `$HOME` 下执行挂载、软链接或清单写删。
+pub(crate) fn ensure_test_filesystem_mutation_isolated(
+    path: &Path,
+    operation: &str,
+) -> InfraResult<()> {
+    if !is_rust_test_process() {
+        return Ok(());
+    }
+    record_initial_host_home_dir();
+    if is_temp_path(path) {
+        return Ok(());
+    }
+    let real_home = INITIAL_HOST_HOME_DIR
+        .get()
+        .and_then(|value| value.clone())
+        .or_else(|| RuntimeConfigDefaults::from_dirs().ok().map(|d| d.home_dir));
+    if let Some(real_home) = real_home {
+        if is_protected_host_home_path(path, &real_home, &std::env::temp_dir()) {
+            return Err(InfraError::Validation(format!(
+                "refusing to mutate host home path {} during {} in test process; isolate target paths under temp_dir",
+                path.display(),
+                operation
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn validate_test_runtime_config(
     env: &BTreeMap<String, OsString>,
     defaults: &RuntimeConfigDefaults,

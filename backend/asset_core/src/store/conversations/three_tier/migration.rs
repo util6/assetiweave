@@ -18,7 +18,8 @@ use crate::backend::domain::conversations::id::{
     split_session_id_for_storage, SessionIdBytes, SessionIdTail,
 };
 use crate::backend::domain::conversations::stream_id::{
-    normalize_polluted_chatgpt_web_source_id, CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
+    normalize_polluted_chatgpt_web_source_id_with_os_usernames,
+    CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
 };
 use crate::backend::domain::conversations::triad::{TriadPart, TurnProcess};
 use crate::backend::domain::conversations::{ConversationRecordKind, ConversationTurn, TurnUsage};
@@ -281,6 +282,8 @@ type LegacyStreamRow = (
 async fn collect_and_normalize_polluted_chatgpt_streams(
     tx: &mut Transaction<'_, Sqlite>,
 ) -> StoreResult<HashSet<String>> {
+    let usernames = crate::backend::store::conversations::host_os_usernames();
+    let os_usernames: Vec<&str> = usernames.iter().map(String::as_str).collect();
     let mut polluted = HashSet::new();
     let stream_rows: Vec<LegacyStreamRow> = sqlx::query_as(
         "SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at \
@@ -300,7 +303,13 @@ async fn collect_and_normalize_polluted_chatgpt_streams(
     let mut canonical_present = has_canonical.is_some();
 
     for (id, adapter_id, name, kind, location, config_json, created_at, updated_at) in stream_rows {
-        if normalize_polluted_chatgpt_web_source_id(&adapter_id, &id).is_none() {
+        if normalize_polluted_chatgpt_web_source_id_with_os_usernames(
+            &adapter_id,
+            &id,
+            &os_usernames,
+        )
+        .is_none()
+        {
             continue;
         }
         polluted.insert(id.clone());
@@ -338,7 +347,13 @@ async fn collect_and_normalize_polluted_chatgpt_streams(
     .await
     .map_err(StoreError::external)?;
     for (stream_key, adapter_id, last_synced_at) in cursor_rows {
-        if normalize_polluted_chatgpt_web_source_id(&adapter_id, &stream_key).is_none() {
+        if normalize_polluted_chatgpt_web_source_id_with_os_usernames(
+            &adapter_id,
+            &stream_key,
+            &os_usernames,
+        )
+        .is_none()
+        {
             continue;
         }
         polluted.insert(stream_key.clone());
@@ -453,6 +468,8 @@ async fn migrate_conversation_family(
     tx: &mut Transaction<'_, Sqlite>,
     polluted_sources: &HashSet<String>,
 ) -> StoreResult<()> {
+    let usernames = crate::backend::store::conversations::host_os_usernames();
+    let os_usernames: Vec<&str> = usernames.iter().map(String::as_str).collect();
     let rows = sqlx::query(
         "SELECT id, source_id, adapter_id, external_id, title, project_path, started_at, \
                 updated_at, source_locator, source_fingerprint, missing, created_at, imported_at, \
@@ -474,7 +491,11 @@ async fn migrate_conversation_family(
         let normalized_source = if polluted_sources.contains(&raw_source_id) {
             Some(CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID)
         } else {
-            normalize_polluted_chatgpt_web_source_id(&adapter_id, &raw_source_id)
+            normalize_polluted_chatgpt_web_source_id_with_os_usernames(
+                &adapter_id,
+                &raw_source_id,
+                &os_usernames,
+            )
         };
         let (source_id, head, tail) = if let Some(clean_src) = normalized_source {
             let (h, t) = derive_session_id_parts(clean_src, &external_id);
@@ -585,6 +606,8 @@ async fn migrate_web_record_family(
     tx: &mut Transaction<'_, Sqlite>,
     polluted_sources: &HashSet<String>,
 ) -> StoreResult<()> {
+    let usernames = crate::backend::store::conversations::host_os_usernames();
+    let os_usernames: Vec<&str> = usernames.iter().map(String::as_str).collect();
     let rows = sqlx::query(
         "SELECT id, source_id, adapter_id, external_id, title, started_at, updated_at, \
                 source_locator, source_fingerprint, missing, created_at, imported_at \
@@ -607,7 +630,11 @@ async fn migrate_web_record_family(
         let normalized_source = if polluted_sources.contains(&raw_source_id) {
             Some(CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID)
         } else {
-            normalize_polluted_chatgpt_web_source_id(&adapter_id, &raw_source_id)
+            normalize_polluted_chatgpt_web_source_id_with_os_usernames(
+                &adapter_id,
+                &raw_source_id,
+                &os_usernames,
+            )
         };
         let (source_id, head, tail) = if let Some(clean_src) = normalized_source {
             let (h, t) = derive_session_id_parts(clean_src, &external_id);

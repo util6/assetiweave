@@ -251,6 +251,10 @@ fn ensure_inherits_registered(
 }
 
 fn atomic_write_text(path: &Path, contents: &str) -> AppResult<()> {
+    crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+        path,
+        "write_manifest",
+    )?;
     let parent = path.parent().ok_or_else(|| {
         AppError::External(format!("missing parent directory for {}", path.display()))
     })?;
@@ -495,9 +499,17 @@ fn cleanup_workspace_manifest_target(
     let changed = projection_exists || manifest_changed;
     if !dry_run {
         if projection_exists {
+            crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+                projection_path,
+                "remove_projection",
+            )?;
             let _ = fs::remove_file(projection_path);
         }
         if remove_manifest_file {
+            crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+                manifest_path,
+                "remove_manifest",
+            )?;
             let _ = fs::remove_file(manifest_path);
             cleanup_empty_workspace_parent(target, manifest_path.parent());
         } else if let Some(text) = updated_manifest_text {

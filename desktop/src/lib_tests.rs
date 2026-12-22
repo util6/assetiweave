@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 #[test]
-fn memory_recall_block_tool_requires_turn_id() {
+fn memory_recall_mcp_block_tool_requires_turn_id() {
     let tools = memory_recall_mcp_tools_result();
     let block = tools["tools"]
         .as_array()

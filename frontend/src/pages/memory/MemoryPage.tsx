@@ -63,6 +63,7 @@ export function MemoryPage({
 
   return (
     <WorkspacePageShell
+      collapsedTopInset="hairline"
       header={
         <PageHeader
           actions={headerMetrics}

@@ -18,6 +18,7 @@ import {
   listSourceAssets,
   listSources,
   scanSources,
+  setSkillGroupManualMembers,
   startSkillBackupTask,
 } from "./catalog";
 
@@ -271,6 +272,78 @@ describe("catalog services", () => {
       expect(groups.map((item) => item.group.id)).toEqual(
         fallbackSkillGroups.map((item) => item.group.id),
       );
+    });
+
+    it("auto-mounts newly added manual group members in browser preview when all previous members are mounted", async () => {
+      vi.stubGlobal("window", {});
+      const storage = createMockLocalStorage();
+      const targetGroup = structuredClone(fallbackSkillGroups[0]!);
+      const allSkillIds = [
+        ...new Set([
+          ...targetGroup.members.map((item) => item.asset_id),
+          ...fallbackSkillGroups.flatMap((group) =>
+            group.members.map((item) => item.asset_id),
+          ),
+        ]),
+      ];
+      const existingMemberId = targetGroup.members[0]!.asset_id;
+      const newMemberId = allSkillIds.find((id) => id !== existingMemberId)!;
+      const mountedProfileId = fallbackProfiles[0]!.id;
+      const unmountedProfileId = fallbackProfiles[1]!.id;
+      const seededGroup = {
+        ...targetGroup,
+        group: {
+          ...targetGroup.group,
+          enabled: true,
+          rules: {
+            source_ids: [],
+            relative_path_globs: [],
+            name_contains: null,
+          },
+        },
+        members: [{ asset_id: existingMemberId, origin: "manual" as const }],
+        manual_asset_ids: [existingMemberId],
+      };
+      storage.setItem(
+        "assetiweave.preview.skillGroups",
+        JSON.stringify([seededGroup]),
+      );
+      storage.setItem(
+        "assetiweave.preview.mountStatuses",
+        JSON.stringify([
+          {
+            asset_id: existingMemberId,
+            profile_id: mountedProfileId,
+            target_dir: fallbackProfiles[0]!.target_paths[0] ?? "",
+            target_path: `${fallbackProfiles[0]!.target_paths[0] ?? ""}/${existingMemberId}`,
+            state: "mounted",
+            linked_source: "/mock/source",
+          },
+        ]),
+      );
+      vi.stubGlobal("localStorage", storage);
+      invokeMock.mockRejectedValue(new Error("browser preview"));
+
+      await setSkillGroupManualMembers(seededGroup.group.id, [
+        existingMemberId,
+        newMemberId,
+      ]);
+
+      const statuses = await listAssetMountStatuses();
+      expect(
+        statuses.find(
+          (status) =>
+            status.asset_id === newMemberId &&
+            status.profile_id === mountedProfileId,
+        )?.state,
+      ).toBe("mounted");
+      expect(
+        statuses.find(
+          (status) =>
+            status.asset_id === newMemberId &&
+            status.profile_id === unmountedProfileId,
+        )?.state,
+      ).toBe("not_mounted");
     });
   });
 });

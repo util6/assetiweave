@@ -185,6 +185,18 @@ test("ci.yml avoids duplicate desktop system dependency installs and separate cl
   assert.match(yaml, /pnpm cli:install:test/);
   assert.match(yaml, /pnpm rust:guards:test/);
 
+  const frontendBlock = extractJobBlock(yaml, "frontend");
+  assert.match(
+    frontendBlock,
+    /name:\s*Check frontend line limits\s*\n\s*run:\s*node scripts\/check-frontend-line-limits\.mjs/,
+    "frontend job must enforce frontend line limits",
+  );
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+  );
+  assert.match(packageJson.scripts["guards:test"], /node scripts\/check-frontend-line-limits\.mjs/);
+  assert.match(packageJson.scripts["guards:test"], /pnpm check:boundaries/);
+
   const rustStart = yaml.indexOf("\n  rust:\n");
   const windowsStart = yaml.indexOf("\n  windows:\n");
   const gateStart = yaml.indexOf("\n  ci-gate:\n");

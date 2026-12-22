@@ -246,6 +246,13 @@ function buildFrontendSteps(impact, { timeoutMs, full, ci, cwd }) {
         mutexGroup: "frontend-test",
         timeoutMs,
       },
+      {
+        id: "frontend:line-limits",
+        label: "Frontend line limit check",
+        command: "node",
+        args: ["scripts/check-frontend-line-limits.mjs"],
+        timeoutMs,
+      },
     ];
   }
 
@@ -292,7 +299,49 @@ function buildFrontendSteps(impact, { timeoutMs, full, ci, cwd }) {
       timeoutMs,
     },
     testStep,
+    {
+      id: "frontend:line-limits",
+      label: "Frontend line limit check",
+      command: "node",
+      args: ["scripts/check-frontend-line-limits.mjs"],
+      timeoutMs,
+    },
   ];
+}
+
+export function buildRustNextestArgs(impact, { full = false, ci = false } = {}) {
+  const crates = impact?.affected_crates ?? [];
+  const isWorkspaceScope =
+    Boolean(impact?.is_full) || Boolean(impact?.run_rust_full_workspace) || crates.length === 0;
+  const scopeArgs = isWorkspaceScope ? ["--workspace"] : crates.flatMap((c) => ["-p", c]);
+  const scopeLabel = isWorkspaceScope ? "workspace" : crates.join(", ");
+  const useDomainFilter =
+    !full &&
+    !ci &&
+    !impact?.is_full &&
+    !impact?.run_rust_full_workspace &&
+    !impact?.rust_domain_full &&
+    Boolean(impact?.rust_nextest_filter);
+  const profile = ci ? "ci" : "local";
+  const filterExpr = useDomainFilter
+    ? impact.rust_nextest_filter
+    : "not binary(providers_live_verify)";
+  return {
+    args: [
+      "nextest",
+      "run",
+      "--profile",
+      profile,
+      ...(useDomainFilter ? ["--no-tests=warn"] : []),
+      ...scopeArgs,
+      "-E",
+      filterExpr,
+    ],
+    useDomainFilter,
+    isWorkspaceScope,
+    scopeLabel,
+    domains: useDomainFilter ? [...(impact?.rust_coupled_domains ?? [])] : [],
+  };
 }
 
 export function buildVerificationPlan(
@@ -313,13 +362,23 @@ export function buildVerificationPlan(
   const cargoCmd = "cargo";
 
   if (impact.run_guards) {
-    steps.push({
-      id: "guards:test",
-      label: "Repository static guards",
-      command: pnpmCmd,
-      args: ["guards:test"],
-      timeoutMs,
-    });
+    steps.push(
+      {
+        id: "guards:test",
+        label: "Repository static guards",
+        command: pnpmCmd,
+        args: ["guards:test"],
+        timeoutMs,
+      },
+      {
+        id: "guards:boundaries",
+        label: "Module boundary checks (guards-only)",
+        command: pnpmCmd,
+        args: ["check:boundaries"],
+        env: { BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS: "1" },
+        timeoutMs,
+      },
+    );
   }
 
   if (impact.run_frontend) {
@@ -450,6 +509,10 @@ export function buildVerificationPlan(
     const isWorkspaceScope = impact.is_full || impact.run_rust_full_workspace || crates.length === 0;
     const scopeArgs = isWorkspaceScope ? ["--workspace"] : crates.flatMap((c) => ["-p", c]);
     const scopeLabel = isWorkspaceScope ? "workspace" : crates.join(", ");
+    const nextest = buildRustNextestArgs(impact, { full, ci });
+    const testLabel = nextest.useDomainFilter
+      ? `Rust tests (${nextest.scopeLabel}; domains: ${nextest.domains.join(", ")})`
+      : `Rust tests (${nextest.scopeLabel})`;
     steps.push(
       {
         id: "rust:clippy",
@@ -461,9 +524,9 @@ export function buildVerificationPlan(
       },
       {
         id: "rust:test",
-        label: `Rust tests (${scopeLabel})`,
+        label: testLabel,
         command: cargoCmd,
-        args: ["nextest", "run", ...scopeArgs, "-E", "not binary(providers_live_verify)"],
+        args: nextest.args,
         mutexGroup: "cargo",
         timeoutMs,
       },
@@ -471,7 +534,13 @@ export function buildVerificationPlan(
 
     if (
       impact.is_full ||
-      changedFiles.some((f) => f === "Cargo.toml" || f === "Cargo.lock" || f === "deny.toml")
+      changedFiles.some(
+        (f) =>
+          f === "Cargo.toml" ||
+          f === "Cargo.lock" ||
+          f === "deny.toml" ||
+          f.endsWith("/Cargo.toml"),
+      )
     ) {
       steps.push({
         id: "rust:deny",

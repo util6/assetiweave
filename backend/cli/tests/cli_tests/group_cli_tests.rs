@@ -1312,3 +1312,89 @@ fn group_show_and_mounts_preserve_identical_content_cross_source_members() {
     assert_eq!(rows.len(), 1, "expected 1 status row: {rows:?}");
     assert_eq!(rows[0]["skill_name"], "shared-identical");
 }
+
+#[test]
+fn group_member_add_auto_mounts_new_skill_on_mounted_profile() {
+    let seeded = seed_two_sources();
+    let sandbox = &seeded.sandbox;
+    let target_dir = sandbox._dir.path().join("target-auto-mount");
+    std::fs::create_dir_all(&target_dir).expect("create target dir");
+    let profile_payload = json!({
+        "id": "custom-auto-mount",
+        "name": "Custom Auto Mount",
+        "app_kind": "custom",
+        "target_provider_id": "custom",
+        "target_paths": [target_dir.to_string_lossy()],
+        "supported_kinds": ["skill"],
+        "deployment_strategy": "symlink_to_source",
+        "enabled": true,
+        "include": {"kinds": ["skill"], "tags": [], "groups": [], "sources": [], "path_patterns": []},
+        "exclude": {"kinds": [], "tags": [], "groups": [], "sources": [], "path_patterns": []},
+        "safety": {"allow_remove": false, "allow_overwrite": false}
+    })
+    .to_string();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let url = format!("sqlite://{}", sandbox.db.display());
+    runtime.block_on(async {
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query(
+            "INSERT INTO skill_mount_targets (
+                id, name, provider_id, strategy, target_dir,
+                enabled, allow_remove, allow_overwrite, config_json, created_at, updated_at
+             ) VALUES (?1, ?2, 'custom', 'symlink_to_source', ?3, 1, 0, 0, ?4, ?5, ?5)",
+        )
+        .bind("custom-auto-mount")
+        .bind("Custom Auto Mount")
+        .bind(target_dir.to_string_lossy().as_ref())
+        .bind(profile_payload)
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .unwrap();
+    });
+
+    sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "create",
+        "--name",
+        "Auto Mount Lab",
+        "--member",
+        &seeded.alpha_id,
+    ]);
+    let mounted = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "mount",
+        "Auto Mount Lab",
+        "--profile",
+        "custom-auto-mount",
+    ]);
+    assert_eq!(mounted["updated_count"], 1);
+    assert!(std::fs::symlink_metadata(target_dir.join("alpha-skill")).is_ok());
+
+    let added = sandbox.run_json_ok(&[
+        "skill",
+        "group",
+        "member",
+        "add",
+        "Auto Mount Lab",
+        &seeded.beta_id,
+    ]);
+    assert_eq!(added["added"].as_array().unwrap().len(), 1);
+    assert!(std::fs::symlink_metadata(target_dir.join("beta-skill"))
+        .expect("beta-skill symlink should be auto-created")
+        .file_type()
+        .is_symlink());
+
+    let mounts = sandbox.run_json_ok(&["skill", "mounts", "--profile", "custom-auto-mount"]);
+    let rows = mounts.as_array().expect("mount status rows");
+    let beta_row = rows
+        .iter()
+        .find(|row| row["skill_name"] == "beta-skill")
+        .expect("beta-skill should appear in skill mounts");
+    assert_eq!(beta_row["state"], "mounted");
+}

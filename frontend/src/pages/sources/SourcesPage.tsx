@@ -354,6 +354,11 @@ export function SourcesPage({
           candidate.group.id === savedGroup.group.id ? savedGroup : candidate,
         ),
       );
+      if (enabled) {
+        await queryClient.invalidateQueries({
+          queryKey: catalogKeys.mountStatuses(),
+        });
+      }
     } catch (error) {
       notify.error(errorMessage(error));
     } finally {

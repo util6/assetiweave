@@ -64,8 +64,27 @@ impl AppService {
         group.updated_at = Utc::now().to_rfc3339();
         let pool = self.db.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+        let before_detail =
+            match crate::backend::store::load_skill_group_detail_sqlx(pool, &group.id, &assets)
+                .await
+            {
+                Ok(detail) => Some(detail),
+                Err(crate::backend::store::StoreError::NotFound(_)) => None,
+                Err(error) => return Err(error.into()),
+            };
         crate::backend::store::upsert_asset_group_sqlx(pool, &group).await?;
-        Ok(crate::backend::store::load_skill_group_detail_sqlx(pool, &group.id, &assets).await?)
+        let after_detail =
+            crate::backend::store::load_skill_group_detail_sqlx(pool, &group.id, &assets).await?;
+        if let Some(before_detail) = before_detail.as_ref() {
+            crate::backend::application::mounting::groups::auto_mount_added_group_members_sqlx(
+                pool,
+                before_detail,
+                &after_detail,
+                &assets,
+            )
+            .await;
+        }
+        Ok(after_detail)
     }
 
     pub async fn delete_skill_group(&self, group_id: String) -> AppResult<()> {
@@ -82,11 +101,22 @@ impl AppService {
     ) -> AppResult<AssetGroupDetail> {
         let pool = self.db.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
+        let before_detail =
+            crate::backend::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?;
         crate::backend::store::replace_asset_group_members_sqlx(
             pool, &group_id, &asset_ids, &assets,
         )
         .await?;
-        Ok(crate::backend::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?)
+        let after_detail =
+            crate::backend::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?;
+        crate::backend::application::mounting::groups::auto_mount_added_group_members_sqlx(
+            pool,
+            &before_detail,
+            &after_detail,
+            &assets,
+        )
+        .await;
+        Ok(after_detail)
     }
 
     pub async fn mount_skill_group(

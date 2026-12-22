@@ -176,7 +176,7 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   return (
     <ResizableColumns
       ariaLabel={t("layout.resizeColumns")}
-      className="conversation-session-browser conversation-surface mt-5 h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
+      className="conversation-session-browser conversation-surface h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
       columns={browserColumns}
       handleClassName="max-[1040px]:hidden"
       minimumWidth={columnMinWidth}

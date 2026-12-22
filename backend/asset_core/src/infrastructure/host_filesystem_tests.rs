@@ -120,6 +120,39 @@ fn portable_relative_paths_reject_windows_reserved_segments() {
 }
 
 #[test]
+fn create_symlink_refuses_to_mutate_host_home_in_tests() {
+    let Some(home) = dirs::home_dir() else {
+        return;
+    };
+    let temp_root = std::env::temp_dir().join(format!(
+        "assetiweave-host-home-symlink-guard-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&temp_root).expect("create temp source dir");
+    let probe_target = home
+        .join(format!(
+            ".assetiweave-guard-symlink-probe-{}",
+            uuid::Uuid::new_v4()
+        ))
+        .join("link");
+
+    let err = HostFilesystem::current()
+        .create_symlink(&temp_root, &probe_target)
+        .expect_err("test process must refuse creating symlink inside host $HOME");
+    assert!(
+        err.to_string()
+            .contains("refusing to mutate host home path"),
+        "unexpected error: {err}"
+    );
+    assert!(!probe_target.exists());
+    if let Some(parent) = probe_target.parent() {
+        assert!(!parent.exists());
+    }
+
+    let _ = std::fs::remove_dir_all(&temp_root);
+}
+
+#[test]
 fn portable_relative_paths_have_case_insensitive_collision_keys() {
     let filesystem = HostFilesystem::new(HostPlatform::Windows);
 

@@ -31,11 +31,7 @@ describe("ConversationShell scroll wiring", () => {
   it("ignores local scroll surfaces and applies Top-Pinned Reveal on the primary surface", () => {
     render(
       <I18nProvider>
-        <ConversationShell
-          onManualOpen={vi.fn()}
-          t={t}
-          title="Shell title"
-        >
+        <ConversationShell onManualOpen={vi.fn()} t={t} title="Shell title">
           <RenderSafeScrollSurface data-testid="local-scroller">
             <div style={{ height: 2000 }}>Local overflow content</div>
           </RenderSafeScrollSurface>
@@ -47,6 +43,10 @@ describe("ConversationShell scroll wiring", () => {
     );
 
     expect(headerShell().dataset.collapsed).toBe("false");
+    const root = headerShell().closest(".app-bounded-route") as HTMLElement;
+    expect(root.getAttribute("data-collapsed-top-inset")).toBe("flush");
+    expect(root.classList.contains("py-6")).toBe(false);
+    expect(root.classList.contains("gap-0")).toBe(false);
 
     // 局部的次级溢出容器滚动不能驱动页头折叠。
     const localScroller = screen.getByTestId("local-scroller");

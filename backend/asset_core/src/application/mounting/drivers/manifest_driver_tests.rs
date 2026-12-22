@@ -170,7 +170,8 @@ fn manifest_driver_aggregates_include_only_preserves_user_entries_and_removes_la
     );
 
     // Entry manifest preserves user entries, other inherits, and custom_flag verbatim + adds projection once
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(&manifest_file).unwrap()).unwrap();
+    let manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_file).unwrap()).unwrap();
     assert_eq!(manifest["custom_flag"], serde_json::json!(true));
     assert_eq!(
         manifest["entries"][0]["include_only"],
@@ -230,4 +231,30 @@ fn manifest_driver_blocks_cross_source_slug_conflict_without_touching_disk() {
     assert!(!root.join("config/skills.json").exists());
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn manifest_driver_refuses_to_write_under_host_home_in_tests() {
+    let Some(home) = dirs::home_dir() else {
+        return;
+    };
+    let probe_dir = home.join(format!(".assetiweave-guard-probe-{}", Uuid::new_v4()));
+    let manifest_file = probe_dir.join("skills.json");
+    let projection_file = probe_dir.join("antigravity.skills.json");
+    let mut target = test_target(&probe_dir);
+    target.manifest_path = Some(manifest_file.to_string_lossy().to_string());
+    target.projection_path = Some(projection_file.to_string_lossy().to_string());
+
+    let err = AntigravityManifestDriver
+        .reconcile_target(&target, &[], &[], false)
+        .expect_err("test process must refuse writing manifest or projection into host $HOME");
+    assert!(
+        err.to_string()
+            .contains("refusing to mutate host home path"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        !probe_dir.exists(),
+        "guard must abort before creating any directory in host $HOME"
+    );
 }

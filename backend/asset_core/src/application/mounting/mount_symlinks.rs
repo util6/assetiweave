@@ -138,6 +138,10 @@ pub fn prepare_target_for_mount_symlink(asset: &Asset, target_path: &Path) -> Ap
         )));
     }
 
+    crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+        target_path,
+        "prepare_mount_target",
+    )?;
     if metadata.is_dir() {
         Ok(fs::remove_dir_all(target_path).map_err(AppError::external)?)
     } else if metadata.is_file() {
@@ -341,6 +345,14 @@ pub fn cleanup_empty_workspace_target_dir(profile: &TargetProfile) {
     let filesystem = HostFilesystem::current();
     let mut current = target_root;
     while current != ws_root && filesystem.is_within(&current, &ws_root) {
+        if crate::backend::infrastructure::runtime::config::ensure_test_filesystem_mutation_isolated(
+            &current,
+            "cleanup_workspace_target_dir",
+        )
+        .is_err()
+        {
+            break;
+        }
         if fs::remove_dir(&current).is_err() {
             break;
         }
