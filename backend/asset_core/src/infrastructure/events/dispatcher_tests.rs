@@ -3,6 +3,7 @@ use crate::backend::domain::conversations::DomainEvent;
 use crate::backend::infrastructure::events::ConsumerFuture;
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::system::outbox_repo::append_outbox_event_sqlx_tx;
+use crate::backend::domain::system::OutboxRecord;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -26,13 +27,13 @@ impl DomainEventConsumer for TestConsumer {
         InitialPosition::GenesisZero
     }
 
-    fn interested(&self, _event: &DomainEvent) -> bool {
+    fn interested(&self, _event: &OutboxRecord) -> bool {
         true
     }
 
     fn handle<'a>(
         &'a self,
-        _batch: &'a [SequencedEvent],
+        _batch: &'a [OutboxRecord],
         _cx: &'a ConsumerCx,
     ) -> ConsumerFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
@@ -62,8 +63,9 @@ async fn open_test_pool(path: &std::path::Path) -> sqlx::SqlitePool {
 }
 
 async fn append_test_event_sqlx(pool: &sqlx::SqlitePool, event: &DomainEvent) {
+    let envelope = event.to_outbox_envelope().expect("to outbox envelope");
     let mut tx = pool.begin().await.expect("begin event tx");
-    append_outbox_event_sqlx_tx(&mut tx, event)
+    append_outbox_event_sqlx_tx(&mut tx, &envelope)
         .await
         .expect("append test event");
     tx.commit().await.expect("commit event tx");
@@ -80,13 +82,13 @@ impl DomainEventConsumer for BackfillTestConsumer {
         InitialPosition::BackfillThenCutoff
     }
 
-    fn interested(&self, _event: &DomainEvent) -> bool {
+    fn interested(&self, _event: &OutboxRecord) -> bool {
         true
     }
 
     fn handle<'a>(
         &'a self,
-        _batch: &'a [SequencedEvent],
+        _batch: &'a [OutboxRecord],
         _cx: &'a ConsumerCx,
     ) -> ConsumerFuture<'a> {
         Box::pin(async move { Ok(()) })
@@ -231,13 +233,13 @@ impl DomainEventConsumer for SuccessfulBackfillConsumer {
         Box::pin(async move { Ok(()) })
     }
 
-    fn interested(&self, _event: &DomainEvent) -> bool {
+    fn interested(&self, _event: &OutboxRecord) -> bool {
         true
     }
 
     fn handle<'a>(
         &'a self,
-        _batch: &'a [SequencedEvent],
+        _batch: &'a [OutboxRecord],
         _cx: &'a ConsumerCx,
     ) -> ConsumerFuture<'a> {
         Box::pin(async move { Ok(()) })

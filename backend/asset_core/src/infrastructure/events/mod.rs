@@ -1,4 +1,4 @@
-use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::domain::system::OutboxRecord;
 use crate::backend::infrastructure::InfraError;
 use std::path::PathBuf;
 
@@ -7,12 +7,6 @@ pub mod handle;
 
 pub use dispatcher::{EventDispatcher, EventDispatcherShutdownReport};
 pub use handle::EventDispatcherHandle;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SequencedEvent {
-    pub seq: i64,
-    pub event: DomainEvent,
-}
 
 pub type ConsumerFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), InfraError>> + Send + 'a>>;
@@ -43,6 +37,6 @@ pub trait DomainEventConsumer: Send + Sync {
             )))
         })
     }
-    fn interested(&self, event: &DomainEvent) -> bool;
-    fn handle<'a>(&'a self, batch: &'a [SequencedEvent], cx: &'a ConsumerCx) -> ConsumerFuture<'a>;
+    fn interested(&self, event: &OutboxRecord) -> bool;
+    fn handle<'a>(&'a self, batch: &'a [OutboxRecord], cx: &'a ConsumerCx) -> ConsumerFuture<'a>;
 }

@@ -74,7 +74,7 @@ async fn ensure_default_profiles_sqlx(pool: &SqlitePool, catalog: &TargetCatalog
 }
 
 async fn ensure_library_source_sqlx(pool: &SqlitePool) -> AppResult<()> {
-    let default_root = crate::backend::infrastructure::path_utils::default_skill_backup_root()
+    let default_root = crate::backend::infrastructure::scanner::skill_paths::default_skill_backup_root()
         .and_then(|path| {
             crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(&path)
         })
@@ -127,7 +127,7 @@ async fn normalize_existing_sources_sqlx(pool: &SqlitePool) -> AppResult<()> {
                 &source.root_path,
             )
             .is_ok_and(|path| {
-                crate::backend::infrastructure::path_utils::is_app_library_path(&path)
+                crate::backend::infrastructure::scanner::skill_paths::is_app_library_path(&path)
             });
             if !is_app_or_library {
                 crate::backend::application::catalog::sources::populate_git_metadata_for_source(

@@ -217,13 +217,13 @@ impl AppService {
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
         let file = if self.db.write_pool().is_err() {
-            crate::backend::infrastructure::app_settings::get_app_settings_readonly_with_home_sqlx(
+            crate::backend::application::system::settings_persistence::get_app_settings_readonly_with_home_sqlx(
                 self.read_pool(),
                 Some(&home),
             )
             .await?
         } else {
-            crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
+            crate::backend::application::system::settings_persistence::get_app_settings_with_home_sqlx(
                 self.db.pool(),
                 Some(&home),
             )
@@ -240,7 +240,7 @@ impl AppService {
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
         let file =
-            crate::backend::infrastructure::app_settings::initialize_app_locale_with_home_sqlx(
+            crate::backend::application::system::settings_persistence::initialize_app_locale_with_home_sqlx(
                 self.db.pool(),
                 locale,
                 Some(&home),

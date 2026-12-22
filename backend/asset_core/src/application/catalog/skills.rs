@@ -138,7 +138,7 @@ impl AppService {
             }
             let source_is_library = source.source_origin == SourceOrigin::AssetiweaveLibrary;
             let target_dir = if source_is_library {
-                crate::backend::infrastructure::path_utils::resolve_asset_path(asset)?
+                crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(asset)?
             } else {
                 let asset_name =
                     crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
@@ -163,7 +163,7 @@ impl AppService {
             let target = &targets[index];
             if !target.source_is_library {
                 let source_path =
-                    &crate::backend::infrastructure::path_utils::resolve_asset_path(&target.asset)?;
+                    &crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&target.asset)?;
                 if target.target_dir.exists() {
                     let source_hash =
                         crate::backend::infrastructure::path_utils::hash_path(source_path)?;
@@ -205,7 +205,7 @@ impl AppService {
                 .iter()
                 .find(|candidate| {
                     candidate.asset.id == target.asset.id
-                        || crate::backend::infrastructure::path_utils::resolve_asset_path(
+                        || crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(
                             &candidate.asset,
                         )
                         .is_ok_and(|path| path == target_dir)
@@ -310,7 +310,7 @@ impl AppService {
         let asset = library_assets
             .into_iter()
             .find(|candidate| {
-                crate::backend::infrastructure::path_utils::resolve_asset_path(candidate)
+                crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(candidate)
                     .is_ok_and(|path| path == target_dir.as_path())
             })
             .ok_or_else(|| {
@@ -383,7 +383,7 @@ impl AppService {
             )
             .await?;
         }
-        let asset_path = crate::backend::infrastructure::path_utils::resolve_asset_path(&asset)?;
+        let asset_path = crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&asset)?;
         if asset_path.exists() {
             crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
                 .remove_path(&asset_path)?;

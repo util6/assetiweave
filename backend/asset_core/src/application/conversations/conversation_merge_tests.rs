@@ -68,6 +68,12 @@ async fn pipeline_merge_bumps_state_revisions_and_advances_tantivy_via_event_dis
             target_path.clone(),
         ),
     );
+    let initial_settings =
+        crate::backend::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+            db.pool(),
+        )
+        .await
+        .unwrap_or_else(|_| serde_json::json!({}));
     let runtime = AppRuntime::bootstrap_with_database(
         target_path.clone(),
         db.clone(),
@@ -76,6 +82,7 @@ async fn pipeline_merge_bumps_state_revisions_and_advances_tantivy_via_event_dis
             .expect("builtin target catalog"),
         Vec::new(),
         runtime_config,
+        initial_settings,
     )
     .await
     .expect("bootstrap resident runtime");

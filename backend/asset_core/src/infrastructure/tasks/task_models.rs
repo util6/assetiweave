@@ -262,7 +262,7 @@ pub struct TaskStage {
     pub failures: Vec<TaskFailure>,
     pub skipped: Vec<TaskSkippedGroup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+    pub agent_session_ref: Option<agent_contracts::AgentSessionRef>,
     #[serde(default)]
     pub steps: Vec<TaskStageStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -449,7 +449,7 @@ pub struct TaskSnapshot {
     #[serde(default = "default_structural")]
     pub change_class: TaskChangeClass,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+    pub agent_session_ref: Option<agent_contracts::AgentSessionRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Value>,
 }

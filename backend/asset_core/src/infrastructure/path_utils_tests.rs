@@ -1,6 +1,8 @@
-use super::{
-    detect_target_provider, expand_path, git_repository_for_path, hash_path, sanitize_git_remote,
+use super::{expand_path, hash_path};
+use crate::backend::infrastructure::scanner::skill_paths::{
+    git_repository_for_path, sanitize_git_remote,
 };
+use crate::backend::infrastructure::target_catalog::detect_target_provider;
 use crate::backend::domain::{
     AppKind, AssetKind, DeploymentStrategy, TargetPathRule, TargetProfileDescriptor,
 };

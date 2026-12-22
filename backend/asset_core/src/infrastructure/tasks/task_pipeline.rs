@@ -537,7 +537,7 @@ impl StageGuard {
 
     pub fn set_agent_session_ref(
         &self,
-        session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+        session_ref: Option<agent_contracts::AgentSessionRef>,
     ) {
         let _ =
             self.runtime

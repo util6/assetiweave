@@ -7,8 +7,9 @@ use crate::backend::domain::{
 use crate::backend::infrastructure::host_process::{
     run_host_command_async, HostCommandSpec, HostInput, HostProcessError,
 };
-use crate::backend::infrastructure::path_utils::{
-    expand_path, inspect_git_repo_metadata, resolve_asset_path,
+use crate::backend::infrastructure::path_utils::expand_path;
+use crate::backend::infrastructure::scanner::skill_paths::{
+    inspect_git_repo_metadata, resolve_asset_path,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

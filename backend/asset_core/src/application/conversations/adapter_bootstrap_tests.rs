@@ -113,7 +113,7 @@ async fn reconcile_heals_legacy_brand_manifest_mismatch_when_trusted_hash_matche
     );
 
     let pool = create_test_pool().await;
-    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+    crate::backend::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&root),
     )
@@ -164,7 +164,7 @@ async fn reconcile_refuses_to_heal_when_package_content_hash_was_tampered() {
         .expect("tamper adapter script");
 
     let pool = create_test_pool().await;
-    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+    crate::backend::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&root),
     )

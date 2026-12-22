@@ -58,22 +58,12 @@ async fn write_turn_identity_repair_marker(pool: &SqlitePool, repaired: usize) -
         "repaired": repaired,
         "completed_at": chrono::Utc::now().to_rfc3339(),
     });
-    let mut tx = crate::backend::store::begin_immediate(pool).await?;
-    sqlx::query(
-        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
-         VALUES (?1, 1, ?2, ?3) \
-         ON CONFLICT(settings_id) DO UPDATE SET \
-            schema_version = excluded.schema_version, \
-            settings_json = excluded.settings_json, \
-            updated_at = excluded.updated_at",
+    crate::backend::store::upsert_setting_marker_sqlx(
+        pool,
+        TURN_IDENTITY_REPAIR_MARKER_ID,
+        &payload.to_string(),
     )
-    .bind(TURN_IDENTITY_REPAIR_MARKER_ID)
-    .bind(payload.to_string())
-    .bind(chrono::Utc::now().to_rfc3339())
-    .execute(&mut *tx)
     .await
-    .map_err(StoreError::external)?;
-    tx.commit().await.map_err(StoreError::external)
 }
 
 pub(crate) async fn repair_positional_turn_identities(pool: &SqlitePool) -> StoreResult<usize> {

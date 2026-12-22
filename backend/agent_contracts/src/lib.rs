@@ -20,6 +20,7 @@ pub mod managed_stream_port;
 pub mod permission_lock;
 pub mod provider;
 pub mod quota;
+pub mod session;
 pub mod workload;
 
 pub mod ai_binding;
@@ -83,6 +84,9 @@ pub use provider::{
 pub use quota::{
     classify_quota_mode, refresh_policy_for, QuotaMode, RefreshPolicy, UsageBalance,
     UsageRefreshTrigger,
+};
+pub use session::{
+    AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
 pub use workload::{
     admission_for_purpose, evaluate_requirements, missing_capabilities, AiWorkloadClass,

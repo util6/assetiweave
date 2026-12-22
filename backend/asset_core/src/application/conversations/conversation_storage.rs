@@ -134,14 +134,14 @@ pub async fn deactivate_package(
 }
 
 fn normalize_adapter(mut adapter: ConversationAdapter) -> AppResult<ConversationAdapter> {
-    crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(&mut adapter)?;
+    crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_paths(&mut adapter)?;
     Ok(adapter)
 }
 
 fn normalize_package(
     mut package: ConversationAdapterPackage,
 ) -> AppResult<ConversationAdapterPackage> {
-    crate::backend::infrastructure::path_utils::normalize_conversation_adapter_package_paths(
+    crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_package_paths(
         &mut package,
     )?;
     Ok(package)
@@ -150,7 +150,7 @@ fn normalize_package(
 fn normalize_version(
     mut version: ConversationAdapterPackageVersion,
 ) -> AppResult<ConversationAdapterPackageVersion> {
-    crate::backend::infrastructure::path_utils::normalize_conversation_adapter_version_paths(
+    crate::backend::infrastructure::conversations::path_normalization::normalize_conversation_adapter_version_paths(
         &mut version,
     )?;
     Ok(version)

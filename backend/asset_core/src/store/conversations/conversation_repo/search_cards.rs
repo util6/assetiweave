@@ -360,7 +360,8 @@ pub async fn hydrate_conversation_search_matches_sqlx(
                         .get(&session.session.adapter_id)
                         .map(Vec::as_slice)
                         .unwrap_or_default(),
-                )?;
+                )
+                .map_err(|err| StoreError::Validation(err.to_string()))?;
             let card = cards
                 .iter()
                 .find(|card| card.node_id == matched.document_id)

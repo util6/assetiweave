@@ -25,7 +25,8 @@ pub async fn list_conversation_block_locators_sqlx(
                     part,
                     &adapter_id,
                     &card_kinds,
-                )?,
+                )
+                .map_err(|err| StoreError::Validation(err.to_string()))?,
             );
             Ok::<_, StoreError>(projected)
         })?;

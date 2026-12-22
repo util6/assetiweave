@@ -1,6 +1,6 @@
-use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::domain::system::OutboxRecord;
 use crate::backend::infrastructure::events::{
-    ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition, SequencedEvent,
+    ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition,
 };
 
 pub struct SessionMemoryConsumer;
@@ -17,13 +17,13 @@ impl DomainEventConsumer for SessionMemoryConsumer {
         Box::pin(async move { Ok(()) })
     }
 
-    fn interested(&self, event: &DomainEvent) -> bool {
-        matches!(event, DomainEvent::ConversationSourceCommitted { .. })
+    fn interested(&self, event: &OutboxRecord) -> bool {
+        event.event_type == "conversation_source_committed"
     }
 
     fn handle<'a>(
         &'a self,
-        _batch: &'a [SequencedEvent],
+        _batch: &'a [OutboxRecord],
         _cx: &'a ConsumerCx,
     ) -> ConsumerFuture<'a> {
         Box::pin(async move { Ok(()) })

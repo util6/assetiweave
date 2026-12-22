@@ -14,15 +14,16 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::icons::is_valid_hex_color;
+use super::settings_persistence::{
+    get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
+    save_app_settings_with_revision_and_home_sqlx,
+};
 use super::TaskView;
 use crate::backend::{
     application::{AppError, AppResult, AppService},
     domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     infrastructure::{
-        app_settings::{
-            get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
-            save_app_settings_with_revision_and_home_sqlx, BackendSettings, IconRegistrySettings,
-        },
+        app_settings::{BackendSettings, IconRegistrySettings},
         runtime::AppRuntime,
         svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
         tasks::{

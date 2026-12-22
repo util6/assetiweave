@@ -180,20 +180,9 @@ async fn write_fold_marker(pool: &SqlitePool, report: &SubagentFoldReport) -> St
         completed_at: Utc::now().to_rfc3339(),
         data_generation: None,
     };
-    sqlx::query(
-        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
-         VALUES (?1, 1, ?2, ?3) \
-         ON CONFLICT(settings_id) DO UPDATE SET \
-            schema_version = excluded.schema_version, \
-            settings_json = excluded.settings_json, \
-            updated_at = excluded.updated_at",
-    )
-    .bind(FOLD_MARKER_SETTINGS_ID)
-    .bind(serde_json::to_string(&payload).map_err(StoreError::external)?)
-    .bind(Utc::now().to_rfc3339())
-    .execute(pool)
-    .await
-    .map_err(StoreError::external)?;
+    let payload_json = serde_json::to_string(&payload).map_err(StoreError::external)?;
+    crate::backend::store::upsert_setting_marker_sqlx(pool, FOLD_MARKER_SETTINGS_ID, &payload_json)
+        .await?;
     Ok(())
 }
 

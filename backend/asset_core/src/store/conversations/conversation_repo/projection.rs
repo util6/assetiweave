@@ -168,19 +168,16 @@ pub fn project_turn_content_nodes(
     adapter_id: &str,
     card_kinds: &[ConversationCardKindDefinition],
 ) -> StoreResult<Vec<ConversationContentNode>> {
-    Ok(project_conversation_content_nodes(
-        turn_orders,
-        parts,
-        |part| {
-            crate::backend::domain::conversations::projection::project_conversation_content_cards(
-                part, adapter_id, card_kinds,
-            )
-            .map(|cards| {
-                cards
-                    .into_iter()
-                    .map(ConversationContentNodeCandidate::from)
-                    .collect()
-            })
-        },
-    )?)
+    project_conversation_content_nodes(turn_orders, parts, |part| {
+        crate::backend::domain::conversations::projection::project_conversation_content_cards(
+            part, adapter_id, card_kinds,
+        )
+        .map(|cards| {
+            cards
+                .into_iter()
+                .map(ConversationContentNodeCandidate::from)
+                .collect()
+        })
+    })
+    .map_err(|err| StoreError::Validation(err.to_string()))
 }

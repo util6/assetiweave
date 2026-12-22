@@ -99,19 +99,12 @@ pub(crate) async fn cleanup_legacy_web_capture_artifacts_once(
         "removed_profile_dirs": removed_profile_dirs,
         "completed_at": chrono::Utc::now().to_rfc3339(),
     });
-    let mut tx = crate::backend::store::begin_immediate(pool).await?;
-    sqlx::query(
-        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
-         VALUES (?1, 1, ?2, ?3) \
-         ON CONFLICT(settings_id) DO UPDATE SET settings_json = excluded.settings_json, \
-         updated_at = excluded.updated_at",
+    crate::backend::store::upsert_setting_marker_sqlx(
+        pool,
+        LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID,
+        &payload.to_string(),
     )
-    .bind(LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID)
-    .bind(payload.to_string())
-    .bind(chrono::Utc::now().to_rfc3339())
-    .execute(&mut *tx)
     .await?;
-    tx.commit().await.map_err(AppError::Db)?;
     Ok((removed_credentials, removed_profile_dirs))
 }
 

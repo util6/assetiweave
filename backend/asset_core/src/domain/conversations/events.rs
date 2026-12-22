@@ -1,3 +1,4 @@
+use crate::backend::domain::system::{OutboxEnvelope, OutboxRecord};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -45,6 +46,26 @@ impl DomainEvent {
                 Some(*revision_end),
             ),
         }
+    }
+
+    pub fn to_outbox_envelope(&self) -> Result<OutboxEnvelope, serde_json::Error> {
+        let (event_type, source_id, revision_start, revision_end) = self.metadata();
+        let payload = serde_json::to_string(self)?;
+        let event_id = match self {
+            Self::ConversationSourceCommitted { event_id, .. } => event_id.clone(),
+        };
+        Ok(OutboxEnvelope {
+            event_id,
+            event_type: event_type.to_string(),
+            source_id: source_id.map(ToString::to_string),
+            revision_start,
+            revision_end,
+            payload,
+        })
+    }
+
+    pub fn from_outbox_record(record: &OutboxRecord) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(&record.payload)
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::backend::store::{StoreError, StoreResult};
 use serde_json::Value;
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use sqlx::{QueryBuilder, Sqlite, SqliteConnection, SqlitePool};
 
 pub const APP_SETTINGS_ID: &str = "global";
 
@@ -82,6 +82,37 @@ async fn save_app_settings_inner(
         .map_err(StoreError::external)?;
     }
     tx.commit().await.map_err(StoreError::external)
+}
+
+pub async fn upsert_setting_marker_sqlx(
+    pool: &SqlitePool,
+    key: &str,
+    value: &str,
+) -> StoreResult<()> {
+    let mut tx = crate::backend::store::begin_immediate(pool).await?;
+    upsert_setting_marker_sqlx_tx(&mut tx, key, value).await?;
+    tx.commit().await.map_err(StoreError::external)
+}
+
+pub async fn upsert_setting_marker_sqlx_tx(
+    conn: &mut SqliteConnection,
+    key: &str,
+    value: &str,
+) -> StoreResult<()> {
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET \
+            schema_version = excluded.schema_version, \
+            settings_json = excluded.settings_json, \
+            updated_at = excluded.updated_at",
+    )
+    .bind(key)
+    .bind(value)
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 pub async fn initialize_app_locale_sqlx(pool: &SqlitePool, locale: &str) -> StoreResult<Value> {

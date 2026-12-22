@@ -101,12 +101,19 @@ impl AppService {
                 .unwrap_or_else(|| std::path::Path::new("."))
                 .join("target-providers");
             let target_catalog = TargetCatalog::load_with_overrides_readonly(&target_catalog_dir)?;
+            let initial_settings =
+                crate::backend::application::system::settings_persistence::load_app_settings_readonly_sqlx(
+                    db.read_pool(),
+                )
+                .await
+                .unwrap_or_else(|_| serde_json::json!({}));
             AppRuntime::bootstrap_readonly_with_database(
                 db_path,
                 db,
                 target_catalog_dir,
                 target_catalog,
                 std::sync::Arc::new(runtime_config),
+                initial_settings,
             )
             .await
             .map_err(AppError::from)
@@ -141,9 +148,13 @@ impl AppService {
                 RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,
                 RuntimeRole::Cli => store::DatabasePoolProfile::Cli,
             };
-            let db = store::open_migrated_database(&db_path, profile)
-                .instrument(tracing::info_span!("assetiweave.bootstrap.migrate"))
-                .await?;
+            let db = store::open_migrated_database_with_hooks(
+                &db_path,
+                profile,
+                &[&store::conversations::ConversationsMigrationHook],
+            )
+            .instrument(tracing::info_span!("assetiweave.bootstrap.migrate"))
+            .await?;
             let pool = db.write_pool()?.clone();
             ensure_app_library_dirs_at(&runtime_config.home_dir)?;
             // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
@@ -157,7 +168,7 @@ impl AppService {
                 ),
             )
             .await;
-            let _ = crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+            let _ = crate::backend::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
                 &pool,
                 Some(&runtime_config.home_dir),
             )
@@ -233,6 +244,12 @@ impl AppService {
                 tracing::warn!(%error, "pricing ledger calibration skipped");
             }
 
+            let initial_settings =
+                crate::backend::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+                    &pool,
+                )
+                .await
+                .unwrap_or_else(|_| serde_json::json!({}));
             let runtime = AppRuntime::bootstrap_with_database(
                 db_path.clone(),
                 db,
@@ -240,9 +257,16 @@ impl AppService {
                 target_catalog,
                 managed_conversation_adapters,
                 std::sync::Arc::new(runtime_config),
+                initial_settings,
             )
             .await?;
-            runtime.refresh_app_settings().await;
+            let refreshed_settings =
+                crate::backend::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+                    &pool,
+                )
+                .await
+                .unwrap_or_else(|_| serde_json::json!({}));
+            runtime.update_app_settings_value(refreshed_settings);
             crate::backend::application::conversations::adapter_bootstrap::migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
             // #410：14 位迁移已清理空邮箱的瘫痪网页账号壳（保留关联历史会话与数据流），
             // 启动阶段不再对未绑定的 web 数据流自动补建 `cookie_jar` 空壳账号，避免复活已清理壳。

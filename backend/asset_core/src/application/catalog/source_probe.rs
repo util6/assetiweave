@@ -8,9 +8,10 @@ use crate::backend::domain::{
     SourceScannerKind,
 };
 use crate::backend::infrastructure::path_utils::{
-    expand_path, find_git_root, git_repository_for_path, normalize_path_for_storage,
-    normalize_relative_path, normalize_std_path_for_storage,
+    expand_path, find_git_root, normalize_path_for_storage, normalize_relative_path,
+    normalize_std_path_for_storage,
 };
+use crate::backend::infrastructure::scanner::skill_paths::git_repository_for_path;
 
 pub fn probe_source_path_inner(raw_path: &str) -> AppResult<SourceProbeResult> {
     let root = expand_path(raw_path)?;

@@ -1,4 +1,4 @@
-use crate::backend::application::agents::AgentSessionRef;
+use agent_contracts::AgentSessionRef;
 use crate::backend::infrastructure::tasks::{
     StageStatus, TaskOutcome, TaskProgress, TaskSnapshot, TaskStage, TaskState,
 };

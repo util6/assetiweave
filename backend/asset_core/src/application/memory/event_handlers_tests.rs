@@ -1,5 +1,6 @@
 use super::*;
 use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::domain::system::OutboxRecord;
 
 #[test]
 fn session_memory_consumer_declares_initial_position() {
@@ -51,7 +52,16 @@ async fn session_commit_creates_one_durable_phase1_job() {
         batch_last_seq: 1,
     };
 
-    let batch = vec![SequencedEvent { seq: 1, event }];
+    let envelope = event.to_outbox_envelope().expect("to outbox envelope");
+    let batch = vec![OutboxRecord {
+        seq: 1,
+        event_id: envelope.event_id,
+        event_type: envelope.event_type,
+        source_id: envelope.source_id,
+        revision_start: envelope.revision_start,
+        revision_end: envelope.revision_end,
+        payload: envelope.payload,
+    }];
     consumer
         .handle(&batch, &cx)
         .await

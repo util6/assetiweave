@@ -1,8 +1,8 @@
 pub(super) use super::database_pool::connect_pool;
 use super::database_pool::run_optimizer_pragma;
 pub use super::database_pool::{
-    begin_immediate, begin_immediate_with_retry, begin_read_snapshot, open_migrated_database,
-    open_readonly_database, Database, DatabasePoolProfile,
+    begin_immediate, begin_immediate_with_retry, begin_read_snapshot, open_readonly_database,
+    Database, DatabasePoolProfile,
 };
 use crate::backend::store::{StoreError, StoreResult};
 use sqlx::{migrate::Migrator, AssertSqlSafe, Row, SqlitePool};
@@ -10,12 +10,29 @@ use std::path::Path;
 
 pub(super) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
-pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
-    #[cfg(any(test, feature = "test-support"))]
-    if let Some(pool) = super::test_support::try_open_template_pool(db_path).await? {
-        return Ok(pool);
+pub type MigrationHookFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = StoreResult<bool>> + Send + 'a>>;
+
+pub trait MigrationHook: Send + Sync {
+    fn before_migrate<'a>(
+        &'a self,
+        _db_path: &'a Path,
+        _pool: &'a SqlitePool,
+    ) -> MigrationHookFuture<'a> {
+        Box::pin(async { Ok(false) })
     }
-    open_migrated_pool_native(db_path).await
+
+    fn after_migrate<'a>(
+        &'a self,
+        _db_path: &'a Path,
+        _pool: &'a SqlitePool,
+    ) -> MigrationHookFuture<'a> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
+    super::open_migrated_pool(db_path).await
 }
 
 #[cfg(test)]
@@ -25,15 +42,30 @@ pub async fn migrate_database(db_path: &Path) -> StoreResult<()> {
     Ok(())
 }
 
-pub(crate) async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<SqlitePool> {
+pub async fn open_migrated_pool_with_hooks(
+    db_path: &Path,
+    hooks: &[&dyn MigrationHook],
+) -> StoreResult<SqlitePool> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(pool) = super::test_support::try_open_template_pool(db_path).await? {
+        return Ok(pool);
+    }
+    open_migrated_pool_native_with_hooks(db_path, hooks).await
+}
+
+pub(crate) async fn open_migrated_pool_native_with_hooks(
+    db_path: &Path,
+    hooks: &[&dyn MigrationHook],
+) -> StoreResult<SqlitePool> {
     let pool = connect_pool(db_path).await?;
-    run_migrations_and_repairs(db_path, &pool).await?;
+    run_migrations_and_repairs(db_path, &pool, hooks).await?;
     Ok(pool)
 }
 
 pub(super) async fn run_migrations_and_repairs(
     db_path: &Path,
     pool: &SqlitePool,
+    hooks: &[&dyn MigrationHook],
 ) -> StoreResult<()> {
     let mut should_optimize = false;
     let was_untracked_legacy = is_untracked_legacy_database(pool).await?;
@@ -75,32 +107,8 @@ pub(super) async fn run_migrations_and_repairs(
     repair_known_modified_cleanup_util6_orphans_migration(pool).await?;
     repair_superseded_session_snapshot_migration(pool).await?;
     repair_superseded_skill_domain_convergence_migration(pool).await?;
-    normalize_legacy_part_ids(pool).await?;
-    // #492: backup & finish legacy positional/subagent repairs BEFORE renaming legacy tables.
-    if table_exists(pool, "conversation_turns").await?
-        && column_exists(pool, "conversation_turns", "id").await?
-    {
-        crate::backend::store::conversations::three_tier::maybe_create_pre_492_backup(
-            db_path, pool,
-        )
-        .await?;
-        let repaired_turns =
-            crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(
-                pool,
-            )
-            .await?;
-        if repaired_turns > 0 {
-            should_optimize = true;
-        }
-        let fold_report =
-            crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(
-                pool,
-            )
-            .await?;
-        if !fold_report.skipped_already_done
-            && (fold_report.folded_session_count > 0
-                || fold_report.converged_subagent_session_count > 0)
-        {
+    for hook in hooks {
+        if hook.before_migrate(db_path, pool).await? {
             should_optimize = true;
         }
     }
@@ -112,23 +120,11 @@ pub(super) async fn run_migrations_and_repairs(
     if migrations_after > migrations_before {
         should_optimize = true;
     }
-    // #492: converge staged `_legacy_v1_*` tables into 3-tier `BLOB(16)` schema.
-    if crate::backend::store::conversations::three_tier::converge_legacy_conversation_tables(
-        db_path,
-        pool,
-        Some(&AccountWebSyncSourceRebindHook),
-    )
-    .await?
-    {
-        should_optimize = true;
+    for hook in hooks {
+        if hook.after_migrate(db_path, pool).await? {
+            should_optimize = true;
+        }
     }
-    // Fresh 3-tier DBs skip the pre-MIGRATOR legacy repair branch above; record
-    // both one-time markers once here with zero table scans so subsequent opens
-    // short-circuit purely on `app_settings` KV.
-    crate::backend::store::conversation_turn_identity::repair_positional_turn_identities(pool)
-        .await?;
-    crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(pool)
-        .await?;
     super::path_convergence::converge_portable_paths(pool).await?;
     if should_optimize {
         run_optimizer_pragma(pool).await?;
@@ -136,29 +132,6 @@ pub(super) async fn run_migrations_and_repairs(
     Ok(())
 }
 
-
-struct AccountWebSyncSourceRebindHook;
-
-#[async_trait::async_trait]
-impl crate::backend::store::conversations::three_tier::migration::SourceIdRebindHook
-    for AccountWebSyncSourceRebindHook
-{
-    async fn on_chatgpt_sources_rebound(
-        &self,
-        conn: &mut sqlx::SqliteConnection,
-        old_source_ids: &std::collections::HashSet<String>,
-        canonical_source_id: &str,
-    ) -> crate::backend::store::StoreResult<()> {
-        crate::backend::store::accounts::account_repo::rebind_web_sync_source_ids_sqlx_tx(
-            conn,
-            "chatgpt-web",
-            old_source_ids,
-            canonical_source_id,
-        )
-        .await
-        .map(|_| ())
-    }
-}
 
 async fn is_untracked_legacy_database(pool: &SqlitePool) -> StoreResult<bool> {
     Ok(table_exists(pool, "sources").await? && !table_exists(pool, "_sqlx_migrations").await?)
@@ -516,65 +489,6 @@ const LEGACY_COLUMN_MIGRATIONS: &[(&str, &str, &str)] = &[
         "ALTER TABLE asset_groups ADD COLUMN icon_svg TEXT",
     ),
 ];
-
-async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
-    if !table_exists(pool, "conversation_parts").await? {
-        return Ok(());
-    }
-    if !column_exists(pool, "conversation_parts", "id").await? {
-        return Ok(());
-    }
-
-    let legacy_parts: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT id, turn_id, part_index FROM conversation_parts WHERE id NOT LIKE 'conversation-part-%'",
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
-
-    if !legacy_parts.is_empty() {
-        let mut tx = begin_immediate(pool).await?;
-        for (old_id, turn_id, part_index) in legacy_parts {
-            let new_id =
-                crate::backend::domain::derive_part_id("conversation-part", &turn_id, part_index);
-            sqlx::query("UPDATE conversation_parts SET id = ?1 WHERE id = ?2")
-                .bind(&new_id)
-                .bind(&old_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(StoreError::external)?;
-        }
-        tx.commit().await.map_err(StoreError::external)?;
-    }
-
-    if table_exists(pool, "web_record_parts").await?
-        && column_exists(pool, "web_record_parts", "id").await?
-    {
-        let legacy_web_parts: Vec<(String, String, i64)> = sqlx::query_as(
-            "SELECT id, turn_id, part_index FROM web_record_parts WHERE id NOT LIKE 'web-record-part-%'",
-        )
-        .fetch_all(pool)
-        .await
-        .map_err(StoreError::external)?;
-
-        if !legacy_web_parts.is_empty() {
-            let mut tx = begin_immediate(pool).await?;
-            for (old_id, turn_id, part_index) in legacy_web_parts {
-                let new_id =
-                    crate::backend::domain::derive_part_id("web-record-part", &turn_id, part_index);
-                sqlx::query("UPDATE web_record_parts SET id = ?1 WHERE id = ?2")
-                    .bind(&new_id)
-                    .bind(&old_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(StoreError::external)?;
-            }
-            tx.commit().await.map_err(StoreError::external)?;
-        }
-    }
-
-    Ok(())
-}
 
 #[cfg(test)]
 #[path = "database_tests.rs"]

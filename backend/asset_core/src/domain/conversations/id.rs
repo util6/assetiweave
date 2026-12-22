@@ -426,16 +426,7 @@ pub fn parse_id_key_prefix(input: &str) -> Option<ParsedIdPrefix> {
     }
 }
 
-/// Structured disambiguation candidate returned when a short-ID prefix matches
-/// more than one session, turn, or card (#491).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct AmbiguousIdCandidate {
-    pub kind: String,
-    pub full_id: String,
-    pub min_unique_prefix: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-}
+pub use crate::backend::domain::system::AmbiguousIdCandidate;
 
 /// Computes the minimal unique prefix length of `target` against `neighbor`,
 /// floored at `base_len` and capped at `target.len()`.

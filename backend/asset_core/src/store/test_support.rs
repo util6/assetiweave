@@ -12,7 +12,7 @@
 //! and keep using the native migration path in
 //! `database::open_migrated_pool_native`.
 
-use super::database::{open_migrated_pool_native, MIGRATOR};
+use super::database::{open_migrated_pool_native_with_hooks, MIGRATOR};
 use crate::backend::store::{StoreError, StoreResult};
 use sqlx::SqlitePool;
 #[cfg(test)]
@@ -146,7 +146,11 @@ pub(crate) async fn ensure_template(cache_dir: &Path, fingerprint: &str) -> Stor
     ));
     let mut guard = TempSnapshotGuard::new(temp_path.clone());
     let result = async {
-        let pool = open_migrated_pool_native(&temp_path).await?;
+        let pool = open_migrated_pool_native_with_hooks(
+            &temp_path,
+            &[&crate::backend::store::conversations::ConversationsMigrationHook],
+        )
+        .await?;
         pool.close().await;
         normalize_template_snapshot(&temp_path)?;
         publish_template(&temp_path, &cache_path)

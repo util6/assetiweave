@@ -62,7 +62,7 @@ impl TaskRuntime {
         &self,
         task_id: &str,
         stage_id: &str,
-        session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+        session_ref: Option<agent_contracts::AgentSessionRef>,
     ) -> InfraResult<TaskSnapshot> {
         if self.is_noop {
             return Ok(TaskSnapshot::empty(task_id));
