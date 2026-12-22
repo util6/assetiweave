@@ -1,6 +1,7 @@
 pub use super::{codec, sql};
 
 pub mod conversation_repo;
+pub mod extension_catalog_releases;
 pub mod local_model_binding_repo;
 pub mod local_pricing_repo;
 pub mod model_tag_repo;
@@ -17,6 +18,7 @@ pub mod usage_turn_repo;
 pub mod web_record_repo;
 
 pub use conversation_repo::*;
+pub use extension_catalog_releases::*;
 pub use local_model_binding_repo::*;
 pub use local_pricing_repo::*;
 pub use model_tag_repo::*;

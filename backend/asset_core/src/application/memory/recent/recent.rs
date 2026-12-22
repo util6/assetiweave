@@ -1,4 +1,5 @@
 use crate::backend::application::prelude::*;
+use crate::backend::domain::system::ports::SourceRootLookupPort;
 use crate::backend::domain::{ConversationSession, RecentMemoryEvent};
 use chrono::{DateTime, Utc};
 use std::cmp::Ordering;
@@ -89,22 +90,18 @@ impl AppService {
             crate::backend::infrastructure::agent_execution::agent_execution_workspace_root(
                 &self.db_path,
             );
-        let mut records = crate::backend::store::list_recent_conversation_sessions_sqlx(
+        let records = crate::backend::store::list_recent_conversation_sessions_sqlx(
             &pool,
             &cutoff,
             &now_text,
             &internal_agent_workspace,
         )
         .await?;
-        for record in &mut records {
-            record.recent_events = Vec::new();
-        }
         // Source.repo_root is the current app-owned registry of project roots.
-        let registered_roots = crate::backend::store::load_sources_sqlx(&pool)
-            .await?
-            .into_iter()
-            .filter_map(|source| source.repo_root)
-            .collect::<Vec<_>>();
+        let registered_roots = self
+            .list_registered_repo_roots()
+            .await
+            .map_err(AppError::from)?;
 
         let excluded_sessions = &settings.memory.excluded_session_ids;
         let excluded_sources = &settings.memory.excluded_source_ids;
@@ -144,7 +141,7 @@ impl AppService {
                     last_activity_at: last_activity_at.to_rfc3339(),
                     source_agent: record.source_agent,
                     turn_count: session_record.turn_count,
-                    recent_events: record.recent_events,
+                    recent_events: Vec::new(),
                 })
             })
             .collect::<Vec<_>>();

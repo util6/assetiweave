@@ -1,6 +1,7 @@
 pub mod account_service;
 pub mod acp_projection;
 pub mod dto;
+pub mod legacy_cleanup;
 pub mod params;
 pub mod web_sync;
 

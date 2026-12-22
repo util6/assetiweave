@@ -12,6 +12,23 @@ use crate::backend::store::test_support::create_test_pool;
 
 const TENANT: &str = "default";
 
+async fn query_dashboard(
+    pool: &SqlitePool,
+    filter: &UsageDashboardFilter,
+) -> StoreResult<UsageDashboardDto> {
+    query_usage_dashboard_sqlx(
+        pool,
+        filter,
+        &[],
+        |path, roots| {
+            crate::backend::infrastructure::project_path::resolve_project_directory(path, roots)
+        },
+        crate::backend::infrastructure::app_registry::normalize_app_kind,
+        crate::backend::infrastructure::app_registry::display_name,
+    )
+    .await
+}
+
 fn filter(start: &str, end: &str, tz_offset_minutes: i32) -> UsageDashboardFilter {
     UsageDashboardFilter {
         time_range: Some("custom".to_string()),
@@ -257,7 +274,7 @@ async fn dashboard_aggregates_turns_across_days_sources_projects_and_models() {
     )
     .await;
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-03", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-01-01", "2026-01-03", 0))
         .await
         .expect("query dashboard");
 
@@ -383,10 +400,10 @@ async fn dashboard_date_bucket_follows_timezone_without_changing_totals() {
     )
     .await;
 
-    let utc = query_usage_dashboard_sqlx(&pool, &filter("2025-12-31", "2026-01-03", 0))
+    let utc = query_dashboard(&pool, &filter("2025-12-31", "2026-01-03", 0))
         .await
         .expect("utc dashboard");
-    let shanghai = query_usage_dashboard_sqlx(&pool, &filter("2025-12-31", "2026-01-03", 480))
+    let shanghai = query_dashboard(&pool, &filter("2025-12-31", "2026-01-03", 480))
         .await
         .expect("shanghai dashboard");
 
@@ -452,7 +469,7 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
     )
     .await;
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-31", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-01-01", "2026-01-31", 0))
         .await
         .expect("query dashboard");
 
@@ -602,7 +619,7 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
         ]
     );
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-31", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-01-01", "2026-01-31", 0))
         .await
         .expect("query dashboard");
 
@@ -633,7 +650,7 @@ async fn dashboard_surfaces_pricing_storage_failure_instead_of_defaulting() {
         .await
         .expect("drop pricing metadata");
 
-    let result = query_usage_dashboard_sqlx(&pool, &filter("2026-01-01", "2026-01-31", 0)).await;
+    let result = query_dashboard(&pool, &filter("2026-01-01", "2026-01-31", 0)).await;
     assert!(
         result.is_err(),
         "a storage failure must be surfaced, not silently repriced at bundled defaults"
@@ -684,7 +701,7 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
     )
     .await;
 
-    let by_source = query_usage_dashboard_sqlx(
+    let by_source = query_dashboard(
         &pool,
         &UsageDashboardFilter {
             source_id: Some("src-a".to_string()),
@@ -696,7 +713,7 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
     assert_eq!(by_source.hero.requests_count, 1);
     assert_eq!(by_source.hero.total_tokens, 1_000_000);
 
-    let by_adapter = query_usage_dashboard_sqlx(
+    let by_adapter = query_dashboard(
         &pool,
         &UsageDashboardFilter {
             adapter_id: Some("adapter-b".to_string()),
@@ -709,7 +726,7 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
     assert_eq!(by_adapter.hero.total_tokens, 2_000_000);
 
     // 命中底座模型 id 也必须匹配到原始模型名。
-    let by_base_model = query_usage_dashboard_sqlx(
+    let by_base_model = query_dashboard(
         &pool,
         &UsageDashboardFilter {
             model: Some("alpha-model".to_string()),
@@ -723,7 +740,7 @@ async fn dashboard_filters_apply_to_sources_adapters_models_and_projects() {
     assert_eq!(by_base_model.models.len(), 1);
     assert_eq!(by_base_model.models[0].model, "alpha-model");
 
-    let by_project = query_usage_dashboard_sqlx(
+    let by_project = query_dashboard(
         &pool,
         &UsageDashboardFilter {
             project_path: Some("/repo/beta".to_string()),
@@ -851,7 +868,7 @@ async fn dashboard_merges_unpriced_model_variants_into_one_base_bucket() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 
@@ -884,7 +901,7 @@ async fn dashboard_ignores_non_canonical_pricing_rows_when_bucketing() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 
@@ -912,7 +929,7 @@ async fn dashboard_prices_every_variant_of_a_priced_base() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 
@@ -948,7 +965,7 @@ async fn dashboard_keeps_ignored_raw_model_in_its_own_bucket() {
         turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
     }
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 
@@ -984,7 +1001,7 @@ async fn dashboard_keeps_dirty_model_names_unmerged() {
     seed_usage_turns(&pool, "dirty-session", 0, dirty_quoted, 1, 100).await;
     seed_usage_turns(&pool, "dirty-session", 1, dirty_newline, 1, 100).await;
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 
@@ -1083,7 +1100,7 @@ async fn dashboard_resolves_source_app_kind_and_display_name_with_explicit_overr
         seed_usage_turns(&pool, &session_id, 0, "alpha-model", 1, 100).await;
     }
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 
@@ -1215,7 +1232,7 @@ async fn dashboard_separates_estimated_cost_and_api_reference_cost() {
     )
     .await;
 
-    let dashboard = query_usage_dashboard_sqlx(&pool, &filter("2026-02-01", "2026-02-28", 0))
+    let dashboard = query_dashboard(&pool, &filter("2026-02-01", "2026-02-28", 0))
         .await
         .expect("query dashboard");
 

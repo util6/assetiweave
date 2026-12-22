@@ -5,8 +5,6 @@ use crate::backend::infrastructure::path_utils::{
     expand_path, find_git_root, normalize_std_path_for_storage,
 };
 
-pub const UNASSIGNED_PROJECT_KEY: &str = "__unassigned__";
-
 pub fn resolve_project_directory(raw_path: &str, registered_roots: &[String]) -> Option<String> {
     let cwd = expand_path(raw_path).ok()?;
     let cwd = canonicalize_or_normalize(&cwd);

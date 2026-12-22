@@ -12,7 +12,7 @@ use crate::backend::{
         svg_sanitizer::{sanitize_svg, svg_content_hash},
     },
     store::{
-        self, apply_brand_icon_legacy_migration_sqlx, delete_brand_icon_override_sqlx,
+        apply_brand_icon_legacy_migration_sqlx, delete_brand_icon_override_sqlx,
         has_brand_icon_migration_sqlx, load_brand_icon_override_sqlx,
         load_brand_icon_registry_sqlx, upsert_brand_icon_catalog_batch_sqlx,
         upsert_brand_icon_override_sqlx,
@@ -176,13 +176,24 @@ pub async fn seed_builtin_brand_icons_on_startup(pool: &SqlitePool) -> AppResult
     Ok(())
 }
 
+/// Legacy shortcut appearance row projected by startup orchestration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyShortcutIconRow {
+    pub profile_id: String,
+    pub display_icon: String,
+    pub accent_color: String,
+    pub icon_svg: Option<AppShortcutIconSvg>,
+}
+
 /// One-time migration of legacy custom SVG / non-default accent color from
 /// `app_shortcut_items` into `brand_icon_overrides`.
-pub async fn migrate_legacy_shortcut_icons_once(pool: &SqlitePool) -> AppResult<()> {
+pub async fn migrate_legacy_shortcut_icons_once(
+    pool: &SqlitePool,
+    shortcuts: &[LegacyShortcutIconRow],
+) -> AppResult<()> {
     if has_brand_icon_migration_sqlx(pool).await? {
         return Ok(());
     }
-    let shortcuts = store::load_app_shortcut_settings_sqlx(pool).await?;
     let now = Utc::now().to_rfc3339();
     let mut overrides = Vec::new();
     for shortcut in shortcuts {

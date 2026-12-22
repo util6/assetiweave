@@ -10,6 +10,8 @@ pub mod web_bridge;
 pub mod error;
 pub mod prelude;
 pub mod service;
+pub mod settings;
+pub mod task_retry;
 pub use service::AppService;
 
 pub use error::{AppError, AppResult};

@@ -17,6 +17,7 @@
 
 use crate::backend::application::prelude::*;
 use crate::backend::domain::conversations::conversation_id_fragment;
+use crate::backend::domain::system::ports::MemoryReferencePort;
 use crate::backend::store::delete_conversation_sessions_cascade_sqlx;
 use sqlx::SqlitePool;
 
@@ -160,7 +161,10 @@ impl AppService {
         }
 
         let effective_dry_run = params.dry_run || !params.confirm;
-        let memory_references = self.memory_session_reference_index().await?;
+        let memory_references = self
+            .referenced_session_ids()
+            .await
+            .map_err(AppError::from)?;
 
         let (mut resolved, mut not_found, mode, requested_categories) = if !session_ids.is_empty() {
             let (resolved, not_found) = self

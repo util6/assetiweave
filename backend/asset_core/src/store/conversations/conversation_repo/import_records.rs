@@ -178,7 +178,6 @@ impl RecentConversationSessionRecordRow {
             last_activity_at: self.last_activity_at,
             cwd: self.cwd,
             source_agent: self.source_agent,
-            recent_events: Vec::new(),
         })
     }
 }
