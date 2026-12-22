@@ -258,4 +258,33 @@ describe("AccountModelManagerPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "验证模型" }));
     expect(onVerifyModel).toHaveBeenCalledWith("gpt-6-astra");
   });
+
+  it("renders persisted model verification records and badges after reload", () => {
+    renderPanel(
+      buildRow({
+        modelVerifications: {
+          "gpt-6-astra": {
+            verified: true,
+            checked_at: "2026-12-22T01:00:00Z",
+            elapsed_ms: 310,
+            session_deleted: true,
+          },
+          "gpt-6-mini": {
+            verified: false,
+            checked_at: "2026-12-22T01:05:00Z",
+            elapsed_ms: 190,
+            error_code: "model_not_found",
+            diagnostic: "model unavailable",
+          },
+        },
+      }),
+      { onVerifyModel: vi.fn() },
+    );
+
+    expect(screen.getByText("已实测")).toBeTruthy();
+    expect(screen.getByText("实测失败")).toBeTruthy();
+    expect(screen.getByText("实测通过")).toBeTruthy();
+    expect(screen.getByText(/耗时 310 ms/)).toBeTruthy();
+    expect(screen.getByText(/上次实测/)).toBeTruthy();
+  });
 });

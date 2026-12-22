@@ -83,6 +83,7 @@ fn provider_status_snapshot_roundtrips_json_and_generates_schema() {
         account_identifier: Some("dev@example.com".to_string()),
         version: Some("0.50.0".to_string()),
         probed_version: Some("0.50.0".to_string()),
+        probed_config_fingerprint: None,
         capabilities: ProviderCapabilities {
             probe_state: CapabilityProbeState::Confirmed,
             supports_streaming: true,
@@ -99,6 +100,10 @@ fn provider_status_snapshot_roundtrips_json_and_generates_schema() {
         checked_at: Utc::now(),
         error_code: None,
         message: None,
+        retryable: None,
+        cooldown_until: None,
+        model_verifications: std::collections::BTreeMap::new(),
+        last_probe_session: None,
     };
 
     let json = serde_json::to_string(&snapshot).expect("serialize snapshot");

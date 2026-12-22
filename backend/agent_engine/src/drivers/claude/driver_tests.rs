@@ -148,7 +148,12 @@ async fn passive_probe_reads_the_version_without_opening_a_session() {
         .expect("status");
     assert!(status.available);
     assert!(status.installed);
-    assert_eq!(status.state, ProviderHealthState::Ready);
+    assert_eq!(status.state, ProviderHealthState::Warning);
+    assert_eq!(
+        status.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::Unprobed
+    );
+    assert_eq!(status.probed_version, None);
     assert_eq!(status.version.as_deref(), Some("2.0.0"));
     assert!(status.usage_limits.is_none());
 }

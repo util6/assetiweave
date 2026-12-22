@@ -189,8 +189,9 @@ const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Result of one two-phase active probe.
 struct ActiveProbeOutcome {
-    models: Vec<ModelDescriptor>,
+    models: Result<Vec<ModelDescriptor>, ProviderError>,
     handshake: CapabilityProbe,
+    receipt: agent_contracts::ProbeSessionReceipt,
 }
 
 /// Independent short deadline for the discovery teardown `session/delete`.
@@ -282,7 +283,7 @@ impl ProviderAdapter for GenericAcpDriver {
         // proves the launch vector works and returns the dynamic model catalog.
         match self.run_active_probe(config).await {
             Ok(outcome) => {
-                snapshot.models = outcome.models;
+                snapshot.last_probe_session = Some(outcome.receipt);
                 // Handshake truth replaces the static placeholder; the static default must
                 // never survive an active probe.
                 snapshot.capabilities = outcome.handshake.capabilities;
@@ -290,12 +291,31 @@ impl ProviderAdapter for GenericAcpDriver {
                     .handshake
                     .probed_version
                     .or_else(|| snapshot.version.clone());
-                snapshot.auth_status = agent_contracts::ProviderAuthStatus::Authenticated;
-                snapshot.models_retained = false;
-                snapshot.state = ProviderHealthState::Ready;
-                snapshot.available = true;
-                snapshot.error_code = None;
-                snapshot.message = None;
+                match outcome.models {
+                    Ok(models) => {
+                        snapshot.models = models;
+                        snapshot.auth_status = agent_contracts::ProviderAuthStatus::Authenticated;
+                        snapshot.models_retained = false;
+                        snapshot.state = ProviderHealthState::Ready;
+                        snapshot.available = true;
+                        snapshot.error_code = None;
+                        snapshot.message = None;
+                        snapshot.retryable = None;
+                        snapshot.cooldown_until = None;
+                    }
+                    Err(error) => {
+                        snapshot.models.clear();
+                        snapshot.models_retained = false;
+                        snapshot.capabilities.probe_state =
+                            agent_contracts::CapabilityProbeState::Unprobed;
+                        snapshot.error_code = Some(error.error_code().to_string());
+                        snapshot.retryable = Some(error.is_retryable());
+                        snapshot.cooldown_until = error.resets_at();
+                        snapshot.state = ProviderHealthState::Error;
+                        snapshot.available = false;
+                        snapshot.message = Some(error.to_string());
+                    }
+                }
             }
             Err(error) => {
                 snapshot.models.clear();
@@ -309,8 +329,12 @@ impl ProviderAdapter for GenericAcpDriver {
                 if is_auth_error {
                     snapshot.auth_status = agent_contracts::ProviderAuthStatus::Unauthenticated;
                     snapshot.error_code = Some("auth_required".to_string());
+                    snapshot.retryable = Some(false);
+                    snapshot.cooldown_until = None;
                 } else {
                     snapshot.error_code = Some(error.error_code().to_string());
+                    snapshot.retryable = Some(error.is_retryable());
+                    snapshot.cooldown_until = error.resets_at();
                 }
                 snapshot.state = ProviderHealthState::Error;
                 snapshot.available = false;
@@ -324,7 +348,7 @@ impl ProviderAdapter for GenericAcpDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        Ok(self.run_active_probe(config).await?.models)
+        self.run_active_probe(config).await?.models
     }
 
     async fn open_session(
@@ -511,12 +535,22 @@ impl GenericAcpDriver {
             .connect_for_probe(config, parsed, plan, discovery_dir)
             .await?;
         let handshake = runtime.handshake().clone();
-        let models = discover_models_from_runtime(&runtime, &cwd).await;
+        let (models, native_session_id, session_deleted) =
+            discover_models_from_runtime(&runtime, &cwd).await?;
         runtime.close().await;
         runtime.wait_for_process_exit(PROCESS_EXIT_TIMEOUT).await;
+        let receipt = agent_contracts::ProbeSessionReceipt {
+            driver: config.driver.clone(),
+            instance_id: config.instance_id.clone(),
+            native_session_id,
+            origin: "active_probe".to_string(),
+            session_deleted,
+            created_at: chrono::Utc::now(),
+        };
         Ok(ActiveProbeOutcome {
-            models: models?,
+            models,
             handshake,
+            receipt,
         })
     }
 
@@ -571,10 +605,11 @@ impl GenericAcpDriver {
 async fn discover_models_from_runtime(
     runtime: &AcpSessionRuntime,
     cwd: &Path,
-) -> Result<Vec<ModelDescriptor>, ProviderError> {
+) -> Result<(Result<Vec<ModelDescriptor>, ProviderError>, String, bool), ProviderError> {
     let session = runtime
         .new_session_with_cold_start_retry(cwd.to_path_buf())
         .await?;
+    let native_session_id = session.session_id.to_string();
     let config_options = session.config_options.as_deref().unwrap_or(&[]);
     let models = models_from_config_options(config_options);
     if runtime.supports_session_close() {
@@ -586,19 +621,25 @@ async fn discover_models_from_runtime(
             );
         }
     }
+    let mut session_deleted = false;
     if runtime.supports_session_delete() {
-        if let Err(error) = runtime
+        match runtime
             .delete_session(session.session_id.clone(), SESSION_DELETE_TIMEOUT)
             .await
         {
-            tracing::warn!(
-                action = "generic_acp.discover_models.session_delete_warning",
-                error = %error,
-                "ACP discovery session could not be deleted from the agent's history"
-            );
+            Ok(deleted) => {
+                session_deleted = deleted;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    action = "generic_acp.discover_models.session_delete_warning",
+                    error = %error,
+                    "ACP discovery session could not be deleted from the agent's history"
+                );
+            }
         }
     }
-    models
+    Ok((models, native_session_id, session_deleted))
 }
 
 /// Maps ACP session config options onto model descriptors.

@@ -363,10 +363,12 @@ impl<'a> ProviderOperations<'a> {
         .map_err(map_error)?;
         let driver = effective_runtime_driver(&record.config);
         let models = self.models_for(&driver, Some(&snapshot));
-        Ok(ProviderModelsViewModel::from_parts(
+        Ok(ProviderModelsViewModel::from_parts_with_status(
             record.instance_id().as_str().to_string(),
             &driver,
             if refresh { "probe" } else { "cache" },
+            snapshot.connectivity_status().as_str(),
+            snapshot.models_retained,
             models,
         ))
     }

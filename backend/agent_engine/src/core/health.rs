@@ -42,7 +42,8 @@ pub fn passive_status(
     let state = if !config.enabled {
         ProviderHealthState::Disabled
     } else if available {
-        ProviderHealthState::Ready
+        // Passive checks never perform a live handshake or auth validation.
+        ProviderHealthState::Warning
     } else {
         ProviderHealthState::Error
     };
@@ -67,6 +68,7 @@ pub fn passive_status(
         account_identifier: config.account_identifier.clone(),
         version: None,
         probed_version: None,
+        probed_config_fingerprint: None,
         capabilities: ProviderCapabilities {
             probe_state: CapabilityProbeState::Unprobed,
             ..capabilities.clone()
@@ -77,6 +79,10 @@ pub fn passive_status(
         checked_at: Utc::now(),
         error_code: (!available).then(|| "provider_unavailable".to_string()),
         message,
+        retryable: None,
+        cooldown_until: None,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 

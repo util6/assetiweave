@@ -224,11 +224,16 @@ export function AccountModelManagerPanel({
               {connectivity.detail ? (
                 <span className="break-words">{connectivity.detail}</span>
               ) : null}
+              {connectivity.cooldownActive && row.cooldownUntil ? (
+                <span className="text-label-caps">
+                  限流冷却至 {formatCheckedAt(row.cooldownUntil)}
+                </span>
+              ) : null}
               {row.modelsRetained ? (
                 <span className="text-label-caps">
                   当前列表为历史缓存，非实时模型
                 </span>
-              ) : !connectivity.detail ? (
+              ) : !connectivity.detail && !connectivity.cooldownActive ? (
                 <span>账号连接异常，请重新刷新确认最新可用模型。</span>
               ) : null}
             </div>
@@ -282,6 +287,7 @@ export function AccountModelManagerPanel({
         entries={visiblePreferences}
         isUnprobed={isUnprobed}
         modelCount={modelCount}
+        modelVerifications={row.modelVerifications}
         models={visibleModels}
         onMove={move}
         onPatch={patchPreference}

@@ -155,6 +155,7 @@ impl ProviderAdapter for DummyAdapter {
             account_identifier: None,
             version: None,
             probed_version: None,
+            probed_config_fingerprint: None,
             capabilities: ProviderCapabilities::default(),
             models: Vec::new(),
             models_retained: false,
@@ -162,6 +163,10 @@ impl ProviderAdapter for DummyAdapter {
             checked_at: Utc::now(),
             error_code: None,
             message: None,
+            retryable: None,
+            cooldown_until: None,
+            model_verifications: Default::default(),
+            last_probe_session: None,
         })
     }
 

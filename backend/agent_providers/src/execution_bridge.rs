@@ -15,8 +15,8 @@ use agent_contracts::{
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
     EnsureThreadRequest, InstanceModelPreferences, ModelDescriptor, ModelSelection,
-    OpenSessionRequest, PermissionMode, ProviderAdapter, ProviderAuthStatus, ProviderInstanceId,
-    ProviderSession, ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
+    OpenSessionRequest, PermissionMode, ProviderAdapter, ProviderInstanceId, ProviderSession,
+    ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex as AsyncMutex;
@@ -128,6 +128,7 @@ impl AssetCoreExecutionBridge {
             .into_iter()
             .filter_map(|snapshot| {
                 let record = by_id.get(&snapshot.instance_id)?;
+                let connectivity = snapshot.connectivity_status();
                 Some(CachedTarget {
                     target_id: snapshot.instance_id.to_string(),
                     instance_id: Some(snapshot.instance_id.clone()),
@@ -137,9 +138,16 @@ impl AssetCoreExecutionBridge {
                         .display_name
                         .clone()
                         .unwrap_or_else(|| snapshot.instance_id.to_string()),
-                    available: snapshot.available && snapshot.enabled,
+                    available: snapshot.available
+                        && snapshot.enabled
+                        && !matches!(
+                            connectivity,
+                            agent_contracts::ConnectivityStatus::Disabled
+                                | agent_contracts::ConnectivityStatus::Error
+                                | agent_contracts::ConnectivityStatus::AuthRequired
+                        ),
                     installed: snapshot.installed,
-                    connected: snapshot.auth_status == ProviderAuthStatus::Authenticated,
+                    connected: connectivity == agent_contracts::ConnectivityStatus::Connected,
                     version: snapshot.version.clone(),
                     error_code: snapshot.error_code.clone(),
                     error: snapshot.message.clone(),
@@ -569,6 +577,11 @@ impl AssetCoreExecutionBridge {
                 failure_count: 0,
                 session_closed: Some(false),
                 session_deleted: None,
+                native_session_id: entry
+                    .binding
+                    .native_thread_id
+                    .clone()
+                    .or_else(|| Some(entry.binding.provider_thread_id.as_str().to_string())),
             });
         }
 
@@ -678,6 +691,14 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         // process is created, and a refused execution must never reach it.
         self.admit_capabilities(request.purpose, &record).await?;
         let observer = request.observer.clone();
+        let instance_id = record.config.instance_id.clone();
+        let is_restore_only = matches!(
+            request.mode,
+            AgentExecutionMode::Persistent {
+                restore_only: true,
+                ..
+            }
+        );
         let response = match &request.mode {
             AgentExecutionMode::OneShot => self.run_one_shot(&request, record, observer).await,
             AgentExecutionMode::Persistent {
@@ -696,6 +717,18 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
                 .await
             }
         };
+        match &response {
+            Ok(_) if !is_restore_only => {
+                let _ = self.service.record_runtime_recovery(&instance_id).await;
+            }
+            Err(AgentExecutionPortError::Provider(provider_error)) => {
+                let _ = self
+                    .service
+                    .record_runtime_failure(&instance_id, provider_error)
+                    .await;
+            }
+            _ => {}
+        }
         if let Err(error) = self.refresh_cache().await {
             let _ = error;
         }
@@ -759,11 +792,19 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         {
             Ok(snapshot) => {
                 let _ = self.refresh_cache().await;
+                let connectivity = snapshot.connectivity_status();
                 AgentAvailabilitySnapshot {
                     target_id: record.config.instance_id.to_string(),
-                    available: snapshot.available && snapshot.enabled,
+                    available: snapshot.available
+                        && snapshot.enabled
+                        && !matches!(
+                            connectivity,
+                            agent_contracts::ConnectivityStatus::Disabled
+                                | agent_contracts::ConnectivityStatus::Error
+                                | agent_contracts::ConnectivityStatus::AuthRequired
+                        ),
                     installed: snapshot.installed,
-                    connected: snapshot.auth_status == ProviderAuthStatus::Authenticated,
+                    connected: connectivity == agent_contracts::ConnectivityStatus::Connected,
                     version: snapshot.version,
                     error_code: snapshot.error_code,
                     error: snapshot.message,

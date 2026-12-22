@@ -1406,6 +1406,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "list_provider_runtimes",
         "list_provider_models",
         "check_provider_runtime",
+        "check_provider_runtimes",
         "verify_provider_instance_model",
         "list_account_usage_sources",
         "refresh_account_usage_sources",

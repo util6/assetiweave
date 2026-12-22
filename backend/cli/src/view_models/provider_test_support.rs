@@ -55,9 +55,15 @@ pub fn snapshot(
         account_identifier: Some("dev@example.test".to_string()),
         version: Some("1.0.0".to_string()),
         probed_version: None,
+        probed_config_fingerprint: None,
         capabilities: ProviderCapabilities {
             supports_streaming: true,
             supports_text_generation: true,
+            probe_state: if matches!(state, ProviderHealthState::Ready) {
+                agent_contracts::CapabilityProbeState::Confirmed
+            } else {
+                agent_contracts::CapabilityProbeState::Unprobed
+            },
             ..ProviderCapabilities::default()
         },
         models: vec![model("demo-model")],
@@ -66,6 +72,10 @@ pub fn snapshot(
         checked_at: Utc::now(),
         error_code: None,
         message: None,
+        retryable: None,
+        cooldown_until: None,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 

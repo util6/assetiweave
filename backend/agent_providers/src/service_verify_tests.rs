@@ -86,6 +86,9 @@ async fn execute_model_verification_runs_isolated_one_shot_and_reports_cleanup()
         .prepare_model_verification(&record.config.instance_id, "gpt-6-astra")
         .await
         .expect("prepare");
+    // Unprobed instance must not report static traceless capabilities as confirmed.
+    assert!(!prepared.supports_ephemeral_session);
+    assert!(!prepared.supports_native_session_delete);
     let result = service.execute_model_verification(prepared).await;
 
     assert!(result.verified);
@@ -93,8 +96,24 @@ async fn execute_model_verification_runs_isolated_one_shot_and_reports_cleanup()
     assert_eq!(result.requested_model, "gpt-6-astra");
     assert_eq!(result.response_preview.as_deref(), Some("OK"));
     assert_eq!(result.session_deleted, Some(true));
+    assert!(result.native_session_id.is_some());
     assert!(result.error_code.is_none());
     assert!(result.diagnostic.is_none());
+
+    // Verification outcome and session receipt are persisted on the status snapshot.
+    let snapshot = service
+        .status_snapshot(&record.config.instance_id)
+        .await
+        .expect("snapshot");
+    let persisted = snapshot
+        .model_verifications
+        .get("gpt-6-astra")
+        .expect("persisted verification record");
+    assert!(persisted.verified);
+    assert_eq!(persisted.session_deleted, Some(true));
+    let receipt = snapshot.last_probe_session.expect("probe session receipt");
+    assert_eq!(receipt.origin, "model_verification");
+    assert!(receipt.session_deleted);
 
     let open_req = adapter.last_open_request().expect("opened session");
     assert_eq!(

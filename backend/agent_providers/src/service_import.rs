@@ -255,8 +255,13 @@ impl ProviderService {
                     continue;
                 }
             };
+            let previous_fp = self.instance_config_fingerprint(&record.config);
             match self.materialize_imported_credential(&record, candidate) {
                 Ok(()) => {
+                    let next_fp = self.instance_config_fingerprint(&record.config);
+                    let _ = self
+                        .invalidate_status_if_config_changed(&instance_id, &previous_fp, &next_fp)
+                        .await;
                     if auto_probe {
                         report.probed.push(instance_id);
                     }

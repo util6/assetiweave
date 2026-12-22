@@ -18,6 +18,7 @@ pub mod account_import;
 pub mod acp_market;
 mod acp_market_catalog;
 pub mod bootstrap;
+pub mod config_fingerprint;
 pub mod coordinator;
 pub mod credentials;
 pub mod db;
@@ -91,7 +92,7 @@ pub use runtime::{
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{
-    apply_manual_plan_label, GatewayInstanceRequest, ModelVerificationResult,
+    apply_manual_plan_label, BatchRefreshItem, GatewayInstanceRequest, ModelVerificationResult,
     PreparedModelVerification, ProviderCredentialWrite, ProviderService, ProviderServiceOptions,
 };
 pub use service_parameters::{
@@ -108,10 +109,11 @@ pub use usage_source::{
 // desktop command surface can project status/model/instance data without taking
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
-    DriverKind, ExecutionCancellation, InstanceModelPreferences, ModelDescriptor, ModelPreference,
-    PortablePath, ProviderEnvVar, ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId,
-    ProviderStatusSnapshot, QuotaMode, RefreshPolicy, StorageLayout, UsageBalance,
-    UsageRefreshTrigger,
+    ConnectivityStatus, DriverKind, ExecutionCancellation, InstanceModelPreferences,
+    ModelDescriptor, ModelPreference, ModelVerificationRecord, PortablePath, ProbeSessionReceipt,
+    ProbeSessionSink, ProviderEnvVar, ProviderHealthState, ProviderInstanceConfig,
+    ProviderInstanceId, ProviderStatusSnapshot, QuotaMode, RefreshPolicy, StorageLayout,
+    UsageBalance, UsageRefreshTrigger,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 

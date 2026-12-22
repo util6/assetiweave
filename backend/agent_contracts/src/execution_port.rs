@@ -197,6 +197,9 @@ pub struct AgentExecutionCleanup {
     pub failure_count: usize,
     pub session_closed: Option<bool>,
     pub session_deleted: Option<bool>,
+    /// Native session/thread identifier owned by the upstream agent, when one was created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_session_id: Option<String>,
 }
 
 /// Zero-Tokio cooperative cancellation token shared across [`AgentExecutionPort`].
@@ -491,6 +494,22 @@ pub struct AgentBindingCandidate {
     /// missing sign-in). An unobserved instance stays `true` here and is excluded by
     /// [`Self::available`] plus the capability probe state instead.
     pub connected: bool,
+    /// Canonical 5-state connectivity verdict derived from the control-plane status snapshot.
+    #[serde(default)]
+    pub connectivity_status: crate::connectivity::ConnectivityStatus,
+    /// Structured error code from the latest snapshot, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    /// Human-readable diagnostic message from the latest snapshot, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+    /// True when `models` reflects retained historical cache rather than the latest refresh.
+    #[serde(default)]
+    pub models_retained: bool,
+    /// Active or recorded rate-limit cooldown expiry timestamp.
+    #[schemars(with = "Option<String>")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown_until: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(default)]
     pub capabilities: ProviderCapabilities,
     /// Model list with the instance's favourite-pinning and hidden filtering already applied.

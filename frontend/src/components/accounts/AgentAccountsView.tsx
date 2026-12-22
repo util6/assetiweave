@@ -168,12 +168,32 @@ export function AgentAccountsView({
     ? (rows.find((row) => row.instanceId === dialog.instanceId) ?? null)
     : null;
 
+  const visibleEnabledIds = useMemo(
+    () =>
+      groups
+        .flatMap((group) => group.rows)
+        .filter((row) => row.enabled)
+        .map((row) => row.instanceId),
+    [groups],
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <WorkspaceToolbarSlot>
         <AgentAccountsToolbar
+          batchProbeLabel={status === "attention" ? "探活待处理" : "批量探活"}
+          batchProbing={actions.busy.isBatchProbing()}
           brandFilter={brand}
           brandItems={brandItems}
+          onBatchProbe={
+            visibleEnabledIds.length > 0
+              ? () =>
+                  void actions.probeBatch({
+                    instanceIds: visibleEnabledIds,
+                    onlyAttention: status === "attention",
+                  })
+              : undefined
+          }
           onBrandChange={setBrand}
           onOpenEngineLedger={onOpenEngineLedger}
           onQueryChange={setQuery}
@@ -220,12 +240,26 @@ export function AgentAccountsView({
                 collapsed={Boolean(collapsed[group.brand])}
                 group={group}
                 key={group.brand}
+                onProbeGroup={
+                  group.enabledCount > 0
+                    ? () =>
+                        void actions.probeBatch({
+                          instanceIds: group.rows
+                            .filter((row) => row.enabled)
+                            .map((row) => row.instanceId),
+                          key: `group:${group.brand}`,
+                        })
+                    : undefined
+                }
                 onToggle={() =>
                   setCollapsed((current) => ({
                     ...current,
                     [group.brand]: !current[group.brand],
                   }))
                 }
+                probingGroup={actions.busy.isBatchProbing(
+                  `group:${group.brand}`,
+                )}
                 usageSources={usageSources.data ?? []}
               >
                 {viewMode === "grid" ? (

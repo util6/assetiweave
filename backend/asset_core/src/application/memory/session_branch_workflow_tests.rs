@@ -56,6 +56,11 @@ impl AgentExecutionPort for MockBranchAgentRuntime {
             enabled: true,
             available: true,
             connected: true,
+            connectivity_status: agent_contracts::ConnectivityStatus::Connected,
+            error_code: None,
+            error_message: None,
+            models_retained: false,
+            cooldown_until: None,
             capabilities: agent_contracts::ProviderCapabilities {
                 supports_text_generation: true,
                 supports_ephemeral_session: true,

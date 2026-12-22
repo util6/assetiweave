@@ -173,6 +173,30 @@ describe("resolveAccountConnectivity", () => {
 
     const warning = resolveAccountConnectivity(buildRow({ state: "warning" }));
     expect(warning.status).toBe("unverified");
+
+    const configChanged = resolveAccountConnectivity(
+      buildRow({
+        capabilities: { probe_state: "config_changed_needs_revalidation" },
+      }),
+    );
+    expect(configChanged.status).toBe("unverified");
+    expect(configChanged.label).toBe("配置已变");
+
+    const nowMs = Date.parse("2026-12-22T02:00:00Z");
+    const cooling = resolveAccountConnectivity(
+      buildRow({ cooldownUntil: "2026-12-22T02:05:00Z" }),
+      nowMs,
+    );
+    expect(cooling.status).toBe("error");
+    expect(cooling.label).toBe("冷却中");
+    expect(cooling.cooldownActive).toBe(true);
+
+    const expired = resolveAccountConnectivity(
+      buildRow({ cooldownUntil: "2026-12-22T01:59:00Z" }),
+      nowMs,
+    );
+    expect(expired.status).toBe("connected");
+    expect(expired.cooldownActive).toBe(false);
   });
 });
 

@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import type { AccountUsageSource } from "../../types/agentProviders";
 import type { AccountBrandGroup } from "./accountsModel";
 import { summarizeGroupConnectivity } from "./accountConnectivity";
@@ -17,13 +18,17 @@ export function AccountBrandGroupSection({
   children,
   collapsed,
   group,
+  onProbeGroup,
   onToggle,
+  probingGroup = false,
   usageSources,
 }: {
   children: ReactNode;
   collapsed: boolean;
   group: AccountBrandGroup;
+  onProbeGroup?: () => void;
   onToggle: () => void;
+  probingGroup?: boolean;
   usageSources: AccountUsageSource[];
 }) {
   const summary = summarizeGroupConnectivity(group.rows);
@@ -57,6 +62,32 @@ export function AccountBrandGroupSection({
           </span>
         </Button>
         <span className="flex flex-wrap items-center gap-3">
+          {onProbeGroup ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  disabled={probingGroup}
+                  onClick={onProbeGroup}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {probingGroup ? (
+                    <Loader2
+                      aria-hidden
+                      className="mr-1 size-3.5 animate-spin"
+                    />
+                  ) : (
+                    <RefreshCw aria-hidden className="mr-1 size-3.5" />
+                  )}
+                  探活本组
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                并发探活「{group.label}」下所有已启用账号
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
           <AccountEngineQuotaSummary
             brand={group.brand}
             sources={usageSources}

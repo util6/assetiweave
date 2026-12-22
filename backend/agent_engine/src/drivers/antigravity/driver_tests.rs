@@ -772,6 +772,10 @@ async fn active_probe_honours_handshake_truth_and_deletes_the_probe_session() {
     );
     assert!(status.capabilities.supports_native_session_delete);
     assert_eq!(transport.deleted(), vec!["native-1".to_string()]);
+    let receipt = status.last_probe_session.expect("probe receipt");
+    assert_eq!(receipt.origin, "active_probe");
+    assert_eq!(receipt.native_session_id, "native-1");
+    assert!(receipt.session_deleted);
 }
 
 #[tokio::test]
@@ -797,6 +801,10 @@ async fn active_probe_reports_no_traceless_execution_without_a_declared_delete()
     assert!(!status.capabilities.supports_ephemeral_session);
     assert!(!status.capabilities.supports_native_session_delete);
     assert!(transport.deleted().is_empty());
+    let receipt = status.last_probe_session.expect("probe receipt");
+    assert_eq!(receipt.origin, "active_probe");
+    assert_eq!(receipt.native_session_id, "native-1");
+    assert!(!receipt.session_deleted);
 }
 
 #[tokio::test]

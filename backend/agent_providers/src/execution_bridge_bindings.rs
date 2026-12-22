@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use agent_contracts::{
-    AgentBindingCandidate, AgentBindingQuotaSummary, ModelDescriptor, ProviderAuthStatus,
+    AgentBindingCandidate, AgentBindingQuotaSummary, ConnectivityStatus, ModelDescriptor,
     ProviderInstanceId, StorageLayout,
 };
 
@@ -137,6 +137,7 @@ impl AssetCoreExecutionBridge {
                         &prefs,
                     );
                 let facts = facts.get(&snapshot.instance_id);
+                let connectivity = snapshot.connectivity_status();
                 AgentBindingCandidate {
                     target_id: snapshot.instance_id.to_string(),
                     provider_instance_id: Some(snapshot.instance_id.clone()),
@@ -155,20 +156,24 @@ impl AssetCoreExecutionBridge {
                         == Some(&snapshot.instance_id),
                     quota_summary: quotas.get(&snapshot.instance_id).cloned(),
                     enabled: snapshot.enabled,
-                    available: snapshot.available && snapshot.enabled,
-                    // Deliberately **not** `== Authenticated`, and deliberately different from
-                    // `execution_bridge.rs`. Only `claude` / `codex` / `antigravity` ever assign
-                    // an auth status; `generic_acp`, `opencode` and `codebuddy` have no such
-                    // assignment anywhere in this workspace, so their snapshot keeps the
-                    // control plane's `Unknown` default. A strict comparison would therefore
-                    // exclude OpenCode, CodeBuddy and every custom ACP runtime from the
-                    // binding candidates **permanently**, which no amount of probing could
-                    // ever repair. "Probe-confirmed" is not this field's job: it is carried by
-                    // `admission.allowed` in `asset_core`, and an instance that was never
-                    // observed never reaches the net list in the first place. What this field
-                    // must express is the one thing a snapshot can actually prove — the
-                    // account explicitly reported itself signed out.
-                    connected: snapshot.auth_status != ProviderAuthStatus::Unauthenticated,
+                    available: snapshot.enabled
+                        && snapshot.available
+                        && !matches!(
+                            connectivity,
+                            ConnectivityStatus::Error | ConnectivityStatus::Disabled
+                        ),
+                    // Driven by the single canonical `connectivity_status`: explicit auth failure
+                    // (`AuthRequired`) or disabled reports `false`; `Unverified` stays `true` here
+                    // so the binding view classifies it as `unconfirmed` rather than `disconnected`.
+                    connected: !matches!(
+                        connectivity,
+                        ConnectivityStatus::AuthRequired | ConnectivityStatus::Disabled
+                    ),
+                    connectivity_status: connectivity,
+                    error_code: snapshot.error_code.clone(),
+                    error_message: snapshot.message.clone(),
+                    models_retained: snapshot.models_retained,
+                    cooldown_until: snapshot.cooldown_until,
                     capabilities: snapshot.capabilities.clone(),
                     models,
                     default_model: facts.and_then(|facts| facts.default_model.clone()),

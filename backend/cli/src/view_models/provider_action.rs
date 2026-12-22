@@ -4,8 +4,8 @@
 //! 下一步可照抄命令，JSON 模式字段稳定、不带任何提示噪音。
 
 use super::provider::{
-    auth_label, context_label, health_label, models_json, runtime_json, status_tone,
-    ProviderModelView, ProviderRuntimeView,
+    auth_label, connectivity_label, context_label, health_label, models_json, runtime_json,
+    status_tone, ProviderModelView, ProviderRuntimeView,
 };
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit;
@@ -211,9 +211,12 @@ pub struct ProviderCheckItemView {
     pub id: String,
     pub driver: String,
     pub status: String,
+    pub connectivity: String,
     pub auth_status: String,
     pub installed: bool,
     pub version: Option<String>,
+    pub models_retained: bool,
+    pub cooldown_until: Option<String>,
     pub error_code: Option<String>,
     pub message: Option<String>,
 }
@@ -224,9 +227,12 @@ impl ProviderCheckItemView {
             id: snapshot.instance_id.as_str().to_string(),
             driver: snapshot.driver.as_str().to_string(),
             status: health_label(snapshot.state).to_string(),
+            connectivity: connectivity_label(snapshot.connectivity_status()).to_string(),
             auth_status: auth_label(snapshot.auth_status).to_string(),
             installed: snapshot.installed,
             version: snapshot.version.clone(),
+            models_retained: snapshot.models_retained,
+            cooldown_until: snapshot.cooldown_until.map(|at| at.to_rfc3339()),
             error_code: snapshot.error_code.clone(),
             message: snapshot.message.clone(),
         }
@@ -237,9 +243,12 @@ impl ProviderCheckItemView {
             "id": self.id,
             "driver": self.driver,
             "status": self.status,
+            "connectivity": self.connectivity,
             "authStatus": self.auth_status,
             "installed": self.installed,
             "version": self.version,
+            "modelsRetained": self.models_retained,
+            "cooldownUntil": self.cooldown_until,
             "errorCode": self.error_code,
             "message": self.message,
         })
@@ -267,7 +276,7 @@ impl ProviderCheckViewModel {
     fn healthy(&self) -> usize {
         self.items
             .iter()
-            .filter(|item| item.status == "ready")
+            .filter(|item| item.connectivity == "connected")
             .count()
     }
 }
@@ -331,20 +340,36 @@ pub struct ProviderModelsViewModel {
     pub driver: String,
     /// `cache` (default) or `probe` (`--refresh`).
     pub source: &'static str,
+    pub connectivity: String,
+    pub models_retained: bool,
     pub models: Vec<ProviderModelView>,
 }
 
 impl ProviderModelsViewModel {
+    #[cfg(test)]
     pub fn from_parts(
         id: String,
         driver: &DriverKind,
         source: &'static str,
         models: Vec<ModelDescriptor>,
     ) -> Self {
+        Self::from_parts_with_status(id, driver, source, "unverified", false, models)
+    }
+
+    pub fn from_parts_with_status(
+        id: String,
+        driver: &DriverKind,
+        source: &'static str,
+        connectivity: &str,
+        models_retained: bool,
+        models: Vec<ModelDescriptor>,
+    ) -> Self {
         Self {
             id,
             driver: driver.as_str().to_string(),
             source,
+            connectivity: connectivity.to_string(),
+            models_retained,
             models: models
                 .iter()
                 .map(ProviderModelView::from_descriptor)
@@ -380,10 +405,17 @@ impl Renderable for ProviderModelsViewModel {
         writeln!(w, "{table}")?;
         writeln!(
             w,
-            "Total: {} models (source: {})",
+            "Total: {} models (source: {}, connectivity: {})",
             self.models.len(),
-            self.source
+            self.source,
+            self.connectivity
         )?;
+        if self.models_retained {
+            writeln!(
+                w,
+                "Warning: showing retained historical model cache; live refresh has not succeeded."
+            )?;
+        }
         writeln!(
             w,
             "{}",
@@ -396,6 +428,8 @@ impl Renderable for ProviderModelsViewModel {
             "id": self.id,
             "driver": self.driver,
             "source": self.source,
+            "connectivity": self.connectivity,
+            "modelsRetained": self.models_retained,
             "count": self.models.len(),
             "models": models_json(&self.models),
         })

@@ -14,7 +14,7 @@
 use agent_contracts::{
     admission_for_purpose, AgentBindingCandidate, AgentBindingQuotaSummary, AiBindingRepairReason,
     AiBusinessBinding, AiBusinessSlot, Capability, CapabilityAdmission, CapabilityProbeState,
-    ProviderInstanceId,
+    ConnectivityStatus, ProviderInstanceId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,12 @@ pub struct AiBindingCandidateView {
     pub available: bool,
     /// The control plane holds no positive evidence that this instance is disconnected.
     pub connected: bool,
+    /// Canonical 5-state connectivity verdict from the control plane.
+    pub connectivity_status: ConnectivityStatus,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub models_retained: bool,
+    pub cooldown_until: Option<String>,
     pub probe_state: CapabilityProbeState,
     /// True only when this instance may be selected for this slot.
     pub selectable: bool,
@@ -210,12 +216,18 @@ pub fn candidate_view(
         enabled: candidate.enabled,
         available: candidate.available,
         connected: candidate.connected,
+        connectivity_status: candidate.connectivity_status,
+        error_code: candidate.error_code.clone(),
+        error_message: candidate.error_message.clone(),
+        models_retained: candidate.models_retained,
+        cooldown_until: candidate.cooldown_until.map(|value| value.to_rfc3339()),
         probe_state: candidate.capabilities.probe_state,
-        // The net-list gate: enabled, reachable, connected **and** admitted for this slot.
-        // `admission.allowed` already carries「已探活确认」and「满足必需能力」.
+        // The net-list gate: enabled, reachable, connected, canonically dispatch-ready **and**
+        // admitted for this slot.
         selectable: candidate.enabled
             && candidate.available
             && candidate.connected
+            && candidate.connectivity_status.is_dispatch_ready()
             && admission.allowed,
         missing_capabilities: admission
             .missing
@@ -357,16 +369,16 @@ fn diagnose(
     if !candidate.enabled {
         return (Some(AiBindingRepairReason::InstanceDisabled), Vec::new());
     }
-    if !candidate.available {
+    if candidate.connectivity_status == ConnectivityStatus::Error || !candidate.available {
         return (Some(AiBindingRepairReason::InstanceUnavailable), Vec::new());
     }
     // A bound account that explicitly reported itself unauthenticated is just as unusable as
     // an uninstalled one — and just as ineligible for silent substitution.
-    if !candidate.connected {
+    if candidate.connectivity_status == ConnectivityStatus::AuthRequired || !candidate.connected {
         return (Some(AiBindingRepairReason::InstanceUnavailable), Vec::new());
     }
     let admission = candidate_admission(slot, candidate);
-    if admission.unconfirmed {
+    if admission.unconfirmed || candidate.connectivity_status == ConnectivityStatus::Unverified {
         return (
             Some(AiBindingRepairReason::CapabilityUnconfirmed),
             Vec::new(),

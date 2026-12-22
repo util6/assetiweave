@@ -7,6 +7,7 @@ import { providerKeys } from "../../app/query/providerQueries";
 import { notify } from "../../store/notifications/notificationStore";
 import {
   checkProviderRuntime,
+  checkProviderRuntimes,
   deleteProviderInstance,
   refreshAccountUsageSource,
   setDriverDefaultInstance,
@@ -80,7 +81,11 @@ export function useAccountActions() {
   }, []);
 
   const run = useCallback(
-    async (key: string, action: () => Promise<void>, successMessage?: string) => {
+    async (
+      key: string,
+      action: () => Promise<void>,
+      successMessage?: string,
+    ) => {
       setBusyAction(key);
       try {
         await action();
@@ -107,6 +112,30 @@ export function useAccountActions() {
         setBusyAction(null);
         notify.error(toMessage(cause), {
           dedupeKey: `accounts:probe:${instanceId}:error`,
+        });
+      }
+    },
+    [trackSubmittedTask],
+  );
+
+  const probeBatch = useCallback(
+    async (options?: {
+      instanceIds?: string[];
+      onlyAttention?: boolean;
+      key?: string;
+    }) => {
+      const lockKey = options?.key ? `probe:${options.key}` : "probe:batch";
+      setBusyAction(lockKey);
+      try {
+        const task = await checkProviderRuntimes({
+          instanceIds: options?.instanceIds,
+          onlyAttention: options?.onlyAttention,
+        });
+        trackSubmittedTask(lockKey, task);
+      } catch (cause) {
+        setBusyAction(null);
+        notify.error(toMessage(cause), {
+          dedupeKey: `accounts:${lockKey}:error`,
         });
       }
     },
@@ -298,6 +327,7 @@ export function useAccountActions() {
   const busy = useMemo(
     () => ({
       action: busyAction,
+      isBatchProbing: (key = "batch") => busyAction === `probe:${key}`,
       isProbing: (instanceId: string) => busyAction === probeKey(instanceId),
       isVerifying: (instanceId: string) => busyAction === verifyKey(instanceId),
       isRefreshingQuota: (instanceId: string) =>
@@ -327,6 +357,7 @@ export function useAccountActions() {
     invalidate,
     nonVerifyTaskFor,
     probe,
+    probeBatch,
     refreshQuota,
     remove,
     saveAndProbe,

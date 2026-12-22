@@ -57,6 +57,11 @@ export function RuntimeCapabilityMatrix({
           本机运行时版本已变更，旧版本的能力结论不再可信；重新探活后即可自动点亮新能力。
         </p>
       ) : null}
+      {probeState === "config_changed_needs_revalidation" ? (
+        <p className="mt-2 rounded-xl border border-status-update/30 bg-status-update/10 px-3 py-2 text-body-sm text-status-update">
+          连接配置或凭据已变更，旧的能力结论与模型验证结果已失效；重新探活后即可恢复。
+        </p>
+      ) : null}
 
       <div className="mt-3 flex flex-col gap-3">
         {matrix.map((entry) => (

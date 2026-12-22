@@ -118,7 +118,10 @@ function verdictFor(
   // A driver-declared item has no protocol declaration to confirm, so it can never read as
   //「已探活确认」— not even after a successful handshake.
   if (source === "driver") return "driver_declared";
-  if (probeState === "version_changed_needs_revalidation") {
+  if (
+    probeState === "version_changed_needs_revalidation" ||
+    probeState === "config_changed_needs_revalidation"
+  ) {
     return "needs_revalidation";
   }
   if (probeState !== "confirmed") return "unconfirmed";
@@ -184,6 +187,8 @@ export function probeStateLabel(probeState: CapabilityProbeState): string {
       return "已探活确认";
     case "version_changed_needs_revalidation":
       return "版本已变更 · 待重验";
+    case "config_changed_needs_revalidation":
+      return "配置已变更 · 待重验";
     default:
       return "待探活确认";
   }
@@ -231,6 +236,7 @@ export function probeStateTone(
     case "confirmed":
       return "create";
     case "version_changed_needs_revalidation":
+    case "config_changed_needs_revalidation":
       return "update";
     default:
       return "neutral";

@@ -151,13 +151,14 @@ fn auth_class_probe_failures_land_in_error_with_a_message() {
     let auth = protocol_error("Not authenticated");
     assert_eq!(probe_failure_state(&auth), ProviderHealthState::Error);
     assert!(auth.to_string().contains("Not authenticated"));
-    // The explicit `requiresOpenaiAuth` branch stays a warning: the runtime is installed.
+    // Explicit `AuthRequired` also lands in `Error` with `auth_status = Unauthenticated` at the
+    // probe boundary so every driver shares one canonical error verdict.
     assert_eq!(
         probe_failure_state(&ProviderError::AuthRequired {
             message: "Codex CLI is not authenticated".to_string(),
             requires_sign_in: true,
         }),
-        ProviderHealthState::Warning
+        ProviderHealthState::Error
     );
 }
 

@@ -186,17 +186,21 @@ fn zip_executable(rel_path: &str, script: &[u8]) -> Vec<u8> {
 /// `provider check` performs an honest handshake (`initialize` + `session/new`) so a stub
 /// that only echoes can never reach `ready`. Reuse the engine fixture instead of keeping a
 /// second, hand-rolled protocol implementation in the CLI tests.
-fn fake_acp_agent_script() -> Vec<u8> {
+fn fake_acp_agent_script(version: &str) -> Vec<u8> {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../agent_engine/test-fixtures/fake-acp-agent.mjs");
-    let body = std::fs::read(&fixture).unwrap_or_else(|error| {
+    let body = std::fs::read_to_string(&fixture).unwrap_or_else(|error| {
         panic!(
             "cannot read the fake ACP agent at {}: {error}",
             fixture.display()
         )
     });
+    let versioned = body.replace(
+        r#"agentInfo: { name: "assetiweave-fake-acp", version: "1" }"#,
+        &format!(r#"agentInfo: {{ name: "assetiweave-fake-acp", version: "{version}" }}"#),
+    );
     let mut script = b"#!/usr/bin/env node\n".to_vec();
-    script.extend_from_slice(&body);
+    script.extend_from_slice(versioned.as_bytes());
     script
 }
 
@@ -319,7 +323,7 @@ async fn end_to_end_provider_lifecycle_and_doorbell() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = temp.path();
 
-    let zip_v1 = zip_executable("bin/mock-acp", &fake_acp_agent_script());
+    let zip_v1 = zip_executable("bin/mock-acp", &fake_acp_agent_script("1.0.0"));
     let server = MockRegistryServer::start("mock-acp-1.0.0.zip", zip_v1, "1.0.0");
     let market_url = server.url("registry.json");
 
@@ -431,7 +435,7 @@ async fn end_to_end_provider_lifecycle_and_doorbell() {
     assert_eq!(models["id"], AGENT_ID);
 
     // 4. Upgrade to 1.1.0
-    let zip_v2 = zip_executable("bin/mock-acp", &fake_acp_agent_script());
+    let zip_v2 = zip_executable("bin/mock-acp", &fake_acp_agent_script("1.1.0"));
     server.publish_version("mock-acp-1.1.0.zip", zip_v2, "1.1.0");
     let upgraded = run_json_ok(
         home,

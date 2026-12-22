@@ -6,12 +6,12 @@
  * - `capabilities.probe_state` / `modelsRetained` / `models`
  */
 import type {
+  AccountConnectivityStatus,
   ProviderModelDescriptor,
   ProviderRuntimeRow,
 } from "../../types/agentProviders";
 
-export type AccountConnectivityStatus =
-  "connected" | "unverified" | "auth_required" | "error" | "disabled";
+export type { AccountConnectivityStatus };
 
 export type AccountConnectivityTone =
   "create" | "update" | "remove" | "neutral";
@@ -25,6 +25,8 @@ export interface AccountConnectivity {
   discoveredModelCount: number;
   /** 后端标记本次展示的是上次探活保留的历史缓存，而非当前刷新结果。 */
   isStaleModelsCache: boolean;
+  /** 存在尚未过期的限流冷却截止时间。 */
+  cooldownActive: boolean;
   /** 整合 `errorCode` 与 `message` 的单行诊断文本。 */
   detail: string | null;
 }
@@ -35,6 +37,15 @@ export interface GroupConnectivitySummary {
   unverifiedCount: number;
   enabledCount: number;
   totalCount: number;
+}
+
+export function isCooldownActive(
+  cooldownUntil: string | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (!cooldownUntil) return false;
+  const parsed = Date.parse(cooldownUntil);
+  return Number.isFinite(parsed) && parsed > nowMs;
 }
 
 function formatDiagnostic(
@@ -60,7 +71,10 @@ export function visibleModelsForAccount(
   return row.models;
 }
 
-/** 解析单账号的五态连通语义。 */
+/**
+ * 解析单账号的五态连通语义。
+ * 与 Rust 权威派生 `ProviderStatusSnapshot::connectivity_status_at` 保持逐分支一致。
+ */
 export function resolveAccountConnectivity(
   row: Pick<
     ProviderRuntimeRow,
@@ -73,7 +87,9 @@ export function resolveAccountConnectivity(
     | "message"
     | "models"
     | "modelsRetained"
+    | "cooldownUntil"
   >,
+  nowMs = Date.now(),
 ): AccountConnectivity {
   const probeState = row.capabilities.probe_state ?? "unprobed";
   const discoveredModels =
@@ -82,15 +98,17 @@ export function resolveAccountConnectivity(
       : row.models.filter((model) => !model.is_custom);
   const detail = formatDiagnostic(row.errorCode, row.message);
   const isStaleModelsCache = Boolean(row.modelsRetained);
+  const cooldownActive = isCooldownActive(row.cooldownUntil, nowMs);
 
   const base = {
     discoveredModels,
     discoveredModelCount: discoveredModels.length,
     isStaleModelsCache,
+    cooldownActive,
     detail,
   };
 
-  if (!row.enabled) {
+  if (!row.enabled || row.state === "disabled") {
     return {
       ...base,
       status: "disabled",
@@ -111,7 +129,16 @@ export function resolveAccountConnectivity(
     };
   }
 
-  if (row.state === "error" || Boolean(row.errorCode)) {
+  if (cooldownActive) {
+    return {
+      ...base,
+      status: "error",
+      tone: "remove",
+      label: "冷却中",
+    };
+  }
+
+  if (row.state === "error" || !row.available || Boolean(row.errorCode)) {
     return {
       ...base,
       status: "error",
@@ -133,7 +160,12 @@ export function resolveAccountConnectivity(
     ...base,
     status: "unverified",
     tone: "update",
-    label: "待探活",
+    label:
+      probeState === "config_changed_needs_revalidation"
+        ? "配置已变"
+        : probeState === "version_changed_needs_revalidation"
+          ? "待重验"
+          : "待探活",
   };
 }
 
@@ -150,7 +182,9 @@ export function summarizeGroupConnectivity(
     | "message"
     | "models"
     | "modelsRetained"
+    | "cooldownUntil"
   >[],
+  nowMs = Date.now(),
 ): GroupConnectivitySummary {
   let connectedCount = 0;
   let issueCount = 0;
@@ -159,7 +193,7 @@ export function summarizeGroupConnectivity(
 
   for (const row of rows) {
     if (row.enabled) enabledCount += 1;
-    const status = resolveAccountConnectivity(row).status;
+    const status = resolveAccountConnectivity(row, nowMs).status;
     if (status === "connected") connectedCount += 1;
     else if (status === "auth_required" || status === "error") issueCount += 1;
     else if (status === "unverified") unverifiedCount += 1;

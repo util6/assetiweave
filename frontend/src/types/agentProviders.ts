@@ -75,7 +75,31 @@ export interface ProviderUsageLimitsSnapshot {
  * 版本」。门控与展示都必须读这个状态，而不是按驱动名分支。
  */
 export type CapabilityProbeState =
-  "unprobed" | "confirmed" | "version_changed_needs_revalidation";
+  | "unprobed"
+  | "confirmed"
+  | "version_changed_needs_revalidation"
+  | "config_changed_needs_revalidation";
+
+export type AccountConnectivityStatus =
+  "connected" | "unverified" | "auth_required" | "error" | "disabled";
+
+export interface ModelVerificationRecord {
+  verified: boolean;
+  checked_at: string;
+  elapsed_ms: number;
+  error_code?: string | null;
+  diagnostic?: string | null;
+  session_deleted?: boolean | null;
+}
+
+export interface ProbeSessionReceipt {
+  driver: string;
+  instance_id: string;
+  native_session_id: string;
+  origin: string;
+  session_deleted: boolean;
+  created_at: string;
+}
 
 export type ProviderPermissionMode =
   "supervised" | "auto_accept_edits" | "auto" | "full_access";
@@ -138,6 +162,8 @@ export interface ProviderStatusSnapshot {
   version?: string | null;
   /** 能力快照被确认时对应的运行时版本；与 `version` 不一致即需重验。 */
   probed_version?: string | null;
+  /** 连接关键配置的确定性指纹；与当前配置不一致即需重验。 */
+  probed_config_fingerprint?: string | null;
   capabilities?: ProviderCapabilities;
   models?: ProviderModelDescriptor[];
   models_retained?: boolean;
@@ -145,6 +171,10 @@ export interface ProviderStatusSnapshot {
   checked_at: string;
   error_code?: string | null;
   message?: string | null;
+  retryable?: boolean | null;
+  cooldown_until?: string | null;
+  model_verifications?: Record<string, ModelVerificationRecord>;
+  last_probe_session?: ProbeSessionReceipt | null;
 }
 
 /** 脱敏后的环境变量行：敏感行的 `value` 恒为空串，仅以 `hasSecret` 表示「已存值」。 */
@@ -260,6 +290,7 @@ export interface ModelVerificationResult {
   elapsedMs: number;
   responsePreview: string | null;
   sessionDeleted: boolean | null;
+  nativeSessionId?: string | null;
   errorCode: string | null;
   diagnostic: string | null;
 }
@@ -315,6 +346,9 @@ export interface ProviderRuntimeRow {
   checkedAt: string | null;
   message: string | null;
   errorCode: string | null;
+  cooldownUntil?: string | null;
+  modelVerifications?: Record<string, ModelVerificationRecord>;
+  lastProbeSession?: ProbeSessionReceipt | null;
   managedDir: string | null;
   binaryPath: string | null;
   launchArgs: string[];

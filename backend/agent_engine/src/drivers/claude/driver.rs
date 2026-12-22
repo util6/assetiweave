@@ -402,13 +402,17 @@ async fn run_probe(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn unavailable_status(
     config: &ProviderInstanceConfig,
     installed: bool,
     version: Option<String>,
     auth_status: ProviderAuthStatus,
     state: ProviderHealthState,
+    error_code: Option<String>,
     message: String,
+    retryable: Option<bool>,
+    cooldown_until: Option<chrono::DateTime<chrono::Utc>>,
 ) -> ProviderStatusSnapshot {
     ProviderStatusSnapshot {
         instance_id: config.instance_id.clone(),
@@ -422,13 +426,18 @@ fn unavailable_status(
         account_identifier: config.account_identifier.clone(),
         version,
         probed_version: None,
-        capabilities: claude_capabilities(),
+        probed_config_fingerprint: None,
+        capabilities: ProviderCapabilities::default(),
         models: Vec::new(),
         models_retained: false,
         usage_limits: None,
         checked_at: chrono::Utc::now(),
-        error_code: Some("claude_unavailable".to_string()),
+        error_code,
         message: Some(message),
+        retryable,
+        cooldown_until,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 
@@ -457,7 +466,10 @@ impl ProviderAdapter for ClaudeDriver {
                 None,
                 ProviderAuthStatus::Unknown,
                 ProviderHealthState::Disabled,
+                None,
                 "Claude instance is disabled.".to_string(),
+                None,
+                None,
             ));
         }
         let layout = self.layout(config)?;
@@ -471,7 +483,10 @@ impl ProviderAdapter for ClaudeDriver {
                     None,
                     ProviderAuthStatus::Unknown,
                     ProviderHealthState::Error,
+                    Some(error.error_code().to_string()),
                     error.to_string(),
+                    Some(error.is_retryable()),
+                    error.resets_at(),
                 ))
             }
         };
@@ -492,56 +507,109 @@ impl ProviderAdapter for ClaudeDriver {
                 enabled: true,
                 installed: true,
                 available: true,
-                state: ProviderHealthState::Ready,
+                // Passive probe never handshakes or verifies credentials.
+                state: ProviderHealthState::Warning,
                 auth_status,
                 account_identifier: config.account_identifier.clone(),
-                version: version.clone(),
-                probed_version: version.clone(),
-                capabilities: declared_capabilities(version.as_deref()),
+                version,
+                probed_version: None,
+                probed_config_fingerprint: None,
+                capabilities: ProviderCapabilities::default(),
                 models: Vec::new(),
                 models_retained: false,
                 usage_limits: None,
                 checked_at: chrono::Utc::now(),
                 error_code: None,
                 message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
             });
         }
 
         match run_probe(self, config, true).await {
-            Ok(probe) => Ok(ProviderStatusSnapshot {
-                instance_id: config.instance_id.clone(),
-                driver: DriverKind::Claude,
-                display_name: config.display_name.clone(),
-                enabled: true,
-                installed: true,
-                available: true,
-                state: ProviderHealthState::Ready,
-                auth_status: if probe.authenticated {
-                    ProviderAuthStatus::Authenticated
+            Ok(probe) => {
+                if !probe.authenticated
+                    && probe.models.is_empty()
+                    && auth_status == ProviderAuthStatus::Unknown
+                {
+                    return Ok(unavailable_status(
+                        config,
+                        true,
+                        probe.version.or(version),
+                        ProviderAuthStatus::Unauthenticated,
+                        ProviderHealthState::Error,
+                        Some("auth_required".to_string()),
+                        "Claude Code is not authenticated and advertised no models.".to_string(),
+                        Some(false),
+                        None,
+                    ));
+                }
+                Ok(ProviderStatusSnapshot {
+                    instance_id: config.instance_id.clone(),
+                    driver: DriverKind::Claude,
+                    display_name: config.display_name.clone(),
+                    enabled: true,
+                    installed: true,
+                    available: true,
+                    state: ProviderHealthState::Ready,
+                    auth_status: if probe.authenticated {
+                        ProviderAuthStatus::Authenticated
+                    } else {
+                        auth_status
+                    },
+                    account_identifier: config.account_identifier.clone(),
+                    capabilities: declared_capabilities(
+                        probe.version.as_deref().or(version.as_deref()),
+                    ),
+                    probed_version: probe.version.clone().or_else(|| version.clone()),
+                    probed_config_fingerprint: None,
+                    version: probe.version.clone().or(version),
+                    models: with_default(probe.models, config.default_model.as_deref()),
+                    models_retained: false,
+                    usage_limits: probe.usage,
+                    checked_at: chrono::Utc::now(),
+                    error_code: None,
+                    message: None,
+                    retryable: None,
+                    cooldown_until: None,
+                    model_verifications: Default::default(),
+                    last_probe_session: None,
+                })
+            }
+            Err(error) => {
+                let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
+                    || matches!(
+                        crate::core::classify_failure(error.to_string()),
+                        ProviderError::AuthRequired { .. }
+                    );
+                if is_auth_error {
+                    Ok(unavailable_status(
+                        config,
+                        true,
+                        version,
+                        ProviderAuthStatus::Unauthenticated,
+                        ProviderHealthState::Error,
+                        Some("auth_required".to_string()),
+                        error.to_string(),
+                        Some(false),
+                        None,
+                    ))
                 } else {
-                    auth_status
-                },
-                account_identifier: config.account_identifier.clone(),
-                capabilities: declared_capabilities(
-                    probe.version.as_deref().or(version.as_deref()),
-                ),
-                probed_version: probe.version.clone().or_else(|| version.clone()),
-                version: probe.version.clone().or(version),
-                models: with_default(probe.models, config.default_model.as_deref()),
-                models_retained: false,
-                usage_limits: probe.usage,
-                checked_at: chrono::Utc::now(),
-                error_code: None,
-                message: None,
-            }),
-            Err(error) => Ok(unavailable_status(
-                config,
-                true,
-                version,
-                auth_status,
-                ProviderHealthState::Error,
-                error.to_string(),
-            )),
+                    Ok(unavailable_status(
+                        config,
+                        true,
+                        version,
+                        auth_status,
+                        ProviderHealthState::Error,
+                        Some(error.error_code().to_string()),
+                        error.to_string(),
+                        Some(error.is_retryable()),
+                        error.resets_at(),
+                    ))
+                }
+            }
         }
     }
 

@@ -6,6 +6,7 @@ import { Button } from "../../../ui/button";
 import { SimpleSelect } from "../../../ui/select";
 import type { ModelVerificationResult } from "../../../../types/agentProviders";
 import type { TaskView } from "../../../../types/taskCenter";
+import { formatCheckedAt } from "../../../runtime/runtimeModel";
 import { formatTaskStageSummary } from "../../../runtime/useProviderTaskProgress";
 import { modelVerifyOptions } from "./modelManagerDrafts";
 import type { ProviderRuntimeRow } from "../../../../types/agentProviders";
@@ -42,9 +43,32 @@ export function ModelVerificationSection({
       model: row.defaultModel?.trim() || row.models[0]?.slug || "",
     });
   }
-  const verifyModel = modelOptions.some((option) => option.value === state.model)
+  const verifyModel = modelOptions.some(
+    (option) => option.value === state.model,
+  )
     ? state.model
     : (modelOptions[0]?.value ?? "");
+  const persistedRecord = verifyModel
+    ? row.modelVerifications?.[verifyModel]
+    : undefined;
+  const displayedResult:
+    (ModelVerificationResult & { checkedAt?: string }) | null =
+    verificationResult &&
+    (!verifyModel || verificationResult.requestedModel === verifyModel)
+      ? verificationResult
+      : persistedRecord
+        ? {
+            verified: persistedRecord.verified,
+            instanceId: row.instanceId,
+            requestedModel: verifyModel,
+            elapsedMs: persistedRecord.elapsed_ms,
+            responsePreview: null,
+            sessionDeleted: persistedRecord.session_deleted ?? null,
+            errorCode: persistedRecord.error_code ?? null,
+            diagnostic: persistedRecord.diagnostic ?? null,
+            checkedAt: persistedRecord.checked_at,
+          }
+        : null;
   const nonEphemeralWarning =
     !row.capabilities.supports_ephemeral_session &&
     !row.capabilities.supports_native_session_delete;
@@ -57,8 +81,8 @@ export function ModelVerificationSection({
             验证此账号与模型
           </h4>
           <p className="mt-0.5 text-label-caps text-on-surface-variant">
-            仅在手动点击时发送一条严格禁用工具调用的最小 OneShot 请求（Reply with
-            exactly OK.）并自动清理。
+            仅在手动点击时发送一条严格禁用工具调用的最小 OneShot 请求（Reply
+            with exactly OK.）并自动清理。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -122,35 +146,40 @@ export function ModelVerificationSection({
         </div>
       ) : null}
 
-      {!verifyTask && verificationResult ? (
+      {!verifyTask && displayedResult ? (
         <div className="mt-2 rounded-xl border border-theme-card-border/70 bg-theme-control/40 px-3 py-2 text-body-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={verificationResult.verified ? "create" : "remove"}>
-              {verificationResult.verified ? "实测通过" : "实测失败"}
+            <Badge tone={displayedResult.verified ? "create" : "remove"}>
+              {displayedResult.verified ? "实测通过" : "实测失败"}
             </Badge>
             <span className="font-mono text-label-caps text-on-surface">
-              {verificationResult.requestedModel}
+              {displayedResult.requestedModel}
             </span>
             <span className="text-label-caps text-on-surface-variant">
-              耗时 {verificationResult.elapsedMs} ms
+              耗时 {displayedResult.elapsedMs} ms
             </span>
-            {verificationResult.sessionDeleted === true ? (
+            {displayedResult.checkedAt ? (
+              <span className="text-label-caps text-on-surface-variant">
+                上次实测 {formatCheckedAt(displayedResult.checkedAt)}
+              </span>
+            ) : null}
+            {displayedResult.sessionDeleted === true ? (
               <Badge tone="neutral">测试会话已自动删除</Badge>
-            ) : verificationResult.sessionDeleted === false ? (
+            ) : displayedResult.sessionDeleted === false ? (
               <Badge tone="update">原厂历史可能保留</Badge>
             ) : null}
           </div>
-          {verificationResult.responsePreview ? (
+          {displayedResult.responsePreview ? (
             <p className="mt-1.5 font-mono text-label-caps text-on-surface">
-              响应预览：{verificationResult.responsePreview}
+              响应预览：{displayedResult.responsePreview}
             </p>
           ) : null}
-          {verificationResult.errorCode || verificationResult.diagnostic ? (
+          {displayedResult.errorCode || displayedResult.diagnostic ? (
             <p className="mt-1.5 text-label-caps text-status-remove">
-              {verificationResult.errorCode
-                ? `[${verificationResult.errorCode}] `
+              {displayedResult.errorCode
+                ? `[${displayedResult.errorCode}] `
                 : ""}
-              {verificationResult.diagnostic ?? ""}
+              {displayedResult.diagnostic ?? ""}
             </p>
           ) : null}
         </div>

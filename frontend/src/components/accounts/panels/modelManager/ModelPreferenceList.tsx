@@ -13,7 +13,10 @@ import { Badge } from "../../../foundation/Badge";
 import { TruncatedText } from "../../../foundation/TruncatedText";
 import { Button } from "../../../ui/button";
 import { Input } from "../../../ui/input";
-import type { ProviderModelDescriptor } from "../../../../types/agentProviders";
+import type {
+  ModelVerificationRecord,
+  ProviderModelDescriptor,
+} from "../../../../types/agentProviders";
 import type { PreferenceDraft } from "./modelManagerDrafts";
 import { ModelCapabilityBadges } from "./ModelCapabilityBadges";
 
@@ -24,6 +27,7 @@ export interface ModelPreferenceListProps {
   entries: PreferenceDraft[];
   isUnprobed: boolean;
   modelCount: number;
+  modelVerifications?: Record<string, ModelVerificationRecord>;
   models: ProviderModelDescriptor[];
   onMove: (slug: string, delta: number) => void;
   onPatch: (slug: string, patch: Partial<PreferenceDraft>) => void;
@@ -43,6 +47,7 @@ export function ModelPreferenceList({
   entries,
   isUnprobed,
   modelCount,
+  modelVerifications,
   models,
   onMove,
   onPatch,
@@ -86,6 +91,7 @@ export function ModelPreferenceList({
           entries.map((entry, index) => {
             const model = modelBySlug.get(entry.slug);
             const isAccountDefault = defaultModel === entry.slug;
+            const verification = modelVerifications?.[entry.slug];
             return (
               <div
                 className="flex flex-wrap items-center gap-1.5 rounded-xl border border-transparent px-2 py-1.5 hover:border-theme-control-border hover:bg-theme-nav-hover"
@@ -113,6 +119,11 @@ export function ModelPreferenceList({
                 </span>
                 {isAccountDefault ? (
                   <Badge tone="create">当前默认</Badge>
+                ) : null}
+                {verification ? (
+                  <Badge tone={verification.verified ? "create" : "remove"}>
+                    {verification.verified ? "已实测" : "实测失败"}
+                  </Badge>
                 ) : null}
                 {model ? (
                   <ModelCapabilityBadges

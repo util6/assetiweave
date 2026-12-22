@@ -655,6 +655,9 @@ pub enum CapabilityProbeState {
     /// The capabilities were confirmed for an older runtime version than the one now
     /// detected on disk, so any negative verdict in them is stale and must be re-probed.
     VersionChangedNeedsRevalidation,
+    /// Connection-affecting instance configuration (endpoint, credentials, env, launch args,
+    /// driver config, etc.) changed after the last probe, so cached verdicts must be re-probed.
+    ConfigChangedNeedsRevalidation,
 }
 
 impl CapabilityProbeState {
@@ -665,7 +668,10 @@ impl CapabilityProbeState {
 
     /// Returns true when a re-probe is required before the snapshot can be trusted again.
     pub const fn needs_revalidation(self) -> bool {
-        matches!(self, Self::VersionChangedNeedsRevalidation)
+        matches!(
+            self,
+            Self::VersionChangedNeedsRevalidation | Self::ConfigChangedNeedsRevalidation
+        )
     }
 }
 
@@ -713,6 +719,10 @@ pub struct ProviderStatusSnapshot {
     /// belong to an older binary and must be re-validated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probed_version: Option<String>,
+    /// Deterministic SHA-256 fingerprint of connection-critical instance configuration observed
+    /// during the last confirmed probe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probed_config_fingerprint: Option<String>,
     #[serde(default)]
     pub capabilities: ProviderCapabilities,
     #[serde(default)]
@@ -727,6 +737,19 @@ pub struct ProviderStatusSnapshot {
     pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Whether the most recent probe or runtime failure is retryable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retryable: Option<bool>,
+    /// Optional cooldown expiry timestamp (e.g. from `ProviderError::UsageLimit::resets_at`).
+    #[schemars(with = "Option<String>")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown_until: Option<DateTime<Utc>>,
+    /// Persisted per-model verification outcomes keyed by model slug.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_verifications: BTreeMap<String, crate::connectivity::ModelVerificationRecord>,
+    /// Structured receipt for the most recent native session created by probing or verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_probe_session: Option<crate::connectivity::ProbeSessionReceipt>,
 }
 
 #[cfg(test)]

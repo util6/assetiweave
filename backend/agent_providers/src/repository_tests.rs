@@ -41,6 +41,7 @@ fn snapshot(id: &ProviderInstanceId, driver: DriverKind) -> ProviderStatusSnapsh
         account_identifier: Some("user@example.com".to_string()),
         version: Some("1.0.0".to_string()),
         probed_version: None,
+        probed_config_fingerprint: None,
         capabilities: Default::default(),
         models: Vec::new(),
         models_retained: false,
@@ -48,6 +49,10 @@ fn snapshot(id: &ProviderInstanceId, driver: DriverKind) -> ProviderStatusSnapsh
         checked_at: Utc::now(),
         error_code: None,
         message: None,
+        retryable: None,
+        cooldown_until: None,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 

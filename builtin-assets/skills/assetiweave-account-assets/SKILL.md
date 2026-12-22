@@ -19,7 +19,8 @@ description: 当需要用 AssetIWeave 的 aiwc account 命令查询本机 Agent 
 - **一切查询默认只读**：`account list --scope agent` 与 `account show <ID>` 只读缓存，不拉起任何子进程、不发任何上游请求。列表与详情里的配额数字是**缓存快照**，不是实时值。
 - **唯一的探活命令**是 `aiwc account probe <ID>`：它跑零会话 `initialize` 握手，只写回控制面的能力缓存，不在厂商自己的会话存储里留下任何会话。
 - **唯一允许读上游配额的命令**是 `aiwc account quota <ID> --refresh`。不带 `--refresh` 时永远只读缓存。Antigravity 账号被硬绑定为 `manual_only`（#419 护栏）：它只在这条显式命令下才会被读取，**任何自动路径都不会读它**。看到 `refreshPolicy: "manual_only"` 时，不要把它当成「已经自动刷新过」。
-- **能力摘要必须连 `probeState` 一起读**：`unprobed` / `version_changed_needs_revalidation` 下的 `supported` 列表只是「待探活确认」，绝不能当成已支持的能力徽章。`confirmed` 才是实测结论。
+- **能力摘要必须连 `probeState` 一起读**：`unprobed` / `version_changed_needs_revalidation` / `config_changed_needs_revalidation` 下的 `supported` 列表只是「待探活确认」，绝不能当成已支持的能力徽章。`confirmed` 才是实测结论。
+- **连通态以 `connectivity` 为准**：`list` / `show` / `probe` 返回的 `connectivity`（`connected` / `unverified` / `auth_required` / `error` / `disabled`）、`modelsRetained` 与 `cooldownUntil` 与桌面端同源，只有 `connected` 才代表可派发。
 - **外部导入永远先预览**：`aiwc account import --preview` 是严格只读的；`--apply` 必须同时给 `--yes` 才写入。`--source <DIR>` 指向一个不存在的目录会直接报错，不会静默回落到环境探测。
 - **外部账号源目录严格只读**：AssetIWeave 从不写入、重命名或删除源目录里的任何文件。
 - 未知能力或缺口一律**停下来说明**，不要用猜测的命令或猜测的字段名补齐。厂商 OAuth 授权握手尚未真机核验。

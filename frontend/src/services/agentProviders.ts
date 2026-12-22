@@ -60,7 +60,9 @@ function assertTauriRuntime(): void {
 }
 
 /** 首屏一次拿全：已装 + 可用性 + 连接态 + 模型（零子进程）。 */
-export async function listProviderStatuses(): Promise<ProviderStatusSnapshot[]> {
+export async function listProviderStatuses(): Promise<
+  ProviderStatusSnapshot[]
+> {
   if (!isTauriRuntime()) return EMPTY_STATUSES;
   return invoke<ProviderStatusSnapshot[]>("list_provider_statuses");
 }
@@ -86,6 +88,22 @@ export async function checkProviderRuntime(
   assertTauriRuntime();
   return invoke<TaskView>("check_provider_runtime", {
     params: { instanceId },
+  });
+}
+
+/**
+ * 批量并发探活：按有界并发刷新一组（或全部已启用）账号，单号失败不影响同批其余账号。
+ */
+export async function checkProviderRuntimes(options?: {
+  instanceIds?: string[];
+  onlyAttention?: boolean;
+}): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("check_provider_runtimes", {
+    params: {
+      instanceIds: options?.instanceIds ?? null,
+      onlyAttention: Boolean(options?.onlyAttention),
+    },
   });
 }
 
@@ -422,7 +440,9 @@ export async function startOfficialOAuthLogin(
   });
 }
 
-/** 读取全部账号的缓存配额快照（纯缓存，零上游请求、零子进程）。 */export async function listAccountUsageSources(): Promise<AccountUsageSource[]> {
+/** 读取全部账号的缓存配额快照（纯缓存，零上游请求、零子进程）。 */ export async function listAccountUsageSources(): Promise<
+  AccountUsageSource[]
+> {
   if (!isTauriRuntime()) return EMPTY_USAGE_SOURCES;
   return invoke<AccountUsageSource[]>("list_account_usage_sources");
 }

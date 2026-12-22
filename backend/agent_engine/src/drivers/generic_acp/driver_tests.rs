@@ -529,10 +529,15 @@ async fn active_probe_persists_handshake_truth_instead_of_static_defaults() {
         !status.capabilities.supports_native_session_delete,
         "an agent that never declared session/delete must not inherit a static default"
     );
+    assert!(!status.capabilities.supports_native_session_delete);
     assert!(!status.capabilities.supports_ephemeral_session);
     assert!(status.capabilities.supports_native_resume);
     assert!(status.capabilities.supports_image_input);
     assert!(!status.capabilities.supports_audio_input);
+    let receipt = status.last_probe_session.expect("probe receipt");
+    assert_eq!(receipt.origin, "active_probe");
+    assert!(!receipt.session_deleted);
+    assert!(!receipt.native_session_id.is_empty());
 }
 
 #[tokio::test]
@@ -560,6 +565,10 @@ async fn active_probe_reports_traceless_execution_only_when_delete_is_declared()
         sent_method(&connector.handles()[0], "session/delete"),
         "a declared session/delete must actually be used to clean the probe session up"
     );
+    let receipt = status.last_probe_session.expect("probe receipt");
+    assert_eq!(receipt.origin, "active_probe");
+    assert!(receipt.session_deleted);
+    assert!(!receipt.native_session_id.is_empty());
 }
 
 #[tokio::test]

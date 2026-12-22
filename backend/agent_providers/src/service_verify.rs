@@ -13,8 +13,10 @@ use std::{
 use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver,
     AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionTarget,
-    DriverKind, ExecutionCancellation, ProviderInstanceId,
+    DriverKind, ExecutionCancellation, ModelVerificationRecord, ProbeSessionReceipt,
+    ProviderInstanceId,
 };
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::{domain::ProviderInstanceRecord, error::ProviderServiceError};
@@ -36,6 +38,8 @@ pub struct ModelVerificationResult {
     pub elapsed_ms: u64,
     pub response_preview: Option<String>,
     pub session_deleted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_session_id: Option<String>,
     pub error_code: Option<String>,
     pub diagnostic: Option<String>,
 }
@@ -62,6 +66,14 @@ impl CleanupCaptureObserver {
             .lock()
             .ok()
             .and_then(|guard| guard.as_ref().and_then(|cleanup| cleanup.session_deleted))
+    }
+
+    fn captured_native_session_id(&self) -> Option<String> {
+        self.cleanup.lock().ok().and_then(|guard| {
+            guard
+                .as_ref()
+                .and_then(|cleanup| cleanup.native_session_id.clone())
+        })
     }
 }
 
@@ -121,23 +133,31 @@ impl ProviderService {
             explicit => explicit.to_string(),
         };
 
-        let adapter = self.registry.get(&record.config.driver).ok_or_else(|| {
-            ProviderServiceError::Invalid {
+        if self.registry.get(&record.config.driver).is_none() {
+            return Err(ProviderServiceError::Invalid {
                 message: format!(
                     "adapter for driver '{}' is unavailable",
                     record.config.driver
                 ),
-            }
-        })?;
-        let effective = self.effective_instance_config(&record).await?;
-        let caps = adapter.capabilities(&effective).await.unwrap_or_default();
+            });
+        }
+        // Prefer confirmed control-plane capability truth over unverified static declarations so
+        // an unprobed instance never claims traceless execution before a handshake confirms it.
+        let snapshot = self.status_snapshot(&record.config.instance_id).await.ok();
+        let (supports_ephemeral_session, supports_native_session_delete) = match snapshot {
+            Some(snapshot) if snapshot.capabilities.probe_state.is_confirmed() => (
+                snapshot.capabilities.supports_ephemeral_session,
+                snapshot.capabilities.supports_native_session_delete,
+            ),
+            _ => (false, false),
+        };
 
         Ok(PreparedModelVerification {
             instance_id: record.config.instance_id.clone(),
             driver: record.config.driver.clone(),
             requested_model: model,
-            supports_ephemeral_session: caps.supports_ephemeral_session,
-            supports_native_session_delete: caps.supports_native_session_delete,
+            supports_ephemeral_session,
+            supports_native_session_delete,
             record,
         })
     }
@@ -217,19 +237,27 @@ impl ProviderService {
             .await;
         let fallback_elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let session_deleted = observer.captured_session_deleted();
+        let native_session_id = observer.captured_native_session_id();
+        let now = Utc::now();
 
-        match outcome {
+        let result = match outcome {
             Ok(response) => ModelVerificationResult {
                 verified: true,
                 instance_id: prepared.instance_id.to_string(),
-                requested_model: prepared.requested_model,
+                requested_model: prepared.requested_model.clone(),
                 elapsed_ms: response.elapsed_ms,
                 response_preview: truncate_preview(&response.text, VERIFY_PREVIEW_MAX_CHARS),
                 session_deleted,
+                native_session_id: native_session_id.clone(),
                 error_code: None,
                 diagnostic: None,
             },
             Err(error) => {
+                if let AgentExecutionPortError::Provider(provider_error) = &error {
+                    let _ = self
+                        .record_runtime_failure(&prepared.instance_id, provider_error)
+                        .await;
+                }
                 let error_code = match &error {
                     AgentExecutionPortError::Timeout { .. } => "verification_timeout".to_string(),
                     other => other.code().to_string(),
@@ -237,15 +265,46 @@ impl ProviderService {
                 ModelVerificationResult {
                     verified: false,
                     instance_id: prepared.instance_id.to_string(),
-                    requested_model: prepared.requested_model,
+                    requested_model: prepared.requested_model.clone(),
                     elapsed_ms: fallback_elapsed,
                     response_preview: None,
                     session_deleted,
+                    native_session_id: native_session_id.clone(),
                     error_code: Some(error_code),
                     diagnostic: Some(error.to_string()),
                 }
             }
+        };
+
+        let receipt = native_session_id.map(|session_id| ProbeSessionReceipt {
+            driver: prepared.driver.clone(),
+            instance_id: prepared.instance_id.clone(),
+            native_session_id: session_id,
+            origin: "model_verification".to_string(),
+            session_deleted: session_deleted == Some(true),
+            created_at: now,
+        });
+        if let Ok(mut snapshot) = self.status_snapshot(&prepared.instance_id).await {
+            snapshot.model_verifications.insert(
+                result.requested_model.clone(),
+                ModelVerificationRecord {
+                    verified: result.verified,
+                    checked_at: now,
+                    elapsed_ms: result.elapsed_ms,
+                    error_code: result.error_code.clone(),
+                    diagnostic: result.diagnostic.clone(),
+                    session_deleted: result.session_deleted,
+                },
+            );
+            if let Some(receipt_ref) = receipt.clone() {
+                snapshot.last_probe_session = Some(receipt_ref);
+            }
+            let _ = self.status_cache.store(&snapshot).await;
         }
+        if let Some(receipt) = receipt {
+            self.emit_probe_session(receipt);
+        }
+        result
     }
 }
 

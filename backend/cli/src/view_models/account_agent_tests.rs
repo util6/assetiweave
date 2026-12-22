@@ -46,6 +46,7 @@ fn snapshot(probe_state: CapabilityProbeState) -> ProviderStatusSnapshot {
         account_identifier: Some("alice@example.com".to_string()),
         version: Some("1.2.3".to_string()),
         probed_version: Some("1.2.3".to_string()),
+        probed_config_fingerprint: None,
         capabilities,
         models: Vec::new(),
         models_retained: false,
@@ -53,6 +54,10 @@ fn snapshot(probe_state: CapabilityProbeState) -> ProviderStatusSnapshot {
         checked_at: Utc::now(),
         error_code: None,
         message: None,
+        retryable: None,
+        cooldown_until: None,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 

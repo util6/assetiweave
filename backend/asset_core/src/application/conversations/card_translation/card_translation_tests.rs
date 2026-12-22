@@ -355,6 +355,11 @@ fn bound_models_come_from_the_bound_instance_only() {
         enabled: true,
         available: true,
         connected: true,
+        connectivity_status: agent_contracts::ConnectivityStatus::Connected,
+        error_code: None,
+        error_message: None,
+        models_retained: false,
+        cooldown_until: None,
         capabilities: agent_contracts::ProviderCapabilities {
             probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             ..agent_contracts::ProviderCapabilities::default()

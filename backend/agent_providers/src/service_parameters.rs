@@ -66,6 +66,7 @@ impl ProviderService {
                 entity: "provider instance",
                 id: instance_id.to_string(),
             })?;
+        let previous_fp = self.instance_config_fingerprint(&existing.config);
         let mut config = existing.config.clone();
         config.binary_override_path = patch.binary_override_path;
         config.launch_args = patch.launch_args;
@@ -77,6 +78,10 @@ impl ProviderService {
         let record = self
             .update_instance_internal_preserving(config, &existing)
             .await?;
+        let next_fp = self.instance_config_fingerprint(&record.config);
+        let _ = self
+            .invalidate_status_if_config_changed(instance_id, &previous_fp, &next_fp)
+            .await;
         let exists = record
             .config
             .binary_override_path
@@ -107,6 +112,7 @@ impl ProviderService {
                 entity: "provider instance",
                 id: instance_id.to_string(),
             })?;
+        let previous_fp = self.instance_config_fingerprint(&existing.config);
         let mut secrets =
             env_secrets::decode(self.credentials.read_env_secrets(instance_id)?.as_deref());
         let mut overrides: Vec<ProviderEnvVar> = Vec::with_capacity(inputs.len());
@@ -160,8 +166,14 @@ impl ProviderService {
 
         let mut config = existing.config.clone();
         config.env_overrides = overrides;
-        self.update_instance_internal_preserving(config, &existing)
-            .await
+        let record = self
+            .update_instance_internal_preserving(config, &existing)
+            .await?;
+        let next_fp = self.instance_config_fingerprint(&record.config);
+        let _ = self
+            .invalidate_status_if_config_changed(instance_id, &previous_fp, &next_fp)
+            .await;
+        Ok(record)
     }
 
     /// Reads the persisted model preferences for an instance (empty by default).

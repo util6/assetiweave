@@ -9,6 +9,7 @@
 
 pub mod acp_flavor;
 pub mod adapter;
+pub mod connectivity;
 pub mod envelope;
 pub mod error;
 pub mod events;
@@ -35,6 +36,9 @@ pub use adapter::{
     TurnMessageInput, UsageReadPermit,
 };
 pub use ai_binding::{AiBindingRepairReason, AiBusinessBinding, AiBusinessSlot};
+pub use connectivity::{
+    ConnectivityStatus, ModelVerificationRecord, ProbeSessionReceipt, ProbeSessionSink,
+};
 pub use envelope::{
     CommandEnvelope, ControlPlaneCommand, ControlPlaneEvent, OrderedEventEnvelope, StreamFrame,
     SubscribeShellRequest, SubscribeThreadRequest,

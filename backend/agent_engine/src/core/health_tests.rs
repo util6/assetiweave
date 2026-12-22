@@ -13,11 +13,15 @@ fn config() -> ProviderInstanceConfig {
 }
 
 #[test]
-fn reports_ready_for_resolvable_executable() {
+fn reports_warning_for_resolvable_executable_until_actively_probed() {
     let snapshot = passive_status(&config(), &ProviderCapabilities::default(), "sh");
     assert!(snapshot.installed);
     assert!(snapshot.available);
-    assert_eq!(snapshot.state, ProviderHealthState::Ready);
+    assert_eq!(snapshot.state, ProviderHealthState::Warning);
+    assert_eq!(
+        snapshot.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::Unprobed
+    );
     assert!(snapshot.error_code.is_none());
 }
 

@@ -7,8 +7,8 @@
 use std::{sync::Arc, time::Duration};
 
 use agent_contracts::{
-    DriverKind, ModelDescriptor, ProviderError, ProviderHealthState, ProviderOptionChoice,
-    ProviderOptionDescriptor,
+    AgentExecutionPort, DriverKind, ModelDescriptor, ProviderError, ProviderHealthState,
+    ProviderOptionChoice, ProviderOptionDescriptor,
 };
 
 use crate::test_support::{model, FakeAdapter, TestService};
@@ -405,6 +405,7 @@ fn confirmed_snapshot(
         account_identifier: None,
         version: Some(probed_version.to_string()),
         probed_version: Some(probed_version.to_string()),
+        probed_config_fingerprint: None,
         capabilities: agent_contracts::ProviderCapabilities {
             probe_state: agent_contracts::CapabilityProbeState::Confirmed,
             supports_text_generation: true,
@@ -418,6 +419,10 @@ fn confirmed_snapshot(
         checked_at: chrono::Utc::now(),
         error_code: None,
         message: None,
+        retryable: None,
+        cooldown_until: None,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 
@@ -743,6 +748,7 @@ async fn refresh_short_circuits_when_active_probe_returns_error_snapshot() {
                 account_identifier: None,
                 version: Some("1.0.0".to_string()),
                 probed_version: Some("1.0.0".to_string()),
+                probed_config_fingerprint: None,
                 capabilities: agent_contracts::ProviderCapabilities {
                     probe_state: if err {
                         agent_contracts::CapabilityProbeState::Unprobed
@@ -761,6 +767,10 @@ async fn refresh_short_circuits_when_active_probe_returns_error_snapshot() {
                 checked_at: chrono::Utc::now(),
                 error_code: err.then(|| "auth_required".to_string()),
                 message: err.then(|| "Authentication required".to_string()),
+                retryable: err.then_some(false),
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
             })
         }
 
@@ -848,4 +858,167 @@ async fn refresh_short_circuits_when_active_probe_returns_error_snapshot() {
     assert_eq!(hydrated.error_code.as_deref(), Some("auth_required"));
     assert!(hydrated.models_retained);
     assert_eq!(slugs(&hydrated), vec!["live-model"]);
+}
+
+#[tokio::test]
+async fn config_fingerprint_invalidates_only_on_connection_changes_and_recovers_cooldown() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-fp", DriverKind::Codex).await;
+    let id = record.config.instance_id.clone();
+
+    let refreshed = ts.service.refresh_status(&id, None).await.expect("refresh");
+    assert_eq!(
+        refreshed.connectivity_status(),
+        agent_contracts::ConnectivityStatus::Connected
+    );
+    assert!(refreshed.probed_config_fingerprint.is_some());
+
+    // Passive probe must not downgrade an already confirmed connected account.
+    let passive = ts.service.probe_passive(&id).await.expect("passive");
+    assert_eq!(
+        passive.connectivity_status(),
+        agent_contracts::ConnectivityStatus::Connected
+    );
+
+    // Pure display rename keeps confirmed state intact.
+    let mut renamed = ts.service.get_instance(&id).await.expect("get").config;
+    renamed.display_name = Some("Renamed".to_string());
+    renamed.default_model = Some("gpt-x".to_string());
+    ts.service
+        .update_instance(renamed, None)
+        .await
+        .expect("rename");
+    let after_rename = ts.service.status_snapshot(&id).await.expect("snapshot");
+    assert_eq!(
+        after_rename.connectivity_status(),
+        agent_contracts::ConnectivityStatus::Connected
+    );
+
+    // Runtime failure updates control-plane cache immediately.
+    ts.service
+        .record_runtime_failure(
+            &id,
+            &ProviderError::UsageLimit {
+                resets_at: Some(chrono::Utc::now() + chrono::Duration::minutes(5)),
+                message: "rate limited".to_string(),
+                code: None,
+                verification_url: None,
+            },
+        )
+        .await
+        .expect("record usage limit");
+    let limited = ts.service.status_snapshot(&id).await.expect("limited");
+    assert_eq!(
+        limited.connectivity_status(),
+        agent_contracts::ConnectivityStatus::Error
+    );
+    assert_eq!(limited.error_code.as_deref(), Some("usage_limit"));
+
+    // Expired cooldown auto-recovers during hydrate.
+    let mut expired = ts
+        .service
+        .cached_status(&id)
+        .await
+        .expect("cache")
+        .expect("row");
+    expired.cooldown_until = Some(chrono::Utc::now() - chrono::Duration::seconds(5));
+    ts.service
+        .status_cache
+        .store(&expired)
+        .await
+        .expect("store");
+    let recovered = ts.service.status_snapshot(&id).await.expect("recovered");
+    assert_eq!(
+        recovered.connectivity_status(),
+        agent_contracts::ConnectivityStatus::Connected
+    );
+    assert!(recovered.cooldown_until.is_none());
+
+    // Changing env vars invalidates confirmed state to ConfigChangedNeedsRevalidation.
+    ts.service
+        .set_instance_env_vars(
+            &id,
+            vec![crate::service_parameters::EnvVarInput {
+                name: "OPENAI_BASE_URL".to_string(),
+                value: "https://changed.example.test".to_string(),
+                sensitive: false,
+            }],
+        )
+        .await
+        .expect("env update");
+    let stale = ts.service.status_snapshot(&id).await.expect("stale");
+    assert_eq!(
+        stale.capabilities.probe_state,
+        agent_contracts::CapabilityProbeState::ConfigChangedNeedsRevalidation
+    );
+    assert_eq!(
+        stale.connectivity_status(),
+        agent_contracts::ConnectivityStatus::Unverified
+    );
+}
+
+#[tokio::test]
+async fn gate_rejects_auth_required_and_cooldown_even_when_capabilities_confirmed() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-gate", DriverKind::Codex).await;
+    let id = record.config.instance_id.clone();
+    ts.service.refresh_status(&id, None).await.expect("refresh");
+
+    // Flip auth_status to Unauthenticated while keeping capabilities Confirmed.
+    ts.service
+        .record_runtime_failure(
+            &id,
+            &ProviderError::AuthRequired {
+                message: "token expired".to_string(),
+                requires_sign_in: true,
+            },
+        )
+        .await
+        .expect("record auth failure");
+
+    let bridge = Arc::new(ts.service.clone()).execution_bridge();
+    let err = bridge
+        .execute(agent_contracts::AgentExecutionRequest {
+            execution_id: "gate-auth-test".to_string(),
+            target: agent_contracts::AgentExecutionTarget::for_instance(id.clone()),
+            purpose: agent_contracts::AgentExecutionPurpose::Translation,
+            mode: agent_contracts::AgentExecutionMode::OneShot,
+            prompt: "hi".to_string(),
+            limits: agent_contracts::AgentExecutionLimits::default(),
+            recall_tools: None,
+            cancellation: agent_contracts::ExecutionCancellation::default(),
+            observer: None,
+        })
+        .await
+        .expect_err("auth-required instance must be refused before spawning");
+    assert_eq!(err.code(), "auth_required");
+    assert!(adapter.last_open_request().is_none());
+}
+
+#[tokio::test]
+async fn refresh_statuses_runs_bounded_batch_and_isolates_failures() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let ok_rec = ts.create_instance("codex-ok", DriverKind::Codex).await;
+    let bad_id = agent_contracts::ProviderInstanceId::parse("codex-missing").expect("id");
+
+    let outcomes = ts
+        .service
+        .refresh_statuses(&[ok_rec.config.instance_id.clone(), bad_id.clone()], None)
+        .await
+        .expect("batch refresh");
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0].instance_id, ok_rec.config.instance_id);
+    assert_eq!(
+        outcomes[0].connectivity,
+        agent_contracts::ConnectivityStatus::Connected
+    );
+    assert_eq!(outcomes[1].instance_id, bad_id);
+    assert_eq!(
+        outcomes[1].connectivity,
+        agent_contracts::ConnectivityStatus::Error
+    );
+    assert!(outcomes[1].error.is_some());
 }

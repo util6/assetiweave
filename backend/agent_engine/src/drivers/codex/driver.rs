@@ -348,12 +348,8 @@ fn is_authentication_failure(error: &ProviderError) -> bool {
 /// Authentication failures stay `Warning` (the runtime works, the account does not);
 /// everything else — including an auth-class error on an optional call, which is surfaced
 /// as [`ProviderError::Protocol`] — is an engine-level `Error`.
-fn probe_failure_state(error: &ProviderError) -> ProviderHealthState {
-    if matches!(error, ProviderError::AuthRequired { .. }) {
-        ProviderHealthState::Warning
-    } else {
-        ProviderHealthState::Error
-    }
+fn probe_failure_state(_error: &ProviderError) -> ProviderHealthState {
+    ProviderHealthState::Error
 }
 
 struct CodexProbe {
@@ -538,13 +534,17 @@ fn home_error(error: CodexHomeError) -> ProviderError {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn unavailable_status(
     config: &ProviderInstanceConfig,
     installed: bool,
     version: Option<String>,
     auth_status: ProviderAuthStatus,
     state: ProviderHealthState,
+    error_code: Option<String>,
     message: String,
+    retryable: Option<bool>,
+    cooldown_until: Option<chrono::DateTime<chrono::Utc>>,
 ) -> ProviderStatusSnapshot {
     ProviderStatusSnapshot {
         instance_id: config.instance_id.clone(),
@@ -558,13 +558,18 @@ fn unavailable_status(
         account_identifier: config.account_identifier.clone(),
         version,
         probed_version: None,
-        capabilities: codex_capabilities(),
+        probed_config_fingerprint: None,
+        capabilities: ProviderCapabilities::default(),
         models: Vec::new(),
         models_retained: false,
         usage_limits: None,
         checked_at: chrono::Utc::now(),
-        error_code: Some("codex_unavailable".to_string()),
+        error_code,
         message: Some(message),
+        retryable,
+        cooldown_until,
+        model_verifications: Default::default(),
+        last_probe_session: None,
     }
 }
 
@@ -593,7 +598,10 @@ impl ProviderAdapter for CodexDriver {
                 None,
                 ProviderAuthStatus::Unknown,
                 ProviderHealthState::Disabled,
+                None,
                 "Codex instance is disabled.".to_string(),
+                None,
+                None,
             ));
         }
         let layout = self.layout(config);
@@ -606,7 +614,10 @@ impl ProviderAdapter for CodexDriver {
                     None,
                     ProviderAuthStatus::Unknown,
                     ProviderHealthState::Error,
+                    Some(error.error_code().to_string()),
                     error.to_string(),
+                    Some(error.is_retryable()),
+                    error.resets_at(),
                 ))
             }
         };
@@ -621,18 +632,24 @@ impl ProviderAdapter for CodexDriver {
                 enabled: true,
                 installed: true,
                 available: true,
-                state: ProviderHealthState::Ready,
+                // Passive probe never handshakes or verifies credentials.
+                state: ProviderHealthState::Warning,
                 auth_status: CodexDriver::auth_status(&layout),
                 account_identifier: config.account_identifier.clone(),
-                version: version.clone(),
-                probed_version: version.clone(),
-                capabilities: declared_capabilities(version.as_deref()),
+                version,
+                probed_version: None,
+                probed_config_fingerprint: None,
+                capabilities: ProviderCapabilities::default(),
                 models: Vec::new(),
                 models_retained: false,
                 usage_limits: None,
                 checked_at: chrono::Utc::now(),
                 error_code: None,
                 message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
             });
         }
 
@@ -655,6 +672,7 @@ impl ProviderAdapter for CodexDriver {
                     probe.version.as_deref().or(version.as_deref()),
                 ),
                 probed_version: probe.version.clone().or_else(|| version.clone()),
+                probed_config_fingerprint: None,
                 version: probe.version.clone().or(version),
                 models: probe.models,
                 models_retained: false,
@@ -662,15 +680,38 @@ impl ProviderAdapter for CodexDriver {
                 checked_at: chrono::Utc::now(),
                 error_code: None,
                 message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
             }),
-            Err(error) => Ok(unavailable_status(
-                config,
-                true,
-                version,
-                CodexDriver::auth_status(&layout),
-                probe_failure_state(&error),
-                error.to_string(),
-            )),
+            Err(error) => {
+                if is_authentication_failure(&error) {
+                    Ok(unavailable_status(
+                        config,
+                        true,
+                        version,
+                        ProviderAuthStatus::Unauthenticated,
+                        ProviderHealthState::Error,
+                        Some("auth_required".to_string()),
+                        error.to_string(),
+                        Some(false),
+                        None,
+                    ))
+                } else {
+                    Ok(unavailable_status(
+                        config,
+                        true,
+                        version,
+                        CodexDriver::auth_status(&layout),
+                        probe_failure_state(&error),
+                        Some(error.error_code().to_string()),
+                        error.to_string(),
+                        Some(error.is_retryable()),
+                        error.resets_at(),
+                    ))
+                }
+            }
         }
     }
 

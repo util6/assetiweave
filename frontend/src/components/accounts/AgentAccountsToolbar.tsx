@@ -1,4 +1,4 @@
-import { LayoutGrid, List, RefreshCw, ServerCog } from "lucide-react";
+import { LayoutGrid, List, RefreshCw, ServerCog, Sparkles } from "lucide-react";
 
 import {
   DataToolbar,
@@ -16,13 +16,24 @@ import type {
 } from "./accountsModel";
 
 const VIEW_OPTIONS: ToolbarViewOption<AccountViewMode>[] = [
-  { icon: <LayoutGrid aria-hidden className="size-4" />, label: "卡片网格", value: "grid" },
-  { icon: <List aria-hidden className="size-4" />, label: "紧凑列表", value: "list" },
+  {
+    icon: <LayoutGrid aria-hidden className="size-4" />,
+    label: "卡片网格",
+    value: "grid",
+  },
+  {
+    icon: <List aria-hidden className="size-4" />,
+    label: "紧凑列表",
+    value: "list",
+  },
 ];
 
 export interface AgentAccountsToolbarProps {
+  batchProbeLabel?: string;
+  batchProbing?: boolean;
   brandItems: PillTabItem<AccountBrandFilter>[];
   brandFilter: AccountBrandFilter;
+  onBatchProbe?: () => void;
   onBrandChange: (brand: AccountBrandFilter) => void;
   onOpenEngineLedger?: () => void;
   onQueryChange: (query: string) => void;
@@ -41,8 +52,11 @@ export interface AgentAccountsToolbarProps {
  * 页面内不再自绘筛选行 —— 工作台严守「页头 + 唯一工具栏 + 主内容区」。
  */
 export function AgentAccountsToolbar({
+  batchProbeLabel = "批量探活",
+  batchProbing = false,
   brandFilter,
   brandItems,
+  onBatchProbe,
   onBrandChange,
   onOpenEngineLedger,
   onQueryChange,
@@ -58,6 +72,20 @@ export function AgentAccountsToolbar({
     <DataToolbar
       actions={
         <>
+          {onBatchProbe ? (
+            <ToolbarActionButton
+              disabled={batchProbing}
+              icon={
+                <Sparkles
+                  aria-hidden
+                  className={`size-4 ${batchProbing ? "animate-pulse" : ""}`}
+                />
+              }
+              label={batchProbeLabel}
+              onClick={onBatchProbe}
+              text={batchProbeLabel}
+            />
+          ) : null}
           {onOpenEngineLedger ? (
             <ToolbarActionButton
               icon={<ServerCog aria-hidden className="size-4" />}

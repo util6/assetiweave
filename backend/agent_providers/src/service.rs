@@ -2,7 +2,8 @@ use std::{fmt, path::PathBuf, sync::Arc};
 
 use agent_contracts::{
     DriverKind, ManagedConversationStream, ManagedConversationStreamPort, PortablePath,
-    ProviderAdapter, ProviderInstanceConfig, ProviderInstanceId, StorageLayout,
+    ProbeSessionReceipt, ProbeSessionSink, ProviderAdapter, ProviderInstanceConfig,
+    ProviderInstanceId, StorageLayout,
 };
 use plugin_manager::{ArtifactInstaller, RegistryCache, RegistryClient, RunnerHost};
 
@@ -67,6 +68,8 @@ pub struct ProviderServiceOptions {
     /// entirely (and logs a warning), which is what a process with no main database to write
     /// to wants.
     pub managed_stream_port: Option<Arc<dyn ManagedConversationStreamPort>>,
+    /// Optional observer notified whenever probing or manual verification creates a native session.
+    pub probe_session_sink: Option<Arc<dyn ProbeSessionSink>>,
 }
 
 impl fmt::Debug for ProviderServiceOptions {
@@ -78,6 +81,10 @@ impl fmt::Debug for ProviderServiceOptions {
             .field(
                 "managed_stream_port",
                 &self.managed_stream_port.as_ref().map(|_| "<injected>"),
+            )
+            .field(
+                "probe_session_sink",
+                &self.probe_session_sink.as_ref().map(|_| "<injected>"),
             )
             .finish()
     }
@@ -101,6 +108,7 @@ pub struct ProviderService {
     /// Live-session leases that block a managed-runtime uninstall.
     session_leases: SessionLeaseRegistry,
     managed_stream_port: Option<Arc<dyn ManagedConversationStreamPort>>,
+    probe_session_sink: Option<Arc<dyn ProbeSessionSink>>,
 }
 
 impl fmt::Debug for ProviderService {
@@ -150,7 +158,31 @@ impl ProviderService {
             usage_aggregator: UsageAggregator,
             session_leases: SessionLeaseRegistry::new(),
             managed_stream_port: options.managed_stream_port,
+            probe_session_sink: options.probe_session_sink,
         })
+    }
+
+    /// Emits a structured probe/verification session receipt to the configured sink, if any.
+    pub(crate) fn emit_probe_session(&self, receipt: ProbeSessionReceipt) {
+        if let Some(sink) = self.probe_session_sink.as_ref() {
+            sink.on_probe_session(receipt);
+        }
+    }
+
+    /// Computes the deterministic connection-config fingerprint for `config`, including stored
+    /// `0600` sensitive env vars and auth credential bytes.
+    pub(crate) fn instance_config_fingerprint(&self, config: &ProviderInstanceConfig) -> String {
+        let env_secrets_raw = self
+            .credentials
+            .read_env_secrets(&config.instance_id)
+            .ok()
+            .flatten();
+        let credential_blob = self.credentials.read(&config.instance_id).ok().flatten();
+        crate::config_fingerprint::compute_config_fingerprint(
+            config,
+            env_secrets_raw.as_deref(),
+            credential_blob.as_deref(),
+        )
     }
 
     /// Registry of live provider sessions, shared with the execution bridge.
@@ -375,6 +407,7 @@ mod service_usage;
 #[path = "service_verify.rs"]
 mod service_verify;
 
+pub use service_status::BatchRefreshItem;
 pub use service_verify::{ModelVerificationResult, PreparedModelVerification};
 
 // Runtime lifecycle (discover/install/upgrade/uninstall) lives in a sibling file

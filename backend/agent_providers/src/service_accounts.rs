@@ -152,6 +152,7 @@ impl ProviderService {
         self.ensure_single_native_primary(&config, Some(&config.instance_id))
             .await?;
 
+        let previous_fp = self.instance_config_fingerprint(&existing.config);
         let previous = if credential.is_some() {
             self.credentials.read(&config.instance_id)?
         } else {
@@ -177,6 +178,14 @@ impl ProviderService {
         };
         match self.repository.update_instance(&record).await {
             Ok(true) => {
+                let next_fp = self.instance_config_fingerprint(&record.config);
+                let _ = self
+                    .invalidate_status_if_config_changed(
+                        &record.config.instance_id,
+                        &previous_fp,
+                        &next_fp,
+                    )
+                    .await;
                 self.sync_managed_stream(&record.config).await;
                 Ok(record)
             }

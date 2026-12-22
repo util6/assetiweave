@@ -42,6 +42,21 @@ fn candidate_with(
         enabled,
         available,
         connected,
+        connectivity_status: if !enabled {
+            agent_contracts::ConnectivityStatus::Disabled
+        } else if !connected {
+            agent_contracts::ConnectivityStatus::AuthRequired
+        } else if !available {
+            agent_contracts::ConnectivityStatus::Error
+        } else if probe_state.is_confirmed() {
+            agent_contracts::ConnectivityStatus::Connected
+        } else {
+            agent_contracts::ConnectivityStatus::Unverified
+        },
+        error_code: None,
+        error_message: None,
+        models_retained: false,
+        cooldown_until: None,
         capabilities: ProviderCapabilities {
             probe_state,
             ..capabilities

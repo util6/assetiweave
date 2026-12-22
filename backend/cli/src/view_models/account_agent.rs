@@ -19,7 +19,7 @@ use agent_providers::{ProviderInstanceRecord, UsageSource, UsageWindow};
 use serde_json::{json, Value};
 use std::io::{self, Write};
 
-use super::provider::{auth_label, enabled_capabilities, health_label};
+use super::provider::{auth_label, connectivity_label, enabled_capabilities, health_label};
 
 // ---- shared projections ----------------------------------------------------
 
@@ -35,6 +35,7 @@ pub(crate) fn probe_state_label(state: CapabilityProbeState) -> &'static str {
         CapabilityProbeState::VersionChangedNeedsRevalidation => {
             "version_changed_needs_revalidation"
         }
+        CapabilityProbeState::ConfigChangedNeedsRevalidation => "config_changed_needs_revalidation",
     }
 }
 
@@ -258,7 +259,10 @@ pub struct AgentAccountRow {
     pub import_source: Option<String>,
     pub role_notes: Option<String>,
     pub status: String,
+    pub connectivity: String,
     pub auth_status: String,
+    pub models_retained: bool,
+    pub cooldown_until: Option<String>,
     pub capabilities: AgentCapabilitySummary,
     pub quota: AgentQuotaSummary,
 }
@@ -287,9 +291,15 @@ impl AgentAccountRow {
             status: snapshot
                 .map(|snapshot| health_label(snapshot.state).to_string())
                 .unwrap_or_else(|| "unknown".to_string()),
+            connectivity: snapshot
+                .map(|snapshot| connectivity_label(snapshot.connectivity_status()).to_string())
+                .unwrap_or_else(|| "unverified".to_string()),
             auth_status: snapshot
                 .map(|snapshot| auth_label(snapshot.auth_status).to_string())
                 .unwrap_or_else(|| "unknown".to_string()),
+            models_retained: snapshot.is_some_and(|snapshot| snapshot.models_retained),
+            cooldown_until: snapshot
+                .and_then(|snapshot| snapshot.cooldown_until.map(|at| at.to_rfc3339())),
             capabilities: AgentCapabilitySummary::from_snapshot(snapshot),
             quota: AgentQuotaSummary::from_source(quota),
         }
@@ -311,7 +321,10 @@ impl AgentAccountRow {
             "importSource": self.import_source,
             "roleNotes": self.role_notes,
             "status": self.status,
+            "connectivity": self.connectivity,
             "authStatus": self.auth_status,
+            "modelsRetained": self.models_retained,
+            "cooldownUntil": self.cooldown_until,
             "capabilities": self.capabilities.to_json(),
             "quota": self.quota.to_json(),
         })
@@ -477,7 +490,10 @@ pub struct AgentAccountProbeViewModel {
     pub engine: String,
     pub probed_version: Option<String>,
     pub status: String,
+    pub connectivity: String,
     pub auth_status: String,
+    pub models_retained: bool,
+    pub cooldown_until: Option<String>,
     pub capabilities: AgentCapabilitySummary,
     /// Always `"handshake"`: this path creates no session and leaves no session residue.
     pub mode: String,
@@ -490,7 +506,10 @@ impl AgentAccountProbeViewModel {
             engine: snapshot.driver.as_str().to_string(),
             probed_version: opt(snapshot.probed_version.as_deref()),
             status: health_label(snapshot.state).to_string(),
+            connectivity: connectivity_label(snapshot.connectivity_status()).to_string(),
             auth_status: auth_label(snapshot.auth_status).to_string(),
+            models_retained: snapshot.models_retained,
+            cooldown_until: snapshot.cooldown_until.map(|at| at.to_rfc3339()),
             capabilities: AgentCapabilitySummary::from_snapshot(Some(snapshot)),
             mode: "handshake".to_string(),
         }
@@ -527,7 +546,10 @@ impl Renderable for AgentAccountProbeViewModel {
             "mode": self.mode,
             "probedVersion": self.probed_version,
             "status": self.status,
+            "connectivity": self.connectivity,
             "authStatus": self.auth_status,
+            "modelsRetained": self.models_retained,
+            "cooldownUntil": self.cooldown_until,
             "capabilities": self.capabilities.to_json(),
         })
     }

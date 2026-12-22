@@ -47,6 +47,7 @@ const SESSION_DELETE_TIMEOUT: std::time::Duration = std::time::Duration::from_mi
 struct AntigravityProbeOutcome {
     models: Vec<ModelDescriptor>,
     handshake: AntigravityHandshake,
+    receipt: agent_contracts::ProbeSessionReceipt,
 }
 
 /// Creates the ACP transport for one fully prepared Antigravity process.
@@ -370,6 +371,7 @@ impl AntigravityDriver {
             })
             .await?;
         let models = models_from_session(&native.config_options, &BTreeMap::new());
+        let native_session_id = native.session_id.clone();
         if let Err(error) = transport.close_session(&native.session_id).await {
             tracing::warn!(
                 action = "antigravity.probe.session_close_warning",
@@ -377,27 +379,45 @@ impl AntigravityDriver {
                 "the probe session could not be closed cleanly"
             );
         }
+        let mut session_deleted = false;
         if handshake
             .agent_capabilities
             .session_capabilities
             .delete
             .is_some()
         {
-            if let Err(error) = transport
+            match transport
                 .delete_session(&native.session_id, SESSION_DELETE_TIMEOUT)
                 .await
             {
-                tracing::warn!(
-                    action = "antigravity.probe.session_delete_warning",
-                    error = %error,
-                    "the probe session could not be deleted from the agent's history"
-                );
+                Ok(deleted) => {
+                    session_deleted = deleted;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        action = "antigravity.probe.session_delete_warning",
+                        error = %error,
+                        "the probe session could not be deleted from the agent's history"
+                    );
+                }
             }
         }
         transport.shutdown().await;
         drop(prepared.lease);
         drop(scratch);
-        Ok(AntigravityProbeOutcome { models, handshake })
+        let receipt = agent_contracts::ProbeSessionReceipt {
+            driver: DriverKind::Antigravity,
+            instance_id: config.instance_id.clone(),
+            native_session_id,
+            origin: "active_probe".to_string(),
+            session_deleted,
+            created_at: Utc::now(),
+        };
+        Ok(AntigravityProbeOutcome {
+            models,
+            handshake,
+            receipt,
+        })
     }
 }
 
@@ -526,6 +546,7 @@ impl ProviderAdapter for AntigravityDriver {
             account_identifier: config.account_identifier.clone(),
             version,
             probed_version: None,
+            probed_config_fingerprint: None,
             capabilities,
             models: Vec::new(),
             models_retained: false,
@@ -533,6 +554,10 @@ impl ProviderAdapter for AntigravityDriver {
             checked_at: Utc::now(),
             error_code,
             message,
+            retryable: None,
+            cooldown_until: None,
+            model_verifications: Default::default(),
+            last_probe_session: None,
         };
         if mode == ProbeMode::ActiveRefresh && snapshot.installed && config.enabled {
             // Antigravity exposes no health endpoint: the honest active answer is a real
@@ -542,6 +567,7 @@ impl ProviderAdapter for AntigravityDriver {
                 // it can serve a turn: the account/plan behind this profile cannot be sent a
                 // model, so the instance is not ready. Passive probes stay untouched.
                 Ok(outcome) if outcome.models.is_empty() => {
+                    snapshot.last_probe_session = Some(outcome.receipt);
                     snapshot.models.clear();
                     snapshot.models_retained = false;
                     snapshot.capabilities.probe_state =
@@ -549,6 +575,8 @@ impl ProviderAdapter for AntigravityDriver {
                     snapshot.state = ProviderHealthState::Error;
                     snapshot.available = false;
                     snapshot.error_code = Some("model_catalog_empty".to_string());
+                    snapshot.retryable = Some(false);
+                    snapshot.cooldown_until = None;
                     snapshot.message = Some(
                         "The Antigravity ACP handshake completed but advertised no models. \
                          Sign in again or check the account plan."
@@ -556,6 +584,7 @@ impl ProviderAdapter for AntigravityDriver {
                     );
                 }
                 Ok(outcome) => {
+                    snapshot.last_probe_session = Some(outcome.receipt);
                     snapshot.models = outcome.models;
                     snapshot.models_retained = false;
                     snapshot.auth_status = ProviderAuthStatus::Authenticated;
@@ -569,6 +598,8 @@ impl ProviderAdapter for AntigravityDriver {
                     snapshot.available = true;
                     snapshot.error_code = None;
                     snapshot.message = None;
+                    snapshot.retryable = None;
+                    snapshot.cooldown_until = None;
                 }
                 Err(error) => {
                     let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
@@ -583,8 +614,12 @@ impl ProviderAdapter for AntigravityDriver {
                     if is_auth_error {
                         snapshot.auth_status = ProviderAuthStatus::Unauthenticated;
                         snapshot.error_code = Some("auth_required".to_string());
+                        snapshot.retryable = Some(false);
+                        snapshot.cooldown_until = None;
                     } else {
                         snapshot.error_code = Some(error.error_code().to_string());
+                        snapshot.retryable = Some(error.is_retryable());
+                        snapshot.cooldown_until = error.resets_at();
                     }
                     snapshot.state = ProviderHealthState::Error;
                     snapshot.available = false;

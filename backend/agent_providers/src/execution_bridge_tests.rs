@@ -74,7 +74,7 @@ async fn confirmed_instance_without_traceless_execution_names_the_missing_capabi
     let mut capabilities = adapter.declared_capabilities();
     capabilities.supports_ephemeral_session = false;
     adapter.set_declared_capabilities(capabilities);
-    service.probe_passive(&id).await.expect("passive probe");
+    service.probe_active(&id).await.expect("active probe");
     let bridge = service.execution_bridge();
 
     let error = bridge

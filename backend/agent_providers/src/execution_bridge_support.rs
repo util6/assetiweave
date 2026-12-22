@@ -107,6 +107,10 @@ pub(crate) async fn teardown_session(
         failure_count: failures,
         session_closed: Some(closed),
         session_deleted: deleted,
+        native_session_id: binding
+            .native_thread_id
+            .clone()
+            .or_else(|| Some(binding.provider_thread_id.as_str().to_string())),
     }
 }
 

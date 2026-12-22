@@ -158,10 +158,12 @@ fn empty_check_is_a_calm_report() {
 
 #[test]
 fn models_view_is_stable_and_actionable() {
-    let view = ProviderModelsViewModel::from_parts(
+    let view = ProviderModelsViewModel::from_parts_with_status(
         "claude".to_string(),
         &DriverKind::Claude,
         "probe",
+        "connected",
+        false,
         vec![model("demo-model")],
     );
     let json = view.to_json_data();
@@ -172,10 +174,26 @@ fn models_view_is_stable_and_actionable() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["count", "driver", "id", "models", "source"]);
+    assert_eq!(
+        keys,
+        [
+            "connectivity",
+            "count",
+            "driver",
+            "id",
+            "models",
+            "modelsRetained",
+            "source"
+        ]
+    );
     assert_eq!(json["source"], "probe");
+    assert_eq!(json["connectivity"], "connected");
+    assert_eq!(json["modelsRetained"], false);
     let text = render_human(&view);
-    assert!(text.contains("Total: 1 models (source: probe)"), "{text}");
+    assert!(
+        text.contains("Total: 1 models (source: probe, connectivity: connected)"),
+        "{text}"
+    );
     assert!(text.contains("aiwc provider inspect claude"), "{text}");
 }
 

@@ -9,7 +9,10 @@
  *    `unconfirmed` / `probeState`，前端不推理「Antigravity 不支持」之类的结论。
  * 2. **绝不静默偷换实例。** 绑定失效只会呈现为「绑定需修复」，不会自动落到别的实例。
  */
-import type { CapabilityProbeState } from "../../types/agentProviders";
+import type {
+  AccountConnectivityStatus,
+  CapabilityProbeState,
+} from "../../types/agentProviders";
 
 /**
  * 「AI 业务绑定」读模型的共享查询键。
@@ -157,6 +160,11 @@ export interface AiBindingCandidateView {
   available: boolean;
   /** 控制面没有「已断开」的正向证据时为 true。 */
   connected: boolean;
+  connectivityStatus?: AccountConnectivityStatus;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  modelsRetained?: boolean;
+  cooldownUntil?: string | null;
   probeState: CapabilityProbeState;
   /** 只有它为 true 时才允许选中（已启用 && 可用 && 连通 && 已探活确认 && 能力满足）。 */
   selectable: boolean;

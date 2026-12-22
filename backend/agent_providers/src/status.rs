@@ -51,6 +51,18 @@ impl ProviderStatusCache {
         runtime: Option<&ProviderRuntimeRecord>,
         cached: Option<&ProviderStatusSnapshot>,
     ) -> ProviderStatusSnapshot {
+        self.hydrate_with_fingerprint(instance, runtime, cached, None)
+    }
+
+    /// Combines a persisted snapshot with offline manifest metadata and optional connection-config
+    /// fingerprint validation without any I/O beyond the already-fetched cache row.
+    pub fn hydrate_with_fingerprint(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+        cached: Option<&ProviderStatusSnapshot>,
+        current_config_fingerprint: Option<&str>,
+    ) -> ProviderStatusSnapshot {
         let config = &instance.config;
         let fallback = self.fallback_snapshot(instance, runtime);
 
@@ -100,6 +112,7 @@ impl ProviderStatusCache {
                 .clone()
                 .or_else(|| runtime.and_then(|runtime| runtime.version.clone())),
             probed_version: cached.probed_version.clone(),
+            probed_config_fingerprint: cached.probed_config_fingerprint.clone(),
             capabilities: cached.capabilities.clone(),
             models_retained: cached.models_retained
                 || (cached.error_code.is_some()
@@ -109,14 +122,19 @@ impl ProviderStatusCache {
             checked_at: cached.checked_at,
             error_code: cached.error_code.clone(),
             message: cached.message.clone(),
+            retryable: cached.retryable,
+            cooldown_until: cached.cooldown_until,
+            model_verifications: cached.model_verifications.clone(),
+            last_probe_session: cached.last_probe_session.clone(),
         };
-        // Passive hydration is where an upgraded binary is first noticed: the cached verdicts
-        // belong to `probed_version`, so a different detected version must stop them from
-        // being read as current truth.
+        // Passive hydration is where an upgraded binary or changed connection config is first
+        // noticed: cached verdicts belong to `probed_version` + `probed_config_fingerprint`.
         invalidate_stale_capability_truth(
             &mut snapshot,
             runtime.and_then(|runtime| runtime.version.as_deref()),
         );
+        invalidate_stale_config_fingerprint(&mut snapshot, current_config_fingerprint);
+        recover_expired_cooldown(&mut snapshot, Utc::now());
         enforce_probed_model_truth(&mut snapshot);
         snapshot
     }
@@ -128,6 +146,18 @@ impl ProviderStatusCache {
         runtime: Option<&ProviderRuntimeRecord>,
         mode: ProbeMode,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        self.probe_with_fingerprint(instance, runtime, mode, None)
+            .await
+    }
+
+    /// Runs a driver probe while tracking connection-config fingerprint continuity.
+    pub async fn probe_with_fingerprint(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+        mode: ProbeMode,
+        config_fingerprint: Option<&str>,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let config = &instance.config;
         let adapter = self.registry.get(&config.driver).ok_or_else(|| {
             ProviderServiceError::AdapterUnavailable {
@@ -136,7 +166,52 @@ impl ProviderStatusCache {
         })?;
         let cached = self.repository.get_status(&config.instance_id).await?;
         let mut snapshot = adapter.probe_status(config, mode).await?;
+
+        // A healthy passive preflight must not downgrade a previously confirmed, connected
+        // instance back to `Warning / Unverified` when neither version nor config drifted.
+        if mode == ProbeMode::Passive
+            && snapshot.installed
+            && snapshot.enabled
+            && snapshot.error_code.is_none()
+        {
+            if let Some(previous) = cached.as_ref() {
+                let version_changed = has_version_drift(
+                    previous.probed_version.as_deref(),
+                    runtime
+                        .and_then(|record| record.version.as_deref())
+                        .or(snapshot.version.as_deref()),
+                );
+                let config_changed = has_config_drift(
+                    previous.probed_config_fingerprint.as_deref(),
+                    config_fingerprint,
+                );
+                if previous.connectivity_status() == agent_contracts::ConnectivityStatus::Connected
+                    && !version_changed
+                    && !config_changed
+                {
+                    let detected_version = snapshot
+                        .version
+                        .clone()
+                        .or_else(|| previous.version.clone());
+                    snapshot = previous.clone();
+                    snapshot.version = detected_version;
+                    self.normalize_with_fingerprint(
+                        instance,
+                        runtime,
+                        &mut snapshot,
+                        config_fingerprint,
+                    );
+                    self.repository.upsert_status(&snapshot).await?;
+                    return Ok(snapshot);
+                }
+            }
+        }
+
         carry_capability_truth(&mut snapshot, cached.as_ref());
+        carry_metadata(&mut snapshot, cached.as_ref(), config_fingerprint);
+        if mode == ProbeMode::ActiveRefresh && snapshot.capabilities.probe_state.is_confirmed() {
+            stamp_config_fingerprint(&mut snapshot, config_fingerprint);
+        }
         let custom = custom_supplements(&snapshot, cached.as_ref());
         if snapshot.models.is_empty() {
             snapshot.models = retained_models_from_cache(cached.as_ref())
@@ -145,7 +220,7 @@ impl ProviderStatusCache {
                 .collect();
         }
         snapshot.models = merge_model_lists(snapshot.models, custom);
-        self.normalize(instance, runtime, &mut snapshot);
+        self.normalize_with_fingerprint(instance, runtime, &mut snapshot, config_fingerprint);
         // Writing this row is what advances the `providers` domain: that domain has no
         // `state_revisions` row of its own and is derived from `PRAGMA data_version` on
         // `control_plane.sqlite` (see `desktop/src/state_invalidation/provider_pump.rs`), so a
@@ -164,6 +239,17 @@ impl ProviderStatusCache {
         &self,
         instance: &ProviderInstanceRecord,
         runtime: Option<&ProviderRuntimeRecord>,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        self.handshake_with_fingerprint(instance, runtime, None)
+            .await
+    }
+
+    /// Runs the zero-session handshake and stamps the observed connection-config fingerprint.
+    pub async fn handshake_with_fingerprint(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+        config_fingerprint: Option<&str>,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let config = &instance.config;
         let adapter = self.registry.get(&config.driver).ok_or_else(|| {
@@ -191,7 +277,10 @@ impl ProviderStatusCache {
         snapshot.probed_version = probe
             .probed_version
             .or_else(|| runtime.and_then(|runtime| runtime.version.clone()));
-        self.normalize(instance, runtime, &mut snapshot);
+        if snapshot.capabilities.probe_state.is_confirmed() {
+            stamp_config_fingerprint(&mut snapshot, config_fingerprint);
+        }
+        self.normalize_with_fingerprint(instance, runtime, &mut snapshot, config_fingerprint);
         // Same `providers`-domain invalidation semantics as [`Self::probe`].
         self.repository.upsert_status(&snapshot).await?;
         Ok(snapshot)
@@ -209,6 +298,18 @@ impl ProviderStatusCache {
         runtime: Option<&ProviderRuntimeRecord>,
         progress: Option<&ProgressCallback>,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        self.refresh_with_fingerprint(instance, runtime, progress, None)
+            .await
+    }
+
+    /// Explicit active refresh that stamps the observed connection-config fingerprint.
+    pub async fn refresh_with_fingerprint(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+        progress: Option<&ProgressCallback>,
+        config_fingerprint: Option<&str>,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let config = &instance.config;
         let adapter = self.registry.get(&config.driver).ok_or_else(|| {
             ProviderServiceError::AdapterUnavailable {
@@ -221,7 +322,13 @@ impl ProviderStatusCache {
         let mut snapshot = match adapter.probe_status(config, ProbeMode::ActiveRefresh).await {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                let snapshot = self.error_snapshot(instance, runtime, cached.as_ref(), &error);
+                let snapshot = self.error_snapshot(
+                    instance,
+                    runtime,
+                    cached.as_ref(),
+                    &error,
+                    config_fingerprint,
+                );
                 self.repository.upsert_status(&snapshot).await?;
                 return Ok(snapshot);
             }
@@ -235,10 +342,11 @@ impl ProviderStatusCache {
             || snapshot.error_code.is_some()
         {
             carry_capability_truth(&mut snapshot, cached.as_ref());
+            carry_metadata(&mut snapshot, cached.as_ref(), config_fingerprint);
             let retained = retained_models_from_cache(cached.as_ref());
             snapshot.models = merge_model_lists(retained, custom);
             snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
-            self.normalize(instance, runtime, &mut snapshot);
+            self.normalize_with_fingerprint(instance, runtime, &mut snapshot, config_fingerprint);
             self.repository.upsert_status(&snapshot).await?;
             if let Some(progress) = progress {
                 progress(crate::runtime::ProviderProgress {
@@ -274,6 +382,8 @@ impl ProviderStatusCache {
                     snapshot.models = merge_model_lists(retained, custom);
                     snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
                     snapshot.error_code = Some(error.error_code().to_string());
+                    snapshot.retryable = Some(error.is_retryable());
+                    snapshot.cooldown_until = error.resets_at();
                     snapshot.message = Some(format!("model discovery failed: {error}"));
                 }
             }
@@ -298,7 +408,11 @@ impl ProviderStatusCache {
             }
         }
 
-        self.normalize(instance, runtime, &mut snapshot);
+        carry_metadata(&mut snapshot, cached.as_ref(), config_fingerprint);
+        if snapshot.capabilities.probe_state.is_confirmed() {
+            stamp_config_fingerprint(&mut snapshot, config_fingerprint);
+        }
+        self.normalize_with_fingerprint(instance, runtime, &mut snapshot, config_fingerprint);
         // Same `providers`-domain invalidation semantics as [`Self::probe`].
         self.repository.upsert_status(&snapshot).await?;
         if let Some(progress) = progress {
@@ -364,6 +478,7 @@ impl ProviderStatusCache {
             account_identifier: config.account_identifier.clone(),
             version: runtime.and_then(|runtime| runtime.version.clone()),
             probed_version: None,
+            probed_config_fingerprint: None,
             capabilities: ProviderCapabilities::default(),
             models: Vec::new(),
             models_retained: false,
@@ -371,6 +486,10 @@ impl ProviderStatusCache {
             checked_at: Utc::now(),
             error_code,
             message,
+            retryable: None,
+            cooldown_until: None,
+            model_verifications: Default::default(),
+            last_probe_session: None,
         }
     }
 
@@ -380,27 +499,39 @@ impl ProviderStatusCache {
         runtime: Option<&ProviderRuntimeRecord>,
         cached: Option<&ProviderStatusSnapshot>,
         error: &ProviderError,
+        config_fingerprint: Option<&str>,
     ) -> ProviderStatusSnapshot {
         let mut snapshot = self.fallback_snapshot(instance, runtime);
         carry_capability_truth(&mut snapshot, cached);
+        carry_metadata(&mut snapshot, cached, config_fingerprint);
         let retained = retained_models_from_cache(cached);
         snapshot.models = self
             .manifest
             .enrich_models(&instance.config.driver, retained);
         snapshot.state = ProviderHealthState::Error;
         snapshot.available = false;
-        snapshot.error_code = Some(error.error_code().to_string());
+        if matches!(error, ProviderError::AuthRequired { .. }) {
+            snapshot.auth_status = ProviderAuthStatus::Unauthenticated;
+            snapshot.error_code = Some("auth_required".to_string());
+            snapshot.retryable = Some(false);
+            snapshot.cooldown_until = None;
+        } else {
+            snapshot.error_code = Some(error.error_code().to_string());
+            snapshot.retryable = Some(error.is_retryable());
+            snapshot.cooldown_until = error.resets_at();
+        }
         snapshot.message = Some(error.to_string());
         snapshot.checked_at = Utc::now();
         snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
         snapshot
     }
 
-    fn normalize(
+    fn normalize_with_fingerprint(
         &self,
         instance: &ProviderInstanceRecord,
         runtime: Option<&ProviderRuntimeRecord>,
         snapshot: &mut ProviderStatusSnapshot,
+        config_fingerprint: Option<&str>,
     ) {
         let config = &instance.config;
         snapshot.instance_id = config.instance_id.clone();
@@ -419,6 +550,8 @@ impl ProviderStatusCache {
             .and_then(|runtime| runtime.version.clone())
             .or_else(|| snapshot.version.clone());
         invalidate_stale_capability_truth(snapshot, detected.as_deref());
+        invalidate_stale_config_fingerprint(snapshot, config_fingerprint);
+        recover_expired_cooldown(snapshot, Utc::now());
         enforce_probed_model_truth(snapshot);
         if !config.enabled {
             snapshot.state = ProviderHealthState::Disabled;
@@ -427,9 +560,6 @@ impl ProviderStatusCache {
         snapshot.models = self
             .manifest
             .enrich_models(&config.driver, snapshot.models.clone());
-        if snapshot.usage_limits.is_none() {
-            snapshot.usage_limits = None;
-        }
     }
 
     /// Persists an externally produced snapshot (used after quota-only updates).
@@ -491,6 +621,104 @@ fn carry_capability_truth(
     let Some(previous) = cached else { return };
     snapshot.capabilities = previous.capabilities.clone();
     snapshot.probed_version = previous.probed_version.clone();
+    if snapshot.probed_config_fingerprint.is_none() {
+        snapshot.probed_config_fingerprint = previous.probed_config_fingerprint.clone();
+    }
+}
+
+fn carry_metadata(
+    snapshot: &mut ProviderStatusSnapshot,
+    cached: Option<&ProviderStatusSnapshot>,
+    current_config_fingerprint: Option<&str>,
+) {
+    let Some(previous) = cached else { return };
+    if !has_config_drift(
+        previous.probed_config_fingerprint.as_deref(),
+        current_config_fingerprint,
+    ) && snapshot.model_verifications.is_empty()
+    {
+        snapshot.model_verifications = previous.model_verifications.clone();
+    }
+    if snapshot.last_probe_session.is_none() {
+        snapshot.last_probe_session = previous.last_probe_session.clone();
+    }
+}
+
+fn stamp_config_fingerprint(
+    snapshot: &mut ProviderStatusSnapshot,
+    config_fingerprint: Option<&str>,
+) {
+    if let Some(fp) = config_fingerprint
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        snapshot.probed_config_fingerprint = Some(fp.to_string());
+    }
+}
+
+fn has_version_drift(probed: Option<&str>, detected: Option<&str>) -> bool {
+    let Some(probed) = probed.map(str::trim).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let Some(detected) = detected.map(str::trim).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    detected != probed
+}
+
+fn has_config_drift(probed: Option<&str>, current: Option<&str>) -> bool {
+    let Some(probed) = probed.map(str::trim).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let Some(current) = current.map(str::trim).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    current != probed
+}
+
+/// Marks a confirmed capability snapshot as needing revalidation when connection-critical
+/// configuration no longer matches the fingerprint observed during the last confirmed probe.
+fn invalidate_stale_config_fingerprint(
+    snapshot: &mut ProviderStatusSnapshot,
+    current_config_fingerprint: Option<&str>,
+) {
+    if !has_config_drift(
+        snapshot.probed_config_fingerprint.as_deref(),
+        current_config_fingerprint,
+    ) {
+        return;
+    }
+    if snapshot.capabilities.probe_state.is_confirmed() {
+        snapshot.capabilities.probe_state = CapabilityProbeState::ConfigChangedNeedsRevalidation;
+    }
+    if snapshot.enabled {
+        snapshot.state = ProviderHealthState::Warning;
+    }
+    snapshot.model_verifications.clear();
+    snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
+    if snapshot.message.is_none() {
+        snapshot.message = Some("连接配置已变更，请重新探活确认".to_string());
+    }
+}
+
+/// Clears expired `usage_limit` cooldowns so healthy confirmed accounts recover automatically.
+fn recover_expired_cooldown(snapshot: &mut ProviderStatusSnapshot, now: chrono::DateTime<Utc>) {
+    if snapshot.cooldown_until.is_some_and(|until| until <= now)
+        && snapshot.error_code.as_deref() == Some("usage_limit")
+    {
+        snapshot.cooldown_until = None;
+        snapshot.error_code = None;
+        snapshot.message = None;
+        snapshot.retryable = None;
+        if snapshot.enabled
+            && snapshot.installed
+            && snapshot.capabilities.probe_state.is_confirmed()
+            && snapshot.auth_status != ProviderAuthStatus::Unauthenticated
+        {
+            snapshot.state = ProviderHealthState::Ready;
+            snapshot.available = true;
+        }
+    }
 }
 
 /// Marks a confirmed capability snapshot as needing revalidation when the binary on disk no
@@ -505,16 +733,7 @@ fn invalidate_stale_capability_truth(
     if !snapshot.capabilities.probe_state.is_confirmed() {
         return;
     }
-    let Some(probed) = snapshot.probed_version.as_deref() else {
-        return;
-    };
-    let Some(detected) = detected
-        .map(str::trim)
-        .filter(|version| !version.is_empty())
-    else {
-        return;
-    };
-    if detected != probed.trim() {
+    if has_version_drift(snapshot.probed_version.as_deref(), detected) {
         snapshot.capabilities.probe_state = CapabilityProbeState::VersionChangedNeedsRevalidation;
     }
 }

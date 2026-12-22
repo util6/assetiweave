@@ -177,6 +177,7 @@ fn list_json_contract_has_no_extra_keys() {
     assert_eq!(
         keys,
         [
+            "connectivity",
             "displayName",
             "driver",
             "enabled",
@@ -235,6 +236,8 @@ fn inspect_projects_runtime_status_and_capabilities() {
             "accountIdentifier",
             "authStatus",
             "capabilities",
+            "connectivity",
+            "cooldownUntil",
             "displayName",
             "driver",
             "enabled",
@@ -242,6 +245,7 @@ fn inspect_projects_runtime_status_and_capabilities() {
             "installed",
             "kind",
             "models",
+            "modelsRetained",
             "runtime",
             "status",
             "version"

@@ -8,7 +8,9 @@
 use crate::args::provider::ProviderKindFilter;
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit;
-use agent_contracts::{DriverKind, ModelDescriptor, ProviderHealthState, ProviderStatusSnapshot};
+use agent_contracts::{
+    ConnectivityStatus, DriverKind, ModelDescriptor, ProviderHealthState, ProviderStatusSnapshot,
+};
 use agent_providers::{ProviderInstanceRecord, ProviderRuntimeRecord, RuntimeForm};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -40,6 +42,10 @@ pub(crate) fn auth_label(status: agent_contracts::ProviderAuthStatus) -> &'stati
         ProviderAuthStatus::Unauthenticated => "unauthenticated",
         ProviderAuthStatus::Unknown => "unknown",
     }
+}
+
+pub(crate) fn connectivity_label(status: ConnectivityStatus) -> &'static str {
+    status.as_str()
 }
 
 pub(crate) fn distribution_label(form: RuntimeForm) -> &'static str {
@@ -153,6 +159,7 @@ pub struct ProviderListRow {
     pub version: Option<String>,
     pub enabled: bool,
     pub status: String,
+    pub connectivity: String,
     pub runtime: Option<ProviderRuntimeView>,
 }
 
@@ -223,6 +230,10 @@ impl ProviderListViewModel {
                         .map(|snapshot| health_label(snapshot.state))
                         .unwrap_or("installed")
                         .to_string(),
+                    connectivity: status
+                        .map(|snapshot| connectivity_label(snapshot.connectivity_status()))
+                        .unwrap_or("unverified")
+                        .to_string(),
                     runtime: Some(ProviderRuntimeView::from_record(runtime)),
                 },
             );
@@ -250,6 +261,10 @@ impl ProviderListViewModel {
                     status: status
                         .map(|snapshot| health_label(snapshot.state))
                         .unwrap_or("installed")
+                        .to_string(),
+                    connectivity: status
+                        .map(|snapshot| connectivity_label(snapshot.connectivity_status()))
+                        .unwrap_or("unverified")
                         .to_string(),
                     runtime: None,
                 },
@@ -338,6 +353,7 @@ impl Renderable for ProviderListViewModel {
                 "version": row.version,
                 "enabled": row.enabled,
                 "status": row.status,
+                "connectivity": row.connectivity,
                 "runtime": runtime_json(row.runtime.as_ref()),
             })).collect::<Vec<_>>(),
         })
@@ -363,10 +379,13 @@ pub struct ProviderDetailViewModel {
     pub display_name: Option<String>,
     pub enabled: bool,
     pub status: String,
+    pub connectivity: String,
     pub auth_status: String,
     pub installed: bool,
     pub version: Option<String>,
     pub account_identifier: Option<String>,
+    pub models_retained: bool,
+    pub cooldown_until: Option<String>,
     pub runtime: Option<ProviderRuntimeView>,
     pub capabilities: Vec<String>,
     pub models: Vec<ProviderModelView>,
@@ -405,6 +424,10 @@ impl ProviderDetailViewModel {
                     }
                 })
                 .to_string(),
+            connectivity: status
+                .map(|snapshot| connectivity_label(snapshot.connectivity_status()))
+                .unwrap_or("unverified")
+                .to_string(),
             auth_status: status
                 .map(|snapshot| auth_label(snapshot.auth_status))
                 .unwrap_or("unknown")
@@ -419,6 +442,9 @@ impl ProviderDetailViewModel {
             account_identifier: status
                 .and_then(|snapshot| snapshot.account_identifier.clone())
                 .or_else(|| instance.and_then(|record| record.config.account_identifier.clone())),
+            models_retained: status.is_some_and(|snapshot| snapshot.models_retained),
+            cooldown_until: status
+                .and_then(|snapshot| snapshot.cooldown_until.map(|at| at.to_rfc3339())),
             runtime: runtime.map(ProviderRuntimeView::from_record),
             capabilities: enabled_capabilities(status),
             models: models
@@ -444,6 +470,7 @@ impl Renderable for ProviderDetailViewModel {
                 if self.enabled { "yes" } else { "no" }.to_string(),
             ),
             ("Status", self.status.clone()),
+            ("Connectivity", self.connectivity.clone()),
             ("Auth", self.auth_status.clone()),
             (
                 "Installed",
@@ -506,10 +533,13 @@ impl Renderable for ProviderDetailViewModel {
             "displayName": self.display_name,
             "enabled": self.enabled,
             "status": self.status,
+            "connectivity": self.connectivity,
             "authStatus": self.auth_status,
             "installed": self.installed,
             "version": self.version,
             "accountIdentifier": self.account_identifier,
+            "modelsRetained": self.models_retained,
+            "cooldownUntil": self.cooldown_until,
             "runtime": runtime_json(self.runtime.as_ref()),
             "capabilities": self.capabilities,
             "models": models_json(&self.models),

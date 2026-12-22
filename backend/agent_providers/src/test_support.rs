@@ -332,6 +332,7 @@ impl ProviderAdapter for FakeAdapter {
                 account_identifier: config.account_identifier.clone(),
                 version: Some("1.0.0".to_string()),
                 probed_version: None,
+                probed_config_fingerprint: None,
                 capabilities: {
                     // The confirmation state qualifies the capabilities it travels with, so the
                     // double stamps it onto the snapshot instead of reporting it separately.
@@ -345,6 +346,10 @@ impl ProviderAdapter for FakeAdapter {
                 checked_at: Utc::now(),
                 error_code: None,
                 message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
             }),
         }
     }

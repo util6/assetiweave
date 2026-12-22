@@ -775,6 +775,7 @@ fn probe_state_code(state: CapabilityProbeState) -> &'static str {
         CapabilityProbeState::VersionChangedNeedsRevalidation => {
             "version_changed_needs_revalidation"
         }
+        CapabilityProbeState::ConfigChangedNeedsRevalidation => "config_changed_needs_revalidation",
     }
 }
 

@@ -76,6 +76,7 @@
 | `create_source` | `create_source` | — | `create_source` | `write` | `false` |
 | `delete_profile` | `delete_profile` | — | `delete_profile` | `high-risk-write` | `true` |
 | `delete_skill_group` | `delete_skill_group` | — | `delete_skill_group` | `high-risk-write` | `true` |
+| `diagnose_skill_health` | `diagnose_skill_health` | — | `diagnose_skill_health` | `read` | `false` |
 | `doctor.run` | `doctor.run` | `aiwc doctor` | — | `read` | `false` |
 | `get_icon_registry_settings` | `get_icon_registry_settings` | — | `get_icon_registry_settings` | `read` | `false` |
 | `get_navigation_model` | `get_navigation_model` | — | `get_navigation_model` | `read` | `false` |
@@ -105,6 +106,7 @@
 | `memory.task.get` | `get_memory_public_task`<br>`memory.task.get` | `aiwc memory task get <task-id>` | `get_memory_public_task` | `read` | `false` |
 | `memory.task.list` | `list_memory_public_tasks`<br>`memory.task.list` | `aiwc memory task list` | `list_memory_public_tasks` | `read` | `false` |
 | `memory.task.retry` | `memory.task.retry`<br>`retry_memory_public_task` | `aiwc memory task retry <task-id>` | `retry_memory_public_task` | `write` | `false` |
+| `migrate_target_to_manifest` | `migrate_target_to_manifest` | — | `migrate_target_to_manifest` | `write` | `false` |
 | `mount_asset_mount` | `mount_asset_mount` | — | `mount_asset_mount` | `write` | `false` |
 | `overview.get` | `get_app_overview`<br>`overview.get` | `aiwc overview` | `get_app_overview` | `read` | `false` |
 | `preview_skill_group_exclusive_mount` | `preview_skill_group_exclusive_mount` | — | `preview_skill_group_exclusive_mount` | `read` | `false` |
@@ -112,7 +114,9 @@
 | `profile.list` | `list_profiles`<br>`profile.list` | `aiwc profile list` | `list_profiles` | `read` | `false` |
 | `prompt.optimization.availability` | `check_prompt_optimization_availability`<br>`prompt.optimization.availability` | — | `check_prompt_optimization_availability` | `read` | `false` |
 | `prompt.optimization.run` | `optimize_prompt`<br>`prompt.optimization.run` | — | `optimize_prompt` | `write` | `false` |
+| `reconcile_target` | `reconcile_target` | — | `reconcile_target` | `write` | `false` |
 | `refresh_asset_mount_statuses` | `refresh_asset_mount_statuses` | — | `refresh_asset_mount_statuses` | `write` | `false` |
+| `rehydrate_skills` | `rehydrate_skills` | — | `rehydrate_skills` | `write` | `false` |
 | `reset_brand_icon_override` | `reset_brand_icon_override` | — | `reset_brand_icon_override` | `write` | `false` |
 | `reset_icon_registry_source` | `reset_icon_registry_source` | — | `reset_icon_registry_source` | `write` | `false` |
 | `reveal_path` | `reveal_path` | — | `reveal_path` | `read` | `false` |
@@ -162,10 +166,6 @@
 | `task.get` | `get_public_task` | — | `get_public_task` | `read` | `false` |
 | `task.list` | `list_public_tasks` | — | `list_public_tasks` | `read` | `false` |
 | `task.retry` | `retry_public_task` | — | `retry_public_task` | `write` | `false` |
-| `tenant.active` | `get_active_tenant`<br>`tenant.active` | `aiwc tenant active` | `get_active_tenant` | `read` | `false` |
-| `tenant.create` | `create_tenant`<br>`tenant.create` | `aiwc tenant create <name>` | `create_tenant` | `write` | `false` |
-| `tenant.list` | `list_tenants`<br>`tenant.list` | `aiwc tenant list` | `list_tenants` | `read` | `false` |
-| `tenant.switch` | `switch_tenant`<br>`tenant.switch` | `aiwc tenant switch <tenant-id>` | `switch_tenant` | `write` | `false` |
 | `toggle_asset_mount` | `toggle_asset_mount` | — | `toggle_asset_mount` | `high-risk-write` | `true` |
 | `unmount_asset_mount` | `unmount_asset_mount` | — | `unmount_asset_mount` | `high-risk-write` | `true` |
 | `update_app_shortcuts` | `update_app_shortcuts` | — | `update_app_shortcuts` | `write` | `false` |
