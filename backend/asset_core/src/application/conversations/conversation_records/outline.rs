@@ -1,3 +1,4 @@
+use crate::backend::application::conversations::service::ConversationsService;
 #[path = "outline_targets.rs"]
 mod targets;
 use targets::{
@@ -8,7 +9,7 @@ pub use targets::{
 };
 
 use crate::backend::application::{
-    AppError, AppResult, AppService, ConversationCardGetParams, ConversationOutlineParams,
+    AppError, AppResult, ConversationCardGetParams, ConversationOutlineParams,
 };
 use crate::backend::domain::conversations::outline::{
     ConversationOutlineDetailLevel, MatrixView, SessionOutline, SessionTurnFacts, SessionTurnRow,
@@ -33,12 +34,12 @@ pub const OUTLINE_QA_SESSION_BUDGET_BYTES: usize = 48 * 1024;
 pub(super) const ADAPTIVE_ANSWER_MAX_CHARS: usize = 2_500;
 pub(super) const ADAPTIVE_ANSWER_MIN_CHARS: usize = 400;
 
-impl AppService {
+impl ConversationsService {
     pub async fn get_conversation_outline(
         &self,
         params: ConversationOutlineParams,
     ) -> AppResult<ConversationOutline> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let target = crate::backend::store::resolve_outline_target_sqlx(pool, &params.id)
             .await
             .map_err(AppError::from)?;
@@ -272,7 +273,7 @@ impl AppService {
             })
             .await?;
 
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let (sess_table, sess_prefix, turn_table, turn_prefix) =
             if block.locator.record_kind == "web" {
                 (

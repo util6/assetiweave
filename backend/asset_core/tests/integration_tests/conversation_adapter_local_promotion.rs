@@ -538,9 +538,10 @@ async fn managed_release_install_without_expected_checksum_refuses_to_self_sign_
         },
     };
 
-    let error = install_conversation_adapter_package_from_spec(&service, &spec, false, None)
-        .await
-        .expect_err("a managed release without an expected checksum must be rejected");
+    let error =
+        install_conversation_adapter_package_from_spec(service.conversations(), &spec, false, None)
+            .await
+            .expect_err("a managed release without an expected checksum must be rejected");
     assert!(
         error.to_string().contains("checksum"),
         "the error must explain the missing expected checksum: {error}"

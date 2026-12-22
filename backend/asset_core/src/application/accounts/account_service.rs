@@ -8,7 +8,8 @@ use super::params::{
     clean_optional, AccountCreateParams, AccountDeleteParams, AccountHealthUpdateParams,
     AccountListParams, AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
 };
-use crate::backend::application::{AppError, AppResult, AppService};
+use super::ports::AccountConversationBindingPort;
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::agents::account::AgentAccount;
 use crate::backend::domain::{
     Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain, AccountStatus,
@@ -16,24 +17,41 @@ use crate::backend::domain::{
 };
 use crate::backend::infrastructure::account_credentials::AccountCredentialStore;
 use crate::backend::infrastructure::path_utils::expand_path;
+use crate::backend::infrastructure::runtime::KernelRuntime;
 use crate::backend::store::{
-    begin_immediate, count_web_record_sessions_by_source_sqlx, delete_account_sqlx_tx,
-    insert_account_sqlx_tx, insert_web_sync_config_sqlx_tx, list_accounts_sqlx,
-    list_web_sync_configs_sqlx, load_account_sqlx, load_web_sync_config_sqlx,
-    update_account_sqlx_tx, upsert_conversation_stream_sqlx_tx,
+    begin_immediate, delete_account_sqlx_tx, insert_account_sqlx_tx,
+    insert_web_sync_config_sqlx_tx, list_accounts_sqlx, list_web_sync_configs_sqlx,
+    load_account_sqlx, load_web_sync_config_sqlx, update_account_sqlx_tx,
 };
 use chrono::Utc;
 use std::collections::HashMap;
+use std::sync::Arc;
 use uuid::Uuid;
 
-impl AppService {
+#[derive(Clone)]
+pub struct AccountsService {
+    pub(crate) kernel: Arc<KernelRuntime>,
+    pub(crate) conversation_binding: Arc<dyn AccountConversationBindingPort>,
+}
+
+impl AccountsService {
+    pub fn new(
+        kernel: Arc<KernelRuntime>,
+        conversation_binding: Arc<dyn AccountConversationBindingPort>,
+    ) -> Self {
+        Self {
+            kernel,
+            conversation_binding,
+        }
+    }
+
     /// 账号凭据存储。根目录由运行时配置决定，测试/临时实例自动落到隔离目录。
     pub fn account_credential_store(&self) -> AccountCredentialStore {
-        AccountCredentialStore::new(self.runtime.config().credentials_root.clone())
+        AccountCredentialStore::new(self.kernel.config().credentials_root.clone())
     }
 
     pub async fn list_accounts(&self, params: AccountListParams) -> AppResult<Vec<AccountView>> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let accounts = list_accounts_sqlx(pool, &params.into_filter())
             .await
             .map_err(AppError::Store)?;
@@ -43,9 +61,10 @@ impl AppService {
             .into_iter()
             .map(|config| (config.account_id.clone(), config))
             .collect();
-        let synced_session_counts = count_web_record_sessions_by_source_sqlx(pool)
-            .await
-            .map_err(AppError::Store)?;
+        let synced_session_counts = self
+            .conversation_binding
+            .count_web_sessions_by_source()
+            .await?;
         Ok(accounts
             .into_iter()
             .map(|account| {
@@ -126,17 +145,17 @@ impl AppService {
         }
 
         let written = async {
-            let mut tx = begin_immediate(self.db.pool())
+            let mut tx = begin_immediate(self.kernel.pool())
                 .await
                 .map_err(AppError::Store)?;
             insert_account_sqlx_tx(&mut tx, &account)
                 .await
                 .map_err(AppError::Store)?;
             if let Some(plan) = &plan {
-                if plan.source_is_new {
-                    upsert_conversation_stream_sqlx_tx(&mut tx, &plan.source)
-                        .await
-                        .map_err(AppError::Store)?;
+                if let Some(stream) = &plan.new_stream {
+                    self.conversation_binding
+                        .upsert_stream_tx(&mut tx, stream)
+                        .await?;
                 }
                 insert_web_sync_config_sqlx_tx(&mut tx, &plan.config)
                     .await
@@ -172,7 +191,7 @@ impl AppService {
             account.metadata_json = clean_optional(params.metadata_json);
         }
         account.updated_at = Utc::now().to_rfc3339();
-        let mut tx = begin_immediate(self.db.pool())
+        let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         update_account_sqlx_tx(&mut tx, &account)
@@ -199,7 +218,7 @@ impl AppService {
         account.updated_at = now.clone();
 
         let web_sync = self.load_web_sync_optional(&account).await?;
-        let mut tx = begin_immediate(self.db.pool())
+        let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         update_account_sqlx_tx(&mut tx, &account)
@@ -220,7 +239,7 @@ impl AppService {
         account.last_error_code = params.last_error_code;
         account.last_error_message = params.last_error_message;
         account.updated_at = Utc::now().to_rfc3339();
-        let mut tx = begin_immediate(self.db.pool())
+        let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         update_account_sqlx_tx(&mut tx, &account)
@@ -277,7 +296,7 @@ impl AppService {
         account.last_error_code = error_code.clone();
         account.last_error_message = message.clone();
         account.updated_at = now;
-        let mut tx = begin_immediate(self.db.pool())
+        let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         update_account_sqlx_tx(&mut tx, &account)
@@ -336,35 +355,14 @@ impl AppService {
         let _tenant_id = "default".to_string();
         let web_sync = self.load_web_sync_optional(&account).await?;
 
-        let mut tx = begin_immediate(self.db.pool())
+        let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         if let Some(web_sync) = &web_sync {
             if params.purge_history {
-                crate::backend::store::purge_web_records_for_source_sqlx_tx(
-                    &mut tx,
-                    &web_sync.source_id,
-                )
-                .await
-                .map_err(AppError::Store)?;
-                crate::backend::store::clear_legacy_conversation_records_for_source_sqlx_tx(
-                    &mut tx,
-                    &web_sync.source_id,
-                )
-                .await
-                .map_err(AppError::Store)?;
-                crate::backend::store::delete_conversation_stream_sqlx_tx(
-                    &mut tx,
-                    &web_sync.source_id,
-                )
-                .await
-                .map_err(AppError::Store)?;
-                crate::backend::store::bump_state_revision_sqlx(
-                    &mut tx,
-                    crate::backend::domain::StateDomain::Conversations,
-                )
-                .await
-                .map_err(AppError::Store)?;
+                self.conversation_binding
+                    .purge_stream_history_tx(&mut tx, &web_sync.source_id)
+                    .await?;
             }
         }
         delete_account_sqlx_tx(&mut tx, &account.id)
@@ -427,9 +425,10 @@ impl AppService {
         web_sync: Option<WebSyncAccountConfig>,
     ) -> AppResult<AccountView> {
         let synced_session_count = match web_sync.as_ref() {
-            Some(config) => count_web_record_sessions_by_source_sqlx(self.db.pool())
-                .await
-                .map_err(AppError::Store)?
+            Some(config) => self
+                .conversation_binding
+                .count_web_sessions_by_source()
+                .await?
                 .get(&config.source_id)
                 .copied(),
             None => None,
@@ -445,13 +444,13 @@ impl AppService {
         if !account.is_web() {
             return Ok(None);
         }
-        load_web_sync_config_sqlx(self.db.pool(), &account.id)
+        load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
             .await
             .map_err(AppError::Store)
     }
 
     pub(super) async fn require_account(&self, account_id: &str) -> AppResult<Account> {
-        load_account_sqlx(self.db.pool(), account_id)
+        load_account_sqlx(self.kernel.pool(), account_id)
             .await
             .map_err(AppError::Store)?
             .ok_or_else(|| AppError::NotFound(format!("account not found: {account_id}")))

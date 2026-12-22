@@ -7,10 +7,11 @@
 //! 纯读、零迁移、绝不触发同步。
 
 use super::conversation_sync_contract::is_web_record_adapter;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
-impl AppService {
+impl ConversationsService {
     /// 当前作用域内最近一次**成功**同步完成时间（`RFC3339` 文本；无记录为 `None`）。
     ///
     /// 作用域口径（ADR-0025 / #422）：
@@ -32,7 +33,7 @@ impl AppService {
             return Ok(None);
         }
         crate::backend::store::latest_successful_conversation_sync_at_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             &eligible,
         )
         .await

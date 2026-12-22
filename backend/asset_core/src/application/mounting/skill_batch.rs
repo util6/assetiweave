@@ -8,6 +8,7 @@
 //!   mount intents;
 //! - structured per-profile outcomes with deterministic counts and errors.
 
+use crate::backend::application::catalog::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::mounting::{
@@ -15,7 +16,7 @@ use crate::backend::domain::mounting::{
     SkillGroupUnionSummary, SkillMountOperationError,
 };
 
-impl AppService {
+impl SkillsService {
     /// Mount or unmount an explicit list of skill assets on one or more target
     /// profiles. Same-name conflicts across the whole candidate set reject the
     /// batch before any profile is mutated.
@@ -39,7 +40,7 @@ impl AppService {
             ));
         }
 
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
             .iter()
@@ -109,7 +110,7 @@ impl AppService {
             ));
         }
 
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let profiles = load_profiles_in_order(pool, &profile_ids).await?;
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let asset_by_id = all_assets
@@ -247,7 +248,7 @@ impl AppService {
             ));
         }
 
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let skill_assets =
             crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let sources = crate::backend::store::load_sources_sqlx(pool).await?;

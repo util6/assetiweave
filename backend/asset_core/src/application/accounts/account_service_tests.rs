@@ -1,5 +1,6 @@
 use super::super::params::WebAccountCreateParams;
 use super::*;
+use crate::backend::application::AppService;
 use crate::backend::domain::{
     AccountCredentialSnapshot, ConversationAdapter, ConversationAdapterKind,
     ConversationAdapterTrustState, ConversationSourceKind, ConversationStream, CredentialCookie,

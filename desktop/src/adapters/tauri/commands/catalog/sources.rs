@@ -238,92 +238,53 @@ pub(crate) fn start_git_source_pull(
 
     tauri::async_runtime::spawn(async move {
         let service = AppService::from_runtime(&runtime);
-        let all_sources = service.list_sources().await.unwrap_or_default();
-        let mut item_results = Vec::new();
-        let mut pulled_repos: std::collections::HashMap<
-            std::path::PathBuf,
-            crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome,
-        > = std::collections::HashMap::new();
-        let total = source_ids.len();
-
-        for (index, sid) in source_ids.iter().enumerate() {
-            if task_context.is_cancelled() {
-                break;
-            }
-            let source = all_sources.iter().find(|s| s.id == *sid);
-            let (source_name, outcome) = match source {
-                Some(s) => {
-                    let name = s.name.clone();
-                    let raw_path = s.repo_root.as_deref().unwrap_or(&s.root_path);
-                    let outcome = match crate::backend::infrastructure::path_utils::expand_path(
-                        raw_path,
-                    ) {
-                        Ok(expanded) => {
-                            let repo_root =
-                                crate::backend::infrastructure::path_utils::find_git_root(
-                                    &expanded,
-                                )
-                                .unwrap_or(expanded);
-                            if let Some(cached) = pulled_repos.get(&repo_root) {
-                                cached.clone()
-                            } else {
-                                let pull_res = crate::backend::infrastructure::scanner::skill_paths::pull_git_repository(&repo_root)
-                                    .unwrap_or_else(|err| {
-                                        crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome {
-                                            success: false,
-                                            changed: false,
-                                            message: err.to_string(),
-                                        }
-                                    });
-                                pulled_repos.insert(repo_root, pull_res.clone());
-                                pull_res
-                            }
-                        }
-                        Err(err) => crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome {
-                            success: false,
-                            changed: false,
-                            message: err.to_string(),
-                        },
+        let outcome = service
+            .pull_git_sources_with_progress(
+                &source_ids,
+                || task_context.is_cancelled(),
+                |completed, total, item_outcome| {
+                    let item = crate::adapters::tauri::background_tasks::GitSourcePullItemResult {
+                        source_id: item_outcome.source_id.clone(),
+                        source_name: item_outcome.source_name.clone(),
+                        success: item_outcome.success,
+                        changed: item_outcome.changed,
+                        message: item_outcome.message.clone(),
                     };
-                    (name, outcome)
-                }
-                None => (
-                    sid.clone(),
-                    crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome {
-                        success: false,
-                        changed: false,
-                        message: "Source not found".to_string(),
-                    },
-                ),
-            };
+                    if let Ok(progress_snapshot) = tasks.update_git_source_pull_progress(
+                        &worker_task_id,
+                        completed,
+                        total,
+                        Some(item_outcome.source_name.clone()),
+                        Some(item),
+                    ) {
+                        let _ =
+                            worker_app.emit(GIT_SOURCE_PULL_TASK_UPDATED_EVENT, &progress_snapshot);
+                    }
+                },
+            )
+            .await;
 
-            let item = crate::adapters::tauri::background_tasks::GitSourcePullItemResult {
-                source_id: sid.clone(),
-                source_name: source_name.clone(),
-                success: outcome.success,
-                changed: outcome.changed,
-                message: outcome.message,
-            };
-            item_results.push(item.clone());
-
-            if let Ok(progress_snapshot) = tasks.update_git_source_pull_progress(
-                &worker_task_id,
-                index + 1,
-                total,
-                Some(source_name),
-                Some(item),
-            ) {
-                let _ = worker_app.emit(GIT_SOURCE_PULL_TASK_UPDATED_EVENT, &progress_snapshot);
-            }
-        }
-
-        let has_changes = item_results.iter().any(|r| r.success && r.changed);
-        if has_changes {
-            let _ = service.scan_skill_sources().await;
-        }
+        let (item_results, error_message) = match outcome {
+            Ok(items) => (
+                items
+                    .into_iter()
+                    .map(|item_outcome| {
+                        crate::adapters::tauri::background_tasks::GitSourcePullItemResult {
+                            source_id: item_outcome.source_id,
+                            source_name: item_outcome.source_name,
+                            success: item_outcome.success,
+                            changed: item_outcome.changed,
+                            message: item_outcome.message,
+                        }
+                    })
+                    .collect(),
+                None,
+            ),
+            Err(err) => (Vec::new(), Some(err)),
+        };
 
         if let Ok(finished_snapshot) =
-            tasks.finish_git_source_pull(&worker_task_id, item_results, None)
+            tasks.finish_git_source_pull(&worker_task_id, item_results, error_message)
         {
             let _ = worker_app.emit(GIT_SOURCE_PULL_TASK_UPDATED_EVENT, &finished_snapshot);
         }

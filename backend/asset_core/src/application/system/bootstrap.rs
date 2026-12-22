@@ -274,7 +274,9 @@ impl AppService {
                 runtime.start_resident_services().await;
                 // #410：本地网页桥接只在常驻桌面宿主绑定 127.0.0.1；短命 Cli 进程与
                 // 启动自检绝不抢占端口。端口冲突只写诊断，不阻断启动。
-                crate::backend::application::web_bridge::start_local_web_bridge(&runtime).await;
+                AppService::from_runtime(&runtime)
+                    .start_local_web_bridge()
+                    .await;
             }
             Ok(runtime)
         }

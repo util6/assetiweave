@@ -1,0 +1,118 @@
+use crate::backend::application::accounts::ports::{
+    AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
+};
+use crate::backend::application::{AppError, AppResult};
+use crate::backend::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
+use crate::backend::domain::{ConversationSourceKind, ConversationStream, StateDomain};
+use crate::backend::infrastructure::runtime::{ConversationsRuntime, KernelRuntime};
+use sqlx::SqliteConnection;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct ConversationsService {
+    pub(crate) kernel: Arc<KernelRuntime>,
+    pub(crate) conversations: Arc<ConversationsRuntime>,
+    pub(crate) memory_references: Arc<dyn MemoryReferencePort>,
+    pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,
+}
+
+impl ConversationsService {
+    pub fn new(
+        kernel: Arc<KernelRuntime>,
+        conversations: Arc<ConversationsRuntime>,
+        memory_references: Arc<dyn MemoryReferencePort>,
+        source_roots: Arc<dyn SourceRootLookupPort>,
+    ) -> Self {
+        Self {
+            kernel,
+            conversations,
+            memory_references,
+            source_roots,
+        }
+    }
+
+    pub(crate) fn import_gate(&self) -> &tokio::sync::Mutex<()> {
+        self.conversations.import_gate()
+    }
+
+    pub(crate) async fn upsert_account_stream_tx(
+        &self,
+        conn: &mut SqliteConnection,
+        spec: &AccountConversationStreamSpec,
+    ) -> AppResult<()> {
+        let stream = ConversationStream {
+            id: spec.id.clone(),
+            adapter_id: spec.adapter_id.clone(),
+            name: spec.name.clone(),
+            kind: ConversationSourceKind::Directory,
+            location: spec.location.clone(),
+            config_json: None,
+            created_at: spec.created_at.clone(),
+            updated_at: spec.updated_at.clone(),
+        };
+        crate::backend::store::upsert_conversation_stream_sqlx_tx(conn, &stream)
+            .await
+            .map_err(AppError::Store)
+    }
+}
+
+#[async_trait::async_trait]
+impl AccountConversationBindingPort for ConversationsService {
+    async fn count_web_sessions_by_source(&self) -> AppResult<HashMap<String, u64>> {
+        crate::backend::store::count_web_record_sessions_by_source_sqlx(self.kernel.pool())
+            .await
+            .map_err(AppError::Store)
+    }
+
+    async fn resolve_web_binding_context(
+        &self,
+        site_id: &str,
+        existing_source_id: Option<&str>,
+    ) -> AppResult<ResolvedWebBindingContext> {
+        let pool = self.kernel.pool();
+        let adapter_exists = super::conversation_storage::load_adapter(pool, site_id)
+            .await?
+            .is_some();
+        let existing_stream_adapter_id = match existing_source_id {
+            Some(source_id) => super::conversation_streams::load_source(pool, source_id)
+                .await?
+                .map(|stream| stream.adapter_id),
+            None => None,
+        };
+        Ok(ResolvedWebBindingContext {
+            adapter_exists,
+            existing_stream_adapter_id,
+        })
+    }
+
+    async fn upsert_stream_tx(
+        &self,
+        conn: &mut SqliteConnection,
+        stream: &AccountConversationStreamSpec,
+    ) -> AppResult<()> {
+        self.upsert_account_stream_tx(conn, stream).await
+    }
+
+    async fn purge_stream_history_tx(
+        &self,
+        conn: &mut SqliteConnection,
+        source_id: &str,
+    ) -> AppResult<()> {
+        crate::backend::store::purge_web_records_for_source_sqlx_tx(conn, source_id)
+            .await
+            .map_err(AppError::Store)?;
+        crate::backend::store::clear_legacy_conversation_records_for_source_sqlx_tx(
+            conn, source_id,
+        )
+        .await
+        .map_err(AppError::Store)?;
+        crate::backend::store::delete_conversation_stream_sqlx_tx(conn, source_id)
+            .await
+            .map_err(AppError::Store)?;
+        crate::backend::store::bump_state_revision_sqlx(conn, StateDomain::Conversations)
+            .await
+            .map_err(AppError::Store)?;
+        Ok(())
+    }
+}

@@ -1,10 +1,11 @@
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 
 use super::conversation_maintenance_ops::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-impl AppService {
+impl ConversationsService {
     pub async fn audit_conversation_data(
         &self,
         params: ConversationDataAuditParams,
@@ -38,7 +39,7 @@ impl AppService {
             params.record_kind.as_deref(),
             params.source_id.as_deref(),
         )?;
-        let pool = self.pool();
+        let pool = self.kernel.pool();
         let include_resolved = params.include_resolved;
         let record_kind = params.record_kind.clone();
         let source_id = params.source_id.clone();
@@ -157,7 +158,7 @@ impl AppService {
 
         on_progress(5, AUDIT_STAGE_COUNT, Some("apply".to_string()));
         ensure_maintenance_not_cancelled(cancellation)?;
-        let pool = self.pool();
+        let pool = self.kernel.pool();
         let repair_record_kind = params.record_kind.clone();
         let repair_source_id = params.source_id.clone();
         let applied = apply_safe_conversation_repairs_sqlx(
@@ -269,7 +270,7 @@ impl AppService {
                 backup_path.display()
             )));
         }
-        if backup_path == self.db_path {
+        if backup_path == self.kernel.db_path() {
             return Err(AppError::Validation(
                 "conversation backup must be different from the active database".to_string(),
             ));
@@ -278,7 +279,7 @@ impl AppService {
             "dry_run": params.dry_run,
             "restored": false,
             "backup_path": backup_path,
-            "database_path": self.db_path,
+            "database_path": self.kernel.db_path(),
             "requires_app_restart": true,
             "operation": "copy backup over database after stopping AssetIWeave, then restart",
         });
@@ -291,15 +292,15 @@ impl AppService {
             ));
         }
 
-        let pool = self.pool();
+        let pool = self.kernel.pool();
         crate::backend::store::checkpoint_database_wal_sqlx(pool).await?;
-        self.pool().close().await;
-        std::fs::copy(&backup_path, &self.db_path).map_err(AppError::external)?;
+        self.kernel.pool().close().await;
+        std::fs::copy(&backup_path, self.kernel.db_path()).map_err(AppError::external)?;
         Ok(json!({
             "dry_run": false,
             "restored": true,
             "backup_path": backup_path,
-            "database_path": self.db_path,
+            "database_path": self.kernel.db_path(),
             "requires_app_restart": true,
         }))
     }
@@ -307,12 +308,12 @@ impl AppService {
 
 #[cfg(not(test))]
 fn create_conversation_repair_backup(
-    service: &AppService,
+    service: &ConversationsService,
 ) -> AppResult<crate::backend::infrastructure::backup::DatabaseBackupReport> {
-    let settings = service.app_settings_value();
+    let settings = service.kernel.app_settings_value();
     Ok(
         crate::backend::infrastructure::backup::backup_database_from_settings_value(
-            &service.db_path,
+            service.kernel.db_path(),
             &settings,
         )?,
     )
@@ -320,16 +321,17 @@ fn create_conversation_repair_backup(
 
 #[cfg(test)]
 fn create_conversation_repair_backup(
-    service: &AppService,
+    service: &ConversationsService,
 ) -> AppResult<crate::backend::infrastructure::backup::DatabaseBackupReport> {
     let backup_root = service
-        .db_path
+        .kernel
+        .db_path()
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join("conversation-repair-backups");
     Ok(
         crate::backend::infrastructure::backup::backup_database_to_directories(
-            &service.db_path,
+            service.kernel.db_path(),
             &[backup_root],
         )?,
     )

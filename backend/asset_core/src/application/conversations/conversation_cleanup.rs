@@ -15,9 +15,9 @@
 //! 本模块不碰文件系统、不写索引：记忆引用与索引收敛都通过既有 `AppService`
 //! 公开能力完成。
 
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::conversations::conversation_id_fragment;
-use crate::backend::domain::system::ports::MemoryReferencePort;
 use crate::backend::store::delete_conversation_sessions_cascade_sqlx;
 use sqlx::SqlitePool;
 
@@ -125,7 +125,7 @@ struct ResolvedSession {
     memory_referenced: bool,
 }
 
-impl AppService {
+impl ConversationsService {
     /// 受控清理对话会话。
     ///
     /// 写入只发生在 `confirm && !dry_run` 的情况下；其它情况一律只读干跑。
@@ -162,6 +162,7 @@ impl AppService {
 
         let effective_dry_run = params.dry_run || !params.confirm;
         let memory_references = self
+            .memory_references
             .referenced_session_ids()
             .await
             .map_err(AppError::from)?;
@@ -263,7 +264,7 @@ impl AppService {
         };
 
         // 只读分支（无事可做 / 干跑）都需要当前检索修订号，统一在分支前读一次。
-        let current_search_revision = read_search_revision(self.pool()).await?;
+        let current_search_revision = read_search_revision(self.kernel.pool()).await?;
 
         if resolved.is_empty() {
             // 没有可删目标：not_found / 全部受保护都不算失败，但索引无需收敛。
@@ -312,7 +313,7 @@ impl AppService {
             .collect();
         let batch_category = priority_category(&resolved);
         let delete_result = delete_conversation_sessions_cascade_sqlx(
-            self.pool(),
+            self.kernel.pool(),
             &target_ids,
             batch_category.as_deref(),
             Some("manual conversation data cleanup"),
@@ -338,7 +339,7 @@ impl AppService {
             status.health.clone()
         };
 
-        let post_check = orphan_counts(self.pool()).await?;
+        let post_check = orphan_counts(self.kernel.pool()).await?;
 
         Ok(ConversationCleanupReport {
             schema_version: CONVERSATION_CLEANUP_SCHEMA_VERSION,
@@ -380,7 +381,7 @@ impl AppService {
             ORDER BY session_id ASC
             "#,
         )
-        .fetch_all(self.pool())
+        .fetch_all(self.kernel.pool())
         .await
         .map_err(AppError::external)?;
         let rows: Vec<(String, String, String)> = raw_rows

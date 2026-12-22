@@ -1,8 +1,9 @@
 use super::types::MemoryProjectView;
+use crate::backend::application::memory::service::MemoryService;
 use crate::backend::application::prelude::*;
 use sha2::Digest;
 
-impl AppService {
+impl MemoryService {
     pub async fn get_memory_project(
         &self,
         params: MemoryProjectGetParams,

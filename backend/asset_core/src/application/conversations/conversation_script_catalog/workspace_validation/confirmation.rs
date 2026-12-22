@@ -4,13 +4,14 @@
 //! 这里也不会留下受管目录残留。
 
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 
 /// 用户模式下「从未安装过」的适配器必须先预检或显式确认。
 ///
 /// 开发模式放行（仓库目录本身就是可编辑工作区），`--dry-run` 只预览。
 pub async fn require_confirmation_for_new_adapters(
-    service: &AppService,
+    service: &ConversationsService,
     package_dirs: &[PathBuf],
     developer: bool,
     dry_run: bool,

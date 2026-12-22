@@ -1,10 +1,10 @@
 use super::memory_workflow_recent_project::RecentAndProjectWorkflowReport;
 use super::types::MemoryRebuildResult;
+use crate::backend::application::memory::service::MemoryService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 
-impl AppService {
+impl MemoryService {
     /// 非破坏性重建：从项目累计状态树重新投影 Markdown 视图并重算近期工作快照。
     ///
     /// 这是 `force_rebuild` 的唯一合法实现语义。ADR-0018 的分层（Markdown 视图 +

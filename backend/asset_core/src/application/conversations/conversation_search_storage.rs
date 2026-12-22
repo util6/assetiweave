@@ -9,7 +9,6 @@ use chrono::Utc;
 use serde_json::json;
 use sqlx::SqlitePool;
 
-use crate::backend::application::prelude::*;
 use crate::backend::infrastructure::search::conversation::{
     cleanup_old_generations, cleanup_orphan_temporary_generations, conversation_search_index_base,
     conversation_search_index_root, index_root_owner_directory,
@@ -121,7 +120,9 @@ pub(super) fn refresh_index_owner_marker(db_path: &Path) {
     }
 }
 
-impl AppService {
+use super::service::ConversationsService;
+
+impl ConversationsService {
     /// 启动期收口：刷新归属标记，并回收孤儿代际与漂移索引根目录。
     ///
     /// # 为什么是影子任务而不是裸后台线程
@@ -145,9 +146,10 @@ impl AppService {
         .with_admission(tasks::TaskAdmission::Shadow)
         .with_title("回收搜索索引空间");
 
-        let db_path = self.db_path.clone();
-        let pool = self.pool().clone();
+        let db_path = self.kernel.db_path().to_path_buf();
+        let pool = self.kernel.pool().clone();
         let result = self
+            .kernel
             .execute_task(spec, move |cx| async move {
                 let generation_for_cleanup = active_generation.clone();
                 let reclaim_path = db_path.clone();

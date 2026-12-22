@@ -491,7 +491,7 @@ async fn bootstrap_oneshot_and_resident_host_share_database_and_differ_in_reside
     assert_eq!(oneshot_runtime.config().db_path, temp_db);
 
     // The CLI role does not start resident background services (event dispatcher)
-    assert!(oneshot_runtime.dispatcher.lock().unwrap().is_none());
+    assert!(!oneshot_runtime.has_event_dispatcher());
 
     // Observe persistent data through the initialized database
     let settings_oneshot = oneshot_runtime.app_settings_value();
@@ -513,7 +513,7 @@ async fn bootstrap_oneshot_and_resident_host_share_database_and_differ_in_reside
     assert_eq!(resident_runtime.config().db_path, temp_db);
 
     // ResidentHost starts the domain event dispatcher as its resident service
-    assert!(resident_runtime.dispatcher.lock().unwrap().is_some());
+    assert!(resident_runtime.has_event_dispatcher());
 
     // Observe identical persistent settings through the shared database
     let settings_resident = resident_runtime.app_settings_value();

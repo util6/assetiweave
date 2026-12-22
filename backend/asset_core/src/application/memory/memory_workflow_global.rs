@@ -1,4 +1,5 @@
-use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::application::memory::service::MemoryService;
+use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 
 pub fn generate_global_memory_markdown(storage: &MemoryStorage) -> AppResult<String> {
@@ -64,7 +65,7 @@ pub struct GlobalMemoryWorkflowReport {
     pub updated: bool,
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn run_global_memory_workflow(
         &self,
         storage: &MemoryStorage,

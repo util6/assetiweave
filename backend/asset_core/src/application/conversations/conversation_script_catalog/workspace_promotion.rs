@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
@@ -218,7 +219,7 @@ impl Drop for CreatedVersionDirGuard {
 }
 
 pub async fn promote_conversation_adapter_workspace_package(
-    service: &AppService,
+    service: &ConversationsService,
     package_dir: &Path,
     managed_root: &Path,
     dry_run: bool,
@@ -239,7 +240,7 @@ pub async fn promote_conversation_adapter_workspace_package(
 /// 冲突检查或 `probe` 冒烟失败，都只清理本次临时副本，受管工作区与数据库保持
 /// 原样。
 pub async fn promote_conversation_adapter_workspace_package_with_options(
-    service: &AppService,
+    service: &ConversationsService,
     package_dir: &Path,
     managed_root: &Path,
     dry_run: bool,
@@ -292,7 +293,7 @@ fn build_workspace_entry_value(
 /// 阶段 A：在临时区完成全量预检、版本 Diff 校验与非 `dry_run` 快照 `probe` 冒烟，
 /// 不改写受管 `<adapter_id>`、`common/` 或 SQLite。
 pub async fn prepare_workspace_promotion(
-    service: &AppService,
+    service: &ConversationsService,
     package_dir: &Path,
     managed_root: &Path,
     dry_run: bool,
@@ -422,7 +423,7 @@ pub async fn prepare_workspace_promotion(
         // installed and trusted, it simply does not participate in sync (#346).
         let active_adapter =
             crate::backend::application::conversations::conversation_storage::load_adapter(
-                service.db.pool(),
+                service.kernel.pool(),
                 &adapter_id,
             )
             .await?;
@@ -521,7 +522,7 @@ pub async fn prepare_workspace_promotion(
     };
     let version_guard = CreatedVersionDirGuard::new(version_dir.clone(), created_version_dir);
 
-    let settings = service.app_settings_value();
+    let settings = service.kernel.app_settings_value();
     let validation =
         crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
             &version_dir,
@@ -562,7 +563,7 @@ pub async fn prepare_workspace_promotion(
 
 /// 阶段 B：原子归位受管工作区、提交激活事务并清理旧版本快照。
 pub async fn commit_workspace_promotion(
-    service: &AppService,
+    service: &ConversationsService,
     mut staged: StagedWorkspacePromotion,
     options: &WorkspacePromotionOptions,
 ) -> AppResult<Value> {
@@ -614,7 +615,7 @@ pub async fn commit_workspace_promotion(
         updated_at: now,
     };
     super::super::conversation_storage::activate_workspace(
-        service.db.pool(),
+        service.kernel.pool(),
         &staged.adapter,
         &package,
     )

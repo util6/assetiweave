@@ -4,6 +4,7 @@
 //! `local_model_bindings`). None of them trigger a historical cost recalculation:
 //! the dashboard recomputes prices in memory at query time.
 
+use crate::backend::application::conversations::service::ConversationsService;
 #[path = "conversation_pricing_lookup.rs"]
 mod lookup;
 #[path = "conversation_pricing_view.rs"]
@@ -54,9 +55,9 @@ use crate::backend::store::conversations::pricing_repo::{
 use crate::backend::store::conversations::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
 use view::{build_pricing_catalog_views, ActivePricingContext};
 
-impl AppService {
+impl ConversationsService {
     async fn load_active_pricing_context(&self) -> AppResult<ActivePricingContext> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
 
         let rate = load_usd_to_cny_rate_sqlx(pool)
             .await
@@ -103,7 +104,7 @@ impl AppService {
 
     async fn build_pricing_status(&self) -> AppResult<ModelPricingStatusDto> {
         let ctx = self.load_active_pricing_context().await?;
-        let distinct_local = load_distinct_observed_provider_models_sqlx(self.db.pool())
+        let distinct_local = load_distinct_observed_provider_models_sqlx(self.kernel.pool())
             .await
             .unwrap_or_default();
         let views = build_pricing_catalog_views(&ctx, distinct_local);
@@ -125,7 +126,7 @@ impl AppService {
 
     pub async fn get_model_pricing_catalog(&self) -> AppResult<ModelPricingCatalogDto> {
         let ctx = self.load_active_pricing_context().await?;
-        let distinct_local = load_distinct_observed_provider_models_sqlx(self.db.pool())
+        let distinct_local = load_distinct_observed_provider_models_sqlx(self.kernel.pool())
             .await
             .unwrap_or_default();
         let views = build_pricing_catalog_views(&ctx, distinct_local);
@@ -149,7 +150,8 @@ impl AppService {
     pub(crate) async fn resolve_pricing_catalog_source(&self) -> AppResult<PricingCatalogSource> {
         let env = std::env::var(MODEL_PRICING_SOURCE_ENV).ok();
         let stored =
-            get_pricing_metadata_sqlx(self.db.pool(), PRICING_CATALOG_SOURCE_SETTING_KEY).await?;
+            get_pricing_metadata_sqlx(self.kernel.pool(), PRICING_CATALOG_SOURCE_SETTING_KEY)
+                .await?;
         Ok(PricingCatalogSource::resolve(
             None,
             env.as_deref(),
@@ -172,7 +174,7 @@ impl AppService {
     ) -> AppResult<ModelPricingSourceDto> {
         let validated = validate_pricing_catalog_source(&source).map_err(AppError::Validation)?;
         set_pricing_metadata_with_revision_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             PRICING_CATALOG_SOURCE_SETTING_KEY,
             &validated,
         )
@@ -182,7 +184,7 @@ impl AppService {
 
     pub async fn reset_model_pricing_catalog_source(&self) -> AppResult<ModelPricingSourceDto> {
         delete_pricing_metadata_with_revision_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             PRICING_CATALOG_SOURCE_SETTING_KEY,
         )
         .await?;
@@ -197,7 +199,7 @@ impl AppService {
             return Err(AppError::Validation("汇率必须为正数".to_string()));
         }
         set_pricing_metadata_with_revision_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             "usd_to_cny_rate",
             &rate.to_string(),
         )
@@ -227,7 +229,7 @@ impl AppService {
             reasoning_per_million: entry.reasoning_per_million,
             output_per_million: entry.output_per_million,
         };
-        upsert_local_override_price_sqlx(self.db.pool(), &base_id, &price).await?;
+        upsert_local_override_price_sqlx(self.kernel.pool(), &base_id, &price).await?;
         self.build_pricing_status().await
     }
 
@@ -242,7 +244,7 @@ impl AppService {
         target_model_id: Option<String>,
     ) -> AppResult<ModelPricingStatusDto> {
         let source = self.resolve_pricing_catalog_source().await?;
-        let fetcher = network_pricing_fetcher(self.db_path.clone(), source.clone());
+        let fetcher = network_pricing_fetcher(self.kernel.db_path().to_path_buf(), source.clone());
         let (status, _) = self
             .rebind_model_pricing_alias_inner(raw_model, target_model_id, source, fetcher)
             .await?;
@@ -327,20 +329,22 @@ impl AppService {
             .with_pipeline(Self::rebind_pricing_pipeline());
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let count = {
-                let _fetch_stage = cx.enter_stage(stages::FETCH_PRICING);
-                service
-                    .ensure_target_priced_for_rebind(&target_id, source, fetcher)
-                    .await
-                    .map_err(InfraError::external)?
-            };
-            let _persist_stage = cx.enter_stage(stages::PERSIST_CATALOG);
-            Ok(TaskOutput::with_summary(
-                count,
-                format!("改绑模型参考价已补齐：{count} 条"),
-            ))
-        })
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let count = {
+                    let _fetch_stage = cx.enter_stage(stages::FETCH_PRICING);
+                    service
+                        .ensure_target_priced_for_rebind(&target_id, source, fetcher)
+                        .await
+                        .map_err(InfraError::external)?
+                };
+                let _persist_stage = cx.enter_stage(stages::PERSIST_CATALOG);
+                Ok(TaskOutput::with_summary(
+                    count,
+                    format!("改绑模型参考价已补齐：{count} 条"),
+                ))
+            })
+            .map_err(AppError::from)
     }
 
     async fn apply_rebind_binding(
@@ -348,7 +352,7 @@ impl AppService {
         raw_model: &str,
         target: Option<&str>,
     ) -> AppResult<ModelPricingStatusDto> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
 
         match target {
             Some(target_id) => {
@@ -401,7 +405,7 @@ impl AppService {
 
     /// The ledger's explicit rebind target for one raw model spelling, if any.
     async fn ledger_rebind_target(&self, raw_model: &str) -> AppResult<Option<String>> {
-        let bindings = load_local_model_bindings_sqlx(self.db.pool()).await?;
+        let bindings = load_local_model_bindings_sqlx(self.kernel.pool()).await?;
         Ok(find_rebind_target_for_raw(&bindings, raw_model))
     }
 
@@ -409,7 +413,7 @@ impl AppService {
     /// active rebind target → existing self-canonical `local_model_pricing` row →
     /// ledger rebind target for raw spelling → canonical base → existing `local_model_pricing` key.
     async fn normalize_lock_base_id(&self, model_id: &str) -> AppResult<String> {
-        let bindings = load_local_model_bindings_sqlx(self.db.pool()).await?;
+        let bindings = load_local_model_bindings_sqlx(self.kernel.pool()).await?;
         if let Some(target) = find_active_rebind_target(&bindings, model_id) {
             return Ok(target);
         }
@@ -423,7 +427,7 @@ impl AppService {
         // if raw model `X` was rebound to `Y` while base `X` still exists in
         // `local_model_pricing`, unlocking `X` must not redirect onto `Y`.
         if is_self_canonical {
-            if get_local_model_pricing_sqlx(self.db.pool(), model_id)
+            if get_local_model_pricing_sqlx(self.kernel.pool(), model_id)
                 .await?
                 .is_some()
             {
@@ -431,7 +435,7 @@ impl AppService {
             }
             if let Some(base) = canonical.as_deref() {
                 if base != model_id
-                    && get_local_model_pricing_sqlx(self.db.pool(), base)
+                    && get_local_model_pricing_sqlx(self.kernel.pool(), base)
                         .await?
                         .is_some()
                 {
@@ -452,7 +456,7 @@ impl AppService {
                 return Ok(base.to_string());
             }
         }
-        if get_local_model_pricing_sqlx(self.db.pool(), model_id)
+        if get_local_model_pricing_sqlx(self.kernel.pool(), model_id)
             .await?
             .is_some()
         {
@@ -471,7 +475,7 @@ impl AppService {
         base_id: &str,
         rate: f64,
     ) -> AppResult<Option<LocalOverridePrice>> {
-        let rows = load_local_model_pricing_sqlx(self.db.pool()).await?;
+        let rows = load_local_model_pricing_sqlx(self.kernel.pool()).await?;
         Ok(rows
             .iter()
             .filter(|row| row.base_model_id.trim() != base_id)
@@ -492,7 +496,7 @@ impl AppService {
         }
         let base_id = self.normalize_lock_base_id(&clean_id).await?;
 
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
 
         if !locked {
             set_local_model_price_locked_sqlx(pool, &base_id, false).await?;
@@ -543,7 +547,7 @@ impl AppService {
             return Err(AppError::Validation("原始模型名称不能为空".to_string()));
         }
 
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
 
         if ignored {
             upsert_local_model_binding_sqlx(
@@ -570,7 +574,7 @@ impl AppService {
     }
 
     pub async fn list_model_tags(&self) -> AppResult<Vec<ModelTagDefinitionDto>> {
-        Ok(load_model_tags_sqlx(self.db.pool()).await?)
+        Ok(load_model_tags_sqlx(self.kernel.pool()).await?)
     }
 
     pub async fn upsert_model_tag(
@@ -578,7 +582,7 @@ impl AppService {
         input: ModelTagUpsertInputDto,
     ) -> AppResult<Vec<ModelTagDefinitionDto>> {
         let name = normalize_model_tag_name(&input.name).map_err(AppError::Validation)?;
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let mut tags = load_model_tags_sqlx(pool).await?;
         let edit_id = input
             .id
@@ -614,7 +618,7 @@ impl AppService {
         }
 
         save_model_tags_sqlx(pool, &tags).await?;
-        self.runtime.notify_domain_events();
+        self.kernel.notify_domain_events();
         Ok(tags)
     }
 
@@ -623,8 +627,8 @@ impl AppService {
         if clean_id.is_empty() {
             return Err(AppError::Validation("标签 ID 不能为空".to_string()));
         }
-        let tags = delete_model_tag_sqlx(self.db.pool(), clean_id).await?;
-        self.runtime.notify_domain_events();
+        let tags = delete_model_tag_sqlx(self.kernel.pool(), clean_id).await?;
+        self.kernel.notify_domain_events();
         Ok(tags)
     }
 
@@ -632,7 +636,7 @@ impl AppService {
         &self,
         tag_ids: Vec<String>,
     ) -> AppResult<Vec<ModelTagDefinitionDto>> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let tags = load_model_tags_sqlx(pool).await?;
 
         let mut seen = std::collections::HashSet::new();
@@ -661,7 +665,7 @@ impl AppService {
         }
 
         save_model_tags_sqlx(pool, &reordered).await?;
-        self.runtime.notify_domain_events();
+        self.kernel.notify_domain_events();
         Ok(reordered)
     }
 
@@ -680,8 +684,8 @@ impl AppService {
         let ordered_ids =
             validate_and_dedup_tag_ids(&tag_ids, &ctx.model_tags).map_err(AppError::Validation)?;
 
-        upsert_local_model_tag_ids_sqlx(self.db.pool(), &base_id, &ordered_ids).await?;
-        self.runtime.notify_domain_events();
+        upsert_local_model_tag_ids_sqlx(self.kernel.pool(), &base_id, &ordered_ids).await?;
+        self.kernel.notify_domain_events();
         self.build_pricing_status().await
     }
 
@@ -716,7 +720,7 @@ impl AppService {
             return Ok(base);
         }
         if canonical.is_some()
-            && get_local_model_pricing_sqlx(self.db.pool(), clean_id)
+            && get_local_model_pricing_sqlx(self.kernel.pool(), clean_id)
                 .await?
                 .is_some()
         {

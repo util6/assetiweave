@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::infrastructure::conversations::ExternalAdapterScaffoldParams,
+        crate::backend::application::conversations::ExternalAdapterScaffoldParams,
         Service => |service, params| service.scaffold_conversation_adapter(params),
         &[
             param!("directory", "Directory where scaffold files will be created"),
@@ -43,7 +43,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::infrastructure::conversations::ExternalAdapterValidateParams,
+        crate::backend::application::conversations::ExternalAdapterValidateParams,
         Service => |service, params| service.validate_conversation_adapter(params),
         &[param!("manifest_path", "Adapter manifest path", ["manifestPath"])],
         None
@@ -67,7 +67,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::infrastructure::conversations::ExternalAdapterRegisterParams,
+        crate::backend::application::conversations::ExternalAdapterRegisterParams,
         ServiceAsync => |service, params| service.register_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -127,7 +127,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         false,
-        crate::backend::infrastructure::conversations::ExternalAdapterTryRunParams,
+        crate::backend::application::conversations::ExternalAdapterTryRunParams,
         ServiceAsync => |service, params| service.try_run_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -194,7 +194,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::infrastructure::conversations::ExternalAdapterScaffoldParams,
+        crate::backend::application::conversations::ExternalAdapterScaffoldParams,
         Service => |service, params| service.scaffold_conversation_adapter(params),
         &[
             param!("directory", "Directory where scaffold files will be created"),
@@ -214,7 +214,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::infrastructure::conversations::ExternalAdapterValidateParams,
+        crate::backend::application::conversations::ExternalAdapterValidateParams,
         Service => |service, params| service.validate_conversation_adapter(params),
         &[param!("manifest_path", "Adapter manifest path", ["manifestPath"])],
         None
@@ -238,7 +238,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::infrastructure::conversations::ExternalAdapterRegisterParams,
+        crate::backend::application::conversations::ExternalAdapterRegisterParams,
         ServiceAsync => |service, params| service.register_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -270,7 +270,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::infrastructure::conversations::ExternalAdapterTryRunParams,
+        crate::backend::application::conversations::ExternalAdapterTryRunParams,
         ServiceAsync => |service, params| service.try_run_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),

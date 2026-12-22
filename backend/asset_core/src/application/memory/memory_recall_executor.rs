@@ -18,13 +18,15 @@ use agent_contracts::{
 const RECALL_SOURCE_ID: &str = "assetiweave-memory-recall";
 const RECALL_ADAPTER_ID: &str = "assetiweave-memory-recall";
 
-impl AppService {
+use super::service::MemoryService;
+
+impl MemoryService {
     pub async fn schedule_memory_recall_turn(&self, turn_id: &str) -> AppResult<()> {
-        let runtime = self.runtime.clone();
+        let service = self.clone();
         let tenant_id = "default".to_string();
         let turn_id_for_task = turn_id.to_string();
         let task_id = format!("memory-recall:{turn_id}");
-        let task_runtime = runtime.task_runtime().clone();
+        let task_runtime = service.kernel.task_runtime().clone();
         let mut spec = crate::backend::infrastructure::tasks::TaskSpec::new(
             crate::backend::infrastructure::tasks::TaskKind::Memory,
             Some(task_id),
@@ -36,10 +38,9 @@ impl AppService {
             "job_id": turn_id,
         });
         let spawn = task_runtime.spawn_async(spec, move |context| async move {
-            let service = AppService::from_runtime(&runtime);
             if context.is_cancelled() {
                 let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
-                    service.db.pool(),
+                    service.kernel.pool(),
                     &turn_id_for_task,
                     MemoryRecallTurnStatus::Cancelled,
                     "Recall task cancelled before execution",
@@ -56,7 +57,7 @@ impl AppService {
             | Ok(crate::backend::infrastructure::tasks::SpawnOutcome::Existing) => Ok(()),
             Err(error) => {
                 let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
-                    self.db.pool(),
+                    self.kernel.pool(),
                     turn_id,
                     MemoryRecallTurnStatus::Failed,
                     &error.to_string(),
@@ -74,12 +75,12 @@ impl AppService {
     ) -> AppResult<Value> {
         let tenant_id = "default";
         let cancel_token = context.cancellation();
-        let turn = crate::backend::store::load_memory_recall_turn_sqlx(self.db.pool(), turn_id)
+        let turn = crate::backend::store::load_memory_recall_turn_sqlx(self.kernel.pool(), turn_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Recall turn not found: {turn_id}")))?;
         if cancel_token.is_cancelled() {
             let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 turn_id,
                 MemoryRecallTurnStatus::Cancelled,
                 "Recall task cancelled before execution",
@@ -87,10 +88,10 @@ impl AppService {
             .await;
             return Err(AppError::Cancelled("Recall task cancelled".to_string()));
         }
-        crate::backend::store::mark_memory_recall_turn_running_sqlx(self.db.pool(), turn_id)
+        crate::backend::store::mark_memory_recall_turn_running_sqlx(self.kernel.pool(), turn_id)
             .await?;
         let session = crate::backend::store::load_memory_recall_session_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             &turn.session_id,
         )
         .await?
@@ -122,7 +123,7 @@ impl AppService {
             value: format!("agent-session://recall/{}", session.id),
         };
         let memory_session = ActiveMemoryAgentSession::start(
-            &self.runtime,
+            &self.agents,
             MemoryAgentSessionParams {
                 tenant_id,
                 scope: "recall",
@@ -169,16 +170,16 @@ impl AppService {
             limits: AgentExecutionLimits::default(),
             recall_tools: Some(AgentRecallToolScope {
                 recall_session_id: session.id.clone(),
-                database_path: self.db_path.to_string_lossy().into_owned(),
+                database_path: self.kernel.db_path().to_string_lossy().into_owned(),
             }),
             cancellation,
             observer: Some(memory_session.sink.clone()),
         };
-        let execution_result = self.agent_execution_port.execute(request).await;
+        let execution_result = self.kernel.agent_execution_port().execute(request).await;
         cancel_forwarder.abort();
         let result = match execution_result {
             Ok(result) => {
-                memory_session.finish_succeeded(&self.runtime);
+                memory_session.finish_succeeded(&self.agents);
                 progress.finish_stage(
                     "agent_execution",
                     StageStatus::Succeeded,
@@ -198,14 +199,14 @@ impl AppService {
                     MemoryRecallTurnStatus::Failed
                 };
                 let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
-                    self.db.pool(),
+                    self.kernel.pool(),
                     turn_id,
                     status,
                     &view.message,
                 )
                 .await;
                 if status == MemoryRecallTurnStatus::Cancelled {
-                    memory_session.finish_cancelled(&self.runtime);
+                    memory_session.finish_cancelled(&self.agents);
                     progress.finish_stage(
                         "agent_execution",
                         StageStatus::Canceled,
@@ -219,7 +220,7 @@ impl AppService {
                         Some("任务已被取消".to_string()),
                     );
                 } else {
-                    memory_session.finish_failed(&self.runtime, &view.code, &view.message, false);
+                    memory_session.finish_failed(&self.agents, &view.code, &view.message, false);
                     progress.finish_stage(
                         "agent_execution",
                         StageStatus::Failed,
@@ -242,7 +243,7 @@ impl AppService {
             }
         };
         if cancel_token.is_cancelled() {
-            memory_session.finish_cancelled(&self.runtime);
+            memory_session.finish_cancelled(&self.agents);
             progress.finish_stage(
                 "agent_execution",
                 StageStatus::Canceled,
@@ -256,7 +257,7 @@ impl AppService {
                 Some("任务已被取消".to_string()),
             );
             let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 turn_id,
                 MemoryRecallTurnStatus::Cancelled,
                 "Recall task cancelled during execution",
@@ -269,7 +270,7 @@ impl AppService {
                 Ok(output) => output,
                 Err(error) => {
                     let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
-                        self.db.pool(),
+                        self.kernel.pool(),
                         turn_id,
                         MemoryRecallTurnStatus::Failed,
                         &error.to_string(),
@@ -279,7 +280,7 @@ impl AppService {
                 }
             };
         let current_status =
-            crate::backend::store::load_memory_recall_turn_sqlx(self.db.pool(), turn_id)
+            crate::backend::store::load_memory_recall_turn_sqlx(self.kernel.pool(), turn_id)
                 .await?
                 .map(|turn| turn.status);
         if current_status != Some(MemoryRecallTurnStatus::Running) {
@@ -288,7 +289,7 @@ impl AppService {
             ));
         }
         let session_after =
-            crate::backend::store::load_memory_recall_session_sqlx(self.db.pool(), &session.id)
+            crate::backend::store::load_memory_recall_session_sqlx(self.kernel.pool(), &session.id)
                 .await?
                 .ok_or_else(|| {
                     AppError::NotFound(format!("Recall session not found: {}", session.id))
@@ -303,8 +304,12 @@ impl AppService {
         self.persist_recall_conversation(&session_after, &history)
             .await?;
         self.record_recall_usage(turn_id, &output).await?;
-        crate::backend::store::complete_memory_recall_turn_sqlx(self.db.pool(), turn_id, &output)
-            .await?;
+        crate::backend::store::complete_memory_recall_turn_sqlx(
+            self.kernel.pool(),
+            turn_id,
+            &output,
+        )
+        .await?;
         progress.set_outcome(TaskOutcome::Success, None, None);
         Ok(serde_json::json!({
             "turnId": turn_id,
@@ -323,7 +328,7 @@ impl AppService {
         let used_at = Utc::now().to_rfc3339();
         for reference in &output.session_references {
             crate::backend::store::record_memory_usage_event_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 "recall_session",
                 &reference.session_id,
                 "recall_turn",
@@ -334,7 +339,7 @@ impl AppService {
         }
         for reference in &output.content_references {
             crate::backend::store::record_memory_usage_event_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 "recall_content",
                 &reference.block_id,
                 "recall_turn",
@@ -429,9 +434,9 @@ impl AppService {
             user_visible: Some(false),
             turns: normalized_turns,
         };
-        crate::backend::store::upsert_conversation_stream_sqlx(self.db.pool(), &source).await?;
+        crate::backend::store::upsert_conversation_stream_sqlx(self.kernel.pool(), &source).await?;
         crate::backend::store::import_conversation_sessions_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             &source,
             &[normalized],
             false,

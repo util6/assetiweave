@@ -1,13 +1,14 @@
 #[cfg(test)]
 pub(crate) use super::memory_search_matching::recall_card_projection_for_test;
 use super::memory_search_matching::*;
+use super::service::MemoryService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
 const RECALL_SEARCH_CANDIDATE_LIMIT: usize = 32;
 const RECALL_SEARCH_MAX_LIMIT: usize = 128;
 
-impl AppService {
+impl MemoryService {
     pub async fn search_memory_recall(
         &self,
         params: MemoryRecallSearchParams,
@@ -45,6 +46,7 @@ impl AppService {
                 continue;
             }
             let result = self
+                .conversations
                 .search_conversation_records(ConversationSearchParams {
                     record_kind: Some(label.to_string()),
                     adapter_id: params.scope.app_id.clone(),
@@ -85,7 +87,7 @@ impl AppService {
                 .collect::<Vec<_>>();
 
             let valid_session_ids = crate::backend::store::filter_valid_recall_sessions_sqlx(
-                self.db.pool(),
+                self.kernel.pool(),
                 record_kind,
                 &session_ids,
             )
@@ -113,7 +115,7 @@ impl AppService {
                     .into_iter()
                     .collect::<Vec<_>>();
                 let parts = crate::backend::store::load_recall_parts_for_turns_sqlx(
-                    self.db.pool(),
+                    self.kernel.pool(),
                     record_kind,
                     &candidate_turn_ids,
                 )

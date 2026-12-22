@@ -8,7 +8,7 @@ use crate::backend::infrastructure::agent_execution::{
 use crate::backend::infrastructure::runtime::session_streams::{
     AgentSessionMetadata, SessionStreamKey,
 };
-use crate::backend::infrastructure::runtime::AppRuntime;
+use crate::backend::infrastructure::runtime::AgentsRuntime;
 use agent_contracts::{AgentExecutionObserver, AgentExecutionPhase, ProviderEvent};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -148,7 +148,7 @@ pub struct ActiveMemoryAgentSession {
 }
 
 impl ActiveMemoryAgentSession {
-    pub fn start(runtime: &AppRuntime, params: MemoryAgentSessionParams) -> Self {
+    pub fn start(agents: &AgentsRuntime, params: MemoryAgentSessionParams) -> Self {
         let session_ref = params
             .custom_session_ref
             .unwrap_or_else(|| AgentSessionRef {
@@ -189,7 +189,7 @@ impl ActiveMemoryAgentSession {
             },
             allow_stop: true,
         };
-        let projection = runtime
+        let projection = agents
             .session_streams()
             .register_with_metadata(key.clone(), metadata);
         let sink = Arc::new(MemoryTurnProgressSink::new(
@@ -211,9 +211,9 @@ impl ActiveMemoryAgentSession {
         }
     }
 
-    pub fn finish_succeeded(&self, runtime: &AppRuntime) {
+    pub fn finish_succeeded(&self, agents: &AgentsRuntime) {
         self.sink.finish_succeeded();
-        runtime.session_streams().mark_terminal_by_ref(
+        agents.session_streams().mark_terminal_by_ref(
             &self.session_ref.value,
             Some(AgentSessionTerminalView {
                 state: "succeeded".to_string(),
@@ -224,9 +224,9 @@ impl ActiveMemoryAgentSession {
         );
     }
 
-    pub fn finish_cancelled(&self, runtime: &AppRuntime) {
+    pub fn finish_cancelled(&self, agents: &AgentsRuntime) {
         self.sink.finish_cancelled();
-        runtime.session_streams().mark_terminal_by_ref(
+        agents.session_streams().mark_terminal_by_ref(
             &self.session_ref.value,
             Some(AgentSessionTerminalView {
                 state: "canceled".to_string(),
@@ -237,9 +237,15 @@ impl ActiveMemoryAgentSession {
         );
     }
 
-    pub fn finish_failed(&self, runtime: &AppRuntime, code: &str, message: &str, retryable: bool) {
+    pub fn finish_failed(
+        &self,
+        agents: &AgentsRuntime,
+        code: &str,
+        message: &str,
+        retryable: bool,
+    ) {
         self.sink.finish_failed(code, retryable);
-        runtime.session_streams().mark_terminal_by_ref(
+        agents.session_streams().mark_terminal_by_ref(
             &self.session_ref.value,
             Some(AgentSessionTerminalView {
                 state: "failed".to_string(),

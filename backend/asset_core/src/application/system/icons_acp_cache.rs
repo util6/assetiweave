@@ -12,8 +12,9 @@ use chrono::Utc;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use super::icons::BrandIconsService;
 use crate::backend::{
-    application::{AppResult, AppService},
+    application::AppResult,
     domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     infrastructure::{
         app_registry::{accent_color_for, builtin_brand_icon_seeds},
@@ -49,7 +50,7 @@ struct PendingIconFetch {
     icon_url: String,
 }
 
-impl AppService {
+impl BrandIconsService {
     /// Fetch, sanitize, and persist uncached ACP market SVG icons into
     /// `brand_icon_catalog (source = 'acp_market')`.
     ///
@@ -72,7 +73,7 @@ impl AppService {
         if entries.is_empty() {
             return Ok(0);
         }
-        Ok(upsert_brand_icon_catalog_batch_sqlx(self.db.pool(), &entries, true).await?)
+        Ok(upsert_brand_icon_catalog_batch_sqlx(self.kernel.pool(), &entries, true).await?)
     }
 
     /// Cold-start background hook for passive ACP market reads: checks DB first
@@ -103,48 +104,50 @@ impl AppService {
         .with_admission(TaskAdmission::Shadow)
         .with_pipeline(pipeline);
 
-        let pool = self.db.pool().clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let entries = {
-                let mut stage = cx.enter_stage(stages::ICON_REGISTRY_FETCH);
-                stage.progress(
-                    0,
-                    Some(pending.len() as u64),
-                    Some("正在缓存 ACP 市场 SVG 图标".to_string()),
-                );
-                let entries = fetch_and_sanitize_candidates(pending).await;
-                stage.record_metric("fetched_valid_svgs", entries.len() as u64);
-                stage.progress(
-                    entries.len() as u64,
-                    Some(entries.len().max(1) as u64),
-                    Some("图标拉取与消毒完成".to_string()),
-                );
-                entries
-            };
-
-            let written = {
-                let mut stage = cx.enter_stage(stages::ICON_REGISTRY_PERSIST);
-                let written = if entries.is_empty() {
-                    0
-                } else {
-                    upsert_brand_icon_catalog_batch_sqlx(&pool, &entries, true)
-                        .await
-                        .map_err(|err| {
-                            crate::backend::infrastructure::tasks::InfraError::External(
-                                err.to_string(),
-                            )
-                        })?
+        let pool = self.kernel.pool().clone();
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let entries = {
+                    let mut stage = cx.enter_stage(stages::ICON_REGISTRY_FETCH);
+                    stage.progress(
+                        0,
+                        Some(pending.len() as u64),
+                        Some("正在缓存 ACP 市场 SVG 图标".to_string()),
+                    );
+                    let entries = fetch_and_sanitize_candidates(pending).await;
+                    stage.record_metric("fetched_valid_svgs", entries.len() as u64);
+                    stage.progress(
+                        entries.len() as u64,
+                        Some(entries.len().max(1) as u64),
+                        Some("图标拉取与消毒完成".to_string()),
+                    );
+                    entries
                 };
-                stage.record_metric("persisted_icons", written as u64);
-                stage.progress(1, Some(1), Some("图标缓存已更新".to_string()));
-                written
-            };
 
-            Ok(TaskOutput::with_summary(
-                serde_json::json!({ "cachedCount": written }),
-                "ACP 市场图标离线缓存完成",
-            ))
-        })?;
+                let written = {
+                    let mut stage = cx.enter_stage(stages::ICON_REGISTRY_PERSIST);
+                    let written = if entries.is_empty() {
+                        0
+                    } else {
+                        upsert_brand_icon_catalog_batch_sqlx(&pool, &entries, true)
+                            .await
+                            .map_err(|err| {
+                                crate::backend::infrastructure::tasks::InfraError::External(
+                                    err.to_string(),
+                                )
+                            })?
+                    };
+                    stage.record_metric("persisted_icons", written as u64);
+                    stage.progress(1, Some(1), Some("图标缓存已更新".to_string()));
+                    written
+                };
+
+                Ok(TaskOutput::with_summary(
+                    serde_json::json!({ "cachedCount": written }),
+                    "ACP 市场图标离线缓存完成",
+                ))
+            })
+            .map_err(crate::backend::application::AppError::from)?;
 
         Ok(true)
     }
@@ -157,7 +160,7 @@ impl AppService {
         if candidates.is_empty() {
             return Ok(Vec::new());
         }
-        let catalog = load_brand_icon_catalog_sqlx(self.db.pool()).await?;
+        let catalog = load_brand_icon_catalog_sqlx(self.kernel.pool()).await?;
 
         let mut covered_by_higher_layer: HashSet<String> = HashSet::new();
         for seed in builtin_brand_icon_seeds() {

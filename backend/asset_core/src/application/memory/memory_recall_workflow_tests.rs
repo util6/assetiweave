@@ -132,7 +132,7 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
         .expect("bind the memory slots for this fixture");
 
     let invalid = parse_and_validate_recall_output(
-        &service,
+        service.memory(),
         &MemoryScope::default(),
         r#"{
                 "answer": "引用不存在的记录",

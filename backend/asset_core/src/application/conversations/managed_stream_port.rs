@@ -72,6 +72,10 @@ impl MainDbManagedStreamPort {
         Self::new(service.pool().clone())
     }
 
+    pub fn from_conversations_service(service: &super::service::ConversationsService) -> Self {
+        Self::new(service.kernel.pool().clone())
+    }
+
     fn stream_row(
         &self,
         stream: &ManagedConversationStream,

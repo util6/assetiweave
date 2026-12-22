@@ -1,15 +1,16 @@
+use super::service::ConversationsService;
 use super::usage_dto::{UsageDashboardDto, UsageDashboardFilter};
 use crate::backend::application::prelude::*;
-use crate::backend::domain::system::ports::SourceRootLookupPort;
 use crate::backend::store::conversations::query_usage_dashboard_sqlx;
 
-impl AppService {
+impl ConversationsService {
     pub async fn get_conversation_usage_dashboard(
         &self,
         filter: UsageDashboardFilter,
     ) -> AppResult<UsageDashboardDto> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let registered_roots = self
+            .source_roots
             .list_registered_repo_roots()
             .await
             .map_err(AppError::from)?;

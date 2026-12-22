@@ -3,24 +3,22 @@
 //! 每个 `web` 账号独占一个对话来源：来源目录指向账号专属工作区，账号解绑默认
 //! 只停用来源并清理凭据，显式清理时才删除历史网页记录与隔离 Profile 目录。
 
+use super::account_service::AccountsService;
 use super::params::WebAccountCreateParams;
-use crate::backend::application::{AppError, AppResult, AppService};
-use crate::backend::domain::{
-    Account, ConversationSourceKind, ConversationStream, WebSyncAccountConfig,
-    DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
-};
+use super::ports::AccountConversationStreamSpec;
+use crate::backend::application::{AppError, AppResult};
+use crate::backend::domain::{Account, WebSyncAccountConfig, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS};
 use crate::backend::infrastructure::path_utils::{
     expand_path, normalize_path_for_storage, normalize_std_path_for_storage,
 };
 
 pub(crate) struct WebBindingPlan {
-    pub source: ConversationStream,
-    /// 来源是否由本次创建（决定事务内是否写入来源行）。
-    pub source_is_new: bool,
+    /// 来源是否由本次创建（决定事务内是否经 `AccountConversationBindingPort` 写入来源行）。
+    pub new_stream: Option<AccountConversationStreamSpec>,
     pub config: WebSyncAccountConfig,
 }
 
-impl AppService {
+impl AccountsService {
     pub(crate) async fn plan_web_binding(
         &self,
         account: &Account,
@@ -41,13 +39,17 @@ impl AppService {
             ));
         }
 
-        let pool = self.db.pool();
-        if crate::backend::application::conversations::conversation_storage::load_adapter(
-            pool, &site_id,
-        )
-        .await?
-        .is_none()
-        {
+        let existing_source_id = params
+            .source_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+
+        let context = self
+            .conversation_binding
+            .resolve_web_binding_context(&site_id, existing_source_id)
+            .await?;
+        if !context.adapter_exists {
             return Err(AppError::NotFound(format!(
                 "conversation adapter not found: {site_id}"
             )));
@@ -56,7 +58,7 @@ impl AppService {
         let now = chrono::Utc::now().to_rfc3339();
         let profile_stored_path = normalize_std_path_for_storage(
             &self
-                .runtime
+                .kernel
                 .config()
                 .isolated_state_root()
                 .join("web-profiles")
@@ -67,21 +69,15 @@ impl AppService {
             _ => None,
         };
 
-        let (source, source_is_new) = match params.source_id.as_deref() {
-            Some(source_id) if !source_id.trim().is_empty() => {
-                let source_id = source_id.trim();
-                let source =
-                    crate::backend::application::conversations::conversation_streams::load_source(
-                        pool, source_id,
-                    )
-                    .await?
-                    .ok_or_else(|| {
-                        AppError::NotFound(format!("conversation source not found: {source_id}"))
-                    })?;
-                if source.adapter_id != site_id {
+        let pool = self.kernel.pool();
+        let (resolved_source_id, new_stream) = match existing_source_id {
+            Some(source_id) => {
+                let adapter_id = context.existing_stream_adapter_id.ok_or_else(|| {
+                    AppError::NotFound(format!("conversation source not found: {source_id}"))
+                })?;
+                if adapter_id != site_id {
                     return Err(AppError::Validation(format!(
-                        "conversation source `{}` belongs to adapter `{}`, not `{}`",
-                        source.id, source.adapter_id, site_id
+                        "conversation source `{source_id}` belongs to adapter `{adapter_id}`, not `{site_id}`"
                     )));
                 }
                 let bound =
@@ -92,22 +88,23 @@ impl AppService {
                         "conversation source already bound to an account: {source_id}"
                     )));
                 }
-                (source, false)
+                (source_id.to_string(), None)
             }
-            _ => {
+            None => {
                 let location = match params.source_location.as_deref() {
                     Some(raw) if !raw.trim().is_empty() => normalize_path_for_storage(raw.trim())?,
                     _ => normalize_std_path_for_storage(
                         &self
-                            .runtime
+                            .kernel
                             .config()
                             .web_sources_root()
                             .join(&site_id)
                             .join(&account.id),
                     )?,
                 };
-                let source = ConversationStream {
-                    id: format!("{site_id}-{}", account.id),
+                let id = format!("{site_id}-{}", account.id);
+                let spec = AccountConversationStreamSpec {
+                    id: id.clone(),
                     adapter_id: site_id.clone(),
                     name: params
                         .source_name
@@ -116,13 +113,11 @@ impl AppService {
                         .filter(|value| !value.is_empty())
                         .map(str::to_string)
                         .unwrap_or_else(|| format!("{} · {}", account.display_name, site_id)),
-                    kind: ConversationSourceKind::Directory,
                     location,
-                    config_json: None,
                     created_at: now.clone(),
-                    updated_at: now.clone(),
+                    updated_at: now,
                 };
-                (source, true)
+                (id, Some(spec))
             }
         };
 
@@ -132,16 +127,12 @@ impl AppService {
             browser_engine: params.browser_engine,
             browser_binary_stored_path,
             profile_stored_path,
-            source_id: source.id.clone(),
+            source_id: resolved_source_id,
             keep_alive_enabled: params.keep_alive_enabled,
             keep_alive_interval_hours,
             last_synced_at: None,
         };
-        Ok(WebBindingPlan {
-            source,
-            source_is_new,
-            config,
-        })
+        Ok(WebBindingPlan { new_stream, config })
     }
 
     /// 删除账号隔离 Profile 目录。
@@ -151,7 +142,7 @@ impl AppService {
     pub(crate) fn remove_web_profile_directory(&self, account_id: &str, stored_path: &str) -> bool {
         let Ok(stored_root) = normalize_std_path_for_storage(
             &self
-                .runtime
+                .kernel
                 .config()
                 .isolated_state_root()
                 .join("web-profiles"),

@@ -1,6 +1,6 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
     ConversationAdapterRuntimeGateStatus,
@@ -15,7 +15,7 @@ pub(crate) fn package_manifest_id_matches(manifest_id: &str, registered_id: &str
         == plugin_manager::normalize_plugin_id(registered_id)
 }
 
-impl AppService {
+impl ConversationsService {
     pub async fn switch_conversation_adapter_package_version(
         &self,
         params: ConversationAdapterPackageVersionChangeParams,
@@ -116,7 +116,7 @@ impl AppService {
         };
         let delete_package =
             package.version == version && !runtime_registered && remaining_versions.is_empty();
-        let managed_root = self.runtime.config().conversation_adapter_dir();
+        let managed_root = self.kernel.config().conversation_adapter_dir();
         let target_install_dir =
             crate::backend::infrastructure::path_utils::expand_path(&target.install_dir)?;
         let version_dir = validate_managed_package_version_delete_target(
@@ -143,7 +143,7 @@ impl AppService {
         let staged = version_dir.with_file_name(format!(".{}-delete-{}", version, short_uuid()));
         fs::rename(&version_dir, &staged).map_err(AppError::external)?;
         let deleted = crate::backend::store::delete_conversation_adapter_package_version_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             package_id,
             &version,
             replacement_package.as_ref(),
@@ -232,7 +232,7 @@ impl AppService {
                 json!({"dry_run": true, "package_id": package_id, "version": version, "install_path": target.install_dir}),
             );
         }
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         let preview =
             crate::backend::infrastructure::conversations::register_external_adapter_with_settings(
                 crate::backend::infrastructure::conversations::ExternalAdapterRegisterParams {
@@ -262,7 +262,7 @@ impl AppService {
         package.error_message = None;
         package.updated_at = now;
         super::super::conversation_storage::activate_package(
-            self.db.pool(),
+            self.kernel.pool(),
             &adapter,
             &package,
             target,

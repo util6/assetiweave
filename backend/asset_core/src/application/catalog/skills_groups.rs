@@ -1,22 +1,26 @@
+use super::service::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
-impl AppService {
+impl SkillsService {
     /// Read-only raw skill listing (without catalog content-hash deduplication).
     pub async fn list_raw_skill_assets(&self) -> AppResult<Vec<Asset>> {
-        Ok(crate::backend::store::load_assets_sqlx(self.db.pool(), Some(AssetKind::Skill)).await?)
+        Ok(
+            crate::backend::store::load_assets_sqlx(self.kernel.pool(), Some(AssetKind::Skill))
+                .await?,
+        )
     }
 
     /// Read-only group listing: never mutates SQLite or prunes rows.
     pub async fn list_skill_groups(&self) -> AppResult<Vec<AssetGroupDetail>> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         Ok(crate::backend::store::load_skill_group_details_sqlx(pool, &assets).await?)
     }
 
     /// Read-only group lookup: never mutates SQLite or prunes rows.
     pub async fn get_skill_group(&self, group_id: String) -> AppResult<AssetGroupDetail> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         Ok(crate::backend::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?)
     }
@@ -28,7 +32,7 @@ impl AppService {
             now.clone(),
             now,
         );
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         crate::backend::store::upsert_asset_group_sqlx(pool, &group).await?;
         Ok(crate::backend::store::load_skill_group_detail_sqlx(pool, &group.id, &assets).await?)
@@ -47,7 +51,7 @@ impl AppService {
             now.clone(),
             now,
         );
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         crate::backend::store::create_asset_group_with_members_sqlx(
             pool,
@@ -62,7 +66,7 @@ impl AppService {
     pub async fn update_skill_group(&self, group: AssetGroup) -> AppResult<AssetGroupDetail> {
         let mut group = group;
         group.updated_at = Utc::now().to_rfc3339();
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let before_detail =
             match crate::backend::store::load_skill_group_detail_sqlx(pool, &group.id, &assets)
@@ -88,7 +92,7 @@ impl AppService {
     }
 
     pub async fn delete_skill_group(&self, group_id: String) -> AppResult<()> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         crate::backend::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?;
         Ok(crate::backend::store::delete_asset_group_sqlx(pool, &group_id).await?)
@@ -99,7 +103,7 @@ impl AppService {
         group_id: String,
         asset_ids: Vec<String>,
     ) -> AppResult<AssetGroupDetail> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let assets = crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
         let before_detail =
             crate::backend::store::load_skill_group_detail_sqlx(pool, &group_id, &assets).await?;
@@ -130,7 +134,7 @@ impl AppService {
             ));
         }
         if params.dry_run {
-            let pool = self.db.pool();
+            let pool = self.kernel.pool();
             let assets =
                 crate::backend::store::load_assets_sqlx(pool, Some(AssetKind::Skill)).await?;
             let detail = crate::backend::store::load_skill_group_detail_sqlx(
@@ -214,7 +218,7 @@ impl AppService {
         input: SkillGroupExclusiveMountInput,
     ) -> AppResult<SkillGroupExclusiveMountPreview> {
         crate::backend::application::mounting::groups::build_skill_group_exclusive_mount_preview_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             &input,
         )
         .await

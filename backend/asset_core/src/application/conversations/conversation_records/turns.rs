@@ -1,12 +1,12 @@
 use super::*;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
-impl AppService {
+impl ConversationsService {
     pub async fn list_conversation_turns(
         &self,
         params: ConversationTurnListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationTurnDetail>> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
             pool,
             &params.session_id,
@@ -27,7 +27,7 @@ impl AppService {
         &self,
         params: ConversationTurnGetParams,
     ) -> AppResult<crate::backend::domain::conversations::ConversationTurnDetail> {
-        let pool = self.read_pool();
+        let pool = self.kernel.read_pool();
         let turn_id =
             crate::backend::store::resolve_conversation_turn_id_prefix_sqlx(pool, &params.turn_id)
                 .await?;
@@ -42,7 +42,7 @@ impl AppService {
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationBlockLocator>> {
         let record_kind = conversation_record_kind_from_locator(&params.turn_id)?;
         crate::backend::store::list_conversation_block_locators_sqlx(
-            self.read_pool(),
+            self.kernel.read_pool(),
             record_kind,
             &params.turn_id,
         )
@@ -57,7 +57,7 @@ impl AppService {
         let record_kind = match conversation_record_kind_from_locator(&params.block_id) {
             Ok(kind) => kind,
             Err(_) => {
-                let pool = self.read_pool();
+                let pool = self.kernel.read_pool();
                 let raw_part_id =
                     crate::backend::store::conversation_part_id_for_block_id(&params.block_id);
                 match crate::backend::store::resolve_any_id_to_session_id_sqlx(pool, raw_part_id)
@@ -77,7 +77,7 @@ impl AppService {
             }
         };
         crate::backend::store::load_conversation_block_detail_sqlx(
-            self.read_pool(),
+            self.kernel.read_pool(),
             record_kind,
             &params.block_id,
         )
@@ -102,7 +102,7 @@ impl AppService {
         }
 
         let (_, record_kind) = normalize_conversation_record_kind(params.record_kind.as_deref())?;
-        let pool = self.pool();
+        let pool = self.kernel.pool();
         match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 let part_id = crate::backend::store::resolve_conversation_part_id_prefix_sqlx(

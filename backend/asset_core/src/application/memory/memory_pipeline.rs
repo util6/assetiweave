@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
+use super::service::MemoryService;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, StageStatus, TaskAdmission,
     TaskCapabilities, TaskHandle, TaskKind, TaskOutput, TaskSpec,
@@ -9,11 +9,11 @@ use crate::backend::infrastructure::tasks::{
 
 pub use super::params::MemoryPipelineParams;
 
-impl AppService {
+impl MemoryService {
     /// 检查当前租户的单一 Memory 知识流水线是否处于活跃运行状态
     pub fn is_memory_pipeline_active(&self) -> bool {
         let task_id = format!("memory-pipeline:{}", "default");
-        self.runtime
+        self.kernel
             .task_runtime()
             .get_for_tenant("default", &task_id)
             .map(|s| s.state.is_active())
@@ -39,7 +39,7 @@ impl AppService {
             .build();
 
         let task_id = format!("memory-pipeline:{}", "default");
-        let _ = self.runtime.task_runtime().remove_terminal(&task_id);
+        let _ = self.kernel.task_runtime().remove_terminal(&task_id);
 
         let mut spec = TaskSpec::new(
             TaskKind::Memory,
@@ -68,7 +68,8 @@ impl AppService {
         });
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
             let tenant_id = "default".to_string();
             let storage = service.memory_storage();
 
@@ -210,6 +211,7 @@ impl AppService {
                 summary,
             ))
         })
+        .map_err(AppError::from)
     }
 }
 

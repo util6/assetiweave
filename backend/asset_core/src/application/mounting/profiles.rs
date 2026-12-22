@@ -1,9 +1,10 @@
+use crate::backend::application::catalog::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult as RuntimeAppResult};
 
-impl AppService {
+impl SkillsService {
     pub async fn list_profiles(&self) -> RuntimeAppResult<Vec<TargetProfile>> {
-        super::profile_ops::load_target_profiles_sqlx(self.db.pool()).await
+        super::profile_ops::load_target_profiles_sqlx(self.kernel.pool()).await
     }
 
     pub async fn create_profile(
@@ -22,7 +23,7 @@ impl AppService {
                 profile.id
             )));
         }
-        super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), &profile).await?;
+        super::profile_ops::upsert_target_profile_sqlx(self.kernel.pool(), &profile).await?;
         Ok(super::profile_ops::attach_display_target_paths(profile))
     }
 
@@ -50,7 +51,7 @@ impl AppService {
         {
             super::drivers::driver_for_target(&profile).cleanup_target(&profile, false)?;
         }
-        super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), &profile).await?;
+        super::profile_ops::upsert_target_profile_sqlx(self.kernel.pool(), &profile).await?;
         Ok(super::profile_ops::attach_display_target_paths(profile))
     }
 
@@ -63,27 +64,27 @@ impl AppService {
         {
             return Err(AppError::NotFound(format!("profile not found: {id}")));
         }
-        super::profile_ops::ensure_profile_can_be_deleted_sqlx(self.db.pool(), &id).await?;
-        Ok(crate::backend::store::delete_profile_sqlx(self.db.pool(), &id).await?)
+        super::profile_ops::ensure_profile_can_be_deleted_sqlx(self.kernel.pool(), &id).await?;
+        Ok(crate::backend::store::delete_profile_sqlx(self.kernel.pool(), &id).await?)
     }
 
     pub async fn list_app_shortcuts(
         &self,
     ) -> RuntimeAppResult<Vec<crate::backend::domain::system::AppShortcut>> {
-        Ok(crate::backend::store::load_app_shortcuts_sqlx(self.db.pool()).await?)
+        Ok(crate::backend::store::load_app_shortcuts_sqlx(self.kernel.pool()).await?)
     }
 
     pub async fn list_app_shortcut_settings(
         &self,
     ) -> RuntimeAppResult<Vec<crate::backend::domain::system::AppShortcut>> {
-        Ok(crate::backend::store::load_app_shortcut_settings_sqlx(self.db.pool()).await?)
+        Ok(crate::backend::store::load_app_shortcut_settings_sqlx(self.kernel.pool()).await?)
     }
 
     pub async fn update_app_shortcuts(
         &self,
         shortcuts: Vec<AppShortcut>,
     ) -> RuntimeAppResult<Vec<AppShortcut>> {
-        crate::backend::store::save_app_shortcuts_sqlx(self.db.pool(), &shortcuts).await?;
-        Ok(crate::backend::store::load_app_shortcut_settings_sqlx(self.db.pool()).await?)
+        crate::backend::store::save_app_shortcuts_sqlx(self.kernel.pool(), &shortcuts).await?;
+        Ok(crate::backend::store::load_app_shortcut_settings_sqlx(self.kernel.pool()).await?)
     }
 }

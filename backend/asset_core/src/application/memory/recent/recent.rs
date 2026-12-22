@@ -1,5 +1,5 @@
+use super::super::service::MemoryService;
 use crate::backend::application::prelude::*;
-use crate::backend::domain::system::ports::SourceRootLookupPort;
 use crate::backend::domain::{ConversationSession, RecentMemoryEvent};
 use chrono::{DateTime, Utc};
 use std::cmp::Ordering;
@@ -37,7 +37,7 @@ pub struct RecentConversationSession {
     pub recent_events: Vec<RecentMemoryEvent>,
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn get_recent_memory_event_target(
         &self,
         event_id: String,
@@ -63,7 +63,7 @@ impl AppService {
         params: RecentConversationSessionListParams,
         now: DateTime<Utc>,
     ) -> AppResult<Vec<RecentConversationSession>> {
-        let pool = self.db.pool().clone();
+        let pool = self.kernel.pool().clone();
         let _tenant_id = "default".to_string();
         let settings = self.backend_settings()?;
         // `window_hours == Some(0)` 表示不限窗口（回溯全部历史会话）。
@@ -88,7 +88,7 @@ impl AppService {
         let now_text = now.to_rfc3339();
         let internal_agent_workspace =
             crate::backend::infrastructure::agent_execution::agent_execution_workspace_root(
-                &self.db_path,
+                self.kernel.db_path(),
             );
         let records = crate::backend::store::list_recent_conversation_sessions_sqlx(
             &pool,
@@ -99,6 +99,7 @@ impl AppService {
         .await?;
         // Source.repo_root is the current app-owned registry of project roots.
         let registered_roots = self
+            .source_roots
             .list_registered_repo_roots()
             .await
             .map_err(AppError::from)?;

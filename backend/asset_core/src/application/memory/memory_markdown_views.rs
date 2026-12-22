@@ -1,4 +1,5 @@
-use crate::backend::application::{AppResult, AppService};
+use crate::backend::application::memory::service::MemoryService;
+use crate::backend::application::AppResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +13,7 @@ pub struct MemoryMarkdownFileView {
     pub updated_at: Option<String>,
 }
 
-impl AppService {
+impl MemoryService {
     pub async fn get_recent_memory_markdown_view(
         &self,
         date: Option<&str>,

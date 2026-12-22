@@ -1,7 +1,10 @@
 use super::drivers::{driver_for_target, manifest_driver::AntigravityManifestDriver, MountDriver};
 use super::mount_symlinks::remove_mounted_symlink;
-use super::profile_ops::{load_target_profile_sqlx, load_target_profiles_sqlx, upsert_target_profile_sqlx};
+use super::profile_ops::{
+    load_target_profile_sqlx, load_target_profiles_sqlx, upsert_target_profile_sqlx,
+};
 use super::targeting::{resolve_link_target, same_path};
+use crate::backend::application::catalog::SkillsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{
@@ -17,13 +20,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-impl AppService {
+impl SkillsService {
     pub async fn reconcile_target(
         &self,
         target_id: &str,
         dry_run: bool,
     ) -> AppResult<TargetReconcileResult> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let target = load_target_profile_sqlx(pool, target_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("target not found: {target_id}")))?;
@@ -55,12 +58,16 @@ impl AppService {
         Ok(result)
     }
 
-    pub async fn reconcile_all_targets(&self, dry_run: bool) -> AppResult<Vec<TargetReconcileResult>> {
-        let pool = self.db.pool();
+    pub async fn reconcile_all_targets(
+        &self,
+        dry_run: bool,
+    ) -> AppResult<Vec<TargetReconcileResult>> {
+        let pool = self.kernel.pool();
         let targets = load_target_profiles_sqlx(pool).await?;
         let all_assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
         let all_sources = crate::backend::store::load_sources_sqlx(pool).await?;
-        let enabled_mounts = crate::backend::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
+        let enabled_mounts =
+            crate::backend::store::load_enabled_asset_mounts_sqlx(pool, None).await?;
 
         let mut mount_map: HashMap<String, Vec<_>> = HashMap::new();
         for mount in enabled_mounts {
@@ -74,8 +81,12 @@ impl AppService {
         for target in targets.into_iter().filter(|item| item.enabled) {
             let target_mounts = mount_map.get(&target.id).map(Vec::as_slice).unwrap_or(&[]);
             let enabled_assets = resolve_enabled_assets(&all_assets, target_mounts);
-            let result = driver_for_target(&target)
-                .reconcile_target(&target, &enabled_assets, &all_sources, dry_run)?;
+            let result = driver_for_target(&target).reconcile_target(
+                &target,
+                &enabled_assets,
+                &all_sources,
+                dry_run,
+            )?;
             if !dry_run {
                 let status = if result.skipped_conflicts.is_empty() {
                     "ok"
@@ -97,7 +108,7 @@ impl AppService {
         target_id: &str,
         dry_run: bool,
     ) -> AppResult<MigrateTargetToManifestResult> {
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let existing_target = load_target_profile_sqlx(pool, target_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("target not found: {target_id}")))?;
@@ -107,7 +118,7 @@ impl AppService {
             crate::backend::store::load_enabled_asset_mounts_sqlx(pool, Some(target_id)).await?;
 
         let descriptor = self
-            .runtime
+            .skills
             .target_catalog()
             .descriptor(&existing_target.target_provider_id)
             .cloned();
@@ -169,7 +180,8 @@ impl AppService {
         if !dry_run {
             // 2. Strictly verify every migrated skill inspects as Mounted before removing any legacy symlink.
             for asset in &migrated_assets {
-                let inspection = AntigravityManifestDriver.inspect_skill(&next_target, asset, &[])?;
+                let inspection =
+                    AntigravityManifestDriver.inspect_skill(&next_target, asset, &[])?;
                 if !matches!(inspection.state, PhysicalMountState::Mounted) {
                     return Err(AppError::Conflict(format!(
                         "manifest verification failed for {} on {}: {:?} ({:?})",
@@ -191,12 +203,8 @@ impl AppService {
                     .await?;
                 }
             }
-            crate::backend::store::update_target_reconcile_status_sqlx(
-                pool,
-                &next_target.id,
-                "ok",
-            )
-            .await?;
+            crate::backend::store::update_target_reconcile_status_sqlx(pool, &next_target.id, "ok")
+                .await?;
 
             // 4. Only now remove verified managed legacy symlinks.
             for symlink_path in &scan.managed_symlinks {

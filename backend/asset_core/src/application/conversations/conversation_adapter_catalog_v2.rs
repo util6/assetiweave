@@ -3,6 +3,7 @@ use super::conversation_script_catalog::{
     decide_market_update, parse_remote_version, MarketUpdateInput, RemoteCatalog,
 };
 use crate::backend::application::conversations::conversation_adapter_catalog_v2_registry;
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterCatalogRelease, ConversationAdapterPackage, InstallSourceKind,
@@ -15,7 +16,7 @@ use chrono::{DateTime, Utc};
 use plugin_manager::{ProgressReporter, UpdateStatus, Version};
 use std::collections::HashMap;
 
-impl AppService {
+impl ConversationsService {
     pub async fn install_conversation_adapter_package_release(
         &self,
         params: ConversationAdapterPackageInstallParams,
@@ -174,7 +175,7 @@ impl AppService {
         // 传输走 `plugin_manager::RegistryClient`（异步 + ETag 磁盘缓存），
         // 解析与校验仍留在 Core（schema / package_id / SemVer / Core 兼容性）。
         let client = conversation_adapter_catalog_v2_registry::registry_client(
-            &self.runtime.config().home_dir,
+            &self.kernel.config().home_dir,
         )?;
         let index_document = conversation_adapter_catalog_v2_registry::fetch_catalog_document(
             &client,
@@ -234,7 +235,7 @@ impl AppService {
             }
         }
 
-        let pool = self.db.pool().clone();
+        let pool = self.kernel.pool().clone();
         for release in &releases {
             crate::backend::store::upsert_conversation_adapter_catalog_release_sqlx(&pool, release)
                 .await?;
@@ -259,7 +260,7 @@ impl AppService {
         let adapters = self.list_conversation_adapters().await?;
         let local_candidates =
             super::conversation_script_catalog::discover_local_conversation_adapter_packages(
-                &self.runtime.config().conversation_adapter_dir(),
+                &self.kernel.config().conversation_adapter_dir(),
             )?;
         let mut packages = self.load_conversation_adapter_packages().await?;
         let now = Utc::now().to_rfc3339();
@@ -392,7 +393,7 @@ impl AppService {
         catalog_url: &str,
         package_id: Option<&str>,
     ) -> AppResult<Vec<ConversationAdapterCatalogRelease>> {
-        let pool = self.db.pool().clone();
+        let pool = self.kernel.pool().clone();
         let catalog_url = catalog_url.to_string();
         Ok(
             crate::backend::store::list_conversation_adapter_catalog_releases_sqlx(

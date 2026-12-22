@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::application::AppService;
 use crate::backend::domain::{AppShortcutIconPath, BrandIconSource, StateDomain};
 use crate::backend::store;
 use std::fs;

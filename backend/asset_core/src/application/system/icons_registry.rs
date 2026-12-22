@@ -13,18 +13,18 @@ use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use super::icons::is_valid_hex_color;
+use super::icons::{is_valid_hex_color, BrandIconsService};
 use super::settings_persistence::{
     get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
     save_app_settings_with_revision_and_home_sqlx,
 };
 use super::TaskView;
 use crate::backend::{
-    application::{AppError, AppResult, AppService},
+    application::{AppError, AppResult},
     domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     infrastructure::{
         app_settings::{BackendSettings, IconRegistrySettings},
-        runtime::AppRuntime,
+        runtime::KernelRuntime,
         svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
         tasks::{
             stages, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor, TaskHandle,
@@ -105,7 +105,7 @@ enum SyncFetchOutcome {
     },
 }
 
-impl AppService {
+impl BrandIconsService {
     /// Return effective remote icon registry configuration, origin (`default` /
     /// `database` / `env`), and last sync status without making network calls.
     // Explicit host/env/process boundary (ADR-0029 T05).
@@ -120,8 +120,8 @@ impl AppService {
         &self,
         env_source: Option<&str>,
     ) -> AppResult<IconRegistrySourceView> {
-        let home = self.runtime.config().home_dir.clone();
-        let file = get_app_settings_with_home_sqlx(self.db.pool(), Some(&home)).await?;
+        let home = self.kernel.config().home_dir.clone();
+        let file = get_app_settings_with_home_sqlx(self.kernel.pool(), Some(&home)).await?;
         let typed = BackendSettings::from_value(&file.settings)?;
         Ok(build_source_view(&typed.icon_registry, env_source))
     }
@@ -145,8 +145,8 @@ impl AppService {
         env_source: Option<&str>,
     ) -> AppResult<IconRegistrySourceView> {
         let validated = validate_icon_registry_url(source)?;
-        let home = self.runtime.config().home_dir.clone();
-        let file = get_app_settings_with_home_sqlx(self.db.pool(), Some(&home)).await?;
+        let home = self.kernel.config().home_dir.clone();
+        let file = get_app_settings_with_home_sqlx(self.kernel.pool(), Some(&home)).await?;
         let mut settings_value = file.settings;
         let mut typed = BackendSettings::from_value(&settings_value)?;
         typed.icon_registry.source = Some(validated);
@@ -155,12 +155,12 @@ impl AppService {
         apply_icon_registry_slice(&mut settings_value, &typed.icon_registry)?;
 
         let saved = save_app_settings_with_revision_and_home_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             settings_value,
             Some(&home),
         )
         .await?;
-        self.runtime
+        self.kernel
             .update_app_settings_value(saved.settings.clone());
         let saved_typed = BackendSettings::from_value(&saved.settings)?;
         Ok(build_source_view(&saved_typed.icon_registry, env_source))
@@ -180,20 +180,20 @@ impl AppService {
         &self,
         env_source: Option<&str>,
     ) -> AppResult<IconRegistrySourceView> {
-        let home = self.runtime.config().home_dir.clone();
-        let file = get_app_settings_with_home_sqlx(self.db.pool(), Some(&home)).await?;
+        let home = self.kernel.config().home_dir.clone();
+        let file = get_app_settings_with_home_sqlx(self.kernel.pool(), Some(&home)).await?;
         let mut settings_value = file.settings;
         let mut typed = BackendSettings::from_value(&settings_value)?;
         typed.icon_registry = IconRegistrySettings::default();
         apply_icon_registry_slice(&mut settings_value, &typed.icon_registry)?;
 
         let saved = save_app_settings_with_revision_and_home_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             settings_value,
             Some(&home),
         )
         .await?;
-        self.runtime
+        self.kernel
             .update_app_settings_value(saved.settings.clone());
         let saved_typed = BackendSettings::from_value(&saved.settings)?;
         Ok(build_source_view(&saved_typed.icon_registry, env_source))
@@ -207,7 +207,7 @@ impl AppService {
         let env_source = std::env::var(ICON_REGISTRY_SOURCE_ENV).ok();
         let handle = self.spawn_sync_icon_registry_task(env_source)?;
         let snapshot = self
-            .runtime
+            .kernel
             .task_runtime()
             .get(handle.task_id())
             .ok_or_else(|| AppError::NotFound(format!("任务未找到: {}", handle.task_id())))?;
@@ -230,140 +230,150 @@ impl AppService {
         .with_conflict_policy(ConflictPolicy::Coalesce)
         .with_pipeline(pipeline);
 
-        let pool = self.db.pool().clone();
-        let runtime = Arc::clone(&self.runtime);
-        let home = self.runtime.config().home_dir.clone();
+        let pool = self.kernel.pool().clone();
+        let kernel = Arc::clone(&self.kernel);
+        let home = self.kernel.config().home_dir.clone();
 
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let file = get_app_settings_with_home_sqlx(&pool, Some(&home)).await?;
-            let typed = BackendSettings::from_value(&file.settings)?;
-            let (effective_source, _origin, _) = resolve_icon_registry_source(
-                env_source.as_deref(),
-                typed.icon_registry.source.as_deref(),
-            );
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let file = get_app_settings_with_home_sqlx(&pool, Some(&home)).await?;
+                let typed = BackendSettings::from_value(&file.settings)?;
+                let (effective_source, _origin, _) = resolve_icon_registry_source(
+                    env_source.as_deref(),
+                    typed.icon_registry.source.as_deref(),
+                );
 
-            let outcome = {
-                let mut stage = cx.enter_stage(stages::ICON_REGISTRY_FETCH);
-                if effective_source.is_empty() {
-                    stage.progress(1, Some(1), Some("未配置远程图标源，已跳过同步".to_string()));
-                    SyncFetchOutcome::SkippedEmpty
-                } else {
-                    stage.progress(0, Some(1), Some("正在拉取远程图标清单".to_string()));
-                    match fetch_and_prepare_remote_icons(
-                        &effective_source,
-                        typed.icon_registry.etag.as_deref(),
-                    )
-                    .await
-                    {
-                        Ok(outcome) => {
-                            if let SyncFetchOutcome::Fetched {
-                                ref entries,
-                                skipped_invalid,
-                                ..
-                            } = outcome
-                            {
-                                stage.record_metric("manifest_valid_icons", entries.len() as u64);
-                                stage.record_metric("manifest_skipped_invalid", skipped_invalid);
+                let outcome = {
+                    let mut stage = cx.enter_stage(stages::ICON_REGISTRY_FETCH);
+                    if effective_source.is_empty() {
+                        stage.progress(
+                            1,
+                            Some(1),
+                            Some("未配置远程图标源，已跳过同步".to_string()),
+                        );
+                        SyncFetchOutcome::SkippedEmpty
+                    } else {
+                        stage.progress(0, Some(1), Some("正在拉取远程图标清单".to_string()));
+                        match fetch_and_prepare_remote_icons(
+                            &effective_source,
+                            typed.icon_registry.etag.as_deref(),
+                        )
+                        .await
+                        {
+                            Ok(outcome) => {
+                                if let SyncFetchOutcome::Fetched {
+                                    ref entries,
+                                    skipped_invalid,
+                                    ..
+                                } = outcome
+                                {
+                                    stage.record_metric(
+                                        "manifest_valid_icons",
+                                        entries.len() as u64,
+                                    );
+                                    stage
+                                        .record_metric("manifest_skipped_invalid", skipped_invalid);
+                                }
+                                stage.progress(1, Some(1), Some("远程清单校验完成".to_string()));
+                                outcome
                             }
-                            stage.progress(1, Some(1), Some("远程清单校验完成".to_string()));
-                            outcome
-                        }
-                        Err(error) => {
-                            let message = error.to_string();
-                            let _ = persist_sync_metadata_no_bump(
-                                &pool,
-                                &runtime,
-                                &home,
-                                None,
-                                None,
-                                None,
-                                Some(message.clone()),
-                            )
-                            .await;
-                            stage.record_failure(
-                                "icon_registry_fetch_failed",
-                                message.clone(),
-                                true,
-                            );
-                            return Err(error);
+                            Err(error) => {
+                                let message = error.to_string();
+                                let _ = persist_sync_metadata_no_bump(
+                                    &pool,
+                                    &kernel,
+                                    &home,
+                                    None,
+                                    None,
+                                    None,
+                                    Some(message.clone()),
+                                )
+                                .await;
+                                stage.record_failure(
+                                    "icon_registry_fetch_failed",
+                                    message.clone(),
+                                    true,
+                                );
+                                return Err(error);
+                            }
                         }
                     }
-                }
-            };
+                };
 
-            let mut stage = cx.enter_stage(stages::ICON_REGISTRY_PERSIST);
-            stage.progress(0, Some(1), Some("正在比对差量并持久化图标".to_string()));
-            match outcome {
-                SyncFetchOutcome::SkippedEmpty => {
-                    stage.progress(1, Some(1), Some("静默完成".to_string()));
-                    Ok(TaskOutput::with_summary(
-                        serde_json::json!({
-                            "skippedEmpty": true,
-                            "notModified": false,
-                            "writtenCount": 0,
-                            "syncedCount": 0,
-                        }),
-                        "未配置远程图标源",
-                    ))
-                }
-                SyncFetchOutcome::NotModified => {
-                    persist_sync_metadata_no_bump(
-                        &pool,
-                        &runtime,
-                        &home,
-                        typed.icon_registry.etag.clone(),
-                        Some(Utc::now().to_rfc3339()),
-                        typed.icon_registry.last_synced_count,
-                        None,
-                    )
-                    .await?;
-                    stage.record_metric("not_modified", 1);
-                    stage.progress(1, Some(1), Some("远程清单未变更 (ETag 304)".to_string()));
-                    Ok(TaskOutput::with_summary(
-                        serde_json::json!({
-                            "skippedEmpty": false,
-                            "notModified": true,
-                            "writtenCount": 0,
-                            "syncedCount": typed.icon_registry.last_synced_count.unwrap_or(0),
-                        }),
-                        "远程图标清单已是最新 (304)",
-                    ))
-                }
-                SyncFetchOutcome::Fetched {
-                    entries,
-                    etag,
-                    skipped_invalid,
-                } => {
-                    let total_valid = entries.len() as u64;
-                    let written = upsert_brand_icon_catalog_batch_sqlx(&pool, &entries, true)
-                        .await
-                        .map_err(|err| InfraError::External(err.to_string()))?;
-                    persist_sync_metadata_no_bump(
-                        &pool,
-                        &runtime,
-                        &home,
+                let mut stage = cx.enter_stage(stages::ICON_REGISTRY_PERSIST);
+                stage.progress(0, Some(1), Some("正在比对差量并持久化图标".to_string()));
+                match outcome {
+                    SyncFetchOutcome::SkippedEmpty => {
+                        stage.progress(1, Some(1), Some("静默完成".to_string()));
+                        Ok(TaskOutput::with_summary(
+                            serde_json::json!({
+                                "skippedEmpty": true,
+                                "notModified": false,
+                                "writtenCount": 0,
+                                "syncedCount": 0,
+                            }),
+                            "未配置远程图标源",
+                        ))
+                    }
+                    SyncFetchOutcome::NotModified => {
+                        persist_sync_metadata_no_bump(
+                            &pool,
+                            &kernel,
+                            &home,
+                            typed.icon_registry.etag.clone(),
+                            Some(Utc::now().to_rfc3339()),
+                            typed.icon_registry.last_synced_count,
+                            None,
+                        )
+                        .await?;
+                        stage.record_metric("not_modified", 1);
+                        stage.progress(1, Some(1), Some("远程清单未变更 (ETag 304)".to_string()));
+                        Ok(TaskOutput::with_summary(
+                            serde_json::json!({
+                                "skippedEmpty": false,
+                                "notModified": true,
+                                "writtenCount": 0,
+                                "syncedCount": typed.icon_registry.last_synced_count.unwrap_or(0),
+                            }),
+                            "远程图标清单已是最新 (304)",
+                        ))
+                    }
+                    SyncFetchOutcome::Fetched {
+                        entries,
                         etag,
-                        Some(Utc::now().to_rfc3339()),
-                        Some(total_valid),
-                        None,
-                    )
-                    .await?;
-                    stage.record_metric("written_icons", written as u64);
-                    stage.record_metric("total_valid_icons", total_valid);
-                    stage.progress(1, Some(1), Some("远程图标同步完成".to_string()));
-                    Ok(TaskOutput::with_summary(
-                        serde_json::json!({
-                            "skippedEmpty": false,
-                            "notModified": false,
-                            "writtenCount": written,
-                            "syncedCount": total_valid,
-                            "skippedInvalidCount": skipped_invalid,
-                        }),
-                        format!("已同步 {total_valid} 项远程图标（变更 {written} 项）"),
-                    ))
+                        skipped_invalid,
+                    } => {
+                        let total_valid = entries.len() as u64;
+                        let written = upsert_brand_icon_catalog_batch_sqlx(&pool, &entries, true)
+                            .await
+                            .map_err(|err| InfraError::External(err.to_string()))?;
+                        persist_sync_metadata_no_bump(
+                            &pool,
+                            &kernel,
+                            &home,
+                            etag,
+                            Some(Utc::now().to_rfc3339()),
+                            Some(total_valid),
+                            None,
+                        )
+                        .await?;
+                        stage.record_metric("written_icons", written as u64);
+                        stage.record_metric("total_valid_icons", total_valid);
+                        stage.progress(1, Some(1), Some("远程图标同步完成".to_string()));
+                        Ok(TaskOutput::with_summary(
+                            serde_json::json!({
+                                "skippedEmpty": false,
+                                "notModified": false,
+                                "writtenCount": written,
+                                "syncedCount": total_valid,
+                                "skippedInvalidCount": skipped_invalid,
+                            }),
+                            format!("已同步 {total_valid} 项远程图标（变更 {written} 项）"),
+                        ))
+                    }
                 }
-            }
-        })
+            })
+            .map_err(AppError::from)
     }
 }
 
@@ -475,7 +485,7 @@ fn apply_icon_registry_slice(
 
 async fn persist_sync_metadata_no_bump(
     pool: &SqlitePool,
-    runtime: &Arc<AppRuntime>,
+    kernel: &Arc<KernelRuntime>,
     home: &Path,
     etag: Option<String>,
     last_synced_at: Option<String>,
@@ -499,7 +509,7 @@ async fn persist_sync_metadata_no_bump(
         .map_err(|err| InfraError::Validation(err.to_string()))?;
 
     let saved = save_app_settings_with_home_sqlx(pool, settings_value, Some(home)).await?;
-    runtime.update_app_settings_value(saved.settings);
+    kernel.update_app_settings_value(saved.settings);
     Ok(())
 }
 

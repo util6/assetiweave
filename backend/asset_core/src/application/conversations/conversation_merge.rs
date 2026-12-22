@@ -1,6 +1,7 @@
 //! Application orchestration and ADR-0017 managed pipeline for cross-device
 //! conflict-free `ATTACH DATABASE` conversation merges (#493).
 
+use crate::backend::application::conversations::service::ConversationsService;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -113,18 +114,18 @@ fn to_infra_error(err: AppError) -> InfraError {
 }
 
 async fn advance_post_merge_index(
-    service: &AppService,
+    service: &ConversationsService,
     store_report: &ConversationDatabaseMergeStoreReport,
 ) -> (String, Option<String>, u64) {
     if store_report.changed_session_ids.is_empty() {
         return ("noop".to_string(), None, 0);
     }
-    service.runtime.notify_domain_events();
-    if service.runtime.has_event_dispatcher() {
+    service.kernel.notify_domain_events();
+    if service.kernel.has_event_dispatcher() {
         return ("event_dispatched".to_string(), None, 0);
     }
     let started = Instant::now();
-    let write_pool = match service.db.write_pool() {
+    let write_pool = match service.kernel.write_pool() {
         Ok(pool) => pool,
         Err(err) => {
             return (
@@ -138,9 +139,9 @@ async fn advance_post_merge_index(
         .outbox_seq
         .map(|seq| ("search.index_advance", seq));
     match super::conversation_search::advance_conversation_search_index_with_pools(
-        service.read_pool(),
+        service.kernel.read_pool(),
         write_pool,
-        &service.db_path,
+        service.kernel.db_path(),
         &store_report.changed_session_ids,
         consumer_offset,
     )
@@ -191,15 +192,20 @@ fn record_family_metrics(
     );
 }
 
-impl AppService {
+impl ConversationsService {
     /// Read-only preview of a cross-device local database merge (zero writes).
     pub async fn preview_conversation_database_merge(
         &self,
         peer_db_path: impl Into<PathBuf>,
     ) -> AppResult<ConversationDatabaseMergeReport> {
         let peer_path = peer_db_path.into();
-        let store_report =
-            merge_conversation_database_sqlx(&self.db, &self.db_path, &peer_path, true).await?;
+        let store_report = merge_conversation_database_sqlx(
+            self.kernel.db(),
+            self.kernel.db_path(),
+            &peer_path,
+            true,
+        )
+        .await?;
         Ok(ConversationDatabaseMergeReport::from_store(
             store_report,
             false,
@@ -217,8 +223,13 @@ impl AppService {
         let peer_path = validate_peer_param(&params.peer_db_path)?;
         let effective_dry_run = params.dry_run || !params.yes;
         if effective_dry_run {
-            let store_report =
-                merge_conversation_database_sqlx(&self.db, &self.db_path, &peer_path, true).await?;
+            let store_report = merge_conversation_database_sqlx(
+                self.kernel.db(),
+                self.kernel.db_path(),
+                &peer_path,
+                true,
+            )
+            .await?;
             return Ok(ConversationDatabaseMergeReport::from_store(
                 store_report,
                 params.yes,
@@ -228,8 +239,14 @@ impl AppService {
             ));
         }
         let store_report = {
-            let _import_guard = self.runtime.conversation_import_gate().lock().await;
-            merge_conversation_database_sqlx(&self.db, &self.db_path, &peer_path, false).await?
+            let _import_guard = self.conversations.import_gate().lock().await;
+            merge_conversation_database_sqlx(
+                self.kernel.db(),
+                self.kernel.db_path(),
+                &peer_path,
+                false,
+            )
+            .await?
         };
         let (index_status, index_warning, index_duration_ms) =
             advance_post_merge_index(self, &store_report).await;
@@ -274,95 +291,97 @@ impl AppService {
         .with_pipeline(pipeline);
 
         let service = self.clone();
-        self.spawn_pipeline_task(spec, move |cx| async move {
-            let preview = {
-                let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_PREFLIGHT);
-                let report = merge_conversation_database_sqlx(
-                    &service.db,
-                    &service.db_path,
-                    &peer_path,
-                    true,
-                )
-                .await
-                .map_err(|err| to_infra_error(AppError::from(err)))?;
-                record_family_metrics(&mut stage, "preview_conv", &report.conversations);
-                record_family_metrics(&mut stage, "preview_web", &report.web_records);
-                stage.progress(1, Some(1), Some("对端库校验与差异预览完成".to_string()));
-                report
-            };
-
-            if effective_dry_run {
-                {
-                    let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_APPLY);
-                    stage.skip("dry_run", "dry-run preview; merge apply skipped");
-                }
-                {
-                    let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_INDEX);
-                    stage.skip("dry_run", "dry-run preview; index advance skipped");
-                }
-                let report = ConversationDatabaseMergeReport::from_store(
-                    preview,
-                    params.yes,
-                    "dry_run".to_string(),
-                    None,
-                    0,
-                );
-                let summary = report.summary_label();
-                return Ok(TaskOutput::with_summary(report, summary));
-            }
-
-            if cx.cancellation().is_cancelled() {
-                return Err(InfraError::Cancelled(
-                    "conversation database merge cancelled before apply".to_string(),
-                ));
-            }
-
-            let store_report = {
-                let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_APPLY);
-                let report = {
-                    let _import_guard = service.runtime.conversation_import_gate().lock().await;
-                    merge_conversation_database_sqlx(
-                        &service.db,
-                        &service.db_path,
+        self.kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let preview = {
+                    let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_PREFLIGHT);
+                    let report = merge_conversation_database_sqlx(
+                        service.kernel.db(),
+                        service.kernel.db_path(),
                         &peer_path,
-                        false,
+                        true,
                     )
                     .await
-                    .map_err(|err| to_infra_error(AppError::from(err)))?
+                    .map_err(|err| to_infra_error(AppError::from(err)))?;
+                    record_family_metrics(&mut stage, "preview_conv", &report.conversations);
+                    record_family_metrics(&mut stage, "preview_web", &report.web_records);
+                    stage.progress(1, Some(1), Some("对端库校验与差异预览完成".to_string()));
+                    report
                 };
-                record_family_metrics(&mut stage, "conv", &report.conversations);
-                record_family_metrics(&mut stage, "web", &report.web_records);
-                stage.progress(
-                    1,
-                    Some(1),
-                    Some(format!("单事务合并完成（{} ms）", report.merge_duration_ms)),
-                );
-                report
-            };
 
-            let (index_status, index_warning, index_duration_ms) = {
-                let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_INDEX);
-                let (status, warning, duration_ms) =
-                    advance_post_merge_index(&service, &store_report).await;
-                stage.record_metric(
-                    "changed_sessions",
-                    u64::try_from(store_report.changed_session_ids.len()).unwrap_or(0),
-                );
-                stage.record_metric("index_duration_ms", duration_ms);
-                stage.progress(1, Some(1), Some(format!("索引状态：{status}")));
-                (status, warning, duration_ms)
-            };
+                if effective_dry_run {
+                    {
+                        let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_APPLY);
+                        stage.skip("dry_run", "dry-run preview; merge apply skipped");
+                    }
+                    {
+                        let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_INDEX);
+                        stage.skip("dry_run", "dry-run preview; index advance skipped");
+                    }
+                    let report = ConversationDatabaseMergeReport::from_store(
+                        preview,
+                        params.yes,
+                        "dry_run".to_string(),
+                        None,
+                        0,
+                    );
+                    let summary = report.summary_label();
+                    return Ok(TaskOutput::with_summary(report, summary));
+                }
 
-            let report = ConversationDatabaseMergeReport::from_store(
-                store_report,
-                true,
-                index_status,
-                index_warning,
-                index_duration_ms,
-            );
-            let summary = report.summary_label();
-            Ok(TaskOutput::with_summary(report, summary))
-        })
+                if cx.cancellation().is_cancelled() {
+                    return Err(InfraError::Cancelled(
+                        "conversation database merge cancelled before apply".to_string(),
+                    ));
+                }
+
+                let store_report = {
+                    let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_APPLY);
+                    let report = {
+                        let _import_guard = service.conversations.import_gate().lock().await;
+                        merge_conversation_database_sqlx(
+                            service.kernel.db(),
+                            service.kernel.db_path(),
+                            &peer_path,
+                            false,
+                        )
+                        .await
+                        .map_err(|err| to_infra_error(AppError::from(err)))?
+                    };
+                    record_family_metrics(&mut stage, "conv", &report.conversations);
+                    record_family_metrics(&mut stage, "web", &report.web_records);
+                    stage.progress(
+                        1,
+                        Some(1),
+                        Some(format!("单事务合并完成（{} ms）", report.merge_duration_ms)),
+                    );
+                    report
+                };
+
+                let (index_status, index_warning, index_duration_ms) = {
+                    let mut stage = cx.enter_stage(tasks::stages::CONVERSATION_MERGE_INDEX);
+                    let (status, warning, duration_ms) =
+                        advance_post_merge_index(&service, &store_report).await;
+                    stage.record_metric(
+                        "changed_sessions",
+                        u64::try_from(store_report.changed_session_ids.len()).unwrap_or(0),
+                    );
+                    stage.record_metric("index_duration_ms", duration_ms);
+                    stage.progress(1, Some(1), Some(format!("索引状态：{status}")));
+                    (status, warning, duration_ms)
+                };
+
+                let report = ConversationDatabaseMergeReport::from_store(
+                    store_report,
+                    true,
+                    index_status,
+                    index_warning,
+                    index_duration_ms,
+                );
+                let summary = report.summary_label();
+                Ok(TaskOutput::with_summary(report, summary))
+            })
+            .map_err(AppError::from)
     }
 
     /// Wait for a merge pipeline task handle to finish and decode its summary report.
@@ -371,7 +390,7 @@ impl AppService {
         handle: &TaskHandle<ConversationDatabaseMergeReport>,
     ) -> AppResult<ConversationDatabaseMergeReport> {
         let snapshot = handle
-            .wait_until_finished(self.runtime.task_runtime())
+            .wait_until_finished(self.kernel.task_runtime())
             .await
             .ok_or_else(|| {
                 AppError::external("conversation merge task terminated without snapshot")

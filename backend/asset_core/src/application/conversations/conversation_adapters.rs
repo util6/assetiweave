@@ -1,3 +1,4 @@
+use crate::backend::application::conversations::service::ConversationsService;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
@@ -9,10 +10,10 @@ pub fn conversation_external_error(error: impl std::fmt::Display) -> AppError {
     AppError::external(error)
 }
 
-impl AppService {
+impl ConversationsService {
     pub async fn conversation_payload_policy_reparse_required(&self) -> AppResult<bool> {
         crate::backend::store::conversation_payload_policy_reparse_required_sqlx(
-            self.db.pool(),
+            self.kernel.pool(),
             crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
         )
         .await
@@ -25,7 +26,7 @@ impl AppService {
     /// overwritten from `plugin_enablements` on this call so cross-process
     /// changes are visible without a restart and no cached enabled set exists.
     pub async fn list_conversation_adapters(&self) -> AppResult<Vec<ConversationAdapter>> {
-        let mut adapters = super::conversation_storage::list_adapters(self.db.pool()).await?;
+        let mut adapters = super::conversation_storage::list_adapters(self.kernel.pool()).await?;
         let enablement = self.load_plugin_enablement().await?;
         enablement.apply(&mut adapters);
         Ok(adapters)
@@ -55,7 +56,7 @@ impl AppService {
     > {
         let adapters = self.list_conversation_adapters().await?;
         let sources = self.list_conversation_streams().await?;
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         crate::backend::infrastructure::conversations::list_conversation_adapter_runtime_statuses_with_settings(
             &adapters, &sources, &settings,
         )
@@ -68,7 +69,7 @@ impl AppService {
         params: crate::backend::infrastructure::conversations::ExternalAdapterRegisterParams,
     ) -> AppResult<Value> {
         let dry_run = params.dry_run;
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         let preview =
             crate::backend::infrastructure::conversations::register_external_adapter_with_settings(
                 params, &settings,
@@ -79,7 +80,7 @@ impl AppService {
             crate::backend::infrastructure::conversations::adapter_from_registration_preview(
                 preview.clone(),
             )?;
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let existing = super::conversation_storage::load_adapter(pool, &adapter.id)
             .await
             .map_err(conversation_storage_error)?;
@@ -139,7 +140,7 @@ impl AppService {
                 "conversation.adapter.unregister requires --yes".to_string(),
             ));
         }
-        let pool = self.db.pool();
+        let pool = self.kernel.pool();
         let adapter = super::conversation_storage::load_adapter(pool, &params.adapter_id)
             .await
             .map_err(conversation_storage_error)?
@@ -201,7 +202,7 @@ impl AppService {
         &self,
         params: crate::backend::infrastructure::conversations::ExternalAdapterTryRunParams,
     ) -> AppResult<crate::backend::infrastructure::conversations::ExternalAdapterRunResult> {
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         crate::backend::infrastructure::conversations::try_run_external_adapter_with_settings(
             params, &settings,
         )
@@ -229,7 +230,7 @@ impl AppService {
             .capabilities
             .iter()
             .any(|capability| capability == "project_command_parts");
-        let settings = self.app_settings_value();
+        let settings = self.kernel.app_settings_value();
         if supports_adapter_projection {
             match crate::backend::infrastructure::conversations::project_external_adapter_command_parts_with_settings(
                 &adapter,
@@ -248,7 +249,7 @@ impl AppService {
             }
         }
 
-        let common_dir = self.runtime.config().common_runtime_dir();
+        let common_dir = self.kernel.config().common_runtime_dir();
         let core_projector =
             crate::backend::infrastructure::conversations::ensure_shell_command_projector_at(
                 &common_dir,
@@ -268,14 +269,14 @@ impl AppService {
     /// legacy conversation-source CLI/Tauri/UI concept was removed (#351). It
     /// only feeds runtime-status derivation and sync fan-out.
     pub async fn list_conversation_streams(&self) -> AppResult<Vec<ConversationStream>> {
-        super::conversation_streams::list_sources(self.db.pool())
+        super::conversation_streams::list_sources(self.kernel.pool())
             .await
             .map_err(conversation_storage_error)
     }
 
     /// Persist a single data stream identity (test / internal seeding helper).
     pub async fn save_conversation_stream(&self, stream: &ConversationStream) -> AppResult<()> {
-        super::conversation_streams::save_source(self.db.pool(), stream)
+        super::conversation_streams::save_source(self.kernel.pool(), stream)
             .await
             .map_err(conversation_storage_error)
     }

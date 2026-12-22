@@ -1,5 +1,5 @@
-use super::*;
 use crate::backend::application::system::{TaskListParams, TaskView};
+use crate::backend::application::AppService;
 use crate::backend::domain::conversations::pricing::RemoteReferenceEntry;
 use crate::backend::domain::ConversationRecordKind;
 use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
@@ -669,9 +669,11 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
         "succeeded_external_ids": [external_id],
     })];
     let _ = service
+        .conversations()
         .price_newly_synced_usage_models(&results, None)
         .await;
     let _ = service
+        .conversations()
         .price_newly_synced_usage_models(&results, None)
         .await;
 
@@ -726,6 +728,7 @@ async fn conversation_sync_records_dirty_raw_models_with_null_target() {
         "succeeded_external_ids": [external_id],
     })];
     let _ = service
+        .conversations()
         .price_newly_synced_usage_models(&results, None)
         .await;
 
@@ -829,6 +832,7 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
         "succeeded_external_ids": [rebind_external_id, ignored_external_id],
     })];
     let _ = service
+        .conversations()
         .price_newly_synced_usage_models(&results, None)
         .await;
 
@@ -957,6 +961,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
         "succeeded_external_ids": [session_ext],
     })];
     let session_priced = service
+        .conversations()
         .price_newly_synced_usage_models(&session_results, Some(ConversationRecordKind::Session))
         .await;
     assert_eq!(
@@ -969,6 +974,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
         "succeeded_external_ids": [web_ext],
     })];
     let web_priced = service
+        .conversations()
         .price_newly_synced_usage_models(&web_results, Some(ConversationRecordKind::Web))
         .await;
     assert_eq!(web_priced, 0, "web sync must never trigger pricing lookup");

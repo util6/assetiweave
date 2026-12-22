@@ -1,17 +1,18 @@
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
+use crate::backend::application::conversations::{
+    ConversationAdapterRuntimeStatus, ConversationCommandProjection,
+    ConversationCommandProjectionParams, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
+    ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
+    ExternalAdapterValidateParams, ExternalAdapterValidationResult,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
     ConversationAdapterToggleParams, ConversationAdapterUnregisterParams,
 };
 use crate::backend::domain::ConversationAdapter;
-use crate::backend::infrastructure::conversations::{
-    ConversationCommandProjection, ConversationCommandProjectionParams,
-    ExternalAdapterRegisterParams, ExternalAdapterScaffoldParams, ExternalAdapterTryRunParams,
-    ExternalAdapterValidateParams,
-};
 
 #[tauri::command]
 pub(crate) async fn list_conversation_adapters(
@@ -26,8 +27,7 @@ pub(crate) async fn list_conversation_adapters(
 pub(crate) fn scaffold_conversation_adapter(
     state: State<'_, AppState>,
     params: ExternalAdapterScaffoldParams,
-) -> RuntimeAppResult<crate::backend::infrastructure::conversations::ExternalAdapterScaffoldResult>
-{
+) -> RuntimeAppResult<ExternalAdapterScaffoldResult> {
     AppService::from_runtime(&state.runtime).scaffold_conversation_adapter(params)
 }
 
@@ -35,17 +35,14 @@ pub(crate) fn scaffold_conversation_adapter(
 pub(crate) fn validate_conversation_adapter(
     state: State<'_, AppState>,
     params: ExternalAdapterValidateParams,
-) -> RuntimeAppResult<crate::backend::infrastructure::conversations::ExternalAdapterValidationResult>
-{
+) -> RuntimeAppResult<ExternalAdapterValidationResult> {
     AppService::from_runtime(&state.runtime).validate_conversation_adapter(params)
 }
 
 #[tauri::command]
 pub(crate) async fn list_conversation_adapter_runtime_statuses(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<
-    Vec<crate::backend::infrastructure::conversations::ConversationAdapterRuntimeStatus>,
-> {
+) -> RuntimeAppResult<Vec<ConversationAdapterRuntimeStatus>> {
     AppService::from_runtime(&state.runtime)
         .list_conversation_adapter_runtime_statuses()
         .await
@@ -95,7 +92,7 @@ pub(crate) async fn disable_conversation_adapter(
 pub(crate) async fn try_run_conversation_adapter(
     state: State<'_, AppState>,
     params: ExternalAdapterTryRunParams,
-) -> RuntimeAppResult<crate::backend::infrastructure::conversations::ExternalAdapterRunResult> {
+) -> RuntimeAppResult<ExternalAdapterRunResult> {
     AppService::from_runtime(&state.runtime)
         .try_run_conversation_adapter(params)
         .await
