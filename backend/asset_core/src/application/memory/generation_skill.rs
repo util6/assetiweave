@@ -1,7 +1,20 @@
-use crate::backend::application::catalog::builtin_skills::system_skill_root;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{AssetKind, MemorySkillBinding};
 use sha2::{Digest, Sha256};
+
+/// Port through which memory generation skill workflows reach the skill library.
+///
+/// The implementation lives in the catalog slice so memory never imports the
+/// catalog application or storage modules directly.
+#[async_trait::async_trait]
+pub trait GenerationSkillLibraryPort: Send + Sync {
+    fn generation_system_skill_root(&self) -> AppResult<PathBuf>;
+    async fn generation_skill_backup_root(&self) -> AppResult<PathBuf>;
+    async fn refresh_generation_skill_sources(&self) -> AppResult<()>;
+    async fn load_generation_skill_assets(&self) -> AppResult<Vec<Asset>>;
+    async fn load_generation_skill_sources(&self) -> AppResult<Vec<Source>>;
+    async fn load_generation_skill_catalog_assets(&self) -> AppResult<Vec<CatalogAsset>>;
+}
 
 pub const MEMORY_GENERATION_SKILL_ID: &str = "assetiweave.memory-generation";
 pub const MAX_SKILL_FILE_SIZE_BYTES: u64 = 131_072; // 128 KB
@@ -50,7 +63,7 @@ impl AppService {
             .map_err(AppError::external);
         }
 
-        let template_root = system_skill_root()?.join("assetiweave-memory-generation");
+        let template_root = self.generation_system_skill_root()?.join("assetiweave-memory-generation");
         let entry_path = template_root.join("SKILL.md");
         if entry_path.exists() {
             return fs::read_to_string(entry_path).map_err(AppError::external);
@@ -66,10 +79,7 @@ impl AppService {
 
     /// 校验普通 Skill 是否满足 Memory Generation Skill 准入约束 (M35-SKILL-05/06)
     pub async fn validate_generation_skill_asset(&self, asset_id: &str) -> AppResult<Asset> {
-        let pool = self.db.pool();
-        let _tenant_id = "default";
-
-        let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
+        let assets = self.load_generation_skill_assets().await?;
         let asset = assets
             .into_iter()
             .find(|a| a.id == asset_id)
@@ -85,7 +95,7 @@ impl AppService {
             )));
         }
 
-        let sources = crate::backend::store::load_sources_sqlx(pool).await?;
+        let sources = self.load_generation_skill_sources().await?;
         let source = sources
             .into_iter()
             .find(|s| s.id == asset.source_id)
@@ -170,7 +180,7 @@ impl AppService {
             })
         } else {
             // 使用系统内置模板
-            let template_root = system_skill_root()?.join("assetiweave-memory-generation");
+            let template_root = self.generation_system_skill_root()?.join("assetiweave-memory-generation");
             let entry_path = template_root.join("SKILL.md");
 
             let (entry_bytes, manifest_bytes) = if entry_path.exists() {
@@ -206,17 +216,14 @@ impl AppService {
 
     /// 复制内置模板到用户 Skill Library，成为普通可编辑副本 (M35-SKILL-02)
     pub async fn duplicate_generation_skill_to_library(&self) -> AppResult<CatalogAsset> {
-        let pool = self.db.pool();
-
-        let library_root =
-            crate::backend::application::catalog::catalog_ops::skill_backup_root_sqlx(pool).await?;
+        let library_root = self.generation_skill_backup_root().await?;
         let unique_suffix = uuid::Uuid::new_v4().simple().to_string();
         let target_dir_name = format!("assetiweave-memory-generation-{}", &unique_suffix[..8]);
         let target_dir = library_root.join(&target_dir_name);
 
         fs::create_dir_all(&target_dir).map_err(AppError::external)?;
 
-        let template_dir = system_skill_root()?.join("assetiweave-memory-generation");
+        let template_dir = self.generation_system_skill_root()?.join("assetiweave-memory-generation");
         let skill_md_content = if template_dir.join("SKILL.md").exists() {
             fs::read_to_string(template_dir.join("SKILL.md")).map_err(AppError::external)?
         } else {
@@ -252,10 +259,10 @@ impl AppService {
         .map_err(AppError::external)?;
 
         // 重新扫描来源
-        crate::backend::application::catalog::source_scanner::refresh_all_sources(pool).await?;
+        self.refresh_generation_skill_sources().await?;
 
         // 在资产目录中查找新入库的 Asset
-        let assets = crate::backend::store::load_assets_sqlx(pool, None).await?;
+        let assets = self.load_generation_skill_assets().await?;
         let new_asset = assets
             .into_iter()
             .find(|a| {
@@ -290,12 +297,7 @@ impl AppService {
         self.save_app_settings(current_settings).await?;
 
         // 转换为 CatalogAsset
-        let catalog_assets =
-            crate::backend::application::catalog::catalog_ops::catalog_assets_sqlx(
-                pool,
-                Some(AssetKind::Skill),
-            )
-            .await?;
+        let catalog_assets = self.load_generation_skill_catalog_assets().await?;
         catalog_assets
             .into_iter()
             .find(|ca| ca.asset.id == new_asset.id)

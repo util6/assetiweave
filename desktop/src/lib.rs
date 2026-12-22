@@ -277,7 +277,7 @@ pub fn run() {
                 runtime.db().clone(),
             ),
         ),
-        std::sync::Arc::new(backend::application::conversations::SessionMemoryConsumer),
+        std::sync::Arc::new(backend::application::memory::SessionMemoryConsumer),
     ];
     if let Err(error) = tauri::async_runtime::block_on(runtime.start_event_dispatcher(consumers)) {
         tracing::error!(

@@ -1,7 +1,8 @@
 use crate::backend::{
     application::prelude::{AppError, AppResult},
     domain::{
-        ConversationAdapter, ConversationAdapterRuntimeGateStatus, ConversationAdapterTrustState,
+        ConversationAdapter, ConversationAdapterKind, ConversationAdapterRuntimeGateStatus,
+        ConversationAdapterTrustState,
     },
     store,
 };
@@ -446,5 +447,53 @@ pub async fn reconcile_app_conversation_adapters(
 }
 
 #[cfg(test)]
-#[path = "conversation_adapters_tests.rs"]
+#[path = "adapter_bootstrap_tests.rs"]
 mod tests;
+
+pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool) -> AppResult<()> {
+    for mut adapter in
+        crate::backend::application::conversations::conversation_storage::list_adapters(pool)
+            .await?
+    {
+        if adapter.kind != ConversationAdapterKind::External {
+            continue;
+        }
+        let Some(manifest_path) = adapter.manifest_path.clone() else {
+            continue;
+        };
+        let Ok(validation) =
+            crate::backend::infrastructure::conversations::validate_external_adapter(
+                crate::backend::infrastructure::conversations::ExternalAdapterValidateParams {
+                    manifest_path,
+                },
+            )
+        else {
+            continue;
+        };
+        let Some(trusted_hash) = adapter.trusted_hash.as_deref() else {
+            continue;
+        };
+        let content_hash = validation.content_hash.as_str();
+        if trusted_hash == content_hash {
+            if adapter.content_hash.as_deref() != Some(content_hash) {
+                adapter.content_hash = Some(validation.content_hash);
+                crate::backend::application::conversations::conversation_storage::save_adapter(
+                    pool, &adapter,
+                )
+                .await?;
+            }
+            continue;
+        }
+        if Some(trusted_hash) == validation.executable_hash.as_deref()
+            || trusted_hash == validation.manifest_hash
+        {
+            adapter.content_hash = Some(validation.content_hash.clone());
+            adapter.trusted_hash = Some(validation.content_hash);
+            crate::backend::application::conversations::conversation_storage::save_adapter(
+                pool, &adapter,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}

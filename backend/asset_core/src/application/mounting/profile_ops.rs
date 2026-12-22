@@ -204,7 +204,7 @@ pub async fn ensure_profile_can_be_deleted_sqlx(
     pool: &SqlitePool,
     profile_id: &str,
 ) -> AppResult<()> {
-    if crate::backend::application::system::default_data::is_default_app_profile_id(profile_id) {
+    if crate::backend::infrastructure::app_registry::is_default_profile_id(profile_id) {
         return Err(AppError::Conflict(format!(
             "default app cannot be deleted: {profile_id}"
         )));
@@ -229,7 +229,7 @@ pub fn ensure_default_profile_update_is_allowed(
     existing: &TargetProfile,
     next: &TargetProfile,
 ) -> AppResult<()> {
-    if crate::backend::application::system::default_data::is_default_app_profile_id(&existing.id)
+    if crate::backend::infrastructure::app_registry::is_default_profile_id(&existing.id)
         && existing.id != next.id
     {
         return Err(AppError::Conflict(format!(

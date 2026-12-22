@@ -271,6 +271,19 @@ run_rejected_layer_dependency_fixture store-infrastructure-import \
 run_rejected_layer_dependency_fixture store-grouped-infrastructure-reexport \
   src-tauri/src/backend/store/system/new_repo.rs \
   'pub use crate::backend::{ infrastructure::app_settings::AppLocale };'
+run_rejected_layer_dependency_scanner_fixture store-nested-grouped-infrastructure-import \
+  src-tauri/src/backend/store/conversations/new_query.rs \
+  'use crate::backend::{
+    domain::conversations::{UsageDashboardFilter},
+    infrastructure::{
+        app_registry,
+        project_path::{resolve_project_directory},
+    },
+    store::StoreResult,
+};'
+run_rejected_layer_dependency_scanner_fixture store-crate-prefix-infrastructure-import \
+  src-tauri/src/backend/store/system/new_repo.rs \
+  'use crate::infrastructure::app_settings::AppLocale;'
 run_accepted_test_only_layer_dependency_fixture
 run_rejected_ungated_test_filename_fixture
 run_rejected_fixture application-command \

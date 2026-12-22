@@ -8,7 +8,6 @@ pub struct RecentConversationSessionRecord {
     pub last_activity_at: String,
     pub cwd: Option<String>,
     pub source_agent: String,
-    pub recent_events: Vec<crate::backend::domain::RecentMemoryEvent>,
 }
 
 /// 内置来源的静态目录（只描述定义，不代表一定落库）。

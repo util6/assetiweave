@@ -523,6 +523,17 @@ impl AppService {
     }
 }
 
+#[async_trait::async_trait]
+impl crate::backend::domain::system::ports::MemoryReferencePort for AppService {
+    async fn referenced_session_ids(
+        &self,
+    ) -> Result<HashSet<String>, crate::backend::domain::AppErrorView> {
+        self.memory_session_reference_index()
+            .await
+            .map_err(|error| error.view())
+    }
+}
+
 #[cfg(test)]
 #[path = "state_service_tests.rs"]
 mod tests;

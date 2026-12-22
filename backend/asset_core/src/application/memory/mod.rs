@@ -1,4 +1,5 @@
 pub mod activity_watchdog;
+pub mod event_handlers;
 pub mod generation_skill;
 pub mod global_memory_context;
 pub mod legacy_archive;
@@ -26,6 +27,7 @@ pub mod state_loader;
 pub mod state_service;
 pub mod types;
 
+pub use event_handlers::SessionMemoryConsumer;
 pub use reasoning_loop::{
     execute_inspect_commit_loop, parse_agent_decision, unpeel_json, MemoryAgentDecision,
     MemoryCommitDecision, MemoryInspectDecision,

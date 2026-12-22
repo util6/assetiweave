@@ -429,11 +429,7 @@ impl AppService {
             user_visible: Some(false),
             turns: normalized_turns,
         };
-        crate::backend::application::conversations::conversation_streams::save_source(
-            self.db.pool(),
-            &source,
-        )
-        .await?;
+        crate::backend::store::upsert_conversation_stream_sqlx(self.db.pool(), &source).await?;
         crate::backend::store::import_conversation_sessions_sqlx(
             self.db.pool(),
             &source,

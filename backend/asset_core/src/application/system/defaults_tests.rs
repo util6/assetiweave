@@ -377,7 +377,7 @@ async fn normalize_conversation_paths_migrates_legacy_paths_outside_store() {
     .await
     .expect("seed legacy absolute paths");
 
-    crate::backend::application::system::conversation_adapters::normalize_conversation_paths(
+    crate::backend::application::conversations::adapter_bootstrap::normalize_conversation_paths(
         database.pool(),
         "default",
     )

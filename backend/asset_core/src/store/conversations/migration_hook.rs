@@ -5,6 +5,7 @@ use std::path::Path;
 
 use sqlx::SqlitePool;
 
+use super::three_tier::migration::SourceIdRebindHook;
 use super::three_tier::{converge_legacy_conversation_tables, maybe_create_pre_492_backup};
 use crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns;
 use crate::backend::store::conversation_turn_identity::repair_positional_turn_identities;
@@ -53,7 +54,13 @@ impl MigrationHook for ConversationsMigrationHook {
         Box::pin(async move {
             let mut should_optimize = false;
             // #492: converge staged `_legacy_v1_*` tables into 3-tier `BLOB(16)` schema.
-            if converge_legacy_conversation_tables(db_path, pool).await? {
+            if converge_legacy_conversation_tables(
+                db_path,
+                pool,
+                Some(&AccountWebSyncSourceRebindHook),
+            )
+            .await?
+            {
                 should_optimize = true;
             }
             // Fresh 3-tier DBs skip the pre-MIGRATOR legacy repair branch above; record
@@ -123,4 +130,25 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
     }
 
     Ok(())
+}
+
+struct AccountWebSyncSourceRebindHook;
+
+#[async_trait::async_trait]
+impl SourceIdRebindHook for AccountWebSyncSourceRebindHook {
+    async fn on_chatgpt_sources_rebound(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        old_source_ids: &std::collections::HashSet<String>,
+        canonical_source_id: &str,
+    ) -> StoreResult<()> {
+        crate::backend::store::accounts::account_repo::rebind_web_sync_source_ids_sqlx_tx(
+            conn,
+            "chatgpt-web",
+            old_source_ids,
+            canonical_source_id,
+        )
+        .await
+        .map(|_| ())
+    }
 }

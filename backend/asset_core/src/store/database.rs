@@ -132,6 +132,7 @@ pub(super) async fn run_migrations_and_repairs(
     Ok(())
 }
 
+
 async fn is_untracked_legacy_database(pool: &SqlitePool) -> StoreResult<bool> {
     Ok(table_exists(pool, "sources").await? && !table_exists(pool, "_sqlx_migrations").await?)
 }

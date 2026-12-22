@@ -43,7 +43,7 @@ pub async fn init_test_database_at(pool: &SqlitePool, db_path: &std::path::Path)
         crate::backend::infrastructure::conversations::discover_managed_conversation_adapters_at(
             &managed_root,
         )?;
-    super::conversation_adapters::seed_discovered_conversation_adapters(pool, &adapters).await?;
+    crate::backend::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(pool, &adapters).await?;
     if let Some(temp_home) = temp_home {
         let _ = std::fs::remove_dir_all(temp_home);
     }

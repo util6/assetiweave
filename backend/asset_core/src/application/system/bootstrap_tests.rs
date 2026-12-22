@@ -68,7 +68,7 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open database");
-    crate::backend::application::system::conversation_adapters::reconcile_app_conversation_adapters(
+    crate::backend::application::conversations::adapter_bootstrap::reconcile_app_conversation_adapters(
         &pool, "default",
     )
     .await
@@ -255,7 +255,7 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     };
 
     let seed_result =
-        super::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&prepared)).await;
+        crate::backend::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&prepared)).await;
 
     restore_writable_directory(&read_only_dir);
     seed_result.expect("store seed should only persist prepared data");
@@ -323,7 +323,7 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
     };
 
     let result =
-        super::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&invalid)).await;
+        crate::backend::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, std::slice::from_ref(&invalid)).await;
 
     assert!(result.is_err(), "invalid adapter paths should be rejected");
     assert!(
@@ -425,7 +425,7 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
     .expect("write normalized snapshot");
 
     let (removed_creds, removed_dirs) =
-        super::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
+        crate::backend::application::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
             .await
             .expect("run one-time cleanup");
     assert_eq!(removed_creds, 2);
@@ -444,7 +444,7 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
 
     // Marker prevents re-running on subsequent startups.
     fs::write(&web_cred, "recreated-sentinel").expect("write sentinel");
-    let second = super::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
+    let second = crate::backend::application::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
         .await
         .expect("second cleanup call");
     assert_eq!(second, (0, 0));

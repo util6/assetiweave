@@ -198,7 +198,16 @@ async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color(
         .await
         .expect("save custom shortcut");
 
-    migrate_legacy_shortcut_icons_once(pool)
+    let legacy_rows = shortcuts
+        .iter()
+        .map(|shortcut| LegacyShortcutIconRow {
+            profile_id: shortcut.profile_id.clone(),
+            display_icon: shortcut.display_icon.clone(),
+            accent_color: shortcut.accent_color.clone(),
+            icon_svg: shortcut.icon_svg.clone(),
+        })
+        .collect::<Vec<_>>();
+    migrate_legacy_shortcut_icons_once(pool, &legacy_rows)
         .await
         .expect("run legacy migration");
 
@@ -221,7 +230,7 @@ async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color(
         .reset_brand_icon_override("codex")
         .await
         .expect("reset codex");
-    migrate_legacy_shortcut_icons_once(pool)
+    migrate_legacy_shortcut_icons_once(pool, &legacy_rows)
         .await
         .expect("re-run startup migration");
     let after_rebootstrap = service.list_brand_icons().await.expect("list after reboot");

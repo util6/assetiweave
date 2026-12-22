@@ -64,6 +64,24 @@ pub async fn upsert_consumer_offset_sqlx(
     Ok(())
 }
 
+
+pub async fn upsert_consumer_offset_max_sqlx_tx(
+    conn: &mut sqlx::SqliteConnection,
+    consumer_id: &str,
+    last_seq: i64,
+    updated_at: &str,
+) -> StoreResult<()> {
+    sqlx::query(
+        "INSERT INTO domain_event_consumer_offsets (consumer_id, last_seq, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (consumer_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), updated_at = excluded.updated_at",
+    )
+    .bind(consumer_id)
+    .bind(last_seq)
+    .bind(updated_at)
+    .execute(&mut *conn)
+    .await
+    .map_err(StoreError::Db)?;
+    Ok(())
+}
 #[cfg(test)]
 #[path = "consumer_offset_repo_tests.rs"]
 mod tests;
