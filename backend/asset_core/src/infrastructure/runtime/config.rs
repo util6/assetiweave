@@ -120,7 +120,7 @@ fn is_temp_path(path: &Path) -> bool {
     false
 }
 
-pub(crate) fn is_host_production_db_path(
+pub fn is_host_production_db_path(
     db_path: &Path,
     defaults: Option<&RuntimeConfigDefaults>,
 ) -> bool {
@@ -408,7 +408,7 @@ impl RuntimeConfig {
     /// 同时严禁传入真实宿主机生产库路径。
     // Explicit host/env/process boundary (ADR-0029 T05).
     #[allow(clippy::disallowed_methods)]
-    pub(crate) fn from_environment_or_isolated(db_path: &Path) -> InfraResult<Self> {
+    pub fn from_environment_or_isolated(db_path: &Path) -> InfraResult<Self> {
         record_initial_host_home_dir();
         let is_test = is_rust_test_process();
         if is_test {

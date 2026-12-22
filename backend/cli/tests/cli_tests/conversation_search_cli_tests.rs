@@ -1,13 +1,13 @@
+use asset_service::AppService;
 use std::path::Path;
 
 use assert_cmd::Command;
-use asset_core::application::AppService;
 use asset_core::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use asset_core::store::{
     import_conversation_sessions_sqlx, upsert_conversation_adapter_sqlx,
     upsert_conversation_stream_sqlx,

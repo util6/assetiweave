@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use std::sync::Arc;
 
 use tauri::State;

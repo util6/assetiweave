@@ -1,8 +1,9 @@
 //! Engine 命令注册表请求派发与 Schema 生成核心
 
+use asset_service::AppService;
 use super::types::*;
 use crate::adapters::engine::protocol;
-use crate::backend::application::{AppError, AppService};
+use crate::backend::application::{AppError};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::future::Future;

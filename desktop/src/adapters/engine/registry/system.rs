@@ -3,7 +3,6 @@
 use super::dispatch::*;
 use super::types::*;
 use crate::adapters::engine::protocol;
-use crate::backend::application::AppService;
 use serde_json::Value;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[

@@ -3,14 +3,14 @@
 //! 用例走 `AppService` 公共接缝，并且必须在独立测试进程里运行：`ASSETIWEAVE_HOME`
 //! 是进程级环境变量，和单元测试并行会互相踩踏，也会污染真实 `~/.assetiweave`。
 
-use asset_core::application::AppService;
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackage, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
     ConversationPackageUpdatePolicy,
 };
 use asset_core::infrastructure::path_utils::expand_path;
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

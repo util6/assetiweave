@@ -3697,9 +3697,9 @@ fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_i
     let s3 = format!("conversation-session-9876543210{}", "3".repeat(54));
 
     rt.block_on(async {
-        let db = asset_core::backend::store::database_pool::open_migrated_database(
+        let db = asset_core::store::database_pool::open_migrated_database(
             &pool_path,
-            asset_core::backend::store::database_pool::DatabasePoolProfile::Cli,
+            asset_core::store::database_pool::DatabasePoolProfile::Cli,
         )
         .await
         .expect("open db");

@@ -1,7 +1,6 @@
 //! Engine 命令注册表：Conversations / Search
 
 use super::super::types::*;
-use crate::backend::application::AppService;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(

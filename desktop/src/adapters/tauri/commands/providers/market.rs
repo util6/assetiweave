@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -374,7 +375,7 @@ pub(super) async fn run_market_refresh_pipeline(
 }
 
 pub(super) fn spawn_market_refresh_task(
-    runtime: &Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    runtime: &Arc<asset_service::AppHost>,
     provider: Arc<ProviderService>,
     source: String,
     agent_id: Option<String>,

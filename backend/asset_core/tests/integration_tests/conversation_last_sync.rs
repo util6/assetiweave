@@ -11,13 +11,12 @@
 //! boundary).
 
 use asset_core::application::memory::UnprocessedSessionScanParams;
-use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationSessionListParams,
-};
+use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSessionListParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

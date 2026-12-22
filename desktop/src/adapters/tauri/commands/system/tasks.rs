@@ -1,7 +1,7 @@
+use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
 use crate::backend::application::system::{
     TaskCancelParams, TaskClearParams, TaskGetParams, TaskListParams, TaskRetryParams, TaskView,
 };

@@ -40,8 +40,8 @@ impl ConversationsService {
             .await
     }
 
-    #[cfg(test)]
-    pub(crate) async fn ensure_models_priced_with_fetcher<Fetch>(
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn ensure_models_priced_with_fetcher<Fetch>(
         &self,
         targets: &[(String, String)],
         fetcher: Fetch,

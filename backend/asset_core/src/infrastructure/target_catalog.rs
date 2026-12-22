@@ -10,7 +10,7 @@ pub struct TargetCatalog {
 }
 
 impl TargetCatalog {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn builtin() -> InfraResult<Self> {
         Self::from_descriptors(Self::builtin_descriptors()?)
     }
@@ -168,7 +168,7 @@ impl TargetCatalog {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn builtin_for_tests() -> InfraResult<Self> {
         Self::builtin()
     }

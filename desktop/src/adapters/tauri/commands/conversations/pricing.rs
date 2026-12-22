@@ -2,17 +2,18 @@
 //!
 //! 负责模型价格在线同步、汇率维护、本地单价自定修改与价格状态查询。
 
+use asset_service::AppService;
 use crate::adapters::app_state::AppState;
 use crate::backend::application::conversations::{
     ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
     ModelTagDefinitionDto, ModelTagUpsertInputDto,
 };
 use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::{AppError, AppService};
+use crate::backend::application::{AppError};
 use tauri::State;
 
 fn start_model_pricing_sync(
-    runtime: std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    runtime: std::sync::Arc<asset_service::AppHost>,
     background_tasks: std::sync::Arc<
         crate::adapters::tauri::background_tasks::BackgroundTaskRegistry,
     >,

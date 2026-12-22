@@ -7,13 +7,12 @@ pub mod mounting;
 pub mod system;
 pub mod web_bridge;
 
-mod delegates;
 pub mod error;
 pub mod prelude;
-pub mod service;
-pub mod settings;
-pub mod task_retry;
-pub use service::AppService;
+#[cfg(test)]
+pub(crate) mod test_asset_service;
+#[cfg(test)]
+pub use crate::application::test_asset_service::AppService;
 
 pub use error::{AppError, AppResult};
 

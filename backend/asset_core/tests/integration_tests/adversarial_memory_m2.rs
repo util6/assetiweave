@@ -3,7 +3,7 @@ use agent_contracts::{
 };
 use asset_core::application::memory::project_path_to_slug;
 use asset_core::application::memory::reasoning_loop::{execute_inspect_commit_loop, unpeel_json};
-use asset_core::application::AppService;
+use asset_service::AppService;
 use asset_core::domain::memory::NodeStatus;
 use asset_core::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
@@ -43,7 +43,7 @@ impl TestHarness {
     async fn create_service(&self) -> AppService {
         let runtime = AppService::bootstrap_runtime(
             self.db_path.clone(),
-            asset_core::infrastructure::runtime::RuntimeRole::Cli,
+            asset_service::RuntimeRole::Cli,
         )
         .await
         .unwrap();

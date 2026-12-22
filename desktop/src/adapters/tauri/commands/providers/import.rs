@@ -13,6 +13,7 @@
 //! `stages::*` constants and RAII stage guards, so the UI is never blocked on a vendor process
 //! and the task centre shows real progress.
 
+use asset_service::AppService;
 use agent_providers::account_import::{
     AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportRoot,
 };

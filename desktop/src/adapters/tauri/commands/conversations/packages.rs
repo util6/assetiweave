@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
@@ -6,7 +7,6 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{
     BackgroundTaskRegistry, BackgroundTaskStatus, ConversationScriptInstallTaskSnapshot,
 };
-use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
     AppError, ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,

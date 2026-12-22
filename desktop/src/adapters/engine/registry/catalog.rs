@@ -1,7 +1,6 @@
 //! Engine 命令注册表：Catalog 领域
 
 use super::types::*;
-use crate::backend::application::AppService;
 
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct RehydrateSkillsCommandParams {

@@ -150,7 +150,7 @@ impl MemoryService {
         &self,
         settings: Value,
     ) -> AppResult<AppSettingsFile> {
-        crate::backend::application::system::system::validate_ai_business_bindings(&settings)?;
+        crate::backend::application::system::validation::validate_ai_business_bindings(&settings)?;
         self.validate_memory_settings(&settings).await?;
         let home = self.kernel.config().home_dir.clone();
         let file = settings_persistence::save_app_settings_with_revision_and_home_sqlx(

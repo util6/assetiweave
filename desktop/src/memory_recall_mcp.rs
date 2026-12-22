@@ -11,13 +11,13 @@ use crate::backend::infrastructure::path_utils::app_db_path;
 pub async fn run_memory_recall_mcp_stdio_async() -> Result<(), String> {
     let db_path = app_db_path()
         .map_err(|error| format!("failed to resolve Memory Recall MCP db path: {error}"))?;
-    let runtime = backend::application::AppService::bootstrap_runtime(
+    let runtime = asset_service::AppService::bootstrap_runtime(
         db_path,
-        backend::infrastructure::runtime::RuntimeRole::Cli,
+        asset_service::RuntimeRole::Cli,
     )
     .await
     .map_err(|error| format!("failed to initialize Memory Recall MCP runtime: {error}"))?;
-    let service = backend::application::AppService::from_runtime(&runtime);
+    let service = asset_service::AppService::from_runtime(&runtime);
     let session_id = std::env::var("ASSETIWEAVE_MEMORY_RECALL_SESSION_ID").unwrap_or_default();
     if session_id.trim().is_empty() {
         return Err("Memory Recall MCP session is missing".to_string());
@@ -26,7 +26,7 @@ pub async fn run_memory_recall_mcp_stdio_async() -> Result<(), String> {
 }
 
 async fn run_memory_recall_mcp_loop(
-    service: &backend::application::AppService,
+    service: &asset_service::AppService,
     session_id: &str,
 ) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -132,7 +132,7 @@ pub(crate) fn memory_recall_mcp_tools_result() -> serde_json::Value {
 }
 
 async fn memory_recall_mcp_call(
-    service: &backend::application::AppService,
+    service: &asset_service::AppService,
     recall_session_id: &str,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {

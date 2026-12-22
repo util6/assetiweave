@@ -237,15 +237,15 @@ impl KernelRuntime {
             .map_err(InfraError::from)
     }
 
-    pub(super) fn shutdown_state(&self) -> &ShutdownState {
+    pub fn shutdown_state(&self) -> &ShutdownState {
         &self.shutdown
     }
 
-    pub(super) fn shutdown_gate(&self) -> &tokio::sync::Mutex<()> {
+    pub fn shutdown_gate(&self) -> &tokio::sync::Mutex<()> {
         &self.shutdown_gate
     }
 
-    pub(super) fn take_dispatcher(&self) -> Option<EventDispatcherHandle> {
+    pub fn take_dispatcher(&self) -> Option<EventDispatcherHandle> {
         self.dispatcher.lock().ok().and_then(|mut slot| slot.take())
     }
 }

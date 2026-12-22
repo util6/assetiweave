@@ -21,7 +21,8 @@ use agent_providers::{
 use sha2::{Digest, Sha256};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-use crate::backend::infrastructure::runtime::{config::RuntimeConfig, AppRuntime};
+use crate::backend::infrastructure::runtime::config::RuntimeConfig;
+use asset_service::AppHost as AppRuntime;
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::infrastructure::tasks::{stages, TaskState};
 use crate::backend::store;
@@ -633,7 +634,7 @@ async fn market_refresh_bridges_acp_icons_into_brand_icon_catalog_respecting_db_
     let snap = wait_for_task(&runtime, &handle.task_id).await;
     assert_eq!(snap.state, TaskState::Succeeded, "{snap:?}");
 
-    let app_service = crate::backend::application::prelude::AppService::from_runtime(&runtime);
+    let app_service = asset_service::AppService::from_runtime(&runtime);
     let view = app_service
         .list_brand_icons()
         .await

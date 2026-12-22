@@ -14,6 +14,7 @@
 //! are launchable (`codex login`, `claude login`, `agy acp --login`). A driver with no such
 //! evidence is refused rather than guessed at.
 
+use asset_service::AppService;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
 use agent_engine::drivers::{

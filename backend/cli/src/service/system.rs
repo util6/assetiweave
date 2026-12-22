@@ -1,5 +1,5 @@
+use asset_service::AppService;
 use anyhow::{bail, Context, Result};
-use asset_core::application::AppService;
 use clap::CommandFactory;
 use clap_complete::{generate, Shell};
 use serde_json::{json, Value};

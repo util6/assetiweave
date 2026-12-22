@@ -116,7 +116,7 @@ impl BrandIconsService {
             .await
     }
 
-    pub(crate) async fn get_icon_registry_settings_with_env(
+    pub async fn get_icon_registry_settings_with_env(
         &self,
         env_source: Option<&str>,
     ) -> AppResult<IconRegistrySourceView> {
@@ -139,7 +139,7 @@ impl BrandIconsService {
             .await
     }
 
-    pub(crate) async fn set_icon_registry_source_with_env(
+    pub async fn set_icon_registry_source_with_env(
         &self,
         source: &str,
         env_source: Option<&str>,
@@ -176,7 +176,7 @@ impl BrandIconsService {
             .await
     }
 
-    pub(crate) async fn reset_icon_registry_source_with_env(
+    pub async fn reset_icon_registry_source_with_env(
         &self,
         env_source: Option<&str>,
     ) -> AppResult<IconRegistrySourceView> {
@@ -214,7 +214,7 @@ impl BrandIconsService {
         Ok(TaskView::from_snapshot(&snapshot))
     }
 
-    pub(crate) fn spawn_sync_icon_registry_task(
+    pub fn spawn_sync_icon_registry_task(
         &self,
         env_source: Option<String>,
     ) -> AppResult<TaskHandle<Value>> {

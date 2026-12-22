@@ -34,6 +34,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/agent_engine/", crate: "agent_engine" },
   { prefix: "backend/agent_providers/", crate: "agent_providers" },
   { prefix: "backend/asset_core/", crate: "asset_core" },
+  { prefix: "backend/asset_service/", crate: "asset_service" },
   { prefix: "backend/cli/", crate: "cli" },
   { prefix: "desktop/", crate: "assetiweave" },
 ];
@@ -46,6 +47,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "agent_engine",
   "agent_providers",
   "asset_core",
+  "asset_service",
   "cli",
   "assetiweave",
 ];

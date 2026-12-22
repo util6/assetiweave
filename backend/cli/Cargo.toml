@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 asset_core = { path = "../asset_core" }
+asset_service = { path = "../asset_service" }
 agent_engine = { path = "../agent_engine" }
 agent_providers = { path = "../agent_providers" }
 agent_contracts = { path = "../agent_contracts" }

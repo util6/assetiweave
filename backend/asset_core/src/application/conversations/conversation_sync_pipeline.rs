@@ -55,7 +55,7 @@ fn collect_synced_session_ids_with_prefix(results: &[Value], prefix: &str) -> Ve
 /// Engine RPC `conversation.sync` 的 JSON Schema（`additionalProperties: false`），
 /// 加字段等于对外契约变更。
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct ConversationSyncOptions {
+pub struct ConversationSyncOptions {
     /// 跳过收尾的 8 秒按需联网查价（CLI `conversation list` 前置轻量同步用）。
     pub skip_price_lookup: bool,
 }
@@ -85,7 +85,7 @@ impl ConversationsService {
     ///
     /// 显式 `aiwc conversation sync` 走默认选项（`skip_price_lookup = false`），
     /// 查价行为 100% 不变；只有 CLI `conversation list` 前置同步会置 true。
-    pub(crate) async fn sync_conversations_with_control_and_options<F>(
+    pub async fn sync_conversations_with_control_and_options<F>(
         &self,
         params: ConversationSyncParams,
         cancellation: Option<&tokio_util::sync::CancellationToken>,

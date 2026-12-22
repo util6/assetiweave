@@ -9,16 +9,13 @@ use memory_recall_mcp::memory_recall_mcp_tools_result;
 
 use crate::{
     adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState},
-    backend::{
-        application::AppService,
-        infrastructure::{
-            backup::backup_database_from_settings_value,
-            logs::write_startup_log,
-            path_utils::app_db_path,
-            runtime::{AppRuntime, RuntimeRole},
-        },
+    backend::infrastructure::{
+        backup::backup_database_from_settings_value,
+        logs::write_startup_log,
+        path_utils::app_db_path,
     },
 };
+use asset_service::{AppHost as AppRuntime, AppService, RuntimeRole};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -238,7 +235,7 @@ pub fn run() {
             panic!("failed to initialize AssetIWeave AppRuntime: {error}");
         }
     };
-    if let Err(error) = backend::infrastructure::runtime::install_process_runtime(runtime.clone()) {
+    if let Err(error) = asset_service::install_process_runtime(runtime.clone()) {
         tracing::error!(
             action = "app.startup.runtime_install",
             error = %error,
@@ -539,7 +536,7 @@ pub fn run() {
         let sync_runtime = runtime.clone();
         let background_tasks = app.state::<AppState>().background_tasks.clone();
         tauri::async_runtime::spawn(async move {
-            let service = backend::application::AppService::from_runtime(&sync_runtime);
+            let service = asset_service::AppService::from_runtime(&sync_runtime);
             let required = match service.conversation_payload_policy_reparse_required().await {
                 Ok(required) => required,
                 Err(error) => {
@@ -586,7 +583,7 @@ pub fn run() {
                 if maintenance_runtime.is_shutting_down() {
                     break;
                 }
-                let service = backend::application::AppService::from_runtime(&maintenance_runtime);
+                let service = asset_service::AppService::from_runtime(&maintenance_runtime);
                 match service.run_idle_database_maintenance().await {
                     Ok(report) if report.incremental_vacuum_pages > 0 => {
                         tracing::debug!(
@@ -768,7 +765,7 @@ pub fn run_engine_stdio() {
         }) {
             Ok(runtime) => {
                 if let Err(error) =
-                    backend::infrastructure::runtime::install_process_runtime(runtime.clone())
+                    asset_service::install_process_runtime(runtime.clone())
                 {
                     eprintln!("failed to install Engine AppRuntime: {error}");
                     drop(_logging_guard);

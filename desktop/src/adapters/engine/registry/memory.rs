@@ -1,7 +1,6 @@
 //! Engine 命令注册表：Memory 领域
 
 use super::types::*;
-use crate::backend::application::AppService;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(

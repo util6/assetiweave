@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
@@ -5,7 +6,6 @@ use crate::adapters::tauri::background_tasks::{AiExecutionTaskGetParams, AiExecu
 use crate::backend::application::agents::{
     AgentConnectionCheckRequest, AgentConnectionResult, AgentModelsRequest, AgentModelsResult,
 };
-use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 
 pub(crate) const AI_EXECUTION_TASK_UPDATED_EVENT: &str = "ai-execution://task-updated";

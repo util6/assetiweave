@@ -1,3 +1,4 @@
+use asset_service::AppService;
 use tauri::{Emitter, State};
 
 use crate::adapters::app_state::AppState;

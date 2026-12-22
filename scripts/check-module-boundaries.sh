@@ -218,7 +218,7 @@ check_absent 'lifecycle\.(release|finish_projection)' \
 
 # The service boundary is runtime-backed in both production and test builders.
 check_absent 'runtime: Option<Arc<AppRuntime>>' \
-  "$BACKEND_ROOT/application/service.rs"
+  "$ROOT/backend/asset_service/src/service.rs"
 
 # Application owns startup sequencing; Runtime accepts prepared resources and
 # owns runtime state without depending back on Application.
@@ -228,7 +228,7 @@ check_absent_production 'backend::application|crate::backend::application' \
 # Application bootstrap opens the database, loads the catalog and seeds
 # tenant defaults before constructing this runtime.
 check_absent_production 'store::open_migrated_pool|ensure_app_library_dirs|TargetCatalog::load_with_overrides|seed_defaults_with_catalog|seed_tenant_defaults_with_catalog|reconcile_tenants_with_target_catalog|ensure_official_conversation_adapters|materialize_and_seed_builtin_adapters|recover_startup|migrate_legacy_assignments|prepare_startup_health_refresh' \
-  "$BACKEND_ROOT/infrastructure/runtime/app_runtime.rs"
+  "$ROOT/backend/asset_service/src/host.rs"
 check_absent_production 'backend::application|crate::backend::application' \
   "$BACKEND_ROOT/infrastructure/tasks"
 check_absent_production 'backend::application|crate::backend::application' \
@@ -303,7 +303,7 @@ check_absent '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$BACKEND_ROOT/infrastru
 
 # 3. Runtime layer must not expand map_err(AppError::external), and runtime core forbids it entirely
 check_max 0 'map_err\(AppError::external\)' "$BACKEND_ROOT/infrastructure/runtime"
-check_absent 'map_err\(AppError::external\)' "$BACKEND_ROOT/infrastructure/runtime/app_runtime.rs"
+check_absent 'map_err\(AppError::external\)' "$ROOT/backend/asset_service/src/host.rs"
 check_absent 'map_err\(AppError::external\)' "$BACKEND_ROOT/application/error.rs"
 
 # 4. Known typed errors must not be mapped to string losing source

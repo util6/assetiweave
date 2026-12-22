@@ -246,7 +246,7 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool) -> StoreResult<usize> {
 /// Returns `true` only for the pass that actually ran. The metadata marker is
 /// written after a successful pass, so a crash mid-pass retries on the next start
 /// instead of leaving a half-calibrated ledger marked as done.
-pub(crate) async fn ensure_pricing_ledger_calibrated_sqlx(pool: &SqlitePool) -> StoreResult<bool> {
+pub async fn ensure_pricing_ledger_calibrated_sqlx(pool: &SqlitePool) -> StoreResult<bool> {
     if get_pricing_metadata_sqlx(pool, LEDGER_CALIBRATED_METADATA_KEY)
         .await?
         .is_some()

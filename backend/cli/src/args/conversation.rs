@@ -241,13 +241,13 @@ pub struct ConversationOutlineArgs {
 impl ConversationOutlineArgs {
     pub fn detail_level(
         &self,
-    ) -> asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel {
+    ) -> asset_core::domain::conversations::outline::ConversationOutlineDetailLevel {
         if self.prompts {
-            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Prompts
+            asset_core::domain::conversations::outline::ConversationOutlineDetailLevel::Prompts
         } else if self.full {
-            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Full
+            asset_core::domain::conversations::outline::ConversationOutlineDetailLevel::Full
         } else {
-            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Default
+            asset_core::domain::conversations::outline::ConversationOutlineDetailLevel::Default
         }
     }
 }

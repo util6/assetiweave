@@ -12,7 +12,7 @@ pub(crate) struct AppState {
     /// SQLite 数据库文件的本地绝对路径
     pub(crate) db_path: PathBuf,
     /// 进程级共享资源宿主；请求从该实例绑定 AppService。
-    pub(crate) runtime: Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    pub(crate) runtime: Arc<asset_service::AppHost>,
     /// 独立 Provider 控制面服务（`control_plane.sqlite`）；#379/#380 在此之上
     /// 构建运行时管理与 ACP 市场命令。
     pub(crate) provider_service: Arc<ProviderService>,

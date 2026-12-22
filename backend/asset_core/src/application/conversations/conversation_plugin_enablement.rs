@@ -72,7 +72,7 @@ impl PluginSkip {
 
 /// The user's declaration plus the adapter→package bridge needed to resolve it.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct PluginEnablement {
+pub struct PluginEnablement {
     declared: EnabledPlugins,
     plugin_by_adapter: BTreeMap<String, String>,
 }
@@ -195,7 +195,7 @@ pub(crate) fn adapter_manifest_unavailable_reason(adapter: &ConversationAdapter)
 
 impl ConversationsService {
     /// Load the effective declaration plus the adapter→package bridge from SQLite.
-    pub(crate) async fn load_plugin_enablement(&self) -> AppResult<PluginEnablement> {
+    pub async fn load_plugin_enablement(&self) -> AppResult<PluginEnablement> {
         let enabled_ids = crate::backend::store::list_enabled_plugin_ids_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
@@ -257,7 +257,7 @@ impl ConversationsService {
     }
 
     /// Declare a just-installed adapter's plugin enabled in `plugin_enablements`.
-    pub(crate) async fn declare_adapter_plugin_enabled(&self, adapter_id: &str) -> AppResult<()> {
+    pub async fn declare_adapter_plugin_enabled(&self, adapter_id: &str) -> AppResult<()> {
         let normalized = validated_plugin_id(adapter_id)?;
         let (plugin_id, aliases) = self
             .resolve_plugin_and_aliases(adapter_id, &normalized)

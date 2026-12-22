@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use crate::backend::{
     application::{AppError, AppResult},
     infrastructure::target_catalog::TargetCatalog,
@@ -5,7 +6,7 @@ use crate::backend::{
 use sqlx::SqlitePool;
 
 pub async fn seed_defaults_sqlx(pool: &SqlitePool) -> AppResult<()> {
-    let catalog = TargetCatalog::builtin()?;
+    let catalog = TargetCatalog::builtin_for_tests()?;
     super::defaults::seed_defaults_with_catalog(pool, &catalog).await
 }
 

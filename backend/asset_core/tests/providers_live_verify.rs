@@ -69,8 +69,8 @@ use agent_providers::{
 use asset_core::application::conversations::card_translation::{
     ConversationTranslationProvider, ConversationTranslationRequest, PromptOptimizationRequest,
 };
-use asset_core::application::AppService;
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::AppService;
+use asset_service::RuntimeRole;
 use serde_json::{json, Value};
 
 /// The golden triangle the gate always verifies unless `--provider` narrows it.

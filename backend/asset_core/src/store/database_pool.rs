@@ -91,7 +91,7 @@ impl Database {
         self.begin_write().await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open_async(db_path: &Path) -> StoreResult<Self> {
         super::open_migrated_database(db_path, DatabasePoolProfile::ResidentHost).await
     }

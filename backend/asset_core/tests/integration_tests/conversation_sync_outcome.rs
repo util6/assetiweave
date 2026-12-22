@@ -6,14 +6,12 @@
 //! runs do not advance the sync cursor, and that an explicit target miss is still
 //! a `NotFound`.
 
-use asset_core::application::{
-    AppError, AppService, ConversationAdapterLocalRegisterParams, ConversationSessionListParams,
-    ConversationSyncMode, ConversationSyncParams,
-};
+use asset_core::application::{AppError, ConversationAdapterLocalRegisterParams, ConversationSessionListParams, ConversationSyncMode, ConversationSyncParams};
+use asset_service::AppService;
 use asset_core::domain::conversations::{
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
-use asset_core::infrastructure::runtime::RuntimeRole;
+use asset_service::RuntimeRole;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};

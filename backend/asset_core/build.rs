@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)] // Build scripts read Cargo-provided env by design.
 use std::{env, fs, path::PathBuf};
 
 fn main() {

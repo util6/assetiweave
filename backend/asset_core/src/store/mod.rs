@@ -17,7 +17,6 @@ pub(crate) mod path_convergence;
 pub mod plugin_enablements;
 pub mod query_helpers;
 pub mod sql;
-pub mod sql_system;
 pub mod state_revisions;
 pub mod system;
 pub mod web_companion;
