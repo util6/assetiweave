@@ -245,6 +245,12 @@ async fn setup_isolated_host(
         memory_root: dir.join("memories"),
         credentials_root: dir.join("credentials"),
     });
+    let initial_settings =
+        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+            &pool,
+        )
+        .await
+        .unwrap_or_else(|_| serde_json::json!({}));
     let app_runtime = AppRuntime::bootstrap_with_config(
         db_path,
         pool,
@@ -252,6 +258,7 @@ async fn setup_isolated_host(
         target_catalog,
         Vec::new(),
         runtime_config,
+        initial_settings,
     )
     .await
     .expect("bootstrap app runtime");

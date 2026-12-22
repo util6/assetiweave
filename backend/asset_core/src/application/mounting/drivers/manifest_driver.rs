@@ -6,7 +6,8 @@ use crate::backend::domain::{
     Asset, PhysicalMountState, Source, TargetProfile, TargetReconcileResult, TargetScope,
 };
 use crate::backend::infrastructure::host_filesystem::HostFilesystem;
-use crate::backend::infrastructure::path_utils::{app_home_dir, expand_path, resolve_asset_path};
+use crate::backend::infrastructure::path_utils::{app_home_dir, expand_path};
+use crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};

@@ -842,7 +842,11 @@ pub async fn merge_conversation_database_sqlx(
                         rev,
                         changed_ids.clone(),
                     );
-                    let seq = append_outbox_event_returning_seq_sqlx_tx(&mut tx, &event).await?;
+                    let envelope = event
+                        .to_outbox_envelope()
+                        .map_err(StoreError::external)?;
+                    let seq =
+                        append_outbox_event_returning_seq_sqlx_tx(&mut tx, &envelope).await?;
                     (Some(rev), Some(seq))
                 } else {
                     (None, None)

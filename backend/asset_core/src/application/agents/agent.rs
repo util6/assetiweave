@@ -36,6 +36,13 @@ pub struct AgentModelsRequest {
 /// `agent_installations`, or the static catalog: every answer now comes from the
 /// single injected [`agent_contracts::AgentExecutionPort`], so the legacy market
 /// tables can be retired without breaking these callers.
+fn parse_agent_id(value: String) -> AppResult<AgentId> {
+    match AgentId::parse(value) {
+        Ok(agent_id) => Ok(agent_id),
+        Err(error) => Err(AppError::Validation(error.to_string())),
+    }
+}
+
 impl AppService {
     pub fn list_agent_catalog(&self) -> AppResult<Vec<AgentCatalogEntry>> {
         Ok(self
@@ -50,7 +57,7 @@ impl AppService {
         &self,
         params: AgentConnectionCheckRequest,
     ) -> AppResult<AgentConnectionResult> {
-        let agent_id = AgentId::parse(params.agent_id)?;
+        let agent_id = parse_agent_id(params.agent_id)?;
         let target = AgentExecutionTarget::for_legacy_agent(agent_id.as_str());
         let snapshot = match params.mode {
             AgentConnectionCheckMode::Installation => {
@@ -70,7 +77,7 @@ impl AppService {
         &self,
         params: AgentModelsRequest,
     ) -> AppResult<AgentModelsResult> {
-        let agent_id = AgentId::parse(params.agent_id)?;
+        let agent_id = parse_agent_id(params.agent_id)?;
         let target = AgentExecutionTarget::for_legacy_agent(agent_id.as_str());
         match self.agent_execution_port.discover_models(&target).await {
             Ok(models) => Ok(AgentModelsResult {
@@ -99,7 +106,7 @@ impl AppService {
         // The provider control plane owns model-discovery coalescing and has no
         // per-caller probe handle to release, so this is a validated no-op that
         // preserves the command contract for the transitional UI.
-        AgentId::parse(agent_id)?;
+        parse_agent_id(agent_id)?;
         Ok(())
     }
 

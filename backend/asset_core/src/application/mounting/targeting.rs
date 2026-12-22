@@ -71,7 +71,7 @@ fn inspect_symlink_mount_at_dir(
     let target_path = target_dir_path.join(target_link_name(asset));
     let target_dir_label = target_dir_path.to_string_lossy().to_string();
 
-    let raw_source = crate::backend::infrastructure::path_utils::resolve_asset_path(asset)?;
+    let raw_source = crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(asset)?;
     if !raw_source.exists() {
         let linked_source = fs::symlink_metadata(&target_path).ok().and_then(|meta| {
             if meta.file_type().is_symlink() {
@@ -215,7 +215,7 @@ pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
 }
 
 pub fn canonical_source_path(asset: &Asset) -> AppResult<PathBuf> {
-    crate::backend::infrastructure::path_utils::resolve_asset_path(asset)?
+    crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(asset)?
         .canonicalize()
         .map_err(|error| AppError::External(error.to_string()))
 }

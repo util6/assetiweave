@@ -171,7 +171,7 @@ impl ProgressHandle {
     pub fn set_stage_agent_session_ref(
         &self,
         stage_id: &str,
-        session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+        session_ref: Option<agent_contracts::AgentSessionRef>,
     ) {
         let _ = self
             .runtime

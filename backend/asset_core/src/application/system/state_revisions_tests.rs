@@ -42,17 +42,18 @@ async fn internal_task_and_outbox_writes_never_bump_any_domain() {
 
     // Event log write: `domain_event_outbox` + consumer offsets are internal.
     let mut tx = service.db.begin_immediate().await.expect("begin tx");
-    crate::backend::store::append_outbox_event_sqlx_tx(
-        &mut tx,
-        &crate::backend::domain::conversations::DomainEvent::conversation_source_committed(
-            "sync-run-internal-only",
-            "source-internal-only",
-            1,
-            vec!["session-internal-only".to_string()],
-        ),
-    )
-    .await
-    .expect("append outbox event");
+    let event = crate::backend::domain::conversations::DomainEvent::conversation_source_committed(
+        "sync-run-internal-only",
+        "source-internal-only",
+        1,
+        vec!["session-internal-only".to_string()],
+    );
+    let envelope = event
+        .to_outbox_envelope()
+        .expect("encode outbox envelope");
+    crate::backend::store::append_outbox_event_sqlx_tx(&mut tx, &envelope)
+        .await
+        .expect("append outbox event");
     tx.commit().await.expect("commit outbox event");
 
     let outbox_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM domain_event_outbox")

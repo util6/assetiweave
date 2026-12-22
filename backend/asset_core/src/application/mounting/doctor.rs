@@ -321,7 +321,7 @@ impl AppService {
                     let matched_skill_id = assets
                         .iter()
                         .find(|asset| {
-                            crate::backend::infrastructure::path_utils::resolve_asset_path(asset)
+                            crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(asset)
                                 .is_ok_and(|p| p == resolved)
                         })
                         .map(|asset| asset.id.clone());

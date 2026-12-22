@@ -29,7 +29,7 @@ impl AppService {
             )));
         }
 
-        let source_path = crate::backend::infrastructure::path_utils::resolve_asset_path(&asset)?;
+        let source_path = crate::backend::infrastructure::scanner::skill_paths::resolve_asset_path(&asset)?;
         if !source_path.exists() {
             return Err(AppError::NotFound(format!(
                 "asset source path does not exist: {}",

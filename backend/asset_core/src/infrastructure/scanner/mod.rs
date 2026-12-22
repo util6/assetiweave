@@ -6,6 +6,7 @@ mod glob;
 mod mixed;
 mod prelude;
 mod skill;
+pub mod skill_paths;
 
 #[cfg(test)]
 mod tests;

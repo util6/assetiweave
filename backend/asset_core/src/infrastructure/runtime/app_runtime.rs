@@ -103,6 +103,7 @@ impl AppRuntime {
         target_catalog_dir: PathBuf,
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
+        initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
         let config = Arc::new(super::config::RuntimeConfig::from_environment_or_isolated(
             &db_path,
@@ -114,6 +115,7 @@ impl AppRuntime {
             target_catalog,
             builtin_conversation_adapters,
             config,
+            initial_settings,
         )
         .await
     }
@@ -125,6 +127,7 @@ impl AppRuntime {
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
         config: Arc<super::config::RuntimeConfig>,
+        initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
         Self::bootstrap_with_database(
             db_path,
@@ -133,6 +136,7 @@ impl AppRuntime {
             target_catalog,
             builtin_conversation_adapters,
             config,
+            initial_settings,
         )
         .await
     }
@@ -144,13 +148,8 @@ impl AppRuntime {
         target_catalog_dir: PathBuf,
         target_catalog: TargetCatalog,
         config: Arc<super::config::RuntimeConfig>,
+        initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
-        let initial_settings =
-            crate::backend::infrastructure::app_settings::load_app_settings_readonly_sqlx(
-                db.read_pool(),
-            )
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
         Ok(Arc::new(Self {
             db_path,
@@ -183,13 +182,8 @@ impl AppRuntime {
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
         config: Arc<super::config::RuntimeConfig>,
+        initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
-        let initial_settings =
-            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(
-                db.pool(),
-            )
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
 
         let app_runtime = Arc::new(Self {
@@ -256,7 +250,7 @@ impl AppRuntime {
             .cloned()
             .collect();
         let initial_settings =
-            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(
+            crate::backend::application::system::settings_persistence::load_or_import_app_settings_sqlx(
                 db.pool(),
             )
             .await
@@ -366,18 +360,6 @@ impl AppRuntime {
         (**self.settings.load()).clone()
     }
 
-    /// Refresh the settings snapshot after Application completes startup
-    /// migrations which may update the persisted settings document.
-    pub async fn refresh_app_settings(&self) {
-        let settings =
-            crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(
-                self.db.pool(),
-            )
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
-        self.settings.store(Arc::new(settings));
-    }
-
     pub fn update_app_settings_value(&self, new_settings: serde_json::Value) {
         self.settings.store(Arc::new(new_settings));
     }
@@ -482,8 +464,10 @@ impl AppRuntime {
 
 pub fn install_process_runtime(runtime: Arc<AppRuntime>) -> InfraResult<()> {
     PROCESS_RUNTIME
-        .set(runtime)
-        .map_err(|_| InfraError::Conflict("进程运行时已经初始化".to_string()))
+        .set(runtime.clone())
+        .map_err(|_| InfraError::Conflict("进程运行时已经初始化".to_string()))?;
+    super::config::install_process_runtime_config(runtime.config());
+    Ok(())
 }
 
 pub fn current_process_runtime() -> Option<Arc<AppRuntime>> {

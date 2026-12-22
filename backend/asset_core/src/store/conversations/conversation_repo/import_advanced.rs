@@ -651,14 +651,18 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                 &mut batch_tx,
                             )
                             .await?;
+                            let event = DomainEvent::conversation_source_committed(
+                                &sync_run_id,
+                                &source.id,
+                                revision,
+                                chunk_changed.clone(),
+                            );
+                            let envelope = event
+                                .to_outbox_envelope()
+                                .map_err(StoreError::external)?;
                             crate::backend::store::append_outbox_event_sqlx_tx(
                                 &mut batch_tx,
-                                &DomainEvent::conversation_source_committed(
-                                    &sync_run_id,
-                                    &source.id,
-                                    revision,
-                                    chunk_changed.clone(),
-                                ),
+                                &envelope,
                             )
                             .await?;
                             Ok(())
@@ -760,14 +764,18 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                             &mut tx,
                                         )
                                         .await?;
+                                    let event = DomainEvent::conversation_source_committed(
+                                        &sync_run_id,
+                                        &source.id,
+                                        revision,
+                                        vec![changed_id.clone()],
+                                    );
+                                    let envelope = event
+                                        .to_outbox_envelope()
+                                        .map_err(StoreError::external)?;
                                     crate::backend::store::append_outbox_event_sqlx_tx(
                                         &mut tx,
-                                        &DomainEvent::conversation_source_committed(
-                                            &sync_run_id,
-                                            &source.id,
-                                            revision,
-                                            vec![changed_id.clone()],
-                                        ),
+                                        &envelope,
                                     )
                                     .await?;
                                 }
@@ -837,16 +845,16 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
             )
             .await?;
             let revision = super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
-            crate::backend::store::append_outbox_event_sqlx_tx(
-                &mut tx,
-                &DomainEvent::conversation_source_committed(
-                    &sync_run_id,
-                    &source.id,
-                    revision,
-                    missing_ids,
-                ),
-            )
-            .await?;
+            let event = DomainEvent::conversation_source_committed(
+                &sync_run_id,
+                &source.id,
+                revision,
+                missing_ids,
+            );
+            let envelope = event
+                .to_outbox_envelope()
+                .map_err(StoreError::external)?;
+            crate::backend::store::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
         }
         tx.commit().await.map_err(StoreError::external)?;
     }

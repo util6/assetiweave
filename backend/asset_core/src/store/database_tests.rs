@@ -6,6 +6,14 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use std::time::Duration;
 use uuid::Uuid;
 
+async fn open_migrated_pool_native(db_path: &std::path::Path) -> StoreResult<SqlitePool> {
+    super::open_migrated_pool_native_with_hooks(
+        db_path,
+        &[&crate::backend::store::conversations::ConversationsMigrationHook],
+    )
+    .await
+}
+
 /// Open a pool whose schema stops just before `before_version`.
 ///
 /// Applies every bundled migration with a lower version as raw SQL (no

@@ -242,7 +242,7 @@ pub(crate) fn start_git_source_pull(
         let mut item_results = Vec::new();
         let mut pulled_repos: std::collections::HashMap<
             std::path::PathBuf,
-            crate::backend::infrastructure::path_utils::GitPullOutcome,
+            crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome,
         > = std::collections::HashMap::new();
         let total = source_ids.len();
 
@@ -267,9 +267,9 @@ pub(crate) fn start_git_source_pull(
                             if let Some(cached) = pulled_repos.get(&repo_root) {
                                 cached.clone()
                             } else {
-                                let pull_res = crate::backend::infrastructure::path_utils::pull_git_repository(&repo_root)
+                                let pull_res = crate::backend::infrastructure::scanner::skill_paths::pull_git_repository(&repo_root)
                                     .unwrap_or_else(|err| {
-                                        crate::backend::infrastructure::path_utils::GitPullOutcome {
+                                        crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome {
                                             success: false,
                                             changed: false,
                                             message: err.to_string(),
@@ -279,7 +279,7 @@ pub(crate) fn start_git_source_pull(
                                 pull_res
                             }
                         }
-                        Err(err) => crate::backend::infrastructure::path_utils::GitPullOutcome {
+                        Err(err) => crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome {
                             success: false,
                             changed: false,
                             message: err.to_string(),
@@ -289,7 +289,7 @@ pub(crate) fn start_git_source_pull(
                 }
                 None => (
                     sid.clone(),
-                    crate::backend::infrastructure::path_utils::GitPullOutcome {
+                    crate::backend::infrastructure::scanner::skill_paths::GitPullOutcome {
                         success: false,
                         changed: false,
                         message: "Source not found".to_string(),

@@ -8,8 +8,8 @@ use crate::backend::domain::conversations::stream_id::{
 };
 use crate::backend::domain::ConversationRecordKind;
 use crate::backend::store::conversations::three_tier::turn_io::load_session_turns_hydrated_sqlx;
-use crate::backend::store::database::{connect_pool, open_migrated_database, MIGRATOR};
-use crate::backend::store::DatabasePoolProfile;
+use crate::backend::store::database::{connect_pool, MIGRATOR};
+use crate::backend::store::{open_migrated_database, DatabasePoolProfile};
 
 async fn apply_migrations_before_492(pool: &SqlitePool) {
     sqlx::query(

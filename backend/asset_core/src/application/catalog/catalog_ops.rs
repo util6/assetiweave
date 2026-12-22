@@ -12,8 +12,11 @@ use crate::backend::domain::catalog::{
 };
 use crate::backend::infrastructure::filesystem::same_path_or_text;
 use crate::backend::infrastructure::path_utils::{
-    default_skill_backup_root, default_skill_backup_root_at, display_path, expand_path,
-    find_git_root, git_browser_url, git_repository_for_path, normalize_path_for_storage,
+    display_path, expand_path, find_git_root, normalize_path_for_storage,
+};
+use crate::backend::infrastructure::scanner::skill_paths::{
+    default_skill_backup_root, default_skill_backup_root_at, git_browser_url,
+    git_repository_for_path,
 };
 
 pub const SKILL_BACKUP_SOURCE_ID: &str = "assetiweave-library-skills";

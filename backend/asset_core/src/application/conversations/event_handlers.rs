@@ -1,6 +1,7 @@
 use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::domain::system::OutboxRecord;
 use crate::backend::infrastructure::events::{
-    ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition, SequencedEvent,
+    ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition,
 };
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::Database;
@@ -27,30 +28,32 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
         InitialPosition::GenesisZero
     }
 
-    fn interested(&self, event: &DomainEvent) -> bool {
-        matches!(event, DomainEvent::ConversationSourceCommitted { .. })
+    fn interested(&self, event: &OutboxRecord) -> bool {
+        event.event_type == "conversation_source_committed"
     }
 
-    fn handle<'a>(&'a self, batch: &'a [SequencedEvent], cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
-        let mut session_ids = BTreeSet::new();
-        let mut requires_rebuild = false;
-        for item in batch {
-            let DomainEvent::ConversationSourceCommitted {
-                changed_session_ids,
-                ..
-            } = &item.event;
-            match changed_session_ids {
-                Some(ids) => session_ids.extend(ids.iter().cloned()),
-                // 事件载荷没有携带会话清单（变更超出可可靠承载的边界）：不能猜，
-                // 只能请求一次受控整代重建，否则会静默漏掉更新。
-                None => requires_rebuild = true,
-            }
-        }
+    fn handle<'a>(&'a self, batch: &'a [OutboxRecord], cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
         let database = self.database.clone();
         let db_path = cx.db_path.clone();
         let consumer_id = cx.consumer_id.clone();
         let batch_last_seq = cx.batch_last_seq;
         Box::pin(async move {
+            let mut session_ids = BTreeSet::new();
+            let mut requires_rebuild = false;
+            for item in batch {
+                let event = DomainEvent::from_outbox_record(item)
+                    .map_err(|error| InfraError::External(error.to_string()))?;
+                let DomainEvent::ConversationSourceCommitted {
+                    changed_session_ids,
+                    ..
+                } = event;
+                match changed_session_ids {
+                    Some(ids) => session_ids.extend(ids),
+                    // 事件载荷没有携带会话清单（变更超出可可靠承载的边界）：不能猜，
+                    // 只能请求一次受控整代重建，否则会静默漏掉更新。
+                    None => requires_rebuild = true,
+                }
+            }
             let Some(database) = database else {
                 return Ok(());
             };

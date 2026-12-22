@@ -15,7 +15,8 @@ use asset_core::store::conversations::conversation_repo::{
     upsert_conversation_stream_sqlx, ConversationSessionListFilter,
 };
 use asset_core::store::conversations::three_tier::load_session_outline_qa_sqlx;
-use asset_core::store::{open_migrated_database, Database, DatabasePoolProfile};
+use asset_core::store::conversations::ConversationsMigrationHook;
+use asset_core::store::{open_migrated_database_with_hooks, Database, DatabasePoolProfile};
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::Row;
@@ -595,7 +596,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(parent)?;
     }
 
-    let db = open_migrated_database(&args.db, DatabasePoolProfile::ResidentHost).await?;
+    let db = open_migrated_database_with_hooks(
+        &args.db,
+        DatabasePoolProfile::ResidentHost,
+        &[&ConversationsMigrationHook],
+    )
+    .await?;
     let read_pool = db.read_pool();
     let write_pool = db.write_pool()?;
 

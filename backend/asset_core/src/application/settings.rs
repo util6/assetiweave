@@ -11,7 +11,7 @@ impl AppService {
         let home = self.runtime.config().home_dir.clone();
         // #345: a settings save bumps the `settings` revision in the
         // same transaction as the persisted document.
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_with_revision_and_home_sqlx(
+        let file = crate::backend::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
             self.db.pool(),
             settings,
             Some(&home),

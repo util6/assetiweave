@@ -1,4 +1,4 @@
-use crate::backend::domain::TargetProfileDescriptor;
+use crate::backend::domain::{AppKind, TargetProfileDescriptor};
 use crate::backend::infrastructure::{InfraError, InfraResult};
 use std::path::Path;
 
@@ -177,3 +177,40 @@ impl TargetCatalog {
 #[cfg(test)]
 #[path = "target_catalog_tests.rs"]
 mod tests;
+
+pub fn detect_target_provider(
+    path: &Path,
+    catalog: &TargetCatalog,
+) -> Option<(String, Option<AppKind>)> {
+    let filesystem = crate::backend::infrastructure::host_filesystem::HostFilesystem::current();
+    let mut matches = catalog
+        .descriptors()
+        .iter()
+        .flat_map(|descriptor| {
+            descriptor.default_targets.iter().filter_map(|target| {
+                let target_path =
+                    crate::backend::infrastructure::path_utils::expand_path(&target.path).ok()?;
+                filesystem.is_within(path, &target_path).then(|| {
+                    (
+                        target_path.components().count(),
+                        descriptor.id.clone(),
+                        descriptor.app_kind_compat,
+                    )
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    let max_depth = matches.iter().map(|candidate| candidate.0).max()?;
+    matches.retain(|candidate| candidate.0 == max_depth);
+    let provider_ids = matches
+        .iter()
+        .map(|candidate| candidate.1.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    if provider_ids.len() > 1 {
+        return None;
+    }
+    matches
+        .into_iter()
+        .next()
+        .map(|(_, provider_id, app_kind)| (provider_id, app_kind))
+}

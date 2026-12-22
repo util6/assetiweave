@@ -11,16 +11,14 @@ fn application_error_preserves_validation_code_across_tauri_view() {
 }
 
 #[test]
-fn agent_definition_error_preserves_source_and_maps_to_validation() {
-    use std::error::Error;
-
-    let definition_error = crate::backend::domain::agents::AgentId::parse("INVALID AGENT")
+fn agent_definition_error_explicitly_maps_to_validation() {
+    let error = crate::backend::domain::agents::AgentId::parse("INVALID AGENT")
+        .map_err(|error| AppError::Validation(error.to_string()))
         .expect_err("fixture id must be invalid");
-    let error = AppError::from(definition_error);
 
     assert_eq!(error.code(), "validation_error");
     assert!(!error.retryable());
-    assert!(error.source().is_some());
+    assert!(error.to_string().contains("agent id"));
 }
 
 #[test]
@@ -239,7 +237,7 @@ fn projection_and_log_error_wire_parity() {
         expected: 1,
         actual: Some(999),
     };
-    let app_err = AppError::from(proj_schema_err);
+    let app_err = AppError::Validation(proj_schema_err.to_string());
     assert!(matches!(app_err, AppError::Validation(_)));
     assert_eq!(app_err.code(), "validation_error");
     assert!(!app_err.retryable());
@@ -253,7 +251,7 @@ fn projection_and_log_error_wire_parity() {
     let proj_renderer_err = ProjectionError::UnsupportedRenderer {
         renderer: "unknown_3d_canvas".to_string(),
     };
-    let app_err = AppError::from(proj_renderer_err);
+    let app_err = AppError::Validation(proj_renderer_err.to_string());
     assert!(matches!(app_err, AppError::Validation(_)));
     assert_eq!(app_err.code(), "validation_error");
     assert!(!app_err.retryable());

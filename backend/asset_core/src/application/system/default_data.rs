@@ -15,7 +15,7 @@ pub fn default_sources() -> Vec<Source> {
         "~/.assetiweave/skills/.system".to_string(),
     )];
     let default_skill_root =
-        crate::backend::infrastructure::path_utils::default_skill_backup_root()
+        crate::backend::infrastructure::scanner::skill_paths::default_skill_backup_root()
             .and_then(|path| {
                 crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(&path)
             })

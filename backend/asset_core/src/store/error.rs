@@ -20,8 +20,6 @@ pub enum StoreError {
     Validation(String),
     #[error("Storage error: {0}")]
     Storage(String),
-    #[error("Projection error: {0}")]
-    Projection(#[from] crate::backend::domain::conversations::projection::ProjectionError),
     #[error("Operation cancelled: {0}")]
     Cancelled(String),
     #[error("External error: {0}")]
@@ -63,7 +61,7 @@ impl StoreError {
             };
         }
         let (code, message) = match self {
-            Self::Db(_) | Self::Storage(_) | Self::Codec(_) | Self::Projection(_) => (
+            Self::Db(_) | Self::Storage(_) | Self::Codec(_) => (
                 "storage_error",
                 "The application could not access local storage.".to_string(),
             ),

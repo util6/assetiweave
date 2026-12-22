@@ -92,7 +92,7 @@ async fn migrate_dev_override_package(
 
     let final_validation = validate_package_dir(&version_dir)?;
     let settings =
-        crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(pool)
+        crate::backend::application::system::settings_persistence::load_or_import_app_settings_sqlx(pool)
             .await
             .map_err(AppError::external)?;
     crate::backend::infrastructure::conversations::register_external_adapter_with_settings(

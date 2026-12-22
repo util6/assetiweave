@@ -4,7 +4,7 @@ use crate::backend::domain::{
     ConversationAdapterPackageVersion, ConversationAdapterRuntimeGateStatus,
     ConversationAdapterTrustState, ConversationPackageUpdatePolicy,
 };
-use crate::backend::infrastructure::path_utils::{
+use crate::backend::infrastructure::conversations::path_normalization::{
     normalize_conversation_adapter_package_paths, normalize_conversation_adapter_paths,
     normalize_conversation_adapter_version_paths,
 };

@@ -1,4 +1,4 @@
-use crate::backend::domain::agents::{
+use agent_contracts::{
     AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
 use crate::backend::infrastructure::agent_execution::session_events::{
