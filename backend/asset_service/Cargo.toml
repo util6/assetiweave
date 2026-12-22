@@ -18,6 +18,7 @@ test-support = []
 
 [dependencies]
 asset_core = { path = "../asset_core" }
+brand_icons = { path = "../brand_icons" }
 agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
 plugin_manager = { path = "../plugin_manager" }

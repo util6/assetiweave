@@ -32,12 +32,12 @@ pub mod kernel {
 
 /// 品牌图标纵切能力（T08 前暂由 `asset_core` 承载）。
 pub mod brand_icons {
-    pub use asset_core::application::system::icons::{
-        BrandIconsService, ResetBrandIconOverrideParams, SetBrandIconOverrideParams,
-    };
-    pub use asset_core::application::system::icons_acp_cache::AcpMarketIconCandidate;
-    pub use asset_core::application::system::icons_registry::{
-        IconRegistrySourceView, SetIconRegistrySourceParams,
+    pub use ::brand_icons::{
+        AcpMarketIconCandidate, BrandIconCatalogEntry, BrandIconEntry, BrandIconOverride,
+        BrandIconRegistryView, BrandIconSource, BrandIconsService, IconRegistrySourceView,
+        LegacyShortcutIconRow, ResetBrandIconOverrideParams, SetBrandIconOverrideParams,
+        SetIconRegistrySourceParams, migrate_legacy_shortcut_icons_once,
+        seed_builtin_brand_icons_on_startup,
     };
 }
 

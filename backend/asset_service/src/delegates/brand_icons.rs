@@ -1,12 +1,11 @@
-use asset_core::application::system::icons::{
-    ResetBrandIconOverrideParams, SetBrandIconOverrideParams,
+use crate::brand_icons::{
+    AcpMarketIconCandidate, IconRegistrySourceView, ResetBrandIconOverrideParams,
+    SetBrandIconOverrideParams,
 };
-use asset_core::application::system::icons_acp_cache::AcpMarketIconCandidate;
-use asset_core::application::system::icons_registry::IconRegistrySourceView;
 use asset_core::application::system::TaskView;
 use asset_core::application::AppResult;
 use crate::AppService;
-use asset_core::domain::BrandIconRegistryView;
+use crate::brand_icons::BrandIconRegistryView;
 #[cfg(test)]
 use asset_core::infrastructure::tasks::TaskHandle;
 #[cfg(test)]
@@ -112,3 +111,7 @@ impl AppService {
 
 #[allow(dead_code)]
 fn _keep_reset_params_reexport(_: ResetBrandIconOverrideParams) {}
+
+#[cfg(test)]
+#[path = "brand_icons_tests.rs"]
+mod tests;

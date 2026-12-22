@@ -180,5 +180,5 @@ pub fn merge_brand_icon(
 }
 
 #[cfg(test)]
-#[path = "icons_tests.rs"]
+#[path = "domain_tests.rs"]
 mod tests;

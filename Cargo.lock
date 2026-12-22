@@ -321,7 +321,6 @@ dependencies = [
  "libc",
  "plugin_manager",
  "process-wrap",
- "quick-xml",
  "regex",
  "reqwest",
  "rusqlite",
@@ -360,6 +359,7 @@ dependencies = [
  "arc-swap",
  "asset_core",
  "async-trait",
+ "brand_icons",
  "chrono",
  "plugin_manager",
  "schemars 1.2.1",
@@ -806,6 +806,28 @@ dependencies = [
  "quote",
  "rustversion",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "brand_icons"
+version = "0.7.0"
+dependencies = [
+ "asset_core",
+ "chrono",
+ "quick-xml",
+ "reqwest",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+ "workspace-hack",
 ]
 
 [[package]]

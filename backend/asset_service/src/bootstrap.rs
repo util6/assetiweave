@@ -201,7 +201,7 @@ impl AppService {
                     )
                     .await?;
                 }
-                asset_core::application::system::icons::seed_builtin_brand_icons_on_startup(&pool)
+                crate::brand_icons::seed_builtin_brand_icons_on_startup(&pool)
                     .await?;
                 Ok::<(), AppError>(())
             }
@@ -228,7 +228,7 @@ impl AppService {
                 .await?
                 .into_iter()
                 .map(|shortcut| {
-                    asset_core::application::system::icons::LegacyShortcutIconRow {
+                    crate::brand_icons::LegacyShortcutIconRow {
                         profile_id: shortcut.profile_id,
                         display_icon: shortcut.display_icon,
                         accent_color: shortcut.accent_color,
@@ -236,7 +236,7 @@ impl AppService {
                     }
                 })
                 .collect::<Vec<_>>();
-            asset_core::application::system::icons::migrate_legacy_shortcut_icons_once(
+            crate::brand_icons::migrate_legacy_shortcut_icons_once(
                 &pool,
                 &legacy_shortcut_rows,
             )

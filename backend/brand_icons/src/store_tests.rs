@@ -1,6 +1,7 @@
 use super::*;
-use crate::backend::domain::{BrandIconSource, StateDomain};
-use crate::backend::store::test_support::create_test_pool;
+use asset_core::domain::StateDomain;
+use crate::domain::BrandIconSource;
+use crate::test_support::create_test_pool;
 
 const TENANT: &str = "default";
 
@@ -14,7 +15,7 @@ fn catalog_entry(key: &str, source: BrandIconSource, svg: &str) -> BrandIconCata
         svg_content: svg.to_string(),
         source,
         source_url: None,
-        content_hash: crate::backend::infrastructure::svg_sanitizer::svg_content_hash(svg),
+        content_hash: crate::svg_sanitizer::svg_content_hash(svg),
         updated_at: "2026-12-09T00:00:00Z".to_string(),
     }
 }

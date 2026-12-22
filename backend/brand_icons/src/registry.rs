@@ -13,25 +13,27 @@ use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use super::icons::{is_valid_hex_color, BrandIconsService};
-use super::settings_persistence::{
-    get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
-    save_app_settings_with_revision_and_home_sqlx,
-};
-use super::TaskView;
-use crate::backend::{
+use crate::service::{is_valid_hex_color, BrandIconsService};
+use asset_core::{
+    application::system::settings_persistence::{
+        get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
+        save_app_settings_with_revision_and_home_sqlx,
+    },
+    application::system::TaskView,
     application::{AppError, AppResult},
-    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     infrastructure::{
         app_settings::{BackendSettings, IconRegistrySettings},
         runtime::KernelRuntime,
-        svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
         tasks::{
             stages, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor, TaskHandle,
             TaskKind, TaskOutput, TaskSpec,
         },
     },
+};
+use crate::{
+    domain::{monogram_for, normalize_brand_key, BrandIconCatalogEntry, BrandIconSource},
     store::upsert_brand_icon_catalog_batch_sqlx,
+    svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
 };
 
 /// Environment override for the remote icon registry manifest URL.
@@ -802,5 +804,5 @@ async fn prepare_manifest_item(
 }
 
 #[cfg(test)]
-#[path = "icons_registry_tests.rs"]
+#[path = "registry_tests.rs"]
 mod tests;

@@ -1,3 +1,4 @@
+use asset_service::brand_icons::AcpMarketIconCandidate;
 use asset_service::AppService;
 use std::collections::HashMap;
 use std::sync::Arc;

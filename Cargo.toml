@@ -6,6 +6,7 @@ members = [
     "backend/agent_providers",
     "backend/asset_core",
     "backend/asset_service",
+    "backend/brand_icons",
     "backend/cli",
     "backend/plugin_manager",
     "workspace-hack",
@@ -16,6 +17,7 @@ default-members = [
     "backend/agent_providers",
     "backend/asset_core",
     "backend/asset_service",
+    "backend/brand_icons",
     "backend/cli",
     "backend/plugin_manager",
 ]
