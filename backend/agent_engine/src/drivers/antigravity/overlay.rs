@@ -50,8 +50,25 @@ const KNOWN_SHARED_ACP_ENTRIES: [&str; 2] = ["brain", "conversations"];
 /// Root-level entries owned privately by an overlay and never linked from the native home.
 ///
 /// `oauth_creds.json` and `google_accounts.json` are the two Google OAuth files
-/// `profile.rs::has_saved_sign_in` reads directly out of `GEMINI_HOME`.
-const PRIVATE_ROOT_ENTRY_NAMES: [&str; 2] = ["oauth_creds.json", "google_accounts.json"];
+/// `profile.rs::has_saved_sign_in` reads directly out of `GEMINI_HOME`; the remaining entries
+/// are standalone CLI tokens and backups that must never leak across accounts via symlinks.
+const PRIVATE_ROOT_ENTRY_NAMES: [&str; 6] = [
+    "oauth_creds.json",
+    "google_accounts.json",
+    "jetski-standalone-oauth-token",
+    "antigravity-unified-session",
+    "oauth_creds.json.bak",
+    "google_accounts.json.bak",
+];
+
+/// Newly privatized root entries whose legacy symlinks back into `native_home` are safely
+/// removed during materialization so existing overlays self-heal on upgrade.
+const HEALABLE_LEGACY_PRIVATE_SYMLINKS: [&str; 4] = [
+    "jetski-standalone-oauth-token",
+    "antigravity-unified-session",
+    "oauth_creds.json.bak",
+    "google_accounts.json.bak",
+];
 
 /// `antigravity-acp` entries owned privately by an overlay.
 const PRIVATE_ACP_ENTRY_NAMES: [&str; 3] =
@@ -345,6 +362,21 @@ pub fn materialize_antigravity_overlay(
         &KNOWN_SHARED_ACP_ENTRIES,
         &PRIVATE_ACP_ENTRY_NAMES,
     )?;
+
+    // Self-heal legacy symlinks pointing into `native_home` for the newly privatized root files.
+    for entry in HEALABLE_LEGACY_PRIVATE_SYMLINKS {
+        let link = overlay.join(entry);
+        if let LinkState::Symlink(existing) = read_link_state(&link)? {
+            let resolved = if existing.is_absolute() {
+                existing
+            } else {
+                overlay.join(existing)
+            };
+            if resolved == native_home.join(entry) {
+                remove_path(&link)?;
+            }
+        }
+    }
 
     reject_private_symlinks(overlay, &PRIVATE_ROOT_ENTRY_NAMES)?;
     reject_private_symlinks(&overlay_acp, &PRIVATE_ACP_ENTRY_NAMES)?;

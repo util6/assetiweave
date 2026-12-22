@@ -101,27 +101,6 @@ fn declared_capabilities(version: Option<&str>) -> ProviderCapabilities {
     }
 }
 
-/// Static fallback catalog shown before an active Codex probe succeeds.
-pub fn fallback_models() -> Vec<ModelDescriptor> {
-    [
-        ("gpt-6.1-sol", "GPT-6.1 Sol", false, false),
-        ("gpt-6-astra", "GPT-6 Astra", false, false),
-        ("gpt-6-luna", "GPT-6 Luna", false, false),
-        ("gpt-6-sol", "GPT-6 Sol", true, true),
-        ("gpt-5.6-sol", "GPT-5.6 Sol", true, true),
-        ("gpt-5.6-terra", "GPT-5.6 Terra", true, true),
-        ("gpt-5.6-luna", "GPT-5.6 Luna", true, true),
-        ("gpt-5.5", "GPT-5.5", true, true),
-    ]
-    .into_iter()
-    .map(|(slug, name, is_legacy, _)| {
-        let mut model = ModelDescriptor::simple(slug, name);
-        model.is_legacy = is_legacy;
-        model
-    })
-    .collect()
-}
-
 /// First-party Codex App Server driver.
 #[derive(Clone, Debug)]
 pub struct CodexDriver {

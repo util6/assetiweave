@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use futures::channel::mpsc;
 use futures::{SinkExt, StreamExt};
 
-use super::{exit_error, AcpProcessHandle, LineSink, LineStream};
+use super::{exit_error, normalize_incoming_acp_frame, AcpProcessHandle, LineSink, LineStream};
 
 #[tokio::test]
 async fn line_sink_and_stream_round_trip_frames() {
@@ -69,4 +69,34 @@ async fn exit_error_classifies_stderr_usage_limit() {
     };
     assert!(exit_error(&handle).is_usage_limit());
     task.abort();
+}
+
+#[test]
+fn normalize_incoming_acp_frame_projects_models_available_models() {
+    let raw = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses-1","models":{"currentModelId":"model-b","availableModels":[{"modelId":"model-a","name":"Model A","description":"fast"},{"modelId":"model-b","name":"Model B"}]}}}"#;
+    let normalized = normalize_incoming_acp_frame(raw);
+    let parsed: serde_json::Value = serde_json::from_str(&normalized).expect("valid json");
+    let config_options = parsed["result"]["configOptions"].as_array().expect("array");
+    assert_eq!(config_options.len(), 1);
+    assert_eq!(config_options[0]["id"], "model");
+    assert_eq!(config_options[0]["category"], "model");
+    assert_eq!(config_options[0]["type"], "select");
+    assert_eq!(config_options[0]["currentValue"], "model-b");
+    let options = config_options[0]["options"].as_array().expect("options");
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["value"], "model-a");
+    assert_eq!(options[0]["name"], "Model A");
+    assert_eq!(options[0]["description"], "fast");
+}
+
+#[test]
+fn normalize_incoming_acp_frame_preserves_existing_model_config_option() {
+    let raw = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses-1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"existing","options":[{"value":"existing","name":"Existing"}]}],"models":{"currentModelId":"other","availableModels":[{"modelId":"other","name":"Other"}]}}}"#;
+    assert_eq!(normalize_incoming_acp_frame(raw), raw);
+}
+
+#[test]
+fn normalize_incoming_acp_frame_passes_through_unrelated_frames() {
+    let raw = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-1"}}"#;
+    assert_eq!(normalize_incoming_acp_frame(raw), raw);
 }

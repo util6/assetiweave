@@ -6,6 +6,7 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { authMethodLabel } from "./accountsModel";
 import { AccountAtomicActions } from "./AccountAtomicActions";
 import {
+  AccountConnectivityNote,
   AccountDefaultModelPill,
   AccountDialogEntries,
   AccountIdentityHeader,
@@ -47,6 +48,8 @@ export function AccountGridCard({
         </TruncatedText>
         <Badge tone="neutral">{authMethodLabel(row.authMethod)}</Badge>
       </div>
+
+      <AccountConnectivityNote row={row} />
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <AccountDefaultModelPill onOpen={onOpenModels} row={row} />

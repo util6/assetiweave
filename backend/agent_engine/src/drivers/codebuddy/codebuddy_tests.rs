@@ -36,3 +36,31 @@ fn overlay_is_materialized_before_any_child_starts() {
         );
     }
 }
+
+#[test]
+fn normalize_config_promotes_region_strips_unknown_fields_and_adds_acp_flag() {
+    let driver = CodeBuddyDriver::new("/tmp/app-data", "/Users/host");
+    let mut cfg = config("cn-cb");
+    cfg.driver_config = Some(serde_json::json!({
+        "region": "china",
+        "unexpectedField": true
+    }));
+
+    let normalized = driver.normalize_config(&cfg);
+    assert_eq!(normalized.region.as_deref(), Some("china"));
+    let dc = normalized.driver_config.expect("driver_config");
+    assert!(dc.get("region").is_none());
+    assert!(dc.get("unexpectedField").is_none());
+    assert!(dc.get("command").is_some());
+    assert_eq!(dc["args"], serde_json::json!(["--acp"]));
+}
+
+#[test]
+fn normalize_config_handles_missing_driver_config() {
+    let driver = CodeBuddyDriver::new("/tmp/app-data", "/Users/host");
+    let cfg = config("default-cb");
+    let normalized = driver.normalize_config(&cfg);
+    let dc = normalized.driver_config.expect("driver_config");
+    assert!(dc.get("command").is_some());
+    assert_eq!(dc["args"], serde_json::json!(["--acp"]));
+}

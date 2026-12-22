@@ -189,6 +189,70 @@ async fn local_opencode_instance_is_seeded_only_after_the_runtime_is_discovered(
     );
 }
 
+#[tokio::test]
+async fn local_codebuddy_instance_is_seeded_even_when_imported_overlays_exist() {
+    let harness = TestService::new().await;
+
+    let before = harness
+        .service
+        .ensure_local_codebuddy_instance()
+        .await
+        .expect("no runtime yet");
+    assert!(before.is_empty());
+
+    let mut imported = harness.instance_config("cn-cb-imported", DriverKind::CodeBuddy);
+    imported.storage_layout = agent_contracts::StorageLayout::AuthOverlay;
+    harness
+        .service
+        .create_instance(imported, None)
+        .await
+        .expect("seed imported overlay");
+
+    let driver = DriverKind::CodeBuddy;
+    harness
+        .service
+        .repository()
+        .upsert_runtime(&crate::domain::ProviderRuntimeRecord {
+            driver: driver.clone(),
+            source: crate::domain::RuntimeSource::SystemPath,
+            form: None,
+            binary_path: Some("/opt/homebrew/bin/codebuddy".to_string()),
+            managed_dir: None,
+            version: None,
+            launch_args: crate::runtime::default_launch_args(&driver),
+            env: Default::default(),
+            updated_at: chrono::Utc::now(),
+        })
+        .await
+        .expect("record runtime");
+
+    let created = harness
+        .service
+        .ensure_local_codebuddy_instance()
+        .await
+        .expect("seed codebuddy");
+    assert_eq!(created.len(), 1);
+    assert_eq!(created[0].as_str(), "codebuddy");
+
+    let again = harness
+        .service
+        .ensure_local_codebuddy_instance()
+        .await
+        .expect("idempotent");
+    assert!(again.is_empty());
+
+    let instance = harness
+        .service
+        .get_instance(&created[0])
+        .await
+        .expect("instance exists");
+    assert_eq!(instance.config.driver, DriverKind::CodeBuddy);
+    assert_eq!(
+        instance.config.storage_layout,
+        agent_contracts::StorageLayout::NativePrimary
+    );
+}
+
 #[test]
 fn local_runtime_drivers_derives_from_the_builtin_list() {
     let drivers = super::local_runtime_drivers();
@@ -199,9 +263,10 @@ fn local_runtime_drivers_derives_from_the_builtin_list() {
         );
     }
     assert!(drivers.contains(&DriverKind::OpenCode));
+    assert!(drivers.contains(&DriverKind::CodeBuddy));
     assert_eq!(
         drivers.len(),
-        super::BUILTIN_PROVIDER_DRIVERS.len() + 1,
-        "only OpenCode is added on top of the built-in drivers"
+        super::BUILTIN_PROVIDER_DRIVERS.len() + 2,
+        "only OpenCode and CodeBuddy are added on top of the built-in drivers"
     );
 }

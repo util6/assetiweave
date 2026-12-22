@@ -5,6 +5,7 @@ import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { Button } from "../ui/button";
 import type { AccountUsageSource } from "../../types/agentProviders";
 import type { AccountBrandGroup } from "./accountsModel";
+import { summarizeGroupConnectivity } from "./accountConnectivity";
 import { AccountEngineQuotaSummary } from "./quota/AccountEngineQuotaSummary";
 
 /**
@@ -25,6 +26,7 @@ export function AccountBrandGroupSection({
   onToggle: () => void;
   usageSources: AccountUsageSource[];
 }) {
+  const summary = summarizeGroupConnectivity(group.rows);
   return (
     <section
       className="flex min-w-0 flex-col gap-2"
@@ -54,13 +56,31 @@ export function AccountBrandGroupSection({
             {group.label}
           </span>
         </Button>
-        <span className="flex items-center gap-3">
+        <span className="flex flex-wrap items-center gap-3">
           <AccountEngineQuotaSummary
             brand={group.brand}
             sources={usageSources}
           />
-          <span className="text-label-caps text-on-surface-variant">
-            启用 {group.enabledCount} / {group.rows.length}
+          <span className="flex items-center gap-1.5 text-label-caps text-on-surface-variant">
+            <span
+              className={
+                summary.connectedCount > 0 ? "text-status-create" : undefined
+              }
+            >
+              已连通 {summary.connectedCount}
+            </span>
+            <span aria-hidden>·</span>
+            <span
+              className={
+                summary.issueCount > 0 ? "text-status-remove" : undefined
+              }
+            >
+              异常 {summary.issueCount}
+            </span>
+            <span aria-hidden>·</span>
+            <span>
+              启用 {group.enabledCount} / {group.rows.length}
+            </span>
           </span>
         </span>
       </header>

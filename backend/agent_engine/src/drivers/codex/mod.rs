@@ -10,7 +10,7 @@ pub mod protocol;
 mod session;
 pub mod usage;
 
-pub use driver::{fallback_models, resolved_model, CodexDriver};
+pub use driver::{resolved_model, CodexDriver};
 pub use events::{CodexEventMapper, CodexPendingRequest, CodexServerRequest};
 pub use home::{
     codex_home_launch_args, expand_portable_path, materialize_codex_shadow_home,

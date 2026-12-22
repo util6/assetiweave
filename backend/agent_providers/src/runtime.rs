@@ -86,6 +86,10 @@ pub fn default_launch_args(driver: &DriverKind) -> Vec<String> {
     match driver {
         DriverKind::OpenCode => vec!["acp".to_string()],
         DriverKind::Custom(slug) if slug == OPENCODE_AGENT_ID => vec!["acp".to_string()],
+        DriverKind::CodeBuddy => vec!["--acp".to_string()],
+        DriverKind::Custom(slug) if matches!(slug.as_str(), "codebuddy" | "codebuddy-code") => {
+            vec!["--acp".to_string()]
+        }
         _ => Vec::new(),
     }
 }

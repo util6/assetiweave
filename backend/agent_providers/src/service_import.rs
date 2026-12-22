@@ -312,6 +312,25 @@ impl ProviderService {
                 )?;
             }
         }
+        if record.config.driver == DriverKind::CodeBuddy {
+            let token = ["access_token", "accessToken", "api_key", "apiKey"]
+                .iter()
+                .find_map(|key| secret.get(*key).and_then(serde_json::Value::as_str))
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            if let Some(token) = token {
+                let mut secrets = env_secrets::decode(
+                    self.credentials
+                        .read_env_secrets(&record.config.instance_id)?
+                        .as_deref(),
+                );
+                secrets.insert("CODEBUDDY_AUTH_TOKEN".to_string(), token.to_string());
+                self.credentials.write_env_secrets(
+                    &record.config.instance_id,
+                    &env_secrets::encode(&secrets),
+                )?;
+            }
+        }
         Ok(())
     }
 

@@ -12,6 +12,7 @@ import type { AccountRow } from "../accountsModel";
 import { AccountModelManagerPanel } from "../panels/AccountModelManagerPanel";
 
 export interface AccountModelsDialogProps {
+  activeProbeTask: TaskView | null;
   busy: boolean;
   onClose: () => void;
   onProbe: () => void;
@@ -19,6 +20,7 @@ export interface AccountModelsDialogProps {
   onSavePreferences: (preferences: ProviderModelPreference[]) => void;
   onSetDefaultModel: (slug: string) => void;
   onVerifyModel: (model: string) => void;
+  probing: boolean;
   row: AccountRow;
   verificationResult: ModelVerificationResult | null;
   verifyTask: TaskView | null;
@@ -31,6 +33,7 @@ export interface AccountModelsDialogProps {
  * 可用模型永远来自探活真值；未探活时给空态与一键探活引导，绝不用静态假列表充数。
  */
 export function AccountModelsDialog({
+  activeProbeTask,
   busy,
   onClose,
   onProbe,
@@ -38,6 +41,7 @@ export function AccountModelsDialog({
   onSavePreferences,
   onSetDefaultModel,
   onVerifyModel,
+  probing,
   row,
   verificationResult,
   verifyTask,
@@ -58,12 +62,14 @@ export function AccountModelsDialog({
       title="模型管理与验证"
     >
       <AccountModelManagerPanel
+        activeProbeTask={activeProbeTask}
         busy={busy}
         onProbe={onProbe}
         onSaveCustomModels={onSaveCustomModels}
         onSavePreferences={onSavePreferences}
         onSetDefaultModel={onSetDefaultModel}
         onVerifyModel={onVerifyModel}
+        probing={probing}
         row={row}
         verificationResult={verificationResult}
         verifyTask={verifyTask}

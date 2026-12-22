@@ -174,3 +174,30 @@ fn removing_saved_sign_in_refuses_a_linked_token_file() {
     assert!(format!("{error}").contains("refusing to delete"));
     assert!(outside.exists());
 }
+
+#[test]
+fn prepare_profile_mirrors_cli_token_to_jetski_standalone_token() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    fs::create_dir_all(dirs.acp_directory()).expect("acp dir");
+    fs::write(
+        dirs.cli_token_path(),
+        r#"{"token":{"access_token":"tok","refresh_token":"ref","expiry":"2099-01-01T00:00:00Z"}}"#,
+    )
+    .expect("cli token");
+
+    let profile = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect("profile");
+    let standalone = profile.gemini_home.join("jetski-standalone-oauth-token");
+    assert!(standalone.is_file());
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&standalone).expect("read standalone")).expect("json");
+    assert_eq!(parsed["auth_method"], "oauth-personal");
+    assert_eq!(parsed["token"]["token_type"], "Bearer");
+    assert_eq!(parsed["token"]["access_token"], "tok");
+    assert!(has_saved_sign_in(&profile));
+}

@@ -244,7 +244,6 @@ impl AssetCoreExecutionBridge {
             .clone()
             .filter(|model| !model.trim().is_empty() && !is_default_model_sentinel(model))
             .or_else(|| record.config.default_model.clone())
-            .or_else(|| self.service.manifest().default_model(record.driver()))
             .unwrap_or_else(|| agent_contracts::DEFAULT_MODEL_SENTINEL.to_string());
         ModelSelection {
             instance_id: record.config.instance_id.clone(),

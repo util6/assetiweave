@@ -1,10 +1,12 @@
-import { Cpu, Info, Sparkles } from "lucide-react";
+import { AlertCircle, Cpu, Info, Sparkles } from "lucide-react";
 
 import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import type { AccountUsageSource } from "../../types/agentProviders";
+import { formatCheckedAt } from "../runtime/runtimeModel";
+import { resolveAccountConnectivity } from "./accountConnectivity";
 import { storageLayoutLabel, type AccountRow } from "./accountsModel";
 
 /** 网格卡片与紧凑列表行共用的原子契约。 */
@@ -51,10 +53,80 @@ export function AccountIdentityHeader({
   );
 }
 
-/** 「默认账号」/「本机槽位」/ 自由文本 `planLabel` / 停用 徽章簇。 */
+/** 连通态主徽章：五态语义只从后端快照字段派生。 */
+export function AccountConnectivityBadge({ row }: { row: AccountRow }) {
+  const connectivity = resolveAccountConnectivity(row);
+  return <Badge tone={connectivity.tone}>{connectivity.label}</Badge>;
+}
+
+/** 账号卡片 / 列表行内联的一行连通诊断或实时模型数量事实。 */
+export function AccountConnectivityNote({
+  compact = false,
+  row,
+}: {
+  compact?: boolean;
+  row: AccountRow;
+}) {
+  const connectivity = resolveAccountConnectivity(row);
+  if (connectivity.status === "disabled") {
+    return null;
+  }
+  if (
+    connectivity.status === "auth_required" ||
+    connectivity.status === "error"
+  ) {
+    const text =
+      connectivity.detail ??
+      (connectivity.status === "auth_required"
+        ? "凭证失效，请重新登录或更新凭证"
+        : "连接失败，请点击探活重试");
+    return (
+      <div
+        className={`flex min-w-0 items-center gap-1.5 text-label-caps text-status-remove ${compact ? "mt-0.5" : ""}`}
+      >
+        <AlertCircle aria-hidden className="size-3.5 shrink-0" />
+        <TruncatedText className="min-w-0">{text}</TruncatedText>
+      </div>
+    );
+  }
+  if (connectivity.status === "unverified") {
+    const text =
+      connectivity.detail ??
+      "尚未完成实测探活 · 点击刷新按钮确认连通并获取模型";
+    return (
+      <div
+        className={`flex min-w-0 items-center gap-1.5 text-label-caps ${connectivity.detail ? "text-status-update" : "text-on-surface-variant"} ${compact ? "mt-0.5" : ""}`}
+      >
+        <TruncatedText className="min-w-0">{text}</TruncatedText>
+      </div>
+    );
+  }
+  if (connectivity.isStaleModelsCache) {
+    const text = `模型为历史缓存（共 ${connectivity.discoveredModelCount} 个）· 上次探活 ${formatCheckedAt(row.checkedAt)}`;
+    return (
+      <div
+        className={`flex min-w-0 items-center gap-1.5 text-label-caps text-status-update ${compact ? "mt-0.5" : ""}`}
+      >
+        <TruncatedText className="min-w-0">{text}</TruncatedText>
+      </div>
+    );
+  }
+  const text = `ACP 已发现 ${connectivity.discoveredModelCount} 个模型 · 上次探活 ${formatCheckedAt(row.checkedAt)}`;
+  return (
+    <div
+      className={`flex min-w-0 items-center gap-1.5 text-label-caps text-on-surface-variant ${compact ? "mt-0.5" : ""}`}
+    >
+      <TruncatedText className="min-w-0">{text}</TruncatedText>
+    </div>
+  );
+}
+
+/** 连通态 / 缓存模型 /「默认账号」/「本机槽位」/ 自由文本 `planLabel` 徽章簇。 */
 export function AccountIdentityBadges({ row }: { row: AccountRow }) {
   return (
     <>
+      <AccountConnectivityBadge row={row} />
+      {row.modelsRetained ? <Badge tone="update">缓存模型</Badge> : null}
       {row.isDefaultForDriver ? <Badge tone="create">默认账号</Badge> : null}
       {row.planLabel ? <Badge tone="neutral">{row.planLabel}</Badge> : null}
       {row.isNativeSlot ? (
@@ -62,7 +134,6 @@ export function AccountIdentityBadges({ row }: { row: AccountRow }) {
       ) : (
         <Badge tone="neutral">{storageLayoutLabel(row.storageLayout)}</Badge>
       )}
-      {!row.enabled ? <Badge tone="neutral">已停用</Badge> : null}
     </>
   );
 }

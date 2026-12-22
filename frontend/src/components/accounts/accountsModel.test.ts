@@ -145,10 +145,7 @@ describe("groupAccountsByBrand", () => {
 
   it("pins the native slot first and orders flagship brands ahead of long-tail engines", () => {
     const groups = groupAccountsByBrand(rows, "all");
-    expect(groups.map((group) => group.brand)).toEqual([
-      "claude",
-      "opencode",
-    ]);
+    expect(groups.map((group) => group.brand)).toEqual(["claude", "opencode"]);
     expect(groups[0]?.rows.map((row) => row.instanceId)).toEqual([
       "claude",
       "claude-work",
@@ -182,11 +179,12 @@ describe("account presentation helpers", () => {
     expect(storageLayoutLabel("isolated_data")).toBe("数据隔离");
   });
 
-  it("offers the three status filters required by the full-width canvas", () => {
+  it("offers the four status filters required by the full-width canvas", () => {
     expect(accountStatusFilters().map((item) => item.id)).toEqual([
       "all",
       "enabled",
       "probed",
+      "attention",
     ]);
   });
 });
@@ -239,8 +237,13 @@ describe("account canvas filtering", () => {
         (row) => row.instanceId,
       ),
     ).toEqual(["claude", "opencode"]);
+    expect(filterAccountRows(rows, { query: "", status: "probed" })).toEqual(
+      [],
+    );
     expect(
-      filterAccountRows(rows, { query: "", status: "probed" }),
-    ).toEqual([]);
+      filterAccountRows(rows, { query: "", status: "attention" }).map(
+        (row) => row.instanceId,
+      ),
+    ).toEqual(["claude", "opencode"]);
   });
 });

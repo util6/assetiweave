@@ -60,6 +60,76 @@ impl CodeBuddyDriver {
         resolve_codebuddy_home_layout(config, &self.host_home)
     }
 
+    /// Normalizes a CodeBuddy instance config onto the strict `GenericAcpConfig` contract.
+    ///
+    /// - Promotes `driver_config.region` onto `config.region` when unset and drops unknown
+    ///   vendor keys so `GenericAcpConfig`'s `deny_unknown_fields` never fails valid accounts.
+    /// - Fills `command` with the discovered `codebuddy` / `codebuddy-code` binary when neither
+    ///   `agent`, `command`, nor `binary_override_path` is set.
+    /// - Ensures `--acp` is passed unless the caller already included it.
+    fn normalize_config(&self, config: &ProviderInstanceConfig) -> ProviderInstanceConfig {
+        let mut normalized = config.clone();
+        let mut sanitized = serde_json::Map::new();
+        if let Some(serde_json::Value::Object(raw)) = config.driver_config.as_ref() {
+            if normalized
+                .region
+                .as_deref()
+                .is_none_or(|r| r.trim().is_empty())
+            {
+                if let Some(region) = raw
+                    .get("region")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|r| !r.is_empty())
+                {
+                    normalized.region = Some(region.to_string());
+                }
+            }
+            for key in [
+                "agent",
+                "command",
+                "args",
+                "env",
+                "distributionPreference",
+                "authMethod",
+            ] {
+                if let Some(value) = raw.get(key) {
+                    sanitized.insert(key.to_string(), value.clone());
+                }
+            }
+        }
+        let has_target = sanitized.contains_key("agent")
+            || sanitized.contains_key("command")
+            || normalized.binary_override_path.is_some();
+        if !has_target {
+            let resolved = which::which("codebuddy")
+                .or_else(|_| which::which("codebuddy-code"))
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "codebuddy".to_string());
+            sanitized.insert("command".to_string(), serde_json::Value::String(resolved));
+        }
+        let has_acp_flag = normalized.launch_args.iter().any(|arg| arg == "--acp")
+            || sanitized
+                .get("args")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some("--acp")));
+        if !has_acp_flag {
+            match sanitized
+                .entry("args".to_string())
+                .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+            {
+                serde_json::Value::Array(args) => {
+                    args.push(serde_json::Value::String("--acp".to_string()));
+                }
+                other => {
+                    *other = serde_json::json!(["--acp"]);
+                }
+            }
+        }
+        normalized.driver_config = Some(serde_json::Value::Object(sanitized));
+        normalized
+    }
+
     /// Materializes the thin overlay before any child is spawned.
     ///
     /// A structured conflict here (copied overlay, symlinked credential) must abort the launch
@@ -83,15 +153,17 @@ impl ProviderAdapter for CodeBuddyDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<ProviderCapabilities, ProviderError> {
-        self.inner.capabilities(config).await
+        let normalized = self.normalize_config(config);
+        self.inner.capabilities(&normalized).await
     }
 
     async fn probe_capabilities(
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<CapabilityProbe, ProviderError> {
-        self.prepare(config)?;
-        self.inner.probe_capabilities(config).await
+        let normalized = self.normalize_config(config);
+        self.prepare(&normalized)?;
+        self.inner.probe_capabilities(&normalized).await
     }
 
     async fn probe_status(
@@ -99,22 +171,25 @@ impl ProviderAdapter for CodeBuddyDriver {
         config: &ProviderInstanceConfig,
         mode: ProbeMode,
     ) -> Result<ProviderStatusSnapshot, ProviderError> {
-        self.prepare(config)?;
-        self.inner.probe_status(config, mode).await
+        let normalized = self.normalize_config(config);
+        self.prepare(&normalized)?;
+        self.inner.probe_status(&normalized, mode).await
     }
 
     async fn discover_models(
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        self.prepare(config)?;
-        self.inner.discover_models(config).await
+        let normalized = self.normalize_config(config);
+        self.prepare(&normalized)?;
+        self.inner.discover_models(&normalized).await
     }
 
     async fn open_session(
         &self,
-        input: OpenSessionRequest,
+        mut input: OpenSessionRequest,
     ) -> Result<Box<dyn ProviderSession>, ProviderError> {
+        input.instance_config = self.normalize_config(&input.instance_config);
         self.prepare(&input.instance_config)?;
         self.inner.open_session(input).await
     }

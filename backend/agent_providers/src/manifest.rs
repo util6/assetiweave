@@ -108,19 +108,6 @@ impl ModelManifestStore {
             .and_then(|provider| provider.default_model)
     }
 
-    /// Merges fresh dynamic discovery ahead of static offline entries.
-    ///
-    /// Fresh models win by slug; static entries fill gaps so the UI can open
-    /// instantly before any probe runs.
-    pub fn merge_models(
-        &self,
-        driver: &DriverKind,
-        fresh: Vec<ModelDescriptor>,
-    ) -> Vec<ModelDescriptor> {
-        let fallback = self.models(driver);
-        merge_model_lists(fresh, fallback)
-    }
-
     /// Enriches already-discovered models with static metadata from the manifest
     /// without injecting any undiscovered slugs.
     pub fn enrich_models(

@@ -1,53 +1,24 @@
-use agent_contracts::{DriverKind, ProviderInstanceConfig, ProviderInstanceId};
-
 use super::*;
 
-fn instance(model: Option<&str>) -> ProviderInstanceConfig {
-    let mut config = ProviderInstanceConfig::new(
-        ProviderInstanceId::parse("claude-work").expect("instance"),
-        DriverKind::Claude,
-    );
-    config.default_model = model.map(str::to_string);
-    config
-}
-
-#[test]
-fn catalog_contains_current_and_legacy_models() {
-    let models = default_models();
-    assert!(models.len() >= 8);
-    assert!(models.iter().any(|model| model.slug == "claude-opus-5-5"));
-    assert!(models
-        .iter()
-        .find(|model| model.slug == "claude-opus-5")
-        .is_some_and(|model| model.is_legacy));
-    let opus = models
-        .iter()
-        .find(|model| model.slug == "claude-opus-5-5")
-        .expect("opus");
-    assert_eq!(opus.context_window, Some(1_000_000));
-    assert!(opus
-        .option_descriptors
-        .iter()
-        .any(|descriptor| matches!(descriptor, ProviderOptionDescriptor::Select { id, .. } if id == "effort")));
-}
-
-#[test]
-fn custom_instance_model_is_added_first() {
-    let models = models_for_instance(&instance(Some("my-local-model")));
-    assert_eq!(models[0].slug, "my-local-model");
-    assert!(models[0].is_custom);
+fn probed_models() -> Vec<ModelDescriptor> {
+    let mut primary = ModelDescriptor::simple("claude-live-a", "Claude Live A");
+    primary.aliases = vec!["live-a".to_string()];
+    primary.is_default = true;
+    let mut secondary = ModelDescriptor::simple("claude-live-b", "Claude Live B");
+    secondary.aliases = vec!["live-b".to_string()];
+    vec![primary, secondary]
 }
 
 #[test]
 fn aliases_resolve_to_canonical_slugs() {
-    let models = default_models();
+    let models = probed_models();
     assert_eq!(
-        resolve_model_id(&models, "opus").as_deref(),
-        Some("claude-opus-5-5")
+        resolve_model_id(&models, "live-a").as_deref(),
+        Some("claude-live-a")
     );
     assert_eq!(
-        resolve_model_id(&models, "sonnet").as_deref(),
-        Some("claude-sonnet-5-5")
+        resolve_model_id(&models, "live-b").as_deref(),
+        Some("claude-live-b")
     );
     assert_eq!(resolve_model_id(&models, "Default"), None);
     assert_eq!(
@@ -57,20 +28,27 @@ fn aliases_resolve_to_canonical_slugs() {
 }
 
 #[test]
-fn default_model_marking_follows_instance_config() {
-    let models = with_default(models_for_instance(&instance(None)), Some("haiku"));
+fn default_model_marking_follows_instance_config_without_hardcoded_fallback() {
+    let models = with_default(probed_models(), Some("live-b"));
     assert!(models
         .iter()
-        .find(|model| model.slug == "claude-haiku-5-5")
+        .find(|model| model.slug == "claude-live-b")
         .is_some_and(|model| model.is_default));
     assert!(!models
         .iter()
-        .find(|model| model.slug == "claude-opus-5-5")
+        .find(|model| model.slug == "claude-live-a")
         .is_some_and(|model| model.is_default));
 
-    let fallback = with_default(models_for_instance(&instance(None)), None);
-    assert!(fallback
+    // Unset or unmatched default preserves whatever the probe reported.
+    let preserved = with_default(probed_models(), None);
+    assert!(preserved
         .iter()
-        .find(|model| model.slug == "claude-opus-5-5")
+        .find(|model| model.slug == "claude-live-a")
+        .is_some_and(|model| model.is_default));
+
+    let unmatched = with_default(probed_models(), Some("missing-model"));
+    assert!(unmatched
+        .iter()
+        .find(|model| model.slug == "claude-live-a")
         .is_some_and(|model| model.is_default));
 }

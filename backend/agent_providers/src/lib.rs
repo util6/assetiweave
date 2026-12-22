@@ -109,7 +109,7 @@ pub use usage_source::{
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
     DriverKind, ExecutionCancellation, InstanceModelPreferences, ModelDescriptor, ModelPreference,
-    PortablePath, ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId,
+    PortablePath, ProviderEnvVar, ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId,
     ProviderStatusSnapshot, QuotaMode, RefreshPolicy, StorageLayout, UsageBalance,
     UsageRefreshTrigger,
 };

@@ -132,11 +132,7 @@ fn contains_exact_busy_code(msg: &str) -> bool {
         let mut rest = msg;
         while let Some(pos) = rest.find(needle) {
             let after = &rest[pos + needle.len()..];
-            if !after
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_digit)
-            {
+            if !after.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                 return true;
             }
             rest = after;

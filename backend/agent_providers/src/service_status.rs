@@ -217,7 +217,10 @@ impl ProviderService {
         let mut effective = instance.clone();
         if !matches!(
             effective.config.driver,
-            DriverKind::GenericAcp | DriverKind::Custom(_)
+            DriverKind::GenericAcp
+                | DriverKind::OpenCode
+                | DriverKind::CodeBuddy
+                | DriverKind::Custom(_)
         ) || effective.config.binary_override_path.is_some()
         {
             self.inject_sensitive_env(&mut effective.config)?;

@@ -290,6 +290,8 @@ impl ProviderAdapter for GenericAcpDriver {
                     .handshake
                     .probed_version
                     .or_else(|| snapshot.version.clone());
+                snapshot.auth_status = agent_contracts::ProviderAuthStatus::Authenticated;
+                snapshot.models_retained = false;
                 snapshot.state = ProviderHealthState::Ready;
                 snapshot.available = true;
                 snapshot.error_code = None;
@@ -297,9 +299,21 @@ impl ProviderAdapter for GenericAcpDriver {
             }
             Err(error) => {
                 snapshot.models.clear();
+                snapshot.models_retained = false;
+                snapshot.capabilities.probe_state = agent_contracts::CapabilityProbeState::Unprobed;
+                let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
+                    || matches!(
+                        crate::core::classify_failure(error.to_string()),
+                        ProviderError::AuthRequired { .. }
+                    );
+                if is_auth_error {
+                    snapshot.auth_status = agent_contracts::ProviderAuthStatus::Unauthenticated;
+                    snapshot.error_code = Some("auth_required".to_string());
+                } else {
+                    snapshot.error_code = Some(error.error_code().to_string());
+                }
                 snapshot.state = ProviderHealthState::Error;
                 snapshot.available = false;
-                snapshot.error_code = Some(error.error_code().to_string());
                 snapshot.message = Some(error.to_string());
             }
         }

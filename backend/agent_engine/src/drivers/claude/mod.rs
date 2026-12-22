@@ -1,7 +1,7 @@
 //! First-party Claude Code native driver.
 //!
 //! Provides per-instance `CLAUDE_CONFIG_DIR` isolation, stream-json process runtime, normalized
-//! events, static model catalog and usage-limit reader.
+//! events, model resolution helpers and usage-limit reader.
 
 mod driver;
 pub mod events;
@@ -20,7 +20,7 @@ pub use home::{
     materialize_claude_overlay, resolve_claude_home, ClaudeAuthHint, ClaudeHomeError,
     ClaudeHomeLayout, ClaudeHomeMode, ClaudeRoutePreset,
 };
-pub use models::{default_models, models_for_instance, resolve_model_id, with_default};
+pub use models::{resolve_model_id, with_default};
 pub use options::{
     compact_args, compact_env, compact_settings, ClaudeCompactSettings, ClaudeLaunchOptions,
     CompactIdleStrategy, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN,

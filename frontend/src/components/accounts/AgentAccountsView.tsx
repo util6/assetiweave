@@ -151,8 +151,8 @@ export function AgentAccountsView({
     statuses.isLoading || instances.isLoading || runtimes.isLoading;
   const loadError = statuses.error ?? instances.error ?? runtimes.error;
 
-  const brandItems: PillTabItem<AccountBrandFilter>[] = accountBrandFilters()
-    .map((item) => ({
+  const brandItems: PillTabItem<AccountBrandFilter>[] =
+    accountBrandFilters().map((item) => ({
       id: item.id,
       label: item.label,
       count:
@@ -161,8 +161,8 @@ export function AgentAccountsView({
           : visibleRows.filter((row) => row.brand === item.id).length,
     }));
 
-  const statusItems: PillTabItem<AccountStatusFilter>[] = accountStatusFilters()
-    .map((item) => ({ id: item.id, label: item.label }));
+  const statusItems: PillTabItem<AccountStatusFilter>[] =
+    accountStatusFilters().map((item) => ({ id: item.id, label: item.label }));
 
   const dialogRow = dialog
     ? (rows.find((row) => row.instanceId === dialog.instanceId) ?? null)
@@ -231,13 +231,19 @@ export function AgentAccountsView({
                 {viewMode === "grid" ? (
                   <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
                     {group.rows.map((row) => (
-                      <AccountGridCard key={row.instanceId} {...itemProps(row)} />
+                      <AccountGridCard
+                        key={row.instanceId}
+                        {...itemProps(row)}
+                      />
                     ))}
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {group.rows.map((row) => (
-                      <AccountListRow key={row.instanceId} {...itemProps(row)} />
+                      <AccountListRow
+                        key={row.instanceId}
+                        {...itemProps(row)}
+                      />
                     ))}
                   </div>
                 )}
@@ -249,6 +255,7 @@ export function AgentAccountsView({
 
       {dialogRow && dialog?.kind === "models" ? (
         <AccountModelsDialog
+          activeProbeTask={actions.nonVerifyTaskFor(dialogRow.instanceId)}
           busy={actions.busy.isMutating(dialogRow.instanceId)}
           onClose={() => setDialog(null)}
           onProbe={() => void actions.probe(dialogRow.instanceId)}
@@ -269,6 +276,10 @@ export function AgentAccountsView({
           }
           onVerifyModel={(model) =>
             void actions.verifyModel(dialogRow.instanceId, model)
+          }
+          probing={
+            actions.busy.isProbing(dialogRow.instanceId) ||
+            Boolean(actions.nonVerifyTaskFor(dialogRow.instanceId))
           }
           row={dialogRow}
           verificationResult={actions.verificationResultFor(
@@ -310,9 +321,7 @@ export function AgentAccountsView({
       ) : null}
 
       <ConfirmDialog
-        busy={
-          deleteTarget !== null && actions.busy.isDeleting(deleteTarget)
-        }
+        busy={deleteTarget !== null && actions.busy.isDeleting(deleteTarget)}
         confirmLabel="确认删除"
         layer="top"
         message="将物理删除该受管账号及其已存凭据，操作不可撤销。本机默认槽位不会被删除，控制面会直接拒绝。"

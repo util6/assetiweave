@@ -507,7 +507,9 @@ impl ProviderAdapter for AntigravityDriver {
                 Some("Sign in with Google to use Antigravity.".to_string()),
             )
         } else {
-            (ProviderHealthState::Ready, None, None)
+            // Passive probe never performs a live handshake, so presence of a local token file
+            // is unverified (`Warning`) rather than proven `Ready`.
+            (ProviderHealthState::Warning, None, None)
         };
         if !installed && message.is_none() {
             message = Some("The Antigravity runtime is not installed.".to_string());
@@ -526,7 +528,7 @@ impl ProviderAdapter for AntigravityDriver {
             probed_version: None,
             capabilities,
             models: Vec::new(),
-            models_retained: true,
+            models_retained: false,
             usage_limits: None,
             checked_at: Utc::now(),
             error_code,
@@ -541,6 +543,9 @@ impl ProviderAdapter for AntigravityDriver {
                 // model, so the instance is not ready. Passive probes stay untouched.
                 Ok(outcome) if outcome.models.is_empty() => {
                     snapshot.models.clear();
+                    snapshot.models_retained = false;
+                    snapshot.capabilities.probe_state =
+                        agent_contracts::CapabilityProbeState::Unprobed;
                     snapshot.state = ProviderHealthState::Error;
                     snapshot.available = false;
                     snapshot.error_code = Some("model_catalog_empty".to_string());
@@ -552,6 +557,8 @@ impl ProviderAdapter for AntigravityDriver {
                 }
                 Ok(outcome) => {
                     snapshot.models = outcome.models;
+                    snapshot.models_retained = false;
+                    snapshot.auth_status = ProviderAuthStatus::Authenticated;
                     snapshot.capabilities = self
                         .capabilities_from_handshake(&auth, &outcome.handshake.agent_capabilities);
                     snapshot.probed_version = outcome
@@ -564,9 +571,23 @@ impl ProviderAdapter for AntigravityDriver {
                     snapshot.message = None;
                 }
                 Err(error) => {
+                    let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
+                        || matches!(
+                            crate::core::classify_failure(error.to_string()),
+                            ProviderError::AuthRequired { .. }
+                        );
+                    snapshot.models.clear();
+                    snapshot.models_retained = false;
+                    snapshot.capabilities.probe_state =
+                        agent_contracts::CapabilityProbeState::Unprobed;
+                    if is_auth_error {
+                        snapshot.auth_status = ProviderAuthStatus::Unauthenticated;
+                        snapshot.error_code = Some("auth_required".to_string());
+                    } else {
+                        snapshot.error_code = Some(error.error_code().to_string());
+                    }
                     snapshot.state = ProviderHealthState::Error;
                     snapshot.available = false;
-                    snapshot.error_code = Some(error.error_code().to_string());
                     snapshot.message = Some(error.to_string());
                 }
             }

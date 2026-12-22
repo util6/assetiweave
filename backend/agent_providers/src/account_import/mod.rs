@@ -217,7 +217,42 @@ impl ExternalAccountCandidate {
         config.storage_layout = StorageLayout::AuthOverlay;
         config.import_source = Some(self.import_source());
         self.fold_claude_api_key_overlay(&mut config);
+        self.fold_codebuddy_auth_token(&mut config);
         config
+    }
+
+    /// Declares a sensitive `CODEBUDDY_AUTH_TOKEN` override (no plaintext value) when an
+    /// imported CodeBuddy secret carries an access token or API key.
+    fn fold_codebuddy_auth_token(&self, config: &mut ProviderInstanceConfig) {
+        if self.driver != DriverKind::CodeBuddy {
+            return;
+        }
+        let Some(secret) = self.secret.as_ref() else {
+            return;
+        };
+        let has_token = ["access_token", "accessToken", "api_key", "apiKey"]
+            .iter()
+            .any(|key| {
+                secret
+                    .get(*key)
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty())
+            });
+        if !has_token {
+            return;
+        }
+        if !config
+            .env_overrides
+            .iter()
+            .any(|var| var.name.eq_ignore_ascii_case("CODEBUDDY_AUTH_TOKEN"))
+        {
+            config.env_overrides.push(ProviderEnvVar {
+                name: "CODEBUDDY_AUTH_TOKEN".to_string(),
+                value: String::new(),
+                sensitive: true,
+                secret_ref: Some("CODEBUDDY_AUTH_TOKEN".to_string()),
+            });
+        }
     }
 
     /// The provenance string this candidate persists: `<adapter_id>:<engine>:<fingerprint>`.

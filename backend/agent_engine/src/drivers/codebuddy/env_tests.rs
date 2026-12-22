@@ -194,3 +194,59 @@ fn host_home_is_never_rewritten() {
     assert!(!env.contains_key("XDG_CONFIG_HOME"));
     assert!(!env.contains_key("XDG_DATA_HOME"));
 }
+
+#[test]
+fn overlay_auth_json_token_is_used_when_env_override_is_absent() {
+    let home = tempfile::tempdir().expect("home");
+    let cfg = config("alpha");
+    let resolved = layout(&cfg, home.path());
+    std::fs::create_dir_all(&resolved.overlay_dir).expect("overlay");
+    std::fs::write(
+        resolved.overlay_dir.join("auth.json"),
+        r#"{"access_token":"from-auth-json","region":"china"}"#,
+    )
+    .expect("auth.json");
+
+    let mut env = host();
+    apply_codebuddy_environment(&mut env, &cfg, &resolved);
+    assert_eq!(
+        env.get(AUTH_TOKEN_VAR).map(String::as_str),
+        Some("from-auth-json")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_overlay_auth_json_is_ignored() {
+    let home = tempfile::tempdir().expect("home");
+    let cfg = config("alpha");
+    let resolved = layout(&cfg, home.path());
+    std::fs::create_dir_all(&resolved.overlay_dir).expect("overlay");
+    let external = home.path().join("external-auth.json");
+    std::fs::write(&external, r#"{"access_token":"stolen"}"#).expect("external");
+    std::os::unix::fs::symlink(&external, resolved.overlay_dir.join("auth.json")).expect("link");
+
+    let mut env = host();
+    apply_codebuddy_environment(&mut env, &cfg, &resolved);
+    assert!(!env.contains_key(AUTH_TOKEN_VAR));
+}
+
+#[test]
+fn direct_mode_preserves_host_login_and_config_dir() {
+    let home = PathBuf::from("/Users/host");
+    let mut cfg = config("codebuddy");
+    cfg.storage_layout = agent_contracts::StorageLayout::NativePrimary;
+    cfg.region = Some("china".to_string());
+    let resolved = layout(&cfg, &home);
+    let mut env = BTreeMap::from([(AUTH_TOKEN_VAR.to_string(), "host-tok".to_string())]);
+    apply_codebuddy_environment(&mut env, &cfg, &resolved);
+    assert_eq!(
+        env.get(AUTH_TOKEN_VAR).map(String::as_str),
+        Some("host-tok")
+    );
+    assert!(!env.contains_key(CONFIG_DIR_VAR));
+    assert_eq!(
+        env.get(INTERNET_ENVIRONMENT_VAR).map(String::as_str),
+        Some(INTERNAL_ENDPOINT)
+    );
+}

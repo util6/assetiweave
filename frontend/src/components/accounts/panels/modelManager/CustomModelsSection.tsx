@@ -9,7 +9,7 @@ import {
 } from "./modelManagerDrafts";
 import type { ProviderCustomModelInput } from "../../../../types/agentProviders";
 
-/** 自定义补充模型维护：接入内置清单与动态发现之外的私有模型。 */
+/** 自定义补充模型维护：接入探活发现之外的私有模型。 */
 export function CustomModelsSection({
   busy,
   driver,
@@ -38,10 +38,7 @@ export function CustomModelsSection({
         <Button
           disabled={busy}
           onClick={() =>
-            onChange([
-              ...rows,
-              { key: nextKey(), slug: "", displayName: "" },
-            ])
+            onChange([...rows, { key: nextKey(), slug: "", displayName: "" }])
           }
           size="sm"
           variant="ghost"
@@ -51,7 +48,7 @@ export function CustomModelsSection({
         </Button>
       </div>
       <p className="mt-1 text-label-caps text-on-surface-variant">
-        接入内置清单与动态发现之外的私有模型：模型 Slug + 显示名称。
+        接入探活发现之外的私有模型：模型 Slug + 显示名称。
       </p>
       <div className="mt-2 flex flex-col gap-2">
         {rows.length === 0 ? (
@@ -94,7 +91,9 @@ export function CustomModelsSection({
               <Button
                 aria-label={`删除自定义模型 ${entry.slug || "未命名"}`}
                 disabled={busy}
-                onClick={() => onChange(rows.filter((row) => row.key !== entry.key))}
+                onClick={() =>
+                  onChange(rows.filter((row) => row.key !== entry.key))
+                }
                 size="icon-sm"
                 variant="ghost"
               >

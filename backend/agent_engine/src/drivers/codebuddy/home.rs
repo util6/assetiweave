@@ -12,8 +12,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use agent_contracts::ProviderInstanceConfig;
+use agent_contracts::{ProviderInstanceConfig, StorageLayout};
 use thiserror::Error;
+
+/// Directory layout mode for a CodeBuddy account instance.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CodeBuddyHomeMode {
+    /// Reuse the machine's native `~/.codebuddy` directly without creating an overlay.
+    Direct,
+    /// Isolate credentials in a thin managed overlay backed by single-layer symlinks.
+    AuthOverlay,
+}
 
 /// Native entries a thin overlay projects back to the vendor directory.
 pub const PROJECTED_NATIVE_ENTRIES: [&str; 2] = ["projects", "skills"];
@@ -24,9 +33,11 @@ pub const PRIVATE_ENTRY_NAMES: [&str; 2] = ["auth.json", ".credentials.json"];
 /// Resolved directory layout for one CodeBuddy account instance.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CodeBuddyHomeLayout {
+    /// Whether this instance runs directly on the native home or through an auth overlay.
+    pub mode: CodeBuddyHomeMode,
     /// The vendor's own configuration directory (sessions and mounted Skills live here).
     pub native_config_dir: PathBuf,
-    /// The thin overlay handed to the child as `CODEBUDDY_CONFIG_DIR`.
+    /// The thin overlay handed to the child as `CODEBUDDY_CONFIG_DIR` in [`CodeBuddyHomeMode::AuthOverlay`].
     pub overlay_dir: PathBuf,
     /// Identity shared by instances that can switch accounts in place.
     pub continuation_key: String,
@@ -129,20 +140,29 @@ pub fn resolve_codebuddy_home_layout(
         .map(|path| expand_portable_path(path.as_str(), host_home))
         .unwrap_or_else(|| host_home.join(".codebuddy"));
 
-    let overlay_dir = config
-        .isolated_dir
-        .as_ref()
-        .map(|path| expand_portable_path(path.as_str(), host_home))
-        .unwrap_or_else(|| {
-            host_home
-                .join(".assetiweave")
-                .join("local-data")
-                .join("provider-accounts")
-                .join("codebuddy")
-                .join(config.instance_id.as_str())
-        });
+    let mode = match config.storage_layout {
+        StorageLayout::NativePrimary => CodeBuddyHomeMode::Direct,
+        StorageLayout::AuthOverlay | StorageLayout::IsolatedData => CodeBuddyHomeMode::AuthOverlay,
+    };
+
+    let overlay_dir = match mode {
+        CodeBuddyHomeMode::Direct => native_config_dir.clone(),
+        CodeBuddyHomeMode::AuthOverlay => config
+            .isolated_dir
+            .as_ref()
+            .map(|path| expand_portable_path(path.as_str(), host_home))
+            .unwrap_or_else(|| {
+                host_home
+                    .join(".assetiweave")
+                    .join("local-data")
+                    .join("provider-accounts")
+                    .join("codebuddy")
+                    .join(config.instance_id.as_str())
+            }),
+    };
 
     CodeBuddyHomeLayout {
+        mode,
         continuation_key: format!("codebuddy:home:{}", native_config_dir.display()),
         native_config_dir,
         overlay_dir,
@@ -252,6 +272,9 @@ fn ensure_symlink(entry: &str, target: &Path, link: &Path) -> Result<(), CodeBud
 pub fn materialize_codebuddy_overlay(
     layout: &CodeBuddyHomeLayout,
 ) -> Result<(), CodeBuddyHomeError> {
+    if layout.mode == CodeBuddyHomeMode::Direct {
+        return Ok(());
+    }
     if layout.overlay_dir == layout.native_config_dir {
         return Err(CodeBuddyHomeError::PathConflict {
             native: layout.native_config_dir.clone(),

@@ -17,6 +17,7 @@ import {
   buildRuntimeRows,
   resolveDisplayDriver,
 } from "../runtime/runtimeModel";
+import { resolveAccountConnectivity } from "./accountConnectivity";
 
 /** 五大主力 Agent 的固定展示顺序。 */
 export const ACCOUNT_BRANDS = [
@@ -198,8 +199,8 @@ export function storageLayoutLabel(layout: ProviderStorageLayout): string {
   }
 }
 
-/** 全宽画布的状态筛选：全部 / 已启用 / 已探活。 */
-export type AccountStatusFilter = "all" | "enabled" | "probed";
+/** 全宽画布的状态筛选：全部 / 已启用 / 已探活 / 需处理。 */
+export type AccountStatusFilter = "all" | "enabled" | "probed" | "attention";
 
 export function accountStatusFilters(): {
   id: AccountStatusFilter;
@@ -209,6 +210,7 @@ export function accountStatusFilters(): {
     { id: "all", label: "全部" },
     { id: "enabled", label: "已启用" },
     { id: "probed", label: "已探活" },
+    { id: "attention", label: "需处理" },
   ];
 }
 
@@ -220,7 +222,9 @@ export type AccountViewMode = "grid" | "list";
  *
  * 缺字段一律按「未探活」处理 —— 宁可显示空态引导探活，也不把声明当成实测。
  */
-export function isAccountProbed(row: Pick<AccountRow, "capabilities">): boolean {
+export function isAccountProbed(
+  row: Pick<AccountRow, "capabilities">,
+): boolean {
   return (row.capabilities.probe_state ?? "unprobed") !== "unprobed";
 }
 
@@ -232,9 +236,11 @@ export function isAccountProbed(row: Pick<AccountRow, "capabilities">): boolean 
 export function matchesAccountQuery(row: AccountRow, query: string): boolean {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return true;
-  return [row.displayName, row.accountIdentifier ?? "", row.planLabel ?? ""].some(
-    (field) => field.toLowerCase().includes(normalized),
-  );
+  return [
+    row.displayName,
+    row.accountIdentifier ?? "",
+    row.planLabel ?? "",
+  ].some((field) => field.toLowerCase().includes(normalized));
 }
 
 export interface AccountListFilter {
@@ -251,6 +257,14 @@ export function filterAccountRows(
     if (!matchesAccountQuery(row, filter.query)) return false;
     if (filter.status === "enabled") return row.enabled;
     if (filter.status === "probed") return isAccountProbed(row);
+    if (filter.status === "attention") {
+      const status = resolveAccountConnectivity(row).status;
+      return (
+        status === "unverified" ||
+        status === "auth_required" ||
+        status === "error"
+      );
+    }
     return true;
   });
 }

@@ -150,17 +150,63 @@ pub fn prepare_profile(
     super::overlay::materialize_antigravity_overlay(native_home, &profile.gemini_home)?;
     ensure_private_directory(&profile.temp_directory)?;
     write_private_file(&profile.settings_path, &auth.profile_settings_json())?;
+    mirror_standalone_cli_token(&profile)?;
     Ok(profile)
+}
+
+/// Self-heals imported overlays that only wrote `antigravity-acp/antigravity-oauth-token`
+/// by mirroring a normalized `jetski-standalone-oauth-token` at `GEMINI_HOME`.
+fn mirror_standalone_cli_token(profile: &AntigravityProfile) -> Result<(), ProviderError> {
+    let standalone = profile.gemini_home.join("jetski-standalone-oauth-token");
+    if fs::symlink_metadata(&standalone).is_ok() {
+        return Ok(());
+    }
+    let Ok(meta) = fs::symlink_metadata(&profile.cli_token_path) else {
+        return Ok(());
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Ok(());
+    }
+    let Ok(bytes) = fs::read(&profile.cli_token_path) else {
+        return Ok(());
+    };
+    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Ok(());
+    };
+    let Some(root) = value.as_object_mut() else {
+        return Ok(());
+    };
+    if let Some(token) = root
+        .get_mut("token")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        token
+            .entry("token_type".to_string())
+            .or_insert_with(|| serde_json::Value::String("Bearer".to_string()));
+    } else {
+        return Ok(());
+    }
+    root.entry("auth_method".to_string())
+        .or_insert_with(|| serde_json::Value::String("oauth-personal".to_string()));
+    if let Ok(rendered) = serde_json::to_string_pretty(&value) {
+        write_private_file(&standalone, &rendered)?;
+    }
+    Ok(())
 }
 
 /// Returns true when the profile holds a saved Google/CLI sign-in.
 ///
 /// Besides the ACP token files, the CLI keeps its Google OAuth material directly in the Gemini
-/// home (`oauth_creds.json`, `google_accounts.json`). A native-primary profile therefore counts
-/// as signed in when the host CLI is, without copying or rewriting any credential.
+/// home (`oauth_creds.json`, `google_accounts.json`, `jetski-standalone-oauth-token`). A
+/// native-primary profile therefore counts as signed in when the host CLI is, without copying or
+/// rewriting any credential.
 pub fn has_saved_sign_in(profile: &AntigravityProfile) -> bool {
     profile.token_path.is_file()
         || profile.cli_token_path.is_file()
+        || profile
+            .gemini_home
+            .join("jetski-standalone-oauth-token")
+            .is_file()
         || profile.gemini_home.join("oauth_creds.json").is_file()
         || profile.gemini_home.join("google_accounts.json").is_file()
 }

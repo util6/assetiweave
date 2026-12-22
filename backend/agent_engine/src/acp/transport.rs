@@ -242,6 +242,7 @@ pub async fn spawn_process_transport(
             match lines.next_line().await {
                 Ok(Some(line)) => {
                     reader_logger.log(Direction::Incoming, &line);
+                    let line = normalize_incoming_acp_frame(&line);
                     if in_tx.unbounded_send(Ok(line)).is_err() {
                         break;
                     }
@@ -313,6 +314,157 @@ pub async fn spawn_process_transport(
             stderr_tail,
         },
     ))
+}
+
+/// Projects ACP `models.availableModels` / `availableModels` onto standard `configOptions`
+/// before frames reach the strongly typed SDK deserializer.
+///
+/// Some ACP agents report their live model catalog in `result.models.availableModels`
+/// (with `currentModelId`) instead of `result.configOptions`. Projecting it lossless into a
+/// `category: "model"` select option lets every ACP driver discover real models without any
+/// static fallback list. Existing `configOptions` model selectors are never overwritten.
+pub(crate) fn normalize_incoming_acp_frame(line: &str) -> String {
+    if !line.contains("sessionId")
+        || (!line.contains("availableModels") && !line.contains("available_models"))
+    {
+        return line.to_string();
+    }
+    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(line) else {
+        return line.to_string();
+    };
+    let Some(result) = root
+        .get_mut("result")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return line.to_string();
+    };
+    if !result.contains_key("sessionId") {
+        return line.to_string();
+    }
+    let has_model_option = result
+        .get("configOptions")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|options| {
+            options.iter().any(|option| {
+                option.get("id").and_then(serde_json::Value::as_str) == Some("model")
+                    || option.get("category").and_then(serde_json::Value::as_str) == Some("model")
+            })
+        });
+    if has_model_option {
+        return line.to_string();
+    }
+
+    let models_obj = result.get("models");
+    let raw_models = models_obj
+        .and_then(|models| {
+            models
+                .get("availableModels")
+                .or_else(|| models.get("available_models"))
+        })
+        .or_else(|| {
+            result
+                .get("availableModels")
+                .or_else(|| result.get("available_models"))
+        })
+        .and_then(serde_json::Value::as_array);
+    let Some(raw_models) = raw_models else {
+        return line.to_string();
+    };
+
+    let mut options = Vec::with_capacity(raw_models.len());
+    for entry in raw_models {
+        if let Some(id) = entry.as_str().map(str::trim).filter(|id| !id.is_empty()) {
+            options.push(serde_json::json!({
+                "value": id,
+                "name": id,
+            }));
+            continue;
+        }
+        let Some(value) = ["modelId", "id", "value"]
+            .iter()
+            .find_map(|key| entry.get(*key).and_then(serde_json::Value::as_str))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            continue;
+        };
+        let name = ["name", "label"]
+            .iter()
+            .find_map(|key| entry.get(*key).and_then(serde_json::Value::as_str))
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(value);
+        let mut projected = serde_json::Map::new();
+        projected.insert(
+            "value".to_string(),
+            serde_json::Value::String(value.to_string()),
+        );
+        projected.insert(
+            "name".to_string(),
+            serde_json::Value::String(name.to_string()),
+        );
+        if let Some(description) = entry
+            .get("description")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|desc| !desc.is_empty())
+        {
+            projected.insert(
+                "description".to_string(),
+                serde_json::Value::String(description.to_string()),
+            );
+        }
+        options.push(serde_json::Value::Object(projected));
+    }
+    if options.is_empty() {
+        return line.to_string();
+    }
+
+    let current_value = models_obj
+        .and_then(|models| {
+            models
+                .get("currentModelId")
+                .or_else(|| models.get("current_model_id"))
+        })
+        .or_else(|| {
+            result
+                .get("currentModelId")
+                .or_else(|| result.get("current_model_id"))
+        })
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            options
+                .first()
+                .and_then(|opt| opt.get("value"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+
+    let model_select = serde_json::json!({
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": current_value,
+        "options": options,
+    });
+    match result
+        .get_mut("configOptions")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        Some(existing) => existing.push(model_select),
+        None => {
+            result.insert(
+                "configOptions".to_string(),
+                serde_json::json!([model_select]),
+            );
+        }
+    }
+    serde_json::to_string(&root).unwrap_or_else(|_| line.to_string())
 }
 
 /// Maps a failed child exit to a structured provider error.

@@ -81,6 +81,7 @@ async fn refresh_merges_discovered_manifest_and_custom_models_by_slug() {
 #[tokio::test]
 async fn discovery_failure_retains_last_valid_catalog_and_records_error_summary() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(Vec::new());
     adapter.set_discovered_models(vec![model("dynamic-model")]);
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts.create_instance("codex-work", DriverKind::Codex).await;
@@ -123,6 +124,7 @@ async fn discovery_failure_retains_last_valid_catalog_and_records_error_summary(
 #[tokio::test]
 async fn empty_discovery_does_not_overwrite_the_retained_catalog() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(Vec::new());
     adapter.set_discovered_models(vec![model("dynamic-model")]);
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts.create_instance("codex-work", DriverKind::Codex).await;
@@ -160,6 +162,7 @@ async fn empty_discovery_does_not_overwrite_the_retained_catalog() {
 #[tokio::test]
 async fn probe_failure_keeps_previously_discovered_models() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(Vec::new());
     adapter.set_discovered_models(vec![model("dynamic-model")]);
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
     let record = ts.create_instance("codex-work", DriverKind::Codex).await;
@@ -191,6 +194,7 @@ async fn probe_failure_keeps_previously_discovered_models() {
 #[tokio::test]
 async fn concurrent_refreshes_coalesce_into_a_single_discovery() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(Vec::new());
     adapter.set_discovered_models(vec![model("dynamic-model")]);
     adapter.set_discover_delay(Duration::from_millis(300));
     let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
@@ -223,6 +227,7 @@ async fn concurrent_refreshes_coalesce_into_a_single_discovery() {
 #[tokio::test]
 async fn passive_hydrate_preserves_discovered_options_for_matching_manifest_slug() {
     let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(Vec::new());
     let mut dynamic = model("gpt-6-astra");
     dynamic.name = "GPT-6 Astra (Discovered)".to_string();
     dynamic.option_descriptors = vec![ProviderOptionDescriptor::Select {
@@ -645,4 +650,202 @@ async fn a_failed_handshake_leaves_the_previous_snapshot_untouched() {
         !reread.capabilities.probe_state.is_confirmed(),
         "a failed handshake must never confirm anything"
     );
+}
+
+#[tokio::test]
+async fn unprobed_snapshot_never_exposes_non_custom_models_on_hydrate() {
+    let ts = TestService::new().await;
+    let record = ts
+        .create_instance("codex-unprobed", DriverKind::Codex)
+        .await;
+    let mut snapshot = confirmed_snapshot(&record.config.instance_id, DriverKind::Codex, "1.0.0");
+    snapshot.capabilities.probe_state = agent_contracts::CapabilityProbeState::Unprobed;
+    snapshot.models = vec![model("stale-static-model"), custom_model("user-custom")];
+    snapshot.models_retained = true;
+    ts.service
+        .repository
+        .upsert_status(&snapshot)
+        .await
+        .expect("seed unprobed snapshot");
+
+    let hydrated = ts
+        .service
+        .status_snapshot(&record.config.instance_id)
+        .await
+        .expect("hydrate");
+    assert_eq!(slugs(&hydrated), vec!["user-custom"]);
+    assert!(!hydrated.models_retained);
+}
+
+#[tokio::test]
+async fn refresh_skips_redundant_discover_models_when_active_probe_returned_models() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(vec![model("live-from-probe")]);
+    adapter.set_discovered_models(vec![model("should-not-be-called")]);
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+
+    let snapshot = ts
+        .service
+        .refresh_status(&record.config.instance_id, None)
+        .await
+        .expect("refresh");
+
+    assert_eq!(adapter.discovery_count(), 0);
+    assert_eq!(slugs(&snapshot), vec!["live-from-probe"]);
+    assert!(!snapshot.models_retained);
+}
+
+#[tokio::test]
+async fn refresh_short_circuits_when_active_probe_returns_error_snapshot() {
+    struct ErrorSnapshotAdapter {
+        discover_calls: std::sync::atomic::AtomicUsize,
+        usage_calls: std::sync::atomic::AtomicUsize,
+        return_error: std::sync::atomic::AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl agent_contracts::ProviderAdapter for ErrorSnapshotAdapter {
+        fn driver_kind(&self) -> DriverKind {
+            DriverKind::Codex
+        }
+
+        async fn capabilities(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<agent_contracts::ProviderCapabilities, ProviderError> {
+            Ok(agent_contracts::ProviderCapabilities::default())
+        }
+
+        async fn probe_status(
+            &self,
+            config: &agent_contracts::ProviderInstanceConfig,
+            _mode: agent_contracts::ProbeMode,
+        ) -> Result<agent_contracts::ProviderStatusSnapshot, ProviderError> {
+            let err = self.return_error.load(std::sync::atomic::Ordering::SeqCst);
+            Ok(agent_contracts::ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::Codex,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: !err,
+                state: if err {
+                    ProviderHealthState::Error
+                } else {
+                    ProviderHealthState::Ready
+                },
+                auth_status: if err {
+                    agent_contracts::ProviderAuthStatus::Unauthenticated
+                } else {
+                    agent_contracts::ProviderAuthStatus::Authenticated
+                },
+                account_identifier: None,
+                version: Some("1.0.0".to_string()),
+                probed_version: Some("1.0.0".to_string()),
+                capabilities: agent_contracts::ProviderCapabilities {
+                    probe_state: if err {
+                        agent_contracts::CapabilityProbeState::Unprobed
+                    } else {
+                        agent_contracts::CapabilityProbeState::Confirmed
+                    },
+                    ..agent_contracts::ProviderCapabilities::default()
+                },
+                models: if err {
+                    Vec::new()
+                } else {
+                    vec![model("live-model")]
+                },
+                models_retained: false,
+                usage_limits: None,
+                checked_at: chrono::Utc::now(),
+                error_code: err.then(|| "auth_required".to_string()),
+                message: err.then(|| "Authentication required".to_string()),
+            })
+        }
+
+        async fn discover_models(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+            self.discover_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(vec![model("must-not-run")])
+        }
+
+        async fn read_usage_limits(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+            _permit: agent_contracts::UsageReadPermit,
+        ) -> Result<Option<agent_contracts::UsageLimitsSnapshot>, ProviderError> {
+            self.usage_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        }
+
+        async fn open_session(
+            &self,
+            _input: agent_contracts::OpenSessionRequest,
+        ) -> Result<Box<dyn agent_contracts::ProviderSession>, ProviderError> {
+            Err(ProviderError::UnsupportedCapability {
+                capability: "session".to_string(),
+                message: "unused".to_string(),
+            })
+        }
+    }
+
+    let adapter = Arc::new(ErrorSnapshotAdapter {
+        discover_calls: std::sync::atomic::AtomicUsize::new(0),
+        usage_calls: std::sync::atomic::AtomicUsize::new(0),
+        return_error: std::sync::atomic::AtomicBool::new(false),
+    });
+    let ts = TestService::new().await;
+    ts.service.register_adapter(adapter.clone());
+    let record = ts.create_instance("codex-err", DriverKind::Codex).await;
+
+    ts.service
+        .refresh_status(&record.config.instance_id, None)
+        .await
+        .expect("initial live refresh");
+    adapter
+        .return_error
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let failed = ts
+        .service
+        .refresh_status(&record.config.instance_id, None)
+        .await
+        .expect("returns reconciled error snapshot");
+
+    assert_eq!(
+        adapter
+            .discover_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert_eq!(
+        adapter
+            .usage_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(failed.state, ProviderHealthState::Error);
+    assert_eq!(failed.error_code.as_deref(), Some("auth_required"));
+    assert_eq!(failed.message.as_deref(), Some("Authentication required"));
+    assert_eq!(
+        failed.auth_status,
+        agent_contracts::ProviderAuthStatus::Unauthenticated
+    );
+    assert!(failed.models_retained);
+    assert_eq!(slugs(&failed), vec!["live-model"]);
+
+    let hydrated = ts
+        .service
+        .status_snapshot(&record.config.instance_id)
+        .await
+        .expect("hydrate after failed refresh");
+    assert_eq!(hydrated.state, ProviderHealthState::Error);
+    assert_eq!(hydrated.error_code.as_deref(), Some("auth_required"));
+    assert!(hydrated.models_retained);
+    assert_eq!(slugs(&hydrated), vec!["live-model"]);
 }

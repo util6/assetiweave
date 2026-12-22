@@ -68,10 +68,16 @@ impl ProviderStatusCache {
             .enrich_models(&config.driver, cached.models.clone());
 
         if !config.enabled || cached.enabled != config.enabled {
+            let models = if cached.capabilities.probe_state == CapabilityProbeState::Unprobed {
+                models.into_iter().filter(|model| model.is_custom).collect()
+            } else {
+                models
+            };
             return ProviderStatusSnapshot {
                 display_name: config.display_name.clone(),
                 enabled: config.enabled,
                 models,
+                models_retained: false,
                 ..fallback
             };
         }
@@ -96,7 +102,8 @@ impl ProviderStatusCache {
             probed_version: cached.probed_version.clone(),
             capabilities: cached.capabilities.clone(),
             models_retained: cached.models_retained
-                || (cached.error_code.is_some() && !cached.models.is_empty()),
+                || (cached.error_code.is_some()
+                    && cached.models.iter().any(|model| !model.is_custom)),
             models,
             usage_limits: cached.usage_limits.clone(),
             checked_at: cached.checked_at,
@@ -110,6 +117,7 @@ impl ProviderStatusCache {
             &mut snapshot,
             runtime.and_then(|runtime| runtime.version.as_deref()),
         );
+        enforce_probed_model_truth(&mut snapshot);
         snapshot
     }
 
@@ -131,14 +139,10 @@ impl ProviderStatusCache {
         carry_capability_truth(&mut snapshot, cached.as_ref());
         let custom = custom_supplements(&snapshot, cached.as_ref());
         if snapshot.models.is_empty() {
-            if let Some(previous) = cached.as_ref() {
-                snapshot.models = previous
-                    .models
-                    .iter()
-                    .filter(|model| !model.is_custom)
-                    .cloned()
-                    .collect();
-            }
+            snapshot.models = retained_models_from_cache(cached.as_ref())
+                .into_iter()
+                .filter(|model| !model.is_custom)
+                .collect();
         }
         snapshot.models = merge_model_lists(snapshot.models, custom);
         self.normalize(instance, runtime, &mut snapshot);
@@ -171,7 +175,16 @@ impl ProviderStatusCache {
         let probe = adapter.probe_capabilities(config).await?;
 
         let mut snapshot = match cached {
-            Some(cached) => cached,
+            Some(cached) => {
+                let was_unprobed =
+                    cached.capabilities.probe_state == CapabilityProbeState::Unprobed;
+                let mut next = cached;
+                if was_unprobed {
+                    next.models.retain(|model| model.is_custom);
+                    next.models_retained = false;
+                }
+                next
+            }
             None => self.fallback_snapshot(instance, runtime),
         };
         snapshot.capabilities = probe.capabilities;
@@ -214,6 +227,30 @@ impl ProviderStatusCache {
             }
         };
 
+        let custom = custom_supplements(&snapshot, cached.as_ref());
+        // Short-circuit when the active probe already reported a failure snapshot: do not
+        // launch a second subprocess or overwrite the driver's original error code/message.
+        if !snapshot.available
+            || snapshot.state == ProviderHealthState::Error
+            || snapshot.error_code.is_some()
+        {
+            carry_capability_truth(&mut snapshot, cached.as_ref());
+            let retained = retained_models_from_cache(cached.as_ref());
+            snapshot.models = merge_model_lists(retained, custom);
+            snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
+            self.normalize(instance, runtime, &mut snapshot);
+            self.repository.upsert_status(&snapshot).await?;
+            if let Some(progress) = progress {
+                progress(crate::runtime::ProviderProgress {
+                    phase: "settled".to_string(),
+                    completed: 3,
+                    total: Some(3),
+                    message: None,
+                });
+            }
+            return Ok(snapshot);
+        }
+
         if let Some(progress) = progress {
             progress(crate::runtime::ProviderProgress {
                 phase: "models".to_string(),
@@ -222,20 +259,23 @@ impl ProviderStatusCache {
                 message: None,
             });
         }
-        let custom = custom_supplements(&snapshot, cached.as_ref());
-        match self.discover(adapter.as_ref(), config).await {
-            Ok(discovered) => {
-                snapshot.models = merge_model_lists(discovered, custom);
-                snapshot.models_retained = false;
-            }
-            Err(error) => {
-                let retained = cached
-                    .map(|snapshot| snapshot.models.clone())
-                    .unwrap_or_default();
-                snapshot.models = merge_model_lists(retained, custom);
-                snapshot.models_retained = !snapshot.models.is_empty();
-                snapshot.error_code = Some(error.error_code().to_string());
-                snapshot.message = Some(format!("model discovery failed: {error}"));
+        let probe_returned_models = snapshot.models.iter().any(|model| !model.is_custom);
+        if probe_returned_models {
+            snapshot.models = merge_model_lists(snapshot.models, custom);
+            snapshot.models_retained = false;
+        } else {
+            match self.discover(adapter.as_ref(), config).await {
+                Ok(discovered) => {
+                    snapshot.models = merge_model_lists(discovered, custom);
+                    snapshot.models_retained = false;
+                }
+                Err(error) => {
+                    let retained = retained_models_from_cache(cached.as_ref());
+                    snapshot.models = merge_model_lists(retained, custom);
+                    snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
+                    snapshot.error_code = Some(error.error_code().to_string());
+                    snapshot.message = Some(format!("model discovery failed: {error}"));
+                }
             }
         }
         if let Some(progress) = progress {
@@ -249,11 +289,13 @@ impl ProviderStatusCache {
         // A status refresh is an *automatic* quota context: it must never reach a driver
         // bound to `RefreshPolicy::ManualOnly`. Only the dedicated quota refresh path with
         // `UsageRefreshTrigger::Manual` may read such an account's quota.
-        if let Ok(Some(limits)) = adapter
-            .read_usage_limits_for(config, agent_contracts::UsageRefreshTrigger::Auto)
-            .await
-        {
-            snapshot.usage_limits = Some(limits);
+        if snapshot.available && snapshot.usage_limits.is_none() {
+            if let Ok(Some(limits)) = adapter
+                .read_usage_limits_for(config, agent_contracts::UsageRefreshTrigger::Auto)
+                .await
+            {
+                snapshot.usage_limits = Some(limits);
+            }
         }
 
         self.normalize(instance, runtime, &mut snapshot);
@@ -340,9 +382,8 @@ impl ProviderStatusCache {
         error: &ProviderError,
     ) -> ProviderStatusSnapshot {
         let mut snapshot = self.fallback_snapshot(instance, runtime);
-        let retained: Vec<_> = cached
-            .map(|cached| cached.models.clone())
-            .unwrap_or_default();
+        carry_capability_truth(&mut snapshot, cached);
+        let retained = retained_models_from_cache(cached);
         snapshot.models = self
             .manifest
             .enrich_models(&instance.config.driver, retained);
@@ -351,7 +392,7 @@ impl ProviderStatusCache {
         snapshot.error_code = Some(error.error_code().to_string());
         snapshot.message = Some(error.to_string());
         snapshot.checked_at = Utc::now();
-        snapshot.models_retained = !snapshot.models.is_empty();
+        snapshot.models_retained = snapshot.models.iter().any(|model| !model.is_custom);
         snapshot
     }
 
@@ -378,6 +419,7 @@ impl ProviderStatusCache {
             .and_then(|runtime| runtime.version.clone())
             .or_else(|| snapshot.version.clone());
         invalidate_stale_capability_truth(snapshot, detected.as_deref());
+        enforce_probed_model_truth(snapshot);
         if !config.enabled {
             snapshot.state = ProviderHealthState::Disabled;
             snapshot.available = false;
@@ -403,6 +445,34 @@ impl ProviderStatusCache {
         cached: Option<&ProviderStatusSnapshot>,
     ) -> Option<UsageLimitsSnapshot> {
         cached.and_then(|snapshot| snapshot.usage_limits.clone())
+    }
+}
+
+/// Returns models that may legitimately be retained from the previous cache row.
+///
+/// Only a snapshot that previously passed a probe/handshake may retain non-custom discovered
+/// models; an unprobed snapshot can only carry explicit user-added custom supplements.
+fn retained_models_from_cache(cached: Option<&ProviderStatusSnapshot>) -> Vec<ModelDescriptor> {
+    let Some(cached) = cached else {
+        return Vec::new();
+    };
+    if cached.capabilities.probe_state == CapabilityProbeState::Unprobed {
+        cached
+            .models
+            .iter()
+            .filter(|model| model.is_custom)
+            .cloned()
+            .collect()
+    } else {
+        cached.models.clone()
+    }
+}
+
+/// Hard invariant: an unprobed snapshot must never expose non-custom (static/legacy) models.
+fn enforce_probed_model_truth(snapshot: &mut ProviderStatusSnapshot) {
+    if snapshot.capabilities.probe_state == CapabilityProbeState::Unprobed {
+        snapshot.models.retain(|model| model.is_custom);
+        snapshot.models_retained = false;
     }
 }
 

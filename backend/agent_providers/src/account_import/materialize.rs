@@ -67,9 +67,20 @@ pub(crate) fn materialize_native_credential(
                     &to_bytes(&client)?,
                 )?);
             } else if let Some(token) = antigravity_cli_token(secret) {
+                let bytes = to_bytes(&token)?;
                 written.push(write_private_file(
                     &acp_dir.join("antigravity-oauth-token"),
-                    &to_bytes(&token)?,
+                    &bytes,
+                )?);
+                written.push(write_private_file(
+                    &overlay_dir.join("jetski-standalone-oauth-token"),
+                    &bytes,
+                )?);
+            }
+            if let Some(oauth_creds) = antigravity_oauth_creds(secret) {
+                written.push(write_private_file(
+                    &overlay_dir.join("oauth_creds.json"),
+                    &to_bytes(&oauth_creds)?,
                 )?);
             }
             written.push(write_private_file(
@@ -278,13 +289,21 @@ fn antigravity_oauth_client(secret: &Value) -> Option<Value> {
     Some(Value::Object(client))
 }
 
-/// The file-based fallback `AntigravityCliTokenFile` deserializes.
+/// The file-based fallback `AntigravityCliTokenFile` and `jetski-standalone-oauth-token` read.
 fn antigravity_cli_token(secret: &Value) -> Option<Value> {
     let access = pick(secret, &["access_token", "accessToken"])?;
     let mut token = Map::new();
     token.insert(
         "access_token".to_string(),
         Value::String(access.to_string()),
+    );
+    token.insert(
+        "token_type".to_string(),
+        Value::String(
+            pick(secret, &["token_type", "tokenType"])
+                .unwrap_or("Bearer")
+                .to_string(),
+        ),
     );
     if let Some(refresh) = pick(secret, &["refresh_token", "refreshToken"]) {
         token.insert(
@@ -300,6 +319,53 @@ fn antigravity_cli_token(secret: &Value) -> Option<Value> {
     }
     let mut root = Map::new();
     root.insert("token".to_string(), Value::Object(token));
+    root.insert(
+        "auth_method".to_string(),
+        Value::String("oauth-personal".to_string()),
+    );
+    if let Some(id_token) = pick(secret, &["id_token", "idToken"]) {
+        root.insert("id_token".to_string(), Value::String(id_token.to_string()));
+    }
+    if let Some(email) = pick(
+        secret,
+        &["id_token_email", "email", "account_email", "accountEmail"],
+    ) {
+        root.insert(
+            "id_token_email".to_string(),
+            Value::String(email.to_string()),
+        );
+    }
+    Some(Value::Object(root))
+}
+
+/// The `oauth_creds.json` shape used directly under `GEMINI_HOME`.
+fn antigravity_oauth_creds(secret: &Value) -> Option<Value> {
+    let access = pick(secret, &["access_token", "accessToken"])?;
+    let mut root = Map::new();
+    root.insert(
+        "access_token".to_string(),
+        Value::String(access.to_string()),
+    );
+    root.insert(
+        "token_type".to_string(),
+        Value::String(
+            pick(secret, &["token_type", "tokenType"])
+                .unwrap_or("Bearer")
+                .to_string(),
+        ),
+    );
+    if let Some(refresh) = pick(secret, &["refresh_token", "refreshToken"]) {
+        root.insert(
+            "refresh_token".to_string(),
+            Value::String(refresh.to_string()),
+        );
+    }
+    if let Some(millis) = expires_at_millis(secret) {
+        root.insert("expiry_date".to_string(), Value::from(millis));
+    }
+    if let Some(id_token) = pick(secret, &["id_token", "idToken"]) {
+        root.insert("id_token".to_string(), Value::String(id_token.to_string()));
+    }
     Some(Value::Object(root))
 }
 

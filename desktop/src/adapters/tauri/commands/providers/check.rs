@@ -11,7 +11,9 @@ use crate::backend::infrastructure::tasks::{
     TaskKind, TaskOutput, TaskSpec,
 };
 use agent_providers::runtime::{ProgressCallback, ProviderProgress};
-use agent_providers::{ProviderInstanceId, ProviderService, ProviderStatusSnapshot};
+use agent_providers::{
+    ProviderHealthState, ProviderInstanceId, ProviderService, ProviderStatusSnapshot,
+};
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -34,10 +36,12 @@ pub(super) fn task_view_from_handle<T>(
 
 /// Runs the two-stage ACP probe as an ADR-0017 pipeline body.
 ///
-/// Stage 1 (`PROVIDER_PROBE_CONNECT`) performs an active handshake probe (`probe_active`)
-/// to verify live reachability/auth; failures are recorded on the stage without aborting
-/// because stage 2 (`PROVIDER_PROBE_MODELS`) writes the reconciled snapshot (including
-/// retained cached models and usage). Task output returns only a compact summary JSON per ADR-0017.
+/// Stage 1 (`PROVIDER_PROBE_CONNECT`) performs a lightweight passive preflight (`probe_passive`)
+/// so the task checks installation/configuration without spawning a redundant active session.
+/// Stage 2 (`PROVIDER_PROBE_MODELS`) executes a single `refresh_status` call (which probes,
+/// discovers live models, and persists the reconciled snapshot). When the resulting snapshot is
+/// unavailable or carries an error, this task fails honestly so the user sees a real failure
+/// notification instead of a green completion toast.
 async fn run_provider_probe(
     provider: Arc<ProviderService>,
     instance_id: ProviderInstanceId,
@@ -57,17 +61,17 @@ async fn run_provider_probe(
     {
         let mut guard = cx.enter_stage(stages::PROVIDER_PROBE_CONNECT);
         guard.set_metadata(Some(stage_metadata.clone()));
-        guard.progress(0, Some(1), Some("握手连接探测".to_string()));
-        match provider.probe_active(&instance_id).await {
+        guard.progress(0, Some(1), Some("预检安装与配置".to_string()));
+        match provider.probe_passive(&instance_id).await {
             Ok(snapshot) => {
                 guard.record_metric("provider_installed", u64::from(snapshot.installed));
-                guard.progress(1, Some(1), Some("连接探测完成".to_string()));
+                guard.progress(1, Some(1), Some("预检完成".to_string()));
             }
             Err(error) => {
                 guard.progress(
                     1,
                     Some(1),
-                    Some(format!("连接探测异常：{}", error.user_message())),
+                    Some(format!("预检异常：{}", error.user_message())),
                 );
             }
         }
@@ -85,6 +89,21 @@ async fn run_provider_probe(
     let mut guard = cx.enter_stage(stages::PROVIDER_PROBE_MODELS);
     guard.set_metadata(Some(stage_metadata));
     match provider.refresh_status(&instance_id, Some(callback)).await {
+        Ok(snapshot)
+            if !snapshot.available
+                || snapshot.state == ProviderHealthState::Error
+                || snapshot.error_code.is_some() =>
+        {
+            let code = snapshot.error_code.as_deref().unwrap_or("probe_failed");
+            let detail = snapshot
+                .message
+                .as_deref()
+                .filter(|msg| !msg.trim().is_empty())
+                .unwrap_or("账号不可用或未能拉取实时模型列表");
+            let message = format!("[{code}] {detail}");
+            guard.record_failure("provider_probe_models", message.clone(), true);
+            Err(InfraError::external(message))
+        }
         Ok(snapshot) => Ok(snapshot),
         Err(error) => {
             let message = error.user_message();
@@ -99,7 +118,10 @@ fn probe_summary(snapshot: &ProviderStatusSnapshot) -> serde_json::Value {
         "instanceId": snapshot.instance_id.as_str(),
         "state": snapshot.state,
         "available": snapshot.available,
+        "authStatus": snapshot.auth_status,
+        "probeState": snapshot.capabilities.probe_state,
         "modelCount": snapshot.models.len(),
+        "modelsRetained": snapshot.models_retained,
         "errorCode": snapshot.error_code,
     })
 }
@@ -119,8 +141,8 @@ pub(crate) fn check_provider_runtime(
     let service = AppService::from_runtime(&state.runtime);
 
     let pipeline = PipelineDescriptor::builder()
-        .stage(stages::PROVIDER_PROBE_CONNECT, "握手连接探测")
-        .stage(stages::PROVIDER_PROBE_MODELS, "刷新动态模型")
+        .stage(stages::PROVIDER_PROBE_CONNECT, "预检安装与配置")
+        .stage(stages::PROVIDER_PROBE_MODELS, "探活并刷新实时模型")
         .build();
     let spec = TaskSpec::new(
         TaskKind::ProviderOps,
@@ -131,9 +153,10 @@ pub(crate) fn check_provider_runtime(
 
     let handle = service.spawn_pipeline_task(spec, move |cx| async move {
         let snapshot = run_provider_probe(provider, instance_id, cx).await?;
+        let discovered_count = snapshot.models.iter().filter(|m| !m.is_custom).count();
         Ok(TaskOutput::with_summary(
             probe_summary(&snapshot),
-            "运行时探活完成",
+            format!("探活成功，已刷新 {discovered_count} 个实时模型"),
         ))
     })?;
     task_view_from_handle(&state, handle)

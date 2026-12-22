@@ -600,12 +600,157 @@ async fn control_plane_pool_applies_compact_single_writer_budget_and_begin_immed
     .expect("insert inside tx");
     tx.commit().await.expect("commit tx");
 
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM provider_instances WHERE instance_id = 'tx-test'",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("verify row");
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM provider_instances WHERE instance_id = 'tx-test'")
+            .fetch_one(&pool)
+            .await
+            .expect("verify row");
     assert_eq!(count, 1);
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn m009_purges_unprobed_and_legacy_static_models_while_preserving_custom_and_live_rows() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .expect("raw pool");
+
+    for migration in MIGRATOR.iter().filter(|m| m.version < 20261221000001) {
+        sqlx::raw_sql(migration.sql.as_ref())
+            .execute(&pool)
+            .await
+            .expect("apply pre-m009 migration");
+    }
+
+    for (id, driver) in [
+        ("codex-unprobed", "codex"),
+        ("agy-legacy", "antigravity"),
+        ("agy-live", "antigravity"),
+        ("codex-live", "codex"),
+    ] {
+        sqlx::query(
+            "INSERT INTO provider_instances (
+                 instance_id, driver_kind, enabled, storage_layout, launch_args_json,
+                 env_overrides_json, created_at, updated_at
+             ) VALUES (?1, ?2, 1, 'auth_overlay', '[]', '[]', 'now', 'now')",
+        )
+        .bind(id)
+        .bind(driver)
+        .execute(&pool)
+        .await
+        .expect("insert instance");
+    }
+
+    let codex_unprobed = serde_json::json!({
+        "instance_id": "codex-unprobed",
+        "driver": "codex",
+        "capabilities": { "probe_state": "unprobed" },
+        "models_retained": false,
+        "models": [
+            { "slug": "gpt-6-astra", "name": "GPT-6 Astra", "is_custom": false },
+            { "slug": "my-private-model", "name": "Private", "is_custom": true }
+        ]
+    });
+    let agy_legacy = serde_json::json!({
+        "instance_id": "agy-legacy",
+        "driver": "antigravity",
+        "capabilities": { "probe_state": "confirmed" },
+        "models_retained": true,
+        "models": [
+            { "slug": "gemini-3.8-flash-high", "name": "Gemini 3.8 Flash (High)", "is_custom": false },
+            { "slug": "gemini-4-carbon", "name": "Gemini 4 Carbon", "is_custom": false },
+            { "slug": "agy-custom", "name": "Custom", "is_custom": true }
+        ]
+    });
+    let agy_live = serde_json::json!({
+        "instance_id": "agy-live",
+        "driver": "antigravity",
+        "capabilities": { "probe_state": "confirmed" },
+        "models_retained": false,
+        "models": [
+            { "slug": "gemini-4-neon", "name": "Gemini 4 Neon", "is_custom": false }
+        ]
+    });
+    let codex_live = serde_json::json!({
+        "instance_id": "codex-live",
+        "driver": "codex",
+        "capabilities": { "probe_state": "confirmed" },
+        "models_retained": true,
+        "models": [
+            { "slug": "live-codex-model", "name": "Live Codex", "is_custom": false }
+        ]
+    });
+
+    for (id, payload) in [
+        ("codex-unprobed", codex_unprobed),
+        ("agy-legacy", agy_legacy),
+        ("agy-live", agy_live),
+        ("codex-live", codex_live),
+    ] {
+        sqlx::query(
+            "INSERT INTO provider_status_cache (
+                 instance_id, snapshot_json, state, auth_status, checked_at
+             ) VALUES (?1, ?2, 'ready', 'authenticated', 'now')",
+        )
+        .bind(id)
+        .bind(payload.to_string())
+        .execute(&pool)
+        .await
+        .expect("insert status");
+    }
+
+    let m009 = MIGRATOR
+        .iter()
+        .find(|m| m.version == 20261221000001)
+        .expect("m009 exists");
+    sqlx::raw_sql(m009.sql.as_ref())
+        .execute(&pool)
+        .await
+        .expect("apply m009");
+
+    let fetch = |id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let raw: String = sqlx::query_scalar(
+                "SELECT snapshot_json FROM provider_status_cache WHERE instance_id = ?1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("fetch");
+            serde_json::from_str::<serde_json::Value>(&raw).expect("json")
+        }
+    };
+
+    let cu = fetch("codex-unprobed").await;
+    assert_eq!(cu["models"].as_array().unwrap().len(), 1);
+    assert_eq!(cu["models"][0]["slug"], "my-private-model");
+    assert_eq!(cu["models_retained"], false);
+
+    let al = fetch("agy-legacy").await;
+    assert_eq!(al["models"].as_array().unwrap().len(), 1);
+    assert_eq!(al["models"][0]["slug"], "agy-custom");
+    assert_eq!(al["models_retained"], false);
+    assert_eq!(al["capabilities"]["probe_state"], "unprobed");
+
+    let alive = fetch("agy-live").await;
+    assert_eq!(alive["models"].as_array().unwrap().len(), 1);
+    assert_eq!(alive["models"][0]["slug"], "gemini-4-neon");
+    assert_eq!(alive["capabilities"]["probe_state"], "confirmed");
+
+    let clive = fetch("codex-live").await;
+    assert_eq!(clive["models"].as_array().unwrap().len(), 1);
+    assert_eq!(clive["models"][0]["slug"], "live-codex-model");
+    assert_eq!(clive["models_retained"], true);
+
     pool.close().await;
 }

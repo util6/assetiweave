@@ -119,10 +119,18 @@ fn the_four_local_engines_each_have_a_path_candidate() {
 }
 
 #[test]
-fn opencode_is_recorded_with_its_acp_sub_command() {
+fn opencode_and_codebuddy_are_recorded_with_their_acp_flags() {
     assert_eq!(
         default_launch_args(&DriverKind::Custom(OPENCODE_AGENT_ID.to_string())),
         vec!["acp".to_string()]
+    );
+    assert_eq!(
+        default_launch_args(&DriverKind::CodeBuddy),
+        vec!["--acp".to_string()]
+    );
+    assert_eq!(
+        default_launch_args(&DriverKind::Custom("codebuddy-code".to_string())),
+        vec!["--acp".to_string()]
     );
     assert_eq!(
         default_launch_args(&DriverKind::Codex),

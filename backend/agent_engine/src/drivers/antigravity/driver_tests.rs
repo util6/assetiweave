@@ -294,8 +294,9 @@ async fn passive_probe_never_spawns_a_transport_and_tracks_saved_sign_in() {
         .probe_status(&config, ProbeMode::Passive)
         .await
         .expect("probe");
-    assert_eq!(status.state, ProviderHealthState::Ready);
+    assert_eq!(status.state, ProviderHealthState::Warning);
     assert_eq!(status.auth_status, ProviderAuthStatus::Authenticated);
+    assert!(!status.models_retained);
     assert!(status.error_code.is_none());
     assert_eq!(factory.spawns(), 0);
 }
@@ -374,12 +375,13 @@ async fn active_probe_marks_an_empty_model_catalog_as_error() {
         .contains("advertised no models"));
     assert!(status.models.is_empty());
 
-    // A passive probe never spawns the handshake and keeps the signed-in Ready answer.
+    // A passive probe never spawns the handshake, so it reports Warning (unverified) instead of Ready.
     let passive = driver
         .probe_status(&config, ProbeMode::Passive)
         .await
         .expect("passive probe");
-    assert_eq!(passive.state, ProviderHealthState::Ready);
+    assert_eq!(passive.state, ProviderHealthState::Warning);
+    assert!(!passive.models_retained);
 }
 
 #[tokio::test]

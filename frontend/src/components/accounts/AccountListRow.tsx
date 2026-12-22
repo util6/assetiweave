@@ -5,6 +5,7 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { authMethodLabel } from "./accountsModel";
 import { AccountAtomicActions } from "./AccountAtomicActions";
 import {
+  AccountConnectivityNote,
   AccountDefaultModelPill,
   AccountDialogEntries,
   AccountIdentityHeader,
@@ -39,6 +40,7 @@ export function AccountListRow({
     >
       <div className="min-w-0 flex-1">
         <AccountIdentityHeader row={row} size="sm" />
+        <AccountConnectivityNote compact row={row} />
       </div>
 
       <div className="flex min-w-0 items-center gap-1.5 text-label-caps text-on-surface-variant">

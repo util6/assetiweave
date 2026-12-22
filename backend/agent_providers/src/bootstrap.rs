@@ -49,6 +49,7 @@ pub const BUILTIN_PROVIDER_DRIVERS: [DriverKind; 3] = [
 pub fn local_runtime_drivers() -> Vec<DriverKind> {
     let mut drivers = BUILTIN_PROVIDER_DRIVERS.to_vec();
     drivers.push(DriverKind::OpenCode);
+    drivers.push(DriverKind::CodeBuddy);
     drivers
 }
 
@@ -83,7 +84,14 @@ where
             tracing::warn!(
                 action = "providers.bootstrap.ensure_local_instances",
                 error = %error,
-                "best-effort local runtime instance seeding failed during control-plane boot"
+                "best-effort local OpenCode instance seeding failed during control-plane boot"
+            );
+        }
+        if let Err(error) = service.ensure_local_codebuddy_instance().await {
+            tracing::warn!(
+                action = "providers.bootstrap.ensure_local_instances",
+                error = %error,
+                "best-effort local CodeBuddy instance seeding failed during control-plane boot"
             );
         }
     }
@@ -157,6 +165,44 @@ impl ProviderService {
         config.display_name = Some("OpenCode".to_string());
         config.storage_layout = StorageLayout::NativePrimary;
         config.driver_config = Some(serde_json::json!({ "agent": OPENCODE_AGENT_ID }));
+        self.create_instance(config, None).await?;
+        created.push(instance_id);
+        Ok(created)
+    }
+
+    /// Seeds the machine's native-primary CodeBuddy slot once the `codebuddy` runtime is
+    /// discovered on `PATH`.
+    ///
+    /// Imported CodeBuddy accounts are `AuthOverlay` instances, so we check specifically for a
+    /// `NativePrimary` slot (or the canonical `codebuddy` instance id) before creating one.
+    pub async fn ensure_local_codebuddy_instance(
+        &self,
+    ) -> Result<Vec<ProviderInstanceId>, ProviderServiceError> {
+        let mut created = Vec::new();
+        let codebuddy = DriverKind::CodeBuddy;
+        if self.repository().get_runtime(&codebuddy).await?.is_none() {
+            return Ok(created);
+        }
+        if self
+            .repository()
+            .find_native_primary_instance_id(&codebuddy)
+            .await?
+            .is_some()
+        {
+            return Ok(created);
+        }
+        let instance_id = default_instance_id(&codebuddy)?;
+        if self
+            .repository()
+            .get_instance(&instance_id)
+            .await?
+            .is_some()
+        {
+            return Ok(created);
+        }
+        let mut config = ProviderInstanceConfig::new(instance_id.clone(), codebuddy);
+        config.display_name = Some("CodeBuddy".to_string());
+        config.storage_layout = StorageLayout::NativePrimary;
         self.create_instance(config, None).await?;
         created.push(instance_id);
         Ok(created)

@@ -227,3 +227,35 @@ fn materializing_twice_is_idempotent() {
     materialize_antigravity_overlay(&native, &overlay).expect("second must be a no-op");
     assert!(is_symlink(&overlay.join("antigravity")));
 }
+
+#[cfg(unix)]
+#[test]
+fn newly_privatized_root_symlinks_to_native_home_are_healed() {
+    let dir = temp();
+    let native = dir.path().join("native");
+    let overlay = dir.path().join("overlay");
+    fs::create_dir_all(&native).expect("native");
+    fs::create_dir_all(&overlay).expect("overlay");
+    for name in [
+        "jetski-standalone-oauth-token",
+        "antigravity-unified-session",
+        "oauth_creds.json.bak",
+        "google_accounts.json.bak",
+    ] {
+        fs::write(native.join(name), "native-secret").expect("native secret");
+        std::os::unix::fs::symlink(native.join(name), overlay.join(name)).expect("legacy link");
+    }
+
+    materialize_antigravity_overlay(&native, &overlay).expect("heals legacy symlinks");
+    for name in [
+        "jetski-standalone-oauth-token",
+        "antigravity-unified-session",
+        "oauth_creds.json.bak",
+        "google_accounts.json.bak",
+    ] {
+        assert!(
+            !overlay.join(name).exists(),
+            "{name} symlink must be removed"
+        );
+    }
+}

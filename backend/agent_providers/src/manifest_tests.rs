@@ -20,22 +20,6 @@ fn bundled_manifest_exposes_offline_models_and_defaults() {
 }
 
 #[test]
-fn merge_keeps_fresh_models_first_and_fills_from_manifest() {
-    let store = ModelManifestStore::bundled();
-    let fresh = vec![
-        crate::test_support::model("gpt-6-astra"),
-        crate::test_support::model("custom-fast"),
-    ];
-    let merged = store.merge_models(&DriverKind::Codex, fresh);
-    assert_eq!(merged[0].slug, "gpt-6-astra");
-    assert_eq!(merged[1].slug, "custom-fast");
-    assert!(merged.iter().any(|model| model.slug == "gpt-6-sol"));
-    let slugs: Vec<_> = merged.iter().map(|model| model.slug.as_str()).collect();
-    let unique: std::collections::HashSet<_> = slugs.iter().collect();
-    assert_eq!(unique.len(), slugs.len());
-}
-
-#[test]
 fn enrich_models_only_hydrates_existing_slugs_without_injecting_static_entries() {
     let store = ModelManifestStore::bundled();
     let mut sparse = crate::test_support::model("gpt-6-astra");

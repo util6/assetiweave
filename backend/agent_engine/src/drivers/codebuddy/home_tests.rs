@@ -156,6 +156,7 @@ fn the_overlay_is_private_and_the_native_config_dir_is_left_alone() {
     std::fs::set_permissions(&native, std::fs::Permissions::from_mode(0o755)).expect("native mode");
 
     let layout = CodeBuddyHomeLayout {
+        mode: CodeBuddyHomeMode::AuthOverlay,
         native_config_dir: native.clone(),
         overlay_dir: overlay.clone(),
         continuation_key: "codebuddy:home:test".to_string(),
@@ -192,6 +193,7 @@ fn an_overlay_replaced_by_a_link_is_refused() {
     std::os::unix::fs::symlink(&elsewhere, &overlay).expect("plant link");
 
     let layout = CodeBuddyHomeLayout {
+        mode: CodeBuddyHomeMode::AuthOverlay,
         native_config_dir: native,
         overlay_dir: overlay,
         continuation_key: "codebuddy:home:test".to_string(),
@@ -202,4 +204,16 @@ fn an_overlay_replaced_by_a_link_is_refused() {
         matches!(error, CodeBuddyHomeError::ManagedDirectoryNotPrivate { .. }),
         "unexpected error: {error:?}"
     );
+}
+
+#[test]
+fn native_primary_uses_direct_mode_and_skips_overlay_materialization() {
+    let home = host_home();
+    let mut cfg = config("codebuddy");
+    cfg.storage_layout = StorageLayout::NativePrimary;
+    let layout = resolve_codebuddy_home_layout(&cfg, home.path());
+    assert_eq!(layout.mode, CodeBuddyHomeMode::Direct);
+    assert_eq!(layout.overlay_dir, layout.native_config_dir);
+    materialize_codebuddy_overlay(&layout).expect("direct mode is a no-op");
+    assert!(!layout.native_config_dir.exists());
 }

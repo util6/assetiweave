@@ -108,12 +108,31 @@ describe("AccountModelManagerPanel", () => {
     cleanup();
   });
 
-  it("shows the unprobed empty state with an inline probe button and never a static fake list", () => {
+  it("shows the unprobed empty state with an inline probe button and never exposes stale non-custom models", () => {
     const onProbe = vi.fn();
     renderPanel(
       buildRow({
         capabilities: { probe_state: "unprobed" },
-        models: [],
+        models: [
+          {
+            slug: "stale-static-model",
+            name: "Stale Static Model",
+            is_custom: false,
+            is_default: false,
+            is_legacy: false,
+            supports_text_generation: true,
+            option_descriptors: [],
+          },
+          {
+            slug: "user-custom-model",
+            name: "User Custom",
+            is_custom: true,
+            is_default: false,
+            is_legacy: false,
+            supports_text_generation: true,
+            option_descriptors: [],
+          },
+        ],
         defaultModel: null,
       }),
       { onProbe },
@@ -122,8 +141,47 @@ describe("AccountModelManagerPanel", () => {
     expect(
       screen.getByText(/尚未探活：未探测账号不预置静态猜测模型/),
     ).toBeTruthy();
+    expect(screen.queryByText("stale-static-model")).toBeNull();
+    expect(screen.getByText("user-custom-model")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "立即探活" }));
     expect(onProbe).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "刷新模型列表" }));
+    expect(onProbe).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows stale-cache warning with error code and live truth indicator appropriately", () => {
+    const onProbe = vi.fn();
+    const { rerender } = renderPanel(
+      buildRow({
+        modelsRetained: true,
+        state: "error",
+        available: false,
+        authStatus: "unauthenticated",
+        errorCode: "auth_required",
+        message: "Authentication required",
+      }),
+      { onProbe },
+    );
+
+    expect(
+      screen.getByText("[auth_required] Authentication required"),
+    ).toBeTruthy();
+    expect(screen.getByText("当前列表为历史缓存，非实时模型")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重新刷新" }));
+    expect(onProbe).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "刷新模型列表" }));
+    expect(onProbe).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <AccountModelManagerPanel
+        busy={false}
+        onProbe={onProbe}
+        onSaveCustomModels={vi.fn()}
+        onSavePreferences={vi.fn()}
+        row={buildRow({ modelsRetained: false })}
+      />,
+    );
+    expect(screen.getByText(/ACP 实时真值 · 上次刷新/)).toBeTruthy();
   });
 
   it("marks the account default model and offers one-click default for the rest", () => {
@@ -131,7 +189,9 @@ describe("AccountModelManagerPanel", () => {
     renderPanel(buildRow(), { onSetDefaultModel });
 
     expect(screen.getByText("当前默认")).toBeTruthy();
-    const setDefaultButtons = screen.getAllByRole("button", { name: "设为默认" });
+    const setDefaultButtons = screen.getAllByRole("button", {
+      name: "设为默认",
+    });
     expect(setDefaultButtons).toHaveLength(1);
     fireEvent.click(setDefaultButtons[0]!);
     expect(onSetDefaultModel).toHaveBeenCalledWith("gpt-6-mini");

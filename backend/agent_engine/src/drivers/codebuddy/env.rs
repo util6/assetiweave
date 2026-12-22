@@ -12,10 +12,11 @@
 //!    an international account onto the domestic endpoint.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use agent_contracts::ProviderInstanceConfig;
 
-use super::home::CodeBuddyHomeLayout;
+use super::home::{CodeBuddyHomeLayout, CodeBuddyHomeMode};
 
 /// In-memory token variable the child authenticates with.
 pub const AUTH_TOKEN_VAR: &str = "CODEBUDDY_AUTH_TOKEN";
@@ -94,12 +95,45 @@ pub fn instance_auth_token(config: &ProviderInstanceConfig) -> Option<&str> {
         .filter(|value| !value.trim().is_empty())
 }
 
+/// Reads an imported token from the overlay's private `auth.json` when no in-memory env
+/// override was provided. Symlinks and non-regular files are rejected.
+fn overlay_auth_json_token(overlay_dir: &Path) -> Option<String> {
+    let auth_path = overlay_dir.join("auth.json");
+    let metadata = std::fs::symlink_metadata(&auth_path).ok()?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(&auth_path).ok()?;
+    let value = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+    ["access_token", "accessToken", "api_key", "apiKey"]
+        .iter()
+        .find_map(|key| value.get(*key).and_then(serde_json::Value::as_str))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+}
+
 /// Applies the full CodeBuddy environment policy in place.
 pub fn apply_codebuddy_environment(
     env: &mut BTreeMap<String, String>,
     config: &ProviderInstanceConfig,
     layout: &CodeBuddyHomeLayout,
 ) {
+    if layout.mode == CodeBuddyHomeMode::Direct {
+        // Native-primary slot keeps the host's own sign-in untouched; only apply explicit region
+        // switching or explicit instance token overrides.
+        if let Some(token) = instance_auth_token(config) {
+            env.insert(AUTH_TOKEN_VAR.to_string(), token.to_string());
+        }
+        if CodeBuddyRegion::from_config(config) == CodeBuddyRegion::China {
+            env.insert(
+                INTERNET_ENVIRONMENT_VAR.to_string(),
+                INTERNAL_ENDPOINT.to_string(),
+            );
+        }
+        return;
+    }
+
     // 1. Strip legacy external token descriptors and the host's own token copy.
     let stale: Vec<String> = env
         .keys()
@@ -114,9 +148,12 @@ pub fn apply_codebuddy_environment(
         env.remove(&name);
     }
 
-    // 2. Inject the instance's own in-memory token.
-    if let Some(token) = instance_auth_token(config) {
-        env.insert(AUTH_TOKEN_VAR.to_string(), token.to_string());
+    // 2. Inject the instance's own token (in-memory env override first, then private auth.json).
+    let token = instance_auth_token(config)
+        .map(str::to_string)
+        .or_else(|| overlay_auth_json_token(&layout.overlay_dir));
+    if let Some(token) = token {
+        env.insert(AUTH_TOKEN_VAR.to_string(), token);
     }
 
     // 3. Region switch: injected for China, explicitly absent otherwise.
