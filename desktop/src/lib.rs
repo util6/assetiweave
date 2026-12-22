@@ -5,7 +5,6 @@ mod state_invalidation;
 pub use asset_core as backend;
 #[cfg(test)]
 use memory_recall_mcp::memory_recall_mcp_tools_result;
-pub use memory_recall_mcp::run_memory_recall_mcp_stdio;
 
 use crate::{
     adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState},
@@ -91,6 +90,28 @@ where
 
 pub fn has_memory_recall_mcp_stdio_arg() -> bool {
     std::env::args().any(|argument| argument == "--memory-recall-mcp-stdio")
+}
+
+pub fn run_memory_recall_mcp_stdio() {
+    let _logging_guard = init_app_logging();
+    let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(error) => {
+            eprintln!("failed to initialize Memory Recall MCP async runtime: {error}");
+            drop(_logging_guard);
+            std::process::exit(1);
+        }
+    };
+    if let Err(error) =
+        tokio_runtime.block_on(memory_recall_mcp::run_memory_recall_mcp_stdio_async())
+    {
+        eprintln!("Memory Recall MCP bridge stopped: {error}");
+        drop(_logging_guard);
+        std::process::exit(1);
+    }
 }
 
 fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), String> {

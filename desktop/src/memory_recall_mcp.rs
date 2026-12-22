@@ -2,69 +2,35 @@
 
 use crate::backend;
 use crate::backend::infrastructure::path_utils::app_db_path;
-use crate::init_app_logging;
 
 /// Runs the session-scoped read-only MCP bridge for Recall Agents.
 /// The bridge intentionally exposes search and locator reads only; mutation
 /// commands are not part of this protocol surface.
-pub fn run_memory_recall_mcp_stdio() {
-    let _logging_guard = init_app_logging();
-    let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(error) => {
-            eprintln!("failed to initialize Memory Recall MCP async runtime: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let db_path = app_db_path();
-    let runtime = match db_path {
-        Ok(path) => {
-            match tokio_runtime.block_on(backend::application::AppService::bootstrap_runtime(
-                path,
-                backend::infrastructure::runtime::RuntimeRole::Cli,
-            )) {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    eprintln!("failed to initialize Memory Recall MCP runtime: {error}");
-                    drop(_logging_guard);
-                    std::process::exit(1);
-                }
-            }
-        }
-        Err(error) => {
-            eprintln!("failed to resolve Memory Recall MCP db path: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
+pub async fn run_memory_recall_mcp_stdio_async() -> Result<(), String> {
+    let db_path = app_db_path()
+        .map_err(|error| format!("failed to resolve Memory Recall MCP db path: {error}"))?;
+    let runtime = backend::application::AppService::bootstrap_runtime(
+        db_path,
+        backend::infrastructure::runtime::RuntimeRole::Cli,
+    )
+    .await
+    .map_err(|error| format!("failed to initialize Memory Recall MCP runtime: {error}"))?;
     let service = backend::application::AppService::from_runtime(&runtime);
     let session_id = std::env::var("ASSETIWEAVE_MEMORY_RECALL_SESSION_ID").unwrap_or_default();
     if session_id.trim().is_empty() {
-        eprintln!("Memory Recall MCP session is missing");
-        drop(_logging_guard);
-        std::process::exit(1);
+        return Err("Memory Recall MCP session is missing".to_string());
     }
-    if let Err(error) = run_memory_recall_mcp_loop(&tokio_runtime, &service, &session_id) {
-        eprintln!("Memory Recall MCP bridge stopped: {error}");
-        drop(_logging_guard);
-        std::process::exit(1);
-    }
+    run_memory_recall_mcp_loop(&service, &session_id).await
 }
 
-fn run_memory_recall_mcp_loop(
-    tokio_runtime: &tokio::runtime::Runtime,
+async fn run_memory_recall_mcp_loop(
     service: &backend::application::AppService,
     session_id: &str,
 ) -> Result<(), String> {
-    use std::io::{BufRead, Write};
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::BufWriter::new(std::io::stdout());
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|error| error.to_string())?;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
+    while let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? {
         if line.trim().is_empty() {
             continue;
         }
@@ -81,11 +47,14 @@ fn run_memory_recall_mcp_loop(
         let result = match method {
             "initialize" => Ok(memory_recall_mcp_initialize_result()),
             "tools/list" => Ok(memory_recall_mcp_tools_result()),
-            "tools/call" => tokio_runtime.block_on(memory_recall_mcp_call(
-                service,
-                session_id,
-                request.get("params").unwrap_or(&serde_json::Value::Null),
-            )),
+            "tools/call" => {
+                memory_recall_mcp_call(
+                    service,
+                    session_id,
+                    request.get("params").unwrap_or(&serde_json::Value::Null),
+                )
+                .await
+            }
             _ => Err("unsupported Memory Recall MCP method".to_string()),
         };
         let response = match (id, result) {
@@ -99,9 +68,16 @@ fn run_memory_recall_mcp_loop(
             }),
             (None, _) => continue,
         };
-        serde_json::to_writer(&mut stdout, &response).map_err(|error| error.to_string())?;
-        stdout.write_all(b"\n").map_err(|error| error.to_string())?;
-        stdout.flush().map_err(|error| error.to_string())?;
+        let encoded = serde_json::to_vec(&response).map_err(|error| error.to_string())?;
+        stdout
+            .write_all(&encoded)
+            .await
+            .map_err(|error| error.to_string())?;
+        stdout
+            .write_all(b"\n")
+            .await
+            .map_err(|error| error.to_string())?;
+        stdout.flush().await.map_err(|error| error.to_string())?;
     }
     Ok(())
 }
