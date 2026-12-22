@@ -11,6 +11,8 @@
   "forbiddenDirectDeps": {
     "asset_core": [
       "accounts",
+      "axum",
+      "base64",
       "brand_icons",
       "conversations",
       "futures",
@@ -20,11 +22,13 @@
       "skills",
       "tantivy",
       "tantivy-jieba",
+      "web_bridge",
       "zip",
       "zstd"
     ],
     "assetiweave": [
       "accounts",
+      "axum",
       "brand_icons",
       "conversations",
       "futures",
@@ -33,10 +37,13 @@
       "skills",
       "tantivy",
       "tantivy-jieba",
+      "web_bridge",
       "zstd"
     ],
     "cli": [
       "accounts",
+      "axum",
+      "base64",
       "brand_icons",
       "conversations",
       "futures",
@@ -45,6 +52,7 @@
       "skills",
       "tantivy",
       "tantivy-jieba",
+      "web_bridge",
       "zstd"
     ]
   }

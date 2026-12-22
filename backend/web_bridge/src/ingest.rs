@@ -12,8 +12,8 @@
 use super::accounts::resolve_or_create_companion_account;
 use super::protocol::{IngestRequest, IngestResponse};
 use super::service::WebBridgeService;
-use crate::accounts::AccountStatus;
-use crate::conversations::{ConversationStream, NormalizedConversationSession};
+use ::accounts::AccountStatus;
+use ::conversations::{ConversationStream, NormalizedConversationSession};
 use asset_core::application::{AppError, AppResult};
 use asset_core::domain::StateDomain;
 use chrono::Utc;
@@ -62,7 +62,7 @@ impl WebBridgeService {
             )));
         }
         let web_sync =
-            crate::accounts::store::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
+            ::accounts::store::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
                 .await
                 .map_err(AppError::Store)?
                 .ok_or_else(|| {
@@ -71,7 +71,7 @@ impl WebBridgeService {
                         account.id
                     ))
                 })?;
-        let source = crate::conversations::load_source(self.kernel.pool(), &web_sync.source_id)
+        let source = ::conversations::load_source(self.kernel.pool(), &web_sync.source_id)
             .await?
             .ok_or_else(|| {
                 AppError::NotFound(format!(
@@ -123,11 +123,11 @@ impl WebBridgeService {
         &self,
         source: &ConversationStream,
     ) -> AppResult<Vec<NormalizedConversationSession>> {
-        let adapter = crate::conversations::load_adapter(self.kernel.pool(), &source.adapter_id)
+        let adapter = ::conversations::load_adapter(self.kernel.pool(), &source.adapter_id)
             .await
-            .map_err(crate::conversations::conversation_storage_error)?;
+            .map_err(::conversations::conversation_storage_error)?;
         let settings = self.kernel.app_settings_value();
-        crate::conversations::read_source_sessions_with_adapter_with_settings(
+        ::conversations::read_source_sessions_with_adapter_with_settings(
             adapter.as_ref(),
             source,
             &settings,
@@ -143,13 +143,13 @@ impl WebBridgeService {
         source: &ConversationStream,
         sessions: &[NormalizedConversationSession],
         cursor: Option<&Value>,
-    ) -> AppResult<crate::conversations::ConversationImportResult> {
+    ) -> AppResult<::conversations::ConversationImportResult> {
         let pool = self.kernel.pool();
         let _tenant_id = "default";
         let mut tx = asset_core::store::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
-        let result = crate::conversations::import_web_record_sessions_tx(&mut tx, source, sessions)
+        let result = ::conversations::import_web_record_sessions_tx(&mut tx, source, sessions)
             .await
             .map_err(AppError::Store)?;
         if result.changed_session_count > 0 {
@@ -169,28 +169,23 @@ impl WebBridgeService {
             config.insert("web_sync_cursor".to_string(), cursor.clone());
             updated.config_json = Some(Value::Object(config).to_string());
             updated.updated_at = Utc::now().to_rfc3339();
-            let os_usernames = crate::conversations::host_os_usernames();
+            let os_usernames = ::conversations::host_os_usernames();
             let os_username_refs: Vec<&str> = os_usernames.iter().map(String::as_str).collect();
-            crate::conversations::upsert_conversation_stream_tx(
-                &mut tx,
-                &updated,
-                &os_username_refs,
-            )
-            .await
-            .map_err(AppError::Store)?;
-        }
-        let now = Utc::now().to_rfc3339();
-        if let Some(mut config) =
-            crate::accounts::store::load_web_sync_config_tx(&mut tx, account_id)
-                .await
-                .map_err(AppError::Store)?
-        {
-            config.last_synced_at = Some(now.clone());
-            crate::accounts::store::update_web_sync_config_tx(&mut tx, &config)
+            ::conversations::upsert_conversation_stream_tx(&mut tx, &updated, &os_username_refs)
                 .await
                 .map_err(AppError::Store)?;
         }
-        if let Some(mut account) = crate::accounts::store::load_account_tx(&mut tx, account_id)
+        let now = Utc::now().to_rfc3339();
+        if let Some(mut config) = ::accounts::store::load_web_sync_config_tx(&mut tx, account_id)
+            .await
+            .map_err(AppError::Store)?
+        {
+            config.last_synced_at = Some(now.clone());
+            ::accounts::store::update_web_sync_config_tx(&mut tx, &config)
+                .await
+                .map_err(AppError::Store)?;
+        }
+        if let Some(mut account) = ::accounts::store::load_account_tx(&mut tx, account_id)
             .await
             .map_err(AppError::Store)?
         {
@@ -200,7 +195,7 @@ impl WebBridgeService {
                 account.last_error_message = None;
                 account.last_verified_at = Some(now.clone());
                 account.updated_at = now;
-                crate::accounts::store::update_account_tx(&mut tx, &account)
+                ::accounts::store::update_account_tx(&mut tx, &account)
                     .await
                     .map_err(AppError::Store)?;
             }
@@ -251,3 +246,7 @@ fn merge_snapshot(work_dir: &Path, incoming: &[NormalizedConversationSession]) -
     std::fs::rename(&temporary, &path).map_err(AppError::external)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "ingest_tests.rs"]
+mod tests;

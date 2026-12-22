@@ -1,5 +1,4 @@
 use super::session_streams::SessionStreamRegistry;
-use crate::backend::infrastructure::web_bridge::WebBridgeState;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -79,23 +78,6 @@ impl MemoryRuntime {
 
     pub fn coordinator_timed_out(&self) -> bool {
         self.coordinator_timed_out.load(Ordering::Acquire)
-    }
-}
-
-/// Web Bridge 业务切片运行态容器。
-pub struct WebBridgeRuntime {
-    state: Arc<WebBridgeState>,
-}
-
-impl WebBridgeRuntime {
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            state: Arc::new(WebBridgeState::new()),
-        })
-    }
-
-    pub fn state(&self) -> Arc<WebBridgeState> {
-        Arc::clone(&self.state)
     }
 }
 

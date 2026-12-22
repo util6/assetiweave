@@ -12,6 +12,7 @@ members = [
     "backend/conversations",
     "backend/plugin_manager",
     "backend/skills",
+    "backend/web_bridge",
     "workspace-hack",
 ]
 default-members = [
@@ -26,6 +27,7 @@ default-members = [
     "backend/conversations",
     "backend/plugin_manager",
     "backend/skills",
+    "backend/web_bridge",
 ]
 resolver = "2"
 

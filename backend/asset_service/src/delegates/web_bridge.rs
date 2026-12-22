@@ -1,13 +1,13 @@
 use crate::web_bridge::{
     BridgeAuthError, IngestRequest, IngestResponse, PairRequest, PairResponse, PollRequest,
     PollResponse, SyncConfig, TaskResultRequest, TaskResultResponse, WebBridgePairingCodeView,
-    WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncParams, WebCompanionSyncResult,
+    WebBridgeStatusView, WebCompanionInstanceView, WebCompanionPairing, WebCompanionSyncParams,
+    WebCompanionSyncResult,
 };
 use crate::AppService;
 use asset_core::application::system::TaskView;
 use asset_core::application::AppResult;
 use asset_core::infrastructure::tasks::TaskHandle;
-use asset_core::store::WebCompanionPairing;
 
 impl AppService {
     pub fn local_web_bridge_server_id(&self) -> String {

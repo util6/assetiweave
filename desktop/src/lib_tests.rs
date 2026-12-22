@@ -73,3 +73,60 @@ fn structural_and_terminal_task_snapshots_bypass_desktop_throttle() {
     assert!(should_emit_task_snapshot(&snap, &mut last_emitted, now));
     assert!(!last_emitted.contains_key("task-1"));
 }
+
+/// T13 / ADR-0029: desktop consumes the web bridge only through the curated
+/// `asset_service::web_bridge` namespace re-exported from the `web_bridge` slice.
+mod web_bridge {
+    use asset_service::web_bridge::{
+        WebBridgePairingCodeView, WebBridgeRuntime, WebBridgeService, WebBridgeState,
+        WebBridgeStatusView, WebCompanionInstanceView, WebCompanionSyncOutcome,
+        WebCompanionSyncParams, WebCompanionSyncResult, DEFAULT_BRIDGE_PORT,
+    };
+
+    #[test]
+    fn namespace_exposes_the_curated_web_bridge_surface() {
+        assert_eq!(DEFAULT_BRIDGE_PORT, 47329);
+        let _ = std::any::type_name::<WebBridgeService>();
+        let _ = std::any::type_name::<WebBridgeRuntime>();
+        let _ = std::any::type_name::<WebBridgeState>();
+        let _ = std::any::type_name::<WebCompanionInstanceView>();
+        let _ = std::any::type_name::<WebBridgeStatusView>();
+    }
+
+    #[test]
+    fn sync_params_and_result_keep_their_wire_shape() {
+        let params: WebCompanionSyncParams = serde_json::from_value(serde_json::json!({
+            "site_ids": ["gemini-web"],
+            "account_identifiers": ["alice@example.com"],
+            "mode": "incremental"
+        }))
+        .expect("deserialize sync params");
+        assert_eq!(params.site_ids, vec!["gemini-web".to_string()]);
+        assert_eq!(
+            params.account_identifiers,
+            Some(vec!["alice@example.com".to_string()])
+        );
+        assert_eq!(params.mode.as_deref(), Some("incremental"));
+        let defaults: WebCompanionSyncParams =
+            serde_json::from_value(serde_json::json!({})).expect("defaults");
+        assert!(defaults.site_ids.is_empty());
+        assert!(defaults.account_identifiers.is_none());
+        assert!(defaults.mode.is_none());
+
+        let result: WebCompanionSyncResult = serde_json::from_value(serde_json::json!({
+            "outcome": "companion_offline"
+        }))
+        .expect("deserialize sync result");
+        assert_eq!(result.outcome, WebCompanionSyncOutcome::CompanionOffline);
+        assert!(result.task_id.is_none());
+        assert!(result.site_reports.is_empty());
+
+        let code = WebBridgePairingCodeView {
+            code: "1234-5678".to_string(),
+            expires_in_seconds: 300,
+        };
+        let value = serde_json::to_value(&code).expect("serialize pairing code");
+        assert_eq!(value["code"], serde_json::json!("1234-5678"));
+        assert_eq!(value["expires_in_seconds"], serde_json::json!(300));
+    }
+}
