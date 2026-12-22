@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::domain::{AccountCredentialSnapshot, AccountStatus, OAuthCredential};
+use crate::domain::{AccountCredentialSnapshot, AccountStatus, OAuthCredential};
 
 fn acp_account(auth_type: AccountAuthType, metadata: Option<serde_json::Value>) -> Account {
     Account {

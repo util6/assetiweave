@@ -1,7 +1,5 @@
 use super::*;
-use crate::backend::domain::{
-    AccountAuthType, CredentialCookie, CredentialCookieJar, OAuthCredential,
-};
+use crate::domain::{AccountAuthType, CredentialCookie, CredentialCookieJar, OAuthCredential};
 use std::collections::BTreeMap;
 
 fn fixture_root(label: &str) -> PathBuf {

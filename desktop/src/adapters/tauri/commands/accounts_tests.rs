@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::domain::AccountDomain;
+use asset_service::accounts::AccountDomain;
 
 #[test]
 fn accounts_module_exports_expected_commands() {

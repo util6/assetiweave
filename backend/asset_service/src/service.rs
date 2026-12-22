@@ -1,10 +1,10 @@
 use asset_core::application::prelude::*;
-use asset_core::application::accounts::AccountsService;
+use crate::accounts::AccountsService;
 use crate::skills::SkillsService;
 use asset_core::application::conversations::ConversationsService;
 use asset_core::application::memory::MemoryService;
 use crate::brand_icons::BrandIconsService;
-use asset_core::application::web_bridge::WebBridgeService;
+use crate::web_bridge::WebBridgeService;
 use asset_core::infrastructure::runtime::KernelRuntime;
 use crate::AppHost;
 use std::sync::Arc;
@@ -64,14 +64,14 @@ impl AppService {
     }
 
     pub async fn start_local_web_bridge(&self) {
-        asset_core::application::web_bridge::start_local_web_bridge(Arc::new(
+        crate::web_bridge::start_local_web_bridge(Arc::new(
             self.web_bridge.clone(),
         ))
         .await;
     }
 
     pub async fn start_local_web_bridge_on_port(&self, port: u16) {
-        asset_core::application::web_bridge::start_local_web_bridge_on_port(
+        crate::web_bridge::start_local_web_bridge_on_port(
             Arc::new(self.web_bridge.clone()),
             port,
         )

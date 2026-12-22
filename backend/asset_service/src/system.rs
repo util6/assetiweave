@@ -67,7 +67,7 @@ impl AppService {
             memory_ref_store,
             Arc::clone(&source_roots),
         );
-        let accounts = asset_core::application::accounts::AccountsService::new(
+        let accounts = crate::accounts::AccountsService::new(
             Arc::clone(&kernel),
             Arc::new(conversations.clone()),
         );
@@ -79,7 +79,7 @@ impl AppService {
             generation_skills,
             Arc::new(conversations.clone()),
         );
-        let web_bridge = asset_core::application::web_bridge::WebBridgeService::new(
+        let web_bridge = crate::web_bridge::WebBridgeService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.web_bridge()),
             accounts.clone(),

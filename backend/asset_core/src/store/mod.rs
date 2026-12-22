@@ -1,6 +1,5 @@
 use sqlx::SqlitePool;
 
-pub mod accounts;
 pub mod codec;
 pub(crate) mod conversation_subagent_fold;
 pub(crate) mod conversation_turn_identity;
@@ -16,7 +15,6 @@ pub mod state_revisions;
 pub mod system;
 pub mod web_companion;
 
-pub use accounts::*;
 pub use codec::*;
 #[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
 pub use conversations::*;
@@ -32,7 +30,10 @@ pub use database_pool::{
 
 /// 默认迁移入口：组合 conversations 业务迁移钩子。
 pub async fn open_migrated_pool(db_path: &std::path::Path) -> StoreResult<SqlitePool> {
-    database::open_migrated_pool_with_hooks(db_path, &[&conversations::ConversationsMigrationHook])
+    database::open_migrated_pool_with_hooks(
+        db_path,
+        &[&conversations::ConversationsMigrationHook::default()],
+    )
         .await
 }
 
@@ -44,7 +45,7 @@ pub async fn open_migrated_database(
     database_pool::open_migrated_database_with_hooks(
         db_path,
         profile,
-        &[&conversations::ConversationsMigrationHook],
+        &[&conversations::ConversationsMigrationHook::default()],
     )
     .await
 }

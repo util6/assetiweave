@@ -1,12 +1,11 @@
-use asset_core::application::accounts::{
-    AccountCreateParams, AccountDeleteParams, AccountDeleteResult, AccountHealthUpdateParams,
-    AccountListParams, AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
-    AccountVerifyResult, AccountView,
+use crate::accounts::{
+    AccountCreateParams, AccountDeleteParams, AccountDeleteResult, AccountCredentialStore,
+    AccountHealthUpdateParams, AccountListParams, AccountSetEnabledParams, AccountUpdateParams,
+    AccountVerifyParams, AccountVerifyResult, AccountView,
 };
-use asset_core::application::AppResult;
 use crate::AppService;
-use asset_core::domain::agents::account::AgentAccount;
-use asset_core::infrastructure::account_credentials::AccountCredentialStore;
+use agent_engine::domain::account::AgentAccount;
+use asset_core::application::AppResult;
 
 impl AppService {
     pub fn account_credential_store(&self) -> AccountCredentialStore {

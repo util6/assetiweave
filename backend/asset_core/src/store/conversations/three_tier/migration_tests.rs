@@ -9,7 +9,36 @@ use crate::backend::domain::conversations::stream_id::{
 use crate::backend::domain::ConversationRecordKind;
 use crate::backend::store::conversations::three_tier::turn_io::load_session_turns_hydrated_sqlx;
 use crate::backend::store::database::{connect_pool, MIGRATOR};
-use crate::backend::store::{open_migrated_database, DatabasePoolProfile};
+use crate::backend::store::conversations::ConversationsMigrationHook;
+use crate::backend::store::{
+    open_migrated_database_with_hooks, DatabasePoolProfile, SourceIdRebindHook, StoreError,
+    StoreResult,
+};
+
+struct TestWebSyncSourceRebindHook;
+
+#[async_trait::async_trait]
+impl SourceIdRebindHook for TestWebSyncSourceRebindHook {
+    async fn on_chatgpt_sources_rebound(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        old_source_ids: &std::collections::HashSet<String>,
+        canonical_source_id: &str,
+    ) -> StoreResult<()> {
+        for old_source_id in old_source_ids {
+            sqlx::query(
+                "UPDATE web_sync_account_configs SET source_id = ?1 \
+                 WHERE site_id = 'chatgpt-web' AND source_id = ?2",
+            )
+            .bind(canonical_source_id)
+            .bind(old_source_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+        }
+        Ok(())
+    }
+}
 
 async fn apply_migrations_before_492(pool: &SqlitePool) {
     sqlx::query(
@@ -211,10 +240,20 @@ async fn legacy_db_converges_losslessly_with_backup_and_chatgpt_web_normalizatio
 
     legacy_pool.close().await;
 
-    // Trigger #492 upgrade via `open_migrated_database`.
-    let db = open_migrated_database(&db_path, DatabasePoolProfile::ResidentHost)
-        .await
-        .expect("migrate legacy db");
+    // Trigger #492 upgrade via the composition-root hook: conversations converge
+    // inside the transaction and the injected cross-slice hook rebinds rows it
+    // owns (the real accounts hook lives in `backend/accounts`; this test pins
+    // the kernel hook plumbing without depending on that slice).
+    let hook = ConversationsMigrationHook::with_source_id_rebind(std::sync::Arc::new(
+        TestWebSyncSourceRebindHook,
+    ));
+    let db = open_migrated_database_with_hooks(
+        &db_path,
+        DatabasePoolProfile::ResidentHost,
+        &[&hook],
+    )
+    .await
+    .expect("migrate legacy db");
     let rpool = db.read_pool();
 
     // 1. Verified backup exists with SQLite magic header.

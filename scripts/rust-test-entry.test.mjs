@@ -81,6 +81,8 @@ test("rust:test falls back to full crate filter with --profile local for shared 
     "-p",
     "skills",
     "-p",
+    "accounts",
+    "-p",
     "asset_service",
     "-p",
     "cli",

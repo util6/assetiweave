@@ -367,5 +367,5 @@ pub fn provider_for_site_id(site_id: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "accounts_tests.rs"]
+#[path = "domain_tests.rs"]
 mod tests;

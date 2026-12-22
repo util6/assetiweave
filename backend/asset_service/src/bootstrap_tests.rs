@@ -425,7 +425,7 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
     .expect("write normalized snapshot");
 
     let (removed_creds, removed_dirs) =
-        asset_core::application::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
+        crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
             .await
             .expect("run one-time cleanup");
     assert_eq!(removed_creds, 2);
@@ -444,7 +444,7 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
 
     // Marker prevents re-running on subsequent startups.
     fs::write(&web_cred, "recreated-sentinel").expect("write sentinel");
-    let second = asset_core::application::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
+    let second = crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once(&pool, &runtime_config)
         .await
         .expect("second cleanup call");
     assert_eq!(second, (0, 0));

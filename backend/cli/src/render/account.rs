@@ -3,7 +3,7 @@ use crate::args::OutputFormat;
 use crate::view_models::{
     format_account_timestamp, AccountListItemViewModel, AccountVerifyViewModel,
 };
-use asset_core::domain::{AccountAuthType, AccountStatus};
+use asset_service::accounts::{AccountAuthType, AccountStatus};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 
 fn status_cell(status: AccountStatus) -> Cell {

@@ -15,6 +15,7 @@ pub use merge::{
     ConversationMergeFamilyCounts,
 };
 
+pub use migration::SourceIdRebindHook;
 pub(crate) use migration::{converge_legacy_conversation_tables, maybe_create_pre_492_backup};
 pub use translations::{
     hydrate_parts_with_translations, load_session_translations_map_sqlx,

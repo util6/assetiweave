@@ -22,7 +22,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::accounts::AccountListParams,
+        asset_service::accounts::AccountListParams,
         ServiceAsync => |service, params| service.list_accounts(params).await,
         &[
             param!("domain", "Optional account domain filter (web or acp)"),
@@ -40,7 +40,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::accounts::AccountVerifyParams,
+        asset_service::accounts::AccountVerifyParams,
         ServiceAsync => |service, params| service.get_account(&params.account_id).await,
         &[param!("account_id", "Unified account identifier", ["accountId"])],
         None,
@@ -53,7 +53,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::accounts::AccountCreateParams,
+        asset_service::accounts::AccountCreateParams,
         ServiceAsync => |service, params| service.create_account(params).await,
         &[
             param!("domain", "Account domain (web or acp)"),
@@ -76,7 +76,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::accounts::AccountUpdateParams,
+        asset_service::accounts::AccountUpdateParams,
         ServiceAsync => |service, params| service.update_account(params).await,
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
@@ -95,7 +95,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::accounts::AccountSetEnabledParams,
+        asset_service::accounts::AccountSetEnabledParams,
         ServiceAsync => |service, params| service.set_account_enabled(params).await,
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
@@ -111,7 +111,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::accounts::AccountVerifyParams,
+        asset_service::accounts::AccountVerifyParams,
         ServiceAsync => |service, params| service.verify_account(params).await,
         &[param!("account_id", "Unified account identifier", ["accountId"])],
         Some("aiwc account verify <account-id>"),
@@ -124,7 +124,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::accounts::AccountDeleteParams,
+        asset_service::accounts::AccountDeleteParams,
         ServiceAsync => |service, params| service.delete_account(params).await,
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
@@ -205,7 +205,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::web_bridge::WebCompanionSyncParams,
+        asset_service::web_bridge::WebCompanionSyncParams,
         Service => |service, params| service.start_web_companion_sync_task_view(params),
         &[
             param!("site_ids", "Optional site IDs to sync", ["siteIds"]),

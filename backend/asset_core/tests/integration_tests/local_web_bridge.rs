@@ -4,7 +4,7 @@
 //! 把真实的 `gemini-web` 适配器包安装进受管目录，并在 `127.0.0.1:<随机空闲端口>`
 //! 上启动桥接服务，然后只用 HTTP 线级协议与 SQLite 断言行为。
 
-use asset_core::application::accounts::AccountSetEnabledParams;
+use asset_service::accounts::AccountSetEnabledParams;
 use asset_core::application::{ConversationAdapterLocalRegisterParams, ConversationSearchParams};
 use asset_service::AppService;
 use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
