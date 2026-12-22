@@ -10,7 +10,7 @@ use super::failure::partial_failure_error;
 use super::mount_state::state_cell;
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit;
-use asset_core::domain::AssetMount;
+use asset_service::skills::AssetMount;
 use comfy_table::Cell;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

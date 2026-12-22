@@ -1,16 +1,16 @@
 use asset_core::infrastructure::runtime::KernelRuntime;
 use asset_core::infrastructure::runtime::session_streams;
 use asset_core::infrastructure::runtime::{
-    AgentsRuntime, ConversationsRuntime, MemoryRuntime, SkillsRuntime, WebBridgeRuntime,
+    AgentsRuntime, ConversationsRuntime, MemoryRuntime, WebBridgeRuntime,
 };
 use asset_core::{
     domain::ConversationAdapter,
     infrastructure::agent_execution::unconfigured_execution_port,
     infrastructure::error::{InfraError, InfraResult},
-    infrastructure::target_catalog::TargetCatalog,
     infrastructure::tasks::TaskRuntime,
     store::Database,
 };
+use crate::skills::{SkillsRuntime, TargetCatalog};
 use agent_contracts::AgentExecutionPort;
 use std::{
     path::{Path, PathBuf},

@@ -4,9 +4,10 @@ use asset_core::{
     application::{AppError, AppResult},
     infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME,
     infrastructure::runtime::RuntimeConfig,
-    infrastructure::{path_utils::ensure_app_library_dirs_at, target_catalog::TargetCatalog},
+    infrastructure::path_utils::ensure_app_library_dirs_at,
     store,
 };
+use crate::skills::{count_rows_sqlx, load_app_shortcut_settings_sqlx, seed_skill_defaults_with_catalog, TargetCatalog};
 use crate::{AppHost as AppRuntime, AppService, RuntimeRole};
 use std::path::PathBuf;
 
@@ -181,14 +182,14 @@ impl AppService {
                 .join("target-providers");
             let target_catalog = TargetCatalog::load_with_overrides(&target_catalog_dir)?;
             async {
-                asset_core::application::system::defaults::seed_defaults_with_catalog(
+                seed_skill_defaults_with_catalog(
                     &pool,
                     &target_catalog,
                 )
                 .await?;
                 let default_navigation_model =
-                    asset_core::application::system::default_data::default_navigation_model();
-                if asset_core::store::count_rows_sqlx(&pool, "navigation_state").await? == 0 {
+                    crate::workbench::default_navigation_model();
+                if count_rows_sqlx(&pool, "navigation_state").await? == 0 {
                     super::workbench::menu_repo::seed_navigation_model_sqlx(
                         &pool,
                         &default_navigation_model,
@@ -224,7 +225,7 @@ impl AppService {
             .instrument(tracing::info_span!("assetiweave.bootstrap.discover_adapters"))
             .await?;
             asset_core::application::conversations::adapter_bootstrap::seed_discovered_conversation_adapters(&pool, &managed_conversation_adapters).await?;
-            let legacy_shortcut_rows = store::load_app_shortcut_settings_sqlx(&pool)
+            let legacy_shortcut_rows = load_app_shortcut_settings_sqlx(&pool)
                 .await?
                 .into_iter()
                 .map(|shortcut| {

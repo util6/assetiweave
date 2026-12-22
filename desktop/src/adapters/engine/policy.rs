@@ -3,7 +3,6 @@
 //! 根据环境变量中指定的策略文件（`ASSETIWEAVE_POLICY_PATH`），对发起的 CLI / Engine 命令进行匹配与风险审查（包含 Glob 白名单、黑名单及最大允许风险等级校验）。
 
 use super::registry::{CommandRisk, CommandSpec};
-use globset::Glob;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -76,10 +75,73 @@ pub(crate) fn authorize(spec: &CommandSpec) -> Result<(), PolicyFailure> {
 
 fn validate_patterns(policy: &PolicyDocument, path: &Path) -> Result<(), PolicyFailure> {
     for pattern in policy.allow.iter().chain(&policy.deny) {
-        Glob::new(pattern)
+        compile_method_glob(pattern)
             .map_err(|error| invalid_policy(path, format!("invalid glob {pattern:?}: {error}")))?;
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MethodGlobToken {
+    AnySeq,
+    AnyChar,
+    Literal(char),
+    Class(Vec<(char, char)>),
+}
+
+fn compile_method_glob(pattern: &str) -> Result<Vec<MethodGlobToken>, String> {
+    let mut tokens = Vec::new();
+    let mut chars = pattern.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '*' => tokens.push(MethodGlobToken::AnySeq),
+            '?' => tokens.push(MethodGlobToken::AnyChar),
+            '[' => {
+                let mut ranges = Vec::new();
+                let mut closed = false;
+                while let Some(inner) = chars.next() {
+                    if inner == ']' {
+                        closed = true;
+                        break;
+                    }
+                    let start = inner;
+                    let end = if chars.peek() == Some(&'-') {
+                        chars.next();
+                        chars.next().unwrap_or(start)
+                    } else {
+                        start
+                    };
+                    ranges.push((start, end));
+                }
+                if !closed || ranges.is_empty() {
+                    return Err("unclosed character class".to_string());
+                }
+                tokens.push(MethodGlobToken::Class(ranges));
+            }
+            ']' => return Err("unexpected closing bracket".to_string()),
+            other => tokens.push(MethodGlobToken::Literal(other)),
+        }
+    }
+    Ok(tokens)
+}
+
+fn method_glob_matches(tokens: &[MethodGlobToken], text: &[char]) -> bool {
+    match tokens.first() {
+        None => text.is_empty(),
+        Some(MethodGlobToken::AnySeq) => {
+            (0..=text.len()).any(|index| method_glob_matches(&tokens[1..], &text[index..]))
+        }
+        Some(MethodGlobToken::AnyChar) => {
+            !text.is_empty() && method_glob_matches(&tokens[1..], &text[1..])
+        }
+        Some(MethodGlobToken::Literal(expected)) => {
+            text.first() == Some(expected) && method_glob_matches(&tokens[1..], &text[1..])
+        }
+        Some(MethodGlobToken::Class(ranges)) => {
+            text.first().is_some_and(|ch| ranges.iter().any(|(start, end)| ch >= start && ch <= end))
+                && method_glob_matches(&tokens[1..], &text[1..])
+        }
+    }
 }
 
 fn evaluate(policy: &PolicyDocument, spec: &CommandSpec, path: &Path) -> Result<(), PolicyFailure> {
@@ -126,10 +188,11 @@ fn matching_pattern(
     path: &Path,
 ) -> Result<Option<String>, PolicyFailure> {
     for pattern in patterns {
-        let matcher = Glob::new(pattern)
-            .map_err(|error| invalid_policy(path, format!("invalid glob {pattern:?}: {error}")))?
-            .compile_matcher();
-        if matcher.is_match(spec.method) || matcher.is_match(spec.canonical_method) {
+        let tokens = compile_method_glob(pattern)
+            .map_err(|error| invalid_policy(path, format!("invalid glob {pattern:?}: {error}")))?;
+        let method: Vec<char> = spec.method.chars().collect();
+        let canonical: Vec<char> = spec.canonical_method.chars().collect();
+        if method_glob_matches(&tokens, &method) || method_glob_matches(&tokens, &canonical) {
             return Ok(Some(pattern.clone()));
         }
     }

@@ -1,5 +1,4 @@
 use super::NavigationModel;
-use crate::backend::domain::AppShortcut;
 use crate::backend::infrastructure::app_settings::AppLocale;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,11 +14,6 @@ pub struct BackgroundTaskGetParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpdateNavigationModelParams {
     pub model: NavigationModel,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct UpdateAppShortcutsParams {
-    pub shortcuts: Vec<AppShortcut>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

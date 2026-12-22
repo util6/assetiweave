@@ -3,10 +3,7 @@ use crate::args::OutputFormat;
 use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::{
-    LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
-    NodeStatus, TopicEvolutionCommitPayload,
-};
+use asset_core::domain::{LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload};
 use std::collections::HashSet;
 
 pub async fn handle_commit(

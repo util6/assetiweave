@@ -1,6 +1,6 @@
 use asset_core::application::prelude::*;
 use asset_core::application::accounts::AccountsService;
-use asset_core::application::catalog::SkillsService;
+use crate::skills::SkillsService;
 use asset_core::application::conversations::ConversationsService;
 use asset_core::application::memory::MemoryService;
 use crate::brand_icons::BrandIconsService;

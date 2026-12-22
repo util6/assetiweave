@@ -23,7 +23,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 use crate::backend::infrastructure::runtime::config::RuntimeConfig;
 use asset_service::AppHost as AppRuntime;
-use crate::backend::infrastructure::target_catalog::TargetCatalog;
+use asset_service::skills::TargetCatalog;
 use crate::backend::infrastructure::tasks::{stages, TaskState};
 use crate::backend::store;
 

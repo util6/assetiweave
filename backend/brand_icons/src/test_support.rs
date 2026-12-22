@@ -6,8 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use asset_core::application::StateRevisionsView;
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::AppShortcut;
+use asset_core::application::AppResult;
 use asset_core::infrastructure::runtime::KernelRuntime;
 use asset_core::infrastructure::tasks::{TaskHandle, TaskRuntime};
 use asset_core::store::Database;
@@ -47,9 +46,6 @@ impl AppService {
             Some(&config.home_dir),
         )
         .await?;
-        let catalog = asset_core::infrastructure::target_catalog::TargetCatalog::builtin_for_tests()?;
-        asset_core::application::system::defaults::seed_defaults_with_catalog(&pool, &catalog)
-            .await?;
         crate::seed_builtin_brand_icons_on_startup(&pool).await?;
         let initial_settings =
             asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
@@ -154,11 +150,6 @@ impl AppService {
         })
     }
 
-    pub async fn list_app_shortcut_settings(&self) -> AppResult<Vec<AppShortcut>> {
-        asset_core::store::load_app_shortcut_settings_sqlx(self.db.pool())
-            .await
-            .map_err(AppError::from)
-    }
 }
 
 

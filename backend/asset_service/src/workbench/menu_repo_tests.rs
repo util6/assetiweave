@@ -10,7 +10,7 @@ async fn sqlx_navigation_model_round_trips_updates_and_localized_labels() {
     let database = asset_core::store::Database::open_async(&db_path)
         .await
         .expect("open database");
-    let mut model = asset_core::application::system::default_data::default_navigation_model();
+    let mut model = crate::workbench::default_navigation_model();
     model.active_rail_id = "settings".to_string();
     model.rail_items[0].labels = Some(LocalizedNavigationLabels {
         zh: Some("  资产  ".to_string()),
@@ -58,7 +58,7 @@ async fn existing_navigation_gains_memory_without_overwriting_custom_labels() {
     let database = asset_core::store::Database::open_async(&db_path)
         .await
         .expect("open database");
-    let defaults = asset_core::application::system::default_data::default_navigation_model();
+    let defaults = crate::workbench::default_navigation_model();
     let mut legacy = defaults.clone();
     legacy.header_tabs.retain(|tab| tab.id != "memory");
     legacy.sub_nav_items.remove("memory");
@@ -109,7 +109,7 @@ async fn existing_memory_navigation_is_replaced_by_the_two_public_workspaces() {
     let database = asset_core::store::Database::open_async(&db_path)
         .await
         .expect("open database");
-    let defaults = asset_core::application::system::default_data::default_navigation_model();
+    let defaults = crate::workbench::default_navigation_model();
     let mut legacy = defaults.clone();
     legacy.active_header_tab_id = "memory".to_string();
     legacy.active_sub_nav_id = "overview".to_string();
@@ -155,3 +155,23 @@ async fn existing_memory_navigation_is_replaced_by_the_two_public_workspaces() {
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
 }
+
+#[test]
+fn memory_is_an_independent_default_navigation_module() {
+    let navigation = crate::workbench::default_navigation_model();
+    let memory = navigation
+        .header_tabs
+        .iter()
+        .find(|tab| tab.id == "memory")
+        .expect("memory header tab");
+
+    assert_eq!(memory.asset_kind, None);
+    assert_eq!(
+        navigation.sub_nav_items["memory"]
+            .iter()
+            .map(|item| item.route_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["memory.recent", "memory.recall"]
+    );
+}
+

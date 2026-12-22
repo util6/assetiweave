@@ -1,48 +1,9 @@
-use asset_core::application::catalog::sources::SourceScanSummary;
-use asset_core::application::catalog::GitSourcePullItemOutcome;
-use asset_core::application::memory::generation_skill::GenerationSkillLibraryPort;
+use crate::skills::*;
 use asset_core::application::prelude::*;
 use asset_core::application::AppResult;
 use crate::AppService;
-use asset_core::domain::system::ports::SourceRootLookupPort;
-use asset_core::domain::{AppErrorView, RehydrateParams, RehydrateResult, SourceProbeResult};
 use asset_core::infrastructure::tasks::{TaskContext, TaskHandle};
-use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
-
-#[async_trait::async_trait]
-impl SourceRootLookupPort for AppService {
-    async fn list_registered_repo_roots(&self) -> Result<Vec<String>, AppErrorView> {
-        self.skills.list_registered_repo_roots().await
-    }
-}
-
-#[async_trait::async_trait]
-impl GenerationSkillLibraryPort for AppService {
-    fn generation_system_skill_root(&self) -> AppResult<PathBuf> {
-        self.skills.generation_system_skill_root()
-    }
-
-    async fn generation_skill_backup_root(&self) -> AppResult<PathBuf> {
-        self.skills.generation_skill_backup_root().await
-    }
-
-    async fn refresh_generation_skill_sources(&self) -> AppResult<()> {
-        self.skills.refresh_generation_skill_sources().await
-    }
-
-    async fn load_generation_skill_assets(&self) -> AppResult<Vec<Asset>> {
-        self.skills.load_generation_skill_assets().await
-    }
-
-    async fn load_generation_skill_sources(&self) -> AppResult<Vec<Source>> {
-        self.skills.load_generation_skill_sources().await
-    }
-
-    async fn load_generation_skill_catalog_assets(&self) -> AppResult<Vec<CatalogAsset>> {
-        self.skills.load_generation_skill_catalog_assets().await
-    }
-}
 
 impl AppService {
     pub async fn list_assets(&self, params: ListAssetsParams) -> AppResult<Vec<CatalogAsset>> {
@@ -414,3 +375,7 @@ impl AppService {
             .await
     }
 }
+
+#[cfg(test)]
+#[path = "skills_catalog_tests.rs"]
+mod tests;

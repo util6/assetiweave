@@ -7,8 +7,11 @@ pub mod infrastructure;
 pub mod store;
 
 #[cfg(test)]
+use application::test_asset_service::workbench;
+#[cfg(test)]
 use application::test_asset_service::{
-    brand_icons_stub as brand_icons, current_process_runtime, AppHost, AppService, RuntimeRole,
+    brand_icons_stub as brand_icons, current_process_runtime, skills_stub as skills, AppHost,
+    AppService, RuntimeRole,
 };
 
 // 内部自引用别名，确保 asset_core 内部既有的 crate::backend::... 路径零改动无缝编译通过

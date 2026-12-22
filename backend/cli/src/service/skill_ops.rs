@@ -1,7 +1,7 @@
 //! CLI orchestration for `aiwc skill reconcile`, `doctor`, and `rehydrate` (#481).
 
 use anyhow::{Context, Result};
-use asset_core::domain::{RehydrateMode, RehydrateParams};
+use asset_service::skills::{RehydrateMode, RehydrateParams};
 
 use crate::service::resolve::{resolve_profile_ref, resolve_source_ref};
 use crate::service::CliService;

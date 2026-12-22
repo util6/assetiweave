@@ -6,10 +6,7 @@
 //! 同名冲突在预览/执行前均整批原子拒绝并映射为 `NAME_CONFLICT`。
 
 use anyhow::{Context, Result};
-use asset_core::domain::{
-    Asset, AssetMountStatus, SkillGroupExclusiveMountError, SkillGroupExclusiveMountPreview,
-    TargetProfile,
-};
+use asset_service::skills::{Asset, AssetMountStatus, SkillGroupExclusiveMountError, SkillGroupExclusiveMountPreview, TargetProfile};
 use std::collections::{HashMap, HashSet};
 
 use crate::error::CliError;
@@ -66,7 +63,7 @@ impl CliService {
             .collect::<Vec<_>>();
 
         let preview_only = dry_run || !yes;
-        let input = asset_core::application::mounting::SkillGroupExclusiveMountInput {
+        let input = asset_service::skills::SkillGroupExclusiveMountInput {
             group_ids,
             profile_id: profile.id.clone(),
             mount_selected: true,

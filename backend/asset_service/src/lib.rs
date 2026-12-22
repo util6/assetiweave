@@ -8,6 +8,10 @@
 mod bootstrap;
 mod database_space;
 mod delegates;
+#[path = "delegates/skills_catalog.rs"]
+mod skills_catalog_delegate;
+#[path = "delegates/skills_mounting.rs"]
+mod skills_mounting_delegate;
 mod host;
 mod service;
 mod settings;
@@ -41,10 +45,50 @@ pub mod brand_icons {
     };
 }
 
-/// Skills 纵切能力（T09 前暂由 `asset_core` 承载）。
 pub mod skills {
-    pub use asset_core::application::catalog;
-    pub use asset_core::application::mounting;
+    pub use ::skills::{
+        compute_skill_metadata, detect_format_from_extension, extract_description_from_text,
+        normalize_markdown_text, normalize_skill_slug, parse_skill_frontmatter, stable_asset_id,
+        AppOverview, Asset, AssetFormat, AssetKind, CatalogAsset, GitRepositoryInfo,
+        GitSyncStatus, ParsedSkillFrontmatter, RehydrateMode, RehydrateParams, RehydrateResult,
+        RehydrateSourceOutcome, RehydrateUpstreamOutcome, skill_backup_root_with_home_sqlx, SkillBackupAssetStatus,
+        SkillBackupSettings, SkillBackupState, SkillInvocationMode, SkillMetadata,
+        SkillRemoteSource, Source, SourceKind, SourceOrigin, SourceProbeCandidate,
+        SourceProbeResult, SourceScannerKind, SYSTEM_SKILL_SOURCE_ID, SKILL_BYTE_BUDGET_LIMIT,
+        SKILL_LINE_BUDGET_LIMIT, SKILL_PRELOAD_BYTE_BUDGET_LIMIT, AppKind, AppShortcut,
+        ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult, AssetGroup,
+        AssetGroupDetail, AssetGroupIconPath, AssetGroupIconSvg, AssetGroupMemberOrigin,
+        AssetGroupMountError, AssetGroupResolvedMember, AssetGroupRules, AssetMount,
+        AssetMountStatus, AssetMountUpdateResult, AssetNameConflict, AssetNameConflictMember,
+        DeploymentStrategy, MigrateTargetToManifestResult, PhysicalMountState,
+        PhysicalMountStateDto, ProfileSafety, RuleSet, SkillBatchMountOutcome,
+        SkillBatchProfileOutcome, SkillDoctorIssue, SkillDoctorReport,
+        SkillGroupExclusiveMountError, SkillGroupExclusiveMountItem,
+        SkillGroupExclusiveMountPreview, SkillGroupExclusiveMountSkippedItem,
+        SkillGroupUnionMountOutcome, SkillGroupUnionSummary, SkillMountOperationError,
+        TargetPathRule, TargetProfile, TargetProfileDescriptor, TargetReconcileResult,
+        TargetScope, detect_target_provider, TargetCatalog, get_builtin_skill_markdown,
+        install_builtin_skills, list_builtin_skills, BuiltinSkillInstallResult,
+        BuiltinSkillMetadata, AssetIdParams, AssetRefParams, CreateSourceParams,
+        DeleteAssetParams, ImportSkillParams, ListAssetsParams, ProbeSourcePathParams,
+        RequiredAssetIdParams, SkillAcquireParams, SkillBackupTaskParams, SkillRemoteCheckParams,
+        SkillSearchParams, SkillSearchResult, SourceAddParams, SourceRemoveParams,
+        SourceScanParams, SplitContainerSourceParams, UpdateAssetDescriptionParams,
+        UpdateSkillBackupSettingsParams, UpdateSourceParams, SkillsService, SkillSearchCandidate,
+        GitSourcePullItemOutcome, SourceScanSummary, seed_skill_defaults_sqlx,
+        seed_skill_defaults_with_catalog, MAX_SKILL_FILE_SIZE_BYTES, MEMORY_GENERATION_SKILL_ID,
+        BatchMountItemError, BatchMountWorkflowInput, BatchMountWorkflowOutput,
+        BatchMountWorkflowResult, asset_name_conflict_error, detect_asset_name_conflicts,
+        ensure_no_asset_name_conflicts, ASSET_NAME_CONFLICT_CODE, ApplySkillGroupMountParams,
+        AssetProfileParams, CreateProfileParams, CreateSkillGroupParams, GroupIdParams, IdParams,
+        SetAssetMountParams, SetSkillGroupManualMembersParams, SkillGroupExclusiveMountParams,
+        SkillGroupMountParams, UpdateAppShortcutsParams, UpdateProfileParams,
+        UpdateSkillGroupParams, BatchMountPipelineSummary, MigrateTargetPipelineSummary,
+        RehydratePipelineSummary, AssetGroupInput, ExecutionResult,
+        SkillGroupExclusiveMountInput, SourceInput, TargetProfileInput, SkillsGenerationLibrary,
+        SkillsSourceRootLookup, SkillsRuntime, count_rows_sqlx, latest_scan_status_sqlx,
+        load_app_shortcut_settings_sqlx, save_app_shortcuts_sqlx,
+    };
 }
 
 /// Accounts 纵切能力（T10 前暂由 `asset_core` 承载）。

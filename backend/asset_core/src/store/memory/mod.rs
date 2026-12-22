@@ -1,4 +1,4 @@
-pub use super::{codec, sql};
+pub use super::codec;
 
 pub mod memory_recall_query_repo;
 pub mod memory_recall_repo;

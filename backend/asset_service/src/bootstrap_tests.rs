@@ -220,7 +220,7 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open test database");
-    asset_core::application::system::test_support::seed_defaults_sqlx(&pool)
+    crate::skills::seed_skill_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
     asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
@@ -290,7 +290,7 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open test database");
-    asset_core::application::system::test_support::seed_defaults_sqlx(&pool)
+    crate::skills::seed_skill_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
     asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(

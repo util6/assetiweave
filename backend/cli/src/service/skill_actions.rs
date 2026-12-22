@@ -5,7 +5,7 @@
 //! SQLite or symlinks directly). Results are mapped into dual-mode view models.
 
 use anyhow::{Context, Result};
-use asset_core::domain::{AssetGroupDetail, AssetMountStatus, TargetProfile};
+use asset_service::skills::{AssetGroupDetail, AssetMountStatus, TargetProfile};
 use std::collections::{BTreeSet, HashMap};
 
 use crate::error::CliError;
@@ -325,7 +325,7 @@ fn skill_identity_map_from_resolved(
 
 fn build_mount_view(
     action: &str,
-    outcome: &asset_core::domain::SkillBatchMountOutcome,
+    outcome: &asset_service::skills::SkillBatchMountOutcome,
     identities: &HashMap<String, SkillIdentity>,
 ) -> SkillMountViewModel {
     SkillMountViewModel {
@@ -346,7 +346,7 @@ fn build_mount_view(
 
 fn build_group_mount_view(
     action: &str,
-    outcome: &asset_core::domain::SkillGroupUnionMountOutcome,
+    outcome: &asset_service::skills::SkillGroupUnionMountOutcome,
     identities: &HashMap<String, SkillIdentity>,
 ) -> SkillGroupMountViewModel {
     SkillGroupMountViewModel {
@@ -376,7 +376,7 @@ fn build_group_mount_view(
 }
 
 fn build_target_view(
-    outcome: &asset_core::domain::SkillBatchProfileOutcome,
+    outcome: &asset_service::skills::SkillBatchProfileOutcome,
     identities: &HashMap<String, SkillIdentity>,
 ) -> SkillMountTargetView {
     let mut items = Vec::new();
@@ -405,7 +405,7 @@ fn build_target_view(
 }
 
 fn build_error_views(
-    errors: &[asset_core::domain::SkillMountOperationError],
+    errors: &[asset_service::skills::SkillMountOperationError],
     identities: &HashMap<String, SkillIdentity>,
 ) -> Vec<SkillActionErrorView> {
     errors

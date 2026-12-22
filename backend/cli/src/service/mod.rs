@@ -2,8 +2,9 @@ use asset_service::AppService;
 use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
-use asset_core::application::{conversations::managed_stream_port::MainDbManagedStreamPort, mounting::SourceInput, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams};
-use asset_core::domain::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
+use asset_core::application::{conversations::managed_stream_port::MainDbManagedStreamPort};
+use asset_service::skills::{SourceInput, ImportSkillParams, ListAssetsParams, SourceAddParams, SourceRemoveParams, SourceScanParams};
+use asset_service::skills::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
 use std::sync::Arc;
 
 pub mod account;
@@ -328,7 +329,7 @@ impl CliService {
         provider: String,
         limit: usize,
     ) -> Result<serde_json::Value> {
-        let params = asset_core::application::SkillSearchParams {
+        let params = asset_service::skills::SkillSearchParams {
             query,
             provider: Some(provider),
             limit: Some(limit),
@@ -342,7 +343,7 @@ impl CliService {
 
     pub async fn acquire_skill(
         &self,
-        params: asset_core::application::SkillAcquireParams,
+        params: asset_service::skills::SkillAcquireParams,
     ) -> Result<serde_json::Value> {
         let result = self
             .app_service
@@ -365,7 +366,7 @@ impl CliService {
         &self,
         asset_id: Option<String>,
     ) -> Result<serde_json::Value> {
-        let params = asset_core::application::SkillRemoteCheckParams { asset_id };
+        let params = asset_service::skills::SkillRemoteCheckParams { asset_id };
         let result = self
             .app_service
             .check_skill_remote_sources(params)

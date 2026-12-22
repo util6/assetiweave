@@ -31,6 +31,8 @@ deny = [
     { crate = "test", reason = "Reserved Rust crate name shadows ::test (ADR-0029)" },
     { crate = "brand_icons", wrappers = ["asset_service"], reason = "Only asset_service may consume brand_icons (ADR-0029)" },
     { crate = "quick-xml", wrappers = ["brand_icons", "plist"], reason = "SVG XML parsing is owned exclusively by brand_icons; plist is a Tauri transitive dep (ADR-0029)" },
+    { crate = "skills", wrappers = ["asset_service"], reason = "Only asset_service may consume skills (ADR-0029)" },
+    { crate = "globset", wrappers = ["skills"], reason = "Glob matching is owned exclusively by skills (ADR-0029)" },
 ]
 
 # ADR-0029 wrappers 策略占位（供 T08–T14 随切片迁出逐票启用）：

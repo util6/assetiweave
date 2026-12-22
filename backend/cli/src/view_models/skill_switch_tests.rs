@@ -1,7 +1,7 @@
 use super::*;
 use crate::args::OutputFormat;
 use crate::render::core::{CommandOutput, OutputContext, OutputRenderer};
-use asset_core::domain::{AssetMountStatus, PhysicalMountStateDto};
+use asset_service::skills::{AssetMountStatus, PhysicalMountStateDto};
 
 fn sample_view(applied: bool) -> SkillGroupSwitchViewModel {
     let status = AssetMountStatus {

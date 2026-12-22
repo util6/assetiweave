@@ -96,6 +96,7 @@ test("bottom-layer contract crate changes propagate transitively to all upstream
     "agent_providers",
     "asset_core",
     "brand_icons",
+    "skills",
     "asset_service",
     "cli",
     "assetiweave",
@@ -122,10 +123,10 @@ test("single business crate change scopes to its crate and direct/transitive dep
   assert.equal(cliOnly.rust_has_desktop, false);
   assert.deepEqual(cliOnly.affected_crates, ["cli"]);
 
-  const assetCoreOnly = analyzeImpact(["backend/asset_core/src/domain/mounting/read_models.rs"]);
+  const assetCoreOnly = analyzeImpact(["backend/asset_core/src/infrastructure/app_registry.rs"]);
   assert.equal(assetCoreOnly.run_rust, true);
   assert.equal(assetCoreOnly.run_frontend, false);
-  assert.deepEqual(assetCoreOnly.affected_crates, ["asset_core", "brand_icons", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(assetCoreOnly.affected_crates, ["asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"]);
 });
 
 test("conversation adapter script changes trigger adapter suite, guards, and Windows without full Rust", () => {
@@ -141,7 +142,7 @@ test("conversation adapter script changes trigger adapter suite, guards, and Win
   const commonScript = analyzeImpact(["builtin-assets/adapters/common/payload-policy.mjs"]);
   assert.equal(commonScript.run_conversation_adapters, true);
   assert.equal(commonScript.run_rust, true);
-  assert.deepEqual(commonScript.affected_crates, ["asset_core", "brand_icons", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(commonScript.affected_crates, ["asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"]);
 });
 
 test("pure frontend and docs changes on pull_request skip the Windows fast track", () => {
@@ -203,9 +204,9 @@ test("cross-platform sensitive paths trigger the Windows fast track on pull_requ
     ["desktop/src/adapters/mod.rs", "desktop adapter module glue"],
     ["desktop/src/adapters/prompt_clipboard.rs", "desktop clipboard glue"],
     ["desktop/src/state_invalidation/host.rs", "desktop host glue"],
-    ["backend/asset_core/src/application/mounting/mount_symlinks.rs", "mount implementation"],
-    ["backend/asset_core/src/domain/mounting/read_models.rs", "mount domain"],
-    ["backend/asset_core/src/store/mounting/mount_repo.rs", "mount repository"],
+    ["backend/skills/src/service/mounting/mount_symlinks.rs", "mount implementation"],
+    ["backend/skills/src/domain/mounting/read_models.rs", "mount domain"],
+    ["backend/skills/src/store/mounting/mount_repo.rs", "mount repository"],
     ["backend/asset_core/src/infrastructure/host_filesystem.rs", "host filesystem"],
     ["backend/asset_core/src/infrastructure/host_paths.rs", "host paths"],
     ["backend/asset_core/src/infrastructure/path_utils.rs", "path utils"],
@@ -254,11 +255,11 @@ test("sensitive path fast track preserves existing Rust and adapter flags on pul
   assert.equal(desktopGlue.rust_has_desktop, true);
   assert.deepEqual(desktopGlue.affected_crates, ["assetiweave"]);
 
-  const mount = analyzeImpact(["backend/asset_core/src/application/mounting/mount_symlinks.rs"], {
+  const mount = analyzeImpact(["backend/skills/src/service/mounting/mount_symlinks.rs"], {
     event: "pull_request",
   });
   assert.equal(mount.run_rust, true);
-  assert.deepEqual(mount.affected_crates, ["asset_core", "brand_icons", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(mount.affected_crates, ["asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"]);
 
   const adapter = analyzeImpact(["builtin-assets/adapters/codex/src/adapter.mjs"], {
     event: "pull_request",
@@ -458,6 +459,7 @@ test("formatGithubOutputs and CLI --github-output emit complete key=value pairs 
     "agent_providers",
     "asset_core",
     "brand_icons",
+    "skills",
     "asset_service",
     "cli",
     "assetiweave",
@@ -488,17 +490,17 @@ test("formatGithubOutputs and CLI --github-output emit complete key=value pairs 
 test("cross-domain embedded builtin-assets and app-icon-display propagate to asset_core and desktop", () => {
   const targetCatalog = analyzeImpact(["builtin-assets/targets/codex.json"]);
   assert.equal(targetCatalog.run_rust, true);
-  assert.deepEqual(targetCatalog.affected_crates, ["asset_core", "brand_icons", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(targetCatalog.affected_crates, ["asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"]);
 
   const builtinSkill = analyzeImpact(["builtin-assets/skills/foo/SKILL.md"]);
   assert.equal(builtinSkill.run_conversation_adapters, true);
   assert.equal(builtinSkill.run_rust, true);
-  assert.deepEqual(builtinSkill.affected_crates, ["asset_core", "brand_icons", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(builtinSkill.affected_crates, ["asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"]);
 
   const pricing = analyzeImpact(["builtin-assets/pricing/model_prices.json"]);
   assert.equal(pricing.run_conversation_adapters, true);
   assert.equal(pricing.run_rust, true);
-  assert.deepEqual(pricing.affected_crates, ["asset_core", "brand_icons", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(pricing.affected_crates, ["asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"]);
 
   const appIconDisplay = analyzeImpact(["assets/assetiweave/app-icon-display.png"]);
   assert.equal(appIconDisplay.run_frontend, true);
@@ -515,9 +517,9 @@ test("cross-domain embedded builtin-assets and app-icon-display propagate to ass
 test("Rust domain classification, coupling expansion, and nextest filter building stay accurate and fail-open", () => {
   assert.deepEqual(RUST_DOMAINS, ["skills", "conversations", "memory", "accounts", "agents"]);
 
-  assert.equal(classifyRustDomain("backend/asset_core/src/application/mounting/reconcile.rs"), "skills");
-  assert.equal(classifyRustDomain("backend/asset_core/src/application/catalog/rehydrate.rs"), "skills");
-  assert.equal(classifyRustDomain("backend/asset_core/src/infrastructure/target_catalog.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/skills/src/service/mounting/reconcile.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/skills/src/service/catalog/rehydrate.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/skills/src/infra/target_catalog.rs"), "skills");
   assert.equal(classifyRustDomain("builtin-assets/targets/workbuddy.json"), "skills");
   assert.equal(classifyRustDomain("builtin-assets/skills/assetiweave-memory/SKILL.md"), "skills");
   assert.equal(classifyRustDomain("backend/cli/src/commands/skill.rs"), "skills");
@@ -555,7 +557,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   assert.match(convImpact.rust_nextest_filter ?? "", /memory/);
   assert.doesNotMatch(convImpact.rust_nextest_filter ?? "", /mounting|rehydrate/);
 
-  const skillsImpact = analyzeImpact(["backend/asset_core/src/application/mounting/reconcile.rs"]);
+  const skillsImpact = analyzeImpact(["backend/skills/src/service/mounting/reconcile.rs"]);
   assert.equal(skillsImpact.rust_domain_full, false);
   assert.deepEqual(skillsImpact.rust_domains, ["skills"]);
   assert.deepEqual(skillsImpact.rust_coupled_domains, ["skills"]);
@@ -592,7 +594,7 @@ test("loadWorkspaceGraph discovers workspace members and direct/dev dependency e
   assert.ok(["metadata", "manifest"].includes(repoGraph.source));
   assert.deepEqual(
     repoGraph.allWorkspaceCrates,
-    ["agent_contracts", "plugin_manager", "agent_engine", "agent_providers", "asset_core", "brand_icons", "asset_service", "cli", "assetiweave"],
+    ["agent_contracts", "plugin_manager", "agent_engine", "agent_providers", "asset_core", "brand_icons", "skills", "asset_service", "cli", "assetiweave"],
   );
   assert.ok(!repoGraph.allWorkspaceCrates.includes("workspace-hack"));
   assert.ok(repoGraph.crateRoots.some((entry) => entry.prefix === "backend/asset_core/" && entry.crate === "asset_core"));

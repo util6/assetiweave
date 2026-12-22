@@ -2,7 +2,6 @@ use super::generation_skill::GenerationSkillLibraryPort;
 use super::memory_workflow_recent_project::legacy_project_slug_prefix;
 use crate::backend::application::agents::{resolve_binding, ResolvedAiBinding};
 use crate::backend::application::conversations::ConversationsService;
-use crate::backend::application::system::settings_persistence;
 use crate::backend::application::{
     AppError, AppResult, ConversationOutlineParams, ConversationSearchParams,
     ConversationSearchResult, ConversationSessionListParams,
@@ -10,11 +9,9 @@ use crate::backend::application::{
 use crate::backend::domain::conversations::{ConversationOutline, ConversationSessionListItem};
 use crate::backend::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
 use crate::backend::domain::AppErrorView;
-use crate::backend::infrastructure::app_settings::AppSettingsFile;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 use crate::backend::infrastructure::runtime::{AgentsRuntime, KernelRuntime, MemoryRuntime};
 use agent_contracts::{AgentExecutionPort, AiBusinessSlot};
-use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -146,20 +143,4 @@ impl MemoryService {
         resolve_binding(&settings, slot, &candidates)
     }
 
-    pub(crate) async fn persist_memory_settings(
-        &self,
-        settings: Value,
-    ) -> AppResult<AppSettingsFile> {
-        crate::backend::application::system::validation::validate_ai_business_bindings(&settings)?;
-        self.validate_memory_settings(&settings).await?;
-        let home = self.kernel.config().home_dir.clone();
-        let file = settings_persistence::save_app_settings_with_revision_and_home_sqlx(
-            self.kernel.pool(),
-            settings,
-            Some(&home),
-        )
-        .await?;
-        self.kernel.update_app_settings_value(file.settings.clone());
-        Ok(file)
-    }
 }

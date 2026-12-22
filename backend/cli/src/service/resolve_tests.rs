@@ -1,11 +1,7 @@
 //! 统一引用解析器单测：精确 ID、唯一前缀、source:name、大小写与歧义报错。
 
 use super::*;
-use asset_core::domain::{
-    AppKind, Asset, AssetFormat, AssetGroup, AssetGroupDetail, AssetGroupMemberOrigin,
-    AssetGroupResolvedMember, AssetGroupRules, AssetKind, DeploymentStrategy, ProfileSafety,
-    RuleSet, Source, SourceKind, SourceOrigin, SourceScannerKind, TargetProfile,
-};
+use asset_service::skills::{AppKind, Asset, AssetFormat, AssetGroup, AssetGroupDetail, AssetGroupMemberOrigin, AssetGroupResolvedMember, AssetGroupRules, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, Source, SourceKind, SourceOrigin, SourceScannerKind, TargetProfile};
 
 fn source(id: &str, name: &str) -> Source {
     Source {
@@ -95,7 +91,7 @@ fn profile(id: &str, name: &str, app_kind: Option<AppKind>) -> TargetProfile {
         name: name.to_string(),
         app_kind,
         target_provider_id: id.to_string(),
-        scope: asset_core::domain::TargetScope::Global,
+        scope: asset_service::skills::TargetScope::Global,
         workspace_root: None,
         target_paths: vec!["~/.codex/skills".to_string()],
         display_target_paths: vec![],

@@ -12,7 +12,7 @@ pub use kernel_runtime::KernelRuntime;
 pub use session_streams::*;
 pub use shutdown::{ShutdownReport, ShutdownState};
 pub use slice_runtimes::{
-    AgentsRuntime, ConversationsRuntime, MemoryRuntime, SkillsRuntime, WebBridgeRuntime,
+    AgentsRuntime, ConversationsRuntime, MemoryRuntime, WebBridgeRuntime,
 };
 
 #[cfg(test)]

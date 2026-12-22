@@ -18,7 +18,7 @@ const frontendPagesRoot = path.join(repositoryRoot, "frontend", "src", "pages");
 const rustAppKindPath = path.join(
   repositoryRoot,
   "backend",
-  "asset_core",
+  "skills",
   "src",
   "domain",
   "mounting",

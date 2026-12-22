@@ -9,7 +9,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::error::CliError;
-use asset_core::domain::{AppKind, AssetGroupDetail, CatalogAsset, Source, TargetProfile};
+use asset_service::skills::{AppKind, AssetGroupDetail, CatalogAsset, Source, TargetProfile};
 use serde_json::{json, Value};
 
 const SKILL_PREFIX_MIN_LEN: usize = 6;

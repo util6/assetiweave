@@ -35,6 +35,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/agent_providers/", crate: "agent_providers" },
   { prefix: "backend/asset_core/", crate: "asset_core" },
   { prefix: "backend/brand_icons/", crate: "brand_icons" },
+  { prefix: "backend/skills/", crate: "skills" },
   { prefix: "backend/asset_service/", crate: "asset_service" },
   { prefix: "backend/cli/", crate: "cli" },
   { prefix: "desktop/", crate: "assetiweave" },
@@ -49,6 +50,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "agent_providers",
   "asset_core",
   "brand_icons",
+  "skills",
   "asset_service",
   "cli",
   "assetiweave",
@@ -436,6 +438,7 @@ const DESKTOP_PLATFORM_GLUE_PREFIXES = [
 const DESKTOP_PLATFORM_GLUE_FILES = new Set(["desktop/src/adapters/mod.rs"]);
 
 const MOUNT_DEPLOYMENT_PREFIXES = [
+  "backend/skills/",
   "backend/asset_core/src/application/mounting/",
   "backend/asset_core/src/domain/mounting/",
   "backend/asset_core/src/store/mounting/",
@@ -586,6 +589,7 @@ const RUST_DOMAIN_RULES = [
   {
     domain: "skills",
     patterns: [
+      /^backend\/skills\//,
       /^backend\/asset_core\/src\/(?:application|domain|store)\/(?:catalog|mounting)\//,
       /^backend\/asset_core\/src\/infrastructure\/(?:scanner\/|target_catalog)/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:skill|source|profile|mount_state)/,
@@ -846,12 +850,21 @@ function classifySinglePath(rawPath) {
     return {
       path: filePath,
       category: "crate",
-      crates: ["asset_core", "assetiweave"],
+      crates: ["skills", "assetiweave"],
       rule: "embedded-target-catalog",
     };
   }
 
-  if (filePath.startsWith("builtin-assets/skills/") || filePath === "builtin-assets/pricing/model_prices.json") {
+  if (filePath.startsWith("builtin-assets/skills/")) {
+    return {
+      path: filePath,
+      category: "adapters",
+      crates: ["asset_core", "skills"],
+      rule: "embedded-asset-core-builtins",
+    };
+  }
+
+  if (filePath === "builtin-assets/pricing/model_prices.json") {
     return {
       path: filePath,
       category: "adapters",

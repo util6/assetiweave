@@ -1,4 +1,4 @@
-pub use super::{codec, sql};
+pub use super::codec;
 
 pub mod backup_repo;
 pub mod consumer_offset_repo;

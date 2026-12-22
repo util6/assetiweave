@@ -5,7 +5,7 @@
 //! 双模式视图模型。
 
 use anyhow::{Context, Result};
-use asset_core::domain::{CatalogAsset, Source, SourceOrigin};
+use asset_service::skills::{CatalogAsset, Source, SourceOrigin};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::service::resolve::{

@@ -2,6 +2,7 @@ use asset_core::application::memory::recent::recent::{
     RecentConversationSession, RecentConversationSessionListParams,
 };
 use asset_core::application::memory::{MemoryMarkdownFileView, MemoryProjectView};
+use crate::skills::{Asset, CatalogAsset};
 use asset_core::application::prelude::*;
 use asset_core::application::AppResult;
 use crate::AppService;
@@ -25,23 +26,23 @@ impl MemoryReferencePort for AppService {
 
 impl AppService {
     pub async fn load_active_generation_skill_text(&self) -> AppResult<String> {
-        self.memory.load_active_generation_skill_text().await
+        self.skills.load_active_generation_skill_text().await
     }
 
     pub async fn validate_generation_skill_asset(&self, asset_id: &str) -> AppResult<Asset> {
-        self.memory.validate_generation_skill_asset(asset_id).await
+        self.skills.validate_generation_skill_asset(asset_id).await
     }
 
     pub async fn get_active_generation_skill_binding(&self) -> AppResult<MemorySkillBinding> {
-        self.memory.get_active_generation_skill_binding().await
+        self.skills.get_active_generation_skill_binding().await
     }
 
     pub async fn duplicate_generation_skill_to_library(&self) -> AppResult<CatalogAsset> {
-        self.memory.duplicate_generation_skill_to_library().await
+        self.skills.duplicate_generation_skill_to_library().await
     }
 
     pub async fn reset_generation_skill_to_default(&self) -> AppResult<()> {
-        self.memory.reset_generation_skill_to_default().await
+        self.skills.reset_generation_skill_to_default().await
     }
 
     pub async fn validate_memory_settings(&self, settings_val: &Value) -> AppResult<()> {

@@ -78,7 +78,7 @@ async fn pipeline_merge_bumps_state_revisions_and_advances_tantivy_via_event_dis
         target_path.clone(),
         db.clone(),
         dir.path().join("target-providers"),
-        crate::backend::infrastructure::target_catalog::TargetCatalog::builtin()
+        crate::skills::TargetCatalog::builtin()
             .expect("builtin target catalog"),
         Vec::new(),
         runtime_config,

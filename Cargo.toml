@@ -9,6 +9,7 @@ members = [
     "backend/brand_icons",
     "backend/cli",
     "backend/plugin_manager",
+    "backend/skills",
     "workspace-hack",
 ]
 default-members = [
@@ -20,6 +21,7 @@ default-members = [
     "backend/brand_icons",
     "backend/cli",
     "backend/plugin_manager",
+    "backend/skills",
 ]
 resolver = "2"
 

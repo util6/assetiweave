@@ -1,0 +1,45 @@
+[package]
+name = "skills"
+version = "0.7.0"
+description = "Skills vertical slice: catalog, mounting, scanner and target catalog"
+authors = ["AssetIWeave"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.96.0"
+publish = false
+
+[lib]
+name = "skills"
+crate-type = ["rlib"]
+
+[features]
+test-support = []
+
+[dependencies]
+asset_core = { path = "../asset_core" }
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+async-trait = "0.1"
+camino = { version = "=1.2.5", features = ["serde1"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+globset = "0.4"
+reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }
+schemars = "1.2.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat", "rt"] }
+tracing = "=0.1.44"
+uuid = { version = "1", features = ["v4", "serde"] }
+walkdir = "2"
+
+[dev-dependencies]
+asset_core = { path = "../asset_core", features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

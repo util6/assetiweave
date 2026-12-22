@@ -6,7 +6,7 @@
 use super::mount_state::{mount_state_is_issue, physical_state_label, state_cell};
 use crate::render::core::{OutputContext, Renderable};
 use crate::render::kit;
-use asset_core::domain::{Asset, AssetMountStatus};
+use asset_service::skills::{Asset, AssetMountStatus};
 use comfy_table::Cell;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

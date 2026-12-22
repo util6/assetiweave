@@ -3,7 +3,35 @@ mod adapters;
 mod memory_recall_mcp;
 mod providers_bootstrap;
 mod state_invalidation;
-pub use asset_core as backend;
+#[allow(ambiguous_glob_reexports)]
+pub mod backend {
+    pub use asset_core::infrastructure;
+    pub use asset_core::store;
+
+    #[allow(ambiguous_glob_reexports)]
+    pub mod application {
+        pub use asset_core::application::*;
+        pub use asset_service::skills::*;
+
+        #[allow(ambiguous_glob_reexports)]
+        pub mod prelude {
+            pub use asset_core::application::prelude::*;
+            pub use asset_service::skills::*;
+        }
+
+        pub mod catalog {
+            pub mod builtin_skills {
+                pub use asset_service::skills::install_builtin_skills;
+            }
+        }
+    }
+
+    #[allow(ambiguous_glob_reexports)]
+    pub mod domain {
+        pub use asset_core::domain::*;
+        pub use asset_service::skills::*;
+    }
+}
 #[cfg(test)]
 use memory_recall_mcp::memory_recall_mcp_tools_result;
 

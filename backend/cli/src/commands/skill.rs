@@ -21,7 +21,7 @@ pub async fn handle_skill(
     match args.command {
         SkillCommands::Builtin(b) => match b.command {
             SkillBuiltinCommands::List => {
-                let skills = asset_core::application::list_builtin_skills();
+                let skills = asset_service::skills::list_builtin_skills();
                 render::render_builtin_skills(&skills, format);
                 return Ok(());
             }
@@ -138,7 +138,7 @@ pub async fn handle_skill(
             render::render_json_value(&res);
         }
         SkillCommands::Acquire(a) => {
-            let params = asset_core::application::SkillAcquireParams {
+            let params = asset_service::skills::SkillAcquireParams {
                 url: a.url,
                 branch: a.branch,
                 path: a.path,
@@ -169,7 +169,7 @@ pub async fn handle_skill(
         }
         SkillCommands::Rehydrate(r) => {
             let mode = if r.lock_sha {
-                asset_core::domain::RehydrateMode::CommitSha
+                asset_service::skills::RehydrateMode::CommitSha
             } else {
                 r.mode.into_domain()
             };
@@ -197,7 +197,7 @@ pub async fn handle_asset(
 }
 
 fn handle_skill_read(name: &str) -> Result<()> {
-    let markdown = asset_core::application::get_builtin_skill_markdown(name)
+    let markdown = asset_service::skills::get_builtin_skill_markdown(name)
         .ok_or_else(|| CliError::skill_not_found(name))?;
     if markdown.ends_with('\n') {
         print!("{}", markdown);

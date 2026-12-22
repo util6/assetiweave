@@ -11,15 +11,21 @@
   "forbiddenDirectDeps": {
     "asset_core": [
       "brand_icons",
-      "quick-xml"
+      "globset",
+      "quick-xml",
+      "skills"
     ],
     "assetiweave": [
       "brand_icons",
-      "quick-xml"
+      "globset",
+      "quick-xml",
+      "skills"
     ],
     "cli": [
       "brand_icons",
-      "quick-xml"
+      "globset",
+      "quick-xml",
+      "skills"
     ]
   }
 }
