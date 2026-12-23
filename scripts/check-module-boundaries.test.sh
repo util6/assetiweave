@@ -102,6 +102,11 @@ mkdir -p "$ROOT/backend/skills/src"
 printf '%s\n' 'fn bad(rt: &Handle) { rt.block_on(async {}); }' >"$ROOT/backend/skills/src/bad.rs"
 expect_rejected slice-runtime-bridge
 
+write_kernel_layout
+mkdir -p "$ROOT/backend/future_slice/src"
+printf '%s\n' 'fn bad(rt: &Handle) { rt.block_on(async {}); }' >"$ROOT/backend/future_slice/src/bad.rs"
+expect_rejected dynamically-discovered-future-crate-runtime-bridge
+
 # --- boundary script no longer depends on retired four-layer guards/env ---
 if grep -q "BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS\|check-backend-layer-dependencies\|report-backend-legacy-modules" scripts/check-module-boundaries.sh; then
   printf '%s\n' 'self-test failed: retired four-layer guard references remain in check-module-boundaries.sh'

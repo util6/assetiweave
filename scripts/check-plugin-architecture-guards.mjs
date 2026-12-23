@@ -16,6 +16,7 @@ export const RULE_NO_EMBEDDED_PLUGIN_ASSETS = "no-embedded-plugin-assets";
 export const RULE_NO_OUT_OF_PACKAGE_SDK = "no-out-of-package-sdk-require";
 export const RULE_NO_LEGACY_WEB_CAPTURE = "no-legacy-web-capture-regression";
 export const RULE_NO_COMPANION_CONTENT_SCRIPTS = "no-companion-ai-content-scripts";
+export const RULE_DEAD_GUARD_SCOPE = "dead-guard-scope";
 
 /**
  * Legacy `agent_market` paths (`infrastructure/agent_market/**`,
@@ -611,9 +612,25 @@ function checkCompanionManifestNoContentScripts(rootDir, violations) {
   return scanned;
 }
 
-export function checkPluginArchitectureGuards(rootDir = process.cwd()) {
+export function checkPluginArchitectureGuards(
+  rootDir = process.cwd(),
+  { requireScopesExist = false } = {},
+) {
   const resolvedRoot = path.resolve(rootDir);
   const violations = [];
+
+  if (requireScopesExist) {
+    for (const relScope of PLUGIN_BLOCKING_HTTP_SCOPES) {
+      if (!fs.existsSync(path.join(resolvedRoot, relScope))) {
+        violations.push({
+          rule: RULE_DEAD_GUARD_SCOPE,
+          file: relScope,
+          line: 1,
+          message: `configured guard scope '${relScope}' does not exist; update PLUGIN_BLOCKING_HTTP_SCOPES in scripts/check-plugin-architecture-guards.mjs`,
+        });
+      }
+    }
+  }
 
   const blockingScanned = checkBlockingHttp(resolvedRoot, violations);
   const embeddedScanned = checkEmbeddedPluginAssets(resolvedRoot, violations);
@@ -643,7 +660,9 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   const targetRoot = process.argv[2] ? path.resolve(process.argv[2]) : process.cwd();
-  const { violations, stats } = checkPluginArchitectureGuards(targetRoot);
+  const { violations, stats } = checkPluginArchitectureGuards(targetRoot, {
+    requireScopesExist: true,
+  });
   if (violations.length > 0) {
     console.error(`Plugin architecture guard failed (${violations.length} violation(s)):`);
     for (const v of violations) {

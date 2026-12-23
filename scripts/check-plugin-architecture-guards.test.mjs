@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  RULE_DEAD_GUARD_SCOPE,
   RULE_NO_BLOCKING_HTTP,
   RULE_NO_COMPANION_CONTENT_SCRIPTS,
   RULE_NO_EMBEDDED_PLUGIN_ASSETS,
@@ -32,7 +33,9 @@ function withFixtureRepo(fn) {
 
 test("real repository passes all plugin architecture guards", () => {
   const repoRoot = path.resolve(import.meta.dirname, "..");
-  const { violations, stats } = checkPluginArchitectureGuards(repoRoot);
+  const { violations, stats } = checkPluginArchitectureGuards(repoRoot, {
+    requireScopesExist: true,
+  });
   assert.equal(
     violations.length,
     0,
@@ -41,6 +44,15 @@ test("real repository passes all plugin architecture guards", () => {
   assert.ok(stats.blockingScanned > 0, "expected plugin Rust files to be scanned");
   assert.ok(stats.embeddedScanned > 0, "expected Rust files to be scanned for embeddings");
   assert.ok(stats.adapterFilesScanned > 0, "expected adapter JS files to be scanned");
+});
+
+test("reports dead guard scopes when requireScopesExist is enabled", () => {
+  withFixtureRepo((root) => {
+    const { violations } = checkPluginArchitectureGuards(root, {
+      requireScopesExist: true,
+    });
+    assert.ok(violations.some((v) => v.rule === RULE_DEAD_GUARD_SCOPE));
+  });
 });
 
 test("detects reqwest::blocking in plugin/adapter paths with exact file:line and rule", () => {

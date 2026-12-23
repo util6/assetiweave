@@ -423,24 +423,26 @@ export function buildVerificationPlan(
   }
 
   if (impact.run_rust || impact.run_rust_guards) {
-    // `guards:test` already runs `pnpm check:boundaries` at the end.
+    // `guards:test` already runs `pnpm check:boundaries` and `check-plugin-architecture-guards.mjs`.
     if (!impact.run_guards) {
-      steps.push({
-        id: "rust:boundaries",
-        label: "Module boundary checks",
-        command: pnpmCmd,
-        args: ["check:boundaries"],
-        timeoutMs,
-      });
+      steps.push(
+        {
+          id: "rust:boundaries",
+          label: "Module boundary checks",
+          command: pnpmCmd,
+          args: ["check:boundaries"],
+          timeoutMs,
+        },
+        {
+          id: "rust:plugin-guards",
+          label: "Plugin architecture guards",
+          command: pnpmCmd,
+          args: ["plugin-guards:check"],
+          timeoutMs,
+        },
+      );
     }
     steps.push(
-      {
-        id: "rust:plugin-guards",
-        label: "Plugin architecture guards",
-        command: pnpmCmd,
-        args: ["plugin-guards:check"],
-        timeoutMs,
-      },
       {
         id: "rust:boundaries-test",
         label: "Module boundary guard self-tests",

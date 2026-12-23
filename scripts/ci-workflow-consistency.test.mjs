@@ -612,3 +612,105 @@ test("release workflow runs PE GUI and cold-start smoke checks on real packaged 
     );
   }
 });
+
+test("every scripts/check-*.mjs guard is wired into an active npm script or CI workflow", () => {
+  const scriptsDir = path.join(REPO_ROOT, "scripts");
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+  );
+  const ciYaml = readCiWorkflow();
+  const boundarySh = fs.readFileSync(
+    path.join(scriptsDir, "check-module-boundaries.sh"),
+    "utf8",
+  );
+  const lintArch = fs.readFileSync(
+    path.join(scriptsDir, "lint-architecture.mjs"),
+    "utf8",
+  );
+
+  // Active execution entrypoints checked for guard wiring.
+  const activeSurface = [
+    packageJson.scripts["guards:test"] ?? "",
+    packageJson.scripts["check:boundaries"] ?? "",
+    packageJson.scripts["rust:guards:test"] ?? "",
+    packageJson.scripts["postbuild"] ?? "",
+    packageJson.scripts["entry-chunk:check"] ?? "",
+    packageJson.scripts["workspace-hack:check"] ?? "",
+    packageJson.scripts["plugin-guards:check"] ?? "",
+    ciYaml,
+    boundarySh,
+    lintArch,
+  ].join("\n");
+
+  const helperLibraries = new Set(["check-rust-production-pattern.mjs"]);
+  const guardScripts = fs
+    .readdirSync(scriptsDir)
+    .filter((name) => /^check-.*\.mjs$/.test(name) && !name.endsWith(".test.mjs"))
+    .filter((name) => !helperLibraries.has(name))
+    .sort();
+
+  assert.ok(guardScripts.length > 0, "expected check-*.mjs guards under scripts/");
+  const unwired = guardScripts.filter((name) => !activeSurface.includes(name));
+  assert.deepEqual(
+    unwired,
+    [],
+    `unwired guard script(s) found (wire into package.json guards:test / check:boundaries / ci.yml): ${unwired.join(", ")}`,
+  );
+});
+
+test("static guard allowlists contain no dead repository paths", async () => {
+  const missing = [];
+  const checkExists = (source, relPath) => {
+    const normalized = String(relPath ?? "").trim().replace(/^\.\//, "");
+    if (!normalized) return;
+    const candidate = fs.existsSync(path.join(REPO_ROOT, normalized))
+      ? path.join(REPO_ROOT, normalized)
+      : path.join(REPO_ROOT, "backend/asset_core/src", normalized);
+    if (!fs.existsSync(candidate)) {
+      missing.push(`${source}: ${relPath}`);
+    }
+  };
+
+  // 1. scripts/table-ownership.json
+  const ownership = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "scripts/table-ownership.json"), "utf8"),
+  );
+  for (const relPath of ownership.bootstrap_migration_allowlist ?? []) {
+    checkExists("table-ownership.json#bootstrap_migration_allowlist", relPath);
+  }
+  for (const [table, entry] of Object.entries(ownership.tables ?? {})) {
+    for (const relPath of entry.allowed_paths_in_asset_core ?? []) {
+      checkExists(`table-ownership.json#${table}.allowed_paths_in_asset_core`, relPath);
+    }
+    for (const relPath of entry.allowed_paths_in_owner ?? []) {
+      checkExists(`table-ownership.json#${table}.allowed_paths_in_owner`, relPath);
+    }
+  }
+
+  // 2. scripts/check-rust-integration-entries.mjs
+  const { ALLOWED_INTEGRATION_TEST_ENTRIES } = await import(
+    "./check-rust-integration-entries.mjs"
+  );
+  for (const relPath of ALLOWED_INTEGRATION_TEST_ENTRIES) {
+    checkExists("check-rust-integration-entries.mjs#ALLOWED_INTEGRATION_TEST_ENTRIES", relPath);
+  }
+
+  // 3. scripts/check-no-raw-pool-begin.mjs
+  const rawBeginSource = fs.readFileSync(
+    path.join(REPO_ROOT, "scripts/check-no-raw-pool-begin.mjs"),
+    "utf8",
+  );
+  const allowlistMatch = rawBeginSource.match(
+    /const SQLITE_TRANSACTION_BEGIN_ALLOWLIST = new Set\(\[([\s\S]*?)\]\);/,
+  );
+  assert.ok(allowlistMatch, "expected SQLITE_TRANSACTION_BEGIN_ALLOWLIST in check-no-raw-pool-begin.mjs");
+  for (const m of allowlistMatch[1].matchAll(/"([^"]+)"/g)) {
+    checkExists("check-no-raw-pool-begin.mjs#SQLITE_TRANSACTION_BEGIN_ALLOWLIST", m[1]);
+  }
+
+  assert.deepEqual(
+    missing,
+    [],
+    `dead allowlist path(s) found:\n${missing.join("\n")}`,
+  );
+});

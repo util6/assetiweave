@@ -175,29 +175,12 @@ check_absent '(^|[^A-Za-z0-9_])LegacyResult([^A-Za-z0-9_]|$)' \
   "$BACKEND_ROOT/contracts"
 
 # Keep synchronous bridges monotonic per module, not only in the aggregate.
-# All backend kernel modules are strictly zero.
-while IFS='|' read -r scope baseline; do
-  [ -z "$scope" ] && continue
-  case "$scope" in '#'*) continue ;; esac
-  check_max "$baseline" 'block_on' "$ROOT/$scope"
-done <<'BLOCK_ON_BASELINE_EOF'
-desktop/src/adapters|10
-backend/asset_core/src/contracts|0
-backend/asset_core/src/db|0
-backend/asset_core/src/events|0
-backend/asset_core/src/extensions|0
-backend/asset_core/src/host|0
-backend/asset_core/src/maintenance|0
-backend/asset_core/src/runtime|0
-backend/asset_core/src/tasks|0
-backend/asset_service/src|0
-backend/brand_icons/src|0
-backend/skills/src|0
-backend/accounts/src|0
-backend/conversations/src|0
-backend/memory/src|0
-backend/web_bridge/src|0
-BLOCK_ON_BASELINE_EOF
+# All backend crates (discovered dynamically) must have zero production `block_on`.
+check_max 10 'block_on' "$DESKTOP_ROOT/adapters"
+for crate_src in "$ROOT"/backend/*/src; do
+  [ -d "$crate_src" ] || continue
+  check_absent_production '\bblock_on\b' "$crate_src"
+done
 
 # Monotonic error flow guards (Issue #2 / ERR-00)
 check_max 20 '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$DESKTOP_ROOT"
@@ -232,20 +215,11 @@ if [ -f "$ROOT/package.json" ]; then
 fi
 
 # Runtime bridge zero-match check (Issue #24 / B2-R14)
-# 1. Backend code must never contain runtime bridges (block_on/run_sync/Tokio Runtime)
-BACKEND_BRIDGE_SCOPES=""
-for crate in asset_core asset_service brand_icons skills accounts conversations memory web_bridge; do
-  if [ -d "$ROOT/backend/$crate/src" ]; then
-    BACKEND_BRIDGE_SCOPES="$BACKEND_BRIDGE_SCOPES $ROOT/backend/$crate/src"
-  fi
+# 1. Backend production code must never contain runtime bridges (block_on/run_sync/Tokio Runtime)
+for crate_src in "$ROOT"/backend/*/src; do
+  [ -d "$crate_src" ] || continue
+  check_absent_production '\.(block_on|run_sync)\(|tokio::runtime::Runtime' "$crate_src"
 done
-# shellcheck disable=SC2086
-BACKEND_BRIDGE_HITS=$(if [ -n "$BACKEND_BRIDGE_SCOPES" ]; then grep -R -n -E --include='*.rs' '\.(block_on|run_sync)\(|tokio::runtime::Runtime' $BACKEND_BRIDGE_SCOPES 2>/dev/null || true; fi)
-if [ -n "$BACKEND_BRIDGE_HITS" ]; then
-  printf '%s\n' "RUNTIME BRIDGE VIOLATION: backend code contains runtime bridges (zero-tolerance):"
-  printf '%s\n' "$BACKEND_BRIDGE_HITS"
-  fail=1
-fi
 
 # 2. Non-entry files must not construct Tokio Runtime or call block_on/run_sync
 NON_ENTRY_BRIDGE_HITS=$(grep -R -n -E --include='*.rs' '\.(block_on|run_sync)\(|tokio::runtime::Runtime' "$DESKTOP_ROOT" 2>/dev/null \
