@@ -1,4 +1,4 @@
-use crate::domain::{
+use crate::model::{
     ConversationCardKindDefinition, ConversationSourceKind, NormalizedConversationSession,
 };
 use schemars::JsonSchema;

@@ -31,10 +31,10 @@ use crate::adapters::adapter_bootstrap::{
 use crate::adapters::adapters::list_conversation_adapters_sqlx;
 use crate::adapters::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
 use crate::adapters::runner::discover_managed_conversation_adapters_at;
-use crate::domain::ConversationAdapterTrustState;
 use crate::maintenance::migration_hook::ConversationsMigrationHook;
+use crate::model::ConversationAdapterTrustState;
 use crate::pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
-use crate::service::runtime::ConversationsRuntime;
+use crate::runtime::ConversationsRuntime;
 use crate::service::ConversationsService;
 
 pub fn legacy_project_slug_prefix() -> Option<String> {
@@ -203,7 +203,7 @@ impl TestHost {
     pub async fn bootstrap_with_database(
         db_path: PathBuf,
         db: Database,
-        builtin_conversation_adapters: Vec<crate::domain::ConversationAdapter>,
+        builtin_conversation_adapters: Vec<crate::model::ConversationAdapter>,
         config: Arc<RuntimeConfig>,
         initial_settings: serde_json::Value,
     ) -> asset_core::contracts::InfraResult<Arc<Self>> {
@@ -484,7 +484,7 @@ impl AppService {
         }
         let node_id = format!(
             "{}#T0",
-            crate::domain::conversation_id_fragment(source_session_id)
+            crate::model::conversation_id_fragment(source_session_id)
         );
         let state = serde_json::json!({
             "project_slug": slug,

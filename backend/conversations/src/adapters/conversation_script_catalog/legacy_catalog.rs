@@ -1,6 +1,13 @@
+use asset_core::contracts::AppResult;
+
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+use asset_core::contracts::AppError;
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
 use super::*;
-use crate::domain::{ConversationAdapterPackageRecordKind, InstallSourceKind};
-use crate::service::prelude::*;
+use crate::model::{ConversationAdapterPackageRecordKind, InstallSourceKind};
 
 /// Loads the **legacy** Catalog v1 document.
 ///
@@ -415,8 +422,7 @@ pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enableme
                 version: adapter.version.clone(),
                 record_kind,
                 provider: Some(
-                    if adapter.trust_state == crate::domain::ConversationAdapterTrustState::BuiltIn
-                    {
+                    if adapter.trust_state == crate::model::ConversationAdapterTrustState::BuiltIn {
                         "built_in".to_string()
                     } else {
                         "legacy_external".to_string()
@@ -452,10 +458,10 @@ pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enableme
             runtime_ready: adapter.enabled && adapter_has_runtime_trust(adapter),
             // 没有受管包记录的外部投影：来源由信任状态给出，远端不可比较。
             install_source: InstallSourceKind::from_origin(
-                if adapter.trust_state == crate::domain::ConversationAdapterTrustState::BuiltIn {
-                    crate::domain::ConversationAdapterPackageOrigin::BuiltIn
+                if adapter.trust_state == crate::model::ConversationAdapterTrustState::BuiltIn {
+                    crate::model::ConversationAdapterPackageOrigin::BuiltIn
                 } else {
-                    crate::domain::ConversationAdapterPackageOrigin::LegacyExternal
+                    crate::model::ConversationAdapterPackageOrigin::LegacyExternal
                 },
             ),
             update_status: plugin_manager::UpdateStatus::UpToDate,

@@ -3,7 +3,7 @@ use crate::adapters::runner::types::{
     ConversationSessionDescriptor, ExternalAdapterLine, ExternalAdapterRunResult,
     ExternalMarkdownExport, DEFAULT_MAX_CONTROL_LINE_BYTES, DEFAULT_MAX_ITEM_LINE_BYTES,
 };
-use crate::domain::NormalizedConversationSession;
+use crate::model::NormalizedConversationSession;
 use asset_core::contracts::{InfraError, InfraResult};
 use serde_json::json;
 use serde_json::Value;
@@ -312,7 +312,7 @@ pub fn validate_normalized_session(
         for part in &mut turn.parts {
             remove_persisted_shell_projection(part)?;
             if let Some(manifest) = manifest {
-                if crate::domain::projection::canonicalize_normalized_content_card(
+                if crate::model::projection::canonicalize_normalized_content_card(
                     part,
                     &manifest.id,
                     manifest.card_contract_version,
@@ -329,7 +329,7 @@ pub fn validate_normalized_session(
 }
 
 fn remove_persisted_shell_projection(
-    part: &mut crate::domain::NormalizedConversationPart,
+    part: &mut crate::model::NormalizedConversationPart,
 ) -> InfraResult<()> {
     let Some(raw) = part
         .metadata_json

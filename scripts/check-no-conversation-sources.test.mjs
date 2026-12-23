@@ -83,14 +83,14 @@ test("migration-history fixtures are allowlisted while sibling production files 
     // The frozen pre-#351 schema-replay fixture is allowed to name the old table.
     writeTempFile(
       root,
-      "backend/conversations/src/store/conversation_repo/sync_cursors_tests.rs",
+      "backend/conversations/src/storage/conversation_repo/sync_cursors_tests.rs",
       'const SQL: &str = "CREATE TABLE conversation_sources";\n',
     );
     // A sibling production file with the same token must still be flagged, proving
     // the allowlist is path-specific rather than a blanket downgrade.
     writeTempFile(
       root,
-      "backend/conversations/src/store/conversation_repo/real.rs",
+      "backend/conversations/src/storage/conversation_repo/real.rs",
       'const SQL: &str = "CREATE TABLE conversation_sources";\n',
     );
     const { hits } = scanForConversationSources(root);
@@ -101,7 +101,7 @@ test("migration-history fixtures are allowlisted while sibling production files 
     );
     assert.equal(
       hits[0].file,
-      "backend/conversations/src/store/conversation_repo/real.rs",
+      "backend/conversations/src/storage/conversation_repo/real.rs",
     );
   });
 });

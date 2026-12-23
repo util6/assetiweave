@@ -1,6 +1,12 @@
+use crate::model::ConversationAdapterPackage;
+use crate::params::{
+    ConversationAdapterPackageCatalogParams, ConversationAdapterPackageVersionChangeParams,
+    ConversationScriptCatalogParams,
+};
+use asset_core::contracts::AppResult;
+
 use super::*;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 
 impl ConversationsService {
     pub async fn list_conversation_adapter_packages(
@@ -92,28 +98,28 @@ impl ConversationsService {
     pub async fn load_conversation_adapter_packages(
         &self,
     ) -> AppResult<Vec<ConversationAdapterPackage>> {
-        crate::service::conversation_storage::list_packages(self.kernel.pool()).await
+        crate::sync::conversation_storage::list_packages(self.kernel.pool()).await
     }
 
     pub async fn load_conversation_adapter_package(
         &self,
         package_id: &str,
     ) -> AppResult<Option<ConversationAdapterPackage>> {
-        crate::service::conversation_storage::load_package(self.kernel.pool(), package_id).await
+        crate::sync::conversation_storage::load_package(self.kernel.pool(), package_id).await
     }
 
     pub async fn load_conversation_adapter_package_versions(
         &self,
         package_id: &str,
-    ) -> AppResult<Vec<crate::domain::ConversationAdapterPackageVersion>> {
-        crate::service::conversation_storage::list_package_versions(self.kernel.pool(), package_id)
+    ) -> AppResult<Vec<crate::model::ConversationAdapterPackageVersion>> {
+        crate::sync::conversation_storage::list_package_versions(self.kernel.pool(), package_id)
             .await
     }
 
     pub async fn list_installed_conversation_adapter_package_versions(
         &self,
         params: ConversationAdapterPackageVersionChangeParams,
-    ) -> AppResult<Vec<crate::domain::ConversationAdapterPackageVersion>> {
+    ) -> AppResult<Vec<crate::model::ConversationAdapterPackageVersion>> {
         self.load_conversation_adapter_package_versions(params.package_id.trim())
             .await
     }
@@ -122,36 +128,33 @@ impl ConversationsService {
         &self,
         adapter_id: &str,
     ) -> AppResult<Option<ConversationAdapterPackage>> {
-        crate::service::conversation_storage::load_package_by_adapter(
-            self.kernel.pool(),
-            adapter_id,
-        )
-        .await
+        crate::sync::conversation_storage::load_package_by_adapter(self.kernel.pool(), adapter_id)
+            .await
     }
 
     pub async fn save_conversation_adapter_package(
         &self,
         package: &ConversationAdapterPackage,
     ) -> AppResult<()> {
-        crate::service::conversation_storage::save_package(self.kernel.pool(), package).await
+        crate::sync::conversation_storage::save_package(self.kernel.pool(), package).await
     }
 }
 
 fn catalog_items_from_cached_releases(
-    releases: Vec<crate::domain::ConversationAdapterCatalogRelease>,
+    releases: Vec<crate::model::ConversationAdapterCatalogRelease>,
     packages: &[ConversationAdapterPackage],
 ) -> Vec<ConversationScriptCatalogItem> {
     use crate::adapters::conversation_adapter_catalog_v2::{
         release_is_core_compatible, sort_releases_newest_first,
     };
-    use crate::domain::{
+    use crate::model::{
         ConversationAdapterPackageRecordKind, ConversationAdapterReleaseChannel,
         ConversationPackageUpdatePolicy,
     };
 
     let mut by_package: std::collections::BTreeMap<
         String,
-        Vec<crate::domain::ConversationAdapterCatalogRelease>,
+        Vec<crate::model::ConversationAdapterCatalogRelease>,
     > = std::collections::BTreeMap::new();
     for release in releases {
         if release_is_core_compatible(&release) {

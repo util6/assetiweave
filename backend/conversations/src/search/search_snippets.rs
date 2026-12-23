@@ -1,7 +1,7 @@
-use crate::domain::{
+use crate::model::{
     ConversationSearchCardType, ConversationSearchHit, ConversationSessionListItem,
 };
-use crate::store::conversation_repo::compact_whitespace;
+use crate::storage::conversation_repo::compact_whitespace;
 use std::collections::BTreeSet;
 
 #[allow(clippy::too_many_arguments)]
@@ -34,7 +34,7 @@ pub(super) fn push_search_hit_if_matching(
     }
     let matched_by_id = id_fragment.is_some_and(|fragment| {
         related_ids.iter().any(|value| {
-            crate::domain::conversation_id_hex_digest(value)
+            crate::model::conversation_id_hex_digest(value)
                 .is_some_and(|hex| hex.starts_with(fragment))
                 || value.to_ascii_lowercase().starts_with(fragment)
         })
@@ -43,7 +43,7 @@ pub(super) fn push_search_hit_if_matching(
         return;
     }
 
-    let link = crate::domain::subagent_session_link(&session.session);
+    let link = crate::model::subagent_session_link(&session.session);
     let hit_prompt_kind = (card_type.as_str() == "prompt")
         .then(|| prompt_kind.map(str::to_string))
         .flatten();
@@ -76,7 +76,7 @@ pub(super) fn push_search_hit_if_matching(
 pub(super) fn search_highlight_segments(
     text: &str,
     needle: &str,
-) -> Option<Vec<crate::domain::ConversationSearchHighlightSegment>> {
+) -> Option<Vec<crate::model::ConversationSearchHighlightSegment>> {
     let start = text.find(needle).or_else(|| {
         (text.is_ascii() && needle.is_ascii())
             .then(|| text.to_ascii_lowercase().find(needle))
@@ -88,17 +88,17 @@ pub(super) fn search_highlight_segments(
     }
     let mut segments = Vec::new();
     if start > 0 {
-        segments.push(crate::domain::ConversationSearchHighlightSegment {
+        segments.push(crate::model::ConversationSearchHighlightSegment {
             text: text[..start].to_string(),
             matched: false,
         });
     }
-    segments.push(crate::domain::ConversationSearchHighlightSegment {
+    segments.push(crate::model::ConversationSearchHighlightSegment {
         text: text[start..end].to_string(),
         matched: true,
     });
     if end < text.len() {
-        segments.push(crate::domain::ConversationSearchHighlightSegment {
+        segments.push(crate::model::ConversationSearchHighlightSegment {
             text: text[end..].to_string(),
             matched: false,
         });

@@ -19,7 +19,7 @@ use crate::pricing::pricing_fetcher::TieredFetchOutcome;
 use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
 use crate::pricing::pricing_source::PricingCatalogSource;
 use crate::pricing::usage::ModelPricingSyncResultDto;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,

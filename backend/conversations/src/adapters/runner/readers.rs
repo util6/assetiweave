@@ -1,13 +1,13 @@
 use crate::adapters::runner::external::read_external_adapter_sessions;
 use crate::adapters::runner::types::ConversationSessionDescriptor;
-use crate::domain::{ConversationAdapter, ConversationStream, NormalizedConversationSession};
+use crate::model::{ConversationAdapter, ConversationStream, NormalizedConversationSession};
 use asset_core::contracts::{InfraError, InfraResult};
 use serde::Serialize;
 use serde_json::Value;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::domain::{
+use crate::model::{
     sanitize_sync_error_message, SessionSyncFailure, SessionSyncWarning, SUBAGENT_EXECUTION_ORIGIN,
 };
 

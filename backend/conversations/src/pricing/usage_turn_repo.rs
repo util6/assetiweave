@@ -5,8 +5,8 @@
 
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
-use crate::domain::id::{parse_canonical_session_id_parts, SessionIdBytes};
-use crate::domain::ConversationRecordKind;
+use crate::model::id::{parse_canonical_session_id_parts, SessionIdBytes};
+use crate::model::ConversationRecordKind;
 use asset_core::db::StoreResult;
 
 fn parse_session_bytes(session_ids: &[String]) -> Vec<SessionIdBytes> {

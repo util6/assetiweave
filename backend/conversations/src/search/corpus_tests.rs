@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::{ConversationContentCardDescriptor, ConversationPartRole};
+use crate::model::{ConversationContentCardDescriptor, ConversationPartRole};
 
 fn part(kind: ConversationPartKind) -> ConversationPart {
     ConversationPart {

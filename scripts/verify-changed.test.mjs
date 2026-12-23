@@ -490,7 +490,7 @@ test("verify-changed CLI dry-run previews dev fast-track plan by default and ful
 
 test("rust verification plan uses --profile local and domain-coupled nextest filters in dev mode, falling back in full/CI/shared", () => {
   const convImpact = analyzeImpact([
-    "backend/conversations/src/service/conversation_storage.rs",
+    "backend/conversations/src/sync/conversation_storage.rs",
   ]);
 
   const devPlan = buildVerificationPlan(convImpact, { ci: false, full: false });

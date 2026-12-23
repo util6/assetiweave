@@ -3,8 +3,10 @@
 //! `upgraded[]` / `registered[]` 的每一项都携带同一组规范字段，CLI 与桌面端无需
 //! 按来源分支渲染；顶层 `summary` 直接由这些条目聚合。
 
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
 use super::*;
-use crate::service::prelude::*;
 
 /// 单条升级/安装结果。
 pub struct WorkspaceEntry {

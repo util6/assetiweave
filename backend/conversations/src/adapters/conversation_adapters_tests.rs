@@ -1,5 +1,5 @@
 use super::*;
-use crate::service::conversation_sync_contract::{
+use crate::sync::conversation_sync_contract::{
     normalize_sync_record_kind, sync_source_matches_record_kind,
 };
 
@@ -7,17 +7,17 @@ fn adapter(id: &str, capabilities: &[&str]) -> ConversationAdapter {
     ConversationAdapter {
         id: id.to_string(),
         name: id.to_string(),
-        kind: crate::domain::ConversationAdapterKind::External,
+        kind: crate::model::ConversationAdapterKind::External,
         version: "0.1.0".to_string(),
         enabled: true,
         manifest_path: None,
         executable_path: None,
         content_hash: None,
         trusted_hash: None,
-        trust_state: crate::domain::ConversationAdapterTrustState::Trusted,
+        trust_state: crate::model::ConversationAdapterTrustState::Trusted,
         protocol_version: Some(1),
         capabilities: capabilities.iter().map(|value| value.to_string()).collect(),
-        input_kinds: vec![crate::domain::ConversationSourceKind::Directory],
+        input_kinds: vec![crate::model::ConversationSourceKind::Directory],
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),

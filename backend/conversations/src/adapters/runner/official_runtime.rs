@@ -22,7 +22,7 @@
 //! `common/` — that would mix plugin code with host code and let a stale host
 //! copy shadow the SDK a package was tested against.
 
-use crate::domain::{ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState};
+use crate::model::{ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState};
 use asset_core::contracts::infra_error::{InfraError, InfraResult};
 use asset_core::runtime::app_settings::conversation_adapter_dir;
 use chrono::Utc;

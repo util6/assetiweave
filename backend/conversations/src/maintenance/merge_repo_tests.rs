@@ -1,8 +1,8 @@
 use super::*;
-use crate::domain::id::{split_session_id_for_storage, SessionIdBytes};
-use crate::domain::triad::TriadPart;
-use crate::domain::ConversationRecordKind;
-use crate::store::three_tier::test_seed::{
+use crate::model::id::{split_session_id_for_storage, SessionIdBytes};
+use crate::model::triad::TriadPart;
+use crate::model::ConversationRecordKind;
+use crate::storage::three_tier::test_seed::{
     open_pre_492_pool, seed_three_tier_session_sqlx, seed_three_tier_turn_sqlx, SeedSessionRow,
     SeedTurnRow,
 };

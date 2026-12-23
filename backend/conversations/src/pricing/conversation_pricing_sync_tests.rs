@@ -1,4 +1,4 @@
-use crate::domain::ConversationRecordKind;
+use crate::model::ConversationRecordKind;
 use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
 };
@@ -37,10 +37,10 @@ async fn ensure_session_for_turn(
     id_hint: &str,
     source_id: &str,
     external_id: &str,
-) -> (String, crate::domain::id::SessionIdBytes) {
+) -> (String, crate::model::id::SessionIdBytes) {
     let (head, tail) =
-        crate::domain::id::split_session_id_for_storage(id_hint, source_id, external_id);
-    let canonical = crate::domain::id::format_canonical_session_id(kind, &head, &tail);
+        crate::model::id::split_session_id_for_storage(id_hint, source_id, external_id);
+    let canonical = crate::model::id::format_canonical_session_id(kind, &head, &tail);
     let table = match kind {
         ConversationRecordKind::Session => "conversation_sessions",
         ConversationRecordKind::Web => "web_record_sessions",
@@ -625,7 +625,7 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
 
     let source_id = "ledger-source";
     let external_id = "ledger-session";
-    let session_id = crate::domain::stable_id("conversation-session", &[source_id, external_id]);
+    let session_id = crate::model::stable_id("conversation-session", &[source_id, external_id]);
     seed_usage_turn(
         pool,
         tenant,
@@ -696,7 +696,7 @@ async fn conversation_sync_records_dirty_raw_models_with_null_target() {
 
     let source_id = "dirty-source";
     let external_id = "dirty-session";
-    let session_id = crate::domain::stable_id("conversation-session", &[source_id, external_id]);
+    let session_id = crate::model::stable_id("conversation-session", &[source_id, external_id]);
     let dirty_model = "bad \"model\" {\n}";
     seed_usage_turn(
         pool,
@@ -755,9 +755,9 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
     let rebind_external_id = "rebind-session";
     let ignored_external_id = "ignored-session";
     let rebind_session_id =
-        crate::domain::stable_id("conversation-session", &[source_id, rebind_external_id]);
+        crate::model::stable_id("conversation-session", &[source_id, rebind_external_id]);
     let ignored_session_id =
-        crate::domain::stable_id("conversation-session", &[source_id, ignored_external_id]);
+        crate::model::stable_id("conversation-session", &[source_id, ignored_external_id]);
     seed_usage_turn(
         pool,
         tenant,
@@ -839,7 +839,7 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
 
 #[tokio::test]
 async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_pricing() {
-    use crate::domain::ConversationRecordKind;
+    use crate::model::ConversationRecordKind;
     use crate::pricing::pricing_cache::{RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION};
 
     let dir = std::env::temp_dir().join(format!(
@@ -869,7 +869,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
 
     let source_id = "obs-source";
     let session_ext = "obs-session";
-    let session_id = crate::domain::stable_id("conversation-session", &[source_id, session_ext]);
+    let session_id = crate::model::stable_id("conversation-session", &[source_id, session_ext]);
 
     // 1. 带 usage_json 的本地轮次（发起定价）+ 不带 usage_json 的本地轮次（入账不查价）
     seed_usage_turn(
@@ -909,7 +909,7 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
     // 2. 网页记录轮次（只入账，不触发定价）
     let web_source_id = "web-source";
     let web_ext = "web-session";
-    let web_session_id = crate::domain::stable_id("web-record-session", &[web_source_id, web_ext]);
+    let web_session_id = crate::model::stable_id("web-record-session", &[web_source_id, web_ext]);
     let (web_canon, web_head) = ensure_session_for_turn(
         pool,
         ConversationRecordKind::Web,

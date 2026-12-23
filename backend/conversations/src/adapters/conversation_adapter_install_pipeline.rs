@@ -13,13 +13,16 @@
 //! - `ArtifactInstaller` 的字节级进度经 150ms 节流写入阶段进度，完成帧即时冲刷；
 //! - 事件只走统一 `task-updated`（由任务运行时广播），不再有私有轨道。
 
-use crate::service::service::ConversationsService;
+use crate::params::ConversationAdapterPackageInstallParams;
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::Value;
+
+use crate::service::ConversationsService;
 use std::time::{Duration, Instant};
 
 use plugin_manager::{ArtifactProgress, ProgressReporter};
 
-use crate::domain::ConversationAdapterPackageChangeAction;
-use crate::service::prelude::*;
+use crate::model::ConversationAdapterPackageChangeAction;
 use asset_core::tasks::{stages, TaskContext, TaskHandle, TaskKind, TaskOutput, TaskSpec};
 
 /// 图片/task 中心的进度刷新节流窗口（ADR-0017 要求 150ms）。

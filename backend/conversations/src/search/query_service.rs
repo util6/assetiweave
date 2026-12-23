@@ -1,12 +1,12 @@
-use crate::domain::{
+use crate::model::{
     ConversationSearchIncrementalScope, ConversationSearchResult, ConversationSearchScope,
 };
-use crate::service::conversation_records::normalize_conversation_record_kind;
-use crate::service::params::{
+use crate::params::{
     ConversationIncrementalSearchParams, ConversationSearchParams,
     ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
 };
-use crate::service::service::ConversationsService;
+use crate::records::normalize_conversation_record_kind;
+use crate::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 use std::collections::{BTreeMap, BTreeSet};
 impl ConversationsService {
@@ -38,21 +38,21 @@ impl ConversationsService {
                 "conversation search query must not exceed 512 characters".to_string(),
             ));
         }
-        let direct_id_query = crate::domain::conversation_id_search_term(query).is_some();
+        let direct_id_query = crate::model::conversation_id_search_term(query).is_some();
         if let Some(mode) = params
             .search_options
             .as_ref()
             .and_then(|options| options.retrieval_mode)
         {
-            if mode != crate::domain::SearchRetrievalMode::Lexical {
+            if mode != crate::model::SearchRetrievalMode::Lexical {
                 return Err(AppError::Validation(format!(
                     "conversation search retrieval mode {} is not supported; supported modes: lexical",
                     match mode {
-                        crate::domain::SearchRetrievalMode::Lexical =>
+                        crate::model::SearchRetrievalMode::Lexical =>
                             "lexical",
-                        crate::domain::SearchRetrievalMode::Semantic =>
+                        crate::model::SearchRetrievalMode::Semantic =>
                             "semantic",
-                        crate::domain::SearchRetrievalMode::Hybrid =>
+                        crate::model::SearchRetrievalMode::Hybrid =>
                             "hybrid",
                     }
                 )));
@@ -87,8 +87,8 @@ impl ConversationsService {
                         let head = <[u8; 16]>::try_from(sid.as_slice()).ok()?;
                         let tail = <[u8; 16]>::try_from(tail.as_slice()).ok()?;
                         Some((
-                            crate::domain::id::format_canonical_session_id(
-                                crate::domain::ConversationRecordKind::Session,
+                            crate::model::id::format_canonical_session_id(
+                                crate::model::ConversationRecordKind::Session,
                                 &head,
                                 &tail,
                             ),
@@ -120,7 +120,7 @@ impl ConversationsService {
                         };
                         matches.insert(
                             id.clone(),
-                            crate::domain::ConversationSearchIncrementalMatch {
+                            crate::model::ConversationSearchIncrementalMatch {
                                 sync_run_id: format!("run-{}", imported_at),
                                 change_kind,
                                 observed_at: imported_at.clone(),
@@ -139,7 +139,7 @@ impl ConversationsService {
             } else {
                 (None, BTreeMap::new(), None)
             };
-        let project_path = if record_kind == crate::domain::ConversationRecordKind::Web {
+        let project_path = if record_kind == crate::model::ConversationRecordKind::Web {
             None
         } else {
             params.project_path.clone()
@@ -165,7 +165,7 @@ impl ConversationsService {
         let semantic_roles = params.semantic_roles.clone();
         let mut scan_content_types = content_types.clone();
         for kind in &card_kinds {
-            let kind = crate::domain::ConversationSearchCardType::new(kind);
+            let kind = crate::model::ConversationSearchCardType::new(kind);
             if !scan_content_types.contains(&kind) {
                 scan_content_types.push(kind);
             }

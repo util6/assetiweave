@@ -1,9 +1,14 @@
+#[cfg(test)]
+use crate::test_harness::AppService;
+use std::fs;
+use std::path::Path;
+
 use super::*;
 use crate::adapters::conversation_script_catalog::{
     load_conversation_script_catalog, resolve_conversation_adapter_package_catalog_entries,
     ConversationScriptCatalog,
 };
-use crate::domain::ConversationAdapterPackageRecordKind;
+use crate::model::ConversationAdapterPackageRecordKind;
 use uuid::Uuid;
 
 #[test]

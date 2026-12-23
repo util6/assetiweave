@@ -5,7 +5,7 @@ use crate::adapters::runner::types::{
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
     EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
-use crate::domain::ConversationSourceKind;
+use crate::model::ConversationSourceKind;
 use asset_core::contracts::{InfraError, InfraResult};
 use serde_json::json;
 use std::fs;

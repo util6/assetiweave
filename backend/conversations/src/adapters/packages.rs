@@ -1,13 +1,13 @@
 use crate::adapters::adapters::upsert_conversation_adapter_tx;
-use crate::domain::ConversationAdapterCatalogRelease;
-use crate::domain::{
+use crate::model::ConversationAdapterCatalogRelease;
+use crate::model::{
     ConversationAdapter, ConversationAdapterPackage, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageVersion, ConversationAdapterRuntimeGateStatus,
 };
-use crate::store::conversation_repo::begin_immediate_with_retry;
-use crate::store::conversation_repo::row_mappers::map_sqlx_conversation_adapter_package;
-use crate::store::conversation_repo::sql_constants::*;
-use crate::store::conversation_repo::*;
+use crate::storage::conversation_repo::begin_immediate_with_retry;
+use crate::storage::conversation_repo::row_mappers::map_sqlx_conversation_adapter_package;
+use crate::storage::conversation_repo::sql_constants::*;
+use crate::storage::conversation_repo::*;
 use asset_core::db::codec::{decode_enum, encode_enum};
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;

@@ -15,10 +15,15 @@
 //! 本模块不碰文件系统、不写索引：记忆引用与索引收敛都通过既有 `AppService`
 //! 公开能力完成。
 
-use crate::domain::conversation_id_fragment;
+use crate::params::{ConversationCleanupCandidateParams, ConversationCleanupParams};
+use asset_core::contracts::{AppError, AppResult};
+use schemars::JsonSchema;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+
 use crate::maintenance::cleanup_repo::delete_conversation_sessions_cascade_sqlx;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::model::conversation_id_fragment;
+use crate::service::ConversationsService;
 use sqlx::SqlitePool;
 
 use super::conversation_cleanup_candidates::{
@@ -369,8 +374,8 @@ impl ConversationsService {
         inputs: &[String],
         memory_references: &HashSet<String>,
     ) -> AppResult<(Vec<ResolvedSession>, Vec<String>)> {
-        use crate::domain::id::{format_canonical_session_id, SessionIdBytes, SessionIdTail};
-        use crate::domain::ConversationRecordKind;
+        use crate::model::id::{format_canonical_session_id, SessionIdBytes, SessionIdTail};
+        use crate::model::ConversationRecordKind;
 
         let raw_rows: Vec<(Vec<u8>, Vec<u8>, String, String)> = sqlx::query_as(
             r#"

@@ -1,10 +1,16 @@
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+use crate::params::{
+    ConversationAdapterPackageChangeParams, ConversationAdapterPackageVersionChangeParams,
+};
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::{json, Value};
+
 use super::*;
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
     ConversationAdapterRuntimeGateStatus,
 };
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use chrono::Utc;
 use std::fs;
 
@@ -254,7 +260,7 @@ impl ConversationsService {
         package.trusted_package_hash = Some(target.content_hash.clone());
         package.error_message = None;
         package.updated_at = now;
-        crate::service::conversation_storage::activate_package(
+        crate::sync::conversation_storage::activate_package(
             self.kernel.pool(),
             &adapter,
             &package,

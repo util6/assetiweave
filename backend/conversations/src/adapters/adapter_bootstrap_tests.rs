@@ -1,6 +1,6 @@
 use super::*;
 use crate::adapters::runner::hash_conversation_adapter_package_dir;
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackage, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
     ConversationPackageUpdatePolicy,
@@ -211,7 +211,7 @@ fn trusted_codex_adapter(manifest_dir: &Path) -> ConversationAdapter {
     ConversationAdapter {
         id: "codex".to_string(),
         name: "Codex".to_string(),
-        kind: crate::domain::ConversationAdapterKind::External,
+        kind: crate::model::ConversationAdapterKind::External,
         version: "1.9.4".to_string(),
         enabled: true,
         manifest_path: Some(

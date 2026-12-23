@@ -4,7 +4,7 @@ use super::schema::{
     build_conversation_schema, register_conversation_tokenizers, truncate_title_for_ngram,
     ConversationSearchSchema,
 };
-use crate::domain::conversation_id_search_term;
+use crate::model::conversation_id_search_term;
 use crate::search::types::ConversationSearchMatch;
 use crate::search::types::ConversationSearchMatches;
 use asset_core::contracts::id_fragment::conversation_id_fragment;

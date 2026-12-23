@@ -47,7 +47,6 @@ export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
 ]);
 
 export const LEGACY_PRELUDE_ALLOWLIST = [
-  "backend/conversations/src/service/prelude.rs",
 ];
 
 function toPosix(relPath) {

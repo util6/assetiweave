@@ -1,6 +1,6 @@
-use crate::domain::ConversationAdapterCatalogRelease;
-use crate::domain::ConversationAdapterPackageRecordKind;
-use crate::store::conversation_repo::*;
+use crate::model::ConversationAdapterCatalogRelease;
+use crate::model::ConversationAdapterPackageRecordKind;
+use crate::storage::conversation_repo::*;
 use asset_core::db::codec::decode_enum;
 use asset_core::db::{StoreError, StoreResult};
 use sqlx::sqlite::SqliteRow;

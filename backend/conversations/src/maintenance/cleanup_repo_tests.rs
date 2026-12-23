@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::conversation_id_fragment;
-use crate::domain::{
+use crate::model::conversation_id_fragment;
+use crate::model::{
     ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
@@ -325,7 +325,7 @@ async fn insert_session(db: &TestDb, seed: &SessionSeed) -> String {
             prompt: "hello",
             started_at: "2026-11-30T00:00:00Z",
             imported_at: "2026-11-30T00:00:00Z",
-            parts: vec![crate::domain::triad::TriadPart {
+            parts: vec![crate::model::triad::TriadPart {
                 part_index: 0,
                 kind: "text".to_string(),
                 content: Some("world".to_string()),
@@ -478,7 +478,7 @@ async fn insert_session_tree(
         .and_then(|v| {
             v.get("parent_session_id")?
                 .as_str()
-                .and_then(crate::domain::id::parse_canonical_session_id_parts)
+                .and_then(crate::model::id::parse_canonical_session_id_parts)
                 .map(|(head, _)| head)
         });
     let (session_id, head) = crate::test_support::seed_three_tier_session_sqlx(
@@ -504,7 +504,7 @@ async fn insert_session_tree(
     .expect("insert session");
     for turn_index in 0..turns {
         let parts = (0..parts_per_turn)
-            .map(|part_index| crate::domain::triad::TriadPart {
+            .map(|part_index| crate::model::triad::TriadPart {
                 part_index,
                 kind: "text".to_string(),
                 content: Some("world".to_string()),

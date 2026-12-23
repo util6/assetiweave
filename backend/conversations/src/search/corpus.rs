@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::domain::{ConversationPart, ConversationPartKind};
+use crate::model::{ConversationPart, ConversationPartKind};
 
 /// 策略族名。同一族内的版本必须保持"高信号白名单"这一共同意图。
 #[allow(dead_code)]

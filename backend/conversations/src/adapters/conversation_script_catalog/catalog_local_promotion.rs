@@ -4,10 +4,13 @@
 //! [`promote_conversation_adapter_workspace_package`] 里完成。
 //! 命中本地候选时绝不发起任何远端请求；显式指定版本仍由调用方走发布安装。
 
+use asset_core::contracts::AppResult;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
 use super::*;
-use crate::domain::ConversationAdapterPackageChangeAction;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::model::ConversationAdapterPackageChangeAction;
+use crate::service::ConversationsService;
 
 /// 若受管用户目录里存在与该 `package_id` 匹配且构成待晋升变更的工作区，
 /// 直接执行（或 dry-run 预览）本地晋升并返回结果；否则返回 `None`，

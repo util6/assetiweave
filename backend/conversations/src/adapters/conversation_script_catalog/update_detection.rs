@@ -3,8 +3,9 @@
 //! 只做“是否存在待晋升变更”的判定，不做晋升执行（晋升见 #200），
 //! 也不改写任何受信任 hash —— 篡改已激活快照必须继续落到 `hash_mismatch`。
 
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+
 use super::*;
-use crate::service::prelude::*;
 
 /// 本地目录候选是否代表一次待晋升的变更：候选 SemVer 更高，
 /// 或版本相同但磁盘现算 hash 与已受信任 hash 不一致。

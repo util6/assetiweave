@@ -527,7 +527,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   assert.equal(classifyRustDomain("desktop/src/adapters/tauri/commands/mounting/mounts.rs"), "skills");
 
   assert.equal(
-    classifyRustDomain("backend/conversations/src/service/conversation_storage.rs"),
+    classifyRustDomain("backend/conversations/src/sync/conversation_storage.rs"),
     "conversations",
   );
   assert.equal(classifyRustDomain("backend/conversations/src/search/engine/engine.rs"), "conversations");
@@ -547,7 +547,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   assert.deepEqual(expandCoupledRustDomains(["agents"]), ["agents"]);
 
   const convImpact = analyzeImpact([
-    "backend/conversations/src/service/conversation_storage.rs",
+    "backend/conversations/src/sync/conversation_storage.rs",
   ]);
   assert.equal(convImpact.rust_domain_full, false);
   assert.deepEqual(convImpact.rust_domains, ["conversations"]);
@@ -571,7 +571,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   assert.deepEqual(accountsImpact.rust_coupled_domains, ["accounts", "agents"]);
 
   const sharedImpact = analyzeImpact([
-    "backend/conversations/src/service/conversation_storage.rs",
+    "backend/conversations/src/sync/conversation_storage.rs",
     "backend/asset_core/src/db/database.rs",
   ]);
   assert.equal(sharedImpact.rust_domain_full, true);

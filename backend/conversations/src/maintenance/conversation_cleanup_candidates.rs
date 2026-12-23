@@ -19,11 +19,16 @@
 //! 三类判定的优先级固定为 `missing_migrated` → `missing_stale` → `low_value_noise`，
 //! 一条会话只归入一个分类，汇总计数因此可直接相加。
 
+use crate::params::ConversationCleanupCandidateParams;
+use asset_core::contracts::{AppError, AppResult};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
 use crate::maintenance::cleanup_repo::list_conversation_cleanup_candidates_sqlx;
 use crate::maintenance::cleanup_repo::ConversationCleanupCandidateFilter;
 use crate::maintenance::cleanup_repo::ConversationCleanupCandidateRow;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use chrono::{DateTime, Utc};
 
 /// 候选报告的结构版本，供下游脚本做兼容判断。
@@ -518,11 +523,11 @@ async fn load_substantive_activity_sqlx(
     pool: &sqlx::SqlitePool,
     session_ids: &[String],
 ) -> AppResult<HashSet<String>> {
-    use crate::domain::id::{
+    use crate::model::id::{
         format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes,
         SessionIdTail,
     };
-    use crate::domain::ConversationRecordKind;
+    use crate::model::ConversationRecordKind;
     use sqlx::Row;
 
     let bin_ids: Vec<SessionIdBytes> = session_ids

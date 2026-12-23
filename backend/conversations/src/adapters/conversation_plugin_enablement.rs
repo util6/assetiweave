@@ -15,9 +15,13 @@
 //! are the manifest ids (`claude-code`). The package table is the bridge; an
 //! adapter is enabled when either its package id or its adapter id is declared.
 
-use crate::domain::ConversationAdapter;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+use crate::model::ConversationAdapter;
+use crate::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 use plugin_manager::{normalize_plugin_id, EnabledPlugins, PluginError, PluginErrorKind};
 
@@ -163,7 +167,7 @@ impl PluginEnablement {
 /// time instead of flipping the user's declaration. Repairing the directory makes
 /// the next sync pick the adapter up again without any restart.
 pub(crate) fn adapter_manifest_unavailable_reason(adapter: &ConversationAdapter) -> Option<String> {
-    if adapter.trust_state == crate::domain::ConversationAdapterTrustState::Untrusted {
+    if adapter.trust_state == crate::model::ConversationAdapterTrustState::Untrusted {
         return Some("adapter package is not trusted".to_string());
     }
     let manifest_path = adapter.manifest_path.as_deref()?;

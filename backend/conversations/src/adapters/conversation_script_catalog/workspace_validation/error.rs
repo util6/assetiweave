@@ -4,7 +4,8 @@
 //! 的机器可读 `code`，而不是靠中文消息做字符串匹配。[`AppError::code`] 会原样
 //! 返回这里的常量，`details` 里带上结构化上下文（如文件树 Diff）。
 
-use crate::service::prelude::*;
+use asset_core::contracts::AppError;
+use serde_json::Value;
 
 /// 目录/清单/入口脚本不合法的包。
 pub const PACKAGE_INVALID_CODE: &str = "conversation_adapter_package_invalid";

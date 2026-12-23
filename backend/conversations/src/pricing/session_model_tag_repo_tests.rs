@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::id::{derive_session_id_parts, format_canonical_session_id};
+use crate::model::id::{derive_session_id_parts, format_canonical_session_id};
 use crate::test_support::create_test_pool;
 
 const TENANT: &str = "session-model-tags-tenant";

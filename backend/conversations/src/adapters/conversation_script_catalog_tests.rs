@@ -1,7 +1,16 @@
+#[cfg(test)]
+use crate::test_harness::AppService;
+
+use crate::model::{ConversationAdapter, ConversationAdapterPackage, ConversationStream};
+use crate::params::{
+    ConversationAdapterPackageCatalogParams, ConversationAdapterPackageChangeParams,
+    ConversationAdapterUnregisterParams,
+};
+use asset_core::contracts::{AppError, AppResult};
+
 use super::*;
 use crate::adapters::runner::*;
-use crate::domain::*;
-use crate::service::prelude::*;
+use crate::model::*;
 #[allow(unused_imports)]
 use asset_core::contracts::StateDomain;
 use std::fs;
@@ -119,14 +128,14 @@ fn adapter(id: &str, version: &str) -> ConversationAdapter {
     ConversationAdapter {
         id: id.to_string(),
         name: "Codex".to_string(),
-        kind: crate::domain::ConversationAdapterKind::External,
+        kind: crate::model::ConversationAdapterKind::External,
         version: version.to_string(),
         enabled: true,
         manifest_path: Some("/tmp/codex/conversation-adapter.json".to_string()),
         executable_path: Some("/tmp/codex/adapter.mjs".to_string()),
         content_hash: Some("hash".to_string()),
         trusted_hash: Some("hash".to_string()),
-        trust_state: crate::domain::ConversationAdapterTrustState::Trusted,
+        trust_state: crate::model::ConversationAdapterTrustState::Trusted,
         protocol_version: Some(1),
         capabilities: vec!["read_session".to_string()],
         input_kinds: Vec::new(),
@@ -232,7 +241,7 @@ fn managed_package_without_registered_runtime_is_reported_as_uninstalled() {
 #[cfg(unix)]
 fn uninstalled_replacement_uses_content_hash_and_rebases_manifest_paths() {
     let package = package("codex-session", "codex", "2.0.0");
-    let replacement = crate::domain::ConversationAdapterPackageVersion {
+    let replacement = crate::model::ConversationAdapterPackageVersion {
         package_id: package.package_id.clone(),
         version: "1.0.0".to_string(),
         install_dir: "/tmp/codex-session/versions/1.0.0".to_string(),
@@ -322,8 +331,8 @@ fn rollback_selects_the_most_recently_installed_inactive_version() {
 fn package_version(
     version: &str,
     installed_at: &str,
-) -> crate::domain::ConversationAdapterPackageVersion {
-    crate::domain::ConversationAdapterPackageVersion {
+) -> crate::model::ConversationAdapterPackageVersion {
+    crate::model::ConversationAdapterPackageVersion {
         package_id: "com.assetiweave.test".to_string(),
         version: version.to_string(),
         install_dir: format!("/tmp/versions/{version}"),
@@ -500,7 +509,7 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         id: "external-preflight-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "External preflight source".to_string(),
-        kind: crate::domain::ConversationSourceKind::Directory,
+        kind: crate::model::ConversationSourceKind::Directory,
         location: root.join("sessions").to_string_lossy().to_string(),
         config_json: None,
         created_at: "2026-07-15T00:00:00Z".to_string(),
@@ -511,7 +520,7 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         .await
         .map_err(AppError::external)
         .expect("seed adapter");
-    crate::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
+    crate::storage::upsert_conversation_stream_sqlx(service.db.pool(), &source)
         .await
         .map_err(AppError::external)
         .expect("seed source");
@@ -562,7 +571,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         id: "cross-tenant-preflight-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Cross-tenant preflight source".to_string(),
-        kind: crate::domain::ConversationSourceKind::Directory,
+        kind: crate::model::ConversationSourceKind::Directory,
         location: root.join("sessions").to_string_lossy().to_string(),
         config_json: None,
         created_at: "2026-07-15T00:00:00Z".to_string(),
@@ -572,7 +581,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
     crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("seed adapter");
-    crate::store::upsert_conversation_stream_sqlx(pool, &source)
+    crate::storage::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("seed source");
     let spec =
@@ -610,7 +619,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
         .await
         .expect("open service");
     let mut builtin = adapter("builtin-preflight", "1.0.0");
-    builtin.trust_state = crate::domain::ConversationAdapterTrustState::BuiltIn;
+    builtin.trust_state = crate::model::ConversationAdapterTrustState::BuiltIn;
     let _tenant_id = "default".to_string();
     crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &builtin)
         .await

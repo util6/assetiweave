@@ -10,22 +10,22 @@ use chrono::Utc;
 #[allow(unused_imports)]
 use sqlx::{AssertSqlSafe, Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 
-use crate::domain::id::{
+use crate::model::id::{
     derive_session_id_parts, derive_turn_id, format_canonical_session_id,
     split_session_id_for_storage, SessionIdBytes, SessionIdTail,
 };
-use crate::domain::stream_id::{
+use crate::model::stream_id::{
     normalize_polluted_chatgpt_web_source_id_with_os_usernames,
     CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
 };
-use crate::domain::triad::{TriadPart, TurnProcess};
-use crate::domain::{ConversationRecordKind, ConversationTurn};
+use crate::model::triad::{TriadPart, TurnProcess};
+use crate::model::{ConversationRecordKind, ConversationTurn};
 use crate::pricing::usage::TurnUsage;
-use crate::store::snapshot::{fold_part_attrs_paths, fold_turn_process_paths, PreparedTurn};
-use crate::store::three_tier::turn_write::{
+use crate::storage::snapshot::{fold_part_attrs_paths, fold_turn_process_paths, PreparedTurn};
+use crate::storage::three_tier::turn_write::{
     insert_three_tier_turn_tx, prepare_three_tier_turn, refresh_session_hot_stats_tx,
 };
-use crate::store::three_tier::ThreeTierTables;
+use crate::storage::three_tier::ThreeTierTables;
 use asset_core::db::database::{begin_immediate, table_exists};
 use asset_core::db::{StoreError, StoreResult};
 
@@ -297,7 +297,7 @@ type LegacyStreamRow = (
 async fn collect_and_normalize_polluted_chatgpt_streams(
     tx: &mut Transaction<'_, Sqlite>,
 ) -> StoreResult<HashSet<String>> {
-    let usernames = crate::store::host_os_usernames();
+    let usernames = crate::storage::host_os_usernames();
     let os_usernames: Vec<&str> = usernames.iter().map(String::as_str).collect();
     let mut polluted = HashSet::new();
     let stream_rows: Vec<LegacyStreamRow> = sqlx::query_as(
@@ -471,7 +471,7 @@ async fn migrate_conversation_family(
     tx: &mut Transaction<'_, Sqlite>,
     polluted_sources: &HashSet<String>,
 ) -> StoreResult<()> {
-    let usernames = crate::store::host_os_usernames();
+    let usernames = crate::storage::host_os_usernames();
     let os_usernames: Vec<&str> = usernames.iter().map(String::as_str).collect();
     let rows = sqlx::query(
         "SELECT id, source_id, adapter_id, external_id, title, project_path, started_at, \
@@ -609,7 +609,7 @@ async fn migrate_web_record_family(
     tx: &mut Transaction<'_, Sqlite>,
     polluted_sources: &HashSet<String>,
 ) -> StoreResult<()> {
-    let usernames = crate::store::host_os_usernames();
+    let usernames = crate::storage::host_os_usernames();
     let os_usernames: Vec<&str> = usernames.iter().map(String::as_str).collect();
     let rows = sqlx::query(
         "SELECT id, source_id, adapter_id, external_id, title, started_at, updated_at, \

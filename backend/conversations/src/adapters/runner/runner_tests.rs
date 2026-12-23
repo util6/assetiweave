@@ -13,7 +13,7 @@ use crate::adapters::runner::types::{
     ExternalAdapterScaffoldParams, ExternalAdapterTryRunParams, ExternalAdapterValidateParams,
     DEFAULT_MAX_CONTROL_LINE_BYTES, DEFAULT_MAX_ITEM_LINE_BYTES, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationSourceKind, ConversationStream,
 };
@@ -40,7 +40,7 @@ use crate::adapters::runner::runtime_requirements::{
     adapter_runtime_requirements, runtime_program_from_settings,
     runtime_version_satisfies_constraint, LEGACY_JAVASCRIPT_COMMAND_NODE_VERSION,
 };
-use crate::domain::{ConversationPartKind, ConversationPartRole};
+use crate::model::{ConversationPartKind, ConversationPartRole};
 use std::collections::BTreeMap;
 
 struct TempFixture {
@@ -2818,7 +2818,7 @@ async fn official_codex_adapter_preserves_patch_apply_end_as_diff_card() {
     assert_eq!(parts[0].source_execution_id.as_deref(), Some("patch-outer"));
     assert_eq!(
         parts[1].kind,
-        crate::domain::ConversationPartKind::FileChange
+        crate::model::ConversationPartKind::FileChange
     );
     assert_eq!(parts[1].source_execution_id.as_deref(), Some("patch-outer"));
     assert_eq!(parts[1].status.as_deref(), Some("completed"));
@@ -3820,7 +3820,7 @@ fn official_adapter_fixture(
 }
 
 #[cfg(unix)]
-fn content_card_type(part: &crate::domain::NormalizedConversationPart) -> Option<String> {
+fn content_card_type(part: &crate::model::NormalizedConversationPart) -> Option<String> {
     part.content_card
         .as_ref()?
         .kind
@@ -3830,7 +3830,7 @@ fn content_card_type(part: &crate::domain::NormalizedConversationPart) -> Option
 
 #[cfg(unix)]
 fn assert_content_card_types(
-    parts: &[crate::domain::NormalizedConversationPart],
+    parts: &[crate::model::NormalizedConversationPart],
     expected: &[&str],
 ) {
     let card_types = parts

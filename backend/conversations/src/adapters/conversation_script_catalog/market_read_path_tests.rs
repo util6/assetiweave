@@ -4,9 +4,19 @@
 //! （`AppService::open_with_db_path` 不会读取 `~/.assetiweave`），目录来源一律是
 //! 本地目录或回环 mock，绝不出网。
 
+#[cfg(test)]
+use crate::test_harness::AppService;
+
+use crate::params::{
+    ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,
+    ConversationAdapterPackageCatalogParams, ConversationAdapterPackageReleaseListParams,
+    ConversationAdapterPackageUpdateCheckParams,
+};
+use chrono::Utc;
+use serde_json::Value;
+
 use crate::adapters::conversation_adapter_catalog_v2_registry::mock;
-use crate::domain::InstallSourceKind;
-use crate::service::prelude::*;
+use crate::model::InstallSourceKind;
 use plugin_manager::UpdateStatus;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -82,7 +92,7 @@ async fn register_local(service: &AppService, dir: &Path) {
     service
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: dir.to_string_lossy().to_string(),
-            origin: crate::domain::ConversationAdapterPackageOrigin::LocalDirectory,
+            origin: crate::model::ConversationAdapterPackageOrigin::LocalDirectory,
             source_url: None,
             git_ref: None,
             git_commit: None,

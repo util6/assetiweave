@@ -1,8 +1,8 @@
-use crate::domain::{ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState};
-use crate::store::conversation_repo::common::builtin_sources;
-use crate::store::conversation_repo::row_mappers::map_sqlx_conversation_adapter;
-use crate::store::conversation_repo::sql_constants::*;
-use crate::store::conversation_repo::*;
+use crate::model::{ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState};
+use crate::storage::conversation_repo::common::builtin_sources;
+use crate::storage::conversation_repo::row_mappers::map_sqlx_conversation_adapter;
+use crate::storage::conversation_repo::sql_constants::*;
+use crate::storage::conversation_repo::*;
 use asset_core::db::codec::{encode_enum, encode_json};
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;

@@ -4,12 +4,12 @@ use std::collections::{BTreeSet, HashMap};
 
 use sqlx::{FromRow, Row, Sqlite, SqlitePool};
 
-use crate::domain::id::{
+use crate::model::id::{
     format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes, SessionIdTail,
 };
-use crate::domain::ConversationRecordKind;
-use crate::store::conversation_repo::*;
-use crate::store::three_tier::decode_turn_qa_row;
+use crate::model::ConversationRecordKind;
+use crate::storage::conversation_repo::*;
+use crate::storage::three_tier::decode_turn_qa_row;
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 
@@ -165,7 +165,7 @@ pub async fn list_conversation_cleanup_candidates_sqlx(
             format_canonical_session_id(ConversationRecordKind::Session, &head, &tail);
         let first_prompt = first_prompts.remove(&head);
         out.push(ConversationCleanupCandidateRow {
-            short_id: crate::domain::conversation_id_fragment(&canonical_id),
+            short_id: crate::model::conversation_id_fragment(&canonical_id),
             session_id: canonical_id,
             external_id: row.external_id,
             title: row.title,

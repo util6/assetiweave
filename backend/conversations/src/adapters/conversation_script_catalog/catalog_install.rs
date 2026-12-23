@@ -1,7 +1,13 @@
+use crate::params::{
+    ConversationAdapterPackageChangeParams, ConversationAdapterPackageInstallParams,
+    ConversationAdapterPackageUninstallParams, ConversationScriptInstallParams,
+};
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::{json, Value};
+
 use super::*;
-use crate::domain::ConversationAdapterPackageChangeAction;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::model::ConversationAdapterPackageChangeAction;
+use crate::service::ConversationsService;
 use plugin_manager::ProgressReporter;
 
 impl ConversationsService {
@@ -190,7 +196,7 @@ impl ConversationsService {
             }));
         }
 
-        let uninstalled = crate::service::conversation_storage::deactivate_package(
+        let uninstalled = crate::sync::conversation_storage::deactivate_package(
             self.kernel.pool(),
             &package.package_id,
             &package.adapter_id,
@@ -228,7 +234,7 @@ pub(crate) fn conversation_update_blocked(
     target_version: &str,
 ) -> bool {
     decide_market_update(MarketUpdateInput {
-        install_source: crate::domain::InstallSourceKind::Registry,
+        install_source: crate::model::InstallSourceKind::Registry,
         installed_version,
         remote: RemoteCatalog::Latest(target_version),
         pending_local_change: false,

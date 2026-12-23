@@ -9,7 +9,7 @@ use tantivy::{
 
 use super::engine::ConversationCardQuery;
 use super::schema::{ConversationSearchSchema, JIEBA_TOKENIZER};
-use crate::domain::conversation_id_search_term;
+use crate::model::conversation_id_search_term;
 use asset_core::contracts::id_fragment::conversation_id_fragment;
 use asset_core::contracts::{InfraError, InfraResult};
 

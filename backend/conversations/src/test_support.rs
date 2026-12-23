@@ -7,17 +7,17 @@ pub use crate::adapters::runner::{
     register_external_adapter, try_run_external_adapter,
 };
 pub use crate::pricing::pricing_fetcher::TieredFetchOutcome;
-pub use crate::service::conversation_sync_pipeline::ConversationSyncOptions;
-pub use crate::store::three_tier::test_seed::{
+pub use crate::storage::three_tier::test_seed::{
     load_canonical_session_id_by_external_sqlx, load_canonical_session_id_by_source_external_sqlx,
     load_canonical_session_ids_sqlx, open_pre_492_pool, seed_three_tier_session_sqlx,
     seed_three_tier_turn_sqlx, SeedSessionRow, SeedTurnRow,
 };
-pub use crate::store::three_tier::{decode_turn_doc_row, decode_turn_qa_row};
-pub use crate::store::{
+pub use crate::storage::three_tier::{decode_turn_doc_row, decode_turn_qa_row};
+pub use crate::storage::{
     import_conversation_sessions_sqlx, list_conversation_streams_sqlx,
     load_conversation_stream_sqlx, upsert_conversation_stream_sqlx,
 };
+pub use crate::sync::conversation_sync_pipeline::ConversationSyncOptions;
 
 pub async fn create_test_pool() -> sqlx::SqlitePool {
     let dir = std::env::temp_dir().join(format!(

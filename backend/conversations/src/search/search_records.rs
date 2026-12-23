@@ -2,22 +2,22 @@ use std::collections::HashMap;
 
 use sqlx::Row;
 
-use crate::domain::id::{
+use crate::model::id::{
     derive_turn_id, format_canonical_session_id, parse_canonical_session_id_parts,
     parse_session_id_prefix, SessionIdBytes, SessionIdTail,
 };
-use crate::domain::triad::{merge_turn_triad, TriadPart};
-use crate::domain::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
-use crate::domain::{
+use crate::model::triad::{merge_turn_triad, TriadPart};
+use crate::model::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
+use crate::model::{
     ConversationCardKindDefinition, ConversationPart, ConversationRecordKind,
     ConversationSearchCardType, ConversationSession, ConversationSessionListItem, ConversationTurn,
 };
 use crate::pricing::usage::TurnUsage;
-use crate::store::conversation_repo::prefixes::{
+use crate::storage::conversation_repo::prefixes::{
     query_part_index_by_id_key, query_sessions_by_binary_lookup, query_turns_by_id_key,
 };
-use crate::store::conversation_repo::ConversationRecordTables;
-use crate::store::three_tier::{decode_turn_doc_row, decode_turn_qa_row};
+use crate::storage::conversation_repo::ConversationRecordTables;
+use crate::storage::three_tier::{decode_turn_doc_row, decode_turn_qa_row};
 use crate::translation::translations::hydrate_parts_with_translations;
 use crate::translation::translations::load_session_translations_map_sqlx;
 use asset_core::db::{codec::decode_json, StoreError, StoreResult};
@@ -56,7 +56,7 @@ pub(crate) async fn load_search_session_ids_by_id_fragment_sqlx(
             candidate_bytes.insert(head);
         }
     }
-    if let Some(parsed) = crate::domain::parse_id_key_prefix(fragment) {
+    if let Some(parsed) = crate::model::parse_id_key_prefix(fragment) {
         for (_, sid, _) in
             query_turns_by_id_key(pool, kind, &parsed.lookup, &parsed.normalized_hex, 200).await?
         {
@@ -68,7 +68,7 @@ pub(crate) async fn load_search_session_ids_by_id_fragment_sqlx(
             query_part_index_by_id_key(pool, kind, &parsed.lookup, 200).await?
         {
             let full_id =
-                crate::domain::id::derive_part_id(tables.part_id_prefix, &turn_id, part_index);
+                crate::model::id::derive_part_id(tables.part_id_prefix, &turn_id, part_index);
             let hash_part = full_id
                 .strip_prefix(&format!("{}-", tables.part_id_prefix))
                 .unwrap_or(&full_id);
@@ -470,7 +470,7 @@ pub(super) struct ConversationSearchEntry {
 }
 
 pub(super) fn content_card_type_value(value: &str) -> Option<ConversationSearchCardType> {
-    crate::domain::projection::is_valid_card_kind(value)
+    crate::model::projection::is_valid_card_kind(value)
         .then(|| ConversationSearchCardType::new(value))
 }
 
@@ -512,12 +512,12 @@ pub(super) fn conversation_session_search_time(
     session
         .started_at
         .as_deref()
-        .and_then(crate::domain::parse_conversation_timestamp)
+        .and_then(crate::model::parse_conversation_timestamp)
         .or_else(|| {
             session
                 .updated_at
                 .as_deref()
-                .and_then(crate::domain::parse_conversation_timestamp)
+                .and_then(crate::model::parse_conversation_timestamp)
         })
         .or_else(|| parse_rfc3339_utc(&session.imported_at))
 }
@@ -533,7 +533,7 @@ pub(super) fn search_entries_for_part(
     adapter_id: &str,
     card_kinds: &[ConversationCardKindDefinition],
 ) -> Vec<ConversationSearchEntry> {
-    crate::domain::projection::project_conversation_content_cards(part, adapter_id, card_kinds)
+    crate::model::projection::project_conversation_content_cards(part, adapter_id, card_kinds)
         .unwrap_or_default()
         .into_iter()
         .map(|card| {

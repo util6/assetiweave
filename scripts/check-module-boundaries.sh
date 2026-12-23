@@ -112,7 +112,7 @@ check_absent 'agent_runtime[[:space:]]*:' "$DESKTOP_ROOT/adapters/app_state.rs"
 
 # The store boundary must not materialize official adapter files or invoke
 # filesystem-backed adapter discovery during normal SQL persistence.
-check_absent 'ensure_official_conversation_adapters' "$ROOT/backend/conversations/src/store"
+check_absent 'ensure_official_conversation_adapters' "$ROOT/backend/conversations/src/storage"
 
 # Generated contract metadata remains the only risk/confirmation source.
 check_absent 'SurfaceMapping.*risk|SurfaceMapping.*confirmation' \

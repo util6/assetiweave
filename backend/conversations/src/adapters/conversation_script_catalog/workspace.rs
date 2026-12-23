@@ -1,10 +1,19 @@
+use crate::params::{
+    ConversationAdapterLocalRegisterParams, ConversationAdapterPackageChangeParams,
+    ConversationAdapterPackageInspectParams, ConversationAdapterWorkspaceUpgradeParams,
+};
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::{env, fs};
+
 use super::*;
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
     ConversationAdapterPackageOrigin,
 };
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 
 impl ConversationsService {
     pub async fn upgrade_conversation_adapter_workspace(

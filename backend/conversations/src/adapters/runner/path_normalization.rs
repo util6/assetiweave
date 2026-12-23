@@ -1,4 +1,4 @@
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterPackage, ConversationAdapterPackageVersion,
 };
 use asset_core::contracts::InfraResult;

@@ -1,7 +1,8 @@
+use asset_core::contracts::{AppError, AppResult};
+
 use super::usage_dto::{UsageDashboardDto, UsageDashboardFilter};
 use crate::pricing::usage_query::query_usage_dashboard_sqlx;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 
 impl ConversationsService {
     pub async fn get_conversation_usage_dashboard(
