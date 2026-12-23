@@ -394,8 +394,10 @@ pub async fn apply_reprojected_sessions_sqlx(
             asset_core::contracts::StateDomain::Conversations,
         )
         .await?;
-        let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx).await?;
+        let revision = crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(
+            &mut final_tx,
+        )
+        .await?;
         for (source_id, session_ids) in changed_by_source {
             let sync_run_id = stable_id("conversation-reproject", &[&source_id, &now]);
             let event = DomainEvent::conversation_source_committed(

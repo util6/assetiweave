@@ -1,4 +1,5 @@
 mod collectors;
+#[allow(clippy::module_inception)]
 mod engine;
 pub mod gc;
 pub mod ownership;

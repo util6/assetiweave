@@ -7,8 +7,6 @@ pub(crate) mod conversation_turn_identity;
 pub mod extension_catalog_releases;
 pub mod maintenance_repo;
 pub mod migration_hook;
-pub mod search_index_documents;
-pub mod search_index_repo;
 pub mod snapshot;
 pub mod snapshot_incremental;
 pub mod stream_id_os;
@@ -32,8 +30,6 @@ pub use conversation_repo::{
 pub use extension_catalog_releases::*;
 #[allow(unused_imports)]
 pub use migration_hook::ConversationsMigrationHook;
-pub use search_index_documents::*;
-pub use search_index_repo::*;
 pub use stream_id_os::*;
 #[allow(unused_imports)]
 pub use three_tier::*;

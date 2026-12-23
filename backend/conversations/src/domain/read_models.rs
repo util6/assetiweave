@@ -52,12 +52,12 @@ impl ConversationExportContentFilter {
         if let Some(visible) = self.0.get(target) {
             return Some(*visible);
         }
-        let normalized_target = crate::domain::normalize_conversation_semantic_key(target);
+        let normalized_target = crate::search::types::normalize_conversation_semantic_key(target);
         if normalized_target.is_empty() {
             return None;
         }
         self.0.iter().find_map(|(key, visible)| {
-            (crate::domain::normalize_conversation_semantic_key(key) == normalized_target)
+            (crate::search::types::normalize_conversation_semantic_key(key) == normalized_target)
                 .then_some(*visible)
         })
     }
@@ -75,11 +75,11 @@ impl ConversationExportContentFilter {
             return visible;
         }
         let aggregate_key = semantic_role
-            .map(crate::domain::normalize_conversation_semantic_key)
+            .map(crate::search::types::normalize_conversation_semantic_key)
             .filter(|role| !role.is_empty())
             .unwrap_or_else(|| {
-                crate::domain::normalize_conversation_semantic_key(
-                    crate::domain::conversation_card_kind_leaf(kind),
+                crate::search::types::normalize_conversation_semantic_key(
+                    crate::search::types::conversation_card_kind_leaf(kind),
                 )
             });
         if !aggregate_key.is_empty() {

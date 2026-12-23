@@ -6,10 +6,10 @@ use crate::domain::id::{
     derive_turn_id, format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes,
     SessionIdTail,
 };
-use crate::domain::search_corpus::current_search_corpus_policy;
 use crate::domain::triad::{merge_turn_triad, TriadPart};
 use crate::domain::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
 use crate::domain::ConversationRecordKind;
+use crate::search::corpus::current_search_corpus_policy;
 use crate::store::three_tier::{decode_turn_doc_row, decode_turn_qa_row, ThreeTierTables};
 use asset_core::db::{StoreError, StoreResult};
 
@@ -150,7 +150,7 @@ async fn load_conversation_search_index_documents_inner(
                     &triad_parts,
                 );
                 let corpus_documents = current_search_corpus_policy().extract(
-                    &crate::domain::search_corpus::CorpusTurnFacts {
+                    &crate::search::corpus::CorpusTurnFacts {
                         turn_id: &turn_id,
                         prompt: &qa.p,
                         response: qa.r.as_deref(),
@@ -497,9 +497,9 @@ pub async fn search_session_ids_by_corpus_sqlx(
 }
 
 fn corpus_signal_scoping(
-    signal: crate::domain::search_corpus::SearchCorpusSignal,
+    signal: crate::search::corpus::SearchCorpusSignal,
 ) -> (String, String, String) {
-    use crate::domain::search_corpus::SearchCorpusSignal;
+    use crate::search::corpus::SearchCorpusSignal;
 
     match signal {
         SearchCorpusSignal::Prompt => (
@@ -527,10 +527,10 @@ fn corpus_signal_scoping(
 
 fn prompt_block_id(
     turn_id: &str,
-    signal: crate::domain::search_corpus::SearchCorpusSignal,
-    document: &crate::domain::search_corpus::SearchCorpusDocument,
+    signal: crate::search::corpus::SearchCorpusSignal,
+    document: &crate::search::corpus::SearchCorpusDocument,
 ) -> String {
-    use crate::domain::search_corpus::SearchCorpusSignal;
+    use crate::search::corpus::SearchCorpusSignal;
 
     match signal {
         SearchCorpusSignal::Prompt => format!("{turn_id}-prompt"),

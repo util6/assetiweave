@@ -459,7 +459,7 @@ async fn resolve_body_match_session_ids(
     };
     // project_path 在 SQL 里是子串语义，交给外层的唯一筛选权威处理，索引侧不预先收窄。
     if let Some(session_ids) =
-        super::super::conversation_search::search_conversation_session_ids_with_pools(
+        crate::search::index_service::search_conversation_session_ids_with_pools(
             service.kernel.read_pool(),
             service.kernel.write_pool().ok(),
             service.kernel.db_path(),
@@ -475,7 +475,7 @@ async fn resolve_body_match_session_ids(
         return Ok(Some(session_ids));
     }
     Ok(Some(
-        crate::store::search_session_ids_by_corpus_sqlx(
+        crate::search::documents::search_session_ids_by_corpus_sqlx(
             service.kernel.read_pool(),
             record_kind,
             query,

@@ -1,12 +1,14 @@
 use super::import_prune::mark_missing_conversation_sessions_sqlx_tx;
-use super::search_records::load_search_session_ids_by_id_fragment_sqlx;
 use super::*;
 use crate::domain::{
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
     ConversationAdapterRuntimeGateStatus, ConversationCardKindDefinition,
     ConversationContentCardDescriptor, ConversationPackageUpdatePolicy, ConversationPartKind,
-    ConversationPartRole, NormalizedConversationPart, NormalizedConversationTurn,
+    ConversationPartRole, ConversationSearchCardType, NormalizedConversationPart,
+    NormalizedConversationTurn,
 };
+use crate::search::search_cards::search_conversation_cards_sqlx;
+use crate::search::search_records::load_search_session_ids_by_id_fragment_sqlx;
 use asset_core::db::Database;
 use uuid::Uuid;
 
@@ -3815,7 +3817,7 @@ async fn list_sessions_with_corpus_body_matches(
     source_id: &str,
     needle: &str,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
-    let body_match_session_ids = crate::store::search_session_ids_by_corpus_sqlx(
+    let body_match_session_ids = crate::search::documents::search_session_ids_by_corpus_sqlx(
         pool,
         crate::domain::ConversationRecordKind::Session,
         needle,

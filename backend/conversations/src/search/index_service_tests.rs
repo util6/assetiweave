@@ -12,7 +12,8 @@ fn temporary_database_path() -> PathBuf {
 
 #[test]
 fn status_projection_exposes_dual_metric_fields() {
-    use crate::store::{ConversationSearchIndexHealth, ConversationSearchIndexState};
+    use crate::search::state_repo::ConversationSearchIndexHealth;
+    use crate::search::state_repo::ConversationSearchIndexState;
 
     let status = status_from_state(ConversationSearchIndexState {
         index_instance_id: "instance".to_string(),
@@ -51,7 +52,7 @@ async fn rebuild_fails_when_lease_is_held_by_another_writer() {
 
     let now = Utc::now();
     let lease_expires_at = now + Duration::minutes(10);
-    let acquired = crate::store::try_acquire_conversation_search_writer_lease_sqlx(
+    let acquired = crate::search::state_repo::try_acquire_conversation_search_writer_lease_sqlx(
         database.pool(),
         "existing-worker",
         &now.to_rfc3339(),
@@ -85,9 +86,11 @@ async fn rebuild_and_search_lifecycle_and_version_upgrade() {
 
     // 初始状态
     let initial_status =
-        crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-            .await
-            .expect("load initial state");
+        crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+            database.pool(),
+        )
+        .await
+        .expect("load initial state");
     assert_eq!(initial_status.source_revision, 0);
 
     // 执行第一次 rebuild
@@ -98,9 +101,11 @@ async fn rebuild_and_search_lifecycle_and_version_upgrade() {
     assert!(!report.generation.is_empty());
     assert_eq!(report.indexed_revision, 0);
 
-    let state = crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-        .await
-        .expect("load state after rebuild");
+    let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+    )
+    .await
+    .expect("load state after rebuild");
     assert_eq!(state.health.as_str(), "ready");
     assert_eq!(
         state.active_generation.as_deref(),
@@ -132,7 +137,7 @@ async fn rebuild_and_search_lifecycle_and_version_upgrade() {
 
     // 模拟版本升级或源版本增加
     let mut tx = database.pool().begin().await.expect("begin tx");
-    crate::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx)
+    crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx)
         .await
         .expect("bump revision");
     tx.commit().await.expect("commit tx");
@@ -165,10 +170,11 @@ async fn rebuild_and_search_lifecycle_and_version_upgrade() {
     assert_eq!(report_v2.indexed_revision, 1);
     assert_ne!(report_v2.generation, report.generation);
 
-    let state_v2 =
-        crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-            .await
-            .expect("load state after rebuild v2");
+    let state_v2 = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+    )
+    .await
+    .expect("load state after rebuild v2");
     assert_eq!(state_v2.health.as_str(), "ready");
     assert_eq!(state_v2.indexed_revision, Some(1));
 
@@ -184,9 +190,11 @@ async fn rebuild_recovers_lease_and_allows_immediate_retry_when_state_read_fails
         .expect("open search state database");
 
     // 初始状态
-    let _ = crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-        .await
-        .expect("init state");
+    let _ = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+    )
+    .await
+    .expect("init state");
 
     // 创建 SQLite 触发器：在 lease_owner 被更新（即成功获取写租约）后，立即破坏 schema_version
     // 使得随后的状态读取无法解码 i64，精准模拟“取得租约后内部读取状态失败”
@@ -246,9 +254,11 @@ async fn rebuild_recovers_lease_and_allows_immediate_retry_when_state_read_fails
     assert!(!retry_report.generation.is_empty());
 
     let state_after_retry =
-        crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-            .await
-            .expect("load state after retry");
+        crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+            database.pool(),
+        )
+        .await
+        .expect("load state after retry");
     assert_eq!(state_after_retry.health.as_str(), "ready");
 
     drop(database);
@@ -276,15 +286,17 @@ async fn rebuild_persists_dual_metric_projection() {
         .await
         .expect("rebuild index");
 
-    let state = crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-        .await
-        .expect("load state after rebuild");
+    let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+    )
+    .await
+    .expect("load state after rebuild");
 
     let expected_active =
-        crate::infra::search::directory_size(&tenant_root.join(&report.generation), None)
+        crate::search::engine::directory_size(&tenant_root.join(&report.generation), None)
             .expect("measure active generation");
     let expected_total =
-        crate::infra::search::directory_size(&tenant_root, None).expect("measure tenant root");
+        crate::search::engine::directory_size(&tenant_root, None).expect("measure tenant root");
 
     assert_eq!(state.active_size_bytes, expected_active);
     assert_eq!(state.total_disk_bytes, expected_total);
@@ -348,12 +360,12 @@ async fn rebuild_reclaims_stale_temporary_generations_and_records_ownership() {
         "the published generation must exist"
     );
 
-    let owner_dir = crate::infra::search::index_root_owner_directory(&db_path);
-    let marker = crate::infra::search::read_index_owner_marker(&owner_dir)
+    let owner_dir = crate::search::engine::index_root_owner_directory(&db_path);
+    let marker = crate::search::engine::read_index_owner_marker(&owner_dir)
         .expect("owner marker must be recorded");
     assert_eq!(
         marker.database_path,
-        crate::infra::search::normalized_database_path(&db_path)
+        crate::search::engine::normalized_database_path(&db_path)
     );
     assert!(!marker.is_orphaned());
 
@@ -416,9 +428,11 @@ async fn legacy_schema_generation_is_not_served_and_is_rebuilt() {
     .await
     .expect("advance rebuilds the incompatible generation");
 
-    let state = crate::store::load_or_create_conversation_search_index_state_sqlx(database.pool())
-        .await
-        .expect("load rebuilt state");
+    let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+    )
+    .await
+    .expect("load rebuilt state");
     assert!(state.is_compatible());
     assert_eq!(state.health.as_str(), "ready");
     assert_ne!(
@@ -510,9 +524,10 @@ async fn batched_rebuild_indexes_more_than_50_sessions_across_multiple_batches()
         report.document_count
     );
 
-    let state = crate::store::load_or_create_conversation_search_index_state_sqlx(wpool)
-        .await
-        .expect("load state");
+    let state =
+        crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(wpool)
+            .await
+            .expect("load state");
     let gen_path =
         conversation_search_index_root(&db_path).join(state.active_generation.expect("gen"));
     let matched_sessions = search_generation_session_ids(

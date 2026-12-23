@@ -1,6 +1,7 @@
 use super::*;
 use crate::domain::ConversationRecordKind;
-use crate::service::{conversation_search, SearchIndexAdvanceConsumer};
+use crate::search::event_handlers::SearchIndexAdvanceConsumer;
+use crate::search::index_service as conversation_search;
 use crate::store::three_tier::test_seed::{
     seed_three_tier_session_sqlx, seed_three_tier_turn_sqlx, SeedSessionRow, SeedTurnRow,
 };

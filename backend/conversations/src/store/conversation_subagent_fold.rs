@@ -33,7 +33,8 @@ use sqlx::{FromRow, SqlitePool};
 use crate::domain::triad::{TriadPart, TurnProcess};
 use crate::domain::ConversationSession;
 
-use super::{bump_conversation_search_source_revision_sqlx_tx, map_sqlx_conversation_session};
+use super::map_sqlx_conversation_session;
+use crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx;
 use asset_core::db::database::{column_exists, table_exists};
 use asset_core::db::{StoreError, StoreResult};
 
@@ -275,7 +276,7 @@ async fn fold_one_session(pool: &SqlitePool, session_id: &str) -> StoreResult<Op
     // Outbox 事件。不推进修订号的话，派生索引会一直停留在折算前的快照上，且没人
     // 知道它已经过期。这里只做"标记落后"：检索立刻切到事实回退，孤儿文档由下一次
     // 重建清理——绝不在事实事务里写索引（ADR-0023）。
-    super::conversation_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
+    crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
     tx.commit().await.map_err(StoreError::external)?;
 
     Ok(Some(FoldOutcome {

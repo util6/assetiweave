@@ -64,8 +64,7 @@ impl ConversationSearchIndexState {
     pub fn is_compatible(&self) -> bool {
         self.schema_version == CONVERSATION_SEARCH_SCHEMA_VERSION
             && self.tokenizer_version == CONVERSATION_SEARCH_TOKENIZER_VERSION
-            && self.corpus_policy_version
-                == crate::domain::search_corpus::search_corpus_policy_version()
+            && self.corpus_policy_version == crate::search::corpus::search_corpus_policy_version()
     }
 }
 
@@ -106,7 +105,7 @@ pub async fn load_or_create_conversation_search_index_state_sqlx(
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
     .bind(i64::from(
-        crate::domain::search_corpus::search_corpus_policy_version(),
+        crate::search::corpus::search_corpus_policy_version(),
     ))
     .bind(&now)
     .execute(pool)
@@ -136,7 +135,7 @@ pub async fn bump_conversation_search_source_revision_sqlx_tx(
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
     .bind(i64::from(
-        crate::domain::search_corpus::search_corpus_policy_version(),
+        crate::search::corpus::search_corpus_policy_version(),
     ))
     .bind(Utc::now().to_rfc3339())
     .execute(&mut *connection)
@@ -236,7 +235,7 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
     .bind(i64::from(
-        crate::domain::search_corpus::search_corpus_policy_version(),
+        crate::search::corpus::search_corpus_policy_version(),
     ))
     .execute(&mut *tx)
     .await?;
@@ -288,7 +287,7 @@ pub async fn complete_conversation_search_index_advance_sqlx(
     .bind(CONVERSATION_SEARCH_SCHEMA_VERSION)
     .bind(CONVERSATION_SEARCH_TOKENIZER_VERSION)
     .bind(i64::from(
-        crate::domain::search_corpus::search_corpus_policy_version(),
+        crate::search::corpus::search_corpus_policy_version(),
     ))
     .bind(generation)
     .execute(&mut *tx)
@@ -361,7 +360,7 @@ pub async fn mark_conversation_search_index_unusable_sqlx(
 ///
 /// 只写持久化投影并推进 `updated_at`，**不做任何目录遍历**：度量由调用方在
 /// 重建、增量推进或显式维护收口处通过
-/// [`measure_index_disk_usage`](crate::infra::search::storage::measure_index_disk_usage)
+/// `measure_index_disk_usage`
 /// 完成，状态读取接口因此保持廉价。
 ///
 /// `size_bytes` 同步写入 `active_size_bytes`，保证旧字段作为兼容别名不会与
@@ -426,5 +425,5 @@ fn decode_search_index_health(value: &str) -> StoreResult<ConversationSearchInde
 }
 
 #[cfg(test)]
-#[path = "search_index_repo_tests.rs"]
+#[path = "state_repo_tests.rs"]
 mod tests;

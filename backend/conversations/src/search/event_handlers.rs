@@ -58,7 +58,7 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
             let session_ids = session_ids.into_iter().collect::<Vec<_>>();
             let write_pool = database.write_pool().map_err(InfraError::external)?;
             if requires_rebuild || session_ids.is_empty() {
-                super::conversation_search::rebuild_conversation_search_index_with_pools(
+                super::index_service::rebuild_conversation_search_index_with_pools(
                     database.read_pool(),
                     write_pool,
                     &db_path,
@@ -69,7 +69,7 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
                 .map_err(InfraError::external)?;
                 return Ok(());
             }
-            super::conversation_search::advance_conversation_search_index_with_pools(
+            super::index_service::advance_conversation_search_index_with_pools(
                 database.read_pool(),
                 write_pool,
                 &db_path,

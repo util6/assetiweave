@@ -984,7 +984,7 @@ async fn list_web_sessions_with_corpus_body_matches(
     source_id: &str,
     needle: &str,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
-    let body_match_session_ids = crate::store::search_session_ids_by_corpus_sqlx(
+    let body_match_session_ids = crate::search::documents::search_session_ids_by_corpus_sqlx(
         pool,
         ConversationRecordKind::Web,
         needle,

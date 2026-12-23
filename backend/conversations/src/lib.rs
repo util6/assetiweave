@@ -7,6 +7,7 @@
 mod domain;
 mod infra;
 mod pricing;
+mod search;
 mod service;
 mod store;
 
@@ -26,6 +27,7 @@ pub use pricing::usage_dto::{
     UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
     UsageSourceBreakdownDto,
 };
+pub use search::event_handlers::SearchIndexAdvanceConsumer;
 pub use service::adapter_bootstrap::normalize_conversation_paths;
 pub use service::adapter_bootstrap::{
     initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
@@ -67,7 +69,6 @@ pub use service::conversation_script_catalog::{
 pub use service::conversation_storage::{list_adapters, load_adapter};
 pub use service::conversation_streams::load_source;
 pub use service::conversation_sync_support::is_web_record_adapter;
-pub use service::event_handlers::SearchIndexAdvanceConsumer;
 pub use service::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
 pub use service::managed_stream_port::{
     managed_stream_id, MainDbManagedStreamPort, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
@@ -108,17 +109,17 @@ pub use infra::conversations::{
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
     ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };
-pub use infra::search::gc::{
+pub use search::engine::gc::{
     cleanup_old_generations, cleanup_old_generations_at, cleanup_orphan_temporary_generations,
     reclaim_orphan_index_roots, reclaim_orphan_index_roots_at, ORPHAN_INDEX_ROOT_QUIET_TTL,
     ORPHAN_TMP_TTL,
 };
-pub use infra::search::ownership::write_index_owner_marker;
-pub use infra::search::storage::{
+pub use search::engine::ownership::write_index_owner_marker;
+pub use search::engine::storage::{
     conversation_search_index_hash, conversation_search_index_root, measure_index_disk_usage,
     migrate_legacy_default_search_index_dir_if_needed,
 };
-pub use infra::search::{
+pub use search::engine::{
     search_generation_index, search_generation_session_ids, ConversationCardQuery,
     ConversationSessionQuery,
 };
@@ -164,6 +165,7 @@ pub use pricing::usage::TurnUsage;
 
 // Curated store & ADR-0025 *_tx primitives
 pub use pricing::session_model_tag_repo::load_session_model_turn_counts_sqlx;
+pub use search::state_repo::bump_conversation_search_source_revision_sqlx_tx;
 pub use store::conversation_repo::prefixes::query_sessions_by_binary_lookup;
 pub use store::conversation_repo::{
     activate_conversation_adapter_package_sqlx, activate_conversation_adapter_workspace_sqlx,
@@ -184,7 +186,6 @@ pub use store::conversation_repo::{
     LegacyReprojectionReport,
 };
 pub use store::migration_hook::ConversationsMigrationHook;
-pub use store::search_index_repo::bump_conversation_search_source_revision_sqlx_tx;
 pub use store::stream_id_os::host_os_usernames;
 pub use store::three_tier::{
     decode_turn_doc_row, decode_turn_qa_row, load_session_outline_qa_sqlx,

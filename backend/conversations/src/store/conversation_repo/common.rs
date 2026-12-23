@@ -122,7 +122,7 @@ pub(super) fn fold_path_for_storage(raw: &str) -> String {
 }
 
 /// `Option` 形态的 `fold_path_for_storage`：空值与全空白折叠为 `None`。
-pub(super) fn fold_optional_path(raw: Option<&str>) -> Option<String> {
+pub(crate) fn fold_optional_path(raw: Option<&str>) -> Option<String> {
     raw.map(fold_path_for_storage)
         .filter(|value| !value.is_empty())
 }
@@ -294,11 +294,11 @@ impl ConversationRecordKind {
     }
 }
 
-pub(super) fn compact_whitespace(value: &str) -> String {
+pub(crate) fn compact_whitespace(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn normalize_query(query: Option<&str>) -> Option<String> {
+pub(crate) fn normalize_query(query: Option<&str>) -> Option<String> {
     query
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -318,7 +318,7 @@ pub(super) fn first_line(text: &str) -> String {
     }
 }
 
-pub(super) fn search_prompt_title(prompt: &str) -> String {
+pub(crate) fn search_prompt_title(prompt: &str) -> String {
     if prompt.trim().is_empty() {
         "Untitled prompt".to_string()
     } else {

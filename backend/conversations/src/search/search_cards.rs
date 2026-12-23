@@ -1,6 +1,13 @@
 use super::search_records::*;
 use super::search_snippets::*;
-use super::*;
+use crate::domain::{
+    ConversationRecordKind, ConversationSearchCardType, ConversationSearchHit,
+    ConversationSearchPage,
+};
+use crate::store::conversation_repo::{fold_optional_path, normalize_query, search_prompt_title};
+use asset_core::db::{StoreError, StoreResult};
+use sqlx::SqlitePool;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[allow(clippy::too_many_arguments)]
 pub async fn search_conversation_cards_sqlx(
@@ -31,7 +38,7 @@ pub async fn search_conversation_cards_sqlx(
     let allowed_types = content_types.iter().cloned().collect::<BTreeSet<_>>();
     let normalized_allowed_semantic_roles = semantic_roles
         .iter()
-        .map(|role| crate::domain::normalize_conversation_semantic_key(role))
+        .map(|role| crate::search::types::normalize_conversation_semantic_key(role))
         .filter(|role| !role.is_empty())
         .collect::<BTreeSet<_>>();
     let all_types = BTreeSet::new();
@@ -189,14 +196,15 @@ pub async fn search_conversation_cards_sqlx(
                                         .card_type
                                         .as_str()
                                         .ends_with(&format!(".{}", allowed.as_str()))
-                                        || (crate::domain::is_answer_card_kind(allowed.as_str())
-                                            && entry_is_answer)
+                                        || (crate::search::types::is_answer_card_kind(
+                                            allowed.as_str(),
+                                        ) && entry_is_answer)
                                 }));
                         let matches_semantic_role = !normalized_allowed_semantic_roles.is_empty()
                             && entry
                                 .semantic_role
                                 .as_deref()
-                                .map(crate::domain::normalize_conversation_semantic_key)
+                                .map(crate::search::types::normalize_conversation_semantic_key)
                                 .is_some_and(|role| {
                                     normalized_allowed_semantic_roles.contains(&role)
                                 });
@@ -239,7 +247,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
     adapter_id: Option<&str>,
     source_id: Option<&str>,
     query: &str,
-    matches: crate::domain::ConversationSearchMatches,
+    matches: crate::search::types::ConversationSearchMatches,
 ) -> StoreResult<ConversationSearchPage> {
     let tables = record_kind.tables();
     let adapter_card_kinds = load_search_adapter_card_kinds_sqlx(pool).await?;
@@ -310,8 +318,8 @@ pub async fn hydrate_conversation_search_matches_sqlx(
             // 因此索引与展示契约解耦，也不会把过程噪音当成命中片段。
             let empty = Vec::new();
             let turn_parts = parts_by_turn.get(&turn_id).unwrap_or(&empty);
-            let documents = crate::domain::search_corpus::current_search_corpus_policy().extract(
-                &crate::domain::search_corpus::CorpusTurnFacts {
+            let documents = crate::search::corpus::current_search_corpus_policy().extract(
+                &crate::search::corpus::CorpusTurnFacts {
                     turn_id: &turn.id,
                     prompt: &turn.prompt,
                     response: turn.response.as_deref(),
@@ -327,8 +335,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
                     )
                 })?;
             // 最终回答仍指向承载它的零件，命中可以原样深链到具体内容节点。
-            let answer_part_id = (signal
-                == crate::domain::search_corpus::SearchCorpusSignal::Answer)
+            let answer_part_id = (signal == crate::search::corpus::SearchCorpusSignal::Answer)
                 .then(|| {
                     turn_parts
                         .iter()
@@ -421,8 +428,8 @@ fn is_answer_entry(entry: &ConversationSearchEntry) -> bool {
     entry
         .semantic_role
         .as_deref()
-        .is_some_and(crate::domain::is_answer_semantic_role)
-        || crate::domain::is_answer_card_kind(entry.card_type.as_str())
+        .is_some_and(crate::search::types::is_answer_semantic_role)
+        || crate::search::types::is_answer_card_kind(entry.card_type.as_str())
 }
 
 /// 从索引文档标识里还原高信号语料信号。
@@ -431,8 +438,8 @@ fn is_answer_entry(entry: &ConversationSearchEntry) -> bool {
 /// 继续走原先的卡片投影水合路径。
 fn corpus_signal_from_document_id(
     document_id: &str,
-) -> Option<crate::domain::search_corpus::SearchCorpusSignal> {
-    use crate::domain::search_corpus::SearchCorpusSignal;
+) -> Option<crate::search::corpus::SearchCorpusSignal> {
+    use crate::search::corpus::SearchCorpusSignal;
 
     let (_, suffix) = document_id.rsplit_once(':')?;
     SearchCorpusSignal::ALL

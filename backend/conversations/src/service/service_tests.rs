@@ -3632,7 +3632,7 @@ async fn conversation_session_list_uses_tantivy_and_keeps_body_hits_when_index_i
     assert_eq!(indexed.len(), 1, "Session 文档必须让正文命中走索引");
 
     // 索引不可用：列表正文命中必须由已提交事实回退保住。
-    crate::store::mark_conversation_search_index_unusable_sqlx(
+    crate::search::state_repo::mark_conversation_search_index_unusable_sqlx(
         service.pool(),
         "test-forced-unusable",
     )
@@ -3678,7 +3678,7 @@ async fn conversation_search_incremental_advance_is_scoped_and_idempotent() {
         .rebuild_conversation_search_index()
         .await
         .expect("rebuild conversation search index");
-    let session_ids = crate::store::search_session_ids_by_corpus_sqlx(
+    let session_ids = crate::search::documents::search_session_ids_by_corpus_sqlx(
         service.pool(),
         crate::domain::ConversationRecordKind::Session,
         "Rust fallback",
@@ -3689,7 +3689,7 @@ async fn conversation_search_incremental_advance_is_scoped_and_idempotent() {
     assert_eq!(session_ids.len(), 1);
 
     for _ in 0..2 {
-        crate::service::conversation_search::advance_conversation_search_index(
+        crate::search::index_service::advance_conversation_search_index(
             service.pool(),
             &service.db_path,
             &session_ids,
@@ -3748,7 +3748,7 @@ async fn conversation_search_advance_overflows_into_a_controlled_rebuild() {
     let overflow_ids = (0..513)
         .map(|index| format!("overflow-session-{index}"))
         .collect::<Vec<_>>();
-    crate::service::conversation_search::advance_conversation_search_index(
+    crate::search::index_service::advance_conversation_search_index(
         service.pool(),
         &service.db_path,
         &overflow_ids,
