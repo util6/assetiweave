@@ -22,7 +22,7 @@ use super::turn_io::build_session_canonical_id;
 use super::ThreeTierTables;
 use crate::domain::id::{SessionIdBytes, SessionIdTail};
 use crate::domain::ConversationRecordKind;
-use crate::store::bump_conversation_search_source_revision_sqlx_tx;
+use crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx;
 use asset_core::contracts::StateDomain;
 use asset_core::db::database_pool::{
     begin_immediate_on_connection, begin_read_snapshot_on_connection, is_retryable_db_lock_message,

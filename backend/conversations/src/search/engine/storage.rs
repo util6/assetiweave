@@ -14,7 +14,7 @@ use super::engine::{
     build_document, ConversationCardQuery, ConversationSearchDocument, DiskConversationIndex,
     REBUILD_WRITER_HEAP_BYTES,
 };
-use crate::domain::ConversationSearchMatches;
+use crate::search::types::ConversationSearchMatches;
 use asset_core::contracts::infra_error::{InfraError, InfraResult};
 
 const READER_CACHE_MAX_ENTRIES: usize = 4;

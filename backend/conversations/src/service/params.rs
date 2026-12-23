@@ -531,9 +531,7 @@ pub struct ConversationSearchOptions {
     pub retrieval_mode: Option<crate::domain::SearchRetrievalMode>,
 }
 
-pub use crate::domain::{
-    ConversationSearchIncrementalScope, ConversationSearchResult, ConversationSearchScope,
-};
+pub use crate::domain::ConversationSearchResult;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

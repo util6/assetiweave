@@ -9,13 +9,17 @@ use chrono::Utc;
 use serde_json::json;
 use sqlx::SqlitePool;
 
-use crate::infra::search::{
-    cleanup_old_generations, cleanup_orphan_temporary_generations, conversation_search_index_base,
-    conversation_search_index_root, index_root_owner_directory,
-    migrate_legacy_default_search_index_dir_if_needed, reclaim_orphan_index_roots,
-    storage::{measure_index_disk_usage, IndexDiskUsage},
-    write_index_owner_marker, GenerationCleanupReport, IndexRootReclaimReport,
-};
+use crate::search::engine::cleanup_old_generations;
+use crate::search::engine::cleanup_orphan_temporary_generations;
+use crate::search::engine::conversation_search_index_base;
+use crate::search::engine::conversation_search_index_root;
+use crate::search::engine::index_root_owner_directory;
+use crate::search::engine::migrate_legacy_default_search_index_dir_if_needed;
+use crate::search::engine::reclaim_orphan_index_roots;
+use crate::search::engine::storage::{measure_index_disk_usage, IndexDiskUsage};
+use crate::search::engine::write_index_owner_marker;
+use crate::search::engine::GenerationCleanupReport;
+use crate::search::engine::IndexRootReclaimReport;
 
 /// 以当前时间为基准、在后台线程里收敛代际。
 pub(super) async fn cleanup_generations_async(
@@ -64,13 +68,14 @@ pub(super) async fn persist_index_disk_metrics(
             return None;
         }
     };
-    if let Err(error) = crate::store::update_conversation_search_index_disk_metrics_sqlx(
-        pool,
-        usage.active_size_bytes,
-        usage.total_disk_bytes,
-        usage.orphan_generation_count,
-    )
-    .await
+    if let Err(error) =
+        crate::search::state_repo::update_conversation_search_index_disk_metrics_sqlx(
+            pool,
+            usage.active_size_bytes,
+            usage.total_disk_bytes,
+            usage.orphan_generation_count,
+        )
+        .await
     {
         tracing::warn!(
             error = %error,
@@ -120,7 +125,7 @@ pub(super) fn refresh_index_owner_marker(db_path: &Path) {
     }
 }
 
-use super::service::ConversationsService;
+use crate::service::service::ConversationsService;
 
 impl ConversationsService {
     /// 启动期收口：刷新归属标记，并回收孤儿代际与漂移索引根目录。

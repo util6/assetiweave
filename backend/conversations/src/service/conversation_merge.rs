@@ -138,7 +138,7 @@ async fn advance_post_merge_index(
     let consumer_offset = store_report
         .outbox_seq
         .map(|seq| ("search.index_advance", seq));
-    match super::conversation_search::advance_conversation_search_index_with_pools(
+    match crate::search::index_service::advance_conversation_search_index_with_pools(
         service.kernel.read_pool(),
         write_pool,
         service.kernel.db_path(),

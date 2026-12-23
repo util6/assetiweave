@@ -2,21 +2,29 @@ use std::collections::HashMap;
 
 use sqlx::Row;
 
-use super::prefixes::{
-    query_part_index_by_id_key, query_sessions_by_binary_lookup, query_turns_by_id_key,
-};
-use super::*;
 use crate::domain::id::{
     derive_turn_id, format_canonical_session_id, parse_canonical_session_id_parts,
     parse_session_id_prefix, SessionIdBytes, SessionIdTail,
 };
 use crate::domain::triad::{merge_turn_triad, TriadPart};
 use crate::domain::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
+use crate::domain::{
+    ConversationCardKindDefinition, ConversationPart, ConversationRecordKind,
+    ConversationSearchCardType, ConversationSession, ConversationSessionListItem, ConversationTurn,
+};
 use crate::pricing::usage::TurnUsage;
+use crate::store::conversation_repo::prefixes::{
+    query_part_index_by_id_key, query_sessions_by_binary_lookup, query_turns_by_id_key,
+};
+use crate::store::conversation_repo::ConversationRecordTables;
 use crate::store::three_tier::{
     decode_turn_doc_row, decode_turn_qa_row, hydrate_parts_with_translations,
     load_session_translations_map_sqlx,
 };
+use asset_core::db::{codec::decode_json, StoreError, StoreResult};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use sqlx::{FromRow, Sqlite, SqlitePool};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn parse_session_ids_json(session_ids_json: Option<&str>) -> Option<Vec<SessionIdBytes>> {
     let raw = session_ids_json?;
@@ -36,7 +44,7 @@ fn kind_from_tables(tables: ConversationRecordTables) -> ConversationRecordKind 
     }
 }
 
-pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
+pub(crate) async fn load_search_session_ids_by_id_fragment_sqlx(
     pool: &SqlitePool,
     tables: ConversationRecordTables,
     fragment: &str,
@@ -104,7 +112,7 @@ pub(super) async fn load_search_session_ids_by_id_fragment_sqlx(
     Ok(verified)
 }
 
-pub(super) async fn load_search_sessions_sqlx(
+pub(crate) async fn load_search_sessions_sqlx(
     pool: &SqlitePool,
     tables: ConversationRecordTables,
     adapter_id: Option<&str>,

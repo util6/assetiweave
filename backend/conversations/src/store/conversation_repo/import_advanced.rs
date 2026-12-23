@@ -642,7 +642,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                 asset_core::contracts::StateDomain::Conversations,
                             )
                             .await?;
-                            let revision = super::bump_conversation_search_source_revision_sqlx_tx(
+                            let revision = crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(
                                 &mut batch_tx,
                             )
                             .await?;
@@ -754,7 +754,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                     )
                                     .await?;
                                     let revision =
-                                        super::bump_conversation_search_source_revision_sqlx_tx(
+                                        crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(
                                             &mut tx,
                                         )
                                         .await?;
@@ -836,7 +836,11 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                 asset_core::contracts::StateDomain::Conversations,
             )
             .await?;
-            let revision = super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
+            let revision =
+                crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(
+                    &mut tx,
+                )
+                .await?;
             let event = DomainEvent::conversation_source_committed(
                 &sync_run_id,
                 &source.id,

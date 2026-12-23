@@ -11,20 +11,17 @@ use crate::domain::{
 };
 use crate::domain::{
     ConversationBlockDetail, ConversationBlockLocator, ConversationCardRenderer,
-    ConversationContentNode, ConversationRecordKind, ConversationSearchCardType,
-    ConversationSearchHit, ConversationSearchPage, ConversationSessionDetail,
+    ConversationContentNode, ConversationRecordKind, ConversationSessionDetail,
     ConversationSessionListItem, ConversationTurnDetail,
 };
 use asset_core::db::{StoreError, StoreResult};
 use asset_core::events::DomainEvent;
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::Utc;
 use sha2::{Digest, Sha256};
 use sqlx::{sqlite::SqliteRow, AssertSqlSafe, Executor, FromRow, Sqlite, SqlitePool};
 use std::collections::{BTreeMap, BTreeSet};
 
 use asset_core::db::codec::{decode_enum, decode_json, encode_enum, encode_json};
-
-pub use super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx;
 
 pub mod adapters;
 pub mod block_details;
@@ -45,9 +42,6 @@ pub mod prefixes_any;
 pub mod projection;
 pub mod reproject;
 pub mod row_mappers;
-pub mod search_cards;
-pub mod search_records;
-pub mod search_snippets;
 pub mod sessions;
 pub mod short_id;
 pub mod sql_constants;
@@ -68,7 +62,6 @@ pub use packages::*;
 pub use prefixes::*;
 pub use projection::*;
 pub use reproject::*;
-pub use search_cards::*;
 pub use sessions::*;
 pub use short_id::*;
 pub use sql_constants::*;

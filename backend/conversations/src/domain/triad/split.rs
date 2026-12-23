@@ -283,7 +283,7 @@ pub fn split_turn_triad(
         } else if part
             .semantic_role
             .as_deref()
-            .map(crate::domain::normalize_conversation_semantic_key)
+            .map(crate::search::types::normalize_conversation_semantic_key)
             .as_deref()
             == Some("subagent")
         {
@@ -291,7 +291,7 @@ pub fn split_turn_triad(
         } else if part
             .semantic_role
             .as_deref()
-            .map(crate::domain::normalize_conversation_semantic_key)
+            .map(crate::search::types::normalize_conversation_semantic_key)
             .as_deref()
             == Some("file-change")
         {

@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ConversationPart, ConversationPartKind};
+use crate::domain::{ConversationPart, ConversationPartKind};
 
 /// 策略族名。同一族内的版本必须保持"高信号白名单"这一共同意图。
 #[allow(dead_code)]
@@ -241,5 +241,5 @@ fn collect_command_labels(parts: &[ConversationPart]) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "search_corpus_tests.rs"]
+#[path = "corpus_tests.rs"]
 mod tests;

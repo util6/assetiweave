@@ -17,15 +17,12 @@ pub mod conversation_merge;
 pub mod conversation_plugin_enablement;
 pub mod conversation_records;
 pub mod conversation_script_catalog;
-pub mod conversation_search;
-mod conversation_search_storage;
 pub mod conversation_storage;
 pub mod conversation_streams;
 pub mod conversation_sync_contract;
 pub(crate) mod conversation_sync_outcome;
 pub mod conversation_sync_pipeline;
 pub mod conversation_sync_support;
-pub mod event_handlers;
 pub mod legacy_plugin_ids;
 pub mod managed_stream_port;
 pub mod params;
@@ -61,8 +58,6 @@ pub use conversation_merge::{ConversationDatabaseMergeReport, CONVERSATION_MERGE
 pub use conversation_plugin_enablement::ConversationAdapterEnablement;
 #[allow(unused_imports)]
 pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time};
-#[allow(unused_imports)]
-pub use event_handlers::SearchIndexAdvanceConsumer;
 #[allow(unused_imports)]
 pub use runtime::ConversationsRuntime;
 #[allow(unused_imports)]

@@ -14,8 +14,6 @@ mod outline_semantics;
 pub mod projection;
 pub mod prompt_shell;
 pub mod read_models;
-mod search;
-pub mod search_corpus;
 mod serde_utils;
 pub mod stream_id;
 pub mod subagent;
@@ -35,8 +33,6 @@ pub use outline_layers::*;
 pub use projection::*;
 pub use prompt_shell::strip_prompt_system_shells;
 pub use read_models::*;
-pub use search::*;
-pub use search_corpus::*;
 pub use stream_id::*;
 pub use subagent::*;
 #[allow(unused_imports)]

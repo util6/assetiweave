@@ -220,8 +220,7 @@ pub async fn update_part_translation_sqlx(
         asset_core::contracts::StateDomain::Conversations,
     )
     .await?;
-    crate::store::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx)
-        .await?;
+    crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(())
 }

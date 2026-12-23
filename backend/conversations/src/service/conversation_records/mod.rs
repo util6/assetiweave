@@ -1,7 +1,6 @@
 pub mod export;
 pub mod export_raw;
 pub mod outline;
-pub mod search;
 pub mod sessions;
 pub mod time_window;
 pub mod turns;

@@ -1,8 +1,5 @@
 use sqlx::Row;
 
-use super::search_records::{
-    load_search_session_ids_by_id_fragment_sqlx, load_search_sessions_sqlx,
-};
 use super::short_id::{
     build_ambiguous_id_error_sqlx, validate_min_hex_prefix_len, RawAmbiguousCandidate,
 };
@@ -13,6 +10,9 @@ use crate::domain::id::{
     SessionIdTail,
 };
 use crate::domain::{parse_id_key_prefix, IdKeyLookup};
+use crate::search::search_records::{
+    load_search_session_ids_by_id_fragment_sqlx, load_search_sessions_sqlx,
+};
 use crate::store::three_tier::ThreeTierTables;
 
 /// Queries `*_sessions` by binary `BLOB(16)` `session_id` lookup (exact or range).

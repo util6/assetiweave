@@ -201,7 +201,7 @@ async fn disk_metrics_round_trip_and_keep_size_bytes_alias() {
 
 #[test]
 fn search_index_repo_has_zero_positional_try_get() {
-    let content = include_str!("search_index_repo.rs");
+    let content = include_str!("state_repo.rs");
     let count = content.matches(".try_get(").count() + content.matches(".try_get::<").count();
     assert_eq!(
         count, 0,

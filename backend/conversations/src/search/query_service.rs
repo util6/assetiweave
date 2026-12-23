@@ -1,6 +1,14 @@
-use super::*;
-use crate::service::prelude::*;
+use crate::domain::{
+    ConversationSearchIncrementalScope, ConversationSearchResult, ConversationSearchScope,
+};
+use crate::service::conversation_records::normalize_conversation_record_kind;
+use crate::service::params::{
+    ConversationIncrementalSearchParams, ConversationSearchParams,
+    ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
+};
 use crate::service::service::ConversationsService;
+use asset_core::contracts::{AppError, AppResult};
+use std::collections::{BTreeMap, BTreeSet};
 impl ConversationsService {
     pub async fn search_recent_incremental_conversation_records(
         &self,
@@ -178,7 +186,7 @@ impl ConversationsService {
         let search_project_path = project_path.clone();
         let indexed_page =
             if allowed_session_ids.is_none() && since.is_none() && until.is_none() && !timeline {
-                crate::service::conversation_search::search_ready_conversation_index_with_pools(
+                crate::search::index_service::search_ready_conversation_index_with_pools(
                     pool,
                     self.kernel.write_pool().ok(),
                     self.kernel.db_path(),
@@ -210,7 +218,7 @@ impl ConversationsService {
             if let Some(matches) = indexed_page {
                 let facet_counts = matches.content_type_counts.clone();
                 let semantic_counts = matches.semantic_role_counts.clone();
-                match crate::store::hydrate_conversation_search_matches_sqlx(
+                match crate::search::search_cards::hydrate_conversation_search_matches_sqlx(
                     pool,
                     record_kind,
                     adapter_id.as_deref(),
@@ -222,7 +230,7 @@ impl ConversationsService {
                 {
                     Ok(page) => (page, "tantivy", Some(facet_counts), Some(semantic_counts)),
                     Err(_) => {
-                        let page = crate::store::search_conversation_cards_sqlx(
+                        let page = crate::search::search_cards::search_conversation_cards_sqlx(
                             pool,
                             record_kind,
                             adapter_id.as_deref(),
@@ -248,7 +256,7 @@ impl ConversationsService {
                 }
             } else {
                 let allowed_session_ids = allowed_session_ids.clone();
-                let page = crate::store::search_conversation_cards_sqlx(
+                let page = crate::search::search_cards::search_conversation_cards_sqlx(
                     pool,
                     record_kind,
                     adapter_id.as_deref(),
@@ -442,5 +450,5 @@ impl ConversationsService {
 }
 
 #[cfg(test)]
-#[path = "search_tests.rs"]
+#[path = "query_service_tests.rs"]
 mod tests;

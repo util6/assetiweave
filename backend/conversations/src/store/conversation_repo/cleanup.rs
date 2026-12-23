@@ -413,8 +413,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     }
 
     let search_source_revision =
-        super::super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(conn)
-            .await?;
+        crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(conn).await?;
     let search_index_health = sqlx::query_scalar::<_, String>(
         "SELECT health FROM conversation_search_index_state WHERE id = 1",
     )

@@ -48,6 +48,6 @@ pub async fn clear_legacy_conversation_records_for_source_tx(
 }
 
 async fn mark_search_index_behind_sqlx_tx(conn: &mut sqlx::SqliteConnection) -> StoreResult<()> {
-    super::super::conversation_repo::bump_conversation_search_source_revision_sqlx_tx(conn).await?;
+    crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(conn).await?;
     Ok(())
 }

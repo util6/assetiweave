@@ -7,19 +7,23 @@ use chrono::{Duration, Utc};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use super::conversation_search_storage::{
+use super::storage_maintenance::{
     cleanup_generations_async, persist_index_disk_metrics, refresh_index_owner_marker,
     report_generation_cleanup,
 };
-use crate::domain::ConversationSearchMatches;
 use crate::domain::{ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus};
-use crate::infra::search::{
-    apply_session_documents_to_generation, cleanup_orphan_temporary_generations,
-    conversation_search_index_root, ensure_rebuild_not_cancelled,
-    migrate_legacy_default_search_index_dir_if_needed, search_generation_index,
-    search_generation_session_ids, ConversationCardQuery, ConversationSearchDocument,
-    ConversationSessionQuery, StreamingIndexGeneration,
-};
+use crate::search::engine::apply_session_documents_to_generation;
+use crate::search::engine::cleanup_orphan_temporary_generations;
+use crate::search::engine::conversation_search_index_root;
+use crate::search::engine::ensure_rebuild_not_cancelled;
+use crate::search::engine::migrate_legacy_default_search_index_dir_if_needed;
+use crate::search::engine::search_generation_index;
+use crate::search::engine::search_generation_session_ids;
+use crate::search::engine::ConversationCardQuery;
+use crate::search::engine::ConversationSearchDocument;
+use crate::search::engine::ConversationSessionQuery;
+use crate::search::engine::StreamingIndexGeneration;
+use crate::search::types::ConversationSearchMatches;
 use asset_core::contracts::{AppError, AppResult};
 
 const REBUILD_SESSION_BATCH_SIZE: usize = 50;
@@ -90,7 +94,7 @@ async fn rebuild_conversation_search_index_inner(
     let owner = format!("rebuild-{}", Uuid::new_v4());
     let now = Utc::now();
     let lease_expires_at = now + Duration::minutes(10);
-    let acquired = crate::store::try_acquire_conversation_search_writer_lease_sqlx(
+    let acquired = crate::search::state_repo::try_acquire_conversation_search_writer_lease_sqlx(
         write_pool,
         &owner,
         &now.to_rfc3339(),
@@ -109,9 +113,9 @@ async fn rebuild_conversation_search_index_inner(
 
     let result: AppResult<ConversationSearchIndexRebuildReport> = async {
         let state =
-            crate::store::load_or_create_conversation_search_index_state_sqlx(write_pool).await?;
+            crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(write_pool).await?;
         let session_ids =
-            crate::store::load_all_conversation_search_session_ids_sqlx(read_pool).await?;
+            crate::search::documents::load_all_conversation_search_session_ids_sqlx(read_pool).await?;
 
         let root_for_begin = root.clone();
         let mut builder = Some(
@@ -122,7 +126,7 @@ async fn rebuild_conversation_search_index_inner(
 
         for batch in session_ids.chunks(REBUILD_SESSION_BATCH_SIZE) {
             ensure_rebuild_not_cancelled(cancellation).map_err(AppError::from)?;
-            let rows = crate::store::load_conversation_search_index_documents_for_sessions_sqlx(
+            let rows = crate::search::documents::load_conversation_search_index_documents_for_sessions_sqlx(
                 read_pool, batch,
             )
             .await?;
@@ -150,7 +154,7 @@ async fn rebuild_conversation_search_index_inner(
                 .map_err(|err| AppError::external(err.to_string()))??;
         staged_path = Some(materialized.generation_path.clone());
 
-        let published = crate::store::complete_conversation_search_index_rebuild_with_offset_sqlx(
+        let published = crate::search::state_repo::complete_conversation_search_index_rebuild_with_offset_sqlx(
             write_pool,
             state.source_revision,
             &materialized.generation,
@@ -219,7 +223,7 @@ async fn rebuild_conversation_search_index_inner(
             report_generation_cleanup("rebuild-failure", &cleanup);
         }
         let error_str = error.to_string();
-        let _ = crate::store::fail_conversation_search_index_rebuild_sqlx(
+        let _ = crate::search::state_repo::fail_conversation_search_index_rebuild_sqlx(
             write_pool, &owner, &error_str,
         )
         .await;
@@ -232,7 +236,7 @@ async fn rebuild_conversation_search_index_inner(
 /// 整代重建与增量推进必须产出同一形状的文档，否则同一个会话在两种路径下
 /// 会有不同的可检索性。
 fn document_from_row(
-    row: crate::store::ConversationSearchIndexDocumentRow,
+    row: crate::search::documents::ConversationSearchIndexDocumentRow,
 ) -> ConversationSearchDocument {
     let parent = (!row.parent_session_id.trim().is_empty())
         .then_some(row.parent_session_id.as_str())
@@ -297,7 +301,8 @@ pub async fn advance_conversation_search_index_with_pools(
         .await?;
         return Ok(());
     }
-    let Some(state) = crate::store::load_conversation_search_index_state_sqlx(read_pool).await?
+    let Some(state) =
+        crate::search::state_repo::load_conversation_search_index_state_sqlx(read_pool).await?
     else {
         rebuild_conversation_search_index_inner(
             read_pool,
@@ -340,7 +345,7 @@ pub async fn advance_conversation_search_index_with_pools(
     let owner = format!("advance-{}", Uuid::new_v4());
     let now = Utc::now();
     let expires_at = now + Duration::minutes(10);
-    let acquired = crate::store::try_acquire_conversation_search_writer_lease_sqlx(
+    let acquired = crate::search::state_repo::try_acquire_conversation_search_writer_lease_sqlx(
         write_pool,
         &owner,
         &now.to_rfc3339(),
@@ -355,16 +360,19 @@ pub async fn advance_conversation_search_index_with_pools(
 
     let result: AppResult<()> = async {
         // 拿到租约后重新读状态：上一轮可能刚完成整代重建并换了 generation。
-        let state =
-            crate::store::load_or_create_conversation_search_index_state_sqlx(write_pool).await?;
+        let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+            write_pool,
+        )
+        .await?;
         let generation = state.active_generation.clone().ok_or_else(|| {
             AppError::Conflict("conversation search index generation is missing".to_string())
         })?;
-        let rows = crate::store::load_conversation_search_index_documents_for_sessions_sqlx(
-            read_pool,
-            session_ids,
-        )
-        .await?;
+        let rows =
+            crate::search::documents::load_conversation_search_index_documents_for_sessions_sqlx(
+                read_pool,
+                session_ids,
+            )
+            .await?;
         let documents = rows.into_iter().map(document_from_row).collect::<Vec<_>>();
         let session_ids = session_ids.to_vec();
         let path = conversation_search_index_root(db_path).join(&generation);
@@ -374,7 +382,7 @@ pub async fn advance_conversation_search_index_with_pools(
         .await
         .map_err(|error| AppError::external(error.to_string()))??;
 
-        crate::store::complete_conversation_search_index_advance_sqlx(
+        crate::search::state_repo::complete_conversation_search_index_advance_sqlx(
             write_pool,
             state.source_revision,
             &generation,
@@ -389,7 +397,7 @@ pub async fn advance_conversation_search_index_with_pools(
     .await;
 
     if let Err(error) = &result {
-        let _ = crate::store::fail_conversation_search_index_rebuild_sqlx(
+        let _ = crate::search::state_repo::fail_conversation_search_index_rebuild_sqlx(
             write_pool,
             &owner,
             &error.to_string(),
@@ -431,7 +439,8 @@ async fn resolve_ready_index_dir(
     write_pool: Option<&SqlitePool>,
     db_path: &Path,
 ) -> AppResult<Option<PathBuf>> {
-    let Some(state) = crate::store::load_conversation_search_index_state_sqlx(read_pool).await?
+    let Some(state) =
+        crate::search::state_repo::load_conversation_search_index_state_sqlx(read_pool).await?
     else {
         return Ok(None);
     };
@@ -493,7 +502,7 @@ pub async fn search_conversation_session_ids_with_pools(
             Err(AppError::Validation(message))
         }
         Err(error) => {
-            crate::infra::search::evict_cached_index(&path);
+            crate::search::engine::evict_cached_index(&path);
             if let Some(wp) = write_pool {
                 mark_index_unusable(
                     wp,
@@ -585,7 +594,7 @@ pub async fn search_ready_conversation_index_with_pools(
             Err(AppError::Validation(message))
         }
         Err(error) => {
-            crate::infra::search::evict_cached_index(&path);
+            crate::search::engine::evict_cached_index(&path);
             if let Some(wp) = write_pool {
                 mark_index_unusable(
                     wp,
@@ -599,7 +608,8 @@ pub async fn search_ready_conversation_index_with_pools(
 }
 
 async fn mark_index_unusable(pool: &SqlitePool, error: &str) {
-    let _ = crate::store::mark_conversation_search_index_unusable_sqlx(pool, error).await;
+    let _ =
+        crate::search::state_repo::mark_conversation_search_index_unusable_sqlx(pool, error).await;
 }
 
 impl ConversationsService {
@@ -630,7 +640,7 @@ impl ConversationsService {
     ) -> AppResult<ConversationSearchIndexStatus> {
         if self.kernel.write_pool().is_err() {
             return Ok(
-                match crate::store::load_conversation_search_index_state_sqlx(
+                match crate::search::state_repo::load_conversation_search_index_state_sqlx(
                     self.kernel.read_pool(),
                 )
                 .await?
@@ -659,9 +669,10 @@ impl ConversationsService {
                 },
             );
         }
-        let state =
-            crate::store::load_or_create_conversation_search_index_state_sqlx(self.kernel.pool())
-                .await?;
+        let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+            self.kernel.pool(),
+        )
+        .await?;
 
         Ok(status_from_state(state))
     }
@@ -730,9 +741,10 @@ impl ConversationsService {
     /// 或索引尚未追平已提交事实，就重建一代并原子发布。返回是否发生了重建。
     pub async fn ensure_conversation_search_index_current(&self) -> AppResult<bool> {
         let _ = migrate_legacy_default_search_index_dir_if_needed(self.kernel.db_path());
-        let state =
-            crate::store::load_or_create_conversation_search_index_state_sqlx(self.kernel.pool())
-                .await?;
+        let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+            self.kernel.pool(),
+        )
+        .await?;
         self.schedule_index_storage_reclaim(state.active_generation.clone())
             .await;
         let usable = state.is_compatible()
@@ -748,7 +760,7 @@ impl ConversationsService {
 }
 
 fn status_from_state(
-    state: crate::store::ConversationSearchIndexState,
+    state: crate::search::state_repo::ConversationSearchIndexState,
 ) -> ConversationSearchIndexStatus {
     let supported_modes = state.supported_modes();
     let is_rebuilding = state.lease_owner.is_some();
@@ -784,5 +796,5 @@ fn status_from_state(
 }
 
 #[cfg(test)]
-#[path = "conversation_search_tests.rs"]
+#[path = "index_service_tests.rs"]
 mod tests;

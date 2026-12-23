@@ -196,7 +196,7 @@ pub fn compute_turn_activity_flags(process: Option<&TurnProcess>, parts: &[Store
             .and_then(|val| {
                 val.get("semantic_role")
                     .and_then(serde_json::Value::as_str)
-                    .map(super::search::normalize_conversation_semantic_key)
+                    .map(crate::search::types::normalize_conversation_semantic_key)
             });
         if semantic.as_deref() == Some("subagent")
             || lower == "subagent"

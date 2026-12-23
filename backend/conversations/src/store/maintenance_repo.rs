@@ -362,7 +362,7 @@ pub async fn apply_safe_conversation_repairs_sqlx(
         .rows_affected();
     }
     ensure_maintenance_not_cancelled(cancellation)?;
-    crate::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
+    crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
     ensure_maintenance_not_cancelled(cancellation)?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(json!({

@@ -1,4 +1,8 @@
-use super::*;
+use crate::domain::{
+    ConversationSearchCardType, ConversationSearchHit, ConversationSessionListItem,
+};
+use crate::store::conversation_repo::compact_whitespace;
+use std::collections::BTreeSet;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn push_search_hit_if_matching(

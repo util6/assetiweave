@@ -171,9 +171,9 @@ fn resolve_card_declaration<'a>(
     {
         return Some(declaration);
     }
-    let normalized_kind = crate::domain::normalize_conversation_semantic_key(&card.kind);
+    let normalized_kind = crate::search::types::normalize_conversation_semantic_key(&card.kind);
     if let Some(declaration) = card_kinds.iter().find(|definition| {
-        crate::domain::normalize_conversation_semantic_key(&definition.id) == normalized_kind
+        crate::search::types::normalize_conversation_semantic_key(&definition.id) == normalized_kind
     }) {
         return Some(declaration);
     }
@@ -181,10 +181,10 @@ fn resolve_card_declaration<'a>(
     let key = card
         .semantic_role
         .as_deref()
-        .map(crate::domain::normalize_conversation_semantic_key)
+        .map(crate::search::types::normalize_conversation_semantic_key)
         .unwrap_or_else(|| {
-            crate::domain::normalize_conversation_semantic_key(
-                crate::domain::conversation_card_kind_leaf(&card.kind),
+            crate::search::types::normalize_conversation_semantic_key(
+                crate::search::types::conversation_card_kind_leaf(&card.kind),
             )
         });
     let candidates: Vec<&ConversationCardKindDefinition> = card_kinds
@@ -193,7 +193,7 @@ fn resolve_card_declaration<'a>(
             definition
                 .semantic_role
                 .as_deref()
-                .map(crate::domain::normalize_conversation_semantic_key)
+                .map(crate::search::types::normalize_conversation_semantic_key)
                 .as_deref()
                 == Some(key.as_str())
         })

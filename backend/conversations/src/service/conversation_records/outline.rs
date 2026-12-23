@@ -13,13 +13,15 @@ use crate::domain::outline::{
     ConversationOutlineDetailLevel, MatrixView, SessionOutline, SessionTurnFacts, SessionTurnRow,
 };
 use crate::domain::{
-    assemble_turn_activities, available_layer_ids, find_layer, is_answer_card_kind,
-    is_answer_semantic_role, strip_prompt_system_shells, subagent_activity_summary, AnswerMode,
-    CardExtractorRegistry, CardInput, ConversationCardDetail, ConversationOutline,
-    ConversationRecordKind, ConversationSessionDetail, ConversationTurnDetail,
-    SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
+    assemble_turn_activities, available_layer_ids, find_layer, strip_prompt_system_shells,
+    subagent_activity_summary, AnswerMode, CardExtractorRegistry, CardInput,
+    ConversationCardDetail, ConversationOutline, ConversationRecordKind, ConversationSessionDetail,
+    ConversationTurnDetail, SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN,
+    TURN_SHORT_ID_BASE_LEN,
 };
 use crate::domain::{ConversationPartKind, ConversationPartRole};
+use crate::search::types::is_answer_card_kind;
+use crate::search::types::is_answer_semantic_role;
 use crate::service::params::{ConversationCardGetParams, ConversationOutlineParams};
 use crate::store::outline::ResolvedOutlineTarget;
 use asset_core::contracts::{AppError, AppResult};
