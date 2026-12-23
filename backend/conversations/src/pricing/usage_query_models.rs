@@ -1,8 +1,6 @@
-use crate::domain::{
-    local_pricing::LocalPricingResolver,
-    pricing::{round_money, MatchSource},
-    UsageModelBreakdownDto,
-};
+use crate::pricing::local_pricing::LocalPricingResolver;
+use crate::pricing::pricing::{round_money, MatchSource};
+use crate::pricing::usage::UsageModelBreakdownDto;
 use std::collections::HashMap;
 
 use super::LoadedUsageRow;

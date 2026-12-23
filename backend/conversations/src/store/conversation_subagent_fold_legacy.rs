@@ -102,7 +102,7 @@ pub(super) async fn replace_legacy_snapshot_tx(
         let usage_json = turn
             .usage
             .as_ref()
-            .and_then(crate::domain::TurnUsage::encode_json);
+            .and_then(crate::pricing::usage::TurnUsage::encode_json);
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (

@@ -1,8 +1,9 @@
 use super::*;
 use crate::domain::{
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy, TurnUsage,
+    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
 };
+use crate::pricing::usage::TurnUsage;
 use serde::Deserialize;
 use sqlx::Row;
 

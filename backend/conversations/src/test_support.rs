@@ -1,12 +1,12 @@
 //! Test-support helpers exported under `cfg(any(test, feature = "test-support"))`.
 
-pub use crate::infra::conversations::pricing_fetcher::TieredFetchOutcome;
 pub use crate::infra::conversations::test_fixtures;
 pub use crate::infra::conversations::test_fixtures::copy_builtin_adapter;
 pub use crate::infra::conversations::{
     read_source_sessions_incrementally_with_adapter, read_source_sessions_with_adapter,
     register_external_adapter, try_run_external_adapter,
 };
+pub use crate::pricing::pricing_fetcher::TieredFetchOutcome;
 pub use crate::service::conversation_sync_pipeline::ConversationSyncOptions;
 pub use crate::store::three_tier::test_seed::{
     load_canonical_session_id_by_external_sqlx, load_canonical_session_id_by_source_external_sqlx,

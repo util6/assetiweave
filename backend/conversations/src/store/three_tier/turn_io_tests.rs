@@ -6,13 +6,14 @@ use crate::domain::{
     ConversationStream, NormalizedConversationPart, NormalizedConversationSession,
     NormalizedConversationTurn,
 };
+use crate::pricing::session_model_tag_repo::load_session_model_turn_counts_sqlx;
 use crate::service::params::{ConversationCardGetParams, ConversationOutlineParams};
 use crate::store::conversation_repo::{
     apply_reprojected_sessions_sqlx, import_conversation_sessions_sqlx,
     list_conversation_sessions_filtered_sqlx, load_conversation_block_detail_sqlx,
-    load_conversation_turn_detail_sqlx, load_session_model_turn_counts_sqlx,
-    load_sessions_for_reprojection_sqlx, upsert_conversation_adapter_sqlx,
-    upsert_conversation_stream_sqlx, ConversationSessionListFilter,
+    load_conversation_turn_detail_sqlx, load_sessions_for_reprojection_sqlx,
+    upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
+    ConversationSessionListFilter,
 };
 use crate::store::three_tier::translations::update_part_translation_sqlx;
 use crate::test_harness::AppService;

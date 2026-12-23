@@ -10,44 +10,44 @@ mod lookup;
 #[path = "conversation_pricing_view.rs"]
 mod view;
 
-use crate::domain::local_pricing::{normalize_raw_model, LocalPricingRow};
-use crate::domain::model_tags::{
-    normalize_model_tag_name, validate_and_dedup_tag_ids, ModelTagDefinitionDto,
-    ModelTagUpsertInputDto, MAX_MODEL_TAGS_PER_TENANT,
-};
-use crate::domain::pricing::{
-    canonical_base_model, cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
-};
-use crate::domain::usage::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
-};
-use crate::infra::conversations::pricing_cache::PricingCache;
-use crate::infra::conversations::pricing_fetcher::{
-    fetch_pricing_catalog_for_source, fetch_usd_to_cny_rate, TieredFetchOutcome,
-    LITELLM_PRIMARY_URL,
-};
-use crate::infra::conversations::pricing_source::{
-    validate_pricing_catalog_source, PricingCatalogSource, MODEL_PRICING_SOURCE_ENV,
-    PRICING_CATALOG_SOURCE_SETTING_KEY,
-};
-use crate::service::prelude::*;
-use crate::store::local_model_binding_repo::{
+use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, revert_local_model_binding_to_auto_sqlx,
     upsert_local_model_binding_sqlx, LocalBindingAction, LocalModelBinding,
 };
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_pricing::{normalize_raw_model, LocalPricingRow};
+use crate::pricing::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
     set_local_model_price_locked_sqlx, upsert_local_model_tag_ids_sqlx,
     upsert_local_override_price_sqlx, LocalOverridePrice,
 };
-use crate::store::model_tag_repo::{
+use crate::pricing::model_tag_repo::{
     delete_model_tag_sqlx, load_model_tags_sqlx, save_model_tags_sqlx,
 };
-use crate::store::pricing_repo::{
+use crate::pricing::model_tags::{
+    normalize_model_tag_name, validate_and_dedup_tag_ids, ModelTagDefinitionDto,
+    ModelTagUpsertInputDto, MAX_MODEL_TAGS_PER_TENANT,
+};
+use crate::pricing::pricing::{
+    canonical_base_model, cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
+};
+use crate::pricing::pricing_cache::PricingCache;
+use crate::pricing::pricing_fetcher::{
+    fetch_pricing_catalog_for_source, fetch_usd_to_cny_rate, TieredFetchOutcome,
+    LITELLM_PRIMARY_URL,
+};
+use crate::pricing::pricing_repo::{
     delete_pricing_metadata_with_revision_sqlx, get_pricing_metadata_sqlx,
     load_usd_to_cny_rate_sqlx, set_pricing_metadata_with_revision_sqlx,
 };
-use crate::store::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
+use crate::pricing::pricing_source::{
+    validate_pricing_catalog_source, PricingCatalogSource, MODEL_PRICING_SOURCE_ENV,
+    PRICING_CATALOG_SOURCE_SETTING_KEY,
+};
+use crate::pricing::usage::{
+    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
+};
+use crate::pricing::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
+use crate::service::prelude::*;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
@@ -793,7 +793,7 @@ fn entry_base_id(entry: &ModelPriceEntryDto) -> Option<String> {
 }
 
 fn reference_prices_cny(
-    row: &crate::store::local_pricing_repo::LocalModelPricing,
+    row: &crate::pricing::local_pricing_repo::LocalModelPricing,
     rate: f64,
 ) -> Option<LocalOverridePrice> {
     let input = row.ref_raw_input_per_million.unwrap_or(0.0);

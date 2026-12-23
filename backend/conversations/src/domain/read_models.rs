@@ -2,12 +2,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::model_tags::{ModelTagDefinitionDto, SessionModelTagSummaryDto};
 use super::projection::{ConversationCardRenderer, ConversationContentNode};
 use super::{
     ConversationAdapter, ConversationPart, ConversationPartRole, ConversationSession,
     ConversationTurn,
 };
+use crate::pricing::model_tags::{ModelTagDefinitionDto, SessionModelTagSummaryDto};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

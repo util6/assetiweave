@@ -1,5 +1,5 @@
 use super::pricing_source::PricingCatalogSource;
-use crate::domain::pricing::{
+use crate::pricing::pricing::{
     is_dirty_model_name, round_money, RemoteReferenceEntry, DEFAULT_USD_TO_CNY_RATE,
 };
 use asset_core::contracts::{InfraError, InfraResult};
@@ -252,7 +252,7 @@ pub fn extract_patterns_from_remote_key(key: &str) -> Vec<String> {
         if item.len() > 2 && item != "*" {
             patterns.push(item.to_string());
             patterns.push(format!("{}*", item));
-            if let Some(v) = crate::domain::pricing::generate_hyphen_variant(item) {
+            if let Some(v) = crate::pricing::pricing::generate_hyphen_variant(item) {
                 patterns.push(v.clone());
                 patterns.push(format!("{}*", v));
             }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::local_pricing::{
+use crate::pricing::local_pricing::{
     normalize_raw_model, LocalBindingAction, LocalBindingRule, LocalPricingRow,
 };
 

@@ -1,7 +1,7 @@
-use super::service::ConversationsService;
 use super::usage_dto::{UsageDashboardDto, UsageDashboardFilter};
+use crate::pricing::usage_query::query_usage_dashboard_sqlx;
 use crate::service::prelude::*;
-use crate::store::query_usage_dashboard_sqlx;
+use crate::service::service::ConversationsService;
 
 impl ConversationsService {
     pub async fn get_conversation_usage_dashboard(

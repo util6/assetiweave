@@ -19,8 +19,8 @@ use crate::domain::{
     ConversationBlockDetail, ConversationBlockLocator, ConversationCardKindDefinition,
     ConversationCardRenderer, ConversationPart, ConversationPartKind, ConversationPartRole,
     ConversationRecordKind, ConversationSession, ConversationTurn, ConversationTurnDetail,
-    TurnUsage,
 };
+use crate::pricing::usage::TurnUsage;
 use crate::store::conversation_repo::build_turn_details_from_groups;
 use asset_core::db::codec::decode_json;
 use asset_core::db::{StoreError, StoreResult};

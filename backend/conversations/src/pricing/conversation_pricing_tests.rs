@@ -1,15 +1,15 @@
 use super::*;
-use crate::domain::local_pricing::TokenUsage;
-use crate::domain::pricing::RemoteReferenceEntry;
 use crate::domain::ConversationRecordKind;
-use crate::infra::conversations::pricing_cache::PricingCache;
-use crate::infra::conversations::pricing_fetcher::{PricingSourceChannel, TieredFetchOutcome};
-use crate::store::local_model_binding_repo::load_local_model_bindings_sqlx;
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_model_binding_repo::load_local_model_bindings_sqlx;
+use crate::pricing::local_pricing::TokenUsage;
+use crate::pricing::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
     upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx, LocalOverridePrice,
     LocalReferencePrice,
 };
+use crate::pricing::pricing::RemoteReferenceEntry;
+use crate::pricing::pricing_cache::PricingCache;
+use crate::pricing::pricing_fetcher::{PricingSourceChannel, TieredFetchOutcome};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -133,7 +133,7 @@ async fn seed_usage_turn_at(
             started_at: "2026-11-15T00:00:00Z",
             imported_at: "2026-11-15T00:00:00Z",
             model: Some(model),
-            usage: crate::domain::TurnUsage::decode_json(&format!(
+            usage: crate::pricing::usage::TurnUsage::decode_json(&format!(
                 r#"{{"in":1000,"p":"{provider}"}}"#
             )),
             ..Default::default()
@@ -786,7 +786,7 @@ async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
     assert_eq!(bindings.len(), 1);
     assert_eq!(
         bindings[0].action,
-        crate::store::local_model_binding_repo::LocalBindingAction::Rebind
+        crate::pricing::local_model_binding_repo::LocalBindingAction::Rebind
     );
 
     let (_, handle) = service
@@ -812,7 +812,7 @@ async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
     );
     assert_eq!(
         bindings[0].action,
-        crate::store::local_model_binding_repo::LocalBindingAction::Auto
+        crate::pricing::local_model_binding_repo::LocalBindingAction::Auto
     );
     assert_eq!(bindings[0].target_base_model_id.as_deref(), Some(NEON_BASE));
     let catalog = service
@@ -846,7 +846,7 @@ async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
     assert_eq!(bindings.len(), 1);
     assert_eq!(
         bindings[0].action,
-        crate::store::local_model_binding_repo::LocalBindingAction::Auto
+        crate::pricing::local_model_binding_repo::LocalBindingAction::Auto
     );
     assert_eq!(bindings[0].provider, "acme");
     assert_eq!(bindings[0].target_base_model_id.as_deref(), Some(NEON_BASE));
@@ -1045,7 +1045,7 @@ async fn locking_a_display_name_locks_the_canonical_base_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn model_tags_lifecycle_base_sharing_and_guardrails() {
-    use crate::domain::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
+    use crate::pricing::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
 
     let service = temp_service().await;
     let pool = service.db.pool();
@@ -1287,7 +1287,7 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn dual_entity_views_separate_raw_bindings_from_deduped_bases_and_orphans() {
-    use crate::domain::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
+    use crate::pricing::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
 
     let service = temp_service().await;
     seed_neon_aliases(&service).await;
@@ -1620,7 +1620,7 @@ async fn rebound_raw_model_with_legacy_locked_pricing_does_not_resurrect_as_orph
 
 #[tokio::test(flavor = "multi_thread")]
 async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_name_rebind() {
-    use crate::domain::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
+    use crate::pricing::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
 
     let service = temp_service().await;
     let pool = service.db.pool();

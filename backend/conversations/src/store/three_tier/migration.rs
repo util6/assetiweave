@@ -23,7 +23,8 @@ use crate::domain::stream_id::{
     CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
 };
 use crate::domain::triad::{TriadPart, TurnProcess};
-use crate::domain::{ConversationRecordKind, ConversationTurn, TurnUsage};
+use crate::domain::{ConversationRecordKind, ConversationTurn};
+use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::{fold_part_attrs_paths, fold_turn_process_paths, PreparedTurn};
 use asset_core::db::database::{begin_immediate, table_exists};
 use asset_core::db::{StoreError, StoreResult};

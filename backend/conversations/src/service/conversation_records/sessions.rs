@@ -15,8 +15,11 @@ async fn prepare_session_list_tag_plan(
 ) -> AppResult<Option<SessionListTagPlan>> {
     // 标签筛选必须作用于全量分页前查询：先把标签反推成规范化原始模型集合。
     let matching_raw_models =
-        super::session_model_tags::resolve_matching_raw_models_for_tags(pool, model_tag_ids)
-            .await?;
+        crate::pricing::session_model_tags::resolve_matching_raw_models_for_tags(
+            pool,
+            model_tag_ids,
+        )
+        .await?;
     if matching_raw_models
         .as_deref()
         .is_some_and(|models| models.is_empty())
@@ -73,7 +76,7 @@ impl ConversationsService {
                 offset,
             )
             .await?;
-            super::session_model_tags::hydrate_session_list_model_tags(
+            crate::pricing::session_model_tags::hydrate_session_list_model_tags(
                 pool,
                 ConversationRecordKind::Session,
                 &mut items,
@@ -114,7 +117,7 @@ impl ConversationsService {
             };
             let mut items =
                 crate::store::list_conversation_sessions_filtered_sqlx(pool, filter).await?;
-            super::session_model_tags::hydrate_session_list_model_tags(
+            crate::pricing::session_model_tags::hydrate_session_list_model_tags(
                 pool,
                 ConversationRecordKind::Session,
                 &mut items,
@@ -187,7 +190,8 @@ impl ConversationsService {
             }
         }
 
-        super::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail).await?;
+        crate::pricing::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail)
+            .await?;
         hydrate_session_detail_short_id(pool, ConversationRecordKind::Session, &mut detail).await?;
         Ok(detail)
     }
@@ -233,7 +237,7 @@ impl ConversationsService {
                 offset,
             )
             .await?;
-            super::session_model_tags::hydrate_session_list_model_tags(
+            crate::pricing::session_model_tags::hydrate_session_list_model_tags(
                 pool,
                 ConversationRecordKind::Web,
                 &mut items,
@@ -262,7 +266,7 @@ impl ConversationsService {
                 offset,
             )
             .await?;
-            super::session_model_tags::hydrate_session_list_model_tags(
+            crate::pricing::session_model_tags::hydrate_session_list_model_tags(
                 pool,
                 ConversationRecordKind::Web,
                 &mut items,
@@ -283,7 +287,8 @@ impl ConversationsService {
                 .await?;
         let mut detail =
             crate::store::load_web_record_session_detail_sqlx(pool, &session_id).await?;
-        super::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail).await?;
+        crate::pricing::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail)
+            .await?;
         hydrate_session_detail_short_id(pool, ConversationRecordKind::Web, &mut detail).await?;
         Ok(detail)
     }

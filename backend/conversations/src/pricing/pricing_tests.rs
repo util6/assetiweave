@@ -307,7 +307,7 @@ fn test_universal_structural_normalization_and_multipass_suffix_stripping() {
 
 #[test]
 fn test_dto_serde_backward_compatibility_and_camel_case() {
-    use crate::domain::usage::{ModelPriceEntryDto, UsageModelBreakdownDto};
+    use crate::pricing::usage::{ModelPriceEntryDto, UsageModelBreakdownDto};
 
     let legacy_price_json = r#"{
         "provider": "openai",

@@ -6,6 +6,7 @@
 
 mod domain;
 mod infra;
+mod pricing;
 mod service;
 mod store;
 
@@ -16,6 +17,15 @@ mod test_harness;
 pub mod test_support;
 
 // Core service, runtime, migration hook, event consumer & managed stream port
+pub use pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
+pub use pricing::usage_dto::{
+    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
+    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
+    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
+    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
+    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
+    UsageSourceBreakdownDto,
+};
 pub use service::adapter_bootstrap::normalize_conversation_paths;
 pub use service::adapter_bootstrap::{
     initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
@@ -48,7 +58,6 @@ pub use service::conversation_merge::{
 pub use service::conversation_plugin_enablement::{
     ConversationAdapterEnablement, PluginEnablement,
 };
-pub use service::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
 pub use service::conversation_records::{resolve_time_window_bounds, resolve_unified_time};
 pub use service::conversation_script_catalog::{
     discover_local_conversation_adapter_packages, ConversationAdapterPackageCatalogEntry,
@@ -84,14 +93,6 @@ pub use service::params::{
 };
 pub use service::runtime::ConversationsRuntime;
 pub use service::service::ConversationsService;
-pub use service::usage_dto::{
-    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
-    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
-    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
-    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
-    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
-    UsageSourceBreakdownDto,
-};
 
 // Curated infra exports
 pub use infra::conversations::{
@@ -157,10 +158,12 @@ pub use domain::{
     ConversationSessionListItem, ConversationSourceKind, ConversationStream, ConversationSyncRun,
     ConversationSyncStatus, ConversationTurn, ConversationTurnDetail, ConversationTurnOutline,
     InstallSourceKind, NormalizedConversationPart, NormalizedConversationSession,
-    NormalizedConversationTurn, SessionSyncFailure, SessionSyncWarning, TurnUsage,
+    NormalizedConversationTurn, SessionSyncFailure, SessionSyncWarning,
 };
+pub use pricing::usage::TurnUsage;
 
 // Curated store & ADR-0025 *_tx primitives
+pub use pricing::session_model_tag_repo::load_session_model_turn_counts_sqlx;
 pub use store::conversation_repo::prefixes::query_sessions_by_binary_lookup;
 pub use store::conversation_repo::{
     activate_conversation_adapter_package_sqlx, activate_conversation_adapter_workspace_sqlx,
@@ -173,9 +176,8 @@ pub use store::conversation_repo::{
     list_recent_conversation_sessions_sqlx, load_conversation_adapter_package_sqlx,
     load_conversation_adapter_sqlx, load_conversation_block_detail_sqlx,
     load_conversation_session_detail_sqlx, load_conversation_stream_sqlx,
-    load_session_model_turn_counts_sqlx, resolve_conversation_session_id_prefix_sqlx,
-    resolve_conversation_turn_id_prefix_sqlx, resolve_outline_target_sqlx,
-    update_conversation_adapter_package_version_install_dir_sqlx,
+    resolve_conversation_session_id_prefix_sqlx, resolve_conversation_turn_id_prefix_sqlx,
+    resolve_outline_target_sqlx, update_conversation_adapter_package_version_install_dir_sqlx,
     upsert_conversation_adapter_catalog_release_sqlx, upsert_conversation_adapter_package_sqlx,
     upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
     upsert_conversation_stream_tx, ConversationImportResult, ConversationSessionListFilter,

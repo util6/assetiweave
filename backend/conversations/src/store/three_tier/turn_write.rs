@@ -16,7 +16,8 @@ use crate::domain::turn_doc::{
     compute_turn_metrics, encode_turn_doc, encode_turn_qa, extract_and_strip_translations,
     StoredTurnPart, TurnDocV1, TurnHotMetrics, TURN_DOC_SCHEMA_VERSION_V1,
 };
-use crate::domain::{ConversationRecordKind, TurnUsage};
+use crate::domain::ConversationRecordKind;
+use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::PreparedTurn;
 use asset_core::db::{StoreError, StoreResult};
 

@@ -15,9 +15,6 @@ pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
 pub mod conversation_merge;
 pub mod conversation_plugin_enablement;
-pub mod conversation_pricing;
-pub mod conversation_pricing_calibration;
-pub mod conversation_pricing_sync;
 pub mod conversation_records;
 pub mod conversation_script_catalog;
 pub mod conversation_search;
@@ -28,7 +25,6 @@ pub mod conversation_sync_contract;
 pub(crate) mod conversation_sync_outcome;
 pub mod conversation_sync_pipeline;
 pub mod conversation_sync_support;
-pub mod conversation_usage;
 pub mod event_handlers;
 pub mod legacy_plugin_ids;
 pub mod managed_stream_port;
@@ -37,7 +33,6 @@ pub(crate) mod prelude;
 pub mod runtime;
 #[allow(clippy::module_inception)]
 pub mod service;
-pub mod usage_dto;
 
 #[allow(unused_imports)]
 pub use crate::infra::conversations::{
@@ -72,15 +67,6 @@ pub use event_handlers::SearchIndexAdvanceConsumer;
 pub use runtime::ConversationsRuntime;
 #[allow(unused_imports)]
 pub use service::ConversationsService;
-#[allow(unused_imports)]
-pub use usage_dto::{
-    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
-    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
-    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
-    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
-    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
-    UsageSourceBreakdownDto,
-};
 
 #[cfg(test)]
 #[path = "conversation_state_revision_tests.rs"]

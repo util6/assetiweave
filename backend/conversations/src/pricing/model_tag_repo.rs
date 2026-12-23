@@ -3,11 +3,11 @@
 //! 词典复用 `model_pricing_metadata`（`key = 'model_tags_v1'`），
 //! 标签绑定稀疏保存在 `local_model_pricing.tag_ids_json`。
 
-use crate::domain::model_tags::{
+use crate::pricing::model_tags::{
     encode_model_tags_json, encode_tag_ids_json, parse_model_tags_json, parse_tag_ids_json,
     ModelTagDefinitionDto,
 };
-use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};

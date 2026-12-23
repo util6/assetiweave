@@ -4,7 +4,8 @@
 //! `PreparedTurn` 序列；IO、事务与一次性标记由 `super` 负责。
 
 use crate::domain::triad::{TriadPart, TurnProcess, TurnProcessItem};
-use crate::domain::{derive_turn_id, ConversationSession, ConversationTurn, TurnUsage};
+use crate::domain::{derive_turn_id, ConversationSession, ConversationTurn};
+use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::PreparedTurn;
 use crate::store::subagent::{
     derive_child_session_id, SUBAGENT_ANCHOR_KIND, SUBAGENT_EXECUTION_ORIGIN,

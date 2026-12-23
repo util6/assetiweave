@@ -1,8 +1,8 @@
 use super::*;
-use crate::domain::model_tags::ModelTagTone;
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_pricing_repo::{
     get_local_model_pricing_sqlx, upsert_local_model_tag_ids_sqlx,
 };
+use crate::pricing::model_tags::ModelTagTone;
 use crate::test_support::create_test_pool;
 
 fn tag(id: &str, name: &str, color_tone: ModelTagTone) -> ModelTagDefinitionDto {

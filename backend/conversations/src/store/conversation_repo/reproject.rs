@@ -9,7 +9,7 @@ use crate::domain::id::{
 use crate::domain::triad::{split_normalized_turn, TurnProcess};
 use crate::domain::turn_doc::{compute_turn_metrics, StoredTurnPart, TurnDocV1};
 use crate::domain::NormalizedConversationPart;
-use crate::domain::TurnUsage;
+use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::{
     fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx_tx,
     prepare_session_snapshot, replace_session_snapshot_sqlx_tx, restore_turn_parts,

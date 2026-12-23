@@ -1,10 +1,12 @@
 use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_outcome::{apply_sync_task_outcome, diagnose_sync};
 use super::conversation_sync_support::*;
-use crate::domain::pricing::canonical_base_model;
+use crate::pricing::local_model_binding_repo::upsert_auto_bindings_sqlx;
+use crate::pricing::local_model_binding_repo::AutoBindingInput;
+use crate::pricing::local_model_binding_repo::AutoBindingWriteMode;
+use crate::pricing::pricing::canonical_base_model;
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use crate::store::{upsert_auto_bindings_sqlx, AutoBindingInput, AutoBindingWriteMode};
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::{stages, StageStatus, TaskActivity, TaskFailure, TaskStage};
 use serde_json::{json, Value};
@@ -861,22 +863,23 @@ impl ConversationsService {
             return 0;
         }
 
-        let usage_observed = match crate::store::load_usage_provider_models_for_sessions_sqlx(
-            self.kernel.pool(),
-            &session_ids,
-        )
-        .await
-        {
-            Ok(rows) => rows,
-            Err(error) => {
-                tracing::warn!(
-                    action = "conversation.pricing_lookup",
-                    error = %error,
-                    "failed to collect synced usage models"
-                );
-                return 0;
-            }
-        };
+        let usage_observed =
+            match crate::pricing::usage_turn_repo::load_usage_provider_models_for_sessions_sqlx(
+                self.kernel.pool(),
+                &session_ids,
+            )
+            .await
+            {
+                Ok(rows) => rows,
+                Err(error) => {
+                    tracing::warn!(
+                        action = "conversation.pricing_lookup",
+                        error = %error,
+                        "failed to collect synced usage models"
+                    );
+                    return 0;
+                }
+            };
         if usage_observed.is_empty() {
             return 0;
         }
@@ -905,7 +908,7 @@ impl ConversationsService {
         if session_ids.is_empty() {
             return Vec::new();
         }
-        match crate::store::load_observed_provider_models_for_sessions_sqlx(
+        match crate::pricing::usage_turn_repo::load_observed_provider_models_for_sessions_sqlx(
             self.kernel.pool(),
             session_ids,
             record_kind,

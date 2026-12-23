@@ -1,8 +1,8 @@
 use super::*;
-use crate::domain::pricing::MatchSource;
-use crate::store::{
-    load_local_model_bindings_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
-};
+use crate::pricing::local_model_binding_repo::load_local_model_bindings_sqlx;
+use crate::pricing::local_model_binding_repo::upsert_local_model_binding_sqlx;
+use crate::pricing::local_model_binding_repo::LocalBindingAction;
+use crate::pricing::pricing::MatchSource;
 use crate::test_support::create_test_pool;
 use sqlx::SqlitePool;
 

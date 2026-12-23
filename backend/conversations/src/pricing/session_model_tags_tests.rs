@@ -1,8 +1,8 @@
 use super::*;
-use crate::domain::model_tags::{ModelTagDefinitionDto, ModelTagTone};
 use crate::domain::{ConversationSession, ConversationTurn, ConversationTurnDetail};
-use crate::store::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
-use crate::store::model_tag_repo::save_model_tags_sqlx;
+use crate::pricing::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
+use crate::pricing::model_tag_repo::save_model_tags_sqlx;
+use crate::pricing::model_tags::{ModelTagDefinitionDto, ModelTagTone};
 use crate::test_support::create_test_pool;
 
 fn tag(id: &str, name: &str) -> ModelTagDefinitionDto {

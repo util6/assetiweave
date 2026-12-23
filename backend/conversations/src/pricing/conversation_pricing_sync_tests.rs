@@ -1,15 +1,15 @@
-use crate::domain::pricing::RemoteReferenceEntry;
 use crate::domain::ConversationRecordKind;
-use crate::infra::conversations::pricing_cache::PricingCache;
-use crate::infra::conversations::pricing_fetcher::{PricingSourceChannel, TieredFetchOutcome};
-use crate::store::local_model_binding_repo::{
+use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
 };
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx,
     LocalReferencePrice,
 };
-use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::pricing::RemoteReferenceEntry;
+use crate::pricing::pricing_cache::PricingCache;
+use crate::pricing::pricing_fetcher::{PricingSourceChannel, TieredFetchOutcome};
+use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
 use crate::test_harness::AppService;
 use asset_core::tasks::{stages, TaskState};
 use asset_core::tasks::{TaskListParams, TaskView};
@@ -101,7 +101,7 @@ async fn seed_usage_turn(
             started_at: "2026-11-15T00:00:00Z",
             imported_at: "2026-11-15T00:00:00Z",
             model: Some(model),
-            usage: crate::domain::TurnUsage::decode_json(&format!(
+            usage: crate::pricing::usage::TurnUsage::decode_json(&format!(
                 r#"{{"in":1000,"p":"{provider}"}}"#
             )),
             ..Default::default()
@@ -146,7 +146,7 @@ async fn online_sync_skips_dirty_and_ignored_targets() {
                 started_at: "2026-11-15T00:00:00Z",
                 imported_at: "2026-11-15T00:00:00Z",
                 model: Some(model),
-                usage: crate::domain::TurnUsage::decode_json(r#"{"in":1000,"p":"vendor"}"#),
+                usage: crate::pricing::usage::TurnUsage::decode_json(r#"{"in":1000,"p":"vendor"}"#),
                 ..Default::default()
             },
         )
@@ -840,9 +840,7 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
 #[tokio::test]
 async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_pricing() {
     use crate::domain::ConversationRecordKind;
-    use crate::infra::conversations::pricing_cache::{
-        RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION,
-    };
+    use crate::pricing::pricing_cache::{RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION};
 
     let dir = std::env::temp_dir().join(format!(
         "assetiweave-pricing-sync-observed-ledger-{}",
@@ -1036,8 +1034,8 @@ async fn set_and_reset_pricing_catalog_source_persist_and_bump_settings_revision
 
 #[tokio::test]
 async fn end_to_end_sync_fetches_configured_loopback_source_and_isolates_cache() {
-    use crate::infra::conversations::pricing_fetcher::LITELLM_PRIMARY_URL;
-    use crate::infra::conversations::pricing_source::PricingCatalogSource;
+    use crate::pricing::pricing_fetcher::LITELLM_PRIMARY_URL;
+    use crate::pricing::pricing_source::PricingCatalogSource;
     use std::io::{Read, Write};
     use std::net::TcpListener;
 

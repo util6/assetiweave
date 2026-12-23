@@ -6,19 +6,19 @@
 //! `price_locked`.
 
 use super::*;
-use crate::domain::local_pricing::{match_remote_reference, normalize_raw_model};
-use crate::domain::pricing::{
-    canonical_base_model, is_dirty_model_name, normalize_model_name, RemoteReferenceEntry,
-};
-use crate::infra::conversations::pricing_cache::{PricingCache, PRICING_CACHE_COOLDOWN_SECS};
-use crate::infra::conversations::pricing_fetcher::TieredFetchOutcome;
-use crate::infra::conversations::pricing_source::PricingCatalogSource;
-use crate::service::service::ConversationsService;
-use crate::store::local_model_binding_repo::load_local_model_bindings_sqlx;
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_model_binding_repo::load_local_model_bindings_sqlx;
+use crate::pricing::local_pricing::{match_remote_reference, normalize_raw_model};
+use crate::pricing::local_pricing_repo::{
     load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalModelPricing,
     LocalReferencePrice,
 };
+use crate::pricing::pricing::{
+    canonical_base_model, is_dirty_model_name, normalize_model_name, RemoteReferenceEntry,
+};
+use crate::pricing::pricing_cache::{PricingCache, PRICING_CACHE_COOLDOWN_SECS};
+use crate::pricing::pricing_fetcher::TieredFetchOutcome;
+use crate::pricing::pricing_source::PricingCatalogSource;
+use crate::service::service::ConversationsService;
 use chrono::{Duration, Utc};
 use std::collections::HashSet;
 
@@ -96,14 +96,15 @@ impl ConversationsService {
         let ignore_set: HashSet<String> = bindings
             .iter()
             .filter(|b| {
-                b.action == crate::store::local_model_binding_repo::LocalBindingAction::Ignore
+                b.action == crate::pricing::local_model_binding_repo::LocalBindingAction::Ignore
             })
             .map(|b| normalize_raw_model(&b.raw_model_norm))
             .collect();
         let rebind_targets: std::collections::HashMap<String, String> = bindings
             .iter()
             .filter_map(|b| {
-                if b.action != crate::store::local_model_binding_repo::LocalBindingAction::Rebind {
+                if b.action != crate::pricing::local_model_binding_repo::LocalBindingAction::Rebind
+                {
                     return None;
                 }
                 let target = b.target_base_model_id.as_deref().map(str::trim)?;

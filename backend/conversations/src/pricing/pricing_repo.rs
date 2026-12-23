@@ -92,5 +92,5 @@ pub async fn load_usd_to_cny_rate_sqlx(pool: &SqlitePool) -> StoreResult<f64> {
     let raw = get_pricing_metadata_sqlx(pool, "usd_to_cny_rate").await?;
     Ok(raw
         .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(crate::domain::pricing::DEFAULT_USD_TO_CNY_RATE))
+        .unwrap_or(crate::pricing::pricing::DEFAULT_USD_TO_CNY_RATE))
 }

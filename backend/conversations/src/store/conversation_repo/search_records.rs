@@ -12,7 +12,7 @@ use crate::domain::id::{
 };
 use crate::domain::triad::{merge_turn_triad, TriadPart};
 use crate::domain::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
-use crate::domain::TurnUsage;
+use crate::pricing::usage::TurnUsage;
 use crate::store::three_tier::{
     decode_turn_doc_row, decode_turn_qa_row, hydrate_parts_with_translations,
     load_session_translations_map_sqlx,
