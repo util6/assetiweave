@@ -4,13 +4,16 @@
 //! 的身份与版本是否一致。它们不打数据库、不写盘，因此在 `--dry-run` 下与正式
 //! 执行走完全相同的判定。
 
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+use asset_core::contracts::{AppError, AppResult};
+use std::path::{Path, PathBuf};
+
 use super::*;
 use crate::adapters::runner::{
     validate_conversation_adapter_package_dir, ConversationAdapterPackageValidationResult,
     PackageFileManifest, PACKAGE_MANIFEST_FILE_NAME,
 };
-use crate::domain::ConversationAdapterRuntimeGateStatus;
-use crate::service::prelude::*;
+use crate::model::ConversationAdapterRuntimeGateStatus;
 use semver::Version;
 
 /// 预检所需的环境事实。

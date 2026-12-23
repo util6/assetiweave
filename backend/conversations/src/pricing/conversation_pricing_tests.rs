@@ -1,5 +1,8 @@
+#[cfg(test)]
+use crate::test_harness::AppService;
+
 use super::*;
-use crate::domain::ConversationRecordKind;
+use crate::model::ConversationRecordKind;
 use crate::pricing::local_model_binding_repo::load_local_model_bindings_sqlx;
 use crate::pricing::local_pricing::TokenUsage;
 use crate::pricing::local_pricing_repo::{
@@ -69,10 +72,10 @@ async fn ensure_pricing_session(
     id_hint: &str,
     source_id: &str,
     external_id: &str,
-) -> (String, crate::domain::id::SessionIdBytes) {
+) -> (String, crate::model::id::SessionIdBytes) {
     let (head, tail) =
-        crate::domain::id::split_session_id_for_storage(id_hint, source_id, external_id);
-    let canonical = crate::domain::id::format_canonical_session_id(kind, &head, &tail);
+        crate::model::id::split_session_id_for_storage(id_hint, source_id, external_id);
+    let canonical = crate::model::id::format_canonical_session_id(kind, &head, &tail);
     let table = match kind {
         ConversationRecordKind::Session => "conversation_sessions",
         ConversationRecordKind::Web => "web_record_sessions",
@@ -976,7 +979,7 @@ async fn display_name_pricing_row_never_satisfies_the_canonical_base() {
 }
 
 async fn read_turn_usage_json(service: &AppService, _turn_id: &str) -> String {
-    let (head, _) = crate::domain::id::split_session_id_for_storage(
+    let (head, _) = crate::model::id::split_session_id_for_storage(
         "usage-session",
         "pricing-src",
         "usage-session",

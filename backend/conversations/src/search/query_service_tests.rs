@@ -121,7 +121,7 @@ async fn conversation_content_search_task_supports_cancellation() {
 /// - `antigravity.ambient`：动态角色 `ambient`
 /// - `fixture.toolbox`：卡片名不含 `tool` 后缀，但语义角色是 `tool`
 async fn seed_search_contract_fixture(service: &AppService, root: &std::path::Path) {
-    use crate::domain::{
+    use crate::model::{
         ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
         ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
         NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
@@ -233,10 +233,10 @@ async fn seed_search_contract_fixture(service: &AppService, root: &std::path::Pa
         .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .expect("declare contract adapter enabled");
-    crate::store::upsert_conversation_stream_sqlx(pool, &source)
+    crate::storage::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("upsert contract source");
-    crate::store::import_conversation_sessions_sqlx(pool, &source, &[session], false)
+    crate::storage::import_conversation_sessions_sqlx(pool, &source, &[session], false)
         .await
         .expect("import contract sessions");
 }
@@ -283,7 +283,7 @@ async fn conversation_search_keeps_dynamic_roles_and_card_kinds_verbatim() {
 
     // `content_types` 原样落到卡片种类：`tool` 不再被改写成语义角色桶。
     let mut tool_content_type = contract_search_params("shared evidence");
-    tool_content_type.content_types = vec![crate::domain::ConversationSearchCardType::new("tool")];
+    tool_content_type.content_types = vec![crate::model::ConversationSearchCardType::new("tool")];
     let tool_content_type = service
         .search_conversation_records(tool_content_type)
         .await
@@ -305,7 +305,7 @@ async fn conversation_search_keeps_dynamic_roles_and_card_kinds_verbatim() {
 
     // 动态原始卡片名精确匹配。
     let mut ambient_kind = contract_search_params("shared evidence");
-    ambient_kind.content_types = vec![crate::domain::ConversationSearchCardType::new(
+    ambient_kind.content_types = vec![crate::model::ConversationSearchCardType::new(
         "antigravity.ambient",
     )];
     let ambient_kind = service
@@ -325,7 +325,7 @@ async fn conversation_search_keeps_dynamic_roles_and_card_kinds_verbatim() {
 
     // 历史别名 `question` 仍只表达「起始输入」。
     let mut question = contract_search_params("shared evidence");
-    question.content_types = vec![crate::domain::ConversationSearchCardType::new("question")];
+    question.content_types = vec![crate::model::ConversationSearchCardType::new("question")];
     let question = service
         .search_conversation_records(question)
         .await

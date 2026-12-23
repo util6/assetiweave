@@ -1,5 +1,9 @@
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+use serde_json::json;
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use super::*;
-use crate::service::prelude::*;
 use semver::Version;
 use uuid::Uuid;
 
@@ -385,7 +389,7 @@ fn missing_snapshot_directory_is_not_trusted_even_when_hash_matches() {
     let adapter = ConversationAdapter {
         id: "demo".to_string(),
         name: "Demo Adapter".to_string(),
-        kind: crate::domain::ConversationAdapterKind::External,
+        kind: crate::model::ConversationAdapterKind::External,
         version: "1.0.0".to_string(),
         enabled: true,
         manifest_path: Some(
@@ -397,10 +401,10 @@ fn missing_snapshot_directory_is_not_trusted_even_when_hash_matches() {
         executable_path: None,
         content_hash: Some("adapter-hash".to_string()),
         trusted_hash: Some("adapter-hash".to_string()),
-        trust_state: crate::domain::ConversationAdapterTrustState::Trusted,
+        trust_state: crate::model::ConversationAdapterTrustState::Trusted,
         protocol_version: Some(1),
         capabilities: vec!["probe".to_string(), "read_session".to_string()],
-        input_kinds: vec![crate::domain::ConversationSourceKind::Directory],
+        input_kinds: vec![crate::model::ConversationSourceKind::Directory],
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: None,

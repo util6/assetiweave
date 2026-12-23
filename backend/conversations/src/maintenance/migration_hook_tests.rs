@@ -208,7 +208,7 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     for s in 0..total_sessions {
         let external_id = format!("bench-session-{s:03}");
         let (sid_bytes, sid_tail) =
-            crate::domain::id::derive_session_id_parts("src-bench", &external_id);
+            crate::model::id::derive_session_id_parts("src-bench", &external_id);
         conn.execute(
             "INSERT INTO conversation_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, title, missing, created_at, imported_at) 
              VALUES (?1, ?2, 'src-bench', 'adp-bench', ?3, 'Benchmark Session', 0, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
@@ -246,7 +246,7 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
 
     // 详情读取基准测试：查询一个 Session 的全量派生数据（Turn + Part Index）
     let (target_sid_bytes, _) =
-        crate::domain::id::derive_session_id_parts("src-bench", "bench-session-025");
+        crate::model::id::derive_session_id_parts("src-bench", "bench-session-025");
     let detail_start = std::time::Instant::now();
     let query_iterations = 100;
     for _ in 0..query_iterations {
@@ -345,14 +345,14 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
     assert_eq!(total_turns_count, 1, "收敛迁移后 default 轮次必须完整保留");
 
     let (head, tail) =
-        crate::domain::id::split_session_id_for_storage("sess-default-1", "src-1", "ext-1");
-    let canonical_sid = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Session,
+        crate::model::id::split_session_id_for_storage("sess-default-1", "src-1", "ext-1");
+    let canonical_sid = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Session,
         &head,
         &tail,
     );
-    let expected_turn_id = crate::domain::derive_turn_id("conversation-turn", &canonical_sid, 0);
-    let expected_id_key = crate::domain::id::derive_turn_id_key(&expected_turn_id).expect("id_key");
+    let expected_turn_id = crate::model::derive_turn_id("conversation-turn", &canonical_sid, 0);
+    let expected_id_key = crate::model::id::derive_turn_id_key(&expected_turn_id).expect("id_key");
     let stored_id_key: Vec<u8> = conn
         .query_row("SELECT id_key FROM conversation_turns", [], |r| r.get(0))
         .expect("query converged id_key");
@@ -656,28 +656,28 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
 
     // B. 离线会话与父引用全部无损迁移到 BLOB(16) 主键体系
     let (live_sid, live_tail) =
-        crate::domain::id::split_session_id_for_storage("legacy-session", "legacy-source", "ext-1");
-    let (off_sid, off_tail) = crate::domain::id::split_session_id_for_storage(
+        crate::model::id::split_session_id_for_storage("legacy-session", "legacy-source", "ext-1");
+    let (off_sid, off_tail) = crate::model::id::split_session_id_for_storage(
         "legacy-offline-session",
         "legacy-source",
         "ext-2",
     );
-    let live_canonical = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Session,
+    let live_canonical = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Session,
         &live_sid,
         &live_tail,
     );
-    let off_canonical = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Session,
+    let off_canonical = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Session,
         &off_sid,
         &off_tail,
     );
-    let parent_turn_id = crate::domain::derive_turn_id("conversation-turn", &live_canonical, 0);
-    let child_turn_id = crate::domain::derive_turn_id("conversation-turn", &live_canonical, 1);
-    let offline_turn_id = crate::domain::derive_turn_id("conversation-turn", &off_canonical, 0);
-    let parent_key = crate::domain::id::derive_turn_id_key(&parent_turn_id).unwrap();
-    let child_key = crate::domain::id::derive_turn_id_key(&child_turn_id).unwrap();
-    let offline_key = crate::domain::id::derive_turn_id_key(&offline_turn_id).unwrap();
+    let parent_turn_id = crate::model::derive_turn_id("conversation-turn", &live_canonical, 0);
+    let child_turn_id = crate::model::derive_turn_id("conversation-turn", &live_canonical, 1);
+    let offline_turn_id = crate::model::derive_turn_id("conversation-turn", &off_canonical, 0);
+    let parent_key = crate::model::id::derive_turn_id_key(&parent_turn_id).unwrap();
+    let child_key = crate::model::id::derive_turn_id_key(&child_turn_id).unwrap();
+    let offline_key = crate::model::id::derive_turn_id_key(&offline_turn_id).unwrap();
 
     let rows: Vec<(Vec<u8>, i64, String, Option<i64>)> = conn
         .prepare(
@@ -721,18 +721,18 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
         .expect("count offline docs");
     assert_eq!(offline_docs, 1, "源文件已移除的离线会话必须完整保留");
 
-    let (web_sid, web_tail) = crate::domain::id::split_session_id_for_storage(
+    let (web_sid, web_tail) = crate::model::id::split_session_id_for_storage(
         "legacy-web-session",
         "legacy-source",
         "ext-web",
     );
-    let web_canonical = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Web,
+    let web_canonical = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Web,
         &web_sid,
         &web_tail,
     );
-    let web_turn_id = crate::domain::derive_turn_id("web-record-turn", &web_canonical, 0);
-    let web_key = crate::domain::id::derive_turn_id_key(&web_turn_id).unwrap();
+    let web_turn_id = crate::model::derive_turn_id("web-record-turn", &web_canonical, 0);
+    let web_key = crate::model::id::derive_turn_id_key(&web_turn_id).unwrap();
     let web_row: (Vec<u8>, i64) = conn
         .query_row(
             "SELECT id_key, turn_index FROM web_record_turns",
@@ -774,8 +774,8 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
     let locator_abs = format!("{home}/.claude/projects/legacy/session.jsonl");
 
     let (legacy_sid, legacy_tail) =
-        crate::domain::id::derive_session_id_parts("src-legacy", "ext-legacy");
-    let (tmp_sid, tmp_tail) = crate::domain::id::derive_session_id_parts("src-tmp", "ext-tmp");
+        crate::model::id::derive_session_id_parts("src-legacy", "ext-legacy");
+    let (tmp_sid, tmp_tail) = crate::model::id::derive_session_id_parts("src-tmp", "ext-tmp");
     {
         let database = open_migrated_database(&db_path, DatabasePoolProfile::ResidentHost)
             .await

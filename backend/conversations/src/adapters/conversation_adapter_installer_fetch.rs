@@ -11,6 +11,9 @@
 //! 磁盘布局、暂存清理与失败回滚语义由 `plugin_manager` 的
 //! `StagingDir` + 原子 swap 负责：失败时旧版本原样保留，暂存目录不留痕。
 
+use asset_core::contracts::{AppError, AppResult};
+use uuid::Uuid;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -24,7 +27,6 @@ use plugin_manager::{
 use crate::adapters::runner::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
 };
-use crate::service::prelude::*;
 use asset_core::extensions::DomainPackageSystem;
 
 use crate::adapters::conversation_adapter_installer::{

@@ -1,4 +1,4 @@
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use asset_core::contracts::AppResult as RuntimeAppResult;
 
 pub mod translations;

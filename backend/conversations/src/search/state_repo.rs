@@ -1,4 +1,4 @@
-use crate::domain::SearchRetrievalMode;
+use crate::model::SearchRetrievalMode;
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{SqliteConnection, SqlitePool};

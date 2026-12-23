@@ -5,7 +5,7 @@ use crate::adapters::runner::types::{
     DEFAULT_LIST_TIMEOUT_MS, DEFAULT_PROBE_TIMEOUT_MS, DEFAULT_PROJECT_TIMEOUT_MS,
     DEFAULT_READ_TIMEOUT_MS, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState, ConversationStream,
 };
 use asset_core::contracts::{InfraError, InfraResult};
@@ -64,9 +64,9 @@ pub async fn run_external_adapter_read_session(
 pub async fn export_external_adapter_markdown_with_settings(
     adapter: &ConversationAdapter,
     source: &ConversationStream,
-    detail: &crate::domain::ConversationSessionDetail,
+    detail: &crate::model::ConversationSessionDetail,
     question_ids: &[String],
-    content_filter: &crate::domain::ConversationExportContentFilter,
+    content_filter: &crate::model::ConversationExportContentFilter,
     record_kind: &str,
     default_relative_path: &str,
     settings: &Value,

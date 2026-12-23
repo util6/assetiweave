@@ -1,7 +1,10 @@
 //! Application orchestration and ADR-0017 managed pipeline for cross-device
 //! conflict-free `ATTACH DATABASE` conversation merges (#493).
 
-use crate::service::service::ConversationsService;
+use crate::params::ConversationDatabaseMergeParams;
+use asset_core::contracts::{AppError, AppResult};
+
+use crate::service::ConversationsService;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -10,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use crate::maintenance::merge_repo::merge_conversation_database_sqlx;
 use crate::maintenance::merge_repo::ConversationDatabaseMergeStoreReport;
 use crate::maintenance::merge_repo::ConversationMergeFamilyCounts;
-use crate::service::prelude::*;
 use asset_core::contracts::infra_error::InfraError;
 use asset_core::tasks::{
     self, PipelineDescriptor, TaskAdmission, TaskHandle, TaskKind, TaskOutput, TaskSpec, TaskState,

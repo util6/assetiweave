@@ -12,13 +12,21 @@
 //! 迁移幂等：快照目录按内容 hash 命名，已存在且 hash 相同的快照直接复用；迁移成功后
 //! `origin` 不再是 `DevOverride`，重复对账不会再触碰该行。
 
+use asset_core::contracts::AppResult;
+use std::path::Path;
+
+use crate::model::ConversationAdapterPackage;
+use asset_core::contracts::AppError;
+use chrono::Utc;
+use std::fs;
+use std::path::PathBuf;
+
 use super::*;
 use crate::adapters::runner::ConversationAdapterPackageValidationResult;
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackageOrigin, ConversationAdapterRuntimeGateStatus,
     ConversationPackageUpdatePolicy,
 };
-use crate::service::prelude::*;
 use sqlx::SqlitePool;
 
 /// 迁移所有遗留 `DevOverride` 包记录，返回本次成功迁移的行数。
@@ -151,7 +159,7 @@ async fn migrate_dev_override_package(
         created_at: package.created_at.clone(),
         updated_at: now,
     };
-    crate::service::conversation_storage::activate_workspace(pool, &adapter, &migrated).await?;
+    crate::sync::conversation_storage::activate_workspace(pool, &adapter, &migrated).await?;
     if let Err(error) = retain_only_active_workspace_runtime(&package_root, &version_dir) {
         tracing::warn!(
             target: "assetiweave.operation",

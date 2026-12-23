@@ -39,7 +39,7 @@ test("rust:test skips cleanly locally when changes have no Rust impact", () => {
 
 test("rust:test routes local bare runs to --profile local and domain-coupled nextest filters", () => {
   const convImpact = analyzeImpact([
-    "backend/conversations/src/service/conversation_storage.rs",
+    "backend/conversations/src/sync/conversation_storage.rs",
   ]);
   const convResult = resolveRustTestInvocation({
     argv: [],

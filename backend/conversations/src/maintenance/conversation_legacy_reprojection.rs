@@ -5,8 +5,8 @@
 //! 不影响主同步结果；取消检查点在每批（64 条）之间。
 
 use crate::adapters::conversation_adapters::conversation_storage_error;
-use crate::service::conversation_sync_support::ensure_conversation_sync_not_cancelled;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
+use crate::sync::conversation_sync_support::ensure_conversation_sync_not_cancelled;
 use asset_core::contracts::{AppError, AppResult};
 
 impl ConversationsService {

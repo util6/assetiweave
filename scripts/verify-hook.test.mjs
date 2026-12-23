@@ -186,7 +186,7 @@ test("blocks unfiltered -p asset_core runs for domain-scoped changes and allows 
   withTempGitRepo((dir) => {
     const convFile = path.join(
       dir,
-      "backend/conversations/src/service/conversation_storage.rs",
+      "backend/conversations/src/sync/conversation_storage.rs",
     );
     fs.mkdirSync(path.dirname(convFile), { recursive: true });
     fs.writeFileSync(convFile, "// conv\n");

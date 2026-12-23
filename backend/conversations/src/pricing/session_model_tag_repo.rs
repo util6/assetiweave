@@ -6,8 +6,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::domain::id::{parse_canonical_session_id_parts, SessionIdBytes};
-use crate::domain::ConversationRecordKind;
+use crate::model::id::{parse_canonical_session_id_parts, SessionIdBytes};
+use crate::model::ConversationRecordKind;
 use asset_core::db::{StoreError, StoreResult};
 use sqlx::{Sqlite, SqlitePool};
 

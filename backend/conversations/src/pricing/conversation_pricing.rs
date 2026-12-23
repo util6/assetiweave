@@ -4,7 +4,9 @@
 //! `local_model_bindings`). None of them trigger a historical cost recalculation:
 //! the dashboard recomputes prices in memory at query time.
 
-use crate::service::service::ConversationsService;
+use std::path::PathBuf;
+
+use crate::service::ConversationsService;
 #[path = "conversation_pricing_lookup.rs"]
 mod lookup;
 #[path = "conversation_pricing_view.rs"]
@@ -47,7 +49,6 @@ use crate::pricing::usage::{
     ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
 };
 use crate::pricing::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
-use crate::service::prelude::*;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,

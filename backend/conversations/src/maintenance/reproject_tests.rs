@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::{
+use crate::model::{
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
     ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
 };
@@ -335,7 +335,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         .unwrap();
 
     let session_id = stable_id("conversation-session", &[&source.id, "missing-session-1"]);
-    let (sid_bytes, _) = crate::domain::id::parse_canonical_session_id_parts(&session_id).unwrap();
+    let (sid_bytes, _) = crate::model::id::parse_canonical_session_id_parts(&session_id).unwrap();
     // Mark session as missing = 1 AND store sidecar translation for the final response.
     sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE session_id = ?1")
         .bind(sid_bytes.as_slice())
@@ -343,11 +343,11 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         .await
         .unwrap();
     let content_hash =
-        crate::domain::id::translation_content_hash("Original final assistant response");
+        crate::model::id::translation_content_hash("Original final assistant response");
     let mut tx = asset_core::db::begin_immediate(pool).await.unwrap();
     crate::translation::translations::upsert_translation_sqlx_tx(
         &mut tx,
-        crate::domain::ConversationRecordKind::Session,
+        crate::model::ConversationRecordKind::Session,
         &sid_bytes,
         &content_hash,
         "原始回答翻译",

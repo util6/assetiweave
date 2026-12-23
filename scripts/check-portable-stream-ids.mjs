@@ -41,7 +41,7 @@ const IGNORED_DIR_NAMES = new Set([
 ]);
 
 const ALLOWLIST_FILES = [
-  /(^|\/)backend\/conversations\/src\/domain\/stream_id\.rs$/,
+  /(^|\/)backend\/conversations\/src\/model\/stream_id\.rs$/,
   /(^|\/)backend\/conversations\/src\/maintenance\/migration\.rs$/,
   /_tests\.rs$/,
   /\.test\.(mjs|js|ts|tsx)$/,
@@ -124,7 +124,7 @@ export function checkPortableStreamIds(root = REPO_ROOT) {
 
   const streamsPath = path.join(
     root,
-    "backend/conversations/src/store/conversation_repo/streams.rs",
+    "backend/conversations/src/storage/conversation_repo/streams.rs",
   );
   if (fs.existsSync(streamsPath)) {
     const content = fs.readFileSync(streamsPath, "utf8");
@@ -136,7 +136,7 @@ export function checkPortableStreamIds(root = REPO_ROOT) {
       if (!body || !body.includes("validate_portable_stream_id")) {
         violations.push({
           rule: "missing_validate_portable_stream_id",
-          file: "backend/conversations/src/store/conversation_repo/streams.rs",
+          file: "backend/conversations/src/storage/conversation_repo/streams.rs",
           line: 1,
           snippet: `${fnName} must call validate_portable_stream_id`,
         });
@@ -145,7 +145,7 @@ export function checkPortableStreamIds(root = REPO_ROOT) {
   } else {
     violations.push({
       rule: "missing_streams_file",
-      file: "backend/conversations/src/store/conversation_repo/streams.rs",
+      file: "backend/conversations/src/storage/conversation_repo/streams.rs",
       line: 1,
       snippet: "streams.rs not found",
     });

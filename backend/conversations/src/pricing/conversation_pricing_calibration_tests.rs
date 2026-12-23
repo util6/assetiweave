@@ -12,13 +12,13 @@ use crate::test_support::create_test_pool;
 use sqlx::SqlitePool;
 
 async fn seed_turn(pool: &SqlitePool, _tenant: &str, index: usize, model: &str, provider: &str) {
-    let (head, tail) = crate::domain::id::split_session_id_for_storage(
+    let (head, tail) = crate::model::id::split_session_id_for_storage(
         "calibration-session",
         "cal-src",
         "calibration-session",
     );
-    let canonical = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Session,
+    let canonical = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Session,
         &head,
         &tail,
     );
@@ -32,7 +32,7 @@ async fn seed_turn(pool: &SqlitePool, _tenant: &str, index: usize, model: &str, 
         crate::test_support::seed_three_tier_session_sqlx(
             pool,
             &crate::test_support::SeedSessionRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 id_hint: "calibration-session",
                 source_id: "cal-src",
                 adapter_id: "cal-ad",
@@ -49,7 +49,7 @@ async fn seed_turn(pool: &SqlitePool, _tenant: &str, index: usize, model: &str, 
     crate::test_support::seed_three_tier_turn_sqlx(
         pool,
         &crate::test_support::SeedTurnRow {
-            kind: crate::domain::ConversationRecordKind::Session,
+            kind: crate::model::ConversationRecordKind::Session,
             session_id: head,
             canonical_session_id: &canonical,
             turn_index: index as i64,

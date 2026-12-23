@@ -1,12 +1,16 @@
+use crate::model::{ConversationAdapter, ConversationAdapterPackage, ConversationStream};
+use asset_core::contracts::AppResult;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 use super::helpers::*;
 use crate::adapters::runner::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind, InstallSourceKind,
 };
-use crate::service::prelude::*;
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ConversationAdapterPackageInspection {

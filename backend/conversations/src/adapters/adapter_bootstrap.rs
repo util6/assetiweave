@@ -1,4 +1,4 @@
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterRuntimeGateStatus,
     ConversationAdapterTrustState,
 };
@@ -263,7 +263,7 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, _tenant_id: &str) -
         }
     }
 
-    crate::service::conversation_streams::normalize_persisted_streams(pool).await?;
+    crate::sync::conversation_streams::normalize_persisted_streams(pool).await?;
 
     for mut package in
         crate::adapters::packages::list_conversation_adapter_packages_sqlx(pool).await?
@@ -457,7 +457,7 @@ pub async fn reconcile_app_conversation_adapters(
 mod tests;
 
 pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool) -> AppResult<()> {
-    for mut adapter in crate::service::conversation_storage::list_adapters(pool).await? {
+    for mut adapter in crate::sync::conversation_storage::list_adapters(pool).await? {
         if adapter.kind != ConversationAdapterKind::External {
             continue;
         }
@@ -476,7 +476,7 @@ pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool) -> AppResult<()> {
         if trusted_hash == content_hash {
             if adapter.content_hash.as_deref() != Some(content_hash) {
                 adapter.content_hash = Some(validation.content_hash);
-                crate::service::conversation_storage::save_adapter(pool, &adapter).await?;
+                crate::sync::conversation_storage::save_adapter(pool, &adapter).await?;
             }
             continue;
         }
@@ -485,7 +485,7 @@ pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool) -> AppResult<()> {
         {
             adapter.content_hash = Some(validation.content_hash.clone());
             adapter.trusted_hash = Some(validation.content_hash);
-            crate::service::conversation_storage::save_adapter(pool, &adapter).await?;
+            crate::sync::conversation_storage::save_adapter(pool, &adapter).await?;
         }
     }
     Ok(())

@@ -1,14 +1,21 @@
-use crate::service::service::ConversationsService;
+use crate::model::ConversationAdapterPackage;
+use asset_core::contracts::{AppError, AppResult};
+use chrono::Utc;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+use crate::service::ConversationsService;
 use plugin_manager::ProgressReporter;
 
 use crate::adapters::runner::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
     ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
 };
-use crate::service::prelude::*;
 
 const CONVERSATION_SCRIPT_SECURITY_NOTICE: &str =
     "Review remote conversation adapter package contents before installing; AssetIWeave registers the downloaded adapter package as trusted for local execution.";
@@ -166,7 +173,7 @@ pub async fn install_conversation_adapter_package_from_spec_with_progress(
             .unwrap_or_else(|| now.clone()),
         updated_at: now,
     };
-    let version = crate::domain::ConversationAdapterPackageVersion {
+    let version = crate::model::ConversationAdapterPackageVersion {
         package_id: package.package_id.clone(),
         version: package.version.clone(),
         install_dir: package.install_dir.clone(),
@@ -180,7 +187,7 @@ pub async fn install_conversation_adapter_package_from_spec_with_progress(
     };
     let pool = service.kernel.pool().clone();
     let activation =
-        crate::service::conversation_storage::activate_package(&pool, &adapter, &package, &version)
+        crate::sync::conversation_storage::activate_package(&pool, &adapter, &package, &version)
             .await;
     if let Err(error) = activation {
         if installed.created_version_dir {

@@ -1,10 +1,10 @@
 use super::search_records::*;
 use super::search_snippets::*;
-use crate::domain::{
+use crate::model::{
     ConversationRecordKind, ConversationSearchCardType, ConversationSearchHit,
     ConversationSearchPage,
 };
-use crate::store::conversation_repo::{fold_optional_path, normalize_query, search_prompt_title};
+use crate::storage::conversation_repo::{fold_optional_path, normalize_query, search_prompt_title};
 use asset_core::db::{StoreError, StoreResult};
 use sqlx::SqlitePool;
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +31,7 @@ pub async fn search_conversation_cards_sqlx(
 ) -> StoreResult<ConversationSearchPage> {
     let needle = normalize_query(Some(query))
         .ok_or_else(|| StoreError::external("conversation search query is required".to_string()))?;
-    let id_fragment = crate::domain::conversation_id_search_fragment(query);
+    let id_fragment = crate::model::conversation_id_search_fragment(query);
     let project_path = fold_optional_path(project_path);
     let since = parse_search_time_bound(since, SearchTimeBound::Since)?;
     let until = parse_search_time_bound(until, SearchTimeBound::Until)?;
@@ -282,7 +282,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
         .collect::<BTreeMap<_, _>>();
     let needle = normalize_query(Some(query))
         .ok_or_else(|| StoreError::external("conversation search query is required".to_string()))?;
-    let id_fragment = crate::domain::conversation_id_search_fragment(query);
+    let id_fragment = crate::model::conversation_id_search_fragment(query);
     let mut hits = Vec::with_capacity(matches.hits.len());
 
     for matched in matches.hits {
@@ -296,7 +296,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
             ]
             .into_iter()
             .any(|value| {
-                crate::domain::conversation_id_hex_digest(value)
+                crate::model::conversation_id_hex_digest(value)
                     .is_some_and(|hex| hex.starts_with(fragment))
                     || value.to_ascii_lowercase().starts_with(fragment)
             })
@@ -355,7 +355,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
                     "conversation search index hydration missed a part".to_string(),
                 )
             })?;
-            let cards = crate::domain::projection::project_conversation_content_cards(
+            let cards = crate::model::projection::project_conversation_content_cards(
                 part,
                 &session.session.adapter_id,
                 adapter_card_kinds
@@ -388,7 +388,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
                 )
             })?
         };
-        let link = crate::domain::subagent_session_link(&session.session);
+        let link = crate::model::subagent_session_link(&session.session);
         hits.push(ConversationSearchHit {
             session: session.clone(),
             turn_id,

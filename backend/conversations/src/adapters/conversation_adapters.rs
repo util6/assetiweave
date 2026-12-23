@@ -1,5 +1,8 @@
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::model::{ConversationAdapter, ConversationStream};
+use crate::params::{ConversationAdapterPackageChangeParams, ConversationAdapterUnregisterParams};
+use serde_json::{json, Value};
+
+use crate::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 
 pub fn conversation_storage_error<E: Into<AppError>>(error: E) -> AppError {
@@ -12,7 +15,7 @@ pub fn conversation_external_error(error: impl std::fmt::Display) -> AppError {
 
 impl ConversationsService {
     pub async fn conversation_payload_policy_reparse_required(&self) -> AppResult<bool> {
-        crate::store::conversation_payload_policy_reparse_required_sqlx(
+        crate::storage::conversation_payload_policy_reparse_required_sqlx(
             self.kernel.pool(),
             crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
         )
@@ -27,7 +30,7 @@ impl ConversationsService {
     /// changes are visible without a restart and no cached enabled set exists.
     pub async fn list_conversation_adapters(&self) -> AppResult<Vec<ConversationAdapter>> {
         let mut adapters =
-            crate::service::conversation_storage::list_adapters(self.kernel.pool()).await?;
+            crate::sync::conversation_storage::list_adapters(self.kernel.pool()).await?;
         let enablement = self.load_plugin_enablement().await?;
         enablement.apply(&mut adapters);
         Ok(adapters)
@@ -74,19 +77,19 @@ impl ConversationsService {
         let mut adapter =
             crate::adapters::runner::adapter_from_registration_preview(preview.clone())?;
         let pool = self.kernel.pool();
-        let existing = crate::service::conversation_storage::load_adapter(pool, &adapter.id)
+        let existing = crate::sync::conversation_storage::load_adapter(pool, &adapter.id)
             .await
             .map_err(conversation_storage_error)?;
         let reactivating_builtin = existing.as_ref().is_some_and(|existing| {
-            existing.trust_state == crate::domain::ConversationAdapterTrustState::BuiltIn
+            existing.trust_state == crate::model::ConversationAdapterTrustState::BuiltIn
         });
         if reactivating_builtin {
-            adapter.trust_state = crate::domain::ConversationAdapterTrustState::BuiltIn;
+            adapter.trust_state = crate::model::ConversationAdapterTrustState::BuiltIn;
             adapter.enabled = true;
         }
         let preflight = self
             .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
-                action: crate::domain::ConversationAdapterPackageChangeAction::Register,
+                action: crate::model::ConversationAdapterPackageChangeAction::Register,
                 package_id: None,
                 adapter_id: Some(adapter.id.clone()),
             })
@@ -98,7 +101,7 @@ impl ConversationsService {
             )));
         }
         if !dry_run {
-            crate::service::conversation_storage::save_adapter(pool, &adapter)
+            crate::sync::conversation_storage::save_adapter(pool, &adapter)
                 .await
                 .map_err(conversation_storage_error)?;
             // Registration is an explicit user action: record the declaration in
@@ -106,7 +109,7 @@ impl ConversationsService {
             self.declare_adapter_plugin_enabled(&adapter.id).await?;
             // 注册是适配器进入系统的另一条入口：内置数据流可能因为适配器此前
             // 不存在而从未落库，这里补一次（幂等，不覆盖用户改过的行）。
-            crate::service::conversation_storage::seed_builtin_sources(pool).await;
+            crate::sync::conversation_storage::seed_builtin_sources(pool).await;
         }
         Ok(preview)
     }
@@ -117,7 +120,7 @@ impl ConversationsService {
     ) -> AppResult<Value> {
         let preflight = self
             .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
-                action: crate::domain::ConversationAdapterPackageChangeAction::Unregister,
+                action: crate::model::ConversationAdapterPackageChangeAction::Unregister,
                 package_id: None,
                 adapter_id: Some(params.adapter_id.clone()),
             })
@@ -134,7 +137,7 @@ impl ConversationsService {
             ));
         }
         let pool = self.kernel.pool();
-        let adapter = crate::service::conversation_storage::load_adapter(pool, &params.adapter_id)
+        let adapter = crate::sync::conversation_storage::load_adapter(pool, &params.adapter_id)
             .await
             .map_err(conversation_storage_error)?
             .ok_or_else(|| {
@@ -151,7 +154,7 @@ impl ConversationsService {
                 "preflight": preflight
             }));
         }
-        if adapter.trust_state == crate::domain::ConversationAdapterTrustState::BuiltIn {
+        if adapter.trust_state == crate::model::ConversationAdapterTrustState::BuiltIn {
             // `plugin_enablements` is the single enablement truth source; never
             // write back to the legacy SQLite `conversation_adapters.enabled` column.
             self.set_conversation_adapter_enabled(&params.adapter_id, false)
@@ -257,14 +260,14 @@ impl ConversationsService {
     /// legacy conversation-source CLI/Tauri/UI concept was removed (#351). It
     /// only feeds runtime-status derivation and sync fan-out.
     pub async fn list_conversation_streams(&self) -> AppResult<Vec<ConversationStream>> {
-        crate::service::conversation_streams::list_sources(self.kernel.pool())
+        crate::sync::conversation_streams::list_sources(self.kernel.pool())
             .await
             .map_err(conversation_storage_error)
     }
 
     /// Persist a single data stream identity (test / internal seeding helper).
     pub async fn save_conversation_stream(&self, stream: &ConversationStream) -> AppResult<()> {
-        crate::service::conversation_streams::save_source(self.kernel.pool(), stream)
+        crate::sync::conversation_streams::save_source(self.kernel.pool(), stream)
             .await
             .map_err(conversation_storage_error)
     }

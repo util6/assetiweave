@@ -125,7 +125,7 @@ pub(super) fn refresh_index_owner_marker(db_path: &Path) {
     }
 }
 
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 
 impl ConversationsService {
     /// 启动期收口：刷新归属标记，并回收孤儿代际与漂移索引根目录。

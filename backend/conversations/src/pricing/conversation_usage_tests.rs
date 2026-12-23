@@ -1,11 +1,14 @@
+#[cfg(test)]
+use crate::test_harness::AppService;
+
 use super::*;
 use crate::pricing::usage::{ModelPriceEntryDto, UsageDashboardDto, UsageModelBreakdownDto};
 
 async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> {
     let (head, tail) =
-        crate::domain::id::split_session_id_for_storage("cost-session", "cost-src", "cost-session");
-    let canonical = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Session,
+        crate::model::id::split_session_id_for_storage("cost-session", "cost-src", "cost-session");
+    let canonical = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Session,
         &head,
         &tail,
     );
@@ -20,7 +23,7 @@ async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> 
     .into_iter()
     .map(|(idx, usage)| {
         (
-            crate::domain::id::derive_conversation_turn_id(&canonical, idx),
+            crate::model::id::derive_conversation_turn_id(&canonical, idx),
             usage,
         )
     })
@@ -95,7 +98,7 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
     let (canonical, head) = crate::test_support::seed_three_tier_session_sqlx(
         service.db.pool(),
         &crate::test_support::SeedSessionRow {
-            kind: crate::domain::ConversationRecordKind::Session,
+            kind: crate::model::ConversationRecordKind::Session,
             id_hint: "cost-session",
             source_id: "cost-src",
             adapter_id: "adapter-1",
@@ -114,7 +117,7 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
         crate::test_support::seed_three_tier_turn_sqlx(
             service.db.pool(),
             &crate::test_support::SeedTurnRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 session_id: head,
                 canonical_session_id: &canonical,
                 turn_index: index,

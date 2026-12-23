@@ -6,7 +6,10 @@
 //!
 //! 任何失败都只清理临时区，受管工作区与数据库毫发无伤。
 
-use crate::service::prelude::*;
+use asset_core::contracts::{AppError, AppResult};
+use std::path::{Path, PathBuf};
+use std::{env, fs};
+use uuid::Uuid;
 
 /// 系统临时目录中的一次预检/冒烟暂存。
 pub struct WorkspaceStage {

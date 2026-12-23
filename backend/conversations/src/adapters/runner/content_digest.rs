@@ -19,7 +19,7 @@ use super::io_utils::{hash_bytes, hash_file};
 use super::official_runtime::{
     common_runtime_dir, PAYLOAD_POLICY_FILE_NAME, SHELL_PROJECTOR_FILE_NAME,
 };
-use crate::domain::ConversationAdapter;
+use crate::model::ConversationAdapter;
 use asset_core::contracts::infra_error::InfraResult;
 use std::path::{Path, PathBuf};
 

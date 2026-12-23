@@ -45,7 +45,7 @@ async fn seed_session(
     project_path: Option<&str>,
     user_visible: bool,
 ) {
-    let (sid, tail) = crate::domain::id::split_session_id_for_storage(id, source_id, id);
+    let (sid, tail) = crate::model::id::split_session_id_for_storage(id, source_id, id);
     sqlx::query(
         "INSERT INTO conversation_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
             title, project_path, started_at, updated_at, missing, created_at, imported_at, \

@@ -1,8 +1,12 @@
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::Value;
+use uuid::Uuid;
+
 use super::types::*;
 use crate::adapters::conversation_adapter_installer;
-use crate::domain::{ConversationAdapterPackageOrigin, ConversationAdapterRuntimeGateStatus};
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::model::{ConversationAdapterPackageOrigin, ConversationAdapterRuntimeGateStatus};
+use crate::service::ConversationsService;
 use chrono::Utc;
 use std::path::{Path, PathBuf};
 
@@ -200,8 +204,8 @@ pub fn conversation_catalog_manifest_path(
 pub fn adapter_has_runtime_trust(adapter: &ConversationAdapter) -> bool {
     matches!(
         adapter.trust_state,
-        crate::domain::ConversationAdapterTrustState::Trusted
-            | crate::domain::ConversationAdapterTrustState::BuiltIn
+        crate::model::ConversationAdapterTrustState::Trusted
+            | crate::model::ConversationAdapterTrustState::BuiltIn
     )
 }
 
@@ -263,13 +267,13 @@ pub fn conversation_adapter_package_status(
         // #195：受管目录里被发现的包只是「观测到的磁盘内容」，显式注册/晋升前
         // 不具备信任，也就不可运行。这里给出「未安装」口径，让界面继续提供
         // 注册/安装入口，而不是把一个未受信任的包显示成已安装。
-        if adapter.trust_state == crate::domain::ConversationAdapterTrustState::Untrusted {
+        if adapter.trust_state == crate::model::ConversationAdapterTrustState::Untrusted {
             if update_available {
                 return "update_available".to_string();
             }
             return "uninstalled".to_string();
         }
-        if adapter.trust_state == crate::domain::ConversationAdapterTrustState::BuiltIn {
+        if adapter.trust_state == crate::model::ConversationAdapterTrustState::BuiltIn {
             if !runtime_ready {
                 return "uninstalled".to_string();
             }
@@ -431,7 +435,7 @@ pub fn replacement_manifest_path(install_dir: &str, previous_path: &str, fallbac
 
 pub fn package_for_uninstalled_replacement(
     package: &ConversationAdapterPackage,
-    replacement: &crate::domain::ConversationAdapterPackageVersion,
+    replacement: &crate::model::ConversationAdapterPackageVersion,
 ) -> ConversationAdapterPackage {
     let mut replacement_package = package.clone();
     replacement_package.version = replacement.version.clone();

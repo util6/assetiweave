@@ -5,12 +5,16 @@
 //! curated re-exports only; no root-level wildcard re-export is allowed.
 
 mod adapters;
-mod domain;
 mod maintenance;
+mod model;
+mod params;
 mod pricing;
+mod records;
+mod runtime;
 mod search;
 mod service;
-mod store;
+mod storage;
+mod sync;
 mod translation;
 
 #[cfg(test)]
@@ -53,24 +57,7 @@ pub use maintenance::conversation_cleanup_candidates::{
 pub use maintenance::conversation_merge::{
     ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION,
 };
-pub use pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
-pub use pricing::usage_dto::{
-    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
-    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
-    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
-    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
-    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
-    UsageSourceBreakdownDto,
-};
-pub use search::event_handlers::SearchIndexAdvanceConsumer;
-pub use service::conversation_records::{resolve_time_window_bounds, resolve_unified_time};
-pub use service::conversation_storage::{list_adapters, load_adapter};
-pub use service::conversation_streams::load_source;
-pub use service::conversation_sync_support::is_web_record_adapter;
-pub use service::managed_stream_port::{
-    managed_stream_id, MainDbManagedStreamPort, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
-};
-pub use service::params::{
+pub use params::{
     ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,
     ConversationAdapterPackageCatalogParams, ConversationAdapterPackageChangeParams,
     ConversationAdapterPackageInspectParams, ConversationAdapterPackageInstallParams,
@@ -89,8 +76,25 @@ pub use service::params::{
     ConversationSessionOutlineParams, ConversationSyncMode, ConversationSyncParams,
     ConversationTurnGetParams, ConversationTurnListParams,
 };
-pub use service::runtime::ConversationsRuntime;
-pub use service::service::ConversationsService;
+pub use pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
+pub use pricing::usage_dto::{
+    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
+    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
+    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
+    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
+    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
+    UsageSourceBreakdownDto,
+};
+pub use records::{resolve_time_window_bounds, resolve_unified_time};
+pub use runtime::ConversationsRuntime;
+pub use search::event_handlers::SearchIndexAdvanceConsumer;
+pub use service::ConversationsService;
+pub use sync::conversation_storage::{list_adapters, load_adapter};
+pub use sync::conversation_streams::load_source;
+pub use sync::conversation_sync_support::is_web_record_adapter;
+pub use sync::managed_stream_port::{
+    managed_stream_id, MainDbManagedStreamPort, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
+};
 pub use translation::{
     validate_translation_prompt, ActionAvailability, ConversationTranslationModelsResult,
     ConversationTranslationProvider, ConversationTranslationRequest, ConversationTranslationResult,
@@ -130,22 +134,22 @@ pub use search::engine::{
 pub use adapters::adapter_path::{
     validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
 };
-pub use domain::grouping::{
+pub use model::grouping::{
     conversation_card_id_fragment, conversation_id_fragment, conversation_id_fragment_len,
     conversation_id_hex_digest, conversation_id_search_fragment, conversation_id_search_term,
     fold_legacy_pseudo_turns, fold_legacy_pseudo_turns_with_meta, FoldedTurnGroup,
     CARD_SHORT_ID_BASE_LEN, MIN_ID_PREFIX_LEN, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };
-pub use domain::id::{
+pub use model::id::{
     derive_conversation_part_id, derive_conversation_turn_id, derive_part_id, derive_part_id_key,
     derive_session_id_parts, derive_turn_id, derive_turn_id_key, format_canonical_session_id,
     parse_canonical_session_id_parts, parse_session_id_prefix, split_session_id_for_storage,
     stable_id, IdPrefixEntityKind, SessionIdBytes, SessionIdKeyLookup, SessionIdTail,
 };
-pub use domain::outline::{ConversationOutline, ConversationOutlineDetailLevel, SessionTurnRow};
-pub use domain::outline_layers::{available_layer_ids, find_layer};
-pub use domain::triad::{TriadPart, TurnProcess};
-pub use domain::{
+pub use model::outline::{ConversationOutline, ConversationOutlineDetailLevel, SessionTurnRow};
+pub use model::outline_layers::{available_layer_ids, find_layer};
+pub use model::triad::{TriadPart, TurnProcess};
+pub use model::{
     parse_conversation_timestamp, strip_prompt_system_shells, validate_portable_stream_id,
     validate_portable_stream_id_with_os_usernames, ConversationAdapter,
     ConversationAdapterCatalogRelease, ConversationAdapterKind, ConversationAdapterPackage,
@@ -183,8 +187,8 @@ pub use adapters::packages::{
 };
 pub use pricing::session_model_tag_repo::load_session_model_turn_counts_sqlx;
 pub use search::state_repo::bump_conversation_search_source_revision_sqlx_tx;
-pub use store::conversation_repo::prefixes::query_sessions_by_binary_lookup;
-pub use store::conversation_repo::{
+pub use storage::conversation_repo::prefixes::query_sessions_by_binary_lookup;
+pub use storage::conversation_repo::{
     delete_conversation_stream_tx, import_conversation_sessions_advanced_sqlx,
     import_conversation_sessions_sqlx, list_conversation_block_locators_sqlx,
     list_conversation_sessions_filtered_sqlx, list_conversation_streams_sqlx,
@@ -197,12 +201,12 @@ pub use store::conversation_repo::{
 
 pub use maintenance::migration_hook::ConversationsMigrationHook;
 pub use maintenance::reproject::LegacyReprojectionReport;
-pub use store::stream_id_os::host_os_usernames;
-pub use store::three_tier::{
+pub use storage::stream_id_os::host_os_usernames;
+pub use storage::three_tier::{
     decode_turn_doc_row, decode_turn_qa_row, load_session_outline_qa_sqlx,
     resolve_turn_id_by_key_sqlx, resolve_turn_prompt_sqlx, ThreeTierTables,
 };
-pub use store::web_record_repo::{
+pub use storage::web_record_repo::{
     clear_legacy_conversation_records_for_source_tx, count_web_record_sessions_by_source_sqlx,
     import_web_record_sessions_sqlx, import_web_record_sessions_tx,
     purge_web_records_for_source_tx,

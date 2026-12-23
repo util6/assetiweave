@@ -11,7 +11,7 @@ use crate::adapters::runner::types::{
     ConversationAdapterManifest, ConversationAdapterRuntimeStatus, ExternalAdapterRunResult,
     ExternalAdapterValidationResult, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState, ConversationStream,
 };
 use asset_core::contracts::{InfraError, InfraResult};
@@ -198,7 +198,7 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
     if manifest.name.trim().is_empty() {
         return Err(InfraError::external("adapter name is required".to_string()));
     }
-    crate::domain::projection::validate_manifest_card_kinds(
+    crate::model::projection::validate_manifest_card_kinds(
         &manifest.id,
         manifest.card_contract_version,
         &manifest.card_kinds,

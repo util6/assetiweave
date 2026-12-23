@@ -3,9 +3,11 @@
 //! 判定发生在任何写盘之前，并且与门槛 4/5 完全解耦：即使后续校验必然失败，
 //! 这里也不会留下受管目录残留。
 
+use asset_core::contracts::AppResult;
+use std::path::PathBuf;
+
 use super::*;
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 
 /// 用户模式下「从未安装过」的适配器必须先预检或显式确认。
 ///

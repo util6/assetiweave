@@ -1,14 +1,14 @@
 use super::*;
-use crate::domain::id::{
+use crate::maintenance::migration_hook::ConversationsMigrationHook;
+use crate::model::id::{
     derive_part_id, derive_session_id_parts, derive_turn_id, format_canonical_session_id,
     parse_canonical_session_id_parts,
 };
-use crate::domain::stream_id::{
+use crate::model::stream_id::{
     CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID, LEGACY_POLLUTED_CHATGPT_WEB_SOURCE_ID,
 };
-use crate::domain::ConversationRecordKind;
-use crate::maintenance::migration_hook::ConversationsMigrationHook;
-use crate::store::three_tier::turn_io::load_session_turns_hydrated_sqlx;
+use crate::model::ConversationRecordKind;
+use crate::storage::three_tier::turn_io::load_session_turns_hydrated_sqlx;
 use asset_core::db::database::{connect_pool, MIGRATOR};
 use asset_core::db::{
     open_migrated_database_with_hooks, DatabasePoolProfile, SourceIdRebindHook, StoreError,

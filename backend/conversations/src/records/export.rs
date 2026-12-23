@@ -1,0 +1,265 @@
+use crate::params::ConversationSessionExportParams;
+use asset_core::contracts::{AppError, AppResult};
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::model::{ConversationAdapter, ConversationExportFormat, ConversationStream};
+use crate::service::ConversationsService;
+use serde_json::{json, Value};
+impl ConversationsService {
+    pub async fn export_conversation_session(
+        &self,
+        params: ConversationSessionExportParams,
+    ) -> AppResult<Value> {
+        let pool = self.kernel.read_pool();
+        let session_id =
+            crate::storage::resolve_conversation_session_id_prefix_sqlx(pool, &params.session_id)
+                .await
+                .map_err(AppError::external)?;
+        let detail = crate::storage::load_conversation_session_detail_sqlx(pool, &session_id)
+            .await
+            .map_err(AppError::external)?;
+        let adapter = load_export_adapter_for_detail(pool, &detail).await?;
+        let source = load_export_source_for_detail(pool, &detail).await?;
+        if matches!(params.format, ConversationExportFormat::Rendered) {
+            self.ensure_conversation_adapter_package_runtime_ready(&adapter)
+                .await?;
+        }
+        let settings = self.kernel.app_settings_value();
+        export_loaded_conversation_markdown(
+            detail,
+            adapter,
+            source,
+            params,
+            "session",
+            "unknown-project",
+            &settings,
+        )
+        .await
+    }
+
+    pub async fn export_web_record_session(
+        &self,
+        params: ConversationSessionExportParams,
+    ) -> AppResult<Value> {
+        let pool = self.kernel.read_pool();
+        let session_id =
+            crate::storage::resolve_web_record_session_id_prefix_sqlx(pool, &params.session_id)
+                .await?;
+        let detail = crate::storage::load_web_record_session_detail_sqlx(pool, &session_id).await?;
+        let adapter = load_export_adapter_for_detail(pool, &detail).await?;
+        let source = load_export_source_for_detail(pool, &detail).await?;
+        if matches!(params.format, ConversationExportFormat::Rendered) {
+            self.ensure_conversation_adapter_package_runtime_ready(&adapter)
+                .await?;
+        }
+        let settings = self.kernel.app_settings_value();
+        export_loaded_conversation_markdown(
+            detail, adapter, source, params, "web", "web", &settings,
+        )
+        .await
+    }
+}
+
+pub async fn load_export_adapter_for_detail(
+    pool: &sqlx::SqlitePool,
+    detail: &crate::model::ConversationSessionDetail,
+) -> AppResult<ConversationAdapter> {
+    crate::sync::conversation_storage::load_adapter(pool, &detail.session.adapter_id)
+        .await
+        .map_err(AppError::external)?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "conversation adapter not found: {}",
+                detail.session.adapter_id
+            ))
+        })
+}
+
+pub async fn load_export_source_for_detail(
+    pool: &sqlx::SqlitePool,
+    detail: &crate::model::ConversationSessionDetail,
+) -> AppResult<ConversationStream> {
+    crate::sync::conversation_streams::load_source(pool, &detail.session.source_id)
+        .await
+        .map_err(AppError::external)?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "conversation source not found: {}",
+                detail.session.source_id
+            ))
+        })
+}
+
+pub async fn export_loaded_conversation_markdown(
+    detail: crate::model::ConversationSessionDetail,
+    adapter: ConversationAdapter,
+    source: ConversationStream,
+    params: ConversationSessionExportParams,
+    record_kind: &str,
+    fallback_project_segment: &str,
+    settings: &Value,
+) -> AppResult<Value> {
+    validate_export_turn_ids(&detail, &params.turn_ids)?;
+    let output_root = asset_core::host::path_utils::expand_path(&params.output_root)?;
+    let default_relative_path = default_export_relative_path(
+        &detail,
+        &params.turn_ids,
+        fallback_project_segment,
+        params.format,
+    );
+    let default_relative_path_text = relative_path_text(&default_relative_path);
+    let use_legacy_adapter_exporter = matches!(params.format, ConversationExportFormat::Rendered)
+        && adapter.card_contract_version != Some(1)
+        && adapter
+            .capabilities
+            .iter()
+            .any(|capability| capability == "export_markdown");
+    let (content, relative_path_text) = match params.format {
+        ConversationExportFormat::Raw => (
+            export_conversation_raw_json(&detail, &source, &params.turn_ids, record_kind)?,
+            default_relative_path_text,
+        ),
+        ConversationExportFormat::Rendered if use_legacy_adapter_exporter => {
+            let export = crate::adapters::runner::export_external_adapter_markdown_with_settings(
+                &adapter,
+                &source,
+                &detail,
+                &params.turn_ids,
+                &params.content_filter,
+                record_kind,
+                &default_relative_path_text,
+                settings,
+            )
+            .await
+            .map_err(AppError::external)?;
+            (export.content, export.relative_path)
+        }
+        ConversationExportFormat::Rendered => (
+            export_conversation_rendered_markdown(
+                &detail,
+                &params.turn_ids,
+                &params.content_filter,
+            ),
+            default_relative_path_text,
+        ),
+    };
+    let relative_path = validate_export_relative_path(&relative_path_text)?;
+    let target_path = output_root.join(&relative_path);
+    let turn_count = params.turn_ids.len();
+    if params.dry_run {
+        record_conversation_export_observation(
+            &adapter.id,
+            record_kind,
+            true,
+            params.format,
+            use_legacy_adapter_exporter,
+        );
+        return Ok(json!({
+            "dry_run": true,
+            "written": false,
+            "path": target_path,
+            "bytes": content.len(),
+            "turn_ids": params.turn_ids,
+            "turn_count": turn_count,
+            "format": export_format_label(params.format),
+            "legacy_adapter_exporter_used": use_legacy_adapter_exporter
+        }));
+    }
+    write_export_content(&output_root, &relative_path, &content)?;
+    record_conversation_export_observation(
+        &adapter.id,
+        record_kind,
+        false,
+        params.format,
+        use_legacy_adapter_exporter,
+    );
+    Ok(json!({
+        "dry_run": false,
+        "written": true,
+        "path": target_path,
+        "bytes": content.len(),
+        "turn_ids": params.turn_ids,
+        "turn_count": turn_count,
+        "format": export_format_label(params.format),
+        "legacy_adapter_exporter_used": use_legacy_adapter_exporter
+    }))
+}
+
+pub fn record_conversation_export_observation(
+    adapter_id: &str,
+    record_kind: &str,
+    dry_run: bool,
+    format: ConversationExportFormat,
+    legacy_adapter_exporter_used: bool,
+) {
+    tracing::info!(
+        action = "conversation.export",
+        adapter_id = %adapter_id,
+        record_kind = %record_kind,
+        dry_run = %dry_run,
+        format = %export_format_label(format),
+        legacy_adapter_exporter_used = %legacy_adapter_exporter_used,
+        "Conversation export completed"
+    );
+}
+
+pub fn export_conversation_rendered_markdown(
+    detail: &crate::model::ConversationSessionDetail,
+    turn_ids: &[String],
+    content_filter: &crate::model::ConversationExportContentFilter,
+) -> String {
+    let selected = turn_ids.iter().collect::<BTreeSet<_>>();
+    let mut output = format!("# {}\n", detail.session.title.trim());
+    for (turn_position, turn_detail) in detail.turns.iter().enumerate() {
+        if !crate::records::export_raw::turn_detail_matches_export_selection(turn_detail, &selected)
+        {
+            continue;
+        }
+        let prompt = turn_detail.turn.prompt.trim();
+        output.push_str(&format!(
+            "\n## {}. {}\n\n{}\n",
+            turn_position + 1,
+            export_turn_title(turn_detail),
+            prompt,
+        ));
+        for node in &turn_detail.projected_content_nodes {
+            if !content_filter.is_visible_node(&node.node_type, node.semantic_role.as_deref()) {
+                continue;
+            }
+            output.push_str(&format!(
+                "\n### {}\n\n",
+                humanize_card_kind(&node.node_type)
+            ));
+            match node.renderer {
+                crate::model::ConversationCardRenderer::Markdown => {
+                    output.push_str(node.content.trim());
+                    output.push('\n');
+                }
+                crate::model::ConversationCardRenderer::Code => {
+                    output.push_str(&format!(
+                        "```{}\n{}\n```\n",
+                        node.language.as_deref().unwrap_or(""),
+                        node.content.trim_end()
+                    ));
+                }
+                crate::model::ConversationCardRenderer::Json => {
+                    output.push_str(&format!("```json\n{}\n```\n", node.content.trim_end()));
+                }
+                crate::model::ConversationCardRenderer::Command => {
+                    output.push_str(&format!("```sh\n{}\n```\n", node.content.trim_end()));
+                }
+                crate::model::ConversationCardRenderer::Plain
+                | crate::model::ConversationCardRenderer::Path
+                | crate::model::ConversationCardRenderer::TerminalOutput
+                | crate::model::ConversationCardRenderer::Diff
+                | crate::model::ConversationCardRenderer::CompactAction
+                | crate::model::ConversationCardRenderer::SubagentTree
+                | crate::model::ConversationCardRenderer::Accordion => {
+                    output.push_str(&format!("```text\n{}\n```\n", node.content.trim_end()));
+                }
+            }
+        }
+    }
+    output
+}

@@ -1,5 +1,5 @@
 use crate::adapters::runner::types::ExternalAdapterValidationResult;
-use crate::domain::ConversationAdapterPackageRecordKind;
+use crate::model::ConversationAdapterPackageRecordKind;
 use asset_core::contracts::{InfraError, InfraResult};
 use schemars::JsonSchema;
 use serde::Deserialize;

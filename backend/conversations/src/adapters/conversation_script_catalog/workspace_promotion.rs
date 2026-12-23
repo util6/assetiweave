@@ -1,14 +1,21 @@
+use crate::model::{ConversationAdapter, ConversationAdapterPackage};
+use crate::params::ConversationAdapterPackageChangeParams;
+use asset_core::contracts::{AppError, AppResult};
+use chrono::Utc;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use super::*;
 use crate::adapters::runner::{
     snapshot_conversation_adapter_package, COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
     ConversationPackageUpdatePolicy,
 };
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use semver::Version;
 
 /// 把当前生效的 `common/` 助手覆盖到待晋升的副本上。
@@ -418,7 +425,7 @@ pub async fn prepare_workspace_promotion(
         // `plugin_enablements` enablement: an undeclared plugin is still
         // installed and trusted, it simply does not participate in sync (#346).
         let active_adapter =
-            crate::service::conversation_storage::load_adapter(service.kernel.pool(), &adapter_id)
+            crate::sync::conversation_storage::load_adapter(service.kernel.pool(), &adapter_id)
                 .await?;
         if active_runtime_trusts_snapshot(
             active_package.as_ref(),
@@ -601,7 +608,7 @@ pub async fn commit_workspace_promotion(
             .unwrap_or_else(|| now.clone()),
         updated_at: now,
     };
-    crate::service::conversation_storage::activate_workspace(
+    crate::sync::conversation_storage::activate_workspace(
         service.kernel.pool(),
         &staged.adapter,
         &package,
@@ -724,7 +731,7 @@ pub fn infer_unmanaged_adapter_origin(
     adapter: Option<&ConversationAdapter>,
 ) -> ConversationAdapterPackageOrigin {
     match adapter.map(|adapter| adapter.trust_state) {
-        Some(crate::domain::ConversationAdapterTrustState::BuiltIn) => {
+        Some(crate::model::ConversationAdapterTrustState::BuiltIn) => {
             ConversationAdapterPackageOrigin::BuiltIn
         }
         _ => ConversationAdapterPackageOrigin::LegacyExternal,
@@ -745,9 +752,9 @@ pub fn reject_conversation_package_task_conflicts(
 }
 
 pub fn select_rollback_version<'a>(
-    versions: &'a [crate::domain::ConversationAdapterPackageVersion],
+    versions: &'a [crate::model::ConversationAdapterPackageVersion],
     active_version: &str,
-) -> Option<&'a crate::domain::ConversationAdapterPackageVersion> {
+) -> Option<&'a crate::model::ConversationAdapterPackageVersion> {
     versions
         .iter()
         .filter(|version| version.version != active_version)

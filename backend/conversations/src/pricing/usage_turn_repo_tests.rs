@@ -3,7 +3,7 @@ use crate::test_support::create_test_pool;
 use sqlx::Row as _;
 
 async fn seed_session(pool: &SqlitePool, session_id: &str) -> String {
-    let (head, tail) = crate::domain::id::derive_session_id_parts("src", session_id);
+    let (head, tail) = crate::model::id::derive_session_id_parts("src", session_id);
     sqlx::query(
         "INSERT INTO conversation_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at, execution_origin, \
@@ -17,7 +17,7 @@ async fn seed_session(pool: &SqlitePool, session_id: &str) -> String {
     .execute(pool)
     .await
     .expect("seed session");
-    crate::domain::id::format_canonical_session_id(ConversationRecordKind::Session, &head, &tail)
+    crate::model::id::format_canonical_session_id(ConversationRecordKind::Session, &head, &tail)
 }
 
 async fn seed_turn(
@@ -27,7 +27,7 @@ async fn seed_turn(
     model: Option<&str>,
     usage_json: Option<&str>,
 ) {
-    let (head, _) = crate::domain::id::derive_session_id_parts("src", session_id);
+    let (head, _) = crate::model::id::derive_session_id_parts("src", session_id);
     let id_key = (turn_index as u64).to_be_bytes();
     let content_hash = [turn_index as u8; 32];
     sqlx::query(
@@ -59,8 +59,8 @@ async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
     )
     .await;
 
-    let (head_a, tail_a) = crate::domain::id::derive_session_id_parts("src", "session-a");
-    let canonical_a = crate::domain::id::format_canonical_session_id(
+    let (head_a, tail_a) = crate::model::id::derive_session_id_parts("src", "session-a");
+    let canonical_a = crate::model::id::format_canonical_session_id(
         ConversationRecordKind::Session,
         &head_a,
         &tail_a,
@@ -174,7 +174,7 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
 }
 
 async fn seed_web_session(pool: &SqlitePool, session_id: &str) -> String {
-    let (head, tail) = crate::domain::id::derive_session_id_parts("src-web", session_id);
+    let (head, tail) = crate::model::id::derive_session_id_parts("src-web", session_id);
     sqlx::query(
         "INSERT INTO web_record_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
             title, started_at, updated_at, missing, created_at, imported_at) \
@@ -187,11 +187,11 @@ async fn seed_web_session(pool: &SqlitePool, session_id: &str) -> String {
     .execute(pool)
     .await
     .expect("seed web session");
-    crate::domain::id::format_canonical_session_id(ConversationRecordKind::Web, &head, &tail)
+    crate::model::id::format_canonical_session_id(ConversationRecordKind::Web, &head, &tail)
 }
 
 async fn seed_web_turn(pool: &SqlitePool, session_id: &str, turn_index: i64, model: Option<&str>) {
-    let (head, _) = crate::domain::id::derive_session_id_parts("src-web", session_id);
+    let (head, _) = crate::model::id::derive_session_id_parts("src-web", session_id);
     let id_key = (turn_index as u64).to_be_bytes();
     let content_hash = [turn_index as u8; 32];
     sqlx::query(

@@ -1,4 +1,4 @@
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -11,7 +11,7 @@ use super::storage_maintenance::{
     cleanup_generations_async, persist_index_disk_metrics, refresh_index_owner_marker,
     report_generation_cleanup,
 };
-use crate::domain::{ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus};
+use crate::model::{ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus};
 use crate::search::engine::apply_session_documents_to_generation;
 use crate::search::engine::cleanup_orphan_temporary_generations;
 use crate::search::engine::conversation_search_index_root;
@@ -664,7 +664,7 @@ impl ConversationsService {
                         lease_expires_at: None,
                         is_rebuilding: false,
                         updated_at: String::new(),
-                        supported_modes: vec![crate::domain::SearchRetrievalMode::Lexical],
+                        supported_modes: vec![crate::model::SearchRetrievalMode::Lexical],
                     },
                 },
             );

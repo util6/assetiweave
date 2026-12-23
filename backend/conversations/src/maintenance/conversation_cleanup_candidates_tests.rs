@@ -1,5 +1,10 @@
+use crate::params::ConversationNoisePolicyParams;
+#[cfg(test)]
+use crate::test_harness::AppService;
+use std::path::PathBuf;
+
 use super::*;
-use crate::domain::stable_id;
+use crate::model::stable_id;
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
@@ -220,13 +225,13 @@ impl Fixture {
         let parent_session_id = execution_purpose
             .as_ref()
             .and_then(|v| v.get("parent_session_id")?.as_str())
-            .and_then(crate::domain::id::parse_canonical_session_id_parts)
+            .and_then(crate::model::id::parse_canonical_session_id_parts)
             .map(|(head, _)| head);
         let purpose_str = execution_purpose.map(|value| value.to_string());
         crate::test_support::seed_three_tier_session_sqlx(
             self.pool(),
             &crate::test_support::SeedSessionRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 id_hint: &sid_hint,
                 source_id,
                 adapter_id: "codex",
@@ -249,13 +254,13 @@ impl Fixture {
     }
 
     async fn insert_turn(&self, session_id: &str, turn_index: i64, prompt: &str) {
-        let (head, _) = crate::domain::id::parse_canonical_session_id_parts(session_id)
+        let (head, _) = crate::model::id::parse_canonical_session_id_parts(session_id)
             .expect("canonical session id");
         let now = Utc::now().to_rfc3339();
         crate::test_support::seed_three_tier_turn_sqlx(
             self.pool(),
             &crate::test_support::SeedTurnRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 session_id: head,
                 canonical_session_id: session_id,
                 turn_index,
@@ -277,13 +282,13 @@ impl Fixture {
         prompt: &str,
         response: &str,
     ) {
-        let (head, _) = crate::domain::id::parse_canonical_session_id_parts(session_id)
+        let (head, _) = crate::model::id::parse_canonical_session_id_parts(session_id)
             .expect("canonical session id");
         let now = Utc::now().to_rfc3339();
         crate::test_support::seed_three_tier_turn_sqlx(
             self.pool(),
             &crate::test_support::SeedTurnRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 session_id: head,
                 canonical_session_id: session_id,
                 turn_index,
@@ -299,7 +304,7 @@ impl Fixture {
     }
 
     async fn insert_part(&self, session_id: &str, turn_index: i64, kind: &str) {
-        let (head, _) = crate::domain::id::parse_canonical_session_id_parts(session_id)
+        let (head, _) = crate::model::id::parse_canonical_session_id_parts(session_id)
             .expect("canonical session id");
         let qa_row = sqlx::query(
             "SELECT codec, qa_blob FROM conversation_turn_qa WHERE session_id = ?1 AND turn_index = ?2",
@@ -309,7 +314,7 @@ impl Fixture {
         .fetch_one(self.pool())
         .await
         .expect("load turn qa for part");
-        let qa = crate::store::three_tier::decode_turn_qa_row(&qa_row).expect("decode turn qa");
+        let qa = crate::storage::three_tier::decode_turn_qa_row(&qa_row).expect("decode turn qa");
         let mut tx = asset_core::db::begin_immediate(self.pool())
             .await
             .expect("begin tx");
@@ -324,7 +329,7 @@ impl Fixture {
         crate::test_support::seed_three_tier_turn_sqlx(
             self.pool(),
             &crate::test_support::SeedTurnRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 session_id: head,
                 canonical_session_id: session_id,
                 turn_index,
@@ -332,7 +337,7 @@ impl Fixture {
                 response: qa.r.as_deref(),
                 started_at: &now,
                 imported_at: &now,
-                parts: vec![crate::domain::triad::TriadPart {
+                parts: vec![crate::model::triad::TriadPart {
                     part_index: 0,
                     kind: kind.to_string(),
                     content: Some("tool output".to_string()),

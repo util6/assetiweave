@@ -1,17 +1,17 @@
 use super::*;
 use crate::adapters::adapters::upsert_conversation_adapter_sqlx;
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationRecordKind, ConversationSourceKind,
     ConversationStream, NormalizedConversationPart, NormalizedConversationSession,
     NormalizedConversationTurn,
 };
-use crate::store::conversation_repo::{
+use crate::storage::conversation_repo::{
     import_conversation_sessions_sqlx, list_conversation_sessions_filtered_sqlx,
     upsert_conversation_stream_sqlx, ConversationSessionListFilter,
 };
-use crate::store::three_tier::turn_io::load_session_turns_hydrated_sqlx;
-use crate::store::web_record_repo::{
+use crate::storage::three_tier::turn_io::load_session_turns_hydrated_sqlx;
+use crate::storage::web_record_repo::{
     import_web_record_sessions_sqlx, list_web_record_sessions_sqlx,
     load_web_record_session_detail_sqlx,
 };
@@ -164,7 +164,7 @@ async fn sidecar_translations_survive_part_index_shifts_for_conversation_and_web
         .session
         .id
         .clone();
-    let (sid_bytes, _) = crate::domain::id::parse_canonical_session_id_parts(&sid).unwrap();
+    let (sid_bytes, _) = crate::model::id::parse_canonical_session_id_parts(&sid).unwrap();
     let initial =
         load_session_turns_hydrated_sqlx(rpool, ConversationRecordKind::Session, &sid_bytes, &sid)
             .await

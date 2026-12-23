@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::{ConversationSession, ConversationTurn, ConversationTurnDetail};
+use crate::model::{ConversationSession, ConversationTurn, ConversationTurnDetail};
 use crate::pricing::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
 use crate::pricing::model_tag_repo::save_model_tags_sqlx;
 use crate::pricing::model_tags::{ModelTagDefinitionDto, ModelTagTone};
@@ -21,9 +21,9 @@ async fn seed_turn(
     prompt_kind: Option<&str>,
 ) {
     let (head, tail) =
-        crate::domain::id::split_session_id_for_storage(session_id, "src", session_id);
-    let canonical = crate::domain::id::format_canonical_session_id(
-        crate::domain::ConversationRecordKind::Session,
+        crate::model::id::split_session_id_for_storage(session_id, "src", session_id);
+    let canonical = crate::model::id::format_canonical_session_id(
+        crate::model::ConversationRecordKind::Session,
         &head,
         &tail,
     );
@@ -37,7 +37,7 @@ async fn seed_turn(
         crate::test_support::seed_three_tier_session_sqlx(
             pool,
             &crate::test_support::SeedSessionRow {
-                kind: crate::domain::ConversationRecordKind::Session,
+                kind: crate::model::ConversationRecordKind::Session,
                 id_hint: session_id,
                 source_id: "src",
                 adapter_id: "adapter",
@@ -55,7 +55,7 @@ async fn seed_turn(
     crate::test_support::seed_three_tier_turn_sqlx(
         pool,
         &crate::test_support::SeedTurnRow {
-            kind: crate::domain::ConversationRecordKind::Session,
+            kind: crate::model::ConversationRecordKind::Session,
             session_id: head,
             canonical_session_id: &canonical,
             turn_index,
@@ -252,8 +252,8 @@ async fn list_hydration_prefers_non_system_turns_and_falls_back_to_all() {
 }
 
 fn canonical_id(id_hint: &str) -> String {
-    let (head, tail) = crate::domain::id::split_session_id_for_storage(id_hint, "src", id_hint);
-    crate::domain::id::format_canonical_session_id(ConversationRecordKind::Session, &head, &tail)
+    let (head, tail) = crate::model::id::split_session_id_for_storage(id_hint, "src", id_hint);
+    crate::model::id::format_canonical_session_id(ConversationRecordKind::Session, &head, &tail)
 }
 
 #[tokio::test(flavor = "multi_thread")]

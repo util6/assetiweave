@@ -10,8 +10,8 @@ use crate::maintenance::migration::SourceIdRebindHook;
 use crate::maintenance::migration::{
     converge_legacy_conversation_tables, maybe_create_pre_492_backup,
 };
-use crate::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns;
-use crate::store::conversation_turn_identity::repair_positional_turn_identities;
+use crate::storage::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns;
+use crate::storage::conversation_turn_identity::repair_positional_turn_identities;
 use asset_core::db::database::{
     begin_immediate, column_exists, table_exists, MigrationHook, MigrationHookFuture,
 };
@@ -119,7 +119,7 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
     if !legacy_parts.is_empty() {
         let mut tx = begin_immediate(pool).await?;
         for (old_id, turn_id, part_index) in legacy_parts {
-            let new_id = crate::domain::derive_part_id("conversation-part", &turn_id, part_index);
+            let new_id = crate::model::derive_part_id("conversation-part", &turn_id, part_index);
             sqlx::query("UPDATE conversation_parts SET id = ?1 WHERE id = ?2")
                 .bind(&new_id)
                 .bind(&old_id)
@@ -143,7 +143,7 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
         if !legacy_web_parts.is_empty() {
             let mut tx = begin_immediate(pool).await?;
             for (old_id, turn_id, part_index) in legacy_web_parts {
-                let new_id = crate::domain::derive_part_id("web-record-part", &turn_id, part_index);
+                let new_id = crate::model::derive_part_id("web-record-part", &turn_id, part_index);
                 sqlx::query("UPDATE web_record_parts SET id = ?1 WHERE id = ?2")
                     .bind(&new_id)
                     .bind(&old_id)

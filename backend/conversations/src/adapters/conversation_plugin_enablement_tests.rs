@@ -1,3 +1,6 @@
+use std::path::Path;
+use std::path::PathBuf;
+
 use super::*;
 use crate::test_harness::AppService;
 use asset_core::contracts::AppError;
@@ -144,12 +147,12 @@ async fn disabling_then_enabling_an_adapter_round_trips_through_sqlite() {
 async fn disabling_via_canonical_or_adapter_id_clears_stale_bare_alias_row() {
     let root = isolated_root();
     let service = open_service(&root).await;
-    let package = crate::domain::ConversationAdapterPackage {
+    let package = crate::model::ConversationAdapterPackage {
         package_id: "com.assetiweave.claude-code".to_string(),
         adapter_id: "claude-code".to_string(),
         name: "Claude Code".to_string(),
         version: "0.1.0".to_string(),
-        record_kind: crate::domain::ConversationAdapterPackageRecordKind::Session,
+        record_kind: crate::model::ConversationAdapterPackageRecordKind::Session,
         install_dir: root.join("pkg").to_string_lossy().to_string(),
         manifest_path: root
             .join("pkg/conversation-adapter-package.json")
@@ -161,15 +164,15 @@ async fn disabling_via_canonical_or_adapter_id_clears_stale_bare_alias_row() {
             .to_string(),
         runtime_protocol: "stdio-ndjson-v1".to_string(),
         runtime_ready: true,
-        origin: crate::domain::ConversationAdapterPackageOrigin::ManagedRelease,
+        origin: crate::model::ConversationAdapterPackageOrigin::ManagedRelease,
         source_url: None,
         git_ref: None,
         git_commit: None,
         catalog_url: None,
-        update_policy: crate::domain::ConversationPackageUpdatePolicy::Manual,
+        update_policy: crate::model::ConversationPackageUpdatePolicy::Manual,
         latest_version: None,
         last_checked_at: None,
-        runtime_gate_status: crate::domain::ConversationAdapterRuntimeGateStatus::Ready,
+        runtime_gate_status: crate::model::ConversationAdapterRuntimeGateStatus::Ready,
         runtime_validated_at: None,
         installed_content_hash: Some("hash".to_string()),
         trusted_package_hash: Some("hash".to_string()),

@@ -18,7 +18,7 @@ use crate::pricing::pricing::{
 use crate::pricing::pricing_cache::{PricingCache, PRICING_CACHE_COOLDOWN_SECS};
 use crate::pricing::pricing_fetcher::TieredFetchOutcome;
 use crate::pricing::pricing_source::PricingCatalogSource;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use chrono::{Duration, Utc};
 use std::collections::HashSet;
 

@@ -1,7 +1,7 @@
 use crate::adapters::runner::types::{
     ConversationAdapterManifest, ConversationAdapterRuntime, ConversationAdapterRuntimeKind,
 };
-use crate::domain::ConversationAdapter;
+use crate::model::ConversationAdapter;
 use asset_core::contracts::{InfraError, InfraResult};
 use serde_json::Value;
 use std::fs;

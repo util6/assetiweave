@@ -2,7 +2,7 @@ use crate::adapters::runner::path_normalization::{
     normalize_conversation_adapter_package_paths, normalize_conversation_adapter_paths,
     normalize_conversation_adapter_version_paths,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterPackage,
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
     ConversationAdapterPackageVersion, ConversationAdapterRuntimeGateStatus,

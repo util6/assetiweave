@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::ConversationRecordKind;
+use crate::model::ConversationRecordKind;
 use asset_core::db::Database;
 use std::path::PathBuf;
 use uuid::Uuid;

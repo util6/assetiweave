@@ -18,7 +18,7 @@
 use chrono::{DateTime, Utc};
 use plugin_manager::{UpdateStatus, Version};
 
-use crate::domain::{ConversationAdapterPackageOrigin, InstallSourceKind};
+use crate::model::{ConversationAdapterPackageOrigin, InstallSourceKind};
 
 use super::types::{ConversationScriptCatalogItem, ConversationScriptCatalogSourceKind};
 

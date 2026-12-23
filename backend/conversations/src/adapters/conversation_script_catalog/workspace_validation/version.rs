@@ -2,8 +2,11 @@
 //!
 //! 纯函数，不碰文件系统与数据库，因此判定矩阵的五个分支可以被逐条覆盖。
 
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::json;
+use std::path::Path;
+
 use super::*;
-use crate::service::prelude::*;
 use semver::Version;
 
 /// 预检对某个候选包的版本判定。

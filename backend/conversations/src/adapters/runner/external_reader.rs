@@ -6,7 +6,7 @@ use crate::adapters::runner::types::{
     ExternalAdapterProgress, ExternalAdapterRunResult, ExternalAdapterValidationResult,
     DEFAULT_LIST_TIMEOUT_MS, DEFAULT_READ_TIMEOUT_MS, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
-use crate::domain::{ConversationAdapter, ConversationStream};
+use crate::model::{ConversationAdapter, ConversationStream};
 use serde_json::json;
 use serde_json::Value;
 use std::time::Duration;

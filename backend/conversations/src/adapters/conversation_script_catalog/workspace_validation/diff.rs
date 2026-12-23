@@ -4,8 +4,11 @@
 //! 两侧清单都由 [`crate::adapters::runner::package_manifest`]
 //! 的同一套遍历与忽略规则产出，因此 Diff 为空 ⟺ 整包指纹一致。
 
+use asset_core::contracts::{AppError, AppResult};
+use serde::Serialize;
+use std::path::Path;
+
 use crate::adapters::runner::{PackageFileManifest, COMMON_RUNTIME_FILES};
-use crate::service::prelude::*;
 
 /// 摘要每个分类最多展示的条目数，超出部分只给计数。
 pub const PACKAGE_FILE_DIFF_SUMMARY_LIMIT: usize = 10;

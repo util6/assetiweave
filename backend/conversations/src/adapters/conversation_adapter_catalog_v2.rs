@@ -1,3 +1,13 @@
+use crate::params::{
+    ConversationAdapterCatalogRefreshParams, ConversationAdapterPackageInstallParams,
+    ConversationAdapterPackageReleaseListParams, ConversationAdapterPackageUpdateCheckParams,
+    ConversationAdapterPackageUpdatePolicyParams,
+};
+use asset_core::contracts::{AppError, AppResult};
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde_json::Value;
+
 pub use crate::adapters::conversation_adapter_catalog_v2_fetch::*;
 use crate::adapters::conversation_adapter_catalog_v2_registry;
 use crate::adapters::conversation_script_catalog::{
@@ -7,11 +17,10 @@ use crate::adapters::runner::{
     ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
     ConversationAdapterPackageInstallSpec,
 };
-use crate::domain::{
+use crate::model::{
     ConversationAdapterCatalogRelease, ConversationAdapterPackage, InstallSourceKind,
 };
-use crate::service::prelude::*;
-use crate::service::service::ConversationsService;
+use crate::service::ConversationsService;
 use chrono::{DateTime, Utc};
 use plugin_manager::{ProgressReporter, UpdateStatus, Version};
 use std::collections::HashMap;
@@ -268,7 +277,7 @@ impl ConversationsService {
         let now = Utc::now().to_rfc3339();
         let mut statuses = Vec::new();
         for package in &mut packages {
-            if package.origin == crate::domain::ConversationAdapterPackageOrigin::GitRef {
+            if package.origin == crate::model::ConversationAdapterPackageOrigin::GitRef {
                 continue;
             }
             let adapter = adapters
@@ -299,7 +308,7 @@ impl ConversationsService {
                 }
             };
             if install_source.promotes_from_workspace()
-                || package.update_policy == crate::domain::ConversationPackageUpdatePolicy::PinExact
+                || package.update_policy == crate::model::ConversationPackageUpdatePolicy::PinExact
             {
                 let market = decide_market_update(MarketUpdateInput {
                     install_source,
@@ -328,9 +337,9 @@ impl ConversationsService {
                 .filter(|release| release_is_core_compatible(release))
                 .filter(|release| {
                     package.update_policy
-                        == crate::domain::ConversationPackageUpdatePolicy::FollowBeta
+                        == crate::model::ConversationPackageUpdatePolicy::FollowBeta
                         || release.channel
-                            == crate::domain::ConversationAdapterReleaseChannel::Stable
+                            == crate::model::ConversationAdapterReleaseChannel::Stable
                 })
                 .cloned()
                 .collect::<Vec<_>>();
@@ -364,7 +373,7 @@ impl ConversationsService {
     pub async fn set_conversation_adapter_package_update_policy(
         &self,
         params: ConversationAdapterPackageUpdatePolicyParams,
-    ) -> AppResult<crate::domain::ConversationAdapterPackage> {
+    ) -> AppResult<crate::model::ConversationAdapterPackage> {
         let package_id = params.package_id.trim();
         let mut package = self
             .load_conversation_adapter_package(package_id)
@@ -374,8 +383,8 @@ impl ConversationsService {
                     "conversation adapter package not found: {package_id}"
                 ))
             })?;
-        if package.origin != crate::domain::ConversationAdapterPackageOrigin::ManagedRelease
-            && params.update_policy != crate::domain::ConversationPackageUpdatePolicy::PinExact
+        if package.origin != crate::model::ConversationAdapterPackageOrigin::ManagedRelease
+            && params.update_policy != crate::model::ConversationPackageUpdatePolicy::PinExact
         {
             return Err(AppError::Validation(
                 "local, Git, dev, built-in, and legacy packages must remain pinned".to_string(),
