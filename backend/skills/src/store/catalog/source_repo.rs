@@ -219,10 +219,7 @@ pub async fn persist_source_scan_result_sqlx(
     tx.commit().await.map_err(StoreError::external)
 }
 
-async fn upsert_source_tx(
-    conn: &mut sqlx::SqliteConnection,
-    source: &Source,
-) -> StoreResult<bool> {
+async fn upsert_source_tx(conn: &mut sqlx::SqliteConnection, source: &Source) -> StoreResult<bool> {
     // Adding / updating / scanning a skill source is a `skills` write; only bump when
     // persisted fields actually changed so idempotent normalization stays write-free.
     let existing = sqlx::query_as::<_, SourceRow>(sql::LOAD_SOURCE)

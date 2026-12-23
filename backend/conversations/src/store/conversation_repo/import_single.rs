@@ -22,8 +22,12 @@ pub(super) async fn import_single_session_sqlx_tx(
         return Ok(None);
     }
     // 人工清理过的会话不再复活：墓碑与删除同事务落库，这里只读判定。
-    if conversation_cleanup_tombstone_exists_sqlx_tx(&mut *conn, &source.id, &normalized.external_id)
-        .await?
+    if conversation_cleanup_tombstone_exists_sqlx_tx(
+        &mut *conn,
+        &source.id,
+        &normalized.external_id,
+    )
+    .await?
     {
         return Ok(None);
     }
