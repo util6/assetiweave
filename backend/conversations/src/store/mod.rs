@@ -4,8 +4,6 @@ pub use asset_core::db::codec;
 pub mod conversation_repo;
 pub(crate) mod conversation_subagent_fold;
 pub(crate) mod conversation_turn_identity;
-pub mod maintenance_repo;
-pub mod migration_hook;
 pub mod snapshot;
 pub mod snapshot_incremental;
 pub mod stream_id_os;
@@ -22,10 +20,7 @@ pub use conversation_repo::{
     resolve_conversation_turn_id_prefix_sqlx, resolve_outline_target_sqlx,
     upsert_conversation_stream_sqlx, upsert_conversation_stream_tx, ConversationImportResult,
     ConversationSessionListFilter, ConversationStreamRef, ConversationSyncContract,
-    LegacyReprojectionReport,
 };
-#[allow(unused_imports)]
-pub use migration_hook::ConversationsMigrationHook;
 pub use stream_id_os::*;
 #[allow(unused_imports)]
 pub use three_tier::*;

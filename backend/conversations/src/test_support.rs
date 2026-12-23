@@ -25,7 +25,7 @@ pub async fn create_test_pool() -> sqlx::SqlitePool {
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    let hook = crate::store::ConversationsMigrationHook::default();
+    let hook = crate::maintenance::migration_hook::ConversationsMigrationHook::default();
     asset_core::db::open_migrated_pool_with_hooks(&dir.join("app.db"), &[&hook])
         .await
         .expect("open migrated conversations test pool")

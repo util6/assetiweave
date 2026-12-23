@@ -5,7 +5,6 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, Sqlite};
 
-use super::translations::upsert_translation_sqlx_tx;
 use super::turn_io::decode_turn_qa_row;
 use super::ThreeTierTables;
 use crate::domain::id::{
@@ -19,6 +18,7 @@ use crate::domain::turn_doc::{
 use crate::domain::ConversationRecordKind;
 use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::PreparedTurn;
+use crate::translation::translations::upsert_translation_sqlx_tx;
 use asset_core::db::{StoreError, StoreResult};
 
 const PART_INDEX_INSERT_CHUNK: usize = 120;

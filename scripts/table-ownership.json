@@ -309,50 +309,50 @@
     "_legacy_v1_conversation_sessions": {
       "owner_crate": "conversations",
       "allowed_paths_in_owner": [
-        "backend/conversations/src/store/three_tier/migration.rs"
+        "backend/conversations/src/maintenance/migration.rs"
       ],
       "allowed_paths_in_asset_core": [],
-      "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
+      "notes": "启动期删除过渡表：仅 backend/conversations/src/maintenance/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_conversation_turns": {
       "owner_crate": "conversations",
       "allowed_paths_in_owner": [
-        "backend/conversations/src/store/three_tier/migration.rs"
+        "backend/conversations/src/maintenance/migration.rs"
       ],
       "allowed_paths_in_asset_core": [],
-      "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
+      "notes": "启动期删除过渡表：仅 backend/conversations/src/maintenance/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_conversation_parts": {
       "owner_crate": "conversations",
       "allowed_paths_in_owner": [
-        "backend/conversations/src/store/three_tier/migration.rs"
+        "backend/conversations/src/maintenance/migration.rs"
       ],
       "allowed_paths_in_asset_core": [],
-      "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
+      "notes": "启动期删除过渡表：仅 backend/conversations/src/maintenance/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_web_record_sessions": {
       "owner_crate": "conversations",
       "allowed_paths_in_owner": [
-        "backend/conversations/src/store/three_tier/migration.rs"
+        "backend/conversations/src/maintenance/migration.rs"
       ],
       "allowed_paths_in_asset_core": [],
-      "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
+      "notes": "启动期删除过渡表：仅 backend/conversations/src/maintenance/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_web_record_turns": {
       "owner_crate": "conversations",
       "allowed_paths_in_owner": [
-        "backend/conversations/src/store/three_tier/migration.rs"
+        "backend/conversations/src/maintenance/migration.rs"
       ],
       "allowed_paths_in_asset_core": [],
-      "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
+      "notes": "启动期删除过渡表：仅 backend/conversations/src/maintenance/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_web_record_parts": {
       "owner_crate": "conversations",
       "allowed_paths_in_owner": [
-        "backend/conversations/src/store/three_tier/migration.rs"
+        "backend/conversations/src/maintenance/migration.rs"
       ],
       "allowed_paths_in_asset_core": [],
-      "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
+      "notes": "启动期删除过渡表：仅 backend/conversations/src/maintenance/migration.rs 可写/删，迁移完成即删除。"
     }
   }
 }

@@ -7,11 +7,10 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::maintenance::merge_repo::merge_conversation_database_sqlx;
+use crate::maintenance::merge_repo::ConversationDatabaseMergeStoreReport;
+use crate::maintenance::merge_repo::ConversationMergeFamilyCounts;
 use crate::service::prelude::*;
-use crate::store::three_tier::{
-    merge_conversation_database_sqlx, ConversationDatabaseMergeStoreReport,
-    ConversationMergeFamilyCounts,
-};
 use asset_core::contracts::infra_error::InfraError;
 use asset_core::tasks::{
     self, PipelineDescriptor, TaskAdmission, TaskHandle, TaskKind, TaskOutput, TaskSpec, TaskState,

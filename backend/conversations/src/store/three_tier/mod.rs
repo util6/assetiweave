@@ -2,27 +2,11 @@
 
 use crate::domain::ConversationRecordKind;
 
-pub mod merge;
-pub mod migration;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_seed;
-pub mod translations;
 pub mod turn_io;
 pub mod turn_write;
 
-pub use merge::{
-    merge_conversation_database_sqlx, ConversationDatabaseMergeStoreReport,
-    ConversationMergeFamilyCounts,
-};
-
-#[allow(unused_imports)]
-pub use migration::SourceIdRebindHook;
-pub(crate) use migration::{converge_legacy_conversation_tables, maybe_create_pre_492_backup};
-#[allow(unused_imports)]
-pub use translations::{
-    hydrate_parts_with_translations, load_session_translations_map_sqlx,
-    update_part_translation_sqlx, upsert_translation_sqlx_tx,
-};
 #[allow(unused_imports)]
 pub use turn_io::{
     build_session_canonical_id, decode_turn_doc_row, decode_turn_qa_row,

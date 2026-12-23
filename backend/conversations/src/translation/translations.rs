@@ -6,12 +6,14 @@ use chrono::Utc;
 #[allow(unused_imports)]
 use sqlx::{AssertSqlSafe, Row, Sqlite, SqlitePool, Transaction};
 
-use super::turn_io::{build_session_canonical_id, decode_turn_doc_row, decode_turn_qa_row};
-use super::ThreeTierTables;
 use crate::domain::id::{
     derive_part_id, derive_part_id_key, derive_turn_id, translation_content_hash, SessionIdBytes,
 };
 use crate::domain::{ConversationPart, ConversationPartKind, ConversationRecordKind};
+use crate::store::three_tier::turn_io::{
+    build_session_canonical_id, decode_turn_doc_row, decode_turn_qa_row,
+};
+use crate::store::three_tier::ThreeTierTables;
 use asset_core::db::{StoreError, StoreResult};
 
 pub async fn load_session_translations_map_sqlx(

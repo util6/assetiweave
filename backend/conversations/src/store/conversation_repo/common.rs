@@ -135,7 +135,7 @@ pub(super) fn is_droppable_internal_session(
         || is_internal_execution_workspace_path(normalized.project_path.as_deref())
 }
 
-pub(super) fn conversation_session_from_normalized(
+pub(crate) fn conversation_session_from_normalized(
     source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     now: &str,
@@ -326,7 +326,7 @@ pub(crate) fn search_prompt_title(prompt: &str) -> String {
     }
 }
 
-pub(super) fn stable_id(prefix: &str, parts: &[&str]) -> String {
+pub(crate) fn stable_id(prefix: &str, parts: &[&str]) -> String {
     let mut hasher = Sha256::new();
     for part in parts {
         hasher.update(part.as_bytes());
@@ -342,7 +342,7 @@ pub(crate) async fn begin_immediate_with_retry(
     asset_core::db::begin_immediate_with_retry(pool, max_attempts).await
 }
 
-pub(super) fn derive_session_last_cwd(
+pub(crate) fn derive_session_last_cwd(
     turns: &[crate::domain::NormalizedConversationTurn],
 ) -> Option<String> {
     let mut candidates = Vec::new();

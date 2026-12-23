@@ -19,12 +19,11 @@
 //! 三类判定的优先级固定为 `missing_migrated` → `missing_stale` → `low_value_noise`，
 //! 一条会话只归入一个分类，汇总计数因此可直接相加。
 
+use crate::maintenance::cleanup_repo::list_conversation_cleanup_candidates_sqlx;
+use crate::maintenance::cleanup_repo::ConversationCleanupCandidateFilter;
+use crate::maintenance::cleanup_repo::ConversationCleanupCandidateRow;
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use crate::store::{
-    list_conversation_cleanup_candidates_sqlx, ConversationCleanupCandidateFilter,
-    ConversationCleanupCandidateRow,
-};
 use chrono::{DateTime, Utc};
 
 /// 候选报告的结构版本，供下游脚本做兼容判断。

@@ -18,11 +18,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Row, SqliteConnection};
 use uuid::Uuid;
 
-use super::turn_io::build_session_canonical_id;
-use super::ThreeTierTables;
 use crate::domain::id::{SessionIdBytes, SessionIdTail};
 use crate::domain::ConversationRecordKind;
 use crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx;
+use crate::store::three_tier::turn_io::build_session_canonical_id;
+use crate::store::three_tier::ThreeTierTables;
 use asset_core::contracts::StateDomain;
 use asset_core::db::database_pool::{
     begin_immediate_on_connection, begin_read_snapshot_on_connection, is_retryable_db_lock_message,
@@ -903,5 +903,5 @@ pub async fn merge_conversation_database_sqlx(
 }
 
 #[cfg(test)]
-#[path = "merge_tests.rs"]
+#[path = "merge_repo_tests.rs"]
 mod tests;

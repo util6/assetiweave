@@ -1,14 +1,17 @@
 //! 对话历史安全清理的存储原语（#305, #492）。
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use sqlx::Row;
+use sqlx::{FromRow, Row, Sqlite, SqlitePool};
 
-use super::*;
 use crate::domain::id::{
     format_canonical_session_id, parse_canonical_session_id_parts, SessionIdBytes, SessionIdTail,
 };
+use crate::domain::ConversationRecordKind;
+use crate::store::conversation_repo::*;
 use crate::store::three_tier::decode_turn_qa_row;
+use asset_core::db::{StoreError, StoreResult};
+use chrono::Utc;
 
 /// 一次人工清理的墓碑记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,7 +205,7 @@ pub async fn conversation_cleanup_tombstone_exists_sqlx(
     .map_err(StoreError::external)
 }
 
-pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
+pub(crate) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
     conn: &mut sqlx::SqliteConnection,
     source_id: &str,
     external_id: &str,
@@ -454,5 +457,5 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
 }
 
 #[cfg(test)]
-#[path = "cleanup_tests.rs"]
+#[path = "cleanup_repo_tests.rs"]
 mod tests;

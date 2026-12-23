@@ -42,7 +42,7 @@ const IGNORED_DIR_NAMES = new Set([
 
 const ALLOWLIST_FILES = [
   /(^|\/)backend\/conversations\/src\/domain\/stream_id\.rs$/,
-  /(^|\/)backend\/conversations\/src\/store\/three_tier\/migration\.rs$/,
+  /(^|\/)backend\/conversations\/src\/maintenance\/migration\.rs$/,
   /_tests\.rs$/,
   /\.test\.(mjs|js|ts|tsx)$/,
 ];

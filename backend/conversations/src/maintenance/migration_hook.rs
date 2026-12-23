@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use sqlx::SqlitePool;
 
-use super::three_tier::migration::SourceIdRebindHook;
-use super::three_tier::{converge_legacy_conversation_tables, maybe_create_pre_492_backup};
+use crate::maintenance::migration::SourceIdRebindHook;
+use crate::maintenance::migration::{
+    converge_legacy_conversation_tables, maybe_create_pre_492_backup,
+};
 use crate::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns;
 use crate::store::conversation_turn_identity::repair_positional_turn_identities;
 use asset_core::db::database::{

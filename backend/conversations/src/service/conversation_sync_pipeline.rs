@@ -664,7 +664,8 @@ impl ConversationsService {
             );
         }
 
-        let mut legacy_reprojection = crate::store::LegacyReprojectionReport::default();
+        let mut legacy_reprojection =
+            crate::maintenance::reproject::LegacyReprojectionReport::default();
         if !params.dry_run
             && !empty_run
             && matches!(params.mode, ConversationSyncMode::Full)

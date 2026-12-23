@@ -365,7 +365,7 @@ impl ConversationsService {
         let projection_version = adapter_ref.projection_version;
 
         let write_pool = self.kernel.write_pool().map_err(AppError::from)?;
-        crate::store::reproject_conversation_session_sqlx(
+        crate::maintenance::reproject::reproject_conversation_session_sqlx(
             write_pool,
             &source,
             &normalized,

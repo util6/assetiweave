@@ -290,7 +290,7 @@ pub async fn update_web_record_part_translation_sqlx(
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<()> {
-    crate::store::three_tier::update_part_translation_sqlx(
+    crate::translation::translations::update_part_translation_sqlx(
         pool,
         ConversationRecordKind::Web,
         part_id,

@@ -6,10 +6,12 @@
 
 mod adapters;
 mod domain;
+mod maintenance;
 mod pricing;
 mod search;
 mod service;
 mod store;
+mod translation;
 
 #[cfg(test)]
 mod test_harness;
@@ -36,6 +38,21 @@ pub use adapters::conversation_script_catalog::{
     ConversationScriptCatalogEntry,
 };
 pub use adapters::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
+pub use maintenance::conversation_cleanup::{
+    ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
+    ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
+    ConversationCleanupTarget, CONVERSATION_CLEANUP_SCHEMA_VERSION,
+};
+pub use maintenance::conversation_cleanup_candidates::{
+    ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
+    ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
+    ConversationCleanupCategoryCounts, CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION,
+    DEFAULT_LOW_VALUE_KEYWORDS, DEFAULT_LOW_VALUE_MAX_CHARS, DEFAULT_LOW_VALUE_MAX_TURNS,
+    DEFAULT_STALE_GRACE_DAYS, FIRST_PROMPT_SUMMARY_CHARS,
+};
+pub use maintenance::conversation_merge::{
+    ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION,
+};
 pub use pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
 pub use pricing::usage_dto::{
     BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
@@ -46,26 +63,6 @@ pub use pricing::usage_dto::{
     UsageSourceBreakdownDto,
 };
 pub use search::event_handlers::SearchIndexAdvanceConsumer;
-pub use service::card_translation::{
-    validate_translation_prompt, ActionAvailability, ConversationTranslationModelsResult,
-    ConversationTranslationProvider, ConversationTranslationRequest, ConversationTranslationResult,
-    PromptOptimizationRequest, PromptOptimizationResult,
-};
-pub use service::conversation_cleanup::{
-    ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
-    ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
-    ConversationCleanupTarget, CONVERSATION_CLEANUP_SCHEMA_VERSION,
-};
-pub use service::conversation_cleanup_candidates::{
-    ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
-    ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
-    ConversationCleanupCategoryCounts, CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION,
-    DEFAULT_LOW_VALUE_KEYWORDS, DEFAULT_LOW_VALUE_MAX_CHARS, DEFAULT_LOW_VALUE_MAX_TURNS,
-    DEFAULT_STALE_GRACE_DAYS, FIRST_PROMPT_SUMMARY_CHARS,
-};
-pub use service::conversation_merge::{
-    ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION,
-};
 pub use service::conversation_records::{resolve_time_window_bounds, resolve_unified_time};
 pub use service::conversation_storage::{list_adapters, load_adapter};
 pub use service::conversation_streams::load_source;
@@ -94,6 +91,11 @@ pub use service::params::{
 };
 pub use service::runtime::ConversationsRuntime;
 pub use service::service::ConversationsService;
+pub use translation::{
+    validate_translation_prompt, ActionAvailability, ConversationTranslationModelsResult,
+    ConversationTranslationProvider, ConversationTranslationRequest, ConversationTranslationResult,
+    PromptOptimizationRequest, PromptOptimizationResult,
+};
 
 // Curated infra exports
 pub use adapters::runner::{
@@ -190,10 +192,11 @@ pub use store::conversation_repo::{
     load_conversation_session_detail_sqlx, load_conversation_stream_sqlx,
     resolve_conversation_session_id_prefix_sqlx, resolve_conversation_turn_id_prefix_sqlx,
     resolve_outline_target_sqlx, upsert_conversation_stream_sqlx, upsert_conversation_stream_tx,
-    ConversationImportResult, ConversationSessionListFilter, LegacyReprojectionReport,
+    ConversationImportResult, ConversationSessionListFilter,
 };
 
-pub use store::migration_hook::ConversationsMigrationHook;
+pub use maintenance::migration_hook::ConversationsMigrationHook;
+pub use maintenance::reproject::LegacyReprojectionReport;
 pub use store::stream_id_os::host_os_usernames;
 pub use store::three_tier::{
     decode_turn_doc_row, decode_turn_qa_row, load_session_outline_qa_sqlx,

@@ -2,14 +2,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::*;
 use crate::domain::id::{
     derive_turn_id, split_session_id_for_storage, SessionIdBytes, SessionIdTail,
 };
 use crate::domain::triad::{split_normalized_turn, TurnProcess};
 use crate::domain::turn_doc::{compute_turn_metrics, StoredTurnPart, TurnDocV1};
-use crate::domain::NormalizedConversationPart;
+use crate::domain::{
+    ConversationPart, ConversationRecordKind, ConversationSession, ConversationStream,
+    NormalizedConversationPart, NormalizedConversationSession,
+};
 use crate::pricing::usage::TurnUsage;
+use crate::store::conversation_repo::common::{
+    conversation_session_from_normalized, derive_session_last_cwd, stable_id,
+};
+use crate::store::conversation_repo::*;
 use crate::store::snapshot::{
     fold_part_attrs_paths, fold_turn_process_paths, load_existing_session_snapshot_sqlx_tx,
     prepare_session_snapshot, replace_session_snapshot_sqlx_tx, restore_turn_parts,
@@ -19,7 +25,10 @@ use crate::store::three_tier::{
     build_session_canonical_id, extract_part_index_entries, turn_write::compute_turn_content_hash,
     update_reprojected_turn_doc_tx, ThreeTierTables,
 };
-use sqlx::Row;
+use asset_core::db::{StoreError, StoreResult};
+use asset_core::events::DomainEvent;
+use chrono::Utc;
+use sqlx::{Row, SqlitePool};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReprojectStoredTurnPayload {
