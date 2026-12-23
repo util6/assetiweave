@@ -4,7 +4,7 @@
 //! upgrades `conversation_sessions` / `conversation_turns` / `conversation_parts`
 //! into the 3-tier `BLOB(16)` schema.
 
-use sqlx::{Sqlite, Transaction};
+use sqlx::SqliteConnection;
 
 use crate::domain::id::{derive_conversation_part_id, derive_part_id_key};
 use crate::domain::ConversationSession;
@@ -12,7 +12,7 @@ use crate::store::snapshot::PreparedTurn;
 use asset_core::db::{StoreError, StoreResult};
 
 pub(super) async fn upsert_legacy_session_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut SqliteConnection,
     session: &ConversationSession,
 ) -> StoreResult<()> {
     sqlx::query(
@@ -58,28 +58,28 @@ pub(super) async fn upsert_legacy_session_tx(
     .bind(&session.execution_purpose)
     .bind(i64::from(session.user_visible))
     .bind(&session.last_cwd)
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     Ok(())
 }
 
 pub(super) async fn update_legacy_last_cwd_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut SqliteConnection,
     session_id: &str,
     last_cwd: Option<&str>,
 ) -> StoreResult<()> {
     sqlx::query("UPDATE conversation_sessions SET last_cwd = ?1 WHERE id = ?2")
         .bind(last_cwd)
         .bind(session_id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(())
 }
 
 pub(super) async fn replace_legacy_snapshot_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut SqliteConnection,
     session: &ConversationSession,
     prepared: &[PreparedTurn],
 ) -> StoreResult<()> {
@@ -88,12 +88,12 @@ pub(super) async fn replace_legacy_snapshot_tx(
          WHERE turn_id IN (SELECT id FROM conversation_turns WHERE session_id = ?1)",
     )
     .bind(&session.id)
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     sqlx::query("DELETE FROM conversation_turns WHERE session_id = ?1")
         .bind(&session.id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
@@ -122,7 +122,7 @@ pub(super) async fn replace_legacy_snapshot_tx(
         .bind(&turn.model)
         .bind(&turn.imported_at)
         .bind(&usage_json)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
@@ -143,7 +143,7 @@ pub(super) async fn replace_legacy_snapshot_tx(
             .bind(&part.content)
             .bind(&part.attrs_json)
             .bind(&part.translated_text)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         }

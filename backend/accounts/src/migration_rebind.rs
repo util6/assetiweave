@@ -3,13 +3,13 @@
 //!
 //! The conversations convergence transaction normalizes polluted `chatgpt-web`
 //! source ids; this hook mirrors that rebinding onto `web_sync_account_configs`
-//! inside the same transaction and bumps `StateDomain::Accounts` exactly once
-//! when rows were actually rebound.
+//! inside the same transaction and returns `Some(StateDomain::Accounts)` when
+//! rows were actually rebound so the transaction owner bumps once before commit.
 
 use std::collections::HashSet;
 
 use asset_core::contracts::StateDomain;
-use asset_core::db::{bump_state_revision_sqlx, SourceIdRebindHook, StoreResult};
+use asset_core::db::{SourceIdRebindHook, StoreResult};
 use sqlx::SqliteConnection;
 
 pub struct WebSyncSourceRebindHook;
@@ -21,7 +21,7 @@ impl SourceIdRebindHook for WebSyncSourceRebindHook {
         conn: &mut SqliteConnection,
         old_source_ids: &HashSet<String>,
         canonical_source_id: &str,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<Option<StateDomain>> {
         let updated = crate::store::rebind_web_sync_source_ids_tx(
             conn,
             "chatgpt-web",
@@ -29,9 +29,6 @@ impl SourceIdRebindHook for WebSyncSourceRebindHook {
             canonical_source_id,
         )
         .await?;
-        if updated > 0 {
-            bump_state_revision_sqlx(conn, StateDomain::Accounts).await?;
-        }
-        Ok(())
+        Ok((updated > 0).then_some(StateDomain::Accounts))
     }
 }

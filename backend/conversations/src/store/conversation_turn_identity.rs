@@ -196,7 +196,7 @@ async fn load_pending_parent_refs(
 }
 
 async fn rewrite_parent_turn_reference_sqlx_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: RecordTables,
     parent_ref: &PendingParentRef,
 ) -> StoreResult<()> {
@@ -206,7 +206,7 @@ async fn rewrite_parent_turn_reference_sqlx_tx(
         tables.turns
     )))
     .bind(&parent_ref.turn_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(StoreError::external)?
     .flatten();
@@ -224,14 +224,14 @@ async fn rewrite_parent_turn_reference_sqlx_tx(
     )))
     .bind(rewritten)
     .bind(&parent_ref.turn_id)
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     Ok(())
 }
 
 async fn repoint_parts_sqlx_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: RecordTables,
     turn: &PendingTurn,
     parts_have_id_key: bool,
@@ -241,7 +241,7 @@ async fn repoint_parts_sqlx_tx(
         tables.parts
     )))
     .bind(&turn.old_id)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -258,7 +258,7 @@ async fn repoint_parts_sqlx_tx(
             .bind(id_key.as_slice())
             .bind(&turn.old_id)
             .bind(part_index)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         } else {
@@ -270,7 +270,7 @@ async fn repoint_parts_sqlx_tx(
             .bind(&turn.new_id)
             .bind(&turn.old_id)
             .bind(part_index)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         }
@@ -280,7 +280,7 @@ async fn repoint_parts_sqlx_tx(
 
 /// 第一段改名：旧主键先让位到临时值。
 async fn stage_rename_turn_sqlx_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: RecordTables,
     turn: &PendingTurn,
 ) -> StoreResult<()> {
@@ -290,7 +290,7 @@ async fn stage_rename_turn_sqlx_tx(
     )))
     .bind(staging_id(&turn.new_id))
     .bind(&turn.old_id)
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     Ok(())
@@ -298,7 +298,7 @@ async fn stage_rename_turn_sqlx_tx(
 
 /// 第二段改名：临时值落到位置主键终值。
 async fn commit_turn_rename_sqlx_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: RecordTables,
     turn: &PendingTurn,
 ) -> StoreResult<()> {
@@ -308,7 +308,7 @@ async fn commit_turn_rename_sqlx_tx(
     )))
     .bind(&turn.new_id)
     .bind(staging_id(&turn.new_id))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     Ok(())

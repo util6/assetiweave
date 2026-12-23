@@ -108,7 +108,7 @@ async fn load_sessions_with_usage_batch_conn(
 }
 
 async fn current_session_state_signature_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     session_id: &str,
 ) -> StoreResult<(i64, i64)> {
     let Some((sid_bytes, _)) = crate::domain::id::parse_canonical_session_id_parts(session_id)
@@ -120,7 +120,7 @@ async fn current_session_state_signature_tx(
          FROM conversation_sessions WHERE session_id = ?1",
     )
     .bind(sid_bytes.as_slice())
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     Ok(row.unwrap_or((0, 0)))

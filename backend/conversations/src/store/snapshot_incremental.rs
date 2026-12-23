@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 use sqlx::SqlitePool;
-use sqlx::{AssertSqlSafe, Row, Sqlite, Transaction};
+use sqlx::{AssertSqlSafe, Row, Sqlite};
 
 use super::snapshot::{ExistingTurnSnapshot, PreparedTurn};
 use super::three_tier::{
@@ -126,7 +126,7 @@ pub(crate) fn compute_incremental_turn_diff(
 /// Applies only changed, inserted, and truncated turns inside an active write tx.
 /// Unchanged historical turns incur zero DML; `*_translations` is never deleted.
 pub(crate) async fn apply_incremental_session_snapshot_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
     diff: &IncrementalTurnDiff,
 ) -> StoreResult<()> {
@@ -158,15 +158,15 @@ pub(crate) async fn apply_incremental_session_snapshot_sqlx_tx(
         sqlx::query(AssertSqlSafe(delete_sql))
             .bind(diff.session_id.as_slice())
             .bind(&idx_json)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
     }
 
     for upsert in &diff.upsert_turns {
-        insert_three_tier_turn_tx(tx, kind, &upsert.three_tier).await?;
+        insert_three_tier_turn_tx(&mut *conn, kind, &upsert.three_tier).await?;
     }
-    refresh_session_hot_stats_tx(tx, kind, &diff.session_id).await?;
+    refresh_session_hot_stats_tx(&mut *conn, kind, &diff.session_id).await?;
     Ok(())
 }
 

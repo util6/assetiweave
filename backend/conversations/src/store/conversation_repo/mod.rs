@@ -19,7 +19,7 @@ use asset_core::db::{StoreError, StoreResult};
 use asset_core::events::DomainEvent;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use sha2::{Digest, Sha256};
-use sqlx::{sqlite::SqliteRow, AssertSqlSafe, Executor, FromRow, Sqlite, SqlitePool, Transaction};
+use sqlx::{sqlite::SqliteRow, AssertSqlSafe, Executor, FromRow, Sqlite, SqlitePool};
 use std::collections::{BTreeMap, BTreeSet};
 
 use asset_core::db::codec::{decode_enum, decode_json, encode_enum, encode_json};

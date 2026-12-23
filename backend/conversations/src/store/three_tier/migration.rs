@@ -205,12 +205,16 @@ pub(crate) async fn converge_legacy_conversation_tables(
     let mut tx = begin_immediate(pool).await?;
     let polluted_sources = collect_and_normalize_polluted_chatgpt_streams(&mut tx).await?;
     if let Some(hook) = on_chatgpt_sources_rebound {
-        hook.on_chatgpt_sources_rebound(
-            &mut tx,
-            &polluted_sources,
-            CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
-        )
-        .await?;
+        if let Some(domain) = hook
+            .on_chatgpt_sources_rebound(
+                &mut tx,
+                &polluted_sources,
+                CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID,
+            )
+            .await?
+        {
+            asset_core::db::bump_state_revision_sqlx(&mut tx, domain).await?;
+        }
     }
     if has_conv && conv_count > 0 {
         migrate_conversation_family(&mut tx, &polluted_sources).await?;

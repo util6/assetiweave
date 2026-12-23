@@ -48,6 +48,9 @@ pub trait MigrationHook: Send + Sync {
 /// Hook invoked inside the conversations convergence transaction after polluted
 /// ChatGPT web source ids are normalized, so other slices (such as `accounts`)
 /// can rebind their own rows atomically without coupling slices together.
+///
+/// Returns `Some(domain)` when rows were actually changed so the owning
+/// transaction orchestrator bumps that domain's revision exactly once.
 #[async_trait::async_trait]
 pub trait SourceIdRebindHook: Send + Sync {
     async fn on_chatgpt_sources_rebound(
@@ -55,7 +58,7 @@ pub trait SourceIdRebindHook: Send + Sync {
         conn: &mut sqlx::SqliteConnection,
         old_source_ids: &std::collections::HashSet<String>,
         canonical_source_id: &str,
-    ) -> StoreResult<()>;
+    ) -> StoreResult<Option<crate::contracts::StateDomain>>;
 }
 
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {

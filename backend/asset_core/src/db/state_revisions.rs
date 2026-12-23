@@ -2,7 +2,7 @@ use crate::contracts::StateDomain;
 use crate::db::StoreError;
 use crate::db::StoreResult;
 use chrono::Utc;
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::SqlitePool;
 
 /// `INSERT ... ON CONFLICT ... revision = revision + 1`.
 ///
@@ -22,22 +22,24 @@ SELECT domain, revision
 FROM state_revisions
 "#;
 
-/// Advance one domain's revision inside the caller's transaction.
+/// Advance one domain's revision inside the caller's active transaction.
 ///
-/// The caller must already hold the transaction that carries the business
-/// write: a rolled back business write therefore leaves the revision untouched.
+/// Requiring `&mut sqlx::Transaction<'_, sqlx::Sqlite>` at the type level
+/// ensures bare `*_tx(conn: &mut SqliteConnection)` primitives and
+/// non-transactional callers cannot bump a revision directly: a rolled back
+/// business write therefore leaves the revision untouched.
 /// Returns the new revision value.
 ///
 /// Exactly one call per logical write — never once per written row.
 pub async fn bump_state_revision_sqlx(
-    connection: &mut SqliteConnection,
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     domain: StateDomain,
 ) -> StoreResult<i64> {
     let updated_at = Utc::now().to_rfc3339();
     let revision = sqlx::query_scalar::<_, i64>(UPSERT_STATE_REVISION)
         .bind(domain.as_str())
         .bind(updated_at)
-        .fetch_one(&mut *connection)
+        .fetch_one(&mut **tx)
         .await?;
     Ok(revision)
 }

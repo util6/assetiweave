@@ -24,9 +24,10 @@ impl SourceIdRebindHook for TestWebSyncSourceRebindHook {
         conn: &mut sqlx::SqliteConnection,
         old_source_ids: &std::collections::HashSet<String>,
         canonical_source_id: &str,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<Option<asset_core::contracts::StateDomain>> {
+        let mut updated = 0u64;
         for old_source_id in old_source_ids {
-            sqlx::query(
+            updated += sqlx::query(
                 "UPDATE web_sync_account_configs SET source_id = ?1 \
                  WHERE site_id = 'chatgpt-web' AND source_id = ?2",
             )
@@ -34,9 +35,10 @@ impl SourceIdRebindHook for TestWebSyncSourceRebindHook {
             .bind(old_source_id)
             .execute(&mut *conn)
             .await
-            .map_err(StoreError::external)?;
+            .map_err(StoreError::external)?
+            .rows_affected();
         }
-        Ok(())
+        Ok((updated > 0).then_some(asset_core::contracts::StateDomain::Accounts))
     }
 }
 
@@ -410,6 +412,20 @@ async fn legacy_db_converges_losslessly_with_backup_and_chatgpt_web_normalizatio
             .await
             .unwrap();
     assert_eq!(w_trans_cnt, 1);
+
+    let revisions = asset_core::db::load_state_revisions_sqlx(rpool)
+        .await
+        .unwrap();
+    assert_eq!(
+        revisions.revision(asset_core::contracts::StateDomain::Accounts),
+        1,
+        "hook returning Some(Accounts) must bump accounts exactly once inside the convergence tx"
+    );
+    assert_eq!(
+        revisions.revision(asset_core::contracts::StateDomain::Conversations),
+        1,
+        "convergence tx must bump conversations exactly once"
+    );
 
     let _ = fs::remove_file(&db_path);
     let _ = fs::remove_file(&bak_path);

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, Row, Sqlite, SqliteConnection, Transaction};
+use sqlx::{AssertSqlSafe, Row, SqliteConnection};
 use uuid::Uuid;
 
 use super::turn_io::build_session_canonical_id;
@@ -273,7 +273,7 @@ fn session_action_case_sql(tables: ThreeTierTables) -> String {
 }
 
 async fn count_translation_actions_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: ThreeTierTables,
     include_peer_sessions: bool,
 ) -> StoreResult<(usize, usize, usize)> {
@@ -307,7 +307,7 @@ async fn count_translation_actions_tx(
         tr = tables.translations
     );
     let (ins, upd, kept): (i64, i64, i64) = sqlx::query_as(AssertSqlSafe(sql))
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok((
@@ -318,7 +318,7 @@ async fn count_translation_actions_tx(
 }
 
 async fn count_peer_rows_for_sessions_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     table: &str,
     session_ids: &[Vec<u8>],
     covers_all_peer_sessions: bool,
@@ -329,7 +329,7 @@ async fn count_peer_rows_for_sessions_tx(
     if covers_all_peer_sessions {
         let count: i64 =
             sqlx::query_scalar(AssertSqlSafe(format!("SELECT COUNT(*) FROM peer.{table}")))
-                .fetch_one(&mut **tx)
+                .fetch_one(&mut *conn)
                 .await
                 .map_err(StoreError::external)?;
         return Ok(usize::try_from(count).unwrap_or(0));
@@ -345,7 +345,7 @@ async fn count_peer_rows_for_sessions_tx(
             query = query.bind(sid);
         }
         let count = query
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         total += usize::try_from(count).unwrap_or(0);
@@ -354,7 +354,7 @@ async fn count_peer_rows_for_sessions_tx(
 }
 
 async fn preview_family_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
 ) -> StoreResult<ConversationMergeFamilyCounts> {
     let tables = ThreeTierTables::for_kind(kind);
@@ -368,7 +368,7 @@ async fn preview_family_tx(
         s = tables.sessions,
     );
     let rows = sqlx::query(AssertSqlSafe(plan_sql))
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
@@ -396,12 +396,13 @@ async fn preview_family_tx(
 
     let covers_all = changed_session_ids.len() == peer_sessions;
     let turns_written =
-        count_peer_rows_for_sessions_tx(tx, tables.turns, &changed_session_ids, covers_all).await?;
+        count_peer_rows_for_sessions_tx(conn, tables.turns, &changed_session_ids, covers_all)
+            .await?;
     let part_index_written =
-        count_peer_rows_for_sessions_tx(tx, tables.part_index, &changed_session_ids, covers_all)
+        count_peer_rows_for_sessions_tx(conn, tables.part_index, &changed_session_ids, covers_all)
             .await?;
     let (translations_inserted, translations_updated, translations_kept) =
-        count_translation_actions_tx(tx, tables, true).await?;
+        count_translation_actions_tx(conn, tables, true).await?;
 
     Ok(ConversationMergeFamilyCounts {
         peer_sessions,
@@ -417,7 +418,7 @@ async fn preview_family_tx(
 }
 
 async fn apply_family_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
 ) -> StoreResult<(ConversationMergeFamilyCounts, Vec<String>)> {
     let tables = ThreeTierTables::for_kind(kind);
@@ -425,13 +426,13 @@ async fn apply_family_tx(
     let case_sql = session_action_case_sql(tables);
 
     sqlx::query(AssertSqlSafe(format!("DROP TABLE IF EXISTS temp.{plan}")))
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     sqlx::query(AssertSqlSafe(format!(
         "CREATE TEMP TABLE {plan} (session_id BLOB PRIMARY KEY, action TEXT NOT NULL) WITHOUT ROWID"
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     sqlx::query(AssertSqlSafe(format!(
@@ -441,7 +442,7 @@ async fn apply_family_tx(
          LEFT JOIN main.{s} m ON m.session_id = p.session_id",
         s = tables.sessions
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -453,32 +454,32 @@ async fn apply_family_tx(
                 COALESCE(SUM(CASE WHEN action = 'keep' THEN 1 ELSE 0 END), 0) \
              FROM temp.{plan}"
         )))
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *conn)
         .await
         .map_err(StoreError::external)?;
 
     if inserted > 0 || replaced > 0 {
-        upsert_sessions_pass_tx(tx, tables, plan).await?;
+        upsert_sessions_pass_tx(conn, tables, plan).await?;
         if replaced > 0 {
             sqlx::query(AssertSqlSafe(format!(
                 "DELETE FROM main.{t} \
                  WHERE session_id IN (SELECT session_id FROM temp.{plan} WHERE action = 'replace')",
                 t = tables.turns
             )))
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         }
     }
 
     let (turns_written, part_index_written) = if inserted > 0 || replaced > 0 {
-        copy_turn_subtree_tx(tx, tables, plan).await?
+        copy_turn_subtree_tx(conn, tables, plan).await?
     } else {
         (0, 0)
     };
 
     let (translations_inserted, translations_updated, translations_kept) =
-        count_translation_actions_tx(tx, tables, false).await?;
+        count_translation_actions_tx(conn, tables, false).await?;
     if translations_inserted > 0 || translations_updated > 0 {
         sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO main.{tr} (session_id, content_hash, translated_text, updated_at) \
@@ -494,7 +495,7 @@ async fn apply_family_tx(
             tr = tables.translations,
             s = tables.sessions
         )))
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     }
@@ -507,7 +508,7 @@ async fn apply_family_tx(
              WHERE pl.action IN ('insert', 'replace')",
             s = tables.sessions
         )))
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
         let mut ids = Vec::with_capacity(rows.len());
@@ -543,7 +544,7 @@ async fn apply_family_tx(
 }
 
 async fn upsert_sessions_pass_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: ThreeTierTables,
     plan: &str,
 ) -> StoreResult<()> {
@@ -579,7 +580,7 @@ async fn upsert_sessions_pass_tx(
                 detail_chars = excluded.detail_chars, \
                 latest_prompt_preview = excluded.latest_prompt_preview"
         )))
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
         return Ok(());
@@ -625,7 +626,7 @@ async fn upsert_sessions_pass_tx(
             detail_chars = excluded.detail_chars, \
             latest_prompt_preview = excluded.latest_prompt_preview"
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -646,14 +647,14 @@ async fn upsert_sessions_pass_tx(
             SELECT session_id FROM temp.{plan} WHERE action IN ('insert', 'replace')\
          )"
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     Ok(())
 }
 
 async fn copy_turn_subtree_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tables: ThreeTierTables,
     plan: &str,
 ) -> StoreResult<(usize, usize)> {
@@ -683,7 +684,7 @@ async fn copy_turn_subtree_tx(
          WHERE pl.action IN ('insert', 'replace')",
         t = tables.turns
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -695,7 +696,7 @@ async fn copy_turn_subtree_tx(
          WHERE pl.action IN ('insert', 'replace')",
         qa = tables.qa
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -707,7 +708,7 @@ async fn copy_turn_subtree_tx(
          WHERE pl.action IN ('insert', 'replace')",
         docs = tables.docs
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -719,7 +720,7 @@ async fn copy_turn_subtree_tx(
          WHERE pl.action IN ('insert', 'replace')",
         pi = tables.part_index
     )))
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 

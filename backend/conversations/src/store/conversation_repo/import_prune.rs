@@ -3,7 +3,7 @@ use crate::domain::id::{format_canonical_session_id, SessionIdBytes, SessionIdTa
 use sqlx::Row;
 
 pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
     incoming_session_ids: &BTreeSet<String>,
     _sync_run_id: &str,
@@ -14,7 +14,7 @@ pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
         "SELECT session_id, id_hash_tail, missing FROM conversation_sessions WHERE source_id = ?1",
     )
     .bind(source_id)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *conn)
     .await
     .map_err(StoreError::external)?;
     for row in existing_sessions {
@@ -34,7 +34,7 @@ pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
             }
             sqlx::query("UPDATE conversation_sessions SET missing = 0 WHERE session_id = ?1")
                 .bind(head.as_slice())
-                .execute(&mut **tx)
+                .execute(&mut *conn)
                 .await
                 .map_err(StoreError::external)?;
             changed_session_ids.push(session_id);
@@ -48,7 +48,7 @@ pub(super) async fn mark_missing_conversation_sessions_sqlx_tx(
         )
         .bind(now)
         .bind(head.as_slice())
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
         changed_session_ids.push(session_id);

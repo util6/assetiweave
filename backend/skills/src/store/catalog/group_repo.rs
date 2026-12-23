@@ -62,7 +62,7 @@ pub async fn load_skill_group_detail_sqlx(
 pub async fn upsert_asset_group_sqlx(pool: &SqlitePool, group: &AssetGroup) -> StoreResult<()> {
     let mut tx = crate::store::begin_immediate(pool).await?;
     upsert_asset_group_tx(&mut tx, group).await?;
-    bump_skills_revision_tx(&mut tx).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -81,13 +81,13 @@ pub async fn create_asset_group_with_members_sqlx(
     let mut tx = crate::store::begin_immediate(pool).await?;
     upsert_asset_group_tx(&mut tx, group).await?;
     replace_group_members_tx(&mut tx, &group.id, &member_asset_ids, &now).await?;
-    bump_skills_revision_tx(&mut tx).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(())
 }
 
 async fn upsert_asset_group_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     group: &AssetGroup,
 ) -> StoreResult<()> {
     validate_asset_group(group)?;
@@ -116,15 +116,8 @@ async fn upsert_asset_group_tx(
         .bind(encode_json_app(&normalize_rules(&group.rules))?)
         .bind(&group.created_at)
         .bind(&group.updated_at)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await?;
-    Ok(())
-}
-
-async fn bump_skills_revision_tx(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> StoreResult<()> {
-    // ADR-0025 / ADR-0028: skill-group writes are `skills` writes; bump once in the
-    // same transaction so a rolled-back write never moves the revision.
-    crate::store::bump_state_revision_sqlx(tx, crate::domain::StateDomain::Skills).await?;
     Ok(())
 }
 
@@ -154,21 +147,21 @@ fn validate_member_asset_ids<'a>(
 }
 
 async fn replace_group_members_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     group_id: &str,
     asset_ids: &BTreeSet<&str>,
     now: &str,
 ) -> StoreResult<()> {
     sqlx::query(sql::DELETE_ASSET_GROUP_MEMBERS)
         .bind(group_id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await?;
     for asset_id in asset_ids {
         sqlx::query(sql::INSERT_ASSET_GROUP_MEMBER)
             .bind(group_id)
             .bind(*asset_id)
             .bind(now)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await?;
     }
     Ok(())
@@ -180,7 +173,7 @@ pub async fn delete_asset_group_sqlx(pool: &SqlitePool, group_id: &str) -> Store
         .bind(group_id)
         .execute(&mut *tx)
         .await?;
-    bump_skills_revision_tx(&mut tx).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -204,7 +197,7 @@ pub async fn replace_asset_group_members_sqlx(
     let now = Utc::now().to_rfc3339();
     let mut tx = crate::store::begin_immediate(pool).await?;
     replace_group_members_tx(&mut tx, group_id, &deduped, &now).await?;
-    bump_skills_revision_tx(&mut tx).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(())
 }

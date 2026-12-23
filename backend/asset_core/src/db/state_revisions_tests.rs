@@ -20,18 +20,17 @@ async fn count_domain_rows(pool: &sqlx::SqlitePool, domain: StateDomain) -> i64 
 async fn bumping_a_domain_creates_one_row_per_domain() {
     let pool = create_test_pool().await;
 
-    let first = bump_state_revision_sqlx(
-        &mut pool.acquire().await.unwrap(),
-        StateDomain::Conversations,
-    )
-    .await
-    .expect("bump conversations");
-    let second = bump_state_revision_sqlx(
-        &mut pool.acquire().await.unwrap(),
-        StateDomain::Conversations,
-    )
-    .await
-    .expect("bump conversations again");
+    let mut tx1 = crate::db::begin_immediate(&pool).await.expect("begin tx1");
+    let first = bump_state_revision_sqlx(&mut tx1, StateDomain::Conversations)
+        .await
+        .expect("bump conversations");
+    tx1.commit().await.expect("commit tx1");
+
+    let mut tx2 = crate::db::begin_immediate(&pool).await.expect("begin tx2");
+    let second = bump_state_revision_sqlx(&mut tx2, StateDomain::Conversations)
+        .await
+        .expect("bump conversations again");
+    tx2.commit().await.expect("commit tx2");
 
     assert_eq!(first, 1, "first bump moves the revision from 0 to 1");
     assert_eq!(second, 2, "second bump increments the existing row");
@@ -68,11 +67,13 @@ async fn repeated_operations_never_grow_the_table_past_one_row_per_domain() {
     let baseline = load_state_revisions_sqlx(&pool).await.unwrap();
 
     for _ in 0..25 {
+        let mut tx = crate::db::begin_immediate(&pool).await.expect("begin tx");
         for domain in StateDomain::ALL {
-            bump_state_revision_sqlx(&mut pool.acquire().await.unwrap(), domain)
+            bump_state_revision_sqlx(&mut tx, domain)
                 .await
                 .expect("bump domain");
         }
+        tx.commit().await.expect("commit tx");
     }
 
     let domain_rows = count_rows(&pool).await;
@@ -86,9 +87,13 @@ async fn repeated_operations_never_grow_the_table_past_one_row_per_domain() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rolled_back_bump_never_advances_the_revision() {
     let pool = create_test_pool().await;
-    bump_state_revision_sqlx(&mut pool.acquire().await.unwrap(), StateDomain::Accounts)
+    let mut seed_tx = crate::db::begin_immediate(&pool)
+        .await
+        .expect("begin seed tx");
+    bump_state_revision_sqlx(&mut seed_tx, StateDomain::Accounts)
         .await
         .expect("seed bump");
+    seed_tx.commit().await.expect("commit seed tx");
 
     let mut tx = crate::db::begin_immediate(&pool).await.expect("begin tx");
     bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)

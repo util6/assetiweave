@@ -3,7 +3,7 @@ use crate::domain::{
 };
 use crate::store::{StoreError, StoreResult};
 use chrono::Utc;
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::SqlitePool;
 
 use super::{
     codec::{decode_json_app, encode_enum_app, encode_json_app},
@@ -219,12 +219,15 @@ pub async fn persist_source_scan_result_sqlx(
     tx.commit().await.map_err(StoreError::external)
 }
 
-async fn upsert_source_tx(tx: &mut Transaction<'_, Sqlite>, source: &Source) -> StoreResult<bool> {
+async fn upsert_source_tx(
+    conn: &mut sqlx::SqliteConnection,
+    source: &Source,
+) -> StoreResult<bool> {
     // Adding / updating / scanning a skill source is a `skills` write; only bump when
     // persisted fields actually changed so idempotent normalization stays write-free.
     let existing = sqlx::query_as::<_, SourceRow>(sql::LOAD_SOURCE)
         .bind(&source.id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(StoreError::external)?
         .map(Source::try_from)
@@ -257,7 +260,7 @@ async fn upsert_source_tx(tx: &mut Transaction<'_, Sqlite>, source: &Source) -> 
         .bind(&source.last_scan_status)
         .bind(&now)
         .bind(&now)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(true)

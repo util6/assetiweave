@@ -13,7 +13,6 @@
 
 use std::collections::HashMap;
 
-use sqlx::{Sqlite, Transaction};
 
 use crate::domain::resolve_turn_started_at;
 use crate::domain::triad::{merge_turn_triad, split_normalized_turn, TriadPart, TurnProcess};
@@ -278,11 +277,11 @@ pub(crate) struct ExistingTurnSnapshot {
 }
 
 pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
     session_id: &str,
 ) -> StoreResult<(Option<String>, Vec<ExistingTurnSnapshot>)> {
-    load_existing_session_snapshot_with_conn(tx, kind, session_id).await
+    load_existing_session_snapshot_with_conn(conn, kind, session_id).await
 }
 
 pub(crate) async fn load_existing_session_snapshot_with_conn(

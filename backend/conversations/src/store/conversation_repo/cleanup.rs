@@ -203,7 +203,7 @@ pub async fn conversation_cleanup_tombstone_exists_sqlx(
 }
 
 pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
     external_id: &str,
 ) -> StoreResult<bool> {
@@ -217,7 +217,7 @@ pub(super) async fn conversation_cleanup_tombstone_exists_sqlx_tx(
     )
     .bind(source_id)
     .bind(external_id)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *conn)
     .await
     .map_err(StoreError::external)
 }

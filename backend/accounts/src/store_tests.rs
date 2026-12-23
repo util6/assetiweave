@@ -327,10 +327,16 @@ async fn web_sync_source_rebind_hook_rebinds_rows_and_bumps_accounts_exactly_onc
         .collect();
 
     let mut tx = begin_immediate(&pool).await.expect("begin");
-    WebSyncSourceRebindHook
+    let domain = WebSyncSourceRebindHook
         .on_chatgpt_sources_rebound(&mut tx, &old_source_ids, "chatgpt-web-export")
         .await
         .expect("rebind web sync source ids");
+    assert_eq!(domain, Some(StateDomain::Accounts));
+    if let Some(domain) = domain {
+        bump_state_revision_sqlx(&mut tx, domain)
+            .await
+            .expect("bump accounts");
+    }
     tx.commit().await.expect("commit");
 
     let rebound = load_web_sync_config_sqlx(&pool, "acc-rebind")
@@ -347,12 +353,13 @@ async fn web_sync_source_rebind_hook_rebinds_rows_and_bumps_accounts_exactly_onc
         "rebinding existing rows bumps accounts exactly once"
     );
 
-    // A second pass that matches nothing must not bump the revision again.
+    // A second pass that matches nothing must return None and leave the revision untouched.
     let mut tx = begin_immediate(&pool).await.expect("begin");
-    WebSyncSourceRebindHook
+    let domain = WebSyncSourceRebindHook
         .on_chatgpt_sources_rebound(&mut tx, &old_source_ids, "chatgpt-web-export")
         .await
         .expect("no-op rebind");
+    assert_eq!(domain, None);
     tx.commit().await.expect("commit");
     assert_eq!(
         load_state_revisions_sqlx(&pool)

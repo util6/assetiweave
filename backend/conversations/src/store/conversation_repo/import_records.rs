@@ -186,7 +186,7 @@ impl RecentConversationSessionRecordRow {
 ///
 /// 没有落库令牌（首次导入、或上次失败未推进水线）一律视为已变化，保证失败可重试。
 pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     session: &ConversationSession,
 ) -> StoreResult<bool> {
     let Some(discovered) = session.source_fingerprint.as_deref() else {
@@ -201,7 +201,7 @@ pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
     )
     .bind(&session.source_id)
     .bind(&session.external_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -209,7 +209,7 @@ pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
 }
 
 pub(crate) async fn upsert_conversation_session_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     session: &ConversationSession,
 ) -> StoreResult<()> {
     use crate::domain::id::{parse_canonical_session_id_parts, split_session_id_for_storage};
@@ -272,7 +272,7 @@ pub(crate) async fn upsert_conversation_session_sqlx_tx(
     .bind(&session.execution_origin)
     .bind(&session.execution_purpose)
     .bind(if session.user_visible { 1_i64 } else { 0_i64 })
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -288,7 +288,7 @@ pub(crate) async fn upsert_conversation_session_sqlx_tx(
         )
         .bind(session_id.as_slice())
         .bind(&session.id)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     }

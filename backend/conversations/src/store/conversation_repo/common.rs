@@ -386,7 +386,7 @@ pub(super) fn derive_session_last_cwd(
 }
 
 pub(crate) async fn update_conversation_session_last_cwd_sqlx_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     session_id: &str,
     last_cwd: Option<&str>,
 ) -> StoreResult<()> {
@@ -397,7 +397,7 @@ pub(crate) async fn update_conversation_session_last_cwd_sqlx_tx(
     sqlx::query("UPDATE conversation_sessions SET last_cwd = ?1 WHERE session_id = ?2")
         .bind(last_cwd)
         .bind(sid_bytes.as_slice())
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(())
