@@ -56,6 +56,7 @@ async fn seed_device(home: &Path, source_id: &str, ext_id: &str, keyword: &str) 
         .await
         .unwrap();
     service
+        .conversation_search()
         .rebuild_conversation_search_index()
         .await
         .expect("build tantivy index");

@@ -18,6 +18,7 @@ impl<'a> MemoryOperations<'a> {
     pub async fn get_recent_snapshot(&self, params: MemoryRecentQueryParams) -> Result<Value> {
         let (view, md) = self
             .app_service
+            .memory()
             .query_recent_memory_markdown_and_snapshot(params)
             .await
             .context("failed to query recent memory snapshot")?;
@@ -33,6 +34,7 @@ impl<'a> MemoryOperations<'a> {
     pub async fn get_project(&self, project_path: String) -> Result<Value> {
         let view = self
             .app_service
+            .memory()
             .get_project_memory_markdown_view(&project_path)
             .await
             .context("failed to get project memory markdown")?;
@@ -48,6 +50,7 @@ impl<'a> MemoryOperations<'a> {
             };
             let state = self
                 .app_service
+                .memory()
                 .get_project_memory_state(&slug)
                 .await
                 .context("failed to get project memory state")?;
@@ -55,6 +58,7 @@ impl<'a> MemoryOperations<'a> {
         } else {
             let state = self
                 .app_service
+                .memory()
                 .query_recent_memory_state(MemoryRecentQueryParams::default())
                 .await
                 .context("failed to get recent memory state")?;
@@ -69,6 +73,7 @@ impl<'a> MemoryOperations<'a> {
     ) -> Result<MemoryCommitResult> {
         let result = self
             .app_service
+            .memory()
             .commit_memory_topic_evolution_with_scanned_to_turn(payload, scanned_to_turn)
             .await
             .context("failed to commit memory topic evolution")?;
@@ -83,6 +88,7 @@ impl<'a> MemoryOperations<'a> {
     ) -> Result<MemoryTreeNode> {
         let node = self
             .app_service
+            .memory()
             .update_memory_node_status(node_id, status, project_slug, None)
             .await
             .context("failed to update memory node status")?;
@@ -91,6 +97,7 @@ impl<'a> MemoryOperations<'a> {
 
     pub async fn record_last_sync(&self, receipt: &LastSyncReceipt) -> Result<()> {
         self.app_service
+            .memory()
             .record_memory_last_sync(receipt)
             .await
             .context("failed to record memory last sync receipt")?;
@@ -104,7 +111,12 @@ impl<'a> MemoryOperations<'a> {
         }
         let params =
             asset_service::conversations::ConversationOutlineParams::new(trimmed.to_string());
-        if let Ok(outline) = self.app_service.get_conversation_outline(params).await {
+        if let Ok(outline) = self
+            .app_service
+            .conversations()
+            .get_conversation_outline(params)
+            .await
+        {
             match outline {
                 asset_service::conversations::ConversationOutline::Session(s) => {
                     return s.session_id
@@ -119,6 +131,7 @@ impl<'a> MemoryOperations<'a> {
     pub async fn check_watermark(&self, project: &str, session_id: &str) -> Result<Value> {
         let turn = self
             .app_service
+            .memory()
             .check_memory_session_watermark(project, session_id)
             .await
             .context("failed to check memory session watermark")?;
@@ -137,6 +150,7 @@ impl<'a> MemoryOperations<'a> {
         turn: u32,
     ) -> Result<Value> {
         self.app_service
+            .memory()
             .advance_memory_session_watermark(project, session_id, turn)
             .await
             .context("failed to advance memory session watermark")?;
@@ -150,6 +164,7 @@ impl<'a> MemoryOperations<'a> {
 
     pub async fn reset_watermarks(&self, project: Option<&str>) -> Result<Value> {
         self.app_service
+            .memory()
             .reset_memory_watermarks(project)
             .await
             .context("failed to reset memory watermarks")?;

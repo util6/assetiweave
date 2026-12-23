@@ -90,6 +90,7 @@ async fn boot(temp: &TempHome) -> Bridge {
         .expect("bootstrap runtime");
     let service = AppService::from_runtime(&runtime);
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: gemini_web_package_dir().to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -102,6 +103,7 @@ async fn boot(temp: &TempHome) -> Bridge {
         .await
         .expect("register gemini-web package");
     service
+        .conversations()
         .set_conversation_adapter_enabled("gemini-web", true)
         .await
         .expect("enable gemini-web plugin");
@@ -530,6 +532,7 @@ async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() 
     // 全文检索命中。
     let hits = bridge
         .service
+        .conversations()
         .search_conversation_records(ConversationSearchParams {
             record_kind: Some("web".to_string()),
             adapter_id: None,
@@ -1064,6 +1067,7 @@ async fn multi_batch_ingest_counts_only_current_batch_and_enforces_plugin_enable
     // 停用 gemini-web 插件后，ingest 不得越权自动建号。
     bridge
         .service
+        .conversations()
         .set_conversation_adapter_enabled("gemini-web", false)
         .await
         .expect("disable gemini-web");
@@ -1091,6 +1095,7 @@ async fn multi_batch_ingest_counts_only_current_batch_and_enforces_plugin_enable
     // 重新启用插件后，同一账号连续分两批回传各 1 条会话：第二批只报告 1 条（不重复累加第一批）。
     bridge
         .service
+        .conversations()
         .set_conversation_adapter_enabled("gemini-web", true)
         .await
         .expect("enable gemini-web");
@@ -1603,6 +1608,7 @@ process.exit(0);
     ] {
         let hits = bridge
             .service
+            .conversations()
             .search_conversation_records(ConversationSearchParams {
                 record_kind: Some("web".to_string()),
                 adapter_id: None,

@@ -214,6 +214,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn register_fixture(service: &AppService, package_dir: &Path) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -230,6 +231,7 @@ async fn register_fixture(service: &AppService, package_dir: &Path) {
 async fn upsert_source(service: &AppService, source_id: &str, location: &Path) {
     let now = "2026-01-01T00:00:00Z".to_string();
     service
+        .conversations()
         .save_conversation_stream(&ConversationStream {
             id: source_id.to_string(),
             adapter_id: ADAPTER_ID.to_string(),
@@ -246,6 +248,7 @@ async fn upsert_source(service: &AppService, source_id: &str, location: &Path) {
 
 async fn sync(service: &AppService, source_id: &str, mode: ConversationSyncMode) {
     service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: Some(source_id.to_string()),
             adapter_id: None,
@@ -269,6 +272,7 @@ async fn synced_adapter_hash(service: &AppService, source_id: &str) -> Option<St
 
 async fn current_runtime_hash(service: &AppService) -> String {
     let adapter = service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters")
@@ -473,6 +477,7 @@ async fn common_policy_edit_reparses_even_when_the_package_ships_its_own_copy() 
     upsert_source(&service, source_id, &source_dir).await;
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter(ADAPTER_ID)
         .await
         .expect("load promoted package")

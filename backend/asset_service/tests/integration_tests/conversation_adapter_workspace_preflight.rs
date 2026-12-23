@@ -224,6 +224,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
 
     write_package(&source, package_id, "gate", "1.0.0", &probe_script(1));
     let installed = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, false, true))
         .await
         .expect("install the first revision");
@@ -264,6 +265,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
     let snapshots_before = snapshot_dirs(&home.package_root(package_id));
     let db_before = db_fingerprint(&home.home());
     let error = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, false, true))
         .await
         .expect_err("a changed package that keeps its version must be rejected");
@@ -286,6 +288,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
     // 版本倒退：必须报错拒绝，而不是静默跳过。
     write_package(&source, package_id, "gate", "0.9.0", &probe_script(3));
     let downgrade = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, false, true))
         .await
         .expect_err("a downgrade must be rejected");
@@ -297,6 +300,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
     );
 
     let active = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter("gate")
         .await
         .expect("load active package")
@@ -306,6 +310,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
     // 正常迭代：旧同包快照被清理，受管 <adapter_id> 内容与源一致。
     write_package(&source, package_id, "gate", "1.1.0", &probe_script(4));
     let upgraded = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, false, true))
         .await
         .expect("a bumped version upgrades");
@@ -383,6 +388,7 @@ async fn incomplete_packages_are_rejected_before_any_write_even_in_dry_run() {
             let managed_before = tree_snapshot(&home.adapter_root());
             let db_before = db_fingerprint(&home.home());
             let error = service
+                .conversations()
                 .upgrade_conversation_adapter_workspace(upgrade_params(
                     Some(&source),
                     false,
@@ -429,6 +435,7 @@ async fn new_adapters_need_confirmation_and_dry_runs_stay_read_only() {
     let managed_before = tree_snapshot(&home.adapter_root());
     let db_before = db_fingerprint(&home.home());
     let error = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, false, false))
         .await
         .expect_err("a new adapter must not install without --yes");
@@ -443,6 +450,7 @@ async fn new_adapters_need_confirmation_and_dry_runs_stay_read_only() {
 
     // --dry-run 只预览：零写盘、零写库，但给出完整预检信息。
     let preview = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, true, false))
         .await
         .expect("dry-run preview of a new adapter");
@@ -470,6 +478,7 @@ async fn new_adapters_need_confirmation_and_dry_runs_stay_read_only() {
 
     // 传 --yes 后原子安装。
     let installed = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(Some(&source), false, false, true))
         .await
         .expect("install the new adapter");
@@ -479,6 +488,7 @@ async fn new_adapters_need_confirmation_and_dry_runs_stay_read_only() {
     let snapshot = PathBuf::from(item["snapshot_path"].as_str().expect("snapshot path"));
     assert!(snapshot.is_dir(), "an immutable snapshot must exist");
     assert!(service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters")
@@ -530,6 +540,7 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
 
     std::env::set_current_dir(home.root.join("repo")).expect("enter repo");
     service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(None, true, false, false))
         .await
         .expect("initial developer install");
@@ -541,6 +552,7 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
     let managed_before = tree_snapshot(&home.adapter_root());
     let db_before = db_fingerprint(&home.home());
     let err = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(None, true, true, false))
         .await
         .expect_err("repo common edit without version bump must be caught in dry-run");
@@ -569,6 +581,7 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
     );
 
     let batch_err = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(None, true, false, false))
         .await
         .expect_err("failing probe on beta-dev must abort the entire developer batch");
@@ -615,6 +628,7 @@ async fn explicit_source_dir_replaces_the_ancestor_probe() {
 
     // 仅靠 ancestors 探测：找不到，必须明确失败而不是去猜。
     let probe_error = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,
@@ -628,6 +642,7 @@ async fn explicit_source_dir_replaces_the_ancestor_probe() {
 
     // 显式源目录：跳过探测，按该 checkout 的全部适配器升级。
     let upgraded = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: Some(checkout.to_string_lossy().to_string()),
@@ -652,6 +667,7 @@ async fn explicit_source_dir_replaces_the_ancestor_probe() {
 
     // 源目录不存在时给出可理解的校验错误，而不是静默回退到探测。
     let missing = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: Some(home.root.join("nope").to_string_lossy().to_string()),

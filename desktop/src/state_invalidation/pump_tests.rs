@@ -341,6 +341,7 @@ async fn cross_process_adapter_toggle_emits_adapters_invalidation() {
 
     let writer_service = AppService::from_runtime(&harness.writer);
     writer_service
+        .conversations()
         .set_conversation_adapter_enabled("codex", true)
         .await
         .expect("enable adapter in second service");

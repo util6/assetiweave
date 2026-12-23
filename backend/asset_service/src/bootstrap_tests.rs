@@ -145,6 +145,7 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     );
     let service = crate::AppService::from_runtime(&runtime);
     let error = service
+        .conversations()
         .ensure_conversation_adapter_package_runtime_ready(&first)
         .await
         .expect_err("an untrusted adapter must not be allowed to run");

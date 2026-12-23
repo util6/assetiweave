@@ -165,6 +165,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn register_fixture(service: &AppService, package_dir: &Path) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -181,6 +182,7 @@ async fn register_fixture(service: &AppService, package_dir: &Path) {
 async fn seed_source(service: &AppService, package_dir: &Path) {
     let now = "2026-01-01T00:00:00Z".to_string();
     service
+        .conversations()
         .save_conversation_stream(&ConversationStream {
             id: SOURCE_ID.to_string(),
             adapter_id: ADAPTER_ID.to_string(),
@@ -197,6 +199,7 @@ async fn seed_source(service: &AppService, package_dir: &Path) {
 
 async fn sync_full(service: &AppService) -> serde_json::Value {
     service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: Some(SOURCE_ID.to_string()),
             adapter_id: None,
@@ -210,6 +213,7 @@ async fn sync_full(service: &AppService) -> serde_json::Value {
 
 async fn history_len(service: &AppService) -> usize {
     service
+        .conversations()
         .list_conversation_sessions(ConversationSessionListParams {
             adapter_id: None,
             source_id: Some(SOURCE_ID.to_string()),
@@ -232,6 +236,7 @@ async fn history_len(service: &AppService) -> usize {
 
 async fn adapter_enabled(service: &AppService, adapter_id: &str) -> bool {
     service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters")
@@ -264,6 +269,7 @@ async fn cross_process_toggle_updates_listing_and_sync_without_restart() {
     // the resident reader sees it immediately without a restart.
     let writer = open_service(temp.db_path()).await;
     writer
+        .conversations()
         .set_conversation_adapter_enabled(PACKAGE_ID, false)
         .await
         .expect("disable via writer");
@@ -280,6 +286,7 @@ async fn cross_process_toggle_updates_listing_and_sync_without_restart() {
     // Re-enable via another independent instance: sync resumes immediately.
     let writer = open_service(temp.db_path()).await;
     writer
+        .conversations()
         .set_conversation_adapter_enabled(PACKAGE_ID, true)
         .await
         .expect("enable via writer");
@@ -328,6 +335,7 @@ async fn one_time_initialization_imports_legacy_or_seeds_once_and_never_resurrec
 
     // Disabling must survive a restart: the marker forbids re-seeding from SQLite adapters.
     restarted
+        .conversations()
         .set_conversation_adapter_enabled(PACKAGE_ID, false)
         .await
         .expect("disable fixture");
@@ -403,6 +411,7 @@ async fn corrupt_plugin_directory_is_an_unavailable_skip_without_touching_the_de
     );
     assert_eq!(history_len(&service).await, 1);
     let installed_dir = service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters")

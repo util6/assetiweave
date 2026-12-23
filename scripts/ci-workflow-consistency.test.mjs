@@ -656,6 +656,16 @@ test("every scripts/check-*.mjs guard is wired into an active npm script or CI w
     [],
     `unwired guard script(s) found (wire into package.json guards:test / check:boundaries / ci.yml): ${unwired.join(", ")}`,
   );
+
+  const guardsTest = packageJson.scripts["guards:test"] ?? "";
+  assert.ok(
+    guardsTest.includes("scripts/check-asset-service-delegates.test.mjs"),
+    "guards:test must run scripts/check-asset-service-delegates.test.mjs",
+  );
+  assert.ok(
+    guardsTest.includes("node scripts/check-asset-service-delegates.mjs"),
+    "guards:test must execute node scripts/check-asset-service-delegates.mjs",
+  );
 });
 
 test("static guard allowlists contain no dead repository paths", async () => {

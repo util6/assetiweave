@@ -204,6 +204,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn install(service: &AppService, fixture: &Fixture) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: fixture.dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -217,6 +218,7 @@ async fn install(service: &AppService, fixture: &Fixture) {
         .expect("register local package");
     let now = "2026-01-01T00:00:00Z".to_string();
     service
+        .conversations()
         .save_conversation_stream(&ConversationStream {
             id: fixture.source_id.clone(),
             adapter_id: fixture.adapter_id.clone(),
@@ -233,6 +235,7 @@ async fn install(service: &AppService, fixture: &Fixture) {
 
 async fn sync_all(service: &AppService) -> serde_json::Value {
     service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: None,
             adapter_id: None,
@@ -246,6 +249,7 @@ async fn sync_all(service: &AppService) -> serde_json::Value {
 
 async fn history_len(service: &AppService, source_id: &str) -> usize {
     service
+        .conversations()
         .list_conversation_sessions(ConversationSessionListParams {
             adapter_id: None,
             source_id: Some(source_id.to_string()),
@@ -287,6 +291,7 @@ async fn conversations_revision(service: &AppService) -> i64 {
 /// The managed directory the package was installed into (not the source dir).
 async fn installed_dir(service: &AppService, adapter_id: &str) -> PathBuf {
     service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters")
@@ -321,6 +326,7 @@ async fn no_installed_plugins_when_nothing_is_installed() {
     let service = open_service(temp.db_path()).await;
     assert!(
         service
+            .conversations()
             .list_conversation_adapters()
             .await
             .expect("list adapters")
@@ -344,6 +350,7 @@ async fn no_enabled_plugins_when_the_declaration_is_empty() {
     install(&service, &fixture).await;
     // Declarative disable: the installed plugin is no longer enabled.
     service
+        .conversations()
         .set_conversation_adapter_enabled(&fixture.adapter_id, false)
         .await
         .expect("disable plugin");
@@ -442,6 +449,7 @@ async fn explicit_missing_target_is_still_not_found() {
     install(&service, &fixture).await;
 
     let by_adapter = service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: None,
             adapter_id: Some("does-not-exist".to_string()),
@@ -458,6 +466,7 @@ async fn explicit_missing_target_is_still_not_found() {
     );
 
     let by_source = service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: Some("does-not-exist-source".to_string()),
             adapter_id: None,
@@ -482,11 +491,13 @@ async fn web_sync_is_not_masked_by_enabled_session_plugins() {
     install(&service, &session).await;
     install(&service, &web).await;
     service
+        .conversations()
         .set_conversation_adapter_enabled(&web.adapter_id, false)
         .await
         .expect("disable web plugin while keeping session plugin enabled");
 
     let result = service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: None,
             adapter_id: None,
@@ -515,11 +526,13 @@ async fn filtered_adapter_sync_reports_no_enabled_plugins_even_if_another_adapte
     install(&service, &enabled_fixture).await;
     install(&service, &disabled_fixture).await;
     service
+        .conversations()
         .set_conversation_adapter_enabled(&disabled_fixture.adapter_id, false)
         .await
         .expect("disable target adapter");
 
     let result = service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: None,
             adapter_id: Some(disabled_fixture.adapter_id.clone()),

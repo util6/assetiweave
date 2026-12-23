@@ -197,6 +197,7 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
 
     let service = open_service(temp.root().join("app.db")).await;
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -213,10 +214,12 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
     let source_a = "common-policy-source-a";
     let source_a_record = source(source_a, adapter_id, &source_dir);
     service
+        .conversations()
         .save_conversation_stream(&source_a_record.clone())
         .await
         .expect("upsert source a");
     service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: Some(source_a.to_string()),
             adapter_id: None,
@@ -255,11 +258,13 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
     // 这里只留一个空数据流，下一轮 full sync 会把已有会话按外部策略重新投影。
     fs::write(&marker, "empty").expect("write empty marker");
     service
+        .conversations()
         .save_conversation_stream(&source("common-policy-source-b", adapter_id, &source_dir))
         .await
         .expect("upsert source b");
 
     service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: None,
             adapter_id: None,
@@ -286,6 +291,7 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
     .expect("load persisted session id");
 
     let detail = service
+        .conversations()
         .get_conversation_session(ConversationSessionGetParams {
             session_id,
             roles: None,

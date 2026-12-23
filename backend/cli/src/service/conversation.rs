@@ -33,6 +33,7 @@ impl<'a> ConversationOperations<'a> {
         };
         let result = self
             .app_service
+            .conversations()
             .inspect_conversation_adapter_package(params)
             .await
             .context("failed to inspect conversation adapter")?;
@@ -55,6 +56,7 @@ impl<'a> ConversationOperations<'a> {
         let is_tty = std::io::stderr().is_terminal();
         let result = self
             .app_service
+            .conversations()
             .sync_conversations_with_progress(
                 params,
                 move |completed, total, current_detail, _completed_adapters| {
@@ -91,6 +93,7 @@ impl<'a> ConversationOperations<'a> {
         };
         let result = self
             .app_service
+            .conversations()
             .audit_conversation_data(params)
             .await
             .context("failed to audit conversation data")?;
@@ -99,6 +102,7 @@ impl<'a> ConversationOperations<'a> {
         // 活跃代体积与索引根目录实占，否则空间泄漏在 CLI 侧完全不可见。
         if let Ok(status) = self
             .app_service
+            .conversation_search()
             .get_conversation_search_index_status()
             .await
         {
@@ -164,6 +168,7 @@ impl<'a> ConversationOperations<'a> {
             offset: Some(args.offset),
         };
         self.app_service
+            .conversations()
             .list_conversation_cleanup_candidates(params)
             .await
             .context("failed to list conversation cleanup candidates")
@@ -184,6 +189,7 @@ impl<'a> ConversationOperations<'a> {
             force_referenced: args.force_referenced,
         };
         self.app_service
+            .conversations()
             .cleanup_conversations(params)
             .await
             .context("failed to clean up conversation data")
@@ -201,9 +207,11 @@ impl<'a> ConversationOperations<'a> {
         };
         let handle = self
             .app_service
+            .conversations()
             .start_conversation_database_merge_task(params)
             .context("failed to start conversation database merge task")?;
         self.app_service
+            .conversations()
             .wait_conversation_database_merge_task(&handle)
             .await
             .context("failed to merge conversation database")
@@ -226,6 +234,7 @@ impl<'a> ConversationOperations<'a> {
         };
         let result = self
             .app_service
+            .conversations()
             .repair_conversation_data(params)
             .await
             .context("failed to repair conversation data")?;
@@ -245,6 +254,7 @@ impl<'a> ConversationOperations<'a> {
         };
         let result = self
             .app_service
+            .conversations()
             .rollback_conversation_data(params)
             .await
             .context("failed to rollback conversation data")?;
@@ -265,6 +275,7 @@ impl<'a> ConversationOperations<'a> {
         };
         let outline = self
             .app_service
+            .conversations()
             .get_conversation_outline(params)
             .await
             .context("failed to get conversation outline")?;
@@ -279,6 +290,7 @@ impl<'a> ConversationOperations<'a> {
     ) -> Result<Value> {
         let outline = self
             .app_service
+            .conversations()
             .get_conversation_outlines_with_layer(&ids, detail_level, layer)
             .await
             .context("failed to get conversation outline")?;
@@ -289,6 +301,7 @@ impl<'a> ConversationOperations<'a> {
         let params = ConversationCardGetParams { card_id };
         let card = self
             .app_service
+            .conversations()
             .get_conversation_card(params)
             .await
             .context("failed to get conversation card")?;
@@ -301,6 +314,7 @@ impl<'a> ConversationOperations<'a> {
     ) -> Result<Value> {
         let result = self
             .app_service
+            .conversations()
             .upgrade_conversation_adapter_workspace(params)
             .await
             .context("failed to upgrade conversation adapter workspace")?;
@@ -314,6 +328,7 @@ impl<'a> ConversationOperations<'a> {
         yes: bool,
     ) -> Result<Value> {
         self.app_service
+            .conversations()
             .unregister_conversation_adapter(
                 asset_service::conversations::ConversationAdapterUnregisterParams {
                     adapter_id,
@@ -336,6 +351,7 @@ impl<'a> ConversationOperations<'a> {
         enabled: bool,
     ) -> Result<asset_service::conversations::ConversationAdapterEnablement> {
         self.app_service
+            .conversations()
             .set_conversation_adapter_enabled(&adapter_id, enabled)
             .await
             .context("failed to update conversation adapter enablement")
@@ -384,6 +400,7 @@ impl CliService {
             search_options: None,
         };
         self.app_service
+            .conversations()
             .search_conversation_records(params)
             .await
             .context("failed to search conversation records")
@@ -420,6 +437,7 @@ impl CliService {
         if !args.unprocessed {
             return self
                 .app_service
+                .conversations()
                 .list_conversation_sessions(base_params)
                 .await
                 .context("failed to list conversation sessions");
@@ -427,6 +445,7 @@ impl CliService {
 
         // 未处理过滤与分页顺序由后端统一收口（过滤在分页之前完成）。
         self.app_service
+            .memory()
             .list_unprocessed_conversation_sessions(
                 asset_service::memory::UnprocessedSessionScanParams {
                     list: base_params,
@@ -442,6 +461,7 @@ impl CliService {
         &self,
     ) -> Result<Vec<asset_service::conversations::ConversationAdapter>> {
         self.app_service
+            .conversations()
             .list_conversation_adapters()
             .await
             .context("failed to list conversation adapters")
@@ -495,6 +515,7 @@ impl CliService {
         let budget_ms = budget.as_millis() as u64;
         match self
             .app_service
+            .conversations()
             .sync_conversations_for_presync_with_budget(params, budget)
             .await
         {
@@ -509,6 +530,7 @@ impl CliService {
     /// CLI 只做转发，绝不直接读 SQLite。
     pub async fn conversation_last_sync_at(&self, adapter: Option<&str>) -> Result<Option<String>> {
         self.app_service
+            .conversations()
             .conversation_last_sync_at(adapter)
             .await
             .context("failed to read the last conversation sync time")

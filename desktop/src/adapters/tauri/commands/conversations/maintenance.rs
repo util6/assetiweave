@@ -89,6 +89,7 @@ fn start_conversation_data_maintenance_background(
                 tauri::async_runtime::block_on(async {
                     if let Some(params) = repair_params {
                         service
+                            .conversations()
                             .repair_conversation_data_with_progress_and_cancellation(
                                 params,
                                 Some(&cancellation),
@@ -97,6 +98,7 @@ fn start_conversation_data_maintenance_background(
                             .await
                     } else {
                         service
+                            .conversations()
                             .audit_conversation_data_with_progress_and_cancellation(
                                 audit_params,
                                 Some(&cancellation),
@@ -202,6 +204,7 @@ pub(crate) async fn rollback_conversation_data(
     params: ConversationDataRollbackParams,
 ) -> RuntimeAppResult<Value> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .rollback_conversation_data(params)
         .await
 }

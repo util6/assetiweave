@@ -146,6 +146,7 @@ async fn memory_recall_mcp_call(
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
     let session = service
+        .memory()
         .get_memory_recall_session(MemoryRecallSessionGetParams {
             session_id: recall_session_id.to_string(),
         })
@@ -160,6 +161,7 @@ async fn memory_recall_mcp_call(
     let value = match name {
         "memory_recall_search" => serde_json::to_value(
             service
+                .memory()
                 .search_memory_recall(MemoryRecallSearchParams {
                     query: string("query").ok_or_else(|| "missing Recall query".to_string())?,
                     scope: session.scope.clone(),
@@ -194,6 +196,7 @@ async fn memory_recall_mcp_call(
                 block_id,
             };
             let block = service
+                .memory()
                 .load_memory_recall_block(&session.scope, &reference)
                 .await
                 .map_err(|error| error.view().message)?;

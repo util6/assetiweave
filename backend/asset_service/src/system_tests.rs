@@ -149,6 +149,7 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
         .expect("open application service");
     // #346: doctor derives runtime requirements from declared/enabled plugins.
     service
+        .conversations()
         .set_conversation_adapter_enabled("codex", true)
         .await
         .expect("declare codex plugin enabled");

@@ -11,7 +11,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationSyncParams,
-        ServiceAsync => |service, params| service.sync_conversations(params).await,
+        ServiceAsync => |service, params| service.conversations().sync_conversations(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
             param!("adapter_id", "Optional adapter identifier", ["adapterId"]),
@@ -29,7 +29,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationDataAuditParams,
-        ServiceAsync => |service, params| service.audit_conversation_data(params).await,
+        ServiceAsync => |service, params| service.conversations().audit_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
             param!("record_kind", "Optional conversation record kind", ["recordKind"]),
@@ -45,7 +45,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationDataRepairParams,
-        ServiceAsync => |service, params| service.repair_conversation_data(params).await,
+        ServiceAsync => |service, params| service.conversations().repair_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
             param!("record_kind", "Optional conversation record kind", ["recordKind"]),
@@ -63,7 +63,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationDataRollbackParams,
-        ServiceAsync => |service, params| service.rollback_conversation_data(params).await,
+        ServiceAsync => |service, params| service.conversations().rollback_conversation_data(params).await,
         &[
             param!("backup_path", "Verified database backup path", ["backupPath"]),
             param!("dry_run", "Preview rollback without replacing the database", ["dryRun"]),
@@ -79,7 +79,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationSessionListParams,
-        ServiceAsync => |service, params| service.list_conversation_sessions(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
             param!("source_id", "Optional source filter", ["sourceId"]),
@@ -97,7 +97,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationCommandProjectionParams,
-        ServiceAsync => |service, params| service.project_conversation_command_parts(params).await,
+        ServiceAsync => |service, params| service.conversations().project_conversation_command_parts(params).await,
         &[
             param!("adapter_id", "Source conversation adapter identifier", ["adapterId"]),
             param!("parts", "Stored raw command blocks to project"),
@@ -112,7 +112,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationSessionGetParams,
-        ServiceAsync => |service, params| service.get_conversation_session(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("roles", "Filter cards by roles or kinds", ["roles"]),
@@ -127,7 +127,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationSessionOutlineParams,
-        ServiceAsync => |service, params| service.get_conversation_session_outline(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_session_outline(params).await,
         &[param!("id", "Session, question, turn, or card identifier", ["anyId"])],
         Some("aiwc conversation session outline <any-id>")
     ),
@@ -139,7 +139,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationSessionExportParams,
-        ServiceAsync => |service, params| service.export_conversation_session(params).await,
+        ServiceAsync => |service, params| service.conversations().export_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
@@ -170,7 +170,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         true,
         asset_service::conversations::ConversationSessionGetParams,
-        ServiceAsync => |service, params| service.replay_conversation_session_projection(&params.session_id).await,
+        ServiceAsync => |service, params| service.conversations().replay_conversation_session_projection(&params.session_id).await,
         &[param!("session_id", "Session identifier", ["sessionId"])],
         None
     ),
@@ -182,7 +182,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationSessionListParams,
-        ServiceAsync => |service, params| service.list_web_record_sessions(params).await,
+        ServiceAsync => |service, params| service.conversations().list_web_record_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
             param!("source_id", "Optional source filter", ["sourceId"]),
@@ -200,7 +200,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationSessionGetParams,
-        ServiceAsync => |service, params| service.get_web_record_session(params).await,
+        ServiceAsync => |service, params| service.conversations().get_web_record_session(params).await,
         &[param!("session_id", "Web record identifier", ["sessionId"])],
         Some("aiwc conversation web-record get <record-id>")
     ),
@@ -212,7 +212,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationSessionExportParams,
-        ServiceAsync => |service, params| service.export_web_record_session(params).await,
+        ServiceAsync => |service, params| service.conversations().export_web_record_session(params).await,
         &[
             param!("session_id", "Web record identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
@@ -243,7 +243,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationTurnListParams,
-        ServiceAsync => |service, params| service.list_conversation_turns(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_turns(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("query", "Search query"),
@@ -260,7 +260,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationTurnGetParams,
-        ServiceAsync => |service, params| service.get_conversation_turn(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_turn(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         Some("aiwc conversation outline <turn-id>")
     ),
@@ -272,7 +272,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationBlockListParams,
-        ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_blocks(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         Some("aiwc conversation block list <question-id>")
     ),
@@ -284,7 +284,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationBlockGetParams,
-        ServiceAsync => |service, params| service.get_conversation_block(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_block(params).await,
         &[param!("block_id", "Block identifier", ["blockId"])],
         Some("aiwc conversation block get <block-id>")
     ),
@@ -311,7 +311,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSyncParams,
-        ServiceAsync => |service, params| service.sync_conversations(params).await,
+        ServiceAsync => |service, params| service.conversations().sync_conversations(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
             param!("adapter_id", "Optional adapter identifier", ["adapterId"]),
@@ -329,7 +329,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationDataAuditParams,
-        ServiceAsync => |service, params| service.audit_conversation_data(params).await,
+        ServiceAsync => |service, params| service.conversations().audit_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
             param!("record_kind", "Optional conversation record kind", ["recordKind"]),
@@ -345,7 +345,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationDataRepairParams,
-        ServiceAsync => |service, params| service.repair_conversation_data(params).await,
+        ServiceAsync => |service, params| service.conversations().repair_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
             param!("record_kind", "Optional conversation record kind", ["recordKind"]),
@@ -363,7 +363,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationDataRollbackParams,
-        ServiceAsync => |service, params| service.rollback_conversation_data(params).await,
+        ServiceAsync => |service, params| service.conversations().rollback_conversation_data(params).await,
         &[
             param!("backup_path", "Verified database backup path", ["backupPath"]),
             param!("dry_run", "Preview rollback without replacing the database", ["dryRun"]),
@@ -379,7 +379,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionListParams,
-        ServiceAsync => |service, params| service.list_conversation_sessions(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
             param!("source_id", "Optional source filter", ["sourceId"]),
@@ -397,7 +397,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationCommandProjectionParams,
-        ServiceAsync => |service, params| service.project_conversation_command_parts(params).await,
+        ServiceAsync => |service, params| service.conversations().project_conversation_command_parts(params).await,
         &[
             param!("adapter_id", "Source conversation adapter identifier", ["adapterId"]),
             param!("parts", "Stored raw command blocks to project"),
@@ -412,7 +412,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionGetParams,
-        ServiceAsync => |service, params| service.get_conversation_session(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("roles", "Filter cards by roles or kinds", ["roles"]),
@@ -427,7 +427,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionOutlineParams,
-        ServiceAsync => |service, params| service.get_conversation_session_outline(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_session_outline(params).await,
         &[param!("id", "Session, question, turn, or card identifier", ["anyId"])],
         None
     ),
@@ -439,7 +439,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionExportParams,
-        ServiceAsync => |service, params| service.export_conversation_session(params).await,
+        ServiceAsync => |service, params| service.conversations().export_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
@@ -470,7 +470,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionListParams,
-        ServiceAsync => |service, params| service.list_web_record_sessions(params).await,
+        ServiceAsync => |service, params| service.conversations().list_web_record_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
             param!("source_id", "Optional source filter", ["sourceId"]),
@@ -488,7 +488,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionGetParams,
-        ServiceAsync => |service, params| service.get_web_record_session(params).await,
+        ServiceAsync => |service, params| service.conversations().get_web_record_session(params).await,
         &[param!("session_id", "Web record identifier", ["sessionId"])],
         None
     ),
@@ -500,7 +500,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSessionExportParams,
-        ServiceAsync => |service, params| service.export_web_record_session(params).await,
+        ServiceAsync => |service, params| service.conversations().export_web_record_session(params).await,
         &[
             param!("session_id", "Web record identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
@@ -531,7 +531,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationTurnListParams,
-        ServiceAsync => |service, params| service.list_conversation_turns(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_turns(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("query", "Search query"),
@@ -548,7 +548,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationTurnGetParams,
-        ServiceAsync => |service, params| service.get_conversation_turn(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_turn(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         None
     ),
@@ -560,7 +560,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationBlockListParams,
-        ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_blocks(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         None
     ),
@@ -572,7 +572,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationBlockGetParams,
-        ServiceAsync => |service, params| service.get_conversation_block(params).await,
+        ServiceAsync => |service, params| service.conversations().get_conversation_block(params).await,
         &[param!("block_id", "Block identifier", ["blockId"])],
         None
     ),

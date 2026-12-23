@@ -20,7 +20,9 @@ fn start_model_pricing_sync(
     force: bool,
     models: Option<Vec<String>>,
 ) -> RuntimeAppResult<asset_core::tasks::task_view::TaskView> {
-    let handle = AppService::from_runtime(&runtime).start_model_pricing_sync(force, models)?;
+    let handle = AppService::from_runtime(&runtime)
+        .conversations()
+        .start_model_pricing_sync(force, models)?;
     let task_runtime = background_tasks
         .task_runtime()
         .ok_or_else(|| AppError::Conflict("TaskRuntime 未初始化".to_string()))?;
@@ -51,6 +53,7 @@ pub(crate) async fn get_model_pricing_status(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_model_pricing_status()
         .await
 }
@@ -60,6 +63,7 @@ pub(crate) async fn get_model_pricing_catalog(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<ModelPricingCatalogDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_model_pricing_catalog()
         .await
 }
@@ -69,6 +73,7 @@ pub(crate) async fn get_model_pricing_catalog_source(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<ModelPricingSourceDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_model_pricing_catalog_source()
         .await
 }
@@ -79,6 +84,7 @@ pub(crate) async fn set_model_pricing_catalog_source(
     source: String,
 ) -> RuntimeAppResult<ModelPricingSourceDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .set_model_pricing_catalog_source(source)
         .await
 }
@@ -88,6 +94,7 @@ pub(crate) async fn reset_model_pricing_catalog_source(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<ModelPricingSourceDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .reset_model_pricing_catalog_source()
         .await
 }
@@ -120,6 +127,7 @@ pub(crate) async fn set_model_pricing_exchange_rate(
     rate: f64,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .set_model_pricing_exchange_rate(rate)
         .await
 }
@@ -130,6 +138,7 @@ pub(crate) async fn save_model_price_entry(
     entry: ModelPriceEntryDto,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .save_model_price_entry(entry)
         .await
 }
@@ -141,6 +150,7 @@ pub(crate) async fn rebind_model_pricing_alias(
     target_model_id: Option<String>,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .rebind_model_pricing_alias(raw_model, target_model_id)
         .await
 }
@@ -152,6 +162,7 @@ pub(crate) async fn set_model_pricing_lock(
     locked: bool,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .set_model_pricing_lock(model_id, locked)
         .await
 }
@@ -164,6 +175,7 @@ pub(crate) async fn set_model_pricing_ignored(
     ignored: bool,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .set_model_pricing_ignored(raw_model, provider, ignored)
         .await
 }
@@ -173,6 +185,7 @@ pub(crate) async fn list_model_tags(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .list_model_tags()
         .await
 }
@@ -183,6 +196,7 @@ pub(crate) async fn upsert_model_tag(
     input: ModelTagUpsertInputDto,
 ) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .upsert_model_tag(input)
         .await
 }
@@ -193,6 +207,7 @@ pub(crate) async fn delete_model_tag(
     tag_id: String,
 ) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .delete_model_tag(tag_id)
         .await
 }
@@ -203,6 +218,7 @@ pub(crate) async fn reorder_model_tags(
     tag_ids: Vec<String>,
 ) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .reorder_model_tags(tag_ids)
         .await
 }
@@ -214,6 +230,7 @@ pub(crate) async fn set_model_tags(
     tag_ids: Vec<String>,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .set_model_tags(model_id, tag_ids)
         .await
 }

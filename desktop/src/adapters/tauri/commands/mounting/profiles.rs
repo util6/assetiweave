@@ -20,7 +20,9 @@ pub(crate) async fn list_profiles(
 pub(crate) fn list_target_profile_descriptors(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<TargetProfileDescriptor>> {
-    AppService::from_runtime(&state.runtime).list_target_profile_descriptors()
+    AppService::from_runtime(&state.runtime)
+        .skills()
+        .list_target_profile_descriptors()
 }
 
 #[tauri::command]
@@ -28,6 +30,7 @@ pub(crate) async fn refresh_target_profile_descriptors(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<TargetProfileDescriptor>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .refresh_target_profile_descriptors()
         .await
 }

@@ -175,6 +175,7 @@ async fn seed(home: &Path) -> Seeded {
         .topic_trees
         .insert("topic-1".to_string(), tree);
     service
+        .memory()
         .memory_storage()
         .write_project_state_atomic("demo-project", &memory_node_state)
         .expect("write memory state");

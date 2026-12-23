@@ -125,6 +125,7 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
         unexplored_siblings: vec![sib_1.clone(), sib_2.clone(), sib_3.clone()],
     };
     service
+        .memory()
         .commit_memory_topic_evolution_to(payload_init, &storage)
         .await
         .unwrap();
@@ -194,6 +195,7 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
         unexplored_siblings: vec![sub_sib_1],
     };
     service
+        .memory()
         .commit_memory_topic_evolution_to(payload_explore_s1, &storage)
         .await
         .unwrap();
@@ -262,6 +264,7 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
         unexplored_siblings: vec![],
     };
     service
+        .memory()
         .commit_memory_topic_evolution_to(payload_explore_s2, &storage)
         .await
         .unwrap();
@@ -337,6 +340,7 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
         updated_at: Utc::now().to_rfc3339(),
     };
     service
+        .memory()
         .commit_memory_topic_evolution_to(
             TopicEvolutionCommitPayload {
                 project_slug: project_slug.to_string(),
@@ -366,6 +370,7 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
         updated_at: Utc::now().to_rfc3339(),
     };
     service
+        .memory()
         .commit_memory_topic_evolution_to(
             TopicEvolutionCommitPayload {
                 project_slug: project_slug.to_string(),
@@ -415,6 +420,7 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
     };
 
     service
+        .memory()
         .commit_memory_topic_evolution_to(stale_commit, &storage)
         .await
         .unwrap();
@@ -481,6 +487,7 @@ async fn test_adv_multi_topic_evolution_coexistence() {
         };
 
         service
+            .memory()
             .commit_memory_topic_evolution_to(
                 TopicEvolutionCommitPayload {
                     project_slug: project_slug.to_string(),
@@ -519,6 +526,7 @@ async fn test_adv_multi_topic_evolution_coexistence() {
         unexplored_siblings: vec![],
     };
     service
+        .memory()
         .commit_memory_topic_evolution_to(db_advance, &storage)
         .await
         .unwrap();
@@ -586,6 +594,7 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
 
     // Run recent and project workflow
     let report = service
+        .memory()
         .run_recent_and_project_workflow(&storage)
         .await
         .unwrap();
@@ -606,6 +615,7 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
             updated_at: Utc::now().to_rfc3339(),
         };
         service
+            .memory()
             .commit_memory_topic_evolution_to(
                 TopicEvolutionCommitPayload {
                     project_slug: p.to_string(),
@@ -624,6 +634,7 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
 
     // Run workflow again to sync projections
     service
+        .memory()
         .run_recent_and_project_workflow(&storage)
         .await
         .unwrap();
@@ -764,6 +775,7 @@ async fn test_adv_utf8_multibyte_safety_stress_all_patterns() {
         };
 
         let commit_res = service
+            .memory()
             .commit_memory_topic_evolution_to(
                 TopicEvolutionCommitPayload {
                     project_slug: "utf8-project".to_string(),

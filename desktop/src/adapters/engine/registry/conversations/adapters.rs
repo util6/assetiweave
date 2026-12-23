@@ -11,7 +11,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_adapters().await,
+        ServiceAsync => |service, _params| service.conversations().list_conversation_adapters().await,
         &[],
         None
     ),
@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ExternalAdapterScaffoldParams,
-        Service => |service, params| service.scaffold_conversation_adapter(params),
+        Service => |service, params| service.conversations().scaffold_conversation_adapter(params),
         &[
             param!("directory", "Directory where scaffold files will be created"),
             param!("id", "Adapter identifier"),
@@ -43,7 +43,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ExternalAdapterValidateParams,
-        Service => |service, params| service.validate_conversation_adapter(params),
+        Service => |service, params| service.conversations().validate_conversation_adapter(params),
         &[param!("manifest_path", "Adapter manifest path", ["manifestPath"])],
         None
     ),
@@ -55,7 +55,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_adapter_runtime_statuses().await,
+        ServiceAsync => |service, _params| service.conversations().list_conversation_adapter_runtime_statuses().await,
         &[],
         None
     ),
@@ -67,7 +67,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ExternalAdapterRegisterParams,
-        ServiceAsync => |service, params| service.register_conversation_adapter(params).await,
+        ServiceAsync => |service, params| service.conversations().register_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
             param!("dry_run", "Preview without persisting", ["dryRun"]),
@@ -83,7 +83,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterUnregisterParams,
-        ServiceAsync => |service, params| service.unregister_conversation_adapter(params).await,
+        ServiceAsync => |service, params| service.conversations().unregister_conversation_adapter(params).await,
         &[
             param!("adapter_id", "Adapter identifier", ["adapterId"]),
             param!("dry_run", "Preview without unregistering", ["dryRun"]),
@@ -100,6 +100,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
+            .conversations()
             .set_conversation_adapter_enabled(&params.adapter_id, true)
             .await,
         &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
@@ -114,6 +115,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
+            .conversations()
             .set_conversation_adapter_enabled(&params.adapter_id, false)
             .await,
         &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
@@ -127,7 +129,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ExternalAdapterTryRunParams,
-        ServiceAsync => |service, params| service.try_run_conversation_adapter(params).await,
+        ServiceAsync => |service, params| service.conversations().try_run_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
             param!("method", "Adapter method to run"),
@@ -145,7 +147,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationScriptCatalogParams,
-        ServiceAsync => |service, params| service.list_conversation_script_catalog(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_script_catalog(params).await,
         &[param!(
             "catalog_url",
             "Optional catalog JSON URL or local path",
@@ -161,7 +163,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationScriptInstallParams,
-        ServiceAsync => |service, params| service.install_conversation_script(params).await,
+        ServiceAsync => |service, params| service.conversations().install_conversation_script(params).await,
         &[
             param!(
                 "catalog_url",
@@ -182,7 +184,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_adapters().await,
+        ServiceAsync => |service, _params| service.conversations().list_conversation_adapters().await,
         &[],
         None
     ),
@@ -194,7 +196,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ExternalAdapterScaffoldParams,
-        Service => |service, params| service.scaffold_conversation_adapter(params),
+        Service => |service, params| service.conversations().scaffold_conversation_adapter(params),
         &[
             param!("directory", "Directory where scaffold files will be created"),
             param!("id", "Adapter identifier"),
@@ -214,7 +216,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ExternalAdapterValidateParams,
-        Service => |service, params| service.validate_conversation_adapter(params),
+        Service => |service, params| service.conversations().validate_conversation_adapter(params),
         &[param!("manifest_path", "Adapter manifest path", ["manifestPath"])],
         None
     ),
@@ -226,7 +228,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_adapter_runtime_statuses().await,
+        ServiceAsync => |service, _params| service.conversations().list_conversation_adapter_runtime_statuses().await,
         &[],
         None
     ),
@@ -238,7 +240,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ExternalAdapterRegisterParams,
-        ServiceAsync => |service, params| service.register_conversation_adapter(params).await,
+        ServiceAsync => |service, params| service.conversations().register_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
             param!("dry_run", "Preview without persisting", ["dryRun"]),
@@ -254,7 +256,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterUnregisterParams,
-        ServiceAsync => |service, params| service.unregister_conversation_adapter(params).await,
+        ServiceAsync => |service, params| service.conversations().unregister_conversation_adapter(params).await,
         &[
             param!("adapter_id", "Adapter identifier", ["adapterId"]),
             param!("dry_run", "Preview without unregistering", ["dryRun"]),
@@ -270,7 +272,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ExternalAdapterTryRunParams,
-        ServiceAsync => |service, params| service.try_run_conversation_adapter(params).await,
+        ServiceAsync => |service, params| service.conversations().try_run_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
             param!("method", "Adapter method to run"),
@@ -289,6 +291,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
+            .conversations()
             .set_conversation_adapter_enabled(&params.adapter_id, true)
             .await,
         &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
@@ -303,6 +306,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
+            .conversations()
             .set_conversation_adapter_enabled(&params.adapter_id, false)
             .await,
         &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
@@ -316,7 +320,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationScriptCatalogParams,
-        ServiceAsync => |service, params| service.list_conversation_script_catalog(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_script_catalog(params).await,
         &[param!(
             "catalog_url",
             "Optional catalog JSON URL or local path",
@@ -332,7 +336,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterLocalRegisterParams,
-        ServiceAsync => |service, params| service.register_conversation_adapter_local(params).await,
+        ServiceAsync => |service, params| service.conversations().register_conversation_adapter_local(params).await,
         &[
             param!("package_dir", "Existing local package directory", ["packageDir"]),
             param!("origin", "Local package origin"),
@@ -352,7 +356,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterCatalogRefreshParams,
-        ServiceAsync => |service, params| service.refresh_conversation_adapter_catalogs(params).await,
+        ServiceAsync => |service, params| service.conversations().refresh_conversation_adapter_catalogs(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
             param!("force", "Ignore the 24 hour cache window"),
@@ -367,7 +371,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationScriptInstallParams,
-        ServiceAsync => |service, params| service.install_conversation_script(params).await,
+        ServiceAsync => |service, params| service.conversations().install_conversation_script(params).await,
         &[
             param!(
                 "catalog_url",

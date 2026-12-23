@@ -11,6 +11,7 @@ pub(crate) async fn get_memory_recent_snapshot(
     params: Option<MemoryRecentQueryParams>,
 ) -> RuntimeAppResult<asset_service::memory::RecentMemoryStateView> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .query_recent_memory_snapshot(params.unwrap_or_default())
         .await
 }
@@ -22,6 +23,7 @@ pub(crate) async fn refresh_memory_recent_state(
     params: Option<MemoryRecentRefreshParams>,
 ) -> RuntimeAppResult<asset_service::memory::RecentMemoryStateView> {
     let result = AppService::from_runtime(&state.runtime)
+        .memory()
         .refresh_memory_recent_state_view(params.unwrap_or_default())
         .await;
     if result.is_ok() {
@@ -37,6 +39,7 @@ pub(crate) async fn update_memory_node_status(
     params: MemoryNodeStatusUpdateParams,
 ) -> RuntimeAppResult<asset_service::memory::MemoryTreeNode> {
     let result = AppService::from_runtime(&state.runtime)
+        .memory()
         .update_memory_node_status_for_ui(params)
         .await;
     if result.is_ok() {
@@ -51,6 +54,7 @@ pub(crate) async fn get_memory_project_state(
     params: MemoryProjectStateGetParams,
 ) -> RuntimeAppResult<Option<asset_service::memory::MemoryProjectStateView>> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .get_memory_project_state_view(&params.project_slug)
         .await
 }

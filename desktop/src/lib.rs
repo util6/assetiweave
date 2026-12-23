@@ -286,7 +286,11 @@ pub fn run() {
         let corpus_runtime = runtime.clone();
         tauri::async_runtime::spawn(async move {
             let service = AppService::from_runtime(&corpus_runtime);
-            match service.ensure_conversation_search_index_current().await {
+            match service
+                .conversation_search()
+                .ensure_conversation_search_index_current()
+                .await
+            {
                 Ok(true) => tracing::info!(
                     action = "app.startup.search_index",
                     "scheduled a controlled conversation search index rebuild"
@@ -528,7 +532,11 @@ pub fn run() {
         let background_tasks = app.state::<AppState>().background_tasks.clone();
         tauri::async_runtime::spawn(async move {
             let service = asset_service::AppService::from_runtime(&sync_runtime);
-            let required = match service.conversation_payload_policy_reparse_required().await {
+            let required = match service
+                .conversations()
+                .conversation_payload_policy_reparse_required()
+                .await
+            {
                 Ok(required) => required,
                 Err(error) => {
                     tracing::error!(

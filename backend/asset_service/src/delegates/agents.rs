@@ -123,6 +123,13 @@ impl AppService {
         let candidates = port.list_binding_candidates().await;
         resolve_binding(&settings, slot, &candidates)
     }
+
+    pub async fn resolve_recall_assignment(&self) -> AppResult<(AgentId, Option<String>)> {
+        let (instance_id, model) = self.memory.resolve_recall_assignment().await?;
+        let agent_id = AgentId::parse(instance_id.as_str())
+            .map_err(|error| AppError::Validation(error.to_string()))?;
+        Ok((agent_id, model))
+    }
 }
 
 fn catalog_entry_from_target(target: AgentTargetSummary) -> AgentCatalogEntry {

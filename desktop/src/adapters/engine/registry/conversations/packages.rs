@@ -11,7 +11,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterLocalRegisterParams,
-        ServiceAsync => |service, params| service.register_conversation_adapter_local(params).await,
+        ServiceAsync => |service, params| service.conversations().register_conversation_adapter_local(params).await,
         &[
             param!("package_dir", "Existing local package directory", ["packageDir"]),
             param!("origin", "Local package origin"),
@@ -31,7 +31,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterWorkspaceUpgradeParams,
-        ServiceAsync => |service, params| service.upgrade_conversation_adapter_workspace(params).await,
+        ServiceAsync => |service, params| service.conversations().upgrade_conversation_adapter_workspace(params).await,
         &[
             param!("package_dir", "Optional adapter workspace directory", ["packageDir"]),
             param!("developer", "Use builtin-assets/adapters from the current repository"),
@@ -47,7 +47,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageInspectParams,
-        ServiceAsync => |service, params| service.inspect_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().inspect_conversation_adapter_package(params).await,
         &[
             param!("package_id", "Optional package identifier", ["packageId"]),
             param!("adapter_id", "Optional adapter identifier", ["adapterId"]),
@@ -62,7 +62,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageChangeParams,
-        ServiceAsync => |service, params| service.prepare_conversation_adapter_package_change(params).await,
+        ServiceAsync => |service, params| service.conversations().prepare_conversation_adapter_package_change(params).await,
         &[
             param!("action", "Lifecycle action to preview"),
             param!("package_id", "Optional package identifier", ["packageId"]),
@@ -78,7 +78,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageCatalogParams,
-        ServiceAsync => |service, params| service.list_conversation_adapter_packages(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_adapter_packages(params).await,
         &[param!(
             "catalog_url",
             "Optional catalog JSON URL or local path",
@@ -94,7 +94,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageReleaseListParams,
-        ServiceAsync => |service, params| service.list_conversation_adapter_package_releases(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_adapter_package_releases(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
             param!("package_id", "Package identifier", ["packageId"]),
@@ -110,7 +110,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.list_installed_conversation_adapter_package_versions(params).await,
+        ServiceAsync => |service, params| service.conversations().list_installed_conversation_adapter_package_versions(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"])],
         None
     ),
@@ -122,7 +122,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.switch_conversation_adapter_package_version(params).await,
+        ServiceAsync => |service, params| service.conversations().switch_conversation_adapter_package_version(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("version", "Installed version"), param!("dry_run", "Preview activation", ["dryRun"]), param!("yes", "Confirm activation")],
         None
     ),
@@ -134,7 +134,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.rollback_conversation_adapter_package_version(params).await,
+        ServiceAsync => |service, params| service.conversations().rollback_conversation_adapter_package_version(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("dry_run", "Preview rollback", ["dryRun"]), param!("yes", "Confirm rollback")],
         None
     ),
@@ -146,7 +146,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.delete_conversation_adapter_package_version(params).await,
+        ServiceAsync => |service, params| service.conversations().delete_conversation_adapter_package_version(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("version", "Inactive installed version"), param!("dry_run", "Preview deletion", ["dryRun"]), param!("yes", "Confirm deletion")],
         None
     ),
@@ -158,7 +158,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterCatalogRefreshParams,
-        ServiceAsync => |service, params| service.refresh_conversation_adapter_catalogs(params).await,
+        ServiceAsync => |service, params| service.conversations().refresh_conversation_adapter_catalogs(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
             param!("force", "Ignore the 24 hour cache window"),
@@ -173,7 +173,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageUpdateCheckParams,
-        ServiceAsync => |service, params| service.check_conversation_adapter_package_updates(params).await,
+        ServiceAsync => |service, params| service.conversations().check_conversation_adapter_package_updates(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
             param!("force", "Force a remote Catalog v2 refresh"),
@@ -188,7 +188,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationAdapterPackageUpdatePolicyParams,
-        ServiceAsync => |service, params| service.set_conversation_adapter_package_update_policy(params).await,
+        ServiceAsync => |service, params| service.conversations().set_conversation_adapter_package_update_policy(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("update_policy", "manual, follow_stable, follow_beta, or pin_exact", ["updatePolicy"])],
         None
     ),
@@ -200,7 +200,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterPackageInstallParams,
-        ServiceAsync => |service, params| service.install_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().install_conversation_adapter_package(params).await,
         &[
             param!(
                 "catalog_url",
@@ -222,7 +222,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterPackageInstallParams,
-        ServiceAsync => |service, params| service.update_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().update_conversation_adapter_package(params).await,
         &[
             param!(
                 "catalog_url",
@@ -244,7 +244,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::conversations::ConversationAdapterPackageUninstallParams,
-        ServiceAsync => |service, params| service.uninstall_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().uninstall_conversation_adapter_package(params).await,
         &[
             param!("package_id", "Installed package identifier", ["packageId"]),
             param!("dry_run", "Preview uninstall without changing state", ["dryRun"]),
@@ -260,7 +260,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageInspectParams,
-        ServiceAsync => |service, params| service.inspect_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().inspect_conversation_adapter_package(params).await,
         &[
             param!("package_id", "Optional package identifier", ["packageId"]),
             param!("adapter_id", "Optional adapter identifier", ["adapterId"]),
@@ -275,7 +275,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageChangeParams,
-        ServiceAsync => |service, params| service.prepare_conversation_adapter_package_change(params).await,
+        ServiceAsync => |service, params| service.conversations().prepare_conversation_adapter_package_change(params).await,
         &[
             param!("action", "Lifecycle action to preview"),
             param!("package_id", "Optional package identifier", ["packageId"]),
@@ -291,7 +291,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageCatalogParams,
-        ServiceAsync => |service, params| service.list_conversation_adapter_packages(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_adapter_packages(params).await,
         &[param!(
             "catalog_url",
             "Optional catalog JSON URL or local path",
@@ -307,7 +307,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageReleaseListParams,
-        ServiceAsync => |service, params| service.list_conversation_adapter_package_releases(params).await,
+        ServiceAsync => |service, params| service.conversations().list_conversation_adapter_package_releases(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
             param!("package_id", "Package identifier", ["packageId"]),
@@ -323,7 +323,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.list_installed_conversation_adapter_package_versions(params).await,
+        ServiceAsync => |service, params| service.conversations().list_installed_conversation_adapter_package_versions(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"])],
         None
     ),
@@ -335,7 +335,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.switch_conversation_adapter_package_version(params).await,
+        ServiceAsync => |service, params| service.conversations().switch_conversation_adapter_package_version(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("version", "Installed version"), param!("dry_run", "Preview activation", ["dryRun"]), param!("yes", "Confirm activation")],
         None
     ),
@@ -347,7 +347,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.rollback_conversation_adapter_package_version(params).await,
+        ServiceAsync => |service, params| service.conversations().rollback_conversation_adapter_package_version(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("dry_run", "Preview rollback", ["dryRun"]), param!("yes", "Confirm rollback")],
         None
     ),
@@ -359,7 +359,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageVersionChangeParams,
-        ServiceAsync => |service, params| service.delete_conversation_adapter_package_version(params).await,
+        ServiceAsync => |service, params| service.conversations().delete_conversation_adapter_package_version(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("version", "Inactive installed version"), param!("dry_run", "Preview deletion", ["dryRun"]), param!("yes", "Confirm deletion")],
         None
     ),
@@ -371,7 +371,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageUpdateCheckParams,
-        ServiceAsync => |service, params| service.check_conversation_adapter_package_updates(params).await,
+        ServiceAsync => |service, params| service.conversations().check_conversation_adapter_package_updates(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
             param!("force", "Force a remote Catalog v2 refresh"),
@@ -386,7 +386,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageUpdatePolicyParams,
-        ServiceAsync => |service, params| service.set_conversation_adapter_package_update_policy(params).await,
+        ServiceAsync => |service, params| service.conversations().set_conversation_adapter_package_update_policy(params).await,
         &[param!("package_id", "Installed package identifier", ["packageId"]), param!("update_policy", "manual, follow_stable, follow_beta, or pin_exact", ["updatePolicy"])],
         None
     ),
@@ -398,7 +398,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageInstallParams,
-        ServiceAsync => |service, params| service.install_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().install_conversation_adapter_package(params).await,
         &[
             param!(
                 "catalog_url",
@@ -420,7 +420,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageInstallParams,
-        ServiceAsync => |service, params| service.update_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().update_conversation_adapter_package(params).await,
         &[
             param!(
                 "catalog_url",
@@ -442,7 +442,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationAdapterPackageUninstallParams,
-        ServiceAsync => |service, params| service.uninstall_conversation_adapter_package(params).await,
+        ServiceAsync => |service, params| service.conversations().uninstall_conversation_adapter_package(params).await,
         &[
             param!("package_id", "Installed package identifier", ["packageId"]),
             param!("dry_run", "Preview uninstall without changing state", ["dryRun"]),

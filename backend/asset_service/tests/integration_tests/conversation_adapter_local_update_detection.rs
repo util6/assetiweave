@@ -165,6 +165,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn register_local_package(service: &AppService, package_dir: &Path) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -180,6 +181,7 @@ async fn register_local_package(service: &AppService, package_dir: &Path) {
 
 async fn list_entry(service: &AppService, package_id: &str) -> serde_json::Value {
     let entries = service
+        .conversations()
         .list_conversation_adapter_packages(ConversationAdapterPackageCatalogParams {
             catalog_url: None,
         })
@@ -205,6 +207,7 @@ fn local_catalog_url() -> String {
 
 async fn checked_update_status(service: &AppService, package_id: &str) -> serde_json::Value {
     let statuses = service
+        .conversations()
         .check_conversation_adapter_package_updates(ConversationAdapterPackageUpdateCheckParams {
             catalog_url: Some(local_catalog_url()),
             source_dir: None,
@@ -326,6 +329,7 @@ async fn conversation_script_catalog_discovered_adapters_stay_untrusted_until_re
     let service = open_service(temp.root().join("app.db")).await;
 
     let entries = service
+        .conversations()
         .list_conversation_adapter_packages(ConversationAdapterPackageCatalogParams {
             catalog_url: None,
         })
@@ -426,6 +430,7 @@ async fn conversation_script_catalog_tampered_active_snapshot_stays_hash_mismatc
     );
     register_local_package(&service, &active_dir).await;
     let registered = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.tamper-test")
         .await
         .expect("load package")
@@ -456,6 +461,7 @@ async fn conversation_script_catalog_tampered_active_snapshot_stays_hash_mismatc
     let _ = checked_update_status(&service, "com.util6.tamper-test").await;
 
     let tampered = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.tamper-test")
         .await
         .expect("load tampered package")

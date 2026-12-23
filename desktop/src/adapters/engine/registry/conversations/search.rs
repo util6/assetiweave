@@ -11,7 +11,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationSearchParams,
-        ServiceAsync => |service, params| service.search_conversation_records(params).await,
+        ServiceAsync => |service, params| service.conversations().search_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -36,7 +36,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationIncrementalSearchParams,
-        ServiceAsync => |service, params| service.search_recent_incremental_conversation_records(params).await,
+        ServiceAsync => |service, params| service.conversations().search_recent_incremental_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -59,7 +59,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.get_conversation_search_index_status().await,
+        ServiceAsync => |service, _params| service.conversation_search().get_conversation_search_index_status().await,
         &[],
         Some("aiwc conversation search index status")
     ),
@@ -71,7 +71,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.rebuild_conversation_search_index().await,
+        ServiceAsync => |service, _params| service.conversation_search().rebuild_conversation_search_index().await,
         &[],
         Some("aiwc conversation search index rebuild")
     ),
@@ -83,7 +83,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::conversations::ConversationPartTranslationUpdateParams,
-        ServiceAsync => |service, params| service.update_conversation_part_translation(params).await,
+        ServiceAsync => |service, params| service.conversations().update_conversation_part_translation(params).await,
         &[
             param!("record_kind", "Conversation record table family", ["recordKind"]),
             param!("part_id", "Conversation part identifier", ["partId"]),
@@ -138,7 +138,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationSearchParams,
-        ServiceAsync => |service, params| service.search_conversation_records(params).await,
+        ServiceAsync => |service, params| service.conversations().search_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -163,7 +163,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationIncrementalSearchParams,
-        ServiceAsync => |service, params| service.search_recent_incremental_conversation_records(params).await,
+        ServiceAsync => |service, params| service.conversations().search_recent_incremental_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -186,7 +186,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.get_conversation_search_index_status().await,
+        ServiceAsync => |service, _params| service.conversation_search().get_conversation_search_index_status().await,
         &[],
         None
     ),
@@ -198,7 +198,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.rebuild_conversation_search_index().await,
+        ServiceAsync => |service, _params| service.conversation_search().rebuild_conversation_search_index().await,
         &[],
         None
     ),
@@ -210,7 +210,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::conversations::ConversationPartTranslationUpdateParams,
-        ServiceAsync => |service, params| service.update_conversation_part_translation(params).await,
+        ServiceAsync => |service, params| service.conversations().update_conversation_part_translation(params).await,
         &[
             param!("record_kind", "Conversation record table family", ["recordKind"]),
             param!("part_id", "Conversation part identifier", ["partId"]),

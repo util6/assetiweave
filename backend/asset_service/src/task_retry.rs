@@ -14,10 +14,11 @@ impl AppService {
         }
 
         if snapshot.kind == asset_core::tasks::TaskKind::Memory {
-            self.retry_memory_task(crate::memory::MemoryTaskRetryParams {
-                task_id: params.task_id.clone(),
-            })
-            .await?;
+            self.memory
+                .retry_memory_task(crate::memory::MemoryTaskRetryParams {
+                    task_id: params.task_id.clone(),
+                })
+                .await?;
 
             if let Some(new_snapshot) = task_runtime.get(&params.task_id) {
                 return Ok(TaskView::from_snapshot(&new_snapshot));

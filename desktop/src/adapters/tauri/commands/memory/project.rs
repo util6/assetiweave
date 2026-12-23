@@ -12,6 +12,7 @@ pub(crate) async fn resolve_memory_context(
     params: MemoryContextResolveParams,
 ) -> RuntimeAppResult<MemoryContextResult> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .resolve_memory_context(params)
         .await
 }
@@ -22,6 +23,7 @@ pub(crate) async fn get_memory_project(
     params: MemoryProjectGetParams,
 ) -> RuntimeAppResult<Option<MemoryProjectView>> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .get_memory_project(params)
         .await
 }
@@ -32,6 +34,7 @@ pub(crate) async fn rebuild_memory_scope(
     params: MemoryScopeRebuildParams,
 ) -> RuntimeAppResult<MemoryRebuildResult> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .rebuild_memory_scope(params)
         .await
 }

@@ -694,6 +694,7 @@ async fn test_adv_out_of_order_sessions_processed_chronologically() {
     ]);
 
     let report = service
+        .memory()
         .run_session_branch_workflow_at(Some(&runtime), Some(&storage), now)
         .await
         .unwrap();
@@ -803,10 +804,12 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
 
     // Pre-record watermarks in .state/projects/<slug>.json
     service
+        .memory()
         .advance_memory_session_watermark_in(&proj_slug, &id_equal, 3, &storage)
         .await
         .unwrap();
     service
+        .memory()
         .advance_memory_session_watermark_in(&proj_slug, &id_above, 5, &storage)
         .await
         .unwrap();
@@ -817,6 +820,7 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
     )]);
 
     let report = service
+        .memory()
         .run_session_branch_workflow_at(Some(&runtime), Some(&storage), now)
         .await
         .unwrap();
@@ -845,6 +849,7 @@ async fn test_adv_watermark_skip_matrix_and_zero_llm_calls() {
     // Therefore, SECOND RUN must have STRICTLY 0 LLM calls!
     let runtime2 = MockAgentRuntime::new(Vec::new());
     let report2 = service
+        .memory()
         .run_session_branch_workflow_at(Some(&runtime2), Some(&storage), now)
         .await
         .unwrap();

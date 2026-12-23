@@ -83,6 +83,7 @@ pub(crate) fn start_conversation_sync_background(
                 }
                 tauri::async_runtime::block_on(async {
                     AppService::from_runtime(&runtime)
+                        .conversations()
                         .sync_conversations_with_control(
                             params,
                             Some(&cancellation),
@@ -185,6 +186,7 @@ pub(crate) async fn get_conversation_usage_dashboard(
     filter: asset_service::conversations::UsageDashboardFilter,
 ) -> RuntimeAppResult<asset_service::conversations::UsageDashboardDto> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_conversation_usage_dashboard(filter)
         .await
 }

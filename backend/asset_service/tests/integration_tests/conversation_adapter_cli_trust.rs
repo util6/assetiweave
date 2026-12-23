@@ -217,6 +217,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
 
     // 1. upgrade -d: sync repository scripts into the managed root, then promote.
     let upgraded = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,
@@ -279,6 +280,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     );
 
     let adapters = service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters");
@@ -291,6 +293,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     }
 
     let first_acme = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter("acme-dev")
         .await
         .expect("load acme package")
@@ -310,6 +313,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         &probe_script(2),
     );
     let tampered = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some("acme-dev".to_string()),
             source_dir: None,
@@ -354,6 +358,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
             .expect("write invalid package marker");
     }
     let scanned = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,
@@ -392,6 +397,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         &probe_script(1),
     );
     let scanned_snapshot = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,
@@ -417,6 +423,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         );
     }
     let error = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some(snapshot_dir.to_string_lossy().to_string()),
             source_dir: None,
@@ -432,6 +439,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     );
     assert!(
         !service
+            .conversations()
             .list_conversation_adapters()
             .await
             .expect("list adapters")
@@ -448,6 +456,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     // #322：仓库里尚未升版本的兄弟适配器会被降级/未升版本门禁阻断，这里只预览
     // 目标适配器，仍然验证「dry-run 零写盘、零写库」。
     let dry_run = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some("gamma-dev".to_string()),
             source_dir: None,
@@ -503,6 +512,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     );
     assert!(
         service
+            .conversations()
             .load_conversation_adapter_package_by_adapter("gamma-dev")
             .await
             .expect("load gamma package")
@@ -511,6 +521,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     );
     assert!(
         service
+            .conversations()
             .list_conversation_adapters()
             .await
             .expect("list adapters")
@@ -521,6 +532,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
 
     // 5. register still requires explicit confirmation in user mode.
     let error = service
+        .conversations()
         .register_conversation_adapter_dev(
             Some(gamma_source.to_string_lossy().to_string()),
             false,
@@ -537,12 +549,14 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     // 6. register -d shares the same sync-then-promote behavior as upgrade -d.
     // #322：整仓扫描会被尚未升版本的兄弟适配器阻断，这里只注册目标适配器。
     let registered = service
+        .conversations()
         .register_conversation_adapter_dev(Some("gamma-dev".to_string()), true, false, true)
         .await
         .expect("developer register with --yes");
     assert_eq!(registered["developer_synced"], true);
     assert!(adapter_root.join("gamma-dev").join("adapter.sh").is_file());
     let adapters = service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters");
@@ -553,6 +567,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
 
     // 6b. Targeted `upgrade -d <adapter>` updates only the requested adapter and leaves siblings untouched.
     let beta_before_single = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter("beta-dev")
         .await
         .expect("load beta package")
@@ -560,6 +575,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     write_repo_adapter(&workspace, "acme-dev", "1.0.2");
     write_repo_adapter(&workspace, "beta-dev", "1.0.2");
     let single_upgrade = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some("acme-dev".to_string()),
             source_dir: None,
@@ -577,6 +593,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     assert_eq!(single_items[0]["package"]["adapter_id"], "acme-dev");
     assert_eq!(single_items[0]["activated_version"], "1.0.2");
     let beta_after_single = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter("beta-dev")
         .await
         .expect("load beta package after single upgrade")
@@ -592,6 +609,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
 
     // 6c. Smart `upgrade -d` without target promotes only changed adapters and skips unchanged ones.
     service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,
@@ -602,12 +620,14 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         .await
         .expect("sync all repo adapters to baseline");
     let beta_baseline = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter("beta-dev")
         .await
         .expect("load beta baseline")
         .expect("beta baseline exists");
     write_repo_adapter(&workspace, "acme-dev", "1.0.3");
     let smart_upgrade = service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,
@@ -634,6 +654,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     assert_eq!(beta_item["skipped"], true);
     assert_eq!(beta_item["reason"], "unchanged");
     let beta_after_smart = service
+        .conversations()
         .load_conversation_adapter_package_by_adapter("beta-dev")
         .await
         .expect("load beta after smart upgrade")
@@ -657,6 +678,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     )
     .expect("write broken package manifest");
     service
+        .conversations()
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
             source_dir: None,

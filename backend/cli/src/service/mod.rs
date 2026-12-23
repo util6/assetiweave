@@ -116,6 +116,7 @@ impl CliService {
         &self,
     ) -> Result<std::collections::HashMap<String, u32>> {
         self.app_service
+            .memory()
             .memory_session_watermark_index()
             .await
             .context("failed to build memory watermark index")

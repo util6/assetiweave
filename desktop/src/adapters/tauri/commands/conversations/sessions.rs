@@ -14,6 +14,7 @@ pub(crate) async fn list_conversation_sessions(
     params: ConversationSessionListParams,
 ) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationSessionListItem>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .list_conversation_sessions(params)
         .await
 }
@@ -24,6 +25,7 @@ pub(crate) async fn get_conversation_session(
     params: ConversationSessionGetParams,
 ) -> RuntimeAppResult<asset_service::conversations::ConversationSessionDetail> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_conversation_session(params)
         .await
 }
@@ -34,6 +36,7 @@ pub(crate) async fn get_conversation_session_outline(
     params: ConversationSessionOutlineParams,
 ) -> RuntimeAppResult<asset_service::conversations::ConversationOutline> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_conversation_session_outline(params)
         .await
 }
@@ -44,6 +47,7 @@ pub(crate) async fn export_conversation_session(
     params: ConversationSessionExportParams,
 ) -> RuntimeAppResult<serde_json::Value> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .export_conversation_session(params)
         .await
 }
@@ -54,6 +58,7 @@ pub(crate) async fn list_web_record_sessions(
     params: ConversationSessionListParams,
 ) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationSessionListItem>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .list_web_record_sessions(params)
         .await
 }
@@ -64,6 +69,7 @@ pub(crate) async fn get_web_record_session(
     params: ConversationSessionGetParams,
 ) -> RuntimeAppResult<asset_service::conversations::ConversationSessionDetail> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_web_record_session(params)
         .await
 }
@@ -74,6 +80,7 @@ pub(crate) async fn export_web_record_session(
     params: ConversationSessionExportParams,
 ) -> RuntimeAppResult<serde_json::Value> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .export_web_record_session(params)
         .await
 }
@@ -84,6 +91,7 @@ pub(crate) async fn replay_conversation_session_projection(
     session_id: String,
 ) -> RuntimeAppResult<asset_service::conversations::ConversationSessionDetail> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .replay_conversation_session_projection(&session_id)
         .await
 }

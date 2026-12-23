@@ -246,6 +246,7 @@ pub(crate) async fn update_conversation_part_translation(
     params: ConversationPartTranslationUpdateParams,
 ) -> RuntimeAppResult<()> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .update_conversation_part_translation(params)
         .await
 }

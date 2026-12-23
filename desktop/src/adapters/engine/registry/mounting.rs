@@ -39,7 +39,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| service.list_target_profile_descriptors(),
+        Service => |service, _params| service.skills().list_target_profile_descriptors(),
         &[],
         None,
         since: "0.6.1", deprecated: false
@@ -52,7 +52,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.refresh_target_profile_descriptors().await,
+        ServiceAsync => |service, _params| service.skills().refresh_target_profile_descriptors().await,
         &[],
         None,
         since: "0.6.1", deprecated: false

@@ -8,7 +8,7 @@ impl AppService {
         settings: Value,
     ) -> AppResult<asset_core::runtime::app_settings::AppSettingsFile> {
         self.validate_ai_business_bindings(&settings)?;
-        self.validate_memory_settings(&settings).await?;
+        self.memory.validate_memory_settings(&settings).await?;
         let home = self.runtime.config().home_dir.clone();
         // #345: a settings save bumps the `settings` revision in the
         // same transaction as the persisted document.

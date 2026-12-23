@@ -178,6 +178,7 @@ async fn startup_migrates_legacy_dev_override_into_managed_snapshot() {
     let db_path = temp.home().join("app.db");
     let service = open_service(db_path.clone()).await;
     service
+        .conversations()
         .save_conversation_adapter_package(&legacy_dev_override_package(
             "com.util6.legacy-dev",
             "legacy-dev",
@@ -193,6 +194,7 @@ async fn startup_migrates_legacy_dev_override_into_managed_snapshot() {
     let service = open_service(db_path).await;
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.legacy-dev")
         .await
         .expect("load migrated package")
@@ -286,6 +288,7 @@ async fn startup_keeps_unreachable_dev_override_rows_but_marks_them_unready() {
     let db_path = temp.home().join("app.db");
     let service = open_service(db_path.clone()).await;
     service
+        .conversations()
         .save_conversation_adapter_package(&legacy_dev_override_package(
             "com.util6.gone-dev",
             "gone-dev",
@@ -300,6 +303,7 @@ async fn startup_keeps_unreachable_dev_override_rows_but_marks_them_unready() {
     let service = open_service(db_path).await;
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.gone-dev")
         .await
         .expect("load package")
@@ -351,6 +355,7 @@ async fn repeated_startup_migration_is_idempotent_for_migrated_rows() {
     let db_path = temp.home().join("app.db");
     let service = open_service(db_path.clone()).await;
     service
+        .conversations()
         .save_conversation_adapter_package(&legacy_dev_override_package(
             "com.util6.legacy-dev",
             "legacy-dev",
@@ -364,6 +369,7 @@ async fn repeated_startup_migration_is_idempotent_for_migrated_rows() {
     // #195 / ADR-0017：第一次启动执行迁移，第二次启动必须幂等跳过。
     let service = open_service(db_path.clone()).await;
     let first = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.legacy-dev")
         .await
         .expect("load package")
@@ -372,6 +378,7 @@ async fn repeated_startup_migration_is_idempotent_for_migrated_rows() {
 
     let service = open_service(db_path).await;
     let second = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.legacy-dev")
         .await
         .expect("load package")
@@ -410,6 +417,7 @@ async fn dev_registration_promotes_into_a_managed_snapshot() {
 
     let service = open_service(temp.home().join("app.db")).await;
     let registered = service
+        .conversations()
         .register_conversation_adapter_dev(
             Some(source_dir.to_string_lossy().to_string()),
             false,
@@ -425,6 +433,7 @@ async fn dev_registration_promotes_into_a_managed_snapshot() {
     );
 
     let packages = service
+        .conversations()
         .load_conversation_adapter_packages()
         .await
         .expect("list packages");
@@ -436,6 +445,7 @@ async fn dev_registration_promotes_into_a_managed_snapshot() {
     );
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.legacy-dev")
         .await
         .expect("load package")
@@ -471,6 +481,7 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
 
     let service = open_service(temp.home().join("app.db")).await;
     service
+        .conversations()
         .register_conversation_adapter_dev(
             Some(source_dir.to_string_lossy().to_string()),
             false,
@@ -481,6 +492,7 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
         .expect("register dev adapter");
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.legacy-dev")
         .await
         .expect("load package")
@@ -500,11 +512,13 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
         .expect("adapter projection");
 
     service
+        .conversations()
         .ensure_conversation_adapter_package_runtime_ready(&adapter)
         .await
         .expect_err("an edited snapshot must fail the hash gate");
 
     let reloaded = service
+        .conversations()
         .load_conversation_adapter_package("com.util6.legacy-dev")
         .await
         .expect("load package")

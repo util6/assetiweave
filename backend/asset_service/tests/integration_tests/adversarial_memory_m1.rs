@@ -87,6 +87,7 @@ async fn test_adv_deeply_nested_tree_generations() {
         unexplored_siblings: vec![],
     };
     service
+        .memory()
         .commit_memory_topic_evolution(payload)
         .await
         .unwrap();
@@ -118,6 +119,7 @@ async fn test_adv_deeply_nested_tree_generations() {
         };
 
         service
+            .memory()
             .commit_memory_topic_evolution(payload)
             .await
             .unwrap();
@@ -126,6 +128,7 @@ async fn test_adv_deeply_nested_tree_generations() {
 
     // Inspect final state
     let state = service
+        .memory()
         .get_project_memory_state(project_slug)
         .await
         .unwrap()
@@ -207,7 +210,10 @@ async fn test_adv_commit_with_nonexistent_parent_id() {
     };
 
     // Commit with nonexistent parent must return an error
-    let res = service.commit_memory_topic_evolution(payload).await;
+    let res = service
+        .memory()
+        .commit_memory_topic_evolution(payload)
+        .await;
     println!("Commit with nonexistent parent returned: {:?}", res);
     assert!(
         res.is_err(),
@@ -294,6 +300,7 @@ async fn test_adv_orthogonal_sibling_branching_and_subsequent_continuation() {
     };
 
     let res = service
+        .memory()
         .commit_memory_topic_evolution(payload)
         .await
         .unwrap();
@@ -346,11 +353,13 @@ async fn test_adv_orthogonal_sibling_branching_and_subsequent_continuation() {
     };
 
     service
+        .memory()
         .commit_memory_topic_evolution(payload2)
         .await
         .unwrap();
 
     let state = service
+        .memory()
         .get_project_memory_state(project_slug)
         .await
         .unwrap()
@@ -442,6 +451,7 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
         unexplored_siblings: vec![s1.clone()],
     };
     service
+        .memory()
         .commit_memory_topic_evolution(payload1.clone())
         .await
         .unwrap();
@@ -469,12 +479,14 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
         unexplored_siblings: vec![],
     };
     service
+        .memory()
         .commit_memory_topic_evolution(payload2)
         .await
         .unwrap();
 
     // Check that S1 is Completed
     let state = service
+        .memory()
         .get_project_memory_state(project_slug)
         .await
         .unwrap()
@@ -487,12 +499,14 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
 
     // Turn 1 retry / re-commit: Re-commit original payload1
     service
+        .memory()
         .commit_memory_topic_evolution(payload1)
         .await
         .unwrap();
 
     // Check S1 status again
     let state2 = service
+        .memory()
         .get_project_memory_state(project_slug)
         .await
         .unwrap()
@@ -550,11 +564,13 @@ async fn test_adv_watermark_out_of_order_commit_and_advance() {
     };
 
     service
+        .memory()
         .commit_memory_topic_evolution(payload3)
         .await
         .unwrap();
 
     let wm3 = service
+        .memory()
         .check_memory_session_watermark(project_slug, session_id)
         .await
         .unwrap();
@@ -585,11 +601,13 @@ async fn test_adv_watermark_out_of_order_commit_and_advance() {
     };
 
     service
+        .memory()
         .commit_memory_topic_evolution(payload2)
         .await
         .unwrap();
 
     let wm_after_turn_2 = service
+        .memory()
         .check_memory_session_watermark(project_slug, session_id)
         .await
         .unwrap();
@@ -619,11 +637,13 @@ async fn test_adv_advance_watermark_monotonicity() {
 
     // Set watermark to turn 10
     service
+        .memory()
         .advance_memory_session_watermark(project_slug, session_id, 10)
         .await
         .unwrap();
 
     let wm = service
+        .memory()
         .check_memory_session_watermark(project_slug, session_id)
         .await
         .unwrap();
@@ -631,11 +651,13 @@ async fn test_adv_advance_watermark_monotonicity() {
 
     // Try to "advance" to turn 5 (regressive)
     service
+        .memory()
         .advance_memory_session_watermark(project_slug, session_id, 5)
         .await
         .unwrap();
 
     let wm_after = service
+        .memory()
         .check_memory_session_watermark(project_slug, session_id)
         .await
         .unwrap();
@@ -688,7 +710,10 @@ async fn test_adv_project_slug_with_path_separators() {
         unexplored_siblings: vec![],
     };
 
-    let res = service.commit_memory_topic_evolution(payload).await;
+    let res = service
+        .memory()
+        .commit_memory_topic_evolution(payload)
+        .await;
     println!("Commit with slug 'sub/dir/project' returned: {:?}", res);
     assert!(
         res.is_ok(),
@@ -732,7 +757,10 @@ async fn test_adv_chinese_characters_and_markdown_special_chars() {
         unexplored_siblings: vec![],
     };
 
-    let res = service.commit_memory_topic_evolution(payload).await;
+    let res = service
+        .memory()
+        .commit_memory_topic_evolution(payload)
+        .await;
     assert!(
         res.is_ok(),
         "Chinese slug and topic must commit successfully: {:?}",
@@ -740,6 +768,7 @@ async fn test_adv_chinese_characters_and_markdown_special_chars() {
     );
 
     let state = service
+        .memory()
         .get_project_memory_state(project_slug)
         .await
         .unwrap()
@@ -817,7 +846,10 @@ async fn test_adv_malformed_project_state_json_returns_error_not_panic() {
     assert!(read_res.is_err(), "Must return error for malformed JSON");
 
     // 2. AppService get_project_memory_state must return Err, not panic
-    let srv_res = service.get_project_memory_state("corrupted-slug").await;
+    let srv_res = service
+        .memory()
+        .get_project_memory_state("corrupted-slug")
+        .await;
     assert!(
         srv_res.is_err(),
         "AppService must return Err for malformed JSON"
@@ -846,7 +878,10 @@ async fn test_adv_malformed_project_state_json_returns_error_not_panic() {
         unexplored_siblings: vec![],
     };
 
-    let commit_res = service.commit_memory_topic_evolution(payload).await;
+    let commit_res = service
+        .memory()
+        .commit_memory_topic_evolution(payload)
+        .await;
     assert!(
         commit_res.is_err(),
         "AppService commit must return Err when state file is corrupted, not panic or overwrite blindly"
@@ -877,7 +912,7 @@ async fn test_adv_corrupted_watermarks_json_returns_error_not_panic() {
         "Must return error for malformed watermarks JSON"
     );
 
-    let srv_res = service.memory_session_watermark_index().await;
+    let srv_res = service.memory().memory_session_watermark_index().await;
     assert!(
         srv_res.is_err(),
         "AppService must return Err for malformed watermarks JSON, not panic"

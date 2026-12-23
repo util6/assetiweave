@@ -139,6 +139,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn register_local_package(service: &AppService, package_dir: &Path) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -154,6 +155,7 @@ async fn register_local_package(service: &AppService, package_dir: &Path) {
 
 async fn adapter_enabled(service: &AppService, adapter_id: &str) -> Option<bool> {
     service
+        .conversations()
         .list_conversation_adapters()
         .await
         .expect("list adapters")
@@ -164,6 +166,7 @@ async fn adapter_enabled(service: &AppService, adapter_id: &str) -> Option<bool>
 
 async fn sync_all(service: &AppService) -> serde_json::Value {
     service
+        .conversations()
         .sync_conversations(ConversationSyncParams {
             source_id: None,
             adapter_id: None,
@@ -214,6 +217,7 @@ async fn unregistering_a_builtin_adapter_disables_its_plugin_enablement() {
         .expect("promote adapter to built-in");
 
     let result = service
+        .conversations()
         .unregister_conversation_adapter(ConversationAdapterUnregisterParams {
             adapter_id: ADAPTER_ID.to_string(),
             dry_run: false,

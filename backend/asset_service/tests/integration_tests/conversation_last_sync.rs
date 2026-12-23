@@ -200,6 +200,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn install(service: &AppService, fixture: &Fixture) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: fixture.dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -213,6 +214,7 @@ async fn install(service: &AppService, fixture: &Fixture) {
         .expect("register local package");
     let now = "2026-01-01T00:00:00Z".to_string();
     service
+        .conversations()
         .save_conversation_stream(&ConversationStream {
             id: fixture.source_id.clone(),
             adapter_id: fixture.adapter_id.clone(),
@@ -316,6 +318,7 @@ async fn last_sync_at_counts_only_successful_statuses_of_enabled_session_adapter
     .await;
 
     let latest = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
@@ -351,6 +354,7 @@ async fn last_sync_at_treats_partial_success_as_success() {
     .await;
 
     let latest = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
@@ -390,6 +394,7 @@ async fn last_sync_at_ignores_web_adapter_completed_rows() {
     .await;
 
     let latest = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
@@ -409,6 +414,7 @@ async fn last_sync_at_ignores_adapters_without_enablement_declaration() {
     install(&service, &enabled).await;
     install(&service, &disabled).await;
     service
+        .conversations()
         .set_conversation_adapter_enabled(&disabled.adapter_id, false)
         .await
         .expect("disable adapter");
@@ -431,6 +437,7 @@ async fn last_sync_at_ignores_adapters_without_enablement_declaration() {
     .await;
 
     let latest = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
@@ -468,12 +475,14 @@ async fn last_sync_at_narrows_to_the_requested_adapter() {
     .await;
 
     let all = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(all.as_deref(), Some("2026-12-05T15:00:00+00:00"));
 
     let narrowed = service
+        .conversations()
         .conversation_last_sync_at(Some(first.adapter_id.as_str()))
         .await
         .expect("latest sync time narrowed");
@@ -492,12 +501,14 @@ async fn last_sync_at_is_empty_without_any_cursor_row() {
     install(&service, &session).await;
 
     let latest = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
     assert_eq!(latest, None, "never synced must be an empty value");
 
     let never_installed = service
+        .conversations()
         .conversation_last_sync_at(Some("not-installed-adapter"))
         .await
         .expect("latest sync time for unknown adapter");
@@ -521,6 +532,7 @@ async fn last_sync_at_is_empty_when_only_web_adapters_are_in_scope() {
     .await;
 
     let latest = service
+        .conversations()
         .conversation_last_sync_at(None)
         .await
         .expect("latest sync time");
@@ -539,12 +551,14 @@ async fn conversation_list_read_path_never_triggers_a_sync() {
     assert!(!fixture.marker_path().exists());
 
     let sessions = service
+        .conversations()
         .list_conversation_sessions(session_list_params(&fixture.source_id))
         .await
         .expect("list sessions");
     assert!(sessions.is_empty(), "list must read the cache only");
 
     let unprocessed = service
+        .memory()
         .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {
             list: session_list_params(&fixture.source_id),
             limit: 50,

@@ -20,6 +20,7 @@ pub(crate) async fn search_conversation_records(
     params: ConversationSearchParams,
 ) -> RuntimeAppResult<ConversationSearchResult> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .search_conversation_records(params)
         .await
 }
@@ -29,8 +30,9 @@ pub(crate) fn start_conversation_content_search_task(
     state: State<'_, AppState>,
     params: ConversationSearchParams,
 ) -> RuntimeAppResult<TaskView> {
-    let handle =
-        AppService::from_runtime(&state.runtime).start_conversation_content_search_task(params)?;
+    let handle = AppService::from_runtime(&state.runtime)
+        .conversations()
+        .start_conversation_content_search_task(params)?;
     let snapshot = state
         .runtime
         .task_runtime()
@@ -46,7 +48,9 @@ pub(crate) fn get_conversation_content_search_task_result(
     state: State<'_, AppState>,
     params: ConversationSearchTaskResultGetParams,
 ) -> RuntimeAppResult<Option<ConversationSearchResult>> {
-    AppService::from_runtime(&state.runtime).get_conversation_content_search_task_result(params)
+    AppService::from_runtime(&state.runtime)
+        .conversations()
+        .get_conversation_content_search_task_result(params)
 }
 
 #[tauri::command]
@@ -55,6 +59,7 @@ pub(crate) async fn search_recent_incremental_conversation_records(
     params: asset_service::conversations::ConversationIncrementalSearchParams,
 ) -> RuntimeAppResult<ConversationSearchResult> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .search_recent_incremental_conversation_records(params)
         .await
 }
@@ -64,6 +69,7 @@ pub(crate) async fn get_conversation_search_index_status(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<ConversationSearchIndexStatus> {
     AppService::from_runtime(&state.runtime)
+        .conversation_search()
         .get_conversation_search_index_status()
         .await
 }
@@ -101,6 +107,7 @@ pub(crate) fn start_conversation_search_index_rebuild(
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 tauri::async_runtime::block_on(async {
                     AppService::from_runtime(&runtime)
+                        .conversation_search()
                         .rebuild_conversation_search_index()
                         .await
                         .and_then(|report| {
@@ -171,6 +178,7 @@ pub(crate) async fn list_conversation_turns(
     params: ConversationTurnListParams,
 ) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationTurnDetail>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .list_conversation_turns(params)
         .await
 }
@@ -181,6 +189,7 @@ pub(crate) async fn get_conversation_turn(
     params: ConversationTurnGetParams,
 ) -> RuntimeAppResult<asset_service::conversations::ConversationTurnDetail> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_conversation_turn(params)
         .await
 }
@@ -191,6 +200,7 @@ pub(crate) async fn list_conversation_blocks(
     params: ConversationBlockListParams,
 ) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationBlockLocator>> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .list_conversation_blocks(params)
         .await
 }
@@ -201,6 +211,7 @@ pub(crate) async fn get_conversation_block(
     params: ConversationBlockGetParams,
 ) -> RuntimeAppResult<asset_service::conversations::ConversationBlockDetail> {
     AppService::from_runtime(&state.runtime)
+        .conversations()
         .get_conversation_block(params)
         .await
 }

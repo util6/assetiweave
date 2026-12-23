@@ -169,26 +169,6 @@ impl AppService {
         })
     }
 
-    pub fn list_target_profile_descriptors(
-        &self,
-    ) -> AppResult<Vec<crate::skills::TargetProfileDescriptor>> {
-        self.skills.list_target_profile_descriptors()
-    }
-
-    pub async fn refresh_target_profile_descriptors(
-        &self,
-    ) -> AppResult<Vec<crate::skills::TargetProfileDescriptor>> {
-        self.skills.refresh_target_profile_descriptors().await
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn refresh_target_catalog(
-        &self,
-        descriptors: Vec<crate::skills::TargetProfileDescriptor>,
-    ) -> AppResult<std::sync::Arc<crate::skills::TargetCatalog>> {
-        self.skills.refresh_target_catalog(descriptors).await
-    }
-
     pub fn logs_get_snapshot(
         &self,
         file_name: Option<String>,
@@ -279,7 +259,10 @@ impl AppService {
         let home = self.runtime.config().home_dir.clone();
         let backup_root =
             crate::skills::skill_backup_root_with_home_sqlx(self.db.pool(), Some(&home)).await?;
-        let runtime_statuses = self.list_conversation_adapter_runtime_statuses().await?;
+        let runtime_statuses = self
+            .conversations
+            .list_conversation_adapter_runtime_statuses()
+            .await?;
         let (runtime_status, runtime_message) =
             conversation_runtime_doctor_summary(&runtime_statuses);
         let pool = self.read_pool();

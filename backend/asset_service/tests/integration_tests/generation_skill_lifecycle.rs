@@ -131,6 +131,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
         }
     });
     assert!(service
+        .memory()
         .validate_memory_settings(&valid_settings)
         .await
         .is_ok());
@@ -143,6 +144,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
         }
     });
     assert!(service
+        .memory()
         .validate_memory_settings(&invalid_window)
         .await
         .is_err());
@@ -155,6 +157,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
         }
     });
     assert!(service
+        .memory()
         .validate_memory_settings(&identical_watermarks)
         .await
         .is_err());

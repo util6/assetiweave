@@ -77,11 +77,6 @@ impl AppService {
             .await;
     }
 
-    /// 记忆存储的唯一构造入口，委托至 [`MemoryService::memory_storage`]。
-    pub fn memory_storage(&self) -> crate::memory::MemoryStorage {
-        self.memory.memory_storage()
-    }
-
     pub fn backend_settings(
         &self,
     ) -> AppResult<asset_core::runtime::app_settings::BackendSettings> {

@@ -11,7 +11,9 @@ pub(crate) fn list_memory_public_tasks(
     state: State<'_, AppState>,
     params: MemoryTaskListParams,
 ) -> RuntimeAppResult<Vec<MemoryTaskView>> {
-    AppService::from_runtime(&state.runtime).list_memory_task_views(params)
+    AppService::from_runtime(&state.runtime)
+        .memory()
+        .list_memory_task_views(params)
 }
 
 #[tauri::command]
@@ -19,7 +21,9 @@ pub(crate) fn get_memory_public_task(
     state: State<'_, AppState>,
     params: MemoryTaskGetParams,
 ) -> RuntimeAppResult<Option<MemoryTaskView>> {
-    AppService::from_runtime(&state.runtime).get_memory_task_view(params)
+    AppService::from_runtime(&state.runtime)
+        .memory()
+        .get_memory_task_view(params)
 }
 
 #[tauri::command]
@@ -27,7 +31,9 @@ pub(crate) fn cancel_memory_public_task(
     state: State<'_, AppState>,
     params: MemoryTaskGetParams,
 ) -> RuntimeAppResult<MemoryTaskView> {
-    AppService::from_runtime(&state.runtime).cancel_memory_task_view(params)
+    AppService::from_runtime(&state.runtime)
+        .memory()
+        .cancel_memory_task_view(params)
 }
 
 #[tauri::command]
@@ -36,6 +42,7 @@ pub(crate) async fn retry_memory_public_task(
     params: MemoryTaskRetryParams,
 ) -> RuntimeAppResult<MemoryTaskView> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .retry_memory_task(params)
         .await
 }

@@ -148,6 +148,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn register_local_package(service: &AppService, package_dir: &Path) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -200,6 +201,7 @@ fn version_snapshot_dirs(package_root: &Path) -> Vec<String> {
 
 async fn active_state(service: &AppService, temp: &TempHome) -> (String, usize) {
     let package = service
+        .conversations()
         .load_conversation_adapter_package(PACKAGE_ID)
         .await
         .expect("load package")
@@ -212,6 +214,7 @@ async fn active_state(service: &AppService, temp: &TempHome) -> (String, usize) 
 
 async fn trusted_package_hash(service: &AppService) -> String {
     service
+        .conversations()
         .load_conversation_adapter_package(PACKAGE_ID)
         .await
         .expect("load package")
@@ -258,6 +261,7 @@ async fn update_promotes_pending_local_workspace_without_touching_the_remote_cat
         &probe_script(2),
     );
     let error = service
+        .conversations()
         .update_conversation_adapter_package(update_params(&temp, None))
         .await
         .expect_err("a changed package that keeps its version must be rejected");
@@ -289,6 +293,7 @@ async fn update_promotes_pending_local_workspace_without_touching_the_remote_cat
         &probe_script(3),
     );
     let promoted = service
+        .conversations()
         .update_conversation_adapter_package(update_params(&temp, None))
         .await
         .expect("update from the version-bumped local workspace");
@@ -323,6 +328,7 @@ async fn update_promotes_pending_local_workspace_without_touching_the_remote_cat
     );
 
     let entry = service
+        .conversations()
         .list_conversation_adapter_packages(ConversationAdapterPackageCatalogParams {
             catalog_url: None,
         })
@@ -372,6 +378,7 @@ async fn failed_promotion_keeps_the_active_snapshot_and_leaves_no_prepared_works
     );
 
     let error = service
+        .conversations()
         .update_conversation_adapter_package(update_params(&temp, None))
         .await
         .expect_err("a broken local workspace must not be promoted");
@@ -381,6 +388,7 @@ async fn failed_promotion_keeps_the_active_snapshot_and_leaves_no_prepared_works
     );
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package(PACKAGE_ID)
         .await
         .expect("load package")
@@ -425,6 +433,7 @@ async fn install_prefers_a_local_workspace_over_the_remote_catalog() {
     );
 
     let result = service
+        .conversations()
         .install_conversation_adapter_package(update_params(&temp, None))
         .await
         .expect("install from the local workspace");
@@ -439,6 +448,7 @@ async fn install_prefers_a_local_workspace_over_the_remote_catalog() {
     );
 
     let package = service
+        .conversations()
         .load_conversation_adapter_package(PACKAGE_ID)
         .await
         .expect("load package")
@@ -470,6 +480,7 @@ async fn explicit_version_still_goes_through_the_remote_release_catalog() {
     );
     register_local_package(&service, &workspace).await;
     let original_install = service
+        .conversations()
         .load_conversation_adapter_package(PACKAGE_ID)
         .await
         .expect("load package")
@@ -487,6 +498,7 @@ async fn explicit_version_still_goes_through_the_remote_release_catalog() {
     );
 
     let error = service
+        .conversations()
         .update_conversation_adapter_package(update_params(&temp, Some("1.0.0")))
         .await
         .expect_err("an unreachable release catalog must fail the explicit-version update");
@@ -501,6 +513,7 @@ async fn explicit_version_still_goes_through_the_remote_release_catalog() {
         "a pinned version must not add a local promotion snapshot"
     );
     let package = service
+        .conversations()
         .load_conversation_adapter_package(PACKAGE_ID)
         .await
         .expect("load package")
@@ -549,6 +562,7 @@ async fn managed_release_install_without_expected_checksum_refuses_to_self_sign_
     );
     assert!(
         service
+            .conversations()
             .load_conversation_adapter_package(PACKAGE_ID)
             .await
             .expect("load package")

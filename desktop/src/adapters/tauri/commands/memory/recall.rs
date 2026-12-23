@@ -11,6 +11,7 @@ pub(crate) async fn search_memory_recall(
     params: MemoryRecallSearchParams,
 ) -> RuntimeAppResult<asset_service::memory::MemoryRecallSearchResult> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .search_memory_recall(params)
         .await
 }
@@ -21,6 +22,7 @@ pub(crate) async fn create_memory_recall_session(
     params: MemoryRecallSessionCreateParams,
 ) -> RuntimeAppResult<asset_service::memory::MemoryRecallSession> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .create_memory_recall_session(params)
         .await
 }
@@ -31,6 +33,7 @@ pub(crate) async fn get_memory_recall_session(
     params: MemoryRecallSessionGetParams,
 ) -> RuntimeAppResult<asset_service::memory::MemoryRecallSession> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .get_memory_recall_session(params)
         .await
 }
@@ -41,6 +44,7 @@ pub(crate) async fn send_memory_recall_turn(
     params: MemoryRecallTurnSendParams,
 ) -> RuntimeAppResult<asset_service::memory::MemoryRecallSession> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .send_memory_recall_turn(params)
         .await
 }
@@ -51,6 +55,7 @@ pub(crate) async fn cancel_memory_recall_turn(
     params: MemoryRecallTurnCancelParams,
 ) -> RuntimeAppResult<asset_service::memory::MemoryRecallSession> {
     AppService::from_runtime(&state.runtime)
+        .memory()
         .cancel_memory_recall_turn(params)
         .await
 }

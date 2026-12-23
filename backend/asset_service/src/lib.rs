@@ -213,7 +213,7 @@ pub mod conversations {
     #[cfg(any(test, feature = "test-support"))]
     pub use ::conversations::test_support::{ConversationSyncOptions, TieredFetchOutcome};
 
-    pub use crate::delegates::conversations_pricing_and_ai::PreparedConversationCardTranslation;
+    pub use crate::delegates::ai_translation::PreparedConversationCardTranslation;
     pub use ::conversation_search::{
         cleanup_old_generations, cleanup_old_generations_at, cleanup_orphan_temporary_generations,
         conversation_search_index_hash, conversation_search_index_root, measure_index_disk_usage,
@@ -337,7 +337,7 @@ pub mod conversations {
     };
 
     pub mod card_translation {
-        pub use crate::delegates::conversations_pricing_and_ai::PreparedConversationCardTranslation;
+        pub use crate::delegates::ai_translation::PreparedConversationCardTranslation;
         pub use ::conversations::{
             ActionAvailability, ConversationTranslationModelsResult,
             ConversationTranslationProvider, ConversationTranslationRequest,

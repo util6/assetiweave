@@ -129,6 +129,7 @@ async fn open_service(db_path: PathBuf) -> AppService {
 
 async fn register_local_package(service: &AppService, package_dir: &Path) {
     service
+        .conversations()
         .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
             package_dir: package_dir.to_string_lossy().to_string(),
             origin: ConversationAdapterPackageOrigin::LocalDirectory,
@@ -144,6 +145,7 @@ async fn register_local_package(service: &AppService, package_dir: &Path) {
 
 async fn builtin_source_ids(service: &AppService) -> Vec<String> {
     let mut ids = service
+        .conversations()
         .list_conversation_streams()
         .await
         .expect("list conversation sources")
@@ -194,6 +196,7 @@ fn make_session(external_id: &str) -> NormalizedConversationSession {
 
 async fn session_count_for_source(service: &AppService, source_id: &str) -> usize {
     service
+        .conversations()
         .list_conversation_sessions(ConversationSessionListParams {
             adapter_id: None,
             source_id: Some(source_id.to_string()),
@@ -226,6 +229,7 @@ async fn empty_managed_directory_seeds_no_builtin_sources() {
     );
     assert!(
         service
+            .conversations()
             .list_conversation_adapters()
             .await
             .expect("list adapters")
@@ -252,6 +256,7 @@ async fn registering_codex_backfills_only_its_builtin_source() {
         "activation must backfill exactly the source owned by the activated adapter"
     );
     let source = service
+        .conversations()
         .list_conversation_streams()
         .await
         .expect("list conversation sources")
@@ -279,6 +284,7 @@ async fn repeated_bootstrap_and_registration_keep_sources_idempotent() {
 
     // 用户改动：改名并停用。
     let mut customized = service
+        .conversations()
         .list_conversation_streams()
         .await
         .expect("list conversation sources")
@@ -287,6 +293,7 @@ async fn repeated_bootstrap_and_registration_keep_sources_idempotent() {
         .expect("codex-live source");
     customized.name = "My Codex".to_string();
     service
+        .conversations()
         .save_conversation_stream(&customized)
         .await
         .expect("customize source");
@@ -297,6 +304,7 @@ async fn repeated_bootstrap_and_registration_keep_sources_idempotent() {
     let service = open_service(db_path.clone()).await;
 
     let sources = service
+        .conversations()
         .list_conversation_streams()
         .await
         .expect("list conversation sources");
@@ -326,6 +334,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
     register_local_package(&service, &package_dir).await;
 
     let source = service
+        .conversations()
         .list_conversation_streams()
         .await
         .expect("list conversation sources")
@@ -343,6 +352,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
     assert_eq!(session_count_for_source(&service, "codex-live").await, 1);
 
     service
+        .conversations()
         .unregister_conversation_adapter(ConversationAdapterUnregisterParams {
             adapter_id: "codex".to_string(),
             dry_run: false,
@@ -360,6 +370,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
     );
     assert!(
         service
+            .conversations()
             .list_conversation_adapters()
             .await
             .expect("list adapters")
@@ -367,6 +378,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
         "the unregistered adapter must not come back from the managed directory"
     );
     let disabled = service
+        .conversations()
         .list_conversation_streams()
         .await
         .expect("list conversation sources")
