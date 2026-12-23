@@ -50,8 +50,6 @@ export const LEGACY_PRELUDE_ALLOWLIST = [
   "backend/conversations/src/infra/conversations/prelude.rs",
   "backend/conversations/src/service/prelude.rs",
   "backend/memory/src/service/prelude.rs",
-  "backend/skills/src/infra/scanner/prelude.rs",
-  "backend/skills/src/service/prelude.rs",
 ];
 
 function toPosix(relPath) {

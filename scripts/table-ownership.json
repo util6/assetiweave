@@ -84,37 +84,37 @@
     "skills": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "skill_sources": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "skill_upstreams": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "skill_groups": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "skill_group_members": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "skill_mounts": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "skill_mount_targets": {
       "owner_crate": "skills",
       "allowed_paths_in_asset_core": [],
-      "notes": "T09 起由 backend/skills/ 独占（7 张 skill_* 表全部仓储在 backend/skills/src/store/）。"
+      "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
     "accounts": {
       "owner_crate": "accounts",
