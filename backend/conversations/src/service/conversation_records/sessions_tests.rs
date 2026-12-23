@@ -835,8 +835,9 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
 /// 且系统轮的标签只在整会话全为系统轮时才参与。
 #[tokio::test(flavor = "multi_thread")]
 async fn test_model_tag_filter_and_card_tags_are_equivalent() {
-    use crate::domain::model_tags::{ModelTagDefinitionDto, ModelTagTone};
-    use crate::store::{save_model_tags_sqlx, upsert_local_model_tag_ids_sqlx};
+    use crate::pricing::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
+    use crate::pricing::model_tag_repo::save_model_tags_sqlx;
+    use crate::pricing::model_tags::{ModelTagDefinitionDto, ModelTagTone};
 
     let (service, root) = setup_fixture_service("model-tag-equivalence").await;
     let _tenant_id = "default";
@@ -998,8 +999,9 @@ async fn test_model_tag_filter_and_card_tags_are_equivalent() {
 /// Web 记录列表与详情共享同一套标签能力。
 #[tokio::test(flavor = "multi_thread")]
 async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
-    use crate::domain::model_tags::{ModelTagDefinitionDto, ModelTagTone};
-    use crate::store::{save_model_tags_sqlx, upsert_local_model_tag_ids_sqlx};
+    use crate::pricing::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
+    use crate::pricing::model_tag_repo::save_model_tags_sqlx;
+    use crate::pricing::model_tags::{ModelTagDefinitionDto, ModelTagTone};
 
     let (service, root) = setup_fixture_service("web-model-tags").await;
     let _tenant_id = "default";

@@ -6,8 +6,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::*;
 use crate::domain::id::{parse_canonical_session_id_parts, SessionIdBytes};
+use crate::domain::ConversationRecordKind;
+use asset_core::db::{StoreError, StoreResult};
+use sqlx::{Sqlite, SqlitePool};
 
 /// 一次批量查询覆盖的会话数上限，避免超出 SQLite 绑定变量上限。
 const SESSION_ID_CHUNK_SIZE: usize = 400;
@@ -131,5 +133,5 @@ pub fn model_tag_filter_sql_predicate(turns_table: &str, param_index: usize) -> 
 }
 
 #[cfg(test)]
-#[path = "model_tags_tests.rs"]
+#[path = "session_model_tag_repo_tests.rs"]
 mod tests;

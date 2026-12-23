@@ -1,11 +1,13 @@
 use super::*;
-use crate::store::local_model_binding_repo::{upsert_local_model_binding_sqlx, LocalBindingAction};
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_model_binding_repo::{
+    upsert_local_model_binding_sqlx, LocalBindingAction,
+};
+use crate::pricing::local_pricing_repo::{
     set_local_model_price_locked_sqlx, upsert_local_override_price_sqlx,
     upsert_local_ref_price_sqlx, LocalOverridePrice, LocalReferencePrice,
 };
-use crate::store::set_pricing_metadata_sqlx;
-use crate::store::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
+use crate::pricing::pricing_repo::set_pricing_metadata_sqlx;
+use crate::pricing::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
 use crate::test_support::create_test_pool;
 
 const TENANT: &str = "default";

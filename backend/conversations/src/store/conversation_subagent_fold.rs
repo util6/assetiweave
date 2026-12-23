@@ -363,10 +363,10 @@ struct LegacyTurnRow {
 }
 
 impl LegacyTurnRow {
-    fn usage(&self) -> Option<crate::domain::TurnUsage> {
+    fn usage(&self) -> Option<crate::pricing::usage::TurnUsage> {
         self.usage_json
             .as_deref()
-            .and_then(crate::domain::TurnUsage::decode_json)
+            .and_then(crate::pricing::usage::TurnUsage::decode_json)
     }
 }
 

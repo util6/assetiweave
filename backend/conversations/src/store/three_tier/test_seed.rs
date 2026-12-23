@@ -14,7 +14,8 @@ use crate::domain::id::{
     format_canonical_session_id, split_session_id_for_storage, SessionIdBytes, SessionIdTail,
 };
 use crate::domain::triad::{TriadPart, TurnProcess};
-use crate::domain::{ConversationRecordKind, ConversationTurn, TurnUsage};
+use crate::domain::{ConversationRecordKind, ConversationTurn};
+use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::PreparedTurn;
 use asset_core::db::database::{begin_immediate, connect_pool, MIGRATOR};
 use asset_core::db::{StoreError, StoreResult};

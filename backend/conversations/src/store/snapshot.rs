@@ -17,8 +17,9 @@ use crate::domain::resolve_turn_started_at;
 use crate::domain::triad::{merge_turn_triad, split_normalized_turn, TriadPart, TurnProcess};
 use crate::domain::{
     derive_turn_id, ConversationPart, ConversationRecordKind, ConversationSession,
-    ConversationTurn, NormalizedConversationTurn, TurnUsage,
+    ConversationTurn, NormalizedConversationTurn,
 };
+use crate::pricing::usage::TurnUsage;
 use asset_core::db::{StoreError, StoreResult};
 
 use super::subagent::{annotate_subagent_anchors, SUBAGENT_EXECUTION_ORIGIN};

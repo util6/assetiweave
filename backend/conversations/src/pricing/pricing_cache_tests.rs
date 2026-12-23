@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::pricing::RemoteReferenceEntry;
+use crate::pricing::pricing::RemoteReferenceEntry;
 
 fn temp_db_path() -> PathBuf {
     std::env::temp_dir()
@@ -106,8 +106,8 @@ fn source_scoped_caches_are_isolated_from_default_and_each_other() {
         .path()
         .ends_with("remote_reference_catalog.json"));
 
-    let outcome_a = crate::infra::conversations::pricing_fetcher::TieredFetchOutcome {
-        channel: crate::infra::conversations::pricing_fetcher::PricingSourceChannel::Custom,
+    let outcome_a = crate::pricing::pricing_fetcher::TieredFetchOutcome {
+        channel: crate::pricing::pricing_fetcher::PricingSourceChannel::Custom,
         entries: vec![sample_entry()],
         rate: 7.25,
         catalog_version: "custom-a".to_string(),
@@ -125,7 +125,7 @@ fn source_scoped_caches_are_isolated_from_default_and_each_other() {
 
 #[test]
 fn record_fetch_outcome_preserves_entries_on_downgrade_and_updates_cooldown() {
-    use crate::infra::conversations::pricing_fetcher::{PricingSourceChannel, TieredFetchOutcome};
+    use crate::pricing::pricing_fetcher::{PricingSourceChannel, TieredFetchOutcome};
 
     let db_path = temp_db_path();
     let cache = PricingCache::for_db_path(&db_path);

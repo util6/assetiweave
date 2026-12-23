@@ -27,9 +27,6 @@ pub mod package;
 pub mod package_manifest;
 pub mod path_normalization;
 pub mod prelude;
-pub mod pricing_cache;
-pub mod pricing_fetcher;
-pub mod pricing_source;
 pub mod readers;
 pub mod runtime_probe;
 pub mod runtime_requirements;
@@ -74,20 +71,6 @@ pub use package_manifest::{
     is_ignored_package_file, relative_package_path_text, snapshot_conversation_adapter_package,
     PackageFileEntry, PackageFileManifest, PackageSnapshot, IGNORED_PACKAGE_FILE_NAMES,
     PACKAGE_MANIFEST_FILE_NAME,
-};
-#[allow(unused_imports)]
-pub use pricing_cache::{
-    PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
-};
-#[allow(unused_imports)]
-pub use pricing_fetcher::{
-    fetch_pricing_catalog_for_source, fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate,
-    parse_custom_pricing_json, PricingSourceChannel, TieredFetchOutcome,
-};
-#[allow(unused_imports)]
-pub use pricing_source::{
-    validate_pricing_catalog_source, PricingCatalogSource, PricingCatalogSourceOrigin,
-    MODEL_PRICING_SOURCE_ENV, PRICING_CATALOG_SOURCE_SETTING_KEY,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use readers::{

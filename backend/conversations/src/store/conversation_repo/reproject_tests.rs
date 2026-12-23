@@ -1,8 +1,9 @@
 use super::*;
 use crate::domain::{
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
-    ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn, TurnUsage,
+    ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
 };
+use crate::pricing::usage::TurnUsage;
 
 #[tokio::test]
 async fn test_reproject_conversation_session_materializes_parts_and_derives_execution_pairs() {

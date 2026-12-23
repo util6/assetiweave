@@ -254,19 +254,19 @@ fn normalize_execution_purpose(
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ConversationRecordTables {
-    pub(super) sessions: &'static str,
-    pub(super) session_project_path_expr: &'static str,
-    pub(super) session_metadata_expr: &'static str,
-    pub(super) turns: &'static str,
-    pub(super) qa: &'static str,
-    pub(super) docs: &'static str,
-    pub(super) turn_id_prefix: &'static str,
-    pub(super) part_id_prefix: &'static str,
-    pub(super) is_web: bool,
+    pub(crate) sessions: &'static str,
+    pub(crate) session_project_path_expr: &'static str,
+    pub(crate) session_metadata_expr: &'static str,
+    pub(crate) turns: &'static str,
+    pub(crate) qa: &'static str,
+    pub(crate) docs: &'static str,
+    pub(crate) turn_id_prefix: &'static str,
+    pub(crate) part_id_prefix: &'static str,
+    pub(crate) is_web: bool,
 }
 
 impl ConversationRecordKind {
-    pub(super) fn tables(self) -> ConversationRecordTables {
+    pub(crate) fn tables(self) -> ConversationRecordTables {
         match self {
             ConversationRecordKind::Session => ConversationRecordTables {
                 sessions: "conversation_sessions",

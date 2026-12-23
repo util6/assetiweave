@@ -9,8 +9,9 @@ use crate::domain::{
     derive_conversation_turn_id, ConversationAdapter, ConversationAdapterKind,
     ConversationAdapterTrustState, ConversationContentCardDescriptor, ConversationPartKind,
     ConversationPartRole, ConversationSourceKind, ConversationStream, NormalizedConversationPart,
-    NormalizedConversationSession, NormalizedConversationTurn, TurnUsage,
+    NormalizedConversationSession, NormalizedConversationTurn,
 };
+use crate::pricing::usage::TurnUsage;
 use crate::store::{
     import_conversation_sessions_advanced_sqlx, import_conversation_sessions_sqlx,
     import_web_record_sessions_sqlx, load_conversation_session_detail_sqlx,

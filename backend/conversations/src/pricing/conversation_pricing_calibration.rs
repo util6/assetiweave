@@ -10,18 +10,18 @@ use std::collections::BTreeMap;
 
 use sqlx::SqlitePool;
 
-use crate::domain::pricing::canonical_base_model;
-use crate::store::local_model_binding_repo::{
+use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, upsert_auto_bindings_sqlx, AutoBindingInput,
     AutoBindingWriteMode, LocalBindingAction,
 };
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_pricing_repo::{
     delete_local_model_pricing_sqlx, load_local_model_pricing_sqlx,
     upsert_local_model_tag_ids_sqlx, upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx,
     LocalModelPricing, LocalOverridePrice, LocalReferencePrice,
 };
-use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
-use crate::store::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
+use crate::pricing::pricing::canonical_base_model;
+use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
 use asset_core::db::StoreResult;
 
 /// Metadata key recording that the one-shot calibration already ran for a tenant.

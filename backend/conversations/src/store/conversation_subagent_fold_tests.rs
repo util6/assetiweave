@@ -829,7 +829,11 @@ async fn startup_hook_folds_legacy_rows_once() {
     cleanup_database(&db_path);
 }
 
-async fn set_turn_usage(pool: &sqlx::SqlitePool, turn_id: &str, usage: &crate::domain::TurnUsage) {
+async fn set_turn_usage(
+    pool: &sqlx::SqlitePool,
+    turn_id: &str,
+    usage: &crate::pricing::usage::TurnUsage,
+) {
     let raw = usage.encode_json().expect("usage must carry tokens");
     sqlx::query("UPDATE conversation_turns SET usage_json = ?2 WHERE id = ?1")
         .bind(turn_id)
@@ -842,7 +846,7 @@ async fn set_turn_usage(pool: &sqlx::SqlitePool, turn_id: &str, usage: &crate::d
 async fn session_turn_usages(
     pool: &sqlx::SqlitePool,
     session_id: &str,
-) -> Vec<Option<crate::domain::TurnUsage>> {
+) -> Vec<Option<crate::pricing::usage::TurnUsage>> {
     let rows: Vec<Option<String>> = sqlx::query_scalar(
         "SELECT usage_json FROM conversation_turns WHERE session_id = ?1 \
          ORDER BY turn_index",
@@ -854,7 +858,7 @@ async fn session_turn_usages(
     rows.into_iter()
         .map(|raw| {
             raw.as_deref()
-                .and_then(crate::domain::TurnUsage::decode_json)
+                .and_then(crate::pricing::usage::TurnUsage::decode_json)
         })
         .collect()
 }
@@ -888,7 +892,7 @@ async fn fold_keeps_usage_without_double_counting_parent_and_child() {
     ];
     let turn_ids = seed_legacy_parent(pool, &turns).await;
 
-    use crate::domain::TurnUsage;
+    use crate::pricing::usage::TurnUsage;
     set_turn_usage(
         pool,
         &turn_ids[0],

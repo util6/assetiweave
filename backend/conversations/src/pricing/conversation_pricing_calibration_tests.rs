@@ -1,13 +1,13 @@
 use super::*;
-use crate::store::local_model_binding_repo::{
+use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, normalize_raw_model_norm, upsert_local_model_binding_sqlx,
     LocalBindingAction, LocalModelBinding,
 };
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_override_price_sqlx,
     upsert_local_ref_price_sqlx, LocalOverridePrice, LocalReferencePrice,
 };
-use crate::store::pricing_repo::get_pricing_metadata_sqlx;
+use crate::pricing::pricing_repo::get_pricing_metadata_sqlx;
 use crate::test_support::create_test_pool;
 use sqlx::SqlitePool;
 
@@ -57,7 +57,7 @@ async fn seed_turn(pool: &SqlitePool, _tenant: &str, index: usize, model: &str, 
             started_at: "2026-11-20T00:00:00Z",
             imported_at: "2026-11-20T00:00:00Z",
             model: Some(model),
-            usage: crate::domain::TurnUsage::decode_json(&format!(
+            usage: crate::pricing::usage::TurnUsage::decode_json(&format!(
                 r#"{{"in":1000,"p":"{provider}"}}"#
             )),
             ..Default::default()
@@ -432,7 +432,7 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn merges_tag_ids_across_duplicate_rows_into_canonical_base() {
-    use crate::store::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
+    use crate::pricing::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
 
     let pool = create_test_pool().await;
     let _tenant = "cal-tags-merge";

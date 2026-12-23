@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::usage::{ModelPriceEntryDto, UsageDashboardDto, UsageModelBreakdownDto};
+use crate::pricing::usage::{ModelPriceEntryDto, UsageDashboardDto, UsageModelBreakdownDto};
 
 async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> {
     let (head, tail) =
@@ -122,7 +122,7 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
                 started_at: "2026-11-20T10:00:00Z",
                 imported_at: "2026-11-20T10:00:00Z",
                 model: Some(model),
-                usage: crate::domain::TurnUsage::decode_json(&format!(
+                usage: crate::pricing::usage::TurnUsage::decode_json(&format!(
                     r#"{{"in":1000000,"p":"{provider}"}}"#
                 )),
                 ..Default::default()

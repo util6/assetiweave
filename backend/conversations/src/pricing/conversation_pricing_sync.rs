@@ -6,18 +6,20 @@
 //! the lock flag are never touched, and no historical recalculation runs.
 
 use super::conversation_pricing_calibration::calibrate_pricing_ledger_sqlx;
-use crate::domain::local_pricing::{match_remote_reference, normalize_raw_model};
-use crate::domain::pricing::canonical_base_model;
-use crate::domain::usage::ModelPricingSyncResultDto;
-use crate::infra::conversations::pricing_cache::PricingCache;
-use crate::infra::conversations::pricing_fetcher::TieredFetchOutcome;
-use crate::infra::conversations::pricing_source::PricingCatalogSource;
-use crate::service::service::ConversationsService;
-use crate::store::local_model_binding_repo::{load_local_model_bindings_sqlx, LocalBindingAction};
-use crate::store::local_pricing_repo::{
+use crate::pricing::local_model_binding_repo::{
+    load_local_model_bindings_sqlx, LocalBindingAction,
+};
+use crate::pricing::local_pricing::{match_remote_reference, normalize_raw_model};
+use crate::pricing::local_pricing_repo::{
     load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalReferencePrice,
 };
-use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::pricing::canonical_base_model;
+use crate::pricing::pricing_cache::PricingCache;
+use crate::pricing::pricing_fetcher::TieredFetchOutcome;
+use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::pricing_source::PricingCatalogSource;
+use crate::pricing::usage::ModelPricingSyncResultDto;
+use crate::service::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
@@ -216,7 +218,7 @@ impl ConversationsService {
                 .ok()
                 .flatten()
                 .and_then(|s| s.parse::<f64>().ok())
-                .unwrap_or(crate::domain::pricing::DEFAULT_USD_TO_CNY_RATE);
+                .unwrap_or(crate::pricing::pricing::DEFAULT_USD_TO_CNY_RATE);
 
             if let Some(c) = cancellation {
                 if c.is_cancelled() {

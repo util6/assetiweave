@@ -1,9 +1,9 @@
-use crate::domain::local_pricing::{normalize_raw_model, LocalPricingResolver, LocalPricingRow};
-use crate::domain::model_tags::{resolve_ordered_tags, ModelTagDefinitionDto};
-use crate::domain::pricing::{canonical_base_model, round_money, strip_date_suffix, MatchSource};
-use crate::domain::usage::{BaseModelEntryDto, ModelPriceEntryDto, RawModelBindingEntryDto};
-use crate::store::local_model_binding_repo::LocalModelBinding;
-use crate::store::usage_turn_repo::DistinctUsageModelInfo;
+use crate::pricing::local_model_binding_repo::LocalModelBinding;
+use crate::pricing::local_pricing::{normalize_raw_model, LocalPricingResolver, LocalPricingRow};
+use crate::pricing::model_tags::{resolve_ordered_tags, ModelTagDefinitionDto};
+use crate::pricing::pricing::{canonical_base_model, round_money, strip_date_suffix, MatchSource};
+use crate::pricing::usage::{BaseModelEntryDto, ModelPriceEntryDto, RawModelBindingEntryDto};
+use crate::pricing::usage_turn_repo::DistinctUsageModelInfo;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct ActivePricingContext {
@@ -32,7 +32,7 @@ fn dto_from_resolved(
     ctx: &ActivePricingContext,
     provider: String,
     raw_model: String,
-    resolved: Option<&crate::domain::local_pricing::ResolvedLocalPrice>,
+    resolved: Option<&crate::pricing::local_pricing::ResolvedLocalPrice>,
 ) -> ModelPriceEntryDto {
     match resolved {
         Some(resolved) => {
