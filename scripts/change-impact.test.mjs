@@ -532,7 +532,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   );
   assert.equal(classifyRustDomain("backend/conversations/src/infra/search/engine.rs"), "conversations");
   assert.equal(classifyRustDomain("builtin-assets/adapters/common/payload-policy.mjs"), "conversations");
-  assert.equal(classifyRustDomain("backend/memory/src/service/service.rs"), "memory");
+  assert.equal(classifyRustDomain("backend/memory/src/service.rs"), "memory");
   assert.equal(classifyRustDomain("backend/accounts/src/service.rs"), "accounts");
   assert.equal(classifyRustDomain("backend/agent_engine/src/lib.rs"), "agents");
   assert.equal(classifyRustDomain("backend/asset_core/src/db/database.rs"), "shared");

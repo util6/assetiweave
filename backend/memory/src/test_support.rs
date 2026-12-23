@@ -27,8 +27,8 @@ use asset_core::tasks::TaskRuntime;
 use conversations::{ConversationsMigrationHook, ConversationsRuntime, ConversationsService};
 use sqlx::SqlitePool;
 
-use crate::service::runtime::MemoryRuntime;
-use crate::service::service::{MemoryReferenceStore, MemoryService};
+use crate::runtime::MemoryRuntime;
+use crate::service::{MemoryReferenceStore, MemoryService};
 
 struct TestSourceRootLookupPort {
     kernel: Arc<KernelRuntime>,
