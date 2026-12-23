@@ -36,3 +36,22 @@ fn creates_safe_prompt_clipboard_file_names() {
         "02-diagram.jpg"
     );
 }
+
+#[test]
+fn standard_base64_decoder_covers_padding_and_rejects_malformed_input() {
+    assert_eq!(decode_standard_base64(""), Ok(vec![]));
+    assert_eq!(decode_standard_base64("Zg=="), Ok(b"f".to_vec()));
+    assert_eq!(decode_standard_base64("Zm8="), Ok(b"fo".to_vec()));
+    assert_eq!(decode_standard_base64("Zm9v"), Ok(b"foo".to_vec()));
+    assert_eq!(decode_standard_base64("Zm9vYmFy"), Ok(b"foobar".to_vec()));
+    assert_eq!(decode_standard_base64("+/8="), Ok(vec![0xfb, 0xff]));
+
+    assert!(decode_standard_base64("abc").is_err());
+    assert!(decode_standard_base64("ab=c").is_err());
+    assert!(decode_standard_base64("a=== ").is_err());
+    assert!(decode_standard_base64("ab==abcd").is_err());
+    assert!(decode_standard_base64("Zh==").is_err()); // non-zero trailing bits
+    assert!(decode_standard_base64("Zm9=").is_err()); // non-zero trailing bits
+    assert!(decode_standard_base64("ab*d").is_err());
+    assert!(decode_standard_base64("Zm9v\n").is_err());
+}

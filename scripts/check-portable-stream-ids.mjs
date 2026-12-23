@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { discoverBackendRustSrcDirs } from "./rust-test-files.mjs";
 
 /**
  * #492：便携 Stream ID 静态守卫。
@@ -15,15 +16,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
-const SCAN_DIRS = [
-  "backend/agent_core/src",
-  "backend/asset_core/src",
-  "backend/conversations/src",
-  "backend/asset_service/src",
-  "desktop/src",
-  "backend/cli/src",
-  "builtin-assets/adapters",
-];
+const EXTRA_SCAN_DIRS = ["builtin-assets/adapters"];
 
 const TEXT_EXTENSIONS = new Set([
   ".rs",
@@ -102,8 +95,9 @@ function extractFunctionBody(source, fnName) {
 
 export function checkPortableStreamIds(root = REPO_ROOT) {
   const violations = [];
+  const scanDirs = [...new Set([...discoverBackendRustSrcDirs(root), ...EXTRA_SCAN_DIRS])];
 
-  for (const scanDir of SCAN_DIRS) {
+  for (const scanDir of scanDirs) {
     const absDir = path.join(root, scanDir);
     for (const file of walkFiles(absDir)) {
       const rel = path.relative(root, file).replace(/\\/g, "/");

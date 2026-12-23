@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { discoverBackendRustSrcDirs } from "./rust-test-files.mjs";
 
 /**
  * #351 (T17)：`conversation_sources` 作为用户概念已彻底拔除。
@@ -21,15 +22,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
-const SCAN_DIRS = [
-  "backend/asset_core/src",
-  "backend/conversations/src",
-  "backend/asset_service/src",
-  "desktop/src",
-  "frontend/src",
-  "backend/cli/src",
-  "builtin-assets",
-];
+const EXTRA_SCAN_DIRS = ["frontend/src", "builtin-assets"];
 
 const TEXT_EXTENSIONS = new Set([
   ".rs",
@@ -108,8 +101,9 @@ function lineAndColumn(source, index) {
 
 export function scanForConversationSources(root = REPO_ROOT) {
   const rootDir = path.resolve(root);
+  const scanDirs = [...new Set([...discoverBackendRustSrcDirs(rootDir), ...EXTRA_SCAN_DIRS])];
   const files = [];
-  for (const relativeDir of SCAN_DIRS) {
+  for (const relativeDir of scanDirs) {
     const dir = path.join(rootDir, relativeDir);
     if (fs.existsSync(dir)) walk(dir, rootDir, files);
   }

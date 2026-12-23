@@ -14,7 +14,7 @@ use ::conversations::{
     ConversationSourceKind, ConversationsMigrationHook, ConversationsRuntime, ConversationsService,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
-use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::contracts::{AppErrorView, StateDomain};
 use asset_core::db::{
@@ -183,7 +183,7 @@ pub(crate) async fn load_account_source(
     ::accounts::WebSyncAccountConfig,
     ::conversations::ConversationStream,
 ) {
-    let config = ::accounts::store::load_web_sync_config_sqlx(bridge.pool(), account_id)
+    let config = ::accounts::load_web_sync_config_sqlx(bridge.pool(), account_id)
         .await
         .expect("load web sync config")
         .expect("web sync config exists");

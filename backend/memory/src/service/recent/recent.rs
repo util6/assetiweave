@@ -65,7 +65,6 @@ impl MemoryService {
         now: DateTime<Utc>,
     ) -> AppResult<Vec<RecentConversationSession>> {
         let pool = self.kernel.pool().clone();
-        let _tenant_id = "default".to_string();
         let settings = self.backend_settings()?;
         // `window_hours == Some(0)` 表示不限窗口（回溯全部历史会话）。
         let unbounded = params.window_hours == Some(0);
@@ -88,9 +87,7 @@ impl MemoryService {
         };
         let now_text = now.to_rfc3339();
         let internal_agent_workspace =
-            agent_engine::infrastructure::agent_execution::agent_execution_workspace_root(
-                self.kernel.db_path(),
-            );
+            asset_core::host::agent_execution_workspace_root(self.kernel.db_path());
         let records = conversations::list_recent_conversation_sessions_sqlx(
             &pool,
             &cutoff,

@@ -348,6 +348,14 @@ async fn purge_on_unbind_removes_records_source_and_profile_directory() {
     let profile = expand_path(&web.profile_stored_path).expect("expand profile");
     fs::create_dir_all(&profile).expect("create profile dir");
 
+    let conv_rev_before: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT revision FROM state_revisions WHERE domain = 'conversations'), 0)",
+    )
+    .fetch_one(service.db.pool())
+    .await
+    .expect("read conversations revision before purge");
+    let accounts_rev_before = service.accounts_revision().await;
+
     let result = service
         .delete_account(AccountDeleteParams {
             account_id: view.account.id.clone(),
@@ -357,6 +365,22 @@ async fn purge_on_unbind_removes_records_source_and_profile_directory() {
         .expect("purge account");
     assert!(result.purged_history);
     assert!(result.removed_profile_directory);
+    let conv_rev_after: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT revision FROM state_revisions WHERE domain = 'conversations'), 0)",
+    )
+    .fetch_one(service.db.pool())
+    .await
+    .expect("read conversations revision after purge");
+    assert_eq!(
+        conv_rev_after - conv_rev_before,
+        1,
+        "purge_history=true must bump StateDomain::Conversations exactly +1"
+    );
+    assert_eq!(
+        service.accounts_revision().await - accounts_rev_before,
+        1,
+        "delete_account(purge_history=true) must bump StateDomain::Accounts exactly +1"
+    );
     assert_eq!(count_web_records(&service, &web.source_id).await, 0);
     assert!(
         sqlx::query_scalar::<_, i64>("SELECT 1 FROM conversation_streams WHERE id = ?1")

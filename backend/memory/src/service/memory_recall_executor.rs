@@ -1,12 +1,10 @@
 use super::memory_recall_prompt::*;
-use crate::service::memory_agent_session::{ActiveMemoryAgentSession, MemoryAgentSessionParams};
 use crate::service::prelude::*;
 use agent_contracts::{
     AgentExecutionLimits, AgentExecutionMode, AgentExecutionPurpose, AgentExecutionRequest,
-    AgentExecutionTarget, AgentRecallToolScope, ExecutionCancellation,
+    AgentExecutionTarget, AgentRecallToolScope, AgentSessionRef, ExecutionCancellation,
 };
-use agent_engine::agents::AgentId;
-use agent_engine::agents::AgentSessionRef;
+use asset_core::contracts::agents::MemoryAgentSessionSpec;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::tasks::{StageStatus, TaskContext, TaskOutcome, TaskStage};
 use conversations::{ConversationPartKind, ConversationPartRole, ConversationSourceKind};
@@ -67,7 +65,6 @@ impl MemoryService {
         turn_id: &str,
         context: TaskContext,
     ) -> AppResult<Value> {
-        let tenant_id = "default";
         let cancel_token = context.cancellation();
         let mut turn = crate::store::load_memory_recall_turn_sqlx(self.kernel.pool(), turn_id)
             .await?
@@ -115,21 +112,17 @@ impl MemoryService {
             schema_version: 1,
             value: format!("agent-session://recall/{}", session.id),
         };
-        let memory_session = ActiveMemoryAgentSession::start(
-            &self.agents,
-            MemoryAgentSessionParams {
-                tenant_id,
-                scope: "recall",
-                job_id: &session.id,
-                task_id: Some(context.task_id()),
-                agent_id: &session.agent_id,
-                display_name: Some("Memory Recall Agent".to_string()),
-                model: session.model.clone(),
-                prompt_summary: &turn.user_text,
-                custom_session_ref: Some(session_ref.clone()),
-                persistent: true,
-            },
-        );
+        let memory_session = self.agent_sessions.start_session(MemoryAgentSessionSpec {
+            scope: "recall".to_string(),
+            job_id: session.id.clone(),
+            task_id: Some(context.task_id().to_string()),
+            agent_id: session.agent_id.clone(),
+            display_name: Some("Memory Recall Agent".to_string()),
+            model: session.model.clone(),
+            prompt_summary: turn.user_text.clone(),
+            custom_session_ref: Some(session_ref.clone()),
+            persistent: true,
+        });
         progress.set_stage_agent_session_ref("agent_execution", Some(session_ref.clone()));
         progress.update_stage_status("agent_execution", StageStatus::Running);
 
@@ -166,13 +159,13 @@ impl MemoryService {
                 database_path: self.kernel.db_path().to_string_lossy().into_owned(),
             }),
             cancellation,
-            observer: Some(memory_session.sink.clone()),
+            observer: Some(memory_session.observer()),
         };
         let execution_result = self.kernel.agent_execution_port().execute(request).await;
         cancel_forwarder.abort();
         let result = match execution_result {
             Ok(result) => {
-                memory_session.finish_succeeded(&self.agents);
+                memory_session.finish_succeeded();
                 progress.finish_stage(
                     "agent_execution",
                     StageStatus::Succeeded,
@@ -199,7 +192,7 @@ impl MemoryService {
                 )
                 .await;
                 if status == MemoryRecallTurnStatus::Cancelled {
-                    memory_session.finish_cancelled(&self.agents);
+                    memory_session.finish_cancelled();
                     progress.finish_stage(
                         "agent_execution",
                         StageStatus::Canceled,
@@ -213,7 +206,7 @@ impl MemoryService {
                         Some("任务已被取消".to_string()),
                     );
                 } else {
-                    memory_session.finish_failed(&self.agents, &view.code, &view.message, false);
+                    memory_session.finish_failed(&view.code, &view.message, false);
                     progress.finish_stage(
                         "agent_execution",
                         StageStatus::Failed,
@@ -236,7 +229,7 @@ impl MemoryService {
             }
         };
         if cancel_token.is_cancelled() {
-            memory_session.finish_cancelled(&self.agents);
+            memory_session.finish_cancelled();
             progress.finish_stage(
                 "agent_execution",
                 StageStatus::Canceled,
@@ -440,12 +433,12 @@ impl MemoryService {
     /// Async because the capability gate reads the live control-plane snapshot; a binding
     /// that no longer satisfies the stateful-tool-session class fails loudly instead of
     /// being silently rerouted to another instance.
-    pub async fn resolve_recall_assignment(&self) -> AppResult<(AgentId, Option<String>)> {
+    pub async fn resolve_recall_assignment(
+        &self,
+    ) -> AppResult<(agent_contracts::ProviderInstanceId, Option<String>)> {
         let binding = self
             .resolve_ai_binding(agent_contracts::AiBusinessSlot::MemoryRecall)
             .await?;
-        let agent_id = AgentId::parse(binding.instance_id.as_str())
-            .map_err(|error| AppError::Validation(error.to_string()))?;
-        Ok((agent_id, binding.model))
+        Ok((binding.instance_id, binding.model))
     }
 }

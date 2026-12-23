@@ -1,3 +1,9 @@
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc,
+};
+use std::time::Duration;
+
 use agent_contracts::{AgentExecutionObserver, AgentExecutionPhase, ProviderEvent};
 use agent_engine::domain::{
     AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
@@ -8,9 +14,8 @@ use agent_engine::infrastructure::agent_execution::{
 };
 use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
 use agent_engine::infrastructure::session_streams::{AgentSessionMetadata, SessionStreamKey};
-use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc,
+use asset_core::contracts::agents::{
+    ActiveMemorySessionHandle, MemoryAgentSessionPort, MemoryAgentSessionSpec,
 };
 use uuid::Uuid;
 
@@ -55,7 +60,7 @@ impl MemoryTurnProgressSink {
         }
     }
 
-    pub fn elapsed_since_active(&self) -> std::time::Duration {
+    pub fn elapsed_since_active(&self) -> Duration {
         self.projection.elapsed_since_active()
     }
 
@@ -254,7 +259,74 @@ impl ActiveMemoryAgentSession {
         );
     }
 
-    pub fn elapsed_since_active(&self) -> std::time::Duration {
+    pub fn elapsed_since_active(&self) -> Duration {
         self.projection.elapsed_since_active()
+    }
+}
+
+struct AgentsRuntimeSessionHandle {
+    agents: Arc<AgentsRuntime>,
+    session: ActiveMemoryAgentSession,
+}
+
+impl ActiveMemorySessionHandle for AgentsRuntimeSessionHandle {
+    fn session_ref(&self) -> &AgentSessionRef {
+        &self.session.session_ref
+    }
+
+    fn observer(&self) -> Arc<dyn AgentExecutionObserver> {
+        self.session.sink.clone()
+    }
+
+    fn elapsed_since_active(&self) -> Duration {
+        self.session.elapsed_since_active()
+    }
+
+    fn finish_succeeded(&self) {
+        self.session.finish_succeeded(&self.agents);
+    }
+
+    fn finish_cancelled(&self) {
+        self.session.finish_cancelled(&self.agents);
+    }
+
+    fn finish_failed(&self, code: &str, message: &str, retryable: bool) {
+        self.session
+            .finish_failed(&self.agents, code, message, retryable);
+    }
+}
+
+/// Composition-root adapter binding `memory`'s narrow session port to `AgentsRuntime`.
+pub struct AgentsRuntimeSessionPort {
+    agents: Arc<AgentsRuntime>,
+}
+
+impl AgentsRuntimeSessionPort {
+    pub fn new(agents: Arc<AgentsRuntime>) -> Self {
+        Self { agents }
+    }
+}
+
+impl MemoryAgentSessionPort for AgentsRuntimeSessionPort {
+    fn start_session(&self, spec: MemoryAgentSessionSpec) -> Arc<dyn ActiveMemorySessionHandle> {
+        let session = ActiveMemoryAgentSession::start(
+            &self.agents,
+            MemoryAgentSessionParams {
+                tenant_id: "default",
+                scope: &spec.scope,
+                job_id: &spec.job_id,
+                task_id: spec.task_id.as_deref(),
+                agent_id: &spec.agent_id,
+                display_name: spec.display_name,
+                model: spec.model,
+                prompt_summary: &spec.prompt_summary,
+                custom_session_ref: spec.custom_session_ref,
+                persistent: spec.persistent,
+            },
+        );
+        Arc::new(AgentsRuntimeSessionHandle {
+            agents: Arc::clone(&self.agents),
+            session,
+        })
     }
 }

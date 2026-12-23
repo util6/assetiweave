@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { discoverBackendRustSrcDirs } from "./rust-test-files.mjs";
 
 /**
  * #433 / #439：单机本地 Cockpit 零租户静态守卫。
@@ -20,18 +21,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
-const GLOBAL_SCAN_DIRS = [
-  "backend/agent_contracts/src",
-  "backend/agent_engine/src",
-  "backend/agent_providers/src",
-  "backend/asset_core/src",
-  "backend/conversations/src",
-  "desktop/src",
-  "frontend/src",
-  "backend/cli/src",
-  "backend/plugin_manager/src",
-  "builtin-assets",
-];
+const EXTRA_GLOBAL_SCAN_DIRS = ["frontend/src", "builtin-assets"];
 
 const SURFACE_SCAN_DIRS = ["frontend/src", "backend/cli/src"];
 const CONTRACT_SCAN_FILE = "backend/cli/schema/contract.json";
@@ -65,7 +55,7 @@ const IGNORED_DIR_NAMES = new Set([
 /** 迁移历史与冻结旧 schema 的迁移测试夹具，允许引用历史表名。 */
 const GLOBAL_ALLOWLIST = [
   /(^|\/)backend\/asset_core\/migrations\//,
-  /(^|\/)backend\/asset_core\/src\/store\/database_tests\.rs$/,
+  /(^|\/)backend\/asset_core\/src\/db\/database_tests\.rs$/,
 ];
 
 /** 前端仅保留过渡期反序列化兼容字段/注释；禁止业务层或 CLI 新增 tenantId/tenant_id。 */
@@ -167,7 +157,8 @@ function scanFiles(rootDir, files, patterns, allowlist) {
 
 export function scanForTenants(root = REPO_ROOT) {
   const rootDir = path.resolve(root);
-  const globalFiles = collectFiles(rootDir, GLOBAL_SCAN_DIRS);
+  const globalScanDirs = [...new Set([...discoverBackendRustSrcDirs(rootDir), ...EXTRA_GLOBAL_SCAN_DIRS])];
+  const globalFiles = collectFiles(rootDir, globalScanDirs);
   const surfaceFiles = collectFiles(rootDir, SURFACE_SCAN_DIRS);
   const contractPath = path.join(rootDir, CONTRACT_SCAN_FILE);
   const contractFiles = fs.existsSync(contractPath) ? [contractPath] : [];

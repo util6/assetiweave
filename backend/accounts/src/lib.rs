@@ -10,12 +10,12 @@
 mod acp_projection;
 mod credentials;
 mod domain;
-pub mod dto;
-pub mod legacy_cleanup;
+mod dto;
+mod legacy_cleanup;
 mod migration_rebind;
-pub mod params;
+mod params;
 mod service;
-pub mod store;
+mod store;
 mod web_sync;
 
 #[cfg(test)]
@@ -42,3 +42,9 @@ pub use params::{
     AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams, WebAccountCreateParams,
 };
 pub use service::AccountsService;
+pub use store::{
+    find_web_account_by_identifier_sqlx, insert_account_tx, insert_web_sync_config_tx,
+    list_accounts_sqlx, list_web_sync_configs_sqlx, load_account_sqlx, load_account_tx,
+    load_web_sync_config_sqlx, load_web_sync_config_tx, update_account_tx,
+    update_web_sync_config_tx,
+};

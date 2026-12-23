@@ -40,3 +40,22 @@ fn every_policy_pattern_is_validated_before_evaluation() {
     .expect_err("invalid unused pattern should fail policy validation");
     assert_eq!(error.kind, "policy_invalid");
 }
+
+#[test]
+fn trailing_hyphen_in_class_is_literal_and_multi_star_does_not_backtrack() {
+    let tokens = compile_method_glob("[a-]").expect("compile trailing hyphen class");
+    assert!(method_glob_matches(&tokens, &['a']));
+    assert!(method_glob_matches(&tokens, &['-']));
+    assert!(!method_glob_matches(&tokens, &[']']));
+
+    let wild = compile_method_glob("a****a****a****a****b").expect("compile multi star");
+    assert_eq!(
+        wild.iter()
+            .filter(|t| matches!(t, MethodGlobToken::AnySeq))
+            .count(),
+        4
+    );
+    let long_input: Vec<char> = std::iter::repeat_n('a', 60).collect();
+    assert!(!method_glob_matches(&wild, &long_input));
+    assert!(method_glob_matches(&wild, &['a', 'a', 'a', 'a', 'b']));
+}

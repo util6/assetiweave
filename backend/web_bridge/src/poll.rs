@@ -30,7 +30,6 @@ impl WebBridgeService {
         supported_sites: Option<&[String]>,
     ) -> AppResult<SyncConfig> {
         let pool = self.kernel.pool();
-        let _tenant_id = "default";
         let enablement = self.conversations.load_plugin_enablement().await?;
         let adapters = ::conversations::list_adapters(pool)
             .await
@@ -59,7 +58,7 @@ impl WebBridgeService {
             .collect();
         let enabled_set: BTreeSet<&str> = enabled_sites.iter().map(String::as_str).collect();
 
-        let accounts = ::accounts::store::list_accounts_sqlx(
+        let accounts = ::accounts::list_accounts_sqlx(
             pool,
             &AccountListFilter {
                 domain: Some(AccountDomain::Web),
@@ -68,7 +67,7 @@ impl WebBridgeService {
         )
         .await
         .map_err(AppError::Store)?;
-        let configs = ::accounts::store::list_web_sync_configs_sqlx(pool)
+        let configs = ::accounts::list_web_sync_configs_sqlx(pool)
             .await
             .map_err(AppError::Store)?;
 

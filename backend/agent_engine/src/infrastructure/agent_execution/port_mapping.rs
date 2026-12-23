@@ -1,8 +1,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use agent_contracts::{
-    AgentAvailabilitySnapshot, AgentExecutionPhase, AgentExecutionPortError, AgentExecutionPurpose,
-    ProviderError,
+    AgentExecutionPhase, AgentExecutionPortError, AgentExecutionPurpose, ProviderError,
 };
 
 use crate::domain::AgentId;
@@ -123,22 +122,6 @@ pub fn ai_error_from_port(
             },
             _ => AiExecutionError::Output { message },
         },
-    }
-}
-
-pub(super) fn unavailable_snapshot(
-    target_id: &str,
-    code: &str,
-    message: &str,
-) -> AgentAvailabilitySnapshot {
-    AgentAvailabilitySnapshot {
-        target_id: target_id.to_string(),
-        available: false,
-        installed: false,
-        connected: false,
-        version: None,
-        error_code: Some(code.to_string()),
-        error: Some(message.to_string()),
     }
 }
 

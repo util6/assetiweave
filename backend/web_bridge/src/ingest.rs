@@ -61,16 +61,15 @@ impl WebBridgeService {
                 account.id
             )));
         }
-        let web_sync =
-            ::accounts::store::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
-                .await
-                .map_err(AppError::Store)?
-                .ok_or_else(|| {
-                    AppError::NotFound(format!(
-                        "web sync binding not found for account {}",
-                        account.id
-                    ))
-                })?;
+        let web_sync = ::accounts::load_web_sync_config_sqlx(self.kernel.pool(), &account.id)
+            .await
+            .map_err(AppError::Store)?
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "web sync binding not found for account {}",
+                    account.id
+                ))
+            })?;
         let source = ::conversations::load_source(self.kernel.pool(), &web_sync.source_id)
             .await?
             .ok_or_else(|| {
@@ -145,7 +144,6 @@ impl WebBridgeService {
         cursor: Option<&Value>,
     ) -> AppResult<::conversations::ConversationImportResult> {
         let pool = self.kernel.pool();
-        let _tenant_id = "default";
         let mut tx = asset_core::db::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
@@ -176,16 +174,16 @@ impl WebBridgeService {
                 .map_err(AppError::Store)?;
         }
         let now = Utc::now().to_rfc3339();
-        if let Some(mut config) = ::accounts::store::load_web_sync_config_tx(&mut tx, account_id)
+        if let Some(mut config) = ::accounts::load_web_sync_config_tx(&mut tx, account_id)
             .await
             .map_err(AppError::Store)?
         {
             config.last_synced_at = Some(now.clone());
-            ::accounts::store::update_web_sync_config_tx(&mut tx, &config)
+            ::accounts::update_web_sync_config_tx(&mut tx, &config)
                 .await
                 .map_err(AppError::Store)?;
         }
-        if let Some(mut account) = ::accounts::store::load_account_tx(&mut tx, account_id)
+        if let Some(mut account) = ::accounts::load_account_tx(&mut tx, account_id)
             .await
             .map_err(AppError::Store)?
         {
@@ -195,7 +193,7 @@ impl WebBridgeService {
                 account.last_error_message = None;
                 account.last_verified_at = Some(now.clone());
                 account.updated_at = now;
-                ::accounts::store::update_account_tx(&mut tx, &account)
+                ::accounts::update_account_tx(&mut tx, &account)
                     .await
                     .map_err(AppError::Store)?;
             }

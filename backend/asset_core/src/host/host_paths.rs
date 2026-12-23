@@ -423,6 +423,43 @@ fn looks_like_windows_absolute_path(path: &str) -> bool {
             && matches!(bytes[2], b'\\' | b'/'))
 }
 
+/// Resolves the shared host directory used for internal agent run workspaces.
+// Reads `ASSETIWEAVE_AGENT_RUNS_DIR` / `ASSETIWEAVE_HOME` host path overrides.
+#[allow(clippy::disallowed_methods)]
+pub fn resolve_agent_execution_workspace_root() -> PathBuf {
+    if let Ok(override_dir) = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR") {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(assetiweave_home) = std::env::var("ASSETIWEAVE_HOME") {
+        let trimmed = assetiweave_home.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("agent-runs");
+        }
+    }
+    dirs::home_dir()
+        .map(|home| home.join(".assetiweave").join("agent-runs"))
+        .unwrap_or_else(|| std::env::temp_dir().join(".assetiweave").join("agent-runs"))
+}
+
+pub fn agent_execution_workspace_root(_db_path: &Path) -> String {
+    resolve_agent_execution_workspace_root()
+        .to_string_lossy()
+        .to_string()
+}
+
+// Reads host home environment variables to redact absolute user paths from error messages.
+#[allow(clippy::disallowed_methods)]
+pub fn host_home_env_paths() -> Vec<String> {
+    ["HOME", "USERPROFILE"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter(|value| !value.trim().is_empty())
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "host_paths_tests.rs"]
 mod tests;

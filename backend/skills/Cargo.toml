@@ -24,7 +24,7 @@ camino = { version = "=1.2.5", features = ["serde1"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 globset = "0.4"
-reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }
+reqwest = { version = "=0.13.4", default-features = false, features = ["json", "rustls", "gzip"] }
 schemars = "1.2.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -38,8 +38,6 @@ uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
 
 [dev-dependencies]
-agent_engine = { path = "../agent_engine" }
-
 asset_core = { path = "../asset_core", features = ["test-support"] }
 tempfile = "3"
 

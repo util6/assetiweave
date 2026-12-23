@@ -22,6 +22,29 @@ wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
 
+# 仅豁免 Windows 平台传递依赖组的重复版本；其余多版本仍会出现在 warn 输出中。
+skip-tree = [
+    { name = "windows", depth = 20 },
+    { name = "windows-collections", depth = 20 },
+    { name = "windows-core", depth = 20 },
+    { name = "windows-future", depth = 20 },
+    { name = "windows-link", depth = 20 },
+    { name = "windows-numerics", depth = 20 },
+    { name = "windows-result", depth = 20 },
+    { name = "windows-strings", depth = 20 },
+    { name = "windows-sys", depth = 20 },
+    { name = "windows-targets", depth = 20 },
+    { name = "windows-threading", depth = 20 },
+    { name = "windows_aarch64_gnullvm", depth = 20 },
+    { name = "windows_aarch64_msvc", depth = 20 },
+    { name = "windows_i686_gnu", depth = 20 },
+    { name = "windows_i686_gnullvm", depth = 20 },
+    { name = "windows_i686_msvc", depth = 20 },
+    { name = "windows_x86_64_gnu", depth = 20 },
+    { name = "windows_x86_64_gnullvm", depth = 20 },
+    { name = "windows_x86_64_msvc", depth = 20 },
+]
+
 # ADR-0029：严禁工作区 crate 使用会遮蔽标准库 prelude/::core 的保留名。
 deny = [
     { crate = "core", reason = "Reserved Rust crate name shadows ::core (ADR-0029)" },

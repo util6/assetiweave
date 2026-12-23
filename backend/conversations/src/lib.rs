@@ -23,9 +23,9 @@ pub use service::adapter_bootstrap::{
     seed_discovered_conversation_adapters,
 };
 pub use service::card_translation::{
-    ActionAvailability, ConversationTranslationModelsResult, ConversationTranslationProvider,
-    ConversationTranslationRequest, ConversationTranslationResult,
-    PreparedConversationCardTranslation, PromptOptimizationRequest, PromptOptimizationResult,
+    validate_translation_prompt, ActionAvailability, ConversationTranslationModelsResult,
+    ConversationTranslationProvider, ConversationTranslationRequest, ConversationTranslationResult,
+    PromptOptimizationRequest, PromptOptimizationResult,
 };
 pub use service::conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus;
 pub use service::conversation_adapter_installer::install_conversation_adapter_package_from_spec;

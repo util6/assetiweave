@@ -3,7 +3,6 @@
 //! 负责将带有文本及图片附件的 Prompt 卡片写回系统剪贴板（如 macOS `pbcopy` / AppleScript 等）。
 
 use asset_core::contracts::{AppError, AppResult};
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use std::{
     fs,
@@ -110,7 +109,7 @@ fn decode_prompt_clipboard_image(
         ));
     }
 
-    let bytes = STANDARD.decode(payload).map_err(AppError::external)?;
+    let bytes = decode_standard_base64(payload).map_err(AppError::external)?;
     if bytes.len() > PROMPT_CLIPBOARD_MAX_IMAGE_BYTES {
         return Err(AppError::Validation(format!(
             "image attachment is too large: maximum is {} MiB",
@@ -122,6 +121,63 @@ fn decode_prompt_clipboard_image(
         mime_type: mime_type.to_string(),
         bytes,
     })
+}
+
+fn decode_standard_base64(input: &str) -> Result<Vec<u8>, &'static str> {
+    if input.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bytes = input.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return Err("invalid base64 length");
+    }
+
+    fn decode_value(b: u8) -> Result<u8, &'static str> {
+        match b {
+            b'A'..=b'Z' => Ok(b - b'A'),
+            b'a'..=b'z' => Ok(b - b'a' + 26),
+            b'0'..=b'9' => Ok(b - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("invalid base64 character"),
+        }
+    }
+
+    let padding = match bytes[bytes.len() - 2..] {
+        [b'=', b'='] => 2,
+        [_, b'='] => 1,
+        _ => 0,
+    };
+    let mut output = Vec::with_capacity((bytes.len() / 4) * 3 - padding);
+    let last_chunk = bytes.len() / 4 - 1;
+    for (chunk_idx, chunk) in bytes.chunks_exact(4).enumerate() {
+        let is_last = chunk_idx == last_chunk;
+        let a = decode_value(chunk[0])?;
+        let b = decode_value(chunk[1])?;
+        if is_last && chunk[2] == b'=' {
+            if chunk[3] != b'=' {
+                return Err("invalid base64 padding");
+            }
+            if (b & 0x0f) != 0 {
+                return Err("non-zero trailing base64 bits");
+            }
+            output.push((a << 2) | (b >> 4));
+        } else if is_last && chunk[3] == b'=' {
+            let c = decode_value(chunk[2])?;
+            if (c & 0x03) != 0 {
+                return Err("non-zero trailing base64 bits");
+            }
+            output.push((a << 2) | (b >> 4));
+            output.push((b << 4) | (c >> 2));
+        } else {
+            let c = decode_value(chunk[2])?;
+            let d = decode_value(chunk[3])?;
+            output.push((a << 2) | (b >> 4));
+            output.push((b << 4) | (c >> 2));
+            output.push((c << 6) | d);
+        }
+    }
+    Ok(output)
 }
 
 fn prompt_clipboard_image_file_name(index: usize, name: &str, mime_type: &str) -> String {

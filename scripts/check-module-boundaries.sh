@@ -100,6 +100,12 @@ check_absent 'libc::kill|process_group\(0\)|std::thread::spawn|thread::sleep|std
 check_absent_production 'state\.lock|AppService::open_with_db_path' "$DESKTOP_ROOT/adapters"
 
 # Tauri commands must route application-facing log operations through AppService.
+check_absent_production 'asset_core::host::(logs::)?logs_(get_snapshot|open_log_directory|write_operation)' \
+  "$DESKTOP_ROOT/adapters/tauri/commands"
+check_absent_production 'asset_core::host::logs(\s+as\s+[A-Za-z_][A-Za-z0-9_]*|\s*[,;}])' \
+  "$DESKTOP_ROOT/adapters/tauri/commands"
+check_absent_production 'asset_core::host::\s*\{[^;]*logs\s*::\s*\{[^}]*logs_(get_snapshot|open_log_directory|write_operation)' \
+  "$DESKTOP_ROOT/adapters/tauri/commands"
 check_absent_production 'AgentExecutionRuntime|AiExecutionRequest|state\.agent_runtime|runtime\.execute\(' \
   "$DESKTOP_ROOT/adapters/tauri"
 check_absent 'agent_runtime[[:space:]]*:' "$DESKTOP_ROOT/adapters/app_state.rs"
@@ -133,7 +139,7 @@ check_absent 'lifecycle\.(release|finish_projection)' \
   "$DESKTOP_ROOT/adapters/tauri/background_tasks"
 
 # The service boundary is runtime-backed in both production and test builders.
-check_absent 'runtime: Option<Arc<AppRuntime>>' \
+check_absent 'runtime: Option<Arc<(AppRuntime|AppHost)>>' \
   "$ROOT/backend/asset_service/src/service.rs"
 
 # Application owns startup sequencing; Runtime accepts prepared resources and
@@ -184,8 +190,13 @@ backend/asset_core/src/host|0
 backend/asset_core/src/maintenance|0
 backend/asset_core/src/runtime|0
 backend/asset_core/src/tasks|0
+backend/asset_service/src|0
+backend/brand_icons/src|0
+backend/skills/src|0
+backend/accounts/src|0
+backend/conversations/src|0
 backend/memory/src|0
-backend/skills/src/service/mounting/target_catalog.rs|0
+backend/web_bridge/src|0
 BLOCK_ON_BASELINE_EOF
 
 # Monotonic error flow guards (Issue #2 / ERR-00)
@@ -222,7 +233,14 @@ fi
 
 # Runtime bridge zero-match check (Issue #24 / B2-R14)
 # 1. Backend code must never contain runtime bridges (block_on/run_sync/Tokio Runtime)
-BACKEND_BRIDGE_HITS=$(grep -R -n -E --include='*.rs' '\.(block_on|run_sync)\(|tokio::runtime::Runtime' "$BACKEND_ROOT" "$ROOT/backend/conversations/src" 2>/dev/null || true)
+BACKEND_BRIDGE_SCOPES=""
+for crate in asset_core asset_service brand_icons skills accounts conversations memory web_bridge; do
+  if [ -d "$ROOT/backend/$crate/src" ]; then
+    BACKEND_BRIDGE_SCOPES="$BACKEND_BRIDGE_SCOPES $ROOT/backend/$crate/src"
+  fi
+done
+# shellcheck disable=SC2086
+BACKEND_BRIDGE_HITS=$(if [ -n "$BACKEND_BRIDGE_SCOPES" ]; then grep -R -n -E --include='*.rs' '\.(block_on|run_sync)\(|tokio::runtime::Runtime' $BACKEND_BRIDGE_SCOPES 2>/dev/null || true; fi)
 if [ -n "$BACKEND_BRIDGE_HITS" ]; then
   printf '%s\n' "RUNTIME BRIDGE VIOLATION: backend code contains runtime bridges (zero-tolerance):"
   printf '%s\n' "$BACKEND_BRIDGE_HITS"

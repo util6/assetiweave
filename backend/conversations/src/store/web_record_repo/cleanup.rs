@@ -3,7 +3,7 @@ use crate::domain::id::parse_canonical_session_id_parts;
 
 #[allow(dead_code)]
 pub async fn delete_web_record_session_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     session_id: &str,
 ) -> StoreResult<()> {
     let Some((sid_bytes, _)) = parse_canonical_session_id_parts(session_id) else {
@@ -13,10 +13,10 @@ pub async fn delete_web_record_session_sqlx_tx(
     // `*_part_index`, and `*_translations`.
     sqlx::query("DELETE FROM web_record_sessions WHERE session_id = ?1")
         .bind(sid_bytes.as_slice())
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
-    mark_search_index_behind_sqlx_tx(tx).await?;
+    mark_search_index_behind_sqlx_tx(conn).await?;
     Ok(())
 }
 

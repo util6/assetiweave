@@ -55,7 +55,7 @@ impl AppService {
         let kernel = KernelRuntime::new(
             db_path,
             db,
-            agent_engine::infrastructure::agent_execution::unconfigured_execution_port(),
+            asset_core::contracts::execution::unconfigured_execution_port(),
             TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current()),
             config,
             initial_settings,
@@ -152,14 +152,24 @@ impl AppService {
     }
 }
 
-/// Create a fresh migrated SQLite pool for isolated store tests.
-pub async fn create_test_pool() -> sqlx::SqlitePool {
-    let dir = std::env::temp_dir().join(format!(
-        "assetiweave-brand-icons-store-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    asset_core::db::open_migrated_pool(&dir.join("app.db"))
+pub struct TestPool {
+    pool: sqlx::SqlitePool,
+    _dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for TestPool {
+    type Target = sqlx::SqlitePool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.pool
+    }
+}
+
+/// Create a fresh migrated SQLite pool for isolated store tests, cleaning up its temp dir on drop.
+pub async fn create_test_pool() -> TestPool {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let pool = asset_core::db::open_migrated_pool(&dir.path().join("app.db"))
         .await
-        .expect("open migrated pool")
+        .expect("open migrated pool");
+    TestPool { pool, _dir: dir }
 }

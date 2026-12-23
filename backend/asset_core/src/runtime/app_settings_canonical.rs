@@ -5,8 +5,7 @@ use crate::contracts::InfraError;
 use crate::contracts::InfraResult;
 use crate::runtime::app_settings::DEFAULT_AI_RUNTIME_CLI;
 
-/// Settings key holding the four core AI business bindings (#407).
-pub const AI_BUSINESS_BINDINGS_KEY: &str = "aiBusinessBindings";
+pub use crate::contracts::settings_validation::AI_BUSINESS_BINDINGS_KEY;
 
 /// Canonical settings schema version produced by this build.
 ///

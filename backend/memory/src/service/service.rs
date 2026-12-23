@@ -2,8 +2,7 @@ use super::memory_workflow_recent_project::legacy_project_slug_prefix;
 use crate::infra::storage::MemoryStorage;
 use crate::service::runtime::MemoryRuntime;
 use agent_contracts::{AgentExecutionPort, AiBusinessSlot};
-use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
-use asset_core::contracts::agents::ai_bindings::{resolve_binding, ResolvedAiBinding};
+use asset_core::contracts::agents::{resolve_binding, MemoryAgentSessionPort, ResolvedAiBinding};
 use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::contracts::AppErrorView;
@@ -90,7 +89,7 @@ impl MemoryReferencePort for MemoryReferenceStore {
 pub struct MemoryService {
     pub(crate) kernel: Arc<KernelRuntime>,
     pub(crate) memory: Arc<MemoryRuntime>,
-    pub(crate) agents: Arc<AgentsRuntime>,
+    pub(crate) agent_sessions: Arc<dyn MemoryAgentSessionPort>,
     pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,
     pub(crate) generation_skills: Arc<dyn GenerationSkillLibraryPort>,
     pub(crate) conversations: Arc<dyn MemoryConversationQueryPort>,
@@ -100,7 +99,7 @@ impl MemoryService {
     pub fn new(
         kernel: Arc<KernelRuntime>,
         memory: Arc<MemoryRuntime>,
-        agents: Arc<AgentsRuntime>,
+        agent_sessions: Arc<dyn MemoryAgentSessionPort>,
         source_roots: Arc<dyn SourceRootLookupPort>,
         generation_skills: Arc<dyn GenerationSkillLibraryPort>,
         conversations: Arc<dyn MemoryConversationQueryPort>,
@@ -108,7 +107,7 @@ impl MemoryService {
         Self {
             kernel,
             memory,
-            agents,
+            agent_sessions,
             source_roots,
             generation_skills,
             conversations,

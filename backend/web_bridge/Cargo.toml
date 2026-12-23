@@ -13,7 +13,6 @@ name = "web_bridge"
 crate-type = ["rlib"]
 
 [dependencies]
-agent_engine = { path = "../agent_engine" }
 asset_core = { path = "../asset_core" }
 accounts = { path = "../accounts" }
 conversations = { path = "../conversations" }

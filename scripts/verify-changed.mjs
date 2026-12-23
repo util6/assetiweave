@@ -362,22 +362,13 @@ export function buildVerificationPlan(
   const cargoCmd = "cargo";
 
   if (impact.run_guards) {
-    steps.push(
-      {
-        id: "guards:test",
-        label: "Repository static guards",
-        command: pnpmCmd,
-        args: ["guards:test"],
-        timeoutMs,
-      },
-      {
-        id: "guards:boundaries",
-        label: "Module boundary checks (guards-only)",
-        command: pnpmCmd,
-        args: ["check:boundaries"],
-        timeoutMs,
-      },
-    );
+    steps.push({
+      id: "guards:test",
+      label: "Repository static guards",
+      command: pnpmCmd,
+      args: ["guards:test"],
+      timeoutMs,
+    });
   }
 
   if (impact.run_frontend) {
@@ -432,14 +423,17 @@ export function buildVerificationPlan(
   }
 
   if (impact.run_rust || impact.run_rust_guards) {
-    steps.push(
-      {
+    // `guards:test` already runs `pnpm check:boundaries` at the end.
+    if (!impact.run_guards) {
+      steps.push({
         id: "rust:boundaries",
         label: "Module boundary checks",
         command: pnpmCmd,
         args: ["check:boundaries"],
         timeoutMs,
-      },
+      });
+    }
+    steps.push(
       {
         id: "rust:plugin-guards",
         label: "Plugin architecture guards",

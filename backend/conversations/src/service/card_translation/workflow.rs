@@ -6,7 +6,6 @@ use agent_contracts::{
     ProviderInstanceId,
 };
 
-use agent_engine::infrastructure::agent_execution::AiExecutionError;
 use asset_core::contracts::{AppError, AppResult};
 
 use super::types::{
@@ -174,27 +173,4 @@ pub fn app_error_from_port(error: AgentExecutionPortError) -> AppError {
             details: None,
         },
     }
-}
-
-#[allow(dead_code)]
-pub fn app_error_from_ai(error: AiExecutionError) -> AppError {
-    let view = error.to_view();
-    match view.code.as_str() {
-        "invalid_request" => AppError::Validation(view.message),
-        "cancelled" => AppError::Cancelled(view.message),
-        _ => AppError::Domain {
-            code: view.code,
-            message: view.message,
-            retryable: view.retryable,
-            details: None,
-        },
-    }
-}
-
-#[allow(dead_code)]
-pub fn parse_model_lines(bytes: &[u8]) -> Vec<String> {
-    agent_engine::infrastructure::agent_execution::parse_model_descriptors_from_bytes(bytes)
-        .into_iter()
-        .map(|descriptor| descriptor.slug)
-        .collect()
 }

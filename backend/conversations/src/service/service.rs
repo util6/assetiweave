@@ -4,7 +4,6 @@ use asset_core::contracts::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
-use asset_core::contracts::StateDomain;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::runtime::KernelRuntime;
 use sqlx::SqliteConnection;
@@ -113,9 +112,6 @@ impl AccountConversationBindingPort for ConversationsService {
             .await
             .map_err(AppError::Store)?;
         crate::store::delete_conversation_stream_tx(conn, source_id)
-            .await
-            .map_err(AppError::Store)?;
-        asset_core::db::bump_state_revision_sqlx(conn, StateDomain::Conversations)
             .await
             .map_err(AppError::Store)?;
         Ok(())

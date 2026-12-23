@@ -40,8 +40,6 @@ which = "=8.0.6"
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 [dev-dependencies]
-asset_core = { path = "../asset_core" }
-
 tempfile = "3"
 
 [lints]

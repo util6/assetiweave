@@ -1,7 +1,7 @@
 use crate::domain::{AssetMount, DeploymentStrategy};
 use crate::store::{StoreError, StoreResult};
 use chrono::Utc;
-use sqlx::{sqlite::SqliteRow, Row as SqlxRow, Sqlite, SqlitePool, Transaction};
+use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
 
 use super::sql;
 
@@ -39,7 +39,8 @@ pub async fn set_asset_mount_sqlx(
     // #345 / ADR-0028: mount intent changes are `skills` writes; the bump shares
     // this transaction so a failed write cannot advance the revision.
     let mut tx = crate::store::begin_immediate(pool).await?;
-    let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, enabled, strategy).await?;
+    let mount = upsert_asset_mount_row_tx(&mut tx, asset_id, profile_id, enabled, strategy).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(mount)
 }
@@ -51,7 +52,8 @@ pub async fn persist_verified_mount_sqlx(
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let mut tx = crate::store::begin_immediate(pool).await?;
-    let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, true, strategy).await?;
+    let mount = upsert_asset_mount_row_tx(&mut tx, asset_id, profile_id, true, strategy).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(mount)
 }
@@ -63,7 +65,8 @@ pub async fn persist_verified_unmount_sqlx(
     strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let mut tx = crate::store::begin_immediate(pool).await?;
-    let mount = set_asset_mount_tx(&mut tx, asset_id, profile_id, false, strategy).await?;
+    let mount = upsert_asset_mount_row_tx(&mut tx, asset_id, profile_id, false, strategy).await?;
+    crate::store::bump_state_revision_sqlx(&mut tx, crate::domain::StateDomain::Skills).await?;
     tx.commit().await?;
     Ok(mount)
 }
@@ -117,41 +120,28 @@ pub async fn set_asset_mounts_batch_sqlx(
 }
 
 async fn load_asset_mount_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     asset_id: &str,
     profile_id: &str,
 ) -> StoreResult<Option<AssetMount>> {
     sqlx::query(sql::GET_ASSET_MOUNT)
         .bind(asset_id)
         .bind(profile_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(conn)
         .await?
         .map(|row| map_sqlx_mount(&row))
         .transpose()
 }
 
-async fn set_asset_mount_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    asset_id: &str,
-    profile_id: &str,
-    enabled: bool,
-    fallback_strategy: DeploymentStrategy,
-) -> StoreResult<AssetMount> {
-    let mount =
-        upsert_asset_mount_row_tx(tx, asset_id, profile_id, enabled, fallback_strategy).await?;
-    crate::store::bump_state_revision_sqlx(tx, crate::domain::StateDomain::Skills).await?;
-    Ok(mount)
-}
-
 async fn upsert_asset_mount_row_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     asset_id: &str,
     profile_id: &str,
     enabled: bool,
     fallback_strategy: DeploymentStrategy,
 ) -> StoreResult<AssetMount> {
     let now = Utc::now().to_rfc3339();
-    let existing = load_asset_mount_tx(tx, asset_id, profile_id).await?;
+    let existing = load_asset_mount_tx(conn, asset_id, profile_id).await?;
     let created_at = existing
         .as_ref()
         .map(|mount| mount.created_at.clone())
@@ -163,10 +153,10 @@ async fn upsert_asset_mount_row_tx(
         .bind(if enabled { 1_i64 } else { 0_i64 })
         .bind(&created_at)
         .bind(&now)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await?;
 
-    if let Some(mount) = load_asset_mount_tx(tx, asset_id, profile_id).await? {
+    if let Some(mount) = load_asset_mount_tx(conn, asset_id, profile_id).await? {
         return Ok(mount);
     }
 

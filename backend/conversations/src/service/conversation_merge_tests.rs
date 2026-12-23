@@ -6,7 +6,7 @@ use crate::store::three_tier::test_seed::{
 };
 use crate::test_harness::open_migrated_database;
 use crate::test_harness::TestHost as AppRuntime;
-use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::StateDomain;
 use asset_core::db::database_pool::DatabasePoolProfile;
 use asset_core::db::load_state_revisions_sqlx;

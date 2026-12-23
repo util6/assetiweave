@@ -223,7 +223,11 @@ function hasCfgTestModuleLink(sourceFile, targetFile) {
 export function isExplicitlyTestOnlyRustFile(filePath) {
   const absolutePath = path.resolve(filePath);
   const fileName = path.basename(absolutePath);
-  const conventionalTestFile = fileName.endsWith("_tests.rs") || fileName === "tests.rs" || fileName === "test_support.rs";
+  const conventionalTestFile =
+    fileName.endsWith("_tests.rs") ||
+    fileName === "tests.rs" ||
+    fileName === "test_support.rs" ||
+    fileName === "test_harness.rs";
   if (!conventionalTestFile) return false;
 
   const directory = path.dirname(absolutePath);
@@ -238,6 +242,29 @@ export function isExplicitlyTestOnlyRustFile(filePath) {
   ]);
 
   return [...parentModuleCandidates].some((parent) => hasCfgTestModuleLink(parent, absolutePath));
+}
+
+export function discoverBackendRustSrcDirs(rootDir = process.cwd()) {
+  const resolvedRoot = path.resolve(rootDir);
+  const dirs = [];
+  const backendDir = path.join(resolvedRoot, "backend");
+  if (fs.existsSync(backendDir) && fs.statSync(backendDir).isDirectory()) {
+    const entries = fs
+      .readdirSync(backendDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    for (const crateDir of entries) {
+      const srcRel = `backend/${crateDir}/src`;
+      if (fs.existsSync(path.join(resolvedRoot, srcRel))) {
+        dirs.push(srcRel);
+      }
+    }
+  }
+  if (fs.existsSync(path.join(resolvedRoot, "desktop/src"))) {
+    dirs.push("desktop/src");
+  }
+  return dirs;
 }
 
 export function walkRustFiles(directory) {

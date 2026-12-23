@@ -7,7 +7,7 @@ pub mod ports;
 pub mod prelude;
 pub mod runtime;
 #[cfg(test)]
-#[path = "tests.rs"]
+#[path = "service_tests.rs"]
 mod tests;
 
 #[cfg(test)]
@@ -26,9 +26,6 @@ pub use catalog::params::*;
 pub use mounting::params::*;
 
 pub use asset_core::contracts::*;
-pub mod memory {
-    pub use asset_core::contracts::generation_skill;
-}
 #[allow(unused_imports)]
 pub use catalog::*;
 #[allow(unused_imports)]

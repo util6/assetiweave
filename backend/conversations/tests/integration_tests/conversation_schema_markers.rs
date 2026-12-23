@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_methods)]
 //! Conversation schema/marker migration tests moved from `asset_core` during
 //! T14: these assertions depend on `ConversationsMigrationHook`, so the owning
 //! slice crate hosts them.

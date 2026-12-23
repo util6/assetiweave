@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_methods)]
 //! Runtime bootstrap/shutdown tests moved from `asset_core::runtime::tests`
 //! during T14 (asset_core no longer depends on `asset_service`).
 

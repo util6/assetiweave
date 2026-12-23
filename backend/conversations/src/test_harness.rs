@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_contracts::AgentExecutionPort;
-use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::contracts::AppErrorView;
 use asset_core::contracts::{AppError, AppResult};

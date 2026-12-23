@@ -244,3 +244,63 @@ test("inline #[cfg(test)] items and SQL comments are ignored while real writes a
     );
   });
 });
+
+test("asset_core own tables and owner-scoped transient tables enforce exact file paths", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/asset_core/migrations/001_init.sql",
+      [
+        "CREATE TABLE app_settings (id TEXT);",
+        "CREATE TABLE _legacy_v1_conversation_sessions (id TEXT);",
+      ].join("\n"),
+    );
+    const ownership = {
+      tables: {
+        app_settings: {
+          owner_crate: "asset_core",
+          allowed_paths_in_asset_core: ["backend/asset_core/src/db/settings_repo.rs"],
+        },
+        _legacy_v1_conversation_sessions: {
+          owner_crate: "conversations",
+          allowed_paths_in_owner: ["backend/conversations/src/store/three_tier/migration.rs"],
+          allowed_paths_in_asset_core: [],
+        },
+      },
+      bootstrap_migration_allowlist: [],
+    };
+    writeTempFile(
+      root,
+      "backend/asset_core/src/db/settings_repo.rs",
+      'pub fn ok() { sqlx::query("UPDATE app_settings SET id = 1"); }\n',
+    );
+    writeTempFile(
+      root,
+      "backend/asset_core/src/db/settings_repo.rs.bak.rs",
+      'pub fn spoof() { sqlx::query("UPDATE app_settings SET id = 1"); }\n',
+    );
+    writeTempFile(
+      root,
+      "backend/asset_core/src/db/other.rs",
+      'pub fn stray() { sqlx::query("UPDATE app_settings SET id = 1"); }\n',
+    );
+    writeTempFile(
+      root,
+      "backend/conversations/src/store/three_tier/migration.rs",
+      'pub fn ok() { sqlx::query("DELETE FROM _legacy_v1_conversation_sessions"); }\n',
+    );
+    writeTempFile(
+      root,
+      "backend/conversations/src/store/other.rs",
+      'pub fn bad() { sqlx::query("DELETE FROM _legacy_v1_conversation_sessions"); }\n',
+    );
+
+    const report = checkTableOwnership(root, ownership);
+    const offenders = report.violations.map((v) => `${v.table}:${v.file}`).sort();
+    assert.deepEqual(offenders, [
+      "_legacy_v1_conversation_sessions:backend/conversations/src/store/other.rs",
+      "app_settings:backend/asset_core/src/db/other.rs",
+      "app_settings:backend/asset_core/src/db/settings_repo.rs.bak.rs",
+    ]);
+  });
+});

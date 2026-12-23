@@ -1,21 +1,21 @@
 use crate::db::StoreError;
 use crate::db::StoreResult;
 use chrono::Utc;
-use sqlx::{Row, Sqlite, SqlitePool, Transaction};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 
 pub use crate::events::OutboxEnvelope;
 pub use crate::events::OutboxRecord;
 
 pub async fn append_outbox_event_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut SqliteConnection,
     envelope: &OutboxEnvelope,
 ) -> StoreResult<()> {
-    let _ = append_outbox_event_returning_seq_sqlx_tx(tx, envelope).await?;
+    let _ = append_outbox_event_returning_seq_sqlx_tx(conn, envelope).await?;
     Ok(())
 }
 
 pub async fn append_outbox_event_returning_seq_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut SqliteConnection,
     envelope: &OutboxEnvelope,
 ) -> StoreResult<i64> {
     let seq = sqlx::query_scalar::<_, i64>(
@@ -35,7 +35,7 @@ pub async fn append_outbox_event_returning_seq_sqlx_tx(
     .bind(envelope.revision_end)
     .bind(&envelope.payload)
     .bind(Utc::now().to_rfc3339())
-    .fetch_one(&mut **tx)
+    .fetch_one(conn)
     .await
     .map_err(StoreError::Db)?;
     Ok(seq)

@@ -31,9 +31,13 @@ pub(crate) fn find_legacy_conversation_hash(value: &str) -> Option<&str> {
     find_hex_run_at_least(value, 12)
 }
 
-fn find_hex_run(value: &str, expected_length: usize) -> Option<&str> {
+fn find_hex_run_matching(
+    value: &str,
+    min_length: usize,
+    matches: impl Fn(usize) -> bool,
+) -> Option<&str> {
     let bytes = value.as_bytes();
-    if bytes.len() < expected_length {
+    if bytes.len() < min_length {
         return None;
     }
     let mut start = 0;
@@ -46,7 +50,7 @@ fn find_hex_run(value: &str, expected_length: usize) -> Option<&str> {
         while end < bytes.len() && bytes[end].is_ascii_hexdigit() {
             end += 1;
         }
-        if end - start == expected_length {
+        if matches(end - start) {
             return value.get(start..end);
         }
         start = end;
@@ -54,25 +58,10 @@ fn find_hex_run(value: &str, expected_length: usize) -> Option<&str> {
     None
 }
 
+fn find_hex_run(value: &str, expected_length: usize) -> Option<&str> {
+    find_hex_run_matching(value, expected_length, |len| len == expected_length)
+}
+
 fn find_hex_run_at_least(value: &str, minimum_length: usize) -> Option<&str> {
-    let bytes = value.as_bytes();
-    if bytes.len() < minimum_length {
-        return None;
-    }
-    let mut start = 0;
-    while start < bytes.len() {
-        if !bytes[start].is_ascii_hexdigit() {
-            start += 1;
-            continue;
-        }
-        let mut end = start + 1;
-        while end < bytes.len() && bytes[end].is_ascii_hexdigit() {
-            end += 1;
-        }
-        if end - start >= minimum_length {
-            return value.get(start..end);
-        }
-        start = end;
-    }
-    None
+    find_hex_run_matching(value, minimum_length, |len| len >= minimum_length)
 }

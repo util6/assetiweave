@@ -445,10 +445,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     };
 
     // 2. Internal agent session
-    let internal_root =
-        agent_engine::infrastructure::agent_execution::agent_execution_workspace_root(
-            &service.db_path,
-        );
+    let internal_root = asset_core::host::agent_execution_workspace_root(&service.db_path);
     let internal_session = conversations::NormalizedConversationSession {
         external_id: "s-pending-internal".to_string(),
         title: Some("Internal".to_string()),

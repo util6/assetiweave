@@ -2,9 +2,9 @@ use crate::conversations::{ConversationAdapter, ConversationSearchResult, Conver
 use crate::memory::MemoryRuntime;
 use crate::skills::{SkillsRuntime, TargetCatalog};
 use agent_contracts::AgentExecutionPort;
-use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
 use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
 use agent_engine::infrastructure::session_streams;
+use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::runtime::KernelRuntime;
 use asset_core::{
     contracts::infra_error::{InfraError, InfraResult},
@@ -143,23 +143,16 @@ impl AppHost {
         config: Arc<asset_core::runtime::config::RuntimeConfig>,
         initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
-        let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
-        let kernel = KernelRuntime::new(
+        Self::bootstrap_with_database(
             db_path,
             db,
-            unconfigured_execution_port(),
-            task_runtime,
+            target_catalog_dir,
+            target_catalog,
+            Vec::new(),
             config,
             initial_settings,
-        );
-        Ok(Self::from_parts(
-            kernel,
-            SkillsRuntime::new(target_catalog_dir, target_catalog),
-            ConversationsRuntime::new(Vec::new()),
-            MemoryRuntime::new(),
-            WebBridgeRuntime::new(),
-            AgentsRuntime::new(),
-        ))
+        )
+        .await
     }
 
     pub async fn bootstrap_with_database(

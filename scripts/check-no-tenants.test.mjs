@@ -70,8 +70,8 @@ test("retired tenant commands and frontend symbols fail with exact locations", (
     const { hits } = scanForTenants(root);
     assert.equal(hits.length, 4, `expected 4 hits, got:\n${formatHits(hits)}`);
     assert.deepEqual(
-      hits.map((h) => h.token),
-      ["create_tenant", "useQueryScope", "switch_tenant", "aiwc tenant"],
+      hits.map((h) => h.token).sort(),
+      ["aiwc tenant", "create_tenant", "switch_tenant", "useQueryScope"],
     );
   });
 });

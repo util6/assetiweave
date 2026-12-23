@@ -1,8 +1,8 @@
 use super::service::SkillsService;
 use crate::domain::system::ports::SourceRootLookupPort;
 use crate::domain::AppErrorView;
-use crate::service::memory::generation_skill::GenerationSkillLibraryPort;
 use crate::service::AppResult;
+use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
 
 #[async_trait::async_trait]
 impl SourceRootLookupPort for SkillsService {

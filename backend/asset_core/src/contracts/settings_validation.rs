@@ -1,9 +1,12 @@
 use crate::contracts::AppResult;
 use serde_json::Value;
 
+/// Settings key holding the four core AI business bindings (#407).
+pub const AI_BUSINESS_BINDINGS_KEY: &str = "aiBusinessBindings";
+
 pub fn validate_ai_business_bindings(settings: &Value) -> AppResult<()> {
     let Some(bindings) = settings
-        .get(crate::runtime::app_settings_canonical::AI_BUSINESS_BINDINGS_KEY)
+        .get(AI_BUSINESS_BINDINGS_KEY)
         .and_then(Value::as_object)
     else {
         return Ok(());

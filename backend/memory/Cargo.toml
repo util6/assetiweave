@@ -15,7 +15,6 @@ crate-type = ["rlib"]
 [dependencies]
 asset_core = { path = "../asset_core" }
 agent_contracts = { path = "../agent_contracts" }
-agent_engine = { path = "../agent_engine" }
 conversations = { path = "../conversations" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
@@ -36,10 +35,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
 asset_core = { path = "../asset_core", features = ["test-support"] }
-asset_service = { path = "../asset_service" }
 conversations = { path = "../conversations", features = ["test-support"] }
 tempfile = "3"
-walkdir = "2"
 
 [lints]
 workspace = true

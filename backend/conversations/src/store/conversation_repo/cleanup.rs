@@ -22,7 +22,7 @@ pub struct ConversationCleanupTombstone {
 }
 
 pub async fn upsert_conversation_cleanup_tombstone_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     tombstone: &ConversationCleanupTombstone,
 ) -> StoreResult<()> {
     sqlx::query(
@@ -44,7 +44,7 @@ pub async fn upsert_conversation_cleanup_tombstone_sqlx_tx(
     .bind(&tombstone.category)
     .bind(&tombstone.reason)
     .bind(&tombstone.cleaned_at)
-    .execute(&mut **tx)
+    .execute(conn)
     .await
     .map_err(StoreError::external)?;
     Ok(())
@@ -252,12 +252,20 @@ pub async fn delete_conversation_sessions_cascade_sqlx(
     let result =
         delete_conversation_sessions_cascade_sqlx_tx(&mut tx, session_ids, category, reason)
             .await?;
+    if result.deleted.sessions > 0 {
+        asset_core::db::bump_state_revision_sqlx(
+            &mut tx,
+            asset_core::contracts::StateDomain::Conversations,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
     tx.commit().await.map_err(StoreError::external)?;
     Ok(result)
 }
 
 pub async fn delete_conversation_sessions_cascade_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     session_ids: &[String],
     category: Option<&str>,
     reason: Option<&str>,
@@ -290,7 +298,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         sep.push_unseparated(") ORDER BY session_id ASC");
         for row in qb
             .build()
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *conn)
             .await
             .map_err(StoreError::external)?
         {
@@ -340,7 +348,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     );
     let tree_rows = tree_qb
         .build()
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     let tree_bytes: Vec<SessionIdBytes> = tree_rows
@@ -364,7 +372,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         sep.push_unseparated(")");
         let c: i64 = t_cnt
             .build_query_scalar()
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         turns_deleted += c.max(0) as u64;
@@ -379,7 +387,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         sep.push_unseparated(")");
         let pc: i64 = p_cnt
             .build_query_scalar()
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(StoreError::external)?;
         parts_deleted += pc.max(0) as u64;
@@ -398,28 +406,19 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
         sep.push_unseparated(")");
         sessions_deleted += del
             .build()
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?
             .rows_affected();
     }
 
-    if sessions_deleted > 0 {
-        asset_core::db::bump_state_revision_sqlx(
-            &mut *tx,
-            asset_core::contracts::StateDomain::Conversations,
-        )
-        .await
-        .map_err(StoreError::external)?;
-    }
-
     let search_source_revision =
-        super::super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(&mut *tx)
+        super::super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(conn)
             .await?;
     let search_index_health = sqlx::query_scalar::<_, String>(
         "SELECT health FROM conversation_search_index_state WHERE id = 1",
     )
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -433,7 +432,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
             reason: reason.map(str::to_string),
             cleaned_at: cleaned_at.clone(),
         };
-        upsert_conversation_cleanup_tombstone_sqlx_tx(tx, &tombstone).await?;
+        upsert_conversation_cleanup_tombstone_sqlx_tx(conn, &tombstone).await?;
         tombstoned.push(tombstone);
     }
 

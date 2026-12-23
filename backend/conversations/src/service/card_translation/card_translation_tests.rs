@@ -1,32 +1,32 @@
-use super::workflow::parse_model_lines;
 use super::*;
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
     AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot,
     ModelDescriptor, ProviderInstanceId,
 };
-use agent_engine::infrastructure::agent_execution::AiExecutionError;
 use asset_core::contracts::AppError;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
 #[test]
-fn ai_model_selection_error_keeps_its_structured_code() {
-    let error = app_error_from_ai(AiExecutionError::ModelSelectionFailed {
-        detail: Some("fixture model is unavailable".to_string()),
+fn port_invalid_request_and_cancelled_map_to_structured_app_errors() {
+    let invalid = app_error_from_port(AgentExecutionPortError::InvalidRequest {
+        message: "bad prompt".to_string(),
     });
-    let view = error.view();
+    assert!(matches!(invalid, AppError::Validation(ref msg) if msg == "bad prompt"));
 
-    assert_eq!(view.code, "model_selection_failed");
-    assert!(!view.retryable);
-    assert!(view.message.contains("fixture model is unavailable"));
+    let cancelled = app_error_from_port(AgentExecutionPortError::Cancelled {
+        message: "stopped".to_string(),
+    });
+    assert!(matches!(cancelled, AppError::Cancelled(ref msg) if msg == "stopped"));
 }
 
 #[test]
-fn ai_protocol_detail_keeps_retryability_and_detail() {
-    let error = app_error_from_ai(AiExecutionError::ProtocolDetail {
-        operation: "initialize",
-        detail: "fixture handshake failed".to_string(),
+fn port_execution_failed_keeps_code_retryability_and_detail() {
+    let error = app_error_from_port(AgentExecutionPortError::ExecutionFailed {
+        code: "protocol_failed".to_string(),
+        message: "fixture handshake failed".to_string(),
+        retryable: true,
     });
     let view = error.view();
 
@@ -91,11 +91,10 @@ impl AgentExecutionPort for FakeRuntime {
         &self,
         _target: &AgentExecutionTarget,
     ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
-        Ok(
-            agent_engine::infrastructure::agent_execution::parse_model_descriptors_from_bytes(
-                b"model/z\nmodel/a\nmodel/z\n",
-            ),
-        )
+        Ok(vec![
+            ModelDescriptor::simple("model/a", "model/a"),
+            ModelDescriptor::simple("model/z", "model/z"),
+        ])
     }
 }
 
@@ -378,16 +377,4 @@ fn bound_models_come_from_the_bound_instance_only() {
     let unbound = list_bound_models(None, &candidates, None);
     assert!(unbound.models.is_empty());
     assert_eq!(unbound.error.as_deref(), Some("ai_binding_needs_repair"));
-}
-
-#[test]
-fn model_line_parsing_stays_stable_and_capped() {
-    let over_limit = (0..501)
-        .rev()
-        .map(|index| format!("model/{index:03}\n"))
-        .collect::<String>();
-    let parsed = parse_model_lines(over_limit.as_bytes());
-    assert_eq!(parsed.len(), 500);
-    assert_eq!(parsed.first().map(String::as_str), Some("model/000"));
-    assert_eq!(parsed.last().map(String::as_str), Some("model/499"));
 }

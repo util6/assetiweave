@@ -47,9 +47,8 @@ test("verification plan maps frontend, rust crate, and docs-only impacts accurat
   const docsPlan = buildVerificationPlan(analyzeImpact(["README.md"]));
   assert.deepEqual(
     docsPlan.map((s) => s.id),
-    ["guards:test", "guards:boundaries"],
+    ["guards:test"],
   );
-  assert.ok(docsPlan.some((s) => s.id === "guards:boundaries"));
 
   const frontendPlan = buildVerificationPlan(analyzeImpact(["frontend/src/App.tsx"]), {
     full: true,
@@ -70,6 +69,7 @@ test("verification plan maps frontend, rust crate, and docs-only impacts accurat
   assert.ok(!rustGuardsPlan.some((s) => s.id === "rust:test"));
 
   const cratePlan = buildVerificationPlan(analyzeImpact(["backend/cli/src/main.rs"]));
+  assert.ok(!cratePlan.some((s) => s.id === "guards:boundaries" || s.id === "rust:boundaries"));
   const clippyStep = cratePlan.find((s) => s.id === "rust:clippy");
   const testStep = cratePlan.find((s) => s.id === "rust:test");
   assert.ok(clippyStep);
@@ -327,7 +327,6 @@ test("dev fast-track frontend plan runs related tests without knip, artifacts te
       plan.map((s) => s.id),
       [
         "guards:test",
-        "guards:boundaries",
         "frontend:lint",
         "frontend:format",
         "frontend:typecheck",

@@ -232,3 +232,19 @@ fn linux_resolver() -> HostPathResolver {
         },
     )
 }
+
+#[test]
+fn resolve_agent_execution_workspace_root_respects_env_override() {
+    let env_guard = crate::runtime::test_env::ScopedTestEnv::acquire_blocking();
+    let temp_dir = std::env::temp_dir().join(format!("custom-runs-{}", uuid::Uuid::new_v4()));
+    env_guard.set_var(
+        "ASSETIWEAVE_AGENT_RUNS_DIR",
+        temp_dir.to_string_lossy().as_ref(),
+    );
+
+    let resolved = resolve_agent_execution_workspace_root();
+    assert_eq!(resolved, temp_dir);
+
+    let stringified = agent_execution_workspace_root(Path::new("/dummy/app.db"));
+    assert_eq!(stringified, temp_dir.to_string_lossy().to_string());
+}

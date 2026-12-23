@@ -41,6 +41,8 @@ pub trait AccountConversationBindingPort: Send + Sync {
         stream: &AccountConversationStreamSpec,
     ) -> AppResult<()>;
 
+    /// Bare `*_tx` primitive: does **not** bump `state_revisions` itself.
+    /// Callers must bump `StateDomain::Conversations` once before committing.
     async fn purge_stream_history_tx(
         &self,
         conn: &mut SqliteConnection,

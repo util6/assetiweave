@@ -28,7 +28,7 @@
     - `backend/asset_service/`：**唯一组合根**，装配内核与全部切片、持有 `AppService` / `AppHost`、启动编排、delegates、工作台导航、Agents 编排胶水与集成测试聚合套件。
     - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 In-Process CLI 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
     - 模块边界与依赖方向由 Cargo DAG、`deny.toml`、`clippy.toml` 与 `scripts/check-module-boundaries.sh` 强制约束（旧四层词法守卫已退役）。
-  - `cli/`：历史 Go Cobra 客户端代码（只读归档，已全面脱钩日常编译、安装与 CI，保留留存纪念；唯 `cli/internal/schema/contract.json` 仍作为 Engine 契约快照被 `backend/cli` 与 `desktop` 嵌入引用）。
+  - `backend/cli/schema/`：Engine/CLI 契约快照（`backend/cli/schema/contract.json`，原归档 Go `cli/` 目录已移除）。
 
 ## 3. 开发、契约与验证命令 (Commands & Baseline)
 
@@ -50,7 +50,7 @@
 - **按需云端 Windows 验证与发布预检**：`.github/workflows/windows-on-demand.yml` 仅支持 `workflow_dispatch` 手工触发，输入 `target_crate`（后端 crate 名，如 `asset_core`）、`test_filter`（nextest `-E` 过滤表达式）、`run_conversation_adapters` 与 `build_preview`；`build_preview=true` 时构建并上传未签名便携预览包 `assetiweave-windows-portable-preview.zip`（`actions/upload-artifact`，不依赖发布签名私钥、不写入 Release），用于 Windows 真机验收自绘标题栏、拖拽与窗口缩放。发布流水线 `.github/workflows/release.yml` 由 `v*` 标签触发，支持稳定版与合法预发布标签（如 `v0.7.0-rc.1`，预发布发布不抢占 `latest`），并在 Windows / macOS / Linux 真实打包产物上执行 PE GUI 子系统断言与 `--startup-self-check` 冷启动冒烟。
 - **工作区依赖特性统一（workspace-hack）**：由 `cargo-hakari >= 0.9.22`（`dep-format-version = "4"`）维护 `workspace-hack/` 内部 crate 与 `.config/hakari.toml`，覆盖 Linux x86_64、macOS x86_64/aarch64 与 Windows x86_64，统一第三方依赖特性并集以消除切包重复编译。新增或调整依赖、工作区成员后运行 `cargo hakari generate` 与 `cargo hakari manage-deps --yes`，提交生成的 `workspace-hack/Cargo.toml` 及各成员 `Cargo.toml` 的依赖接线；**严禁手工编辑 `### BEGIN HAKARI SECTION` 与 `### END HAKARI SECTION` 之间的生成内容**。使用 `pnpm workspace-hack:check`（执行 `cargo hakari generate --diff`、`manage-deps --dry-run` 与 `verify`）防止漂移；修改 `Cargo.toml` / `Cargo.lock` 等工作区构建输入时 `verify:changed` 会纳入该检查，CI Rust 任务安装 `cargo-hakari` 并执行同一检查。
   - **最终集成与全量兜底**：子工作树与常规开发循环**禁止**无条件运行全工作区重型检查或未过滤的 `-p asset_core`（`.claude/settings.json` 中的 `scripts/verify-hook.mjs` 默认拦截纯前端改动下的 Cargo 命令、未带放行变量的全工作区检查，以及单域改动下不带 `-E` / 位置过滤器的 `cargo test|nextest run -p asset_core`）；仅在最终集成收口或跨仓全量验证时显式携带 `ASSETIWEAVE_ALLOW_FULL_CHECK=1` 放行。
-  - **Rust 集成测试入口白名单（防反弹守卫）**：全仓顶层集成测试二进制已物理收口为 `backend/asset_service/tests/{integration_tests.rs,providers_live_verify.rs}`、`backend/cli/tests/cli_tests.rs`、`backend/conversations/tests/integration_tests.rs`、`backend/memory/tests/integration_tests.rs`、`backend/agent_providers/tests/real_host_probe.rs`（由 `scripts/check-rust-integration-entries.mjs` 纳入 `pnpm guards:test` 强校验）。新增集成测试必须下沉为对应聚合套件的子模块，严禁在 `tests/` 根目录新增散落入口。
+  - **Rust 集成测试入口白名单（防反弹守卫）**：全仓顶层集成测试二进制已物理收口为 `backend/asset_core/tests/integration_tests.rs`、`backend/asset_service/tests/{integration_tests.rs,providers_live_verify.rs}`、`backend/cli/tests/cli_tests.rs`、`backend/conversations/tests/integration_tests.rs`、`backend/agent_providers/tests/real_host_probe.rs`（由 `scripts/check-rust-integration-entries.mjs` 纳入 `pnpm guards:test` 强校验）。新增集成测试必须下沉为对应聚合套件的子模块，严禁在 `tests/` 根目录新增散落入口。
 - **Worktree 本地 Runner 与多树隔离规范**：
   - 统一使用 `pnpm worktree:create <name>`、`pnpm worktree:acquire`（固定池化复用）、`pnpm worktree:release <name>`、`pnpm worktree:clean`（`--remove` 彻底移除，默认重置跟踪态并保留热缓存）与 `pnpm worktree:list`，工作树统一位于 `.worktrees/`。
   - 本地忽略文件复制由 `.worktree-copy.json` 声明；锁文件一致时通过写时复制秒级克隆 `node_modules`，不一致或不支持时自动降级为 `pnpm install --frozen-lockfile --offline`。**严禁**复制主树 `target/` 或 `.cargo-target/` 编译产物。

@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_methods)]
 //! Cross-crate agent error contract tests moved from `asset_core` error tests
 //! during T14 (asset_core lost its `agent_engine` dependency).
 

@@ -1,4 +1,4 @@
-//! Internal prelude for `asset_service::memory` modules.
+//! Internal prelude for `memory::service` modules.
 
 pub(crate) use super::params::*;
 pub(crate) use super::types::{MemoryContextReference, MemoryContextResult};

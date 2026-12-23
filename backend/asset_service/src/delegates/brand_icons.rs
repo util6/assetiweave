@@ -1,7 +1,6 @@
 use crate::brand_icons::BrandIconRegistryView;
 use crate::brand_icons::{
-    AcpMarketIconCandidate, IconRegistrySourceView, ResetBrandIconOverrideParams,
-    SetBrandIconOverrideParams,
+    AcpMarketIconCandidate, IconRegistrySourceView, SetBrandIconOverrideParams,
 };
 use crate::AppService;
 use asset_core::contracts::AppResult;
@@ -108,9 +107,6 @@ impl AppService {
         self.brand_icons.spawn_sync_icon_registry_task(env_source)
     }
 }
-
-#[allow(dead_code)]
-fn _keep_reset_params_reexport(_: ResetBrandIconOverrideParams) {}
 
 #[cfg(test)]
 #[path = "brand_icons_tests.rs"]

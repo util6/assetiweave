@@ -1,19 +1,14 @@
 use std::sync::Arc;
 
-use agent_contracts::{
-    AgentAvailabilitySnapshot, AgentExecutionCleanup, AgentExecutionLimits, AgentExecutionMode,
-    AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError,
-    AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AgentRecallToolScope,
-    AgentTargetSummary, ModelDescriptor, ProviderEvent,
-};
-use async_trait::async_trait;
-
 use crate::domain::{AgentId, AgentProtocol};
+use agent_contracts::{
+    AgentExecutionCleanup, AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver,
+    AgentExecutionPhase, AgentExecutionPort, AgentExecutionRequest, AgentExecutionTarget,
+    AgentRecallToolScope, ModelDescriptor, ProviderEvent,
+};
 
 use super::event_bridge::map_provider_event_to_session_event;
-use super::port_mapping::{
-    ai_error_from_port, map_ai_purpose, map_port_phase_to_ai, unavailable_snapshot,
-};
+use super::port_mapping::{ai_error_from_port, map_ai_purpose, map_port_phase_to_ai};
 use super::{
     AgentSessionMode, AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError,
     AiExecutionProgressSink, AiExecutionRequest, AiExecutionResult, SessionCleanupStatus,
@@ -26,59 +21,6 @@ impl Drop for AbortOnDrop {
         if let Some(handle) = self.0.take() {
             handle.abort();
         }
-    }
-}
-
-/// Default [`AgentExecutionPort`] installed before a composition root wires the
-/// provider control plane (`AssetCoreExecutionBridge`) or injects a test double.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UnconfiguredExecutionPort;
-
-/// Builds the default [`AgentExecutionPort`] used prior to control-plane binding.
-pub fn unconfigured_execution_port() -> Arc<dyn AgentExecutionPort> {
-    Arc::new(UnconfiguredExecutionPort)
-}
-
-#[async_trait]
-impl AgentExecutionPort for UnconfiguredExecutionPort {
-    async fn execute(
-        &self,
-        request: AgentExecutionRequest,
-    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
-        let target = request
-            .target
-            .preferred_target_id()
-            .unwrap_or_default()
-            .to_string();
-        Err(AgentExecutionPortError::AgentNotFound { target })
-    }
-
-    fn check_availability_cached(
-        &self,
-        target: &AgentExecutionTarget,
-    ) -> AgentAvailabilitySnapshot {
-        let target_id = target.preferred_target_id().unwrap_or_default();
-        unavailable_snapshot(
-            target_id,
-            "execution_port_unconfigured",
-            "provider control plane execution port is not configured",
-        )
-    }
-
-    async fn check_connection(&self, target: &AgentExecutionTarget) -> AgentAvailabilitySnapshot {
-        self.check_availability_cached(target)
-    }
-
-    async fn discover_models(
-        &self,
-        target: &AgentExecutionTarget,
-    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
-        let target_id = target.preferred_target_id().unwrap_or_default().to_string();
-        Err(AgentExecutionPortError::AgentNotFound { target: target_id })
-    }
-
-    fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
-        Vec::new()
     }
 }
 

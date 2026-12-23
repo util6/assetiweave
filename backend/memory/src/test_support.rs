@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent_contracts::AgentExecutionPort;
-use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
-use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
+use asset_core::contracts::agents::{noop_memory_agent_session_port, MemoryAgentSessionPort};
+use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
 use asset_core::contracts::ports::SourceRootLookupPort;
 use asset_core::contracts::AppErrorView;
@@ -74,7 +74,7 @@ impl GenerationSkillLibraryPort for TestGenerationSkillLibraryPort {
 pub struct TestRuntime {
     kernel: Arc<KernelRuntime>,
     memory: Arc<MemoryRuntime>,
-    agents: Arc<AgentsRuntime>,
+    agent_sessions: Arc<dyn MemoryAgentSessionPort>,
     conversations: Arc<ConversationsRuntime>,
 }
 
@@ -95,8 +95,8 @@ impl TestRuntime {
         &self.memory
     }
 
-    pub fn agents(&self) -> &Arc<AgentsRuntime> {
-        &self.agents
+    pub fn agent_sessions(&self) -> &Arc<dyn MemoryAgentSessionPort> {
+        &self.agent_sessions
     }
 
     pub fn conversations(&self) -> &Arc<ConversationsRuntime> {
@@ -150,7 +150,7 @@ async fn bootstrap_host(
     Ok(Arc::new(TestRuntime {
         kernel,
         memory: MemoryRuntime::new(),
-        agents: AgentsRuntime::new(),
+        agent_sessions: noop_memory_agent_session_port(),
         conversations: ConversationsRuntime::new(Vec::new()),
     }))
 }
@@ -186,7 +186,7 @@ impl AppService {
         let inner = MemoryService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.memory()),
-            Arc::clone(runtime.agents()),
+            Arc::clone(runtime.agent_sessions()),
             source_roots,
             generation_skills,
             Arc::new(conversations),

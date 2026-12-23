@@ -130,7 +130,7 @@ test("single business crate change scopes to its crate and direct/transitive dep
   const assetCoreOnly = analyzeImpact(["backend/asset_core/src/runtime/app_registry.rs"]);
   assert.equal(assetCoreOnly.run_rust, true);
   assert.equal(assetCoreOnly.run_frontend, false);
-  assert.deepEqual(assetCoreOnly.affected_crates, ["agent_engine", "agent_providers", "asset_core", "brand_icons", "skills", "accounts", "conversations", "memory", "web_bridge", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(assetCoreOnly.affected_crates, ["asset_core", "brand_icons", "skills", "accounts", "conversations", "memory", "web_bridge", "asset_service", "cli", "assetiweave"]);
 });
 
 test("conversation adapter script changes trigger adapter suite, guards, and Windows without full Rust", () => {
@@ -263,7 +263,7 @@ test("sensitive path fast track preserves existing Rust and adapter flags on pul
     event: "pull_request",
   });
   assert.equal(mount.run_rust, true);
-  assert.deepEqual(mount.affected_crates, ["skills", "memory", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(mount.affected_crates, ["skills", "asset_service", "cli", "assetiweave"]);
 
   const adapter = analyzeImpact(["builtin-assets/adapters/codex/src/adapter.mjs"], {
     event: "pull_request",
@@ -461,7 +461,6 @@ test("formatGithubOutputs and CLI --github-output emit complete key=value pairs 
   assert.equal(lines.run_frontend, "false");
   assert.deepEqual(JSON.parse(lines.affected_crates), [
     "agent_providers",
-    "memory",
     "asset_service",
     "cli",
     "assetiweave",
@@ -492,12 +491,12 @@ test("formatGithubOutputs and CLI --github-output emit complete key=value pairs 
 test("cross-domain embedded builtin-assets and app-icon-display propagate to asset_core and desktop", () => {
   const targetCatalog = analyzeImpact(["builtin-assets/targets/codex.json"]);
   assert.equal(targetCatalog.run_rust, true);
-  assert.deepEqual(targetCatalog.affected_crates, ["skills", "memory", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(targetCatalog.affected_crates, ["skills", "asset_service", "cli", "assetiweave"]);
 
   const builtinSkill = analyzeImpact(["builtin-assets/skills/foo/SKILL.md"]);
   assert.equal(builtinSkill.run_conversation_adapters, true);
   assert.equal(builtinSkill.run_rust, true);
-  assert.deepEqual(builtinSkill.affected_crates, ["skills", "memory", "asset_service", "cli", "assetiweave"]);
+  assert.deepEqual(builtinSkill.affected_crates, ["skills", "asset_service", "cli", "assetiweave"]);
 
   const pricing = analyzeImpact(["builtin-assets/pricing/model_prices.json"]);
   assert.equal(pricing.run_conversation_adapters, true);
@@ -602,8 +601,11 @@ test("loadWorkspaceGraph discovers workspace members and direct/dev dependency e
   assert.ok(repoGraph.crateRoots.some((entry) => entry.prefix === "backend/asset_core/" && entry.crate === "asset_core"));
   assert.ok(!repoGraph.crateRoots.some((entry) => entry.crate === "workspace-hack"));
   assert.ok(repoGraph.directDeps.asset_core.includes("agent_contracts"));
-  // dev-dependency edge: agent_engine keeps a workspace dev edge on asset_core
-  assert.ok(repoGraph.directDeps.agent_engine.includes("asset_core"));
+  assert.ok(!repoGraph.directDeps.agent_engine.includes("asset_core"));
+  assert.ok(!repoGraph.directDeps.memory.includes("asset_service"));
+  assert.ok(!repoGraph.directDeps.memory.includes("agent_engine"));
+  assert.ok(!repoGraph.directDeps.conversations.includes("agent_engine"));
+  assert.ok(!repoGraph.directDeps.web_bridge.includes("agent_engine"));
   assert.ok(repoGraph.directDeps.cli.includes("asset_core"));
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "aiw-workspace-graph-"));

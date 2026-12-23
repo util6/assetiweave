@@ -53,6 +53,9 @@ pub mod kernel {
 
 /// 记忆纵切能力（ADR-0029 / T12）。
 pub mod memory {
+    pub use crate::agents::memory_session::{
+        ActiveMemoryAgentSession, MemoryAgentSessionParams, MemoryTurnProgressSink,
+    };
     pub use ::memory::{
         archive_legacy_memory_once, bullet_lines, compute_global_consolidation_fingerprint,
         compute_project_consolidation_fingerprint, context_revision,
@@ -65,27 +68,27 @@ pub mod memory {
         project_path_to_slug, project_state_to_markdown, rank_documents, recent_state_to_markdown,
         redact_memory_text, run_with_activity_watchdog, session_short_id,
         start_session_memory_coordinator, sync_project_markdown, unpeel_json,
-        ActiveMemoryAgentSession, ActivityWatchdogConfig, BoundedMemoryBudgetPolicy, BranchItem,
-        CandidateSession, CandidateSessionCoverage, CandidateSessionSummary,
-        ContinuableMemoryItemView, ExtractedSessionBranches, GlobalConsolidationInput,
-        GlobalConsolidationOperation, GlobalConsolidationResult, GlobalMemory, GlobalMemoryJob,
-        GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion, GlobalMemoryVersionStatus,
+        ActivityWatchdogConfig, BoundedMemoryBudgetPolicy, BranchItem, CandidateSession,
+        CandidateSessionCoverage, CandidateSessionSummary, ContinuableMemoryItemView,
+        ExtractedSessionBranches, GlobalConsolidationInput, GlobalConsolidationOperation,
+        GlobalConsolidationResult, GlobalMemory, GlobalMemoryJob, GlobalMemoryJobStatus,
+        GlobalMemorySource, GlobalMemoryVersion, GlobalMemoryVersionStatus,
         GlobalMemoryWorkflowReport, L2CandidateReferenceView, L2MemoryItemView,
         L2ProjectMemoryView, L2PromotionCandidate, L2SourceAvailabilityItem, L2SourceReferenceView,
         L2SupersededIndexItem, L3CandidateReferenceView, L3GlobalMemoryView, L3MemoryItemView,
         L3PromotionCandidate, L3SourceReferenceView, L3SupersededIndexItem, LastSyncNodeAction,
-        LastSyncNodeEntry, LastSyncReceipt, MemoryAgentDecision, MemoryAgentSessionParams,
-        MemoryCommitDecision, MemoryCommitResult, MemoryContextReference,
-        MemoryContextResolveParams, MemoryContextResult, MemoryConversationQueryPort,
-        MemoryExecutionWorkOrder, MemoryGenerationCoverage, MemoryGenerationItem,
-        MemoryGenerationProject, MemoryGenerationResult, MemoryInspectDecision, MemoryItemCategory,
-        MemoryItemStatus, MemoryJobPurpose, MemoryMaintenanceWorkOrderPayload,
-        MemoryMarkdownFileView, MemoryMarkdownPipelineReport, MemoryNodeStatusUpdateParams,
-        MemoryPipelineParams, MemoryProjectGetParams, MemoryProjectStateGetParams,
-        MemoryProjectStateView, MemoryProjectView, MemoryPromotionNomination, MemoryRebuildReason,
-        MemoryRebuildResult, MemoryRebuildTarget, MemoryRecallContentReference,
-        MemoryRecallSearchHit, MemoryRecallSearchParams, MemoryRecallSearchResult,
-        MemoryRecallSession, MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams,
+        LastSyncNodeEntry, LastSyncReceipt, MemoryAgentDecision, MemoryCommitDecision,
+        MemoryCommitResult, MemoryContextReference, MemoryContextResolveParams,
+        MemoryContextResult, MemoryConversationQueryPort, MemoryExecutionWorkOrder,
+        MemoryGenerationCoverage, MemoryGenerationItem, MemoryGenerationProject,
+        MemoryGenerationResult, MemoryInspectDecision, MemoryItemCategory, MemoryItemStatus,
+        MemoryJobPurpose, MemoryMaintenanceWorkOrderPayload, MemoryMarkdownFileView,
+        MemoryMarkdownPipelineReport, MemoryNodeStatusUpdateParams, MemoryPipelineParams,
+        MemoryProjectGetParams, MemoryProjectStateGetParams, MemoryProjectStateView,
+        MemoryProjectView, MemoryPromotionNomination, MemoryRebuildReason, MemoryRebuildResult,
+        MemoryRebuildTarget, MemoryRecallContentReference, MemoryRecallSearchHit,
+        MemoryRecallSearchParams, MemoryRecallSearchResult, MemoryRecallSession,
+        MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams,
         MemoryRecallSessionReference, MemoryRecallSessionStatus, MemoryRecallStructuredOutput,
         MemoryRecallTurn, MemoryRecallTurnCancelParams, MemoryRecallTurnRef,
         MemoryRecallTurnSendParams, MemoryRecallTurnStatus, MemoryRecentQueryParams,
@@ -93,17 +96,16 @@ pub mod memory {
         MemoryRedactionResult, MemoryReferenceRepairParams, MemoryReferenceStore, MemoryRuntime,
         MemoryScope, MemoryScopeRebuildParams, MemoryService, MemorySkillBinding, MemoryStorage,
         MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams, MemoryTaskView,
-        MemoryTreeNode, MemoryTurnProgressSink, MemoryWindow, MemoryWorkOrder,
-        MemoryWorkOrderScope, NodeStatus, ParsedSessionMarkdown, ProjectConsolidationInput,
-        ProjectConsolidationOperation, ProjectConsolidationResult, ProjectMemory, ProjectMemoryJob,
-        ProjectMemoryJobStatus, ProjectMemorySource, ProjectMemoryState, ProjectMemoryVersion,
-        ProjectMemoryVersionStatus, QuarantineReason, RecallPartFacts,
-        RecentAndProjectWorkflowReport, RecentConversationSession,
-        RecentConversationSessionListParams, RecentConversationView, RecentMemoryErrorView,
-        RecentMemoryEvent, RecentMemoryEventCategory, RecentMemoryEventTarget,
-        RecentMemoryItemView, RecentMemorySnapshotView, RecentMemoryState, RecentMemoryStateView,
-        RecentMemoryStatus, RecentNodeStatus, RecentProjectView, RecentSessionReferenceView,
-        RecentSnapshotPublicationKind, RecentSnapshotSessionEvidence,
+        MemoryTreeNode, MemoryWindow, MemoryWorkOrder, MemoryWorkOrderScope, NodeStatus,
+        ParsedSessionMarkdown, ProjectConsolidationInput, ProjectConsolidationOperation,
+        ProjectConsolidationResult, ProjectMemory, ProjectMemoryJob, ProjectMemoryJobStatus,
+        ProjectMemorySource, ProjectMemoryState, ProjectMemoryVersion, ProjectMemoryVersionStatus,
+        QuarantineReason, RecallPartFacts, RecentAndProjectWorkflowReport,
+        RecentConversationSession, RecentConversationSessionListParams, RecentConversationView,
+        RecentMemoryErrorView, RecentMemoryEvent, RecentMemoryEventCategory,
+        RecentMemoryEventTarget, RecentMemoryItemView, RecentMemorySnapshotView, RecentMemoryState,
+        RecentMemoryStateView, RecentMemoryStatus, RecentNodeStatus, RecentProjectView,
+        RecentSessionReferenceView, RecentSnapshotPublicationKind, RecentSnapshotSessionEvidence,
         RecentSnapshotWorkOrderEvidencePack, RecentSnapshotWorkOrderPayload, RecentStateFile,
         RecentStateProject, RecentTopicView, RecentTreeNodeView, ResolvedEvidenceRef,
         SemanticDocument, SemanticMatch, SessionBranchExtractorAgent, SessionBranchWorkflowReport,
@@ -181,16 +183,15 @@ pub mod skills {
 pub mod accounts {
     pub use ::accounts::{
         cleanup_legacy_web_capture_artifacts_once,
-        cleanup_legacy_web_capture_artifacts_once_on_startup, dto, legacy_cleanup, params,
-        project_acp_account, provider_for_site_id, store, Account, AccountAuthType,
-        AccountConversationBindingPort, AccountConversationStreamSpec, AccountCreateParams,
-        AccountCredentialSnapshot, AccountCredentialStore, AccountDeleteParams,
-        AccountDeleteResult, AccountDomain, AccountHealthUpdateParams, AccountListFilter,
-        AccountListParams, AccountSetEnabledParams, AccountStatus, AccountUpdateParams,
-        AccountVerifyParams, AccountVerifyResult, AccountView, AccountsService, CredentialCookie,
-        CredentialCookieJar, OAuthCredential, ResolvedWebBindingContext, WebAccountCreateParams,
-        WebBrowserEngine, WebSyncAccountConfig, WebSyncSourceRebindHook,
-        ACCOUNT_CREDENTIALS_DIR_NAME, ACCOUNT_CREDENTIAL_SCHEMA_VERSION,
+        cleanup_legacy_web_capture_artifacts_once_on_startup, project_acp_account,
+        provider_for_site_id, Account, AccountAuthType, AccountConversationBindingPort,
+        AccountConversationStreamSpec, AccountCreateParams, AccountCredentialSnapshot,
+        AccountCredentialStore, AccountDeleteParams, AccountDeleteResult, AccountDomain,
+        AccountHealthUpdateParams, AccountListFilter, AccountListParams, AccountSetEnabledParams,
+        AccountStatus, AccountUpdateParams, AccountVerifyParams, AccountVerifyResult, AccountView,
+        AccountsService, CredentialCookie, CredentialCookieJar, OAuthCredential,
+        ResolvedWebBindingContext, WebAccountCreateParams, WebBrowserEngine, WebSyncAccountConfig,
+        WebSyncSourceRebindHook, ACCOUNT_CREDENTIALS_DIR_NAME, ACCOUNT_CREDENTIAL_SCHEMA_VERSION,
         DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
     };
 }
@@ -202,6 +203,7 @@ pub mod conversations {
     #[cfg(any(test, feature = "test-support"))]
     pub use ::conversations::test_support::{ConversationSyncOptions, TieredFetchOutcome};
 
+    pub use crate::delegates::conversations_pricing_and_ai::PreparedConversationCardTranslation;
     pub use ::conversations::{
         activate_conversation_adapter_package_sqlx, activate_conversation_adapter_workspace_sqlx,
         adapter_runtime_content_hash, available_layer_ids,
@@ -309,13 +311,13 @@ pub mod conversations {
         ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
         ModelPricingSyncResultDto, ModelTagDefinitionDto, ModelTagTone, ModelTagUpsertInputDto,
         NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
-        PluginEnablement, PreparedConversationCardTranslation, PromptOptimizationRequest,
-        PromptOptimizationResult, RawModelBindingEntryDto, SearchIndexAdvanceConsumer,
-        SessionIdBytes, SessionIdKeyLookup, SessionIdTail, SessionModelTagSummaryDto,
-        SessionSyncFailure, SessionSyncWarning, SessionTurnRow, ThreeTierTables, TriadPart,
-        TurnProcess, TurnUsage, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
-        UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto,
-        UsageProjectBreakdownDto, UsageSourceBreakdownDto, CARD_SHORT_ID_BASE_LEN,
+        PluginEnablement, PromptOptimizationRequest, PromptOptimizationResult,
+        RawModelBindingEntryDto, SearchIndexAdvanceConsumer, SessionIdBytes, SessionIdKeyLookup,
+        SessionIdTail, SessionModelTagSummaryDto, SessionSyncFailure, SessionSyncWarning,
+        SessionTurnRow, ThreeTierTables, TriadPart, TurnProcess, TurnUsage,
+        UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
+        UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
+        UsageSourceBreakdownDto, CARD_SHORT_ID_BASE_LEN,
         CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION, CONVERSATION_CLEANUP_SCHEMA_VERSION,
         CONVERSATION_MERGE_SCHEMA_VERSION, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
         MIN_ID_PREFIX_LEN, ORPHAN_INDEX_ROOT_QUIET_TTL, ORPHAN_TMP_TTL, PACKAGES_DIR_NAME,
@@ -323,11 +325,11 @@ pub mod conversations {
     };
 
     pub mod card_translation {
+        pub use crate::delegates::conversations_pricing_and_ai::PreparedConversationCardTranslation;
         pub use ::conversations::{
             ActionAvailability, ConversationTranslationModelsResult,
             ConversationTranslationProvider, ConversationTranslationRequest,
-            ConversationTranslationResult, PreparedConversationCardTranslation,
-            PromptOptimizationRequest, PromptOptimizationResult,
+            ConversationTranslationResult, PromptOptimizationRequest, PromptOptimizationResult,
         };
     }
 

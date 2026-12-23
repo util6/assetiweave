@@ -2,7 +2,6 @@ pub mod activity_watchdog;
 pub mod event_handlers;
 pub mod global_memory_context;
 pub mod legacy_archive;
-pub mod memory_agent_session;
 pub mod memory_markdown_pipeline;
 pub mod memory_markdown_views;
 pub mod memory_pipeline;
@@ -56,9 +55,6 @@ pub use global_memory_context::{
     bullet_lines, context_revision, estimate_context_tokens, fit_context_section, session_short_id,
 };
 pub use legacy_archive::archive_legacy_memory_once;
-pub use memory_agent_session::{
-    ActiveMemoryAgentSession, MemoryAgentSessionParams, MemoryTurnProgressSink,
-};
 pub use memory_pipeline::MemoryPipelineParams;
 pub use memory_pipeline_query::UnprocessedSessionScanParams;
 pub use memory_recall_query_repo::{

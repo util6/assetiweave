@@ -346,6 +346,8 @@ const GUARD_ONLY_FILES = new Set([
   "scripts/workspace-dep-policy.json",
   "scripts/check-no-conversation-sources.mjs",
   "scripts/check-no-conversation-sources.test.mjs",
+  "scripts/check-no-raw-pool-begin.mjs",
+  "scripts/check-no-raw-pool-begin.test.mjs",
   "scripts/check-plugin-architecture-guards.mjs",
   "scripts/check-plugin-architecture-guards.test.mjs",
   "scripts/check-rust-integration-entries.mjs",
@@ -611,7 +613,7 @@ const RUST_DOMAIN_RULES = [
     domain: "memory",
     patterns: [
       /^backend\/memory\//,
-      /^backend\/memory\/tests\/adversarial_memory_/,
+      /^backend\/asset_service\/tests\/integration_tests\/adversarial_memory_/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/memory/,
       /^backend\/cli\/tests\/cli_tests\/adversarial_cli_m2\.rs$/,
       /^desktop\/src\/adapters\/tauri\/commands\/memory\//,
@@ -648,11 +650,11 @@ const RUST_SHARED_FALLBACK_PATTERNS = [
   /^builtin-assets\/app-registry\.json$/,
   /^builtin-assets\/pricing\//,
   /^builtin-assets\/affordance\//,
-  /^cli\/internal\/schema\/contract\.json$/,
+  /^backend\/cli\/schema\/contract\.json$/,
 ];
 
 const CRATE_DOMAIN_TEST_CLAUSES = {
-  asset_core: {
+  asset_service: {
     skills: "test(/(::|^)(catalog::|mounting|skill_|rehydrate|reconcile|doctor|mount_|target_catalog|scanner|builtin_skills)/)",
     conversations: "test(/(::|^)(conversations|conversation_|search|web_record|adapter)/)",
     memory: "test(/(::|^)(memory|adversarial_memory)/)",
@@ -895,7 +897,7 @@ function classifySinglePath(rawPath) {
     return {
       path: filePath,
       category: "adapters",
-      crates: touchesCoreManifest ? ["asset_core"] : [],
+      crates: touchesCoreManifest ? ["conversations"] : [],
       rule: touchesCoreManifest ? "adapter-manifest-json" : "adapter-package-script",
     };
   }

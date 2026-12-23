@@ -906,17 +906,8 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
     })
 }
 
-// Explicit host/env/process boundary (ADR-0029 T05).
-#[allow(clippy::disallowed_methods)]
 fn sanitize_store_sync_error_message(message: &str) -> String {
-    let mut home_paths = Vec::new();
-    let home = std::env::var("HOME").ok();
-    let userprofile = std::env::var("USERPROFILE").ok();
-    if let Some(h) = home.as_deref() {
-        home_paths.push(h);
-    }
-    if let Some(u) = userprofile.as_deref() {
-        home_paths.push(u);
-    }
-    crate::domain::sanitize_sync_error_message(message, &home_paths)
+    let home_paths = asset_core::host::host_home_env_paths();
+    let home_refs: Vec<&str> = home_paths.iter().map(String::as_str).collect();
+    crate::domain::sanitize_sync_error_message(message, &home_refs)
 }

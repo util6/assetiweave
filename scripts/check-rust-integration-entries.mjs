@@ -19,11 +19,11 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
 export const ALLOWED_INTEGRATION_TEST_ENTRIES = [
   "backend/agent_providers/tests/real_host_probe.rs",
+  "backend/asset_core/tests/integration_tests.rs",
   "backend/asset_service/tests/integration_tests.rs",
   "backend/asset_service/tests/providers_live_verify.rs",
   "backend/cli/tests/cli_tests.rs",
   "backend/conversations/tests/integration_tests.rs",
-  "backend/memory/tests/integration_tests.rs",
 ];
 
 function toPosix(relPath) {

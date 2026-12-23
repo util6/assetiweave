@@ -61,7 +61,7 @@ async fn ingest_persists_cursor_and_bumps_both_domains_exactly_once() {
         "cursor must be persisted into conversation_streams.config_json in the same transaction"
     );
 
-    let config = ::accounts::store::load_web_sync_config_sqlx(bridge.pool(), &account.id)
+    let config = ::accounts::load_web_sync_config_sqlx(bridge.pool(), &account.id)
         .await
         .expect("load web sync config")
         .expect("config exists");
@@ -69,7 +69,7 @@ async fn ingest_persists_cursor_and_bumps_both_domains_exactly_once() {
         config.last_synced_at.is_some(),
         "web_sync_account_configs.last_synced_at must be updated"
     );
-    let stored = ::accounts::store::load_account_sqlx(bridge.pool(), &account.id)
+    let stored = ::accounts::load_account_sqlx(bridge.pool(), &account.id)
         .await
         .expect("load account")
         .expect("account exists");
@@ -233,7 +233,7 @@ async fn ingest_entrypoint_refuses_disabled_account_and_keeps_it_disabled() {
     );
     assert!(error.to_string().contains("account_disabled"));
 
-    let stored = ::accounts::store::load_account_sqlx(bridge.pool(), &account.id)
+    let stored = ::accounts::load_account_sqlx(bridge.pool(), &account.id)
         .await
         .expect("load account")
         .expect("account exists");

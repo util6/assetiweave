@@ -181,14 +181,10 @@ where
 }
 
 pub(super) async fn upsert_conversation_adapter_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
-    upsert_conversation_adapter_with_executor(&mut **tx, adapter).await?;
-    asset_core::db::bump_state_revision_sqlx(tx, asset_core::contracts::StateDomain::Adapters)
-        .await
-        .map_err(StoreError::external)?;
-    Ok(())
+    upsert_conversation_adapter_with_executor(conn, adapter).await
 }
 
 pub async fn set_app_conversation_adapter_projection_sqlx(

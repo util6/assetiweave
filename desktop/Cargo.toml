@@ -23,7 +23,6 @@ agent_providers = { path = "../backend/agent_providers" }
 asset_core = { path = "../backend/asset_core" }
 asset_service = { path = "../backend/asset_service" }
 async-trait = "0.1"
-base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 rusqlite = { version = "0.37", features = ["bundled"] }

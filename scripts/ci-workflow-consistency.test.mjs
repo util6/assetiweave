@@ -185,6 +185,13 @@ test("ci.yml avoids duplicate desktop system dependency installs and separate cl
   assert.match(yaml, /pnpm cli:install:test/);
   assert.match(yaml, /pnpm rust:guards:test/);
 
+  const guardsBlock = extractJobBlock(yaml, "guards");
+  assert.match(
+    guardsBlock,
+    /name:\s*Setup Rust\s*\n\s*uses:\s*dtolnay\/rust-toolchain@stable/,
+    "guards job must install Rust so check-workspace-dep-policy.mjs can run cargo metadata --no-deps",
+  );
+
   const frontendBlock = extractJobBlock(yaml, "frontend");
   assert.match(
     frontendBlock,

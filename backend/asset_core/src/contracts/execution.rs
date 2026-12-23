@@ -73,3 +73,7 @@ impl AgentExecutionPort for UnconfiguredExecutionPort {
         Vec::new()
     }
 }
+
+#[cfg(test)]
+#[path = "execution_tests.rs"]
+mod tests;

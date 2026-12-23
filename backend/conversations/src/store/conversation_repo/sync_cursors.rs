@@ -110,7 +110,7 @@ pub async fn record_conversation_sync_watermark_sqlx_tx(
 
 /// 只回签解析契约（四个版本列），保留既有水位列。
 pub async fn stamp_conversation_sync_contract_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     stream: ConversationStreamRef<'_>,
     contract: ConversationSyncContract<'_>,
 ) -> StoreResult<()> {
@@ -140,7 +140,7 @@ pub async fn stamp_conversation_sync_contract_sqlx_tx(
     .bind(i64::from(contract.payload_policy_version))
     .bind(contract.projection_version.map(i64::from))
     .bind(&now)
-    .execute(&mut **tx)
+    .execute(conn)
     .await
     .map_err(StoreError::external)?;
 
@@ -162,7 +162,7 @@ pub async fn stamp_conversation_sync_contract_sqlx(
 
 /// 一次同步收尾：水位与契约同时落库，语义上等价于「本轮以这份契约跑完」。
 pub async fn record_conversation_sync_completion_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     stream: ConversationStreamRef<'_>,
     synced_at: &str,
     status: &str,
@@ -197,7 +197,7 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
     .bind(contract.card_contract_version.map(i64::from))
     .bind(i64::from(contract.payload_policy_version))
     .bind(contract.projection_version.map(i64::from))
-    .execute(&mut **tx)
+    .execute(conn)
     .await
     .map_err(StoreError::external)?;
 

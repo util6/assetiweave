@@ -12,7 +12,6 @@ use std::sync::Arc;
 use asset_core::contracts::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
-use asset_core::contracts::StateDomain;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::db::Database;
 use asset_core::db::DatabasePoolProfile;
@@ -116,9 +115,6 @@ impl AccountConversationBindingPort for TestConversationBindingPort {
             .execute(&mut *conn)
             .await
             .map_err(AppError::Db)?;
-        asset_core::db::bump_state_revision_sqlx(conn, StateDomain::Conversations)
-            .await
-            .map_err(AppError::Store)?;
         Ok(())
     }
 }
@@ -158,7 +154,7 @@ impl AppService {
         let kernel = KernelRuntime::new(
             db_path,
             db,
-            agent_engine::infrastructure::agent_execution::unconfigured_execution_port(),
+            asset_core::contracts::execution::unconfigured_execution_port(),
             TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current()),
             config,
             initial_settings,
@@ -254,14 +250,24 @@ impl AppService {
     }
 }
 
-/// Create a fresh migrated SQLite pool for isolated store tests.
-pub async fn create_test_pool() -> sqlx::SqlitePool {
-    let dir = std::env::temp_dir().join(format!(
-        "assetiweave-accounts-store-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    asset_core::db::open_migrated_pool(&dir.join("app.db"))
+pub struct TestPool {
+    pool: sqlx::SqlitePool,
+    _dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for TestPool {
+    type Target = sqlx::SqlitePool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.pool
+    }
+}
+
+/// Create a fresh migrated SQLite pool for isolated store tests, cleaning up its temp dir on drop.
+pub async fn create_test_pool() -> TestPool {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let pool = asset_core::db::open_migrated_pool(&dir.path().join("app.db"))
         .await
-        .expect("open migrated pool")
+        .expect("open migrated pool");
+    TestPool { pool, _dir: dir }
 }

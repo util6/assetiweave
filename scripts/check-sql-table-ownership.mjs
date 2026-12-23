@@ -291,13 +291,27 @@ function matchesAllowedPath(filePath, rawEntry) {
     entry = `backend/asset_core/src/${entry}`;
   }
   if (entry.endsWith("/")) return filePath.startsWith(entry);
-  return filePath === entry || filePath.startsWith(entry);
+  return filePath === entry;
 }
 
 function isPathAccepted(filePath, entry, bootstrapAllowlist) {
   const owner = entry.owner_crate;
   if (owner === DEPRECATED_READONLY_OWNER) return false;
-  if (owner && filePath.startsWith(`backend/${owner}/`)) return true;
+  if (owner === "asset_core") {
+    if (
+      (entry.allowed_paths_in_asset_core ?? []).some((allowed) =>
+        matchesAllowedPath(filePath, allowed),
+      )
+    ) {
+      return true;
+    }
+    return bootstrapAllowlist.some((allowed) => matchesAllowedPath(filePath, allowed));
+  }
+  if (owner && filePath.startsWith(`backend/${owner}/`)) {
+    const ownerPaths = entry.allowed_paths_in_owner ?? [];
+    if (ownerPaths.length === 0) return true;
+    return ownerPaths.some((allowed) => matchesAllowedPath(filePath, allowed));
+  }
   if (
     (entry.allowed_paths_in_asset_core ?? []).some((allowed) =>
       matchesAllowedPath(filePath, allowed),

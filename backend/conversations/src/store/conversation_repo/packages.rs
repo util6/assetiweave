@@ -188,6 +188,9 @@ pub async fn activate_conversation_adapter_package_sqlx(
     .execute(&mut *tx)
     .await
     .map_err(StoreError::external)?;
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Adapters)
+        .await
+        .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)
 }
 
@@ -202,6 +205,9 @@ pub async fn activate_conversation_adapter_workspace_sqlx(
     sqlx::query("DELETE FROM app_extension_versions WHERE extension_id = ?1")
         .bind(&package.package_id)
         .execute(&mut *tx)
+        .await
+        .map_err(StoreError::external)?;
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Adapters)
         .await
         .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)

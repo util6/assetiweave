@@ -12,7 +12,7 @@ use crate::memory::{
 use crate::AppService;
 use agent_contracts::AgentExecutionPort;
 use agent_engine::domain::AgentId;
-use asset_core::contracts::AppResult;
+use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::TaskHandle;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -81,7 +81,10 @@ impl AppService {
     }
 
     pub async fn resolve_recall_assignment(&self) -> AppResult<(AgentId, Option<String>)> {
-        self.memory.resolve_recall_assignment().await
+        let (instance_id, model) = self.memory.resolve_recall_assignment().await?;
+        let agent_id = AgentId::parse(instance_id.as_str())
+            .map_err(|error| AppError::Validation(error.to_string()))?;
+        Ok((agent_id, model))
     }
 
     pub async fn load_memory_recall_block(

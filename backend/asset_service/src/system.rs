@@ -62,7 +62,11 @@ impl AppService {
         let memory = crate::memory::MemoryService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.memory()),
-            Arc::clone(runtime.agents()),
+            Arc::new(
+                crate::agents::memory_session::AgentsRuntimeSessionPort::new(Arc::clone(
+                    runtime.agents(),
+                )),
+            ),
             source_roots,
             generation_skills,
             Arc::new(conversations.clone()),

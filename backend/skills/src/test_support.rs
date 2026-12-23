@@ -84,7 +84,7 @@ async fn bootstrap_host(db_path: PathBuf) -> AppResult<Arc<TestRuntime>> {
     let kernel = KernelRuntime::new(
         db_path,
         db,
-        agent_engine::infrastructure::agent_execution::unconfigured_execution_port(),
+        asset_core::contracts::execution::unconfigured_execution_port(),
         TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current()),
         config,
         initial_settings,

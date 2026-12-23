@@ -14,10 +14,9 @@
     "app_settings": {
       "owner_crate": "asset_core",
       "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/db/settings_repo.rs",
-        "backend/asset_core/src/db/path_convergence.rs"
+        "backend/asset_core/src/db/settings_repo.rs"
       ],
-      "notes": "仅 db/settings_repo.rs 及启动收敛 marker（db/path_convergence.rs，同时命中 bootstrap 白名单）可写。"
+      "notes": "仅 db/settings_repo.rs 可直接写 app_settings（启动收敛 marker 经 upsert_setting_marker_sqlx 委托）。"
     },
     "state_revisions": {
       "owner_crate": "asset_core",
@@ -120,12 +119,12 @@
     "accounts": {
       "owner_crate": "accounts",
       "allowed_paths_in_asset_core": [],
-      "notes": "T10 起由 backend/accounts/src/store.rs 独占；web_bridge 由 asset_service 承载。"
+      "notes": "T10 起由 backend/accounts/src/store.rs 独占；web_bridge 经 accounts::*_tx 原语参与原子编排。"
     },
     "web_sync_account_configs": {
       "owner_crate": "accounts",
       "allowed_paths_in_asset_core": [],
-      "notes": "T10 起由 backend/accounts/src/store.rs 独占；web_bridge 由 asset_service 承载。"
+      "notes": "T10 起由 backend/accounts/src/store.rs 独占；web_bridge 经 accounts::*_tx 原语参与原子编排。"
     },
     "web_companion_pairings": {
       "owner_crate": "web_bridge",
@@ -309,31 +308,49 @@
     },
     "_legacy_v1_conversation_sessions": {
       "owner_crate": "conversations",
+      "allowed_paths_in_owner": [
+        "backend/conversations/src/store/three_tier/migration.rs"
+      ],
       "allowed_paths_in_asset_core": [],
       "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_conversation_turns": {
       "owner_crate": "conversations",
+      "allowed_paths_in_owner": [
+        "backend/conversations/src/store/three_tier/migration.rs"
+      ],
       "allowed_paths_in_asset_core": [],
       "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_conversation_parts": {
       "owner_crate": "conversations",
+      "allowed_paths_in_owner": [
+        "backend/conversations/src/store/three_tier/migration.rs"
+      ],
       "allowed_paths_in_asset_core": [],
       "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_web_record_sessions": {
       "owner_crate": "conversations",
+      "allowed_paths_in_owner": [
+        "backend/conversations/src/store/three_tier/migration.rs"
+      ],
       "allowed_paths_in_asset_core": [],
       "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_web_record_turns": {
       "owner_crate": "conversations",
+      "allowed_paths_in_owner": [
+        "backend/conversations/src/store/three_tier/migration.rs"
+      ],
       "allowed_paths_in_asset_core": [],
       "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
     },
     "_legacy_v1_web_record_parts": {
       "owner_crate": "conversations",
+      "allowed_paths_in_owner": [
+        "backend/conversations/src/store/three_tier/migration.rs"
+      ],
       "allowed_paths_in_asset_core": [],
       "notes": "启动期删除过渡表：仅 backend/conversations/src/store/three_tier/migration.rs 可写/删，迁移完成即删除。"
     }

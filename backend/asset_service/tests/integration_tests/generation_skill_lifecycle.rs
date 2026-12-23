@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_methods)]
 //! Generation-skill lifecycle + memory work-order contract test moved from
 //! the `skills` crate during T14 so `skills` keeps no memory/conversations deps.
 

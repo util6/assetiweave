@@ -1,7 +1,7 @@
-//! `AppService` 统一账号管理门面（ADR-0004 唯一业务收口）。
+//! `AccountsService` 统一账号管理服务（ADR-0029 纵切切片）。
 //!
-//! 所有账号读写都经过这里：Application 负责编排事务、凭据副作用与来源绑定，
-//! Store 只做 SQL，Infrastructure 只做受限权限文件读写。
+//! 负责编排账号事务、凭据副作用与来源绑定；SQL 统一收口于 `store.rs`，
+//! 凭据文件受限权限读写统一收口于 `credentials.rs`。
 
 use crate::credentials::AccountCredentialStore;
 use crate::domain::{
@@ -208,7 +208,7 @@ impl AccountsService {
         self.get_account(&account.id).await
     }
 
-    /// 启停账号：状态机与对话来源的 `enabled` 同步，避免停用账号仍被批量同步命中。
+    /// 启停账号：仅更新 `accounts.status`（ADR-0025 执行条件为「插件已声明启用 && 账号 Active」）。
     pub async fn set_account_enabled(
         &self,
         params: AccountSetEnabledParams,
@@ -368,22 +368,28 @@ impl AccountsService {
         params: AccountDeleteParams,
     ) -> AppResult<AccountDeleteResult> {
         let account = self.require_account(&params.account_id).await?;
-        let _tenant_id = "default".to_string();
         let web_sync = self.load_web_sync_optional(&account).await?;
 
         let mut tx = begin_immediate(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
+        let mut purged_history = false;
         if let Some(web_sync) = &web_sync {
             if params.purge_history {
                 self.conversation_binding
                     .purge_stream_history_tx(&mut tx, &web_sync.source_id)
                     .await?;
+                purged_history = true;
             }
         }
         let deleted = delete_account_tx(&mut tx, &account.id)
             .await
             .map_err(AppError::Store)?;
+        if purged_history {
+            bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
+                .await
+                .map_err(AppError::Store)?;
+        }
         if deleted {
             bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
                 .await

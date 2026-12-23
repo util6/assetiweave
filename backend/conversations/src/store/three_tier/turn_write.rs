@@ -3,7 +3,7 @@
 
 use chrono::Utc;
 use sha2::{Digest, Sha256};
-use sqlx::{AssertSqlSafe, Sqlite, Transaction};
+use sqlx::{AssertSqlSafe, Sqlite};
 
 use super::translations::upsert_translation_sqlx_tx;
 use super::turn_io::decode_turn_qa_row;
@@ -425,7 +425,7 @@ pub async fn insert_three_tier_turn_tx(
 /// derived hot columns on `*_turns`. Never touches `*_turn_qa` or `*_translations` (#492).
 #[allow(clippy::too_many_arguments)]
 pub async fn update_reprojected_turn_doc_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
     session_id: &SessionIdBytes,
     turn_index: i64,
@@ -442,7 +442,7 @@ pub async fn update_reprojected_turn_doc_tx(
     sqlx::query(AssertSqlSafe(del_doc))
         .bind(session_id.as_slice())
         .bind(turn_index)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     if !doc.is_empty() {
@@ -457,7 +457,7 @@ pub async fn update_reprojected_turn_doc_tx(
             .bind(TURN_DOC_SCHEMA_VERSION_V1)
             .bind(codec)
             .bind(&blob)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
     }
@@ -469,7 +469,7 @@ pub async fn update_reprojected_turn_doc_tx(
     sqlx::query(AssertSqlSafe(del_pi))
         .bind(session_id.as_slice())
         .bind(turn_index)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     for chunk in part_index_entries.chunks(PART_INDEX_INSERT_CHUNK) {
@@ -485,7 +485,7 @@ pub async fn update_reprojected_turn_doc_tx(
         });
         builder
             .build()
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await
             .map_err(StoreError::external)?;
     }
@@ -504,7 +504,7 @@ pub async fn update_reprojected_turn_doc_tx(
         .bind(content_hash.as_slice())
         .bind(session_id.as_slice())
         .bind(turn_index)
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await
         .map_err(StoreError::external)?;
     Ok(())

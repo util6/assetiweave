@@ -92,6 +92,16 @@ mkdir -p "$ROOT/desktop/src/adapters"
 printf '%s\n' 'fn bad() { state.lock(); }' >"$ROOT/desktop/src/adapters/bad.rs"
 expect_rejected desktop-state-lock
 
+write_kernel_layout
+mkdir -p "$ROOT/desktop/src/adapters/tauri/commands"
+printf '%s\n' 'fn bad() { asset_core::host::logs::logs_get_snapshot(); }' >"$ROOT/desktop/src/adapters/tauri/commands/bad.rs"
+expect_rejected tauri-direct-kernel-log-call
+
+write_kernel_layout
+mkdir -p "$ROOT/backend/skills/src"
+printf '%s\n' 'fn bad(rt: &Handle) { rt.block_on(async {}); }' >"$ROOT/backend/skills/src/bad.rs"
+expect_rejected slice-runtime-bridge
+
 # --- boundary script no longer depends on retired four-layer guards/env ---
 if grep -q "BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS\|check-backend-layer-dependencies\|report-backend-legacy-modules" scripts/check-module-boundaries.sh; then
   printf '%s\n' 'self-test failed: retired four-layer guard references remain in check-module-boundaries.sh'

@@ -5,7 +5,7 @@ use crate::domain::{ConversationSession, ConversationStream, NormalizedConversat
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
+use sqlx::{FromRow, Sqlite, SqlitePool};
 use std::collections::BTreeMap;
 
 use super::conversation_repo::{ConversationImportResult, CONVERSATION_IMPORT_BATCH_SIZE};

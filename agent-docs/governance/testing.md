@@ -16,12 +16,12 @@
 
 | 业务域 | 覆盖范围 | 显式耦合回归域 |
 | --- | --- | --- |
-| `skills` | `catalog/`、`mounting/`、`infrastructure/scanner/`、`target_catalog*`、CLI `skill/source/profile/mount_state`、desktop `catalog/mounting`、`builtin-assets/{skills,targets}/` | `skills` |
-| `conversations` | `conversations/`、`store/conversation_*`、`infrastructure/search/`、CLI `conversation/adapter_*`、desktop `conversations`、`builtin-assets/adapters/` | `conversations`, `memory` |
-| `memory` | `memory/`、`adversarial_memory_*`、CLI `memory`、desktop `memory`、`memory_recall_mcp*` | `memory` |
-| `accounts` | `accounts/`、`account_credentials*`、CLI `account/provider`、desktop `accounts/providers` | `accounts`, `agents` |
-| `agents` | `agents/`、`agent_execution/`、`backend/agent_engine/`、`backend/agent_providers/`、desktop `agents` | `agents` |
-| `shared` | `system/`、`runtime/`、`store/database*`、`store/sql*`、`migrations/`、`tasks/`、`prelude`、`error` 及未映射路径 | fail-open：升级为受影响 crate 全量 |
+| `skills` | `backend/skills/`、CLI `skill/source/profile/mount_state`、desktop `catalog/mounting`、`builtin-assets/{skills,targets}/` | `skills` |
+| `conversations` | `backend/conversations/`、`backend/asset_service/tests/integration_tests/conversation_*`、CLI `conversation/adapter_*`、desktop `conversations`、`builtin-assets/adapters/` | `conversations`, `memory` |
+| `memory` | `backend/memory/`、`backend/asset_service/tests/integration_tests/adversarial_memory_*`、CLI `memory`、desktop `memory`、`memory_recall_mcp*` | `memory` |
+| `accounts` | `backend/accounts/`、CLI `account/provider`、desktop `accounts/providers` | `accounts`, `agents` |
+| `agents` | `backend/asset_service/src/agents/`、`backend/agent_engine/`、`backend/agent_providers/`、desktop `agents` | `agents` |
+| `shared` | `backend/asset_core/`（`contracts/`、`db/`、`runtime/`、`tasks/`、`events/`、`extensions/`、`host/`、`maintenance/`、`migrations/`）及未映射路径 | fail-open：升级为受影响 crate 全量 |
 
 ## 3. 本地命令语义收口与防逃逸
 
@@ -37,6 +37,6 @@
 
 任何 Rust 单元测试与集成测试**严禁**对真实宿主机 `$HOME`（`temp_dir` 与 Unix `/tmp` 之外，含 `~/.workbuddy/skills`、`~/.codebuddy/skills`、`~/.gemini/config/skills.json` 等）执行写入、覆盖或删除：
 
-- `backend/asset_core/src/infrastructure/runtime/config.rs` 的 `ensure_test_filesystem_mutation_isolated` 已在测试进程下对所有软链接、挂载目标准备/清理、manifest/projection 写删边界实施写前熔断。
+- `backend/asset_core/src/runtime/config.rs` 的 `ensure_test_filesystem_mutation_isolated` 已在测试进程下对所有软链接、挂载目标准备/清理、manifest/projection 写删边界实施写前熔断。
 - 在 Windows 上，`std::env::temp_dir()` 位于 `%USERPROFILE%\AppData\Local\Temp` 之下，守卫会优先放行 `temp_dir` 内部路径。
 - 测试若调用 `rehydrate_skills`、`reconcile_all_targets` 等会扫描启用目标的方法，必须在测试库中先禁用默认宿主机 `skill_mount_targets` 并清理默认 `skill_sources`，或把目标路径全部指向 `temp_dir`。

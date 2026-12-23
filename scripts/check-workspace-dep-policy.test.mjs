@@ -86,3 +86,21 @@ test("forbidden direct dependency is rejected while non-listed dependencies pass
   assert.equal(prodViolation.violations[0].dependency, "sqlx");
   assert.equal(prodViolation.violations[0].kind, "normal");
 });
+
+test("slice crate and desktop policy catches reverse or cross-slice edges", () => {
+  const policy = loadWorkspaceDepPolicy();
+  assert.ok(policy.forbiddenDirectDeps.assetiweave.includes("base64"));
+  const report = evaluateWorkspaceDepPolicy(
+    {
+      packages: [
+        { name: "memory", dependencies: [{ name: "asset_service", kind: "dev" }, { name: "agent_engine", kind: null }] },
+        { name: "conversations", dependencies: [{ name: "agent_engine", kind: null }] },
+        { name: "web_bridge", dependencies: [{ name: "agent_engine", kind: null }] },
+        { name: "agent_engine", dependencies: [{ name: "asset_core", kind: "dev" }] },
+        { name: "assetiweave", dependencies: [{ name: "base64", kind: null }] },
+      ],
+    },
+    policy,
+  );
+  assert.equal(report.violations.length, 6);
+});

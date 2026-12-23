@@ -171,7 +171,7 @@ impl AppService {
                 Some(&runtime_config.home_dir),
             )
             .await?;
-            crate::accounts::legacy_cleanup::cleanup_legacy_web_capture_artifacts_once_on_startup(&pool, &runtime_config).await;
+            crate::accounts::cleanup_legacy_web_capture_artifacts_once_on_startup(&pool, &runtime_config).await;
             let target_catalog_dir = db_path
                 .parent()
                 .unwrap_or_else(|| std::path::Path::new("."))
@@ -274,13 +274,6 @@ impl AppService {
                 initial_settings,
             )
             .await?;
-            let refreshed_settings =
-                asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(
-                    &pool,
-                )
-                .await
-                .unwrap_or_else(|_| serde_json::json!({}));
-            runtime.update_app_settings_value(refreshed_settings);
             crate::conversations::migrate_legacy_adapter_hashes(runtime.db().pool()).await?;
             // #410：14 位迁移已清理空邮箱的瘫痪网页账号壳（保留关联历史会话与数据流），
             // 启动阶段不再对未绑定的 web 数据流自动补建 `cookie_jar` 空壳账号，避免复活已清理壳。

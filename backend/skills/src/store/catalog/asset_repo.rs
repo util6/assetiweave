@@ -3,7 +3,7 @@ use crate::domain::{
     StateDomain,
 };
 use crate::store::{bump_state_revision_sqlx, StoreError, StoreResult};
-use sqlx::{sqlite::SqliteRow, Row as SqlxRow, Sqlite, SqlitePool, Transaction};
+use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
 use std::collections::HashSet;
 
 use super::sql;
@@ -83,13 +83,13 @@ pub async fn replace_source_assets_sqlx(
 }
 
 pub async fn replace_source_assets_tx(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     source_id: &str,
     assets: &[Asset],
 ) -> StoreResult<()> {
     let existing_ids = sqlx::query_scalar::<_, String>(sql::LIST_SKILL_IDS_BY_SOURCE)
         .bind(source_id)
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *conn)
         .await?;
 
     let skill_assets = assets
@@ -108,7 +108,7 @@ pub async fn replace_source_assets_tx(
         if !retained_ids.contains(existing_id.as_str()) {
             sqlx::query(sql::DELETE_SKILL_BY_ID)
                 .bind(&existing_id)
-                .execute(&mut **tx)
+                .execute(&mut *conn)
                 .await?;
         }
     }
@@ -137,7 +137,7 @@ pub async fn replace_source_assets_tx(
             .bind(&metadata_json)
             .bind(&asset.discovered_at)
             .bind(&asset.updated_at)
-            .execute(&mut **tx)
+            .execute(&mut *conn)
             .await?;
     }
     Ok(())

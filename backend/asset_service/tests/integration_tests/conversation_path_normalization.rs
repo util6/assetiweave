@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_methods)]
 //! Conversation adapter path normalization test moved from `skills` during T14
 //! (skills no longer dev-depends on conversations).
 

@@ -5,25 +5,18 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { MAX_LINES, scanLineLimits, SOFT_LINE_LIMIT } from "./line-limits.mjs";
-import { isExplicitlyTestOnlyRustFile, walkRustFiles } from "./rust-test-files.mjs";
-
-const BACKEND_SCAN_ROOTS = [
-  "backend/asset_core/src",
-  "backend/conversations/src",
-  "backend/agent_engine/src",
-  "backend/agent_providers/src",
-  "backend/agent_contracts/src",
-  "backend/plugin_manager/src",
-  "desktop/src",
-  "backend/cli/src",
-];
+import {
+  discoverBackendRustSrcDirs,
+  isExplicitlyTestOnlyRustFile,
+  walkRustFiles,
+} from "./rust-test-files.mjs";
 
 const LEGACY_BACKEND_ROOT = "src-tauri/src/backend";
 
 export function checkBackendLineLimits(root = process.cwd()) {
-  const candidateDirs = BACKEND_SCAN_ROOTS.map((dir) =>
+  const candidateDirs = discoverBackendRustSrcDirs(root).map((dir) =>
     path.resolve(root, dir),
-  ).filter((dir) => fs.existsSync(dir));
+  );
 
   const legacyDir = path.resolve(root, LEGACY_BACKEND_ROOT);
   if (candidateDirs.length === 0 && fs.existsSync(legacyDir)) {

@@ -89,12 +89,31 @@ enum MethodGlobToken {
     Class(Vec<(char, char)>),
 }
 
-fn compile_method_glob(pattern: &str) -> Result<Vec<MethodGlobToken>, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MethodGlobError {
+    UnclosedClass,
+    UnexpectedClosingBracket,
+}
+
+impl std::fmt::Display for MethodGlobError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnclosedClass => f.write_str("unclosed character class"),
+            Self::UnexpectedClosingBracket => f.write_str("unexpected closing bracket"),
+        }
+    }
+}
+
+fn compile_method_glob(pattern: &str) -> Result<Vec<MethodGlobToken>, MethodGlobError> {
     let mut tokens = Vec::new();
     let mut chars = pattern.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            '*' => tokens.push(MethodGlobToken::AnySeq),
+            '*' => {
+                if !matches!(tokens.last(), Some(MethodGlobToken::AnySeq)) {
+                    tokens.push(MethodGlobToken::AnySeq);
+                }
+            }
             '?' => tokens.push(MethodGlobToken::AnyChar),
             '[' => {
                 let mut ranges = Vec::new();
@@ -105,20 +124,25 @@ fn compile_method_glob(pattern: &str) -> Result<Vec<MethodGlobToken>, String> {
                         break;
                     }
                     let start = inner;
-                    let end = if chars.peek() == Some(&'-') {
+                    if chars.peek() == Some(&'-') {
                         chars.next();
-                        chars.next().unwrap_or(start)
+                        if chars.peek() == Some(&']') {
+                            ranges.push((start, start));
+                            ranges.push(('-', '-'));
+                        } else {
+                            let end = chars.next().unwrap_or(start);
+                            ranges.push((start, end));
+                        }
                     } else {
-                        start
-                    };
-                    ranges.push((start, end));
+                        ranges.push((start, start));
+                    }
                 }
                 if !closed || ranges.is_empty() {
-                    return Err("unclosed character class".to_string());
+                    return Err(MethodGlobError::UnclosedClass);
                 }
                 tokens.push(MethodGlobToken::Class(ranges));
             }
-            ']' => return Err("unexpected closing bracket".to_string()),
+            ']' => return Err(MethodGlobError::UnexpectedClosingBracket),
             other => tokens.push(MethodGlobToken::Literal(other)),
         }
     }
@@ -126,23 +150,42 @@ fn compile_method_glob(pattern: &str) -> Result<Vec<MethodGlobToken>, String> {
 }
 
 fn method_glob_matches(tokens: &[MethodGlobToken], text: &[char]) -> bool {
-    match tokens.first() {
-        None => text.is_empty(),
-        Some(MethodGlobToken::AnySeq) => {
-            (0..=text.len()).any(|index| method_glob_matches(&tokens[1..], &text[index..]))
+    let m = text.len();
+    let mut prev = vec![false; m + 1];
+    prev[0] = true;
+    let mut curr = vec![false; m + 1];
+
+    for token in tokens {
+        match token {
+            MethodGlobToken::AnySeq => {
+                curr[0] = prev[0];
+                for j in 1..=m {
+                    curr[j] = prev[j] || curr[j - 1];
+                }
+            }
+            MethodGlobToken::AnyChar => {
+                curr[0] = false;
+                curr[1..=m].copy_from_slice(&prev[..m]);
+            }
+            MethodGlobToken::Literal(expected) => {
+                curr[0] = false;
+                for j in 1..=m {
+                    curr[j] = prev[j - 1] && text[j - 1] == *expected;
+                }
+            }
+            MethodGlobToken::Class(ranges) => {
+                curr[0] = false;
+                for j in 1..=m {
+                    let ch = text[j - 1];
+                    curr[j] =
+                        prev[j - 1] && ranges.iter().any(|(start, end)| ch >= *start && ch <= *end);
+                }
+            }
         }
-        Some(MethodGlobToken::AnyChar) => {
-            !text.is_empty() && method_glob_matches(&tokens[1..], &text[1..])
-        }
-        Some(MethodGlobToken::Literal(expected)) => {
-            text.first() == Some(expected) && method_glob_matches(&tokens[1..], &text[1..])
-        }
-        Some(MethodGlobToken::Class(ranges)) => {
-            text.first()
-                .is_some_and(|ch| ranges.iter().any(|(start, end)| ch >= start && ch <= end))
-                && method_glob_matches(&tokens[1..], &text[1..])
-        }
+        std::mem::swap(&mut prev, &mut curr);
     }
+
+    prev[m]
 }
 
 fn evaluate(policy: &PolicyDocument, spec: &CommandSpec, path: &Path) -> Result<(), PolicyFailure> {

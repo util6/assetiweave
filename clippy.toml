@@ -6,8 +6,8 @@
 # 集成测试入口使用 `#![allow(clippy::disallowed_methods)]`。
 
 disallowed-methods = [
-    { path = "sqlx::Pool::begin", reason = "Use asset_core::store::begin_immediate (ADR-0025 / #485)" },
-    { path = "sqlx::Pool::begin_with", reason = "Use asset_core::store::begin_immediate (ADR-0025 / #485)" },
+    { path = "sqlx::Pool::begin", reason = "Use asset_core::db::begin_immediate (ADR-0025 / #485)" },
+    { path = "sqlx::Pool::begin_with", reason = "Use asset_core::db::begin_immediate (ADR-0025 / #485)" },
     { path = "tokio::runtime::Handle::block_on", reason = "Avoid blocking async runtime; annotate explicit host entrypoint with #[allow(clippy::disallowed_methods)]" },
     { path = "tokio::runtime::Runtime::block_on", reason = "Avoid blocking async runtime; annotate explicit host entrypoint with #[allow(clippy::disallowed_methods)]" },
     { path = "std::env::var", reason = "Read env only in RuntimeConfig/HostPaths/explicit boundaries with #[allow(clippy::disallowed_methods)]" },

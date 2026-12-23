@@ -141,7 +141,6 @@ dependencies = [
  "agent_contracts",
  "anyhow",
  "arc-swap",
- "asset_core",
  "async-trait",
  "chrono",
  "dirs 6.0.0",
@@ -400,7 +399,6 @@ dependencies = [
  "asset_core",
  "asset_service",
  "async-trait",
- "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
  "objc2",
@@ -828,7 +826,6 @@ dependencies = [
 name = "brand_icons"
 version = "0.7.0"
 dependencies = [
- "agent_engine",
  "asset_core",
  "chrono",
  "quick-xml",
@@ -1267,7 +1264,6 @@ name = "conversations"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
- "agent_engine",
  "asset_core",
  "async-trait",
  "chrono",
@@ -3536,9 +3532,7 @@ name = "memory"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
- "agent_engine",
  "asset_core",
- "asset_service",
  "async-trait",
  "chrono",
  "conversations",
@@ -3555,7 +3549,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "walkdir",
  "workspace-hack",
 ]
 
@@ -5396,7 +5389,6 @@ dependencies = [
 name = "skills"
 version = "0.7.0"
 dependencies = [
- "agent_engine",
  "asset_core",
  "async-trait",
  "camino",
@@ -7340,7 +7332,6 @@ name = "web_bridge"
 version = "0.7.0"
 dependencies = [
  "accounts",
- "agent_engine",
  "asset_core",
  "async-trait",
  "axum",
