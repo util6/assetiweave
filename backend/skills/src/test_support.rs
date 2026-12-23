@@ -11,10 +11,10 @@ use asset_core::db::{Database, DatabasePoolProfile};
 use asset_core::runtime::KernelRuntime;
 use asset_core::tasks::TaskRuntime;
 
-use crate::infra::target_catalog::TargetCatalog;
-use crate::service::catalog::service::SkillsService;
-use crate::service::defaults::seed_skill_defaults_with_catalog;
-use crate::service::runtime::SkillsRuntime;
+use crate::defaults::defaults::seed_skill_defaults_with_catalog;
+use crate::mounting::target_catalog::TargetCatalog;
+use crate::runtime::SkillsRuntime;
+use crate::service::SkillsService;
 
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -20,9 +20,8 @@ const rustAppKindPath = path.join(
   "backend",
   "skills",
   "src",
-  "domain",
   "mounting",
-  "mod.rs",
+  "model.rs",
 );
 const frontendAppKindPath = path.join(
   repositoryRoot,

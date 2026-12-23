@@ -208,9 +208,9 @@ test("cross-platform sensitive paths trigger the Windows fast track on pull_requ
     ["desktop/src/adapters/mod.rs", "desktop adapter module glue"],
     ["desktop/src/adapters/prompt_clipboard.rs", "desktop clipboard glue"],
     ["desktop/src/state_invalidation/host.rs", "desktop host glue"],
-    ["backend/skills/src/service/mounting/mount_symlinks.rs", "mount implementation"],
-    ["backend/skills/src/domain/mounting/read_models.rs", "mount domain"],
-    ["backend/skills/src/store/mounting/mount_repo.rs", "mount repository"],
+    ["backend/skills/src/mounting/mount_symlinks.rs", "mount implementation"],
+    ["backend/skills/src/mounting/read_models.rs", "mount domain"],
+    ["backend/skills/src/mounting/mount_repo.rs", "mount repository"],
     ["backend/asset_core/src/host/host_filesystem.rs", "host filesystem"],
     ["backend/asset_core/src/host/host_paths.rs", "host paths"],
     ["backend/asset_core/src/host/path_utils.rs", "path utils"],
@@ -259,7 +259,7 @@ test("sensitive path fast track preserves existing Rust and adapter flags on pul
   assert.equal(desktopGlue.rust_has_desktop, true);
   assert.deepEqual(desktopGlue.affected_crates, ["assetiweave"]);
 
-  const mount = analyzeImpact(["backend/skills/src/service/mounting/mount_symlinks.rs"], {
+  const mount = analyzeImpact(["backend/skills/src/mounting/mount_symlinks.rs"], {
     event: "pull_request",
   });
   assert.equal(mount.run_rust, true);
@@ -518,9 +518,9 @@ test("cross-domain embedded builtin-assets and app-icon-display propagate to ass
 test("Rust domain classification, coupling expansion, and nextest filter building stay accurate and fail-open", () => {
   assert.deepEqual(RUST_DOMAINS, ["skills", "conversations", "memory", "accounts", "agents"]);
 
-  assert.equal(classifyRustDomain("backend/skills/src/service/mounting/reconcile.rs"), "skills");
-  assert.equal(classifyRustDomain("backend/skills/src/service/catalog/rehydrate.rs"), "skills");
-  assert.equal(classifyRustDomain("backend/skills/src/infra/target_catalog.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/skills/src/mounting/reconcile.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/skills/src/catalog/rehydrate.rs"), "skills");
+  assert.equal(classifyRustDomain("backend/skills/src/target_catalog.rs"), "skills");
   assert.equal(classifyRustDomain("builtin-assets/targets/workbuddy.json"), "skills");
   assert.equal(classifyRustDomain("builtin-assets/skills/assetiweave-memory/SKILL.md"), "skills");
   assert.equal(classifyRustDomain("backend/cli/src/commands/skill.rs"), "skills");
@@ -558,7 +558,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   assert.match(convImpact.rust_nextest_filter ?? "", /memory/);
   assert.doesNotMatch(convImpact.rust_nextest_filter ?? "", /mounting|rehydrate/);
 
-  const skillsImpact = analyzeImpact(["backend/skills/src/service/mounting/reconcile.rs"]);
+  const skillsImpact = analyzeImpact(["backend/skills/src/mounting/reconcile.rs"]);
   assert.equal(skillsImpact.rust_domain_full, false);
   assert.deepEqual(skillsImpact.rust_domains, ["skills"]);
   assert.deepEqual(skillsImpact.rust_coupled_domains, ["skills"]);

@@ -82,7 +82,7 @@ require_path "$ROOT/backend/agent_engine/src/infrastructure/process/managed_proc
 require_path "$ROOT/backend/agent_engine/src/infrastructure/protocol/acp.rs"
 require_path "$ROOT/backend/agent_engine/src/infrastructure/registry.rs"
 require_path "$ROOT/backend/memory/src/domain/evidence"
-require_path "$ROOT/backend/skills/src/domain/mounting/read_models.rs"
+require_path "$ROOT/backend/skills/src/mounting/read_models.rs"
 
 if [ -f "$BACKEND_ROOT/lib.rs" ] || [ "${BOUNDARY_ALLOW_MISSING_ALLOWLIST:-0}" != "1" ]; then
   if ! node "$SCRIPT_DIR/check-backend-root-layout.mjs" "$ROOT" >"$CHECK_OUTPUT" 2>&1; then

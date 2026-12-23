@@ -30,7 +30,6 @@ export const LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = [
   "backend/asset_core/src/maintenance/backup/tests.rs",
   "backend/asset_core/src/runtime/tests.rs",
   "backend/conversations/src/infra/conversations/tests.rs",
-  "backend/skills/src/infra/scanner/tests.rs",
 ];
 
 function toPosix(relPath) {
