@@ -1,0 +1,40 @@
+[package]
+name = "conversation_search"
+version = "0.7.0"
+description = "Conversation full-text search vertical slice exclusively owning Tantivy and Jieba tokenization"
+authors = ["AssetIWeave"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.96.0"
+publish = false
+
+[lib]
+name = "conversation_search"
+crate-type = ["rlib"]
+
+[dependencies]
+asset_core = { path = "../asset_core" }
+conversations = { path = "../conversations" }
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+async-trait = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "sqlite"] }
+tantivy = "0.26.1"
+tantivy-jieba = "0.20.0"
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+asset_core = { path = "../asset_core", features = ["test-support"] }
+conversations = { path = "../conversations", features = ["test-support"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -50,11 +50,14 @@ impl AppService {
         let generation_skills: Arc<
             dyn asset_core::contracts::generation_skill::GenerationSkillLibraryPort,
         > = Arc::new(crate::skills::SkillsGenerationLibrary::new(skills.clone()));
+        let conversation_search =
+            crate::conversation_search::ConversationSearchService::new(Arc::clone(&kernel));
         let conversations = crate::conversations::ConversationsService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.conversations()),
             memory_ref_store,
             Arc::clone(&source_roots),
+            Arc::new(conversation_search.clone()),
         );
         let accounts = crate::accounts::AccountsService::new(
             Arc::clone(&kernel),
@@ -86,6 +89,7 @@ impl AppService {
             brand_icons,
             skills,
             accounts,
+            conversation_search,
             conversations,
             memory,
             web_bridge,

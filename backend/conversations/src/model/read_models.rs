@@ -214,48 +214,9 @@ pub struct ConversationCardRunGroup {
     pub status: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SearchRetrievalMode {
-    Lexical,
-    Semantic,
-    Hybrid,
-}
-
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct ConversationSearchIndexStatus {
-    pub health: String,
-    pub schema_version: i64,
-    pub tokenizer_version: String,
-    pub source_revision: i64,
-    pub indexed_revision: Option<i64>,
-    pub active_generation: Option<String>,
-    pub document_count: i64,
-    /// 活跃代目录的体积。保留为兼容别名，语义与 [`Self::active_size_bytes`] 相同。
-    pub size_bytes: i64,
-    /// 当前活跃代目录内全部文件字节数。
-    pub active_size_bytes: i64,
-    /// 该租户索引根目录（含所有代际与 `.tmp`）的全部文件字节数。
-    pub total_disk_bytes: i64,
-    /// 根目录下既非活跃代、也非保留上一代的 `generation-*` 目录数（含 `.tmp`）。
-    pub orphan_generation_count: i64,
-    pub last_built_at: Option<String>,
-    pub last_error: Option<String>,
-    pub lease_owner: Option<String>,
-    pub lease_expires_at: Option<String>,
-    pub is_rebuilding: bool,
-    pub updated_at: String,
-    pub supported_modes: Vec<SearchRetrievalMode>,
-}
-
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct ConversationSearchIndexRebuildReport {
-    pub generation: String,
-    pub indexed_revision: i64,
-    pub document_count: i64,
-    pub size_bytes: i64,
-    pub duration_ms: u64,
-}
+pub use asset_core::contracts::conversation_search_port::{
+    ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus, SearchRetrievalMode,
+};
 
 /// 会话同步模式。
 ///

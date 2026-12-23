@@ -184,31 +184,34 @@ impl ConversationsService {
         let until = params.until.clone();
         let timeline = params.timeline;
         let search_project_path = project_path.clone();
-        let indexed_page =
-            if allowed_session_ids.is_none() && since.is_none() && until.is_none() && !timeline {
-                crate::search::index_service::search_ready_conversation_index_with_pools(
-                    pool,
-                    self.kernel.write_pool().ok(),
-                    self.kernel.db_path(),
-                    search_query.clone(),
-                    record_kind_label.clone(),
-                    card_kinds.clone(),
-                    semantic_roles.clone(),
-                    include_prompts,
-                    include_cards,
-                    include_answers,
-                    adapter_id.clone(),
-                    source_id.clone(),
-                    search_project_path.clone(),
-                    limit,
-                    offset,
-                )
-                .await
-                .ok()
-                .flatten()
-            } else {
-                None
-            };
+        let indexed_page = if allowed_session_ids.is_none()
+            && since.is_none()
+            && until.is_none()
+            && !timeline
+        {
+            self.search
+                    .search_cards(
+                        asset_core::contracts::conversation_search_port::ConversationCardSearchRequest {
+                            query: search_query.clone(),
+                            record_kind: record_kind_label.clone(),
+                            card_kinds: card_kinds.clone(),
+                            semantic_roles: semantic_roles.clone(),
+                            include_prompts,
+                            include_cards,
+                            include_answers,
+                            adapter_id: adapter_id.clone(),
+                            source_id: source_id.clone(),
+                            project_path: search_project_path.clone(),
+                            limit,
+                            offset,
+                        },
+                    )
+                    .await
+                    .ok()
+                    .flatten()
+        } else {
+            None
+        };
         let fallback_backend = if incremental_scope.is_some() {
             "incremental_delta_scan"
         } else {
@@ -368,7 +371,7 @@ impl ConversationsService {
                 if cx.is_cancelled() {
                     return Err(InfraError::external("cancelled".to_string()));
                 }
-                let _ = service.get_conversation_search_index_status().await;
+                let _ = service.search.get_index_status().await;
                 stage.progress(1, Some(1), Some("参数与索引检查完成".to_string()));
             }
 

@@ -21,6 +21,7 @@ asset_core = { path = "../asset_core" }
 accounts = { path = "../accounts" }
 brand_icons = { path = "../brand_icons" }
 conversations = { path = "../conversations" }
+conversation_search = { path = "../conversation_search" }
 memory = { path = "../memory" }
 skills = { path = "../skills" }
 web_bridge = { path = "../web_bridge" }

@@ -1,7 +1,7 @@
 [package]
 name = "conversations"
 version = "0.7.0"
-description = "Conversations vertical slice: three-tier storage, Tantivy search, pricing, translation, adapters and extension releases"
+description = "Conversations vertical slice: three-tier storage, pricing, translation, adapters and extension releases"
 authors = ["AssetIWeave"]
 license = "MIT"
 edition = "2021"
@@ -33,8 +33,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tantivy = "0.26.1"
-tantivy-jieba = "0.20.0"
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, features = ["compat", "rt"] }

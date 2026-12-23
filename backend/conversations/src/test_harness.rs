@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_contracts::AgentExecutionPort;
+use asset_core::contracts::conversation_search_port::{
+    ConversationCardSearchRequest, ConversationSearchIndexRebuildReport,
+    ConversationSearchIndexStatus, ConversationSearchMatches, ConversationSearchPort,
+    ConversationSessionSearchRequest, SearchRetrievalMode,
+};
 use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::contracts::AppErrorView;
@@ -149,6 +154,133 @@ impl SourceRootLookupPort for TestSourceRootLookupPort {
     }
 }
 
+/// Zero-Tantivy test stub reading SQLite search index state for slice unit tests.
+struct TestConversationSearchPort {
+    kernel: Arc<KernelRuntime>,
+}
+
+#[async_trait::async_trait]
+impl ConversationSearchPort for TestConversationSearchPort {
+    async fn rebuild_index(
+        &self,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+    ) -> AppResult<ConversationSearchIndexRebuildReport> {
+        if cancellation.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+            return Err(AppError::Cancelled(
+                "conversation search index rebuild cancelled".to_string(),
+            ));
+        }
+        let source_revision = match self.kernel.write_pool() {
+            Ok(pool) => {
+                crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(pool)
+                    .await
+                    .map(|state| state.source_revision)
+                    .unwrap_or(0)
+            }
+            Err(_) => 0,
+        };
+        Ok(ConversationSearchIndexRebuildReport {
+            generation: "test-stub".to_string(),
+            indexed_revision: source_revision,
+            document_count: 0,
+            size_bytes: 0,
+            duration_ms: 0,
+        })
+    }
+
+    async fn advance_index(
+        &self,
+        _session_ids: &[String],
+        _consumer_offset: Option<(&str, i64)>,
+    ) -> AppResult<()> {
+        Ok(())
+    }
+
+    async fn get_index_status(&self) -> AppResult<ConversationSearchIndexStatus> {
+        let state = crate::search::state_repo::load_conversation_search_index_state_sqlx(
+            self.kernel.read_pool(),
+        )
+        .await?;
+        Ok(match state {
+            Some(state) => {
+                let supported_modes = state.supported_modes();
+                let is_rebuilding = state.lease_owner.is_some();
+                let compatible = state.is_compatible();
+                ConversationSearchIndexStatus {
+                    health: if compatible {
+                        state.health.as_str().to_string()
+                    } else {
+                        "failed".to_string()
+                    },
+                    schema_version: state.schema_version,
+                    tokenizer_version: state.tokenizer_version,
+                    source_revision: state.source_revision,
+                    indexed_revision: state.indexed_revision,
+                    active_generation: state.active_generation,
+                    document_count: state.document_count,
+                    size_bytes: state.size_bytes,
+                    active_size_bytes: state.active_size_bytes,
+                    total_disk_bytes: state.total_disk_bytes,
+                    orphan_generation_count: state.orphan_generation_count,
+                    last_built_at: state.last_built_at,
+                    last_error: state.last_error,
+                    lease_owner: state.lease_owner,
+                    lease_expires_at: state.lease_expires_at,
+                    is_rebuilding,
+                    updated_at: state.updated_at,
+                    supported_modes,
+                }
+            }
+            None => ConversationSearchIndexStatus {
+                health: "missing".to_string(),
+                schema_version: 0,
+                tokenizer_version: String::new(),
+                source_revision: 0,
+                indexed_revision: None,
+                active_generation: None,
+                document_count: 0,
+                size_bytes: 0,
+                active_size_bytes: 0,
+                total_disk_bytes: 0,
+                orphan_generation_count: 0,
+                last_built_at: None,
+                last_error: None,
+                lease_owner: None,
+                lease_expires_at: None,
+                is_rebuilding: false,
+                updated_at: String::new(),
+                supported_modes: vec![SearchRetrievalMode::Lexical],
+            },
+        })
+    }
+
+    async fn ensure_index_current(&self) -> AppResult<bool> {
+        let state = crate::search::state_repo::load_or_create_conversation_search_index_state_sqlx(
+            self.kernel.pool(),
+        )
+        .await?;
+        let usable = state.is_compatible()
+            && state.health.as_str() == "ready"
+            && state.indexed_revision == Some(state.source_revision)
+            && state.active_generation.is_some();
+        Ok(!usable)
+    }
+
+    async fn search_session_ids(
+        &self,
+        _request: ConversationSessionSearchRequest,
+    ) -> AppResult<Option<Vec<String>>> {
+        Ok(None)
+    }
+
+    async fn search_cards(
+        &self,
+        _request: ConversationCardSearchRequest,
+    ) -> AppResult<Option<ConversationSearchMatches>> {
+        Ok(None)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeRole {
     ResidentHost,
@@ -272,12 +404,26 @@ impl AppService {
                 kernel: Arc::clone(&kernel),
             }),
             Arc::new(TestSourceRootLookupPort),
+            Arc::new(TestConversationSearchPort {
+                kernel: Arc::clone(&kernel),
+            }),
         );
         Self {
             runtime: Arc::clone(runtime),
             db: kernel.db().clone(),
             db_path: kernel.db_path().to_path_buf(),
             inner: conversations,
+        }
+    }
+
+    pub fn with_search_port(&self, port: Arc<dyn ConversationSearchPort>) -> Self {
+        let mut inner = self.inner.clone();
+        inner.search = port;
+        Self {
+            runtime: Arc::clone(&self.runtime),
+            db: self.db.clone(),
+            db_path: self.db_path.clone(),
+            inner,
         }
     }
 

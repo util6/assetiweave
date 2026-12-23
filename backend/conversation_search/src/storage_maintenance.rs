@@ -1,25 +1,24 @@
 //! 会话搜索索引的磁盘维护收口（启动期回收与三口径指标持久化）。
 //!
 //! 这里只放**维护侧**的编排：代际/漂移目录回收、归属标记刷新、磁盘指标度量与落库。
-//! 搜索与重建主流程留在 `conversation_search`，避免那个文件同时承担两类变更原因。
+//! 搜索与重建主流程留在 `service.rs`，避免那个文件同时承担两类变更原因。
 
 use std::path::{Path, PathBuf};
 
+use asset_core::contracts::InfraError;
+use asset_core::tasks;
 use chrono::Utc;
 use serde_json::json;
 use sqlx::SqlitePool;
 
-use crate::search::engine::cleanup_old_generations;
-use crate::search::engine::cleanup_orphan_temporary_generations;
-use crate::search::engine::conversation_search_index_base;
-use crate::search::engine::conversation_search_index_root;
-use crate::search::engine::index_root_owner_directory;
-use crate::search::engine::migrate_legacy_default_search_index_dir_if_needed;
-use crate::search::engine::reclaim_orphan_index_roots;
-use crate::search::engine::storage::{measure_index_disk_usage, IndexDiskUsage};
-use crate::search::engine::write_index_owner_marker;
-use crate::search::engine::GenerationCleanupReport;
-use crate::search::engine::IndexRootReclaimReport;
+use crate::engine::storage::{measure_index_disk_usage, IndexDiskUsage};
+use crate::engine::{
+    cleanup_old_generations, cleanup_orphan_temporary_generations, conversation_search_index_base,
+    conversation_search_index_root, index_root_owner_directory,
+    migrate_legacy_default_search_index_dir_if_needed, reclaim_orphan_index_roots,
+    write_index_owner_marker, GenerationCleanupReport, IndexRootReclaimReport,
+};
+use crate::service::ConversationSearchService;
 
 /// 以当前时间为基准、在后台线程里收敛代际。
 pub(super) async fn cleanup_generations_async(
@@ -31,13 +30,13 @@ pub(super) async fn cleanup_generations_async(
         .unwrap_or_default()
 }
 
-/// 度量并持久化单个租户索引根目录的三口径磁盘指标（best-effort）。
+/// 度量并持久化单个索引根目录的三口径磁盘指标（best-effort）。
 ///
 /// # 为什么只能在这些地方调用
 ///
-/// 度量需要遍历该租户的索引根目录，属于有界但非零成本的磁盘 I/O。本函数只服务于
+/// 度量需要遍历索引根目录，属于有界但非零成本的磁盘 I/O。本函数只服务于
 /// 索引重建、增量推进与显式维护收口；状态读取接口
-/// （`AppService::get_conversation_search_index_status`）
+/// （`ConversationSearchService::get_conversation_search_index_status`）
 /// 必须只读持久化投影，严禁接上实时扫描，否则每次查状态都会拖慢 UI。
 ///
 /// 度量或落库失败只告警，绝不让已经发布的索引代际因诊断信息失败而回滚。
@@ -68,14 +67,13 @@ pub(super) async fn persist_index_disk_metrics(
             return None;
         }
     };
-    if let Err(error) =
-        crate::search::state_repo::update_conversation_search_index_disk_metrics_sqlx(
-            pool,
-            usage.active_size_bytes,
-            usage.total_disk_bytes,
-            usage.orphan_generation_count,
-        )
-        .await
+    if let Err(error) = conversations::update_conversation_search_index_disk_metrics_sqlx(
+        pool,
+        usage.active_size_bytes,
+        usage.total_disk_bytes,
+        usage.orphan_generation_count,
+    )
+    .await
     {
         tracing::warn!(
             error = %error,
@@ -125,9 +123,7 @@ pub(super) fn refresh_index_owner_marker(db_path: &Path) {
     }
 }
 
-use crate::service::ConversationsService;
-
-impl ConversationsService {
+impl ConversationSearchService {
     /// 启动期收口：刷新归属标记，并回收孤儿代际与漂移索引根目录。
     ///
     /// # 为什么是影子任务而不是裸后台线程
@@ -137,8 +133,6 @@ impl ConversationsService {
     /// 对 UI 隐形），而不是裸 `tokio::spawn`；同时它是**发起即返回**的，不会把
     /// 启动关键路径拖到秒级以上。
     pub(super) async fn schedule_index_storage_reclaim(&self, active_generation: Option<String>) {
-        use asset_core::tasks;
-
         let pipeline = tasks::PipelineDescriptor::builder()
             .stage(tasks::stages::PREPARE, "刷新归属标记并巡检索引根目录")
             .stage(tasks::stages::PRUNE, "回收孤儿代际并刷新磁盘指标")
@@ -177,9 +171,7 @@ impl ConversationsService {
                         (roots, generations)
                     })
                     .await
-                    .map_err(|error| {
-                        asset_core::contracts::infra_error::InfraError::external(error.to_string())
-                    })?
+                    .map_err(|error| InfraError::external(error.to_string()))?
                 };
 
                 report_index_root_reclaim(&roots);

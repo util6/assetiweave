@@ -465,17 +465,17 @@ async fn resolve_body_match_session_ids(
         ConversationRecordKind::Web => "web",
     };
     // project_path 在 SQL 里是子串语义，交给外层的唯一筛选权威处理，索引侧不预先收窄。
-    if let Some(session_ids) =
-        crate::search::index_service::search_conversation_session_ids_with_pools(
-            service.kernel.read_pool(),
-            service.kernel.write_pool().ok(),
-            service.kernel.db_path(),
-            query,
-            index_kind,
-            adapter_id,
-            source_id,
-            None,
-            aggregate_to_parent,
+    if let Some(session_ids) = service
+        .search
+        .search_session_ids(
+            asset_core::contracts::conversation_search_port::ConversationSessionSearchRequest {
+                query: query.to_string(),
+                record_kind: index_kind.to_string(),
+                adapter_id: adapter_id.map(str::to_string),
+                source_id: source_id.map(str::to_string),
+                project_path: None,
+                aggregate_to_parent,
+            },
         )
         .await?
     {

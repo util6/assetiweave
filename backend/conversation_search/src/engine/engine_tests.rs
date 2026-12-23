@@ -1,5 +1,5 @@
 use super::*;
-use crate::search::engine::schema::JIEBA_TOKENIZER;
+use crate::engine::schema::JIEBA_TOKENIZER;
 use tantivy::query::AllQuery;
 use tantivy::query::TermQuery;
 use tantivy::schema::IndexRecordOption;

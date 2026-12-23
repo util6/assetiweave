@@ -9,9 +9,9 @@ use tantivy::{
 
 use super::engine::ConversationCardQuery;
 use super::schema::{ConversationSearchSchema, JIEBA_TOKENIZER};
-use crate::model::conversation_id_search_term;
 use asset_core::contracts::id_fragment::conversation_id_fragment;
 use asset_core::contracts::{InfraError, InfraResult};
+use conversations::conversation_id_search_term;
 
 pub(super) fn build_card_query(
     index: &Index,
@@ -41,10 +41,10 @@ pub(super) fn build_card_query(
             let mut filter_should_clauses = Vec::new();
             for kind in &request.card_kinds {
                 filter_should_clauses.push(exact_should_clause(fields.card_kind, kind));
-                if crate::search::types::is_answer_card_kind(kind) {
+                if conversations::is_answer_card_kind(kind) {
                     filter_should_clauses.push(exact_should_clause(
                         fields.semantic_role,
-                        crate::search::types::ANSWER_SEMANTIC_ROLE,
+                        conversations::ANSWER_SEMANTIC_ROLE,
                     ));
                 }
             }
@@ -167,11 +167,8 @@ fn exact_should_clause(field: tantivy::schema::Field, value: &str) -> (Occur, Bo
 
 fn answer_match_query(fields: &ConversationSearchSchema) -> Box<dyn Query> {
     Box::new(BooleanQuery::new(vec![
-        exact_should_clause(
-            fields.semantic_role,
-            crate::search::types::ANSWER_SEMANTIC_ROLE,
-        ),
-        exact_should_clause(fields.card_kind, crate::search::types::ANSWER_SEMANTIC_ROLE),
+        exact_should_clause(fields.semantic_role, conversations::ANSWER_SEMANTIC_ROLE),
+        exact_should_clause(fields.card_kind, conversations::ANSWER_SEMANTIC_ROLE),
     ]))
 }
 
@@ -182,7 +179,7 @@ fn semantic_role_query_terms(role: &str) -> BTreeSet<String> {
         return terms;
     }
     terms.insert(trimmed.to_string());
-    let normalized = crate::search::types::normalize_conversation_semantic_key(trimmed);
+    let normalized = conversations::normalize_conversation_semantic_key(trimmed);
     if !normalized.is_empty() {
         terms.insert(normalized.replace('-', "_"));
         terms.insert(normalized);

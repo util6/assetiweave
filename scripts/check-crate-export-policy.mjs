@@ -30,6 +30,7 @@ export const SLICE_CRATES = [
   "skills",
   "accounts",
   "conversations",
+  "conversation_search",
   "memory",
   "web_bridge",
 ];
@@ -44,6 +45,7 @@ export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
   "skills",
   "accounts",
   "conversations",
+  "conversation_search",
 ]);
 
 export const LEGACY_PRELUDE_ALLOWLIST = [

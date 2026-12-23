@@ -5,9 +5,9 @@ use crate::test_harness::AppService;
 use crate::params::{
     ConversationBlockGetParams, ConversationBlockListParams, ConversationDataAuditParams,
     ConversationDataRepairParams, ConversationDataRollbackParams,
-    ConversationIncrementalSearchParams, ConversationPartTranslationUpdateParams,
-    ConversationSearchParams, ConversationSessionExportParams, ConversationSessionListParams,
-    ConversationSyncParams, ConversationTurnGetParams, ConversationTurnListParams,
+    ConversationIncrementalSearchParams, ConversationSearchParams, ConversationSessionExportParams,
+    ConversationSessionListParams, ConversationSyncParams, ConversationTurnGetParams,
+    ConversationTurnListParams,
 };
 use asset_core::contracts::{AppError, AppResult};
 use chrono::Utc;
@@ -2741,212 +2741,19 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     fs::remove_dir_all(root).ok();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn conversation_search_index_status_reports_missing_lexical_index() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-search-index-status-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp search index status directory");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open service");
-
-    let status = service
-        .get_conversation_search_index_status()
-        .await
-        .expect("load conversation search index status");
-
-    assert_eq!(status.health, "missing");
-    assert_eq!(status.source_revision, 0);
-    assert_eq!(status.indexed_revision, None);
-    assert_eq!(
-        status.supported_modes,
-        vec![crate::model::SearchRetrievalMode::Lexical]
-    );
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn conversation_search_index_rebuild_publishes_a_ready_generation() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-search-index-rebuild-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp search index rebuild directory");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open service");
-
-    let report = service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild conversation search index");
-    let status = service
-        .get_conversation_search_index_status()
-        .await
-        .expect("load rebuilt conversation search index status");
-
-    assert_eq!(report.document_count, 0);
-    assert_eq!(report.indexed_revision, 0);
-    assert!(!report.generation.is_empty());
-    assert_eq!(status.health, "ready");
-    assert_eq!(
-        status.active_generation.as_deref(),
-        Some(report.generation.as_str())
-    );
-    assert_eq!(status.indexed_revision, Some(status.source_revision));
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn conversation_search_index_rebuild_failure_releases_writer_lease() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-search-index-failure-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp search index failure directory");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open service");
-    fs::write(root.join("conversation-search-index"), "not a directory")
-        .expect("block search index directory");
-
-    assert!(service.rebuild_conversation_search_index().await.is_err());
-    let status = service
-        .get_conversation_search_index_status()
-        .await
-        .expect("load failed conversation search index status");
-    assert_eq!(status.health, "failed");
-    assert!(!status.is_rebuilding);
-    assert!(status.lease_owner.is_none());
-    assert!(status.last_error.is_some());
-    let _ = fs::remove_dir_all(root);
-}
-
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_records() {
+async fn conversation_search_noop_port_falls_back_to_sqlite_corpus_scan() {
     let root =
-        std::env::temp_dir().join(format!("assetiweave-search-index-query-{}", Uuid::new_v4()));
-    fs::create_dir_all(&root).expect("create temp search index query directory");
+        std::env::temp_dir().join(format!("assetiweave-search-noop-port-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("create temp dir");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
-        .expect("open service");
+        .expect("open service")
+        .with_search_port(std::sync::Arc::new(
+            asset_core::contracts::NoopConversationSearchPort,
+        ));
     upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
-    let stale_legacy = service
-        .search_conversation_records(ConversationSearchParams {
-            record_kind: Some("session".to_string()),
-            adapter_id: None,
-            source_id: None,
-            project_path: None,
-            query: "stale-answer-snapshot".to_string(),
-            content_types: vec![crate::model::ConversationSearchCardType::answer()],
-            card_kinds: Vec::new(),
-            semantic_roles: Vec::new(),
-            include_prompts: None,
-            include_cards: None,
-            include_answers: None,
-            since: None,
-            until: None,
-            timeline: false,
-            limit: Some(20),
-            offset: Some(0),
-            search_options: None,
-        })
-        .await
-        .expect("search without stale question snapshot fields");
-    assert_eq!(stale_legacy.total_count, 0);
-    assert!(service
-        .list_conversation_sessions(ConversationSessionListParams {
-            adapter_id: None,
-            source_id: None,
-            query: Some("stale-answer-snapshot".to_string()),
-            limit: Some(20),
-            offset: Some(0),
-            ..Default::default()
-        })
-        .await
-        .expect("list sessions without stale question snapshot fields")
-        .is_empty());
-    let legacy = service
-        .search_conversation_records(ConversationSearchParams {
-            record_kind: Some("session".to_string()),
-            adapter_id: None,
-            source_id: None,
-            project_path: None,
-            query: "Rust fallback".to_string(),
-            content_types: vec![crate::model::ConversationSearchCardType::answer()],
-            card_kinds: Vec::new(),
-            semantic_roles: Vec::new(),
-            include_prompts: None,
-            include_cards: None,
-            include_answers: None,
-            since: None,
-            until: None,
-            timeline: false,
-            limit: Some(20),
-            offset: Some(0),
-            search_options: None,
-        })
-        .await
-        .expect("search SQLite projection before the derived index exists");
-    assert_eq!(legacy.backend, "legacy_scan");
-    assert_eq!(legacy.total_count, 1);
-    assert_eq!(legacy.hits[0].prompt_title, "Export this");
-    let report = service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild conversation search index");
-    // 两份 Turn 级文档（Prompt + 回答）+ 一份 Session 聚合文档。
-    assert_eq!(report.document_count, 3);
-
-    let prompt_hits = service
-        .search_conversation_records(ConversationSearchParams {
-            record_kind: Some("session".to_string()),
-            adapter_id: None,
-            source_id: None,
-            project_path: None,
-            query: "Export".to_string(),
-            content_types: vec![crate::model::ConversationSearchCardType::prompt()],
-            card_kinds: Vec::new(),
-            semantic_roles: Vec::new(),
-            include_prompts: Some(true),
-            include_cards: Some(false),
-            include_answers: None,
-            since: None,
-            until: None,
-            timeline: false,
-            limit: Some(20),
-            offset: Some(0),
-            search_options: None,
-        })
-        .await
-        .expect("search rebuilt conversation index for the prompt document");
-    assert_eq!(prompt_hits.backend, "tantivy");
-    assert_eq!(prompt_hits.total_count, 1);
-    assert_eq!(
-        prompt_hits.hits[0].card_type,
-        crate::model::ConversationSearchCardType::prompt()
-    );
-    assert_eq!(
-        prompt_hits.hits[0].block_id,
-        format!("{}-prompt", prompt_hits.hits[0].turn_id)
-    );
-    assert_eq!(
-        prompt_hits
-            .content_type_counts
-            .as_ref()
-            .and_then(|counts| counts.get("prompt")),
-        Some(&1)
-    );
-    assert_eq!(
-        prompt_hits
-            .content_type_counts
-            .as_ref()
-            .and_then(|counts| counts.get("question")),
-        None
-    );
 
     let result = service
         .search_conversation_records(ConversationSearchParams {
@@ -2969,93 +2776,121 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             search_options: None,
         })
         .await
-        .expect("search rebuilt conversation index");
-
-    assert_eq!(result.backend, "tantivy");
+        .expect("search with noop port");
+    assert_eq!(result.backend, "legacy_scan");
     assert_eq!(result.total_count, 1);
-    assert_eq!(result.hits[0].part_id, legacy.hits[0].part_id);
-    assert_eq!(result.hits[0].card_type, legacy.hits[0].card_type);
-    assert_eq!(result.hits[0].prompt_title, "Export this");
-    assert_eq!(result.hits[0].snippet, legacy.hits[0].snippet);
-    assert_eq!(
-        result.hits[0].card_type,
-        crate::model::ConversationSearchCardType::answer()
-    );
-    assert!(result.hits[0].snippet.contains("Rust fallback"));
-    assert_eq!(
-        result
-            .content_type_counts
-            .as_ref()
-            .and_then(|counts| counts.get("answer")),
-        Some(&1)
-    );
-    assert!(result.hits[0]
-        .highlight_segments
-        .as_ref()
-        .is_some_and(|segments| segments.iter().any(|segment| segment.matched)));
 
-    let detail = service
-        .get_conversation_turn(ConversationTurnGetParams {
-            turn_id: result.hits[0].turn_id.clone(),
-        })
-        .await
-        .expect("load the same persisted Part through the detail DTO");
-    let part_id = result.hits[0].part_id.as_deref().expect("answer Part id");
-    let node = detail
-        .projected_content_nodes
-        .iter()
-        .find(|node| node.part_id == part_id)
-        .expect("detail Content Node for indexed Part");
-    assert_eq!(node.node_type, result.hits[0].card_type.as_str());
-    assert_eq!(node.semantic_role.as_deref(), Some("answer"));
-    assert_eq!(node.content, result.hits[0].snippet);
-    assert_eq!(
-        result
-            .semantic_role_counts
-            .as_ref()
-            .and_then(|counts| counts.get("answer")),
-        Some(&1)
-    );
-
-    let session_fragment = asset_core::contracts::id_fragment::conversation_id_fragment(
-        &result.hits[0].session.session.id,
-    );
-    let id_result = service
-        .search_conversation_records(ConversationSearchParams {
-            record_kind: Some("session".to_string()),
+    let sessions = service
+        .list_conversation_sessions(ConversationSessionListParams {
             adapter_id: None,
             source_id: None,
-            project_path: None,
-            query: session_fragment,
-            content_types: vec![crate::model::ConversationSearchCardType::answer()],
-            card_kinds: Vec::new(),
-            semantic_roles: Vec::new(),
-            include_prompts: None,
-            include_cards: None,
-            include_answers: None,
-            since: None,
-            until: None,
-            timeline: false,
+            query: Some("Rust fallback".to_string()),
             limit: Some(20),
             offset: Some(0),
-            search_options: None,
+            ..Default::default()
         })
         .await
-        .expect("search rebuilt conversation index by session id fragment");
-    assert_eq!(id_result.backend, "id_lookup");
-    assert_eq!(id_result.total_count, 1);
-    assert!(id_result.hits[0].snippet.starts_with("Rust fallback"));
-    assert!(id_result.hits[0].highlight_segments.is_none());
+        .expect("list sessions with noop port");
+    assert_eq!(sessions.len(), 1);
+    let _ = fs::remove_dir_all(root);
+}
 
-    service
-        .update_conversation_part_translation(ConversationPartTranslationUpdateParams {
-            record_kind: Some("session".to_string()),
-            part_id: result.hits[0].part_id.clone().expect("answer part id"),
-            translated_text: "Rust 回退不应出现".to_string(),
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_search_mock_port_hydrates_matches_and_filters_sessions() {
+    use asset_core::contracts::conversation_search_port::{
+        ConversationCardSearchRequest, ConversationSearchIndexRebuildReport,
+        ConversationSearchIndexStatus, ConversationSearchMatch, ConversationSearchMatches,
+        ConversationSearchPort, ConversationSessionSearchRequest, NoopConversationSearchPort,
+    };
+
+    struct CannedSearchPort {
+        session_id: String,
+        turn_id: String,
+        part_id: String,
+    }
+
+    #[async_trait::async_trait]
+    impl ConversationSearchPort for CannedSearchPort {
+        async fn rebuild_index(
+            &self,
+            cancellation: Option<&tokio_util::sync::CancellationToken>,
+        ) -> AppResult<ConversationSearchIndexRebuildReport> {
+            NoopConversationSearchPort.rebuild_index(cancellation).await
+        }
+
+        async fn advance_index(
+            &self,
+            _session_ids: &[String],
+            _consumer_offset: Option<(&str, i64)>,
+        ) -> AppResult<()> {
+            Ok(())
+        }
+
+        async fn get_index_status(&self) -> AppResult<ConversationSearchIndexStatus> {
+            NoopConversationSearchPort.get_index_status().await
+        }
+
+        async fn ensure_index_current(&self) -> AppResult<bool> {
+            Ok(false)
+        }
+
+        async fn search_session_ids(
+            &self,
+            _request: ConversationSessionSearchRequest,
+        ) -> AppResult<Option<Vec<String>>> {
+            Ok(Some(vec![self.session_id.clone()]))
+        }
+
+        async fn search_cards(
+            &self,
+            _request: ConversationCardSearchRequest,
+        ) -> AppResult<Option<ConversationSearchMatches>> {
+            let mut content_type_counts = std::collections::BTreeMap::new();
+            content_type_counts.insert("answer".to_string(), 1);
+            let mut semantic_role_counts = std::collections::BTreeMap::new();
+            semantic_role_counts.insert("answer".to_string(), 1);
+            Ok(Some(ConversationSearchMatches {
+                total_count: 1,
+                hits: vec![ConversationSearchMatch {
+                    document_id: self.part_id.clone(),
+                    session_id: self.session_id.clone(),
+                    card_type: "answer".to_string(),
+                    score: 10,
+                    turn_id: self.turn_id.clone(),
+                    part_id: self.part_id.clone(),
+                }],
+                content_type_counts,
+                semantic_role_counts,
+            }))
+        }
+    }
+
+    let root =
+        std::env::temp_dir().join(format!("assetiweave-search-mock-port-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("create temp dir");
+    let base = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open service");
+    let session_id = upsert_conversation_export_fixture(&base, &root, vec![], None, false).await;
+    let turns = base
+        .list_conversation_turns(ConversationTurnListParams {
+            session_id: session_id.clone(),
+            query: None,
+            limit: Some(10),
+            offset: Some(0),
         })
         .await
-        .expect("update indexed conversation part");
-    let fallback = service
+        .expect("list turns");
+    let turn_id = turns[0].turn.id.clone();
+    let part_id = turns[0].parts[0].id.clone();
+
+    let service = base.with_search_port(std::sync::Arc::new(CannedSearchPort {
+        session_id: session_id.clone(),
+        turn_id,
+        part_id: part_id.clone(),
+    }));
+    let result = service
         .search_conversation_records(ConversationSearchParams {
             record_kind: Some("session".to_string()),
             adapter_id: None,
@@ -3076,16 +2911,24 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             search_options: None,
         })
         .await
-        .expect("fall back after indexed content changes");
-    assert_eq!(fallback.backend, "legacy_scan");
-    assert_eq!(
-        service
-            .get_conversation_search_index_status()
-            .await
-            .expect("load stale status")
-            .health,
-        "stale"
-    );
+        .expect("search with mock port");
+    assert_eq!(result.backend, "tantivy");
+    assert_eq!(result.total_count, 1);
+    assert_eq!(result.hits[0].part_id.as_deref(), Some(part_id.as_str()));
+
+    let sessions = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            adapter_id: None,
+            source_id: None,
+            query: Some("nonexistent-body-term".to_string()),
+            limit: Some(20),
+            offset: Some(0),
+            ..Default::default()
+        })
+        .await
+        .expect("list sessions through mock port");
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].session.id, session_id);
     let _ = fs::remove_dir_all(root);
 }
 
@@ -3403,44 +3246,6 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         .await
         .expect("load raw shell command Part");
     assert_eq!(status_block.content, raw_command);
-
-    let report = service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild raw shell search index");
-    assert_eq!(
-        report.document_count, 4,
-        "高信号语料只保留提问 / 最终回答 / 命令语义标签，并额外有一份 Session 聚合文档"
-    );
-    let indexed_command_search = service
-        .search_conversation_records(ConversationSearchParams {
-            record_kind: Some("session".to_string()),
-            adapter_id: None,
-            source_id: None,
-            project_path: None,
-            query: "git status --short".to_string(),
-            content_types: vec![crate::model::ConversationSearchCardType::new(
-                "codex.command",
-            )],
-            card_kinds: Vec::new(),
-            semantic_roles: Vec::new(),
-            include_prompts: Some(false),
-            include_cards: Some(true),
-            include_answers: None,
-            since: None,
-            until: None,
-            timeline: false,
-            limit: Some(10),
-            offset: Some(0),
-            search_options: None,
-        })
-        .await
-        .expect("search raw shell command Part in Tantivy");
-    assert_eq!(indexed_command_search.backend, "tantivy");
-    assert_eq!(
-        indexed_command_search.total_count, 0,
-        "原始命令正文属于终端噪音，不得进入检索语料"
-    );
     let _ = fs::remove_dir_all(root);
 }
 
@@ -3603,197 +3408,6 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
             .map(|value| value.changed_session_count),
         Some(1)
     );
-    let _ = fs::remove_dir_all(root);
-}
-
-/// 单一索引终态：Session 文档让列表正文检索走 Tantivy；索引不可用时由已提交事实
-/// 做完整回退，绝不再退化成"仅标题匹配"（ADR-0023 / Issue #183）。
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
-async fn conversation_session_list_uses_tantivy_and_keeps_body_hits_when_index_is_unusable() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-search-index-session-doc-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp search index session directory");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open service");
-    upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
-    service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild conversation search index");
-    let status = service
-        .get_conversation_search_index_status()
-        .await
-        .expect("load search index status");
-    assert_eq!(status.health, "ready");
-
-    let params = || ConversationSessionListParams {
-        adapter_id: None,
-        source_id: None,
-        query: Some("Rust fallback".to_string()),
-        limit: Some(20),
-        offset: Some(0),
-        ..Default::default()
-    };
-    let indexed = service
-        .list_conversation_sessions(params())
-        .await
-        .expect("list sessions through the index");
-    assert_eq!(indexed.len(), 1, "Session 文档必须让正文命中走索引");
-
-    // 索引不可用：列表正文命中必须由已提交事实回退保住。
-    crate::search::state_repo::mark_conversation_search_index_unusable_sqlx(
-        service.pool(),
-        "test-forced-unusable",
-    )
-    .await
-    .expect("mark index unusable");
-    let fallback = service
-        .list_conversation_sessions(params())
-        .await
-        .expect("list sessions through the fact fallback");
-    assert_eq!(fallback.len(), 1, "回退不得退化为仅标题匹配");
-    assert_eq!(fallback[0].session.id, indexed[0].session.id);
-
-    let title_only = service
-        .list_conversation_sessions(ConversationSessionListParams {
-            adapter_id: None,
-            source_id: None,
-            query: Some("Export this".to_string()),
-            limit: Some(20),
-            offset: Some(0),
-            ..Default::default()
-        })
-        .await
-        .expect("list sessions by title");
-    assert_eq!(title_only.len(), 1, "标题匹配与正文集合互不影响");
-
-    let _ = fs::remove_dir_all(root);
-}
-
-/// 增量推进：只重算被点名的会话，其它会话的文档保持可用；重放同一批次幂等。
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
-async fn conversation_search_incremental_advance_is_scoped_and_idempotent() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-search-index-advance-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp search index advance directory");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open service");
-    upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
-    let rebuilt = service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild conversation search index");
-    let session_ids = crate::search::documents::search_session_ids_by_corpus_sqlx(
-        service.pool(),
-        crate::model::ConversationRecordKind::Session,
-        "Rust fallback",
-        true,
-    )
-    .await
-    .expect("resolve changed session ids");
-    assert_eq!(session_ids.len(), 1);
-
-    for _ in 0..2 {
-        crate::search::index_service::advance_conversation_search_index(
-            service.pool(),
-            &service.db_path,
-            &session_ids,
-            None,
-        )
-        .await
-        .expect("advance conversation search index");
-    }
-
-    let status = service
-        .get_conversation_search_index_status()
-        .await
-        .expect("load search index status after advance");
-    assert_eq!(status.health, "ready");
-    assert_eq!(status.indexed_revision, Some(status.source_revision));
-    assert_eq!(
-        status.document_count, rebuilt.document_count,
-        "重放同一批会话不得产生重复文档"
-    );
-
-    let hits = service
-        .list_conversation_sessions(ConversationSessionListParams {
-            adapter_id: None,
-            source_id: None,
-            query: Some("Rust fallback".to_string()),
-            limit: Some(20),
-            offset: Some(0),
-            ..Default::default()
-        })
-        .await
-        .expect("list sessions after incremental advance");
-    assert_eq!(hits.len(), 1);
-
-    let _ = fs::remove_dir_all(root);
-}
-
-/// 变更集合超过可可靠承载的边界时，必须退回受控整代重建，而不是静默丢更新。
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
-async fn conversation_search_advance_overflows_into_a_controlled_rebuild() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-search-index-overflow-{}",
-        Uuid::new_v4()
-    ));
-    fs::create_dir_all(&root).expect("create temp search index overflow directory");
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open service");
-    upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
-    let rebuilt = service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild conversation search index");
-
-    // 513 个身份（超过 512 的单批边界）：推进请求必须整体退化为一次受控重建。
-    let overflow_ids = (0..513)
-        .map(|index| format!("overflow-session-{index}"))
-        .collect::<Vec<_>>();
-    crate::search::index_service::advance_conversation_search_index(
-        service.pool(),
-        &service.db_path,
-        &overflow_ids,
-        None,
-    )
-    .await
-    .expect("advance over the incremental boundary");
-
-    let status = service
-        .get_conversation_search_index_status()
-        .await
-        .expect("load search index status after overflow");
-    assert_eq!(status.health, "ready");
-    assert_eq!(status.indexed_revision, Some(status.source_revision));
-    assert_eq!(
-        status.document_count, rebuilt.document_count,
-        "整代重建必须按当前事实重算，不得因越界批次引入幻影文档"
-    );
-
-    let hits = service
-        .list_conversation_sessions(ConversationSessionListParams {
-            adapter_id: None,
-            source_id: None,
-            query: Some("Rust fallback".to_string()),
-            limit: Some(20),
-            offset: Some(0),
-            ..Default::default()
-        })
-        .await
-        .expect("list sessions after overflow rebuild");
-    assert_eq!(hits.len(), 1);
-
     let _ = fs::remove_dir_all(root);
 }
 

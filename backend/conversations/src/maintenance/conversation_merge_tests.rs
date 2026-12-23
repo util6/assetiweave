@@ -3,21 +3,71 @@ use crate::test_harness::AppService;
 
 use super::*;
 use crate::model::ConversationRecordKind;
-use crate::search::event_handlers::SearchIndexAdvanceConsumer;
-use crate::search::index_service as conversation_search;
 use crate::storage::three_tier::test_seed::{
     seed_three_tier_session_sqlx, seed_three_tier_turn_sqlx, SeedSessionRow, SeedTurnRow,
 };
 use crate::test_harness::open_migrated_database;
 use crate::test_harness::TestHost;
+use asset_core::contracts::conversation_search_port::{
+    ConversationCardSearchRequest, ConversationSearchIndexRebuildReport,
+    ConversationSearchIndexStatus, ConversationSearchMatches, ConversationSearchPort,
+    ConversationSessionSearchRequest, NoopConversationSearchPort,
+};
 use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::StateDomain;
 use asset_core::db::database_pool::DatabasePoolProfile;
 use asset_core::db::load_state_revisions_sqlx;
-use asset_core::events::DomainEventConsumer;
-use asset_core::tasks::StageStatus;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
+
+#[derive(Default)]
+struct RecordingSearchPort {
+    advanced_session_ids: Mutex<Vec<Vec<String>>>,
+}
+
+#[async_trait::async_trait]
+impl ConversationSearchPort for RecordingSearchPort {
+    async fn rebuild_index(
+        &self,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+    ) -> AppResult<ConversationSearchIndexRebuildReport> {
+        NoopConversationSearchPort.rebuild_index(cancellation).await
+    }
+
+    async fn advance_index(
+        &self,
+        session_ids: &[String],
+        _consumer_offset: Option<(&str, i64)>,
+    ) -> AppResult<()> {
+        self.advanced_session_ids
+            .lock()
+            .unwrap()
+            .push(session_ids.to_vec());
+        Ok(())
+    }
+
+    async fn get_index_status(&self) -> AppResult<ConversationSearchIndexStatus> {
+        NoopConversationSearchPort.get_index_status().await
+    }
+
+    async fn ensure_index_current(&self) -> AppResult<bool> {
+        Ok(false)
+    }
+
+    async fn search_session_ids(
+        &self,
+        _request: ConversationSessionSearchRequest,
+    ) -> AppResult<Option<Vec<String>>> {
+        Ok(None)
+    }
+
+    async fn search_cards(
+        &self,
+        _request: ConversationCardSearchRequest,
+    ) -> AppResult<Option<ConversationSearchMatches>> {
+        Ok(None)
+    }
+}
 
 async fn seed_searchable_db(path: &std::path::Path, ext_id: &str, keyword: &str) {
     let db = open_migrated_database(path, DatabasePoolProfile::ResidentHost)
@@ -58,117 +108,7 @@ async fn seed_searchable_db(path: &std::path::Path, ext_id: &str, keyword: &str)
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pipeline_merge_bumps_state_revisions_and_advances_tantivy_via_event_dispatcher() {
-    let dir = TempDir::new().unwrap();
-    let target_path = dir.path().join("target.db");
-    let peer_path = dir.path().join("peer.db");
-    seed_searchable_db(&target_path, "base-ext", "alphaanchor").await;
-    seed_searchable_db(&peer_path, "peer-ext", "zephyrmerge493").await;
-
-    let db = open_migrated_database(&target_path, DatabasePoolProfile::ResidentHost)
-        .await
-        .unwrap();
-    let runtime_config = Arc::new(asset_core::runtime::RuntimeConfig::for_isolated_db(
-        target_path.clone(),
-    ));
-    let initial_settings =
-        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(db.pool())
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
-    let runtime = TestHost::bootstrap_with_database(
-        target_path.clone(),
-        db.clone(),
-        Vec::new(),
-        runtime_config,
-        initial_settings,
-    )
-    .await
-    .expect("bootstrap resident runtime");
-    let service = AppService::from_runtime(&runtime);
-    service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("build initial tantivy index");
-
-    let consumers: Vec<Arc<dyn DomainEventConsumer>> =
-        vec![Arc::new(SearchIndexAdvanceConsumer::new(db.clone()))];
-    runtime
-        .start_event_dispatcher(consumers)
-        .await
-        .expect("start event dispatcher");
-
-    let rev_before = load_state_revisions_sqlx(db.read_pool())
-        .await
-        .unwrap()
-        .revision(StateDomain::Conversations);
-
-    let handle = service
-        .start_conversation_database_merge_task(ConversationDatabaseMergeParams {
-            peer_db_path: peer_path.to_string_lossy().to_string(),
-            dry_run: false,
-            yes: true,
-        })
-        .expect("start merge task");
-    let snap = handle
-        .wait_until_finished(runtime.task_runtime())
-        .await
-        .expect("merge task snapshot");
-    assert_eq!(snap.state, TaskState::Succeeded);
-    assert_eq!(snap.stages.len(), 3);
-    assert!(snap
-        .stages
-        .iter()
-        .all(|s| s.status == StageStatus::Succeeded));
-
-    let report: ConversationDatabaseMergeReport =
-        serde_json::from_value(snap.result.expect("merge task result")).unwrap();
-    assert_eq!(report.conversations.sessions_inserted, 1);
-    assert!(report.state_revision_bumped);
-    assert_eq!(report.index_status, "event_dispatched");
-
-    let rev_after = load_state_revisions_sqlx(db.read_pool())
-        .await
-        .unwrap()
-        .revision(StateDomain::Conversations);
-    assert_eq!(rev_after, rev_before + 1);
-
-    // Wait for EventDispatcher -> SearchIndexAdvanceConsumer to advance Tantivy.
-    let mut found = false;
-    for _ in 0..100 {
-        if let Ok(Some(matches)) = conversation_search::search_ready_conversation_index_with_pools(
-            service.read_pool(),
-            Some(db.write_pool().unwrap()),
-            &target_path,
-            "zephyrmerge493".to_string(),
-            "session".to_string(),
-            vec![],
-            vec![],
-            true,
-            true,
-            true,
-            None,
-            None,
-            None,
-            10,
-            0,
-        )
-        .await
-        {
-            if !matches.hits.is_empty() {
-                found = true;
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(
-        found,
-        "newly merged session must become searchable in Tantivy via EventDispatcher"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn standalone_merge_without_dispatcher_advances_tantivy_synchronously() {
+async fn standalone_merge_without_dispatcher_delegates_advance_to_search_port() {
     let dir = TempDir::new().unwrap();
     let target_path = dir.path().join("target.db");
     let peer_path = dir.path().join("peer.db");
@@ -184,11 +124,8 @@ async fn standalone_merge_without_dispatcher_advances_tantivy_synchronously() {
         unconfigured_execution_port(),
     )
     .await;
-    let service = AppService::from_runtime(&runtime);
-    service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("build initial tantivy index");
+    let recorder = Arc::new(RecordingSearchPort::default());
+    let service = AppService::from_runtime(&runtime).with_search_port(recorder.clone());
 
     let report = service
         .merge_conversation_database(ConversationDatabaseMergeParams {
@@ -200,28 +137,9 @@ async fn standalone_merge_without_dispatcher_advances_tantivy_synchronously() {
         .expect("standalone merge");
     assert_eq!(report.index_status, "ready");
     assert_eq!(report.conversations.sessions_inserted, 1);
-
-    let hits = conversation_search::search_ready_conversation_index_with_pools(
-        service.read_pool(),
-        Some(db.write_pool().unwrap()),
-        &target_path,
-        "solsticecli493".to_string(),
-        "session".to_string(),
-        vec![],
-        vec![],
-        true,
-        true,
-        true,
-        None,
-        None,
-        None,
-        10,
-        0,
-    )
-    .await
-    .expect("search")
-    .expect("ready index");
-    assert!(!hits.hits.is_empty());
+    let recorded = recorder.advanced_session_ids.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -90,11 +90,17 @@ test("forbidden direct dependency is rejected while non-listed dependencies pass
 test("slice crate and desktop policy catches reverse or cross-slice edges", () => {
   const policy = loadWorkspaceDepPolicy();
   assert.ok(policy.forbiddenDirectDeps.assetiweave.includes("base64"));
+  for (const dep of ["tantivy", "tantivy-jieba", "conversation_search"]) {
+    assert.ok(
+      policy.forbiddenDirectDeps.conversations.includes(dep),
+      `conversations must forbid direct dependency on ${dep}`,
+    );
+  }
   const report = evaluateWorkspaceDepPolicy(
     {
       packages: [
         { name: "memory", dependencies: [{ name: "asset_service", kind: "dev" }, { name: "agent_engine", kind: null }] },
-        { name: "conversations", dependencies: [{ name: "agent_engine", kind: null }] },
+        { name: "conversations", dependencies: [{ name: "agent_engine", kind: null }, { name: "tantivy", kind: null }, { name: "tantivy-jieba", kind: null }, { name: "conversation_search", kind: "dev" }] },
         { name: "web_bridge", dependencies: [{ name: "agent_engine", kind: null }] },
         { name: "agent_engine", dependencies: [{ name: "asset_core", kind: "dev" }] },
         { name: "assetiweave", dependencies: [{ name: "base64", kind: null }] },
@@ -104,6 +110,9 @@ test("slice crate and desktop policy catches reverse or cross-slice edges", () =
   );
   assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "memory" && v.dependency === "asset_service"));
   assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "conversations" && v.dependency === "agent_engine"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "conversations" && v.dependency === "tantivy"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "conversations" && v.dependency === "tantivy-jieba"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "conversations" && v.dependency === "conversation_search"));
   assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "web_bridge" && v.dependency === "agent_engine"));
   assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "agent_engine" && v.dependency === "asset_core"));
   assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "assetiweave" && v.dependency === "base64"));

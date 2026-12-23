@@ -1,6 +1,6 @@
 use super::*;
-use crate::search::engine::ownership::{write_index_owner_marker, INDEX_OWNER_SCHEMA_VERSION};
-use crate::search::engine::storage::conversation_search_index_hash;
+use crate::engine::ownership::{write_index_owner_marker, INDEX_OWNER_SCHEMA_VERSION};
+use crate::engine::storage::conversation_search_index_hash;
 use chrono::Utc;
 use std::fs;
 use std::path::PathBuf;

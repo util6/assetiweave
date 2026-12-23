@@ -1,12 +1,8 @@
 pub mod corpus;
 pub mod documents;
-pub mod engine;
-pub mod event_handlers;
-pub mod index_service;
 pub mod query_service;
 pub mod search_cards;
 pub mod search_records;
 pub mod search_snippets;
 pub mod state_repo;
-pub mod storage_maintenance;
 pub mod types;

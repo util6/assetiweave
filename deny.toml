@@ -59,9 +59,10 @@ deny = [
     { crate = "quick-xml", wrappers = ["brand_icons", "plist"], reason = "SVG XML parsing is owned exclusively by brand_icons; plist is a Tauri transitive dep (ADR-0029)" },
     { crate = "skills", wrappers = ["asset_service"], reason = "Only asset_service may consume skills (ADR-0029)" },
     { crate = "globset", wrappers = ["skills"], reason = "Glob matching is owned exclusively by skills (ADR-0029)" },
-    { crate = "conversations", wrappers = ["asset_service", "memory", "web_bridge"], reason = "Only asset_service, memory and web_bridge may consume conversations (ADR-0029)" },
+    { crate = "conversations", wrappers = ["asset_service", "conversation_search", "memory", "web_bridge"], reason = "Only asset_service, conversation_search, memory and web_bridge may consume conversations (ADR-0029)" },
+    { crate = "conversation_search", wrappers = ["asset_service"], reason = "Only asset_service may consume conversation_search (ADR-0029)" },
     { crate = "memory", wrappers = ["asset_service"], reason = "Only asset_service may consume memory (ADR-0029)" },
-    { crate = "tantivy", wrappers = ["conversations"], reason = "Full-text search indexing is owned exclusively by conversations (ADR-0029)" },
-    { crate = "tantivy-jieba", wrappers = ["conversations"], reason = "Chinese tokenization is owned exclusively by conversations (ADR-0029)" },
+    { crate = "tantivy", wrappers = ["conversation_search"], reason = "Full-text search indexing is owned exclusively by conversation_search (ADR-0029)" },
+    { crate = "tantivy-jieba", wrappers = ["conversation_search"], reason = "Chinese tokenization is owned exclusively by conversation_search (ADR-0029)" },
 ]
 

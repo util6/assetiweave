@@ -332,8 +332,8 @@ impl ConversationsService {
         }
 
         // 索引收敛走既有入口：不在此处自造索引逻辑，只在删除使索引失效时调度既有重建。
-        let scheduled = self.ensure_conversation_search_index_current().await?;
-        let status = self.get_conversation_search_index_status().await?;
+        let scheduled = self.search.ensure_index_current().await?;
+        let status = self.search.get_index_status().await?;
         let index_status = if status.health == "ready"
             && status.indexed_revision == Some(status.source_revision)
         {

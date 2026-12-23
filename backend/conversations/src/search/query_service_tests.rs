@@ -391,57 +391,6 @@ async fn conversation_search_include_answers_filters_only_the_turn_answer() {
         .expect("search cards without prompts");
     assert_eq!(cards_without_prompts.total_count, 2);
 
-    // 索引检索路径必须与事实回退扫描一致地尊重 `include_answers`。
-    service
-        .rebuild_conversation_search_index()
-        .await
-        .expect("rebuild conversation search index");
-    let indexed = service
-        .search_conversation_records(contract_search_params("shared evidence"))
-        .await
-        .expect("search indexed corpus");
-    assert_eq!(indexed.backend, "tantivy");
-    assert!(indexed
-        .hits
-        .iter()
-        .any(|hit| hit.card_type.as_str() == "answer"));
-
-    let mut indexed_without_answers = contract_search_params("shared evidence");
-    indexed_without_answers.include_answers = Some(false);
-    let indexed_without_answers = service
-        .search_conversation_records(indexed_without_answers)
-        .await
-        .expect("search indexed corpus excluding answers");
-    assert_eq!(indexed_without_answers.backend, "tantivy");
-    assert!(!indexed_without_answers
-        .hits
-        .iter()
-        .any(|hit| hit.card_type.as_str() == "answer"));
-    assert_eq!(indexed_without_answers.total_count, 1);
-
-    let mut indexed_answers_only = contract_search_params("shared evidence");
-    indexed_answers_only.include_prompts = Some(false);
-    indexed_answers_only.include_cards = Some(false);
-    indexed_answers_only.include_answers = Some(true);
-    let indexed_answers_only = service
-        .search_conversation_records(indexed_answers_only)
-        .await
-        .expect("search indexed corpus answers only");
-    assert_eq!(indexed_answers_only.backend, "tantivy");
-    assert_eq!(indexed_answers_only.total_count, 1);
-    assert_eq!(indexed_answers_only.hits[0].card_type.as_str(), "answer");
-
-    let mut indexed_skeleton = contract_search_params("shared evidence");
-    indexed_skeleton.include_prompts = Some(true);
-    indexed_skeleton.include_cards = Some(false);
-    indexed_skeleton.include_answers = Some(true);
-    let indexed_skeleton = service
-        .search_conversation_records(indexed_skeleton)
-        .await
-        .expect("search indexed corpus prompt + answer");
-    assert_eq!(indexed_skeleton.backend, "tantivy");
-    assert_eq!(indexed_skeleton.total_count, 2);
-
     let _ = std::fs::remove_dir_all(root);
 }
 

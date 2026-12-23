@@ -126,27 +126,20 @@ async fn advance_post_merge_index(
         return ("event_dispatched".to_string(), None, 0);
     }
     let started = Instant::now();
-    let write_pool = match service.kernel.write_pool() {
-        Ok(pool) => pool,
-        Err(err) => {
-            return (
-                "stale_error".to_string(),
-                Some(err.to_string()),
-                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            );
-        }
-    };
+    if let Err(err) = service.kernel.write_pool() {
+        return (
+            "stale_error".to_string(),
+            Some(err.to_string()),
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        );
+    }
     let consumer_offset = store_report
         .outbox_seq
         .map(|seq| ("search.index_advance", seq));
-    match crate::search::index_service::advance_conversation_search_index_with_pools(
-        service.kernel.read_pool(),
-        write_pool,
-        service.kernel.db_path(),
-        &store_report.changed_session_ids,
-        consumer_offset,
-    )
-    .await
+    match service
+        .search
+        .advance_index(&store_report.changed_session_ids, consumer_offset)
+        .await
     {
         Ok(()) => (
             "ready".to_string(),

@@ -1,5 +1,6 @@
 use crate::accounts::AccountsService;
 use crate::brand_icons::BrandIconsService;
+use crate::conversation_search::ConversationSearchService;
 use crate::conversations::ConversationsService;
 use crate::memory::MemoryService;
 use crate::skills::SkillsService;
@@ -20,6 +21,7 @@ pub struct AppService {
     pub brand_icons: BrandIconsService,
     pub skills: SkillsService,
     pub accounts: AccountsService,
+    pub conversation_search: ConversationSearchService,
     pub conversations: ConversationsService,
     pub memory: MemoryService,
     pub web_bridge: WebBridgeService,
@@ -44,6 +46,10 @@ impl AppService {
 
     pub fn accounts(&self) -> &AccountsService {
         &self.accounts
+    }
+
+    pub fn conversation_search(&self) -> &ConversationSearchService {
+        &self.conversation_search
     }
 
     pub fn conversations(&self) -> &ConversationsService {

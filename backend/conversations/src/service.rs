@@ -3,6 +3,7 @@ use crate::runtime::ConversationsRuntime;
 use asset_core::contracts::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
+use asset_core::contracts::conversation_search_port::ConversationSearchPort;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::runtime::KernelRuntime;
@@ -16,6 +17,7 @@ pub struct ConversationsService {
     pub(crate) conversations: Arc<ConversationsRuntime>,
     pub(crate) memory_references: Arc<dyn MemoryReferencePort>,
     pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,
+    pub(crate) search: Arc<dyn ConversationSearchPort>,
 }
 
 impl ConversationsService {
@@ -24,12 +26,14 @@ impl ConversationsService {
         conversations: Arc<ConversationsRuntime>,
         memory_references: Arc<dyn MemoryReferencePort>,
         source_roots: Arc<dyn SourceRootLookupPort>,
+        search: Arc<dyn ConversationSearchPort>,
     ) -> Self {
         Self {
             kernel,
             conversations,
             memory_references,
             source_roots,
+            search,
         }
     }
 

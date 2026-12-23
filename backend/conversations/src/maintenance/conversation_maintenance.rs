@@ -193,7 +193,8 @@ impl ConversationsService {
         on_progress(6, AUDIT_STAGE_COUNT, Some("reindex".to_string()));
         ensure_maintenance_not_cancelled(cancellation)?;
         let index = self
-            .rebuild_conversation_search_index_with_cancellation(cancellation)
+            .search
+            .rebuild_index(cancellation)
             .await
             .map(|report| json!(report))?;
 

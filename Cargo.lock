@@ -368,6 +368,7 @@ dependencies = [
  "async-trait",
  "brand_icons",
  "chrono",
+ "conversation_search",
  "conversations",
  "dirs 6.0.0",
  "memory",
@@ -1260,6 +1261,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
+name = "conversation_search"
+version = "0.7.0"
+dependencies = [
+ "asset_core",
+ "async-trait",
+ "chrono",
+ "conversations",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tantivy",
+ "tantivy-jieba",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "walkdir",
+ "workspace-hack",
+]
+
+[[package]]
 name = "conversations"
 version = "0.7.0"
 dependencies = [
@@ -1279,8 +1303,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
- "tantivy",
- "tantivy-jieba",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",

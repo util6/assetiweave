@@ -109,6 +109,7 @@ pub(crate) async fn open_test_bridge() -> TestBridge {
         ConversationsRuntime::new(Vec::new()),
         Arc::new(NoopMemoryReferences),
         Arc::new(NoopSourceRoots),
+        Arc::new(asset_core::contracts::NoopConversationSearchPort),
     );
     let accounts = AccountsService::new(Arc::clone(&kernel), Arc::new(conversations.clone()));
     let service = WebBridgeService::new(

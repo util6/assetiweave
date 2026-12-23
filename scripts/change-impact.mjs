@@ -38,6 +38,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/skills/", crate: "skills" },
   { prefix: "backend/accounts/", crate: "accounts" },
   { prefix: "backend/conversations/", crate: "conversations" },
+  { prefix: "backend/conversation_search/", crate: "conversation_search" },
   { prefix: "backend/memory/", crate: "memory" },
   { prefix: "backend/web_bridge/", crate: "web_bridge" },
   { prefix: "backend/asset_service/", crate: "asset_service" },
@@ -57,6 +58,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "skills",
   "accounts",
   "conversations",
+  "conversation_search",
   "memory",
   "web_bridge",
   "asset_service",
@@ -608,6 +610,7 @@ const RUST_DOMAIN_RULES = [
     domain: "conversations",
     patterns: [
       /^backend\/conversations\//,
+      /^backend\/conversation_search\//,
       /^backend\/asset_service\/tests\/integration_tests\/conversation_/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:conversation|adapter_)/,
       /^backend\/cli\/tests\/cli_tests\/(?:conversation_|adapter_upgrade_cli_tests)/,

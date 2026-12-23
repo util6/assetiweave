@@ -331,14 +331,16 @@ impl AppService {
     pub async fn rebuild_conversation_search_index(
         &self,
     ) -> AppResult<ConversationSearchIndexRebuildReport> {
-        self.conversations.rebuild_conversation_search_index().await
+        self.conversation_search
+            .rebuild_conversation_search_index()
+            .await
     }
 
     pub async fn rebuild_conversation_search_index_with_cancellation(
         &self,
         cancellation: Option<&CancellationToken>,
     ) -> AppResult<ConversationSearchIndexRebuildReport> {
-        self.conversations
+        self.conversation_search
             .rebuild_conversation_search_index_with_cancellation(cancellation)
             .await
     }
@@ -346,7 +348,7 @@ impl AppService {
     pub async fn get_conversation_search_index_status(
         &self,
     ) -> AppResult<ConversationSearchIndexStatus> {
-        self.conversations
+        self.conversation_search
             .get_conversation_search_index_status()
             .await
     }
@@ -354,12 +356,12 @@ impl AppService {
     pub fn start_conversation_search_index_rebuild_task(
         &self,
     ) -> AppResult<TaskHandle<ConversationSearchIndexRebuildReport>> {
-        self.conversations
+        self.conversation_search
             .start_conversation_search_index_rebuild_task()
     }
 
     pub async fn ensure_conversation_search_index_current(&self) -> AppResult<bool> {
-        self.conversations
+        self.conversation_search
             .ensure_conversation_search_index_current()
             .await
     }

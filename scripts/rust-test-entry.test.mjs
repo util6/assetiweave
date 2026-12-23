@@ -85,6 +85,8 @@ test("rust:test falls back to full crate filter with --profile local for shared 
     "-p",
     "conversations",
     "-p",
+    "conversation_search",
+    "-p",
     "memory",
     "-p",
     "web_bridge",

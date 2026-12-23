@@ -87,7 +87,26 @@ pub use pricing::usage_dto::{
 };
 pub use records::{resolve_time_window_bounds, resolve_unified_time};
 pub use runtime::ConversationsRuntime;
-pub use search::event_handlers::SearchIndexAdvanceConsumer;
+pub use search::corpus::search_corpus_policy_version;
+pub use search::documents::{
+    load_all_conversation_search_session_ids_sqlx,
+    load_conversation_search_index_documents_for_sessions_sqlx, search_session_ids_by_corpus_sqlx,
+    ConversationSearchIndexDocumentRow,
+};
+pub use search::state_repo::{
+    complete_conversation_search_index_advance_sqlx,
+    complete_conversation_search_index_rebuild_with_offset_sqlx,
+    fail_conversation_search_index_rebuild_sqlx, load_conversation_search_index_state_sqlx,
+    load_or_create_conversation_search_index_state_sqlx,
+    mark_conversation_search_index_unusable_sqlx,
+    try_acquire_conversation_search_writer_lease_sqlx,
+    update_conversation_search_index_disk_metrics_sqlx, ConversationSearchIndexHealth,
+    ConversationSearchIndexState,
+};
+pub use search::types::{
+    is_answer_card_kind, normalize_conversation_semantic_key, ConversationSearchMatch,
+    ConversationSearchMatches, ANSWER_SEMANTIC_ROLE,
+};
 pub use service::ConversationsService;
 pub use sync::conversation_storage::{list_adapters, load_adapter};
 pub use sync::conversation_streams::load_source;
@@ -114,20 +133,6 @@ pub use adapters::runner::{
     ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
     ExternalAdapterValidateParams, ExternalAdapterValidationResult,
-};
-pub use search::engine::gc::{
-    cleanup_old_generations, cleanup_old_generations_at, cleanup_orphan_temporary_generations,
-    reclaim_orphan_index_roots, reclaim_orphan_index_roots_at, ORPHAN_INDEX_ROOT_QUIET_TTL,
-    ORPHAN_TMP_TTL,
-};
-pub use search::engine::ownership::write_index_owner_marker;
-pub use search::engine::storage::{
-    conversation_search_index_hash, conversation_search_index_root, measure_index_disk_usage,
-    migrate_legacy_default_search_index_dir_if_needed,
-};
-pub use search::engine::{
-    search_generation_index, search_generation_session_ids, ConversationCardQuery,
-    ConversationSessionQuery,
 };
 
 // Curated domain exports
@@ -161,13 +166,13 @@ pub use model::{
     ConversationCardKindLabels, ConversationCardRenderer, ConversationContentCardDescriptor,
     ConversationContentNode, ConversationExportContentFilter, ConversationPackageUpdatePolicy,
     ConversationPart, ConversationPartKind, ConversationPartRole, ConversationRecordKind,
-    ConversationSearchHit, ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus,
-    ConversationSearchPage, ConversationSearchScope, ConversationSession,
-    ConversationSessionDetail, ConversationSessionListItem, ConversationSourceKind,
-    ConversationStream, ConversationSyncRun, ConversationSyncStatus, ConversationTurn,
-    ConversationTurnDetail, ConversationTurnOutline, InstallSourceKind, NormalizedConversationPart,
-    NormalizedConversationSession, NormalizedConversationTurn, SessionSyncFailure,
-    SessionSyncWarning,
+    ConversationSearchCardType, ConversationSearchHit, ConversationSearchIndexRebuildReport,
+    ConversationSearchIndexStatus, ConversationSearchPage, ConversationSearchScope,
+    ConversationSession, ConversationSessionDetail, ConversationSessionListItem,
+    ConversationSourceKind, ConversationStream, ConversationSyncRun, ConversationSyncStatus,
+    ConversationTurn, ConversationTurnDetail, ConversationTurnOutline, InstallSourceKind,
+    NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
+    SearchRetrievalMode, SessionSyncFailure, SessionSyncWarning,
 };
 pub use pricing::usage::TurnUsage;
 
