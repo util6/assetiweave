@@ -13,6 +13,7 @@ pub(crate) async fn list_brand_icons(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<BrandIconRegistryView> {
     AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .list_brand_icons()
         .await
 }
@@ -22,6 +23,7 @@ pub(crate) async fn get_icon_registry_settings(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<IconRegistrySourceView> {
     AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .get_icon_registry_settings()
         .await
 }
@@ -32,6 +34,7 @@ pub(crate) async fn set_icon_registry_source(
     source: String,
 ) -> RuntimeAppResult<IconRegistrySourceView> {
     AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .set_icon_registry_source(&source)
         .await
 }
@@ -41,6 +44,7 @@ pub(crate) async fn reset_icon_registry_source(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<IconRegistrySourceView> {
     AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .reset_icon_registry_source()
         .await
 }
@@ -48,6 +52,7 @@ pub(crate) async fn reset_icon_registry_source(
 #[tauri::command]
 pub(crate) async fn sync_icon_registry(state: State<'_, AppState>) -> RuntimeAppResult<TaskView> {
     AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .sync_icon_registry()
         .await
 }
@@ -62,6 +67,7 @@ pub(crate) async fn set_brand_icon_override(
 ) -> RuntimeAppResult<BrandIconRegistryView> {
     let key_log = brand_key.clone();
     let result = AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .set_brand_icon_override(SetBrandIconOverrideParams {
             brand_key,
             svg_content,
@@ -86,6 +92,7 @@ pub(crate) async fn reset_brand_icon_override(
     brand_key: String,
 ) -> RuntimeAppResult<BrandIconRegistryView> {
     AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .reset_brand_icon_override(&brand_key)
         .await
 }

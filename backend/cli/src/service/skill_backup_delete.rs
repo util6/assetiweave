@@ -27,7 +27,12 @@ impl CliService {
         let mut errors = Vec::new();
         for entry in &entries {
             let asset_id = entry.resolved.asset.asset.id.clone();
-            match self.app_service.backup_skills(vec![asset_id.clone()]).await {
+            match self
+                .app_service
+                .skills()
+                .backup_skills(vec![asset_id.clone()])
+                .await
+            {
                 Ok(backed_up) => {
                     let matched = backed_up
                         .iter()
@@ -135,6 +140,7 @@ impl CliService {
         };
         let value = self
             .app_service
+            .skills()
             .delete_skill(params)
             .await
             .context("failed to delete skill")?;

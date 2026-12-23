@@ -265,7 +265,10 @@ async fn pairing_and_authentication_reject_bad_origin_token_and_reused_code() {
     let missing = pair(&bridge, CHROME_ORIGIN, "1234-5678").await;
     assert_eq!(missing.0, 401);
 
-    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let wrong = pair(&bridge, CHROME_ORIGIN, "0000-0000").await;
     assert_eq!(wrong.0, 401, "wrong pairing code must be rejected");
 
@@ -323,7 +326,10 @@ async fn pairing_and_authentication_reject_bad_origin_token_and_reused_code() {
 async fn only_token_digest_is_persisted_and_no_cookie_files_are_written() {
     let temp = TempHome::new("no-plaintext");
     let bridge = boot(&temp).await;
-    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
     let token = token_of(&body);
 
@@ -356,12 +362,18 @@ async fn two_browser_profiles_pair_simultaneously_and_revoke_independently() {
     let temp = TempHome::new("two-profiles");
     let bridge = boot(&temp).await;
 
-    let code_a = bridge.service.generate_local_web_bridge_pairing_code();
+    let code_a = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (status_a, body_a) = pair(&bridge, CHROME_ORIGIN, &code_a.code).await;
     assert_eq!(status_a, 200);
     let token_a = token_of(&body_a);
 
-    let code_b = bridge.service.generate_local_web_bridge_pairing_code();
+    let code_b = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (status_b, body_b) = pair(&bridge, MOZ_ORIGIN, &code_b.code).await;
     assert_eq!(status_b, 200);
     let token_b = token_of(&body_b);
@@ -369,6 +381,7 @@ async fn two_browser_profiles_pair_simultaneously_and_revoke_independently() {
 
     let instances = bridge
         .service
+        .web_bridge()
         .list_web_companion_instances()
         .await
         .expect("list instances");
@@ -376,6 +389,7 @@ async fn two_browser_profiles_pair_simultaneously_and_revoke_independently() {
 
     let revoked = bridge
         .service
+        .web_bridge()
         .revoke_web_companion_instance(&instances[0].instance_id)
         .await
         .expect("revoke");
@@ -409,7 +423,10 @@ async fn two_browser_profiles_pair_simultaneously_and_revoke_independently() {
 async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() {
     let temp = TempHome::new("ingest");
     let bridge = boot(&temp).await;
-    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
     let token = token_of(&body);
 
@@ -564,7 +581,10 @@ async fn ingest_creates_two_accounts_without_crosstalk_and_advances_revisions() 
 async fn disabled_account_refuses_new_sessions_and_stays_disabled() {
     let temp = TempHome::new("disabled");
     let bridge = boot(&temp).await;
-    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
     let token = token_of(&body);
 
@@ -589,6 +609,7 @@ async fn disabled_account_refuses_new_sessions_and_stays_disabled() {
 
     bridge
         .service
+        .accounts()
         .set_account_enabled(AccountSetEnabledParams {
             account_id: account_id.clone(),
             enabled: false,
@@ -833,7 +854,10 @@ async fn poll_discovery_bumps_account_revision_and_recovers_needs_reauth() {
     .await
     .expect("rev before");
 
-    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
     let token = token_of(&body);
 
@@ -892,6 +916,7 @@ async fn companion_sync_skips_fast_when_no_companion_is_online() {
     let bridge = boot(&temp).await;
     assert!(!bridge
         .service
+        .web_bridge()
         .has_online_web_companion()
         .await
         .expect("online check"));
@@ -899,6 +924,7 @@ async fn companion_sync_skips_fast_when_no_companion_is_online() {
     let started = std::time::Instant::now();
     let handle = bridge
         .service
+        .web_bridge()
         .start_web_companion_sync_task(Default::default())
         .expect("start task");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -1028,7 +1054,10 @@ async fn bootstrap_after_migration_does_not_resurrect_cleaned_empty_web_shells()
 async fn multi_batch_ingest_counts_only_current_batch_and_enforces_plugin_enablement() {
     let temp = TempHome::new("batch-and-gates");
     let bridge = boot(&temp).await;
-    let code = bridge.service.generate_local_web_bridge_pairing_code();
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
     let (_, body) = pair(&bridge, CHROME_ORIGIN, &code.code).await;
     let token = token_of(&body);
 
@@ -1157,7 +1186,11 @@ async fn long_poll_returns_a_concurrently_dispatched_task_in_seconds() {
     // 「任务派发 → 长轮询被唤醒 → 返回 200 且带上 task_id」这条链路不能断。
     let temp = TempHome::new("long-poll-wakeup");
     let bridge = boot(&temp).await;
-    let code = bridge.service.generate_local_web_bridge_pairing_code().code;
+    let code = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code()
+        .code;
     let (status, body) = pair(&bridge, CHROME_ORIGIN, &code).await;
     assert_eq!(status, 200);
     let token = token_of(&body);
@@ -1220,6 +1253,7 @@ async fn set_local_web_bridge_port_persists_setting_and_rebinds_listener() {
 
     let updated = bridge
         .service
+        .web_bridge()
         .set_local_web_bridge_port(next_port)
         .await
         .expect("rebind port");
@@ -1239,6 +1273,7 @@ async fn set_local_web_bridge_port_persists_setting_and_rebinds_listener() {
 
     let err = bridge
         .service
+        .web_bridge()
         .set_local_web_bridge_port(80)
         .await
         .expect_err("privileged port must be rejected");
@@ -1257,7 +1292,10 @@ async fn cross_end_built_companion_extension_syncs_multi_account_gemini_to_fts()
 
     let temp = TempHome::new("cross-end-companion");
     let bridge = boot(&temp).await;
-    let pairing = bridge.service.generate_local_web_bridge_pairing_code();
+    let pairing = bridge
+        .service
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code();
 
     let harness_path = temp.root.join("companion-cross-end.mjs");
     let harness_source = r##"
@@ -1492,6 +1530,7 @@ process.exit(0);
 
     let handle = bridge
         .service
+        .web_bridge()
         .start_web_companion_sync_task(Default::default())
         .expect("start companion sync task");
 

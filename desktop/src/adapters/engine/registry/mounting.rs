@@ -27,7 +27,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_profiles().await,
+        ServiceAsync => |service, _params| service.skills().list_profiles().await,
         &[],
         Some("aiwc profile list")
     ),
@@ -65,7 +65,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_profiles().await,
+        ServiceAsync => |service, _params| service.skills().list_profiles().await,
         &[],
         None
     ),
@@ -77,7 +77,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::CreateProfileParams,
-        ServiceAsync => |service, params| service.create_profile(params.input).await,
+        ServiceAsync => |service, params| service.skills().create_profile(params.input).await,
         &[param!("input", "Target profile input")],
         None
     ),
@@ -89,7 +89,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::UpdateProfileParams,
-        ServiceAsync => |service, params| service.update_profile(params.profile).await,
+        ServiceAsync => |service, params| service.skills().update_profile(params.profile).await,
         &[param!("profile", "Complete target profile record")],
         None
     ),
@@ -101,7 +101,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::IdParams,
-        ServiceAsync => |service, params| service.delete_profile(params.id).await,
+        ServiceAsync => |service, params| service.skills().delete_profile(params.id).await,
         &[param!("id", "Target profile identifier")],
         None
     ),
@@ -113,7 +113,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::AssetIdParams,
-        ServiceAsync => |service, params| service.list_asset_mounts(params.asset_id.as_deref()).await,
+        ServiceAsync => |service, params| service.skills().list_asset_mounts(params.asset_id.as_deref()).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         None
     ),
@@ -125,7 +125,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::AssetIdParams,
-        ServiceAsync => |service, params| service.list_asset_mount_statuses(params.asset_id.as_deref()).await,
+        ServiceAsync => |service, params| service.skills().list_asset_mount_statuses(params.asset_id.as_deref()).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         None
     ),
@@ -137,7 +137,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::AssetIdParams,
-        ServiceAsync => |service, params| service.refresh_asset_mount_statuses(params.asset_id.as_deref()).await,
+        ServiceAsync => |service, params| service.skills().refresh_asset_mount_statuses(params.asset_id.as_deref()).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         None
     ),
@@ -149,7 +149,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_skill_groups().await,
+        ServiceAsync => |service, _params| service.skills().list_skill_groups().await,
         &[],
         None
     ),
@@ -161,7 +161,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::CreateSkillGroupParams,
-        ServiceAsync => |service, params| service.create_skill_group(params.input).await,
+        ServiceAsync => |service, params| service.skills().create_skill_group(params.input).await,
         &[param!("input", "Skill group input")],
         None
     ),
@@ -173,7 +173,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::UpdateSkillGroupParams,
-        ServiceAsync => |service, params| service.update_skill_group(params.group).await,
+        ServiceAsync => |service, params| service.skills().update_skill_group(params.group).await,
         &[param!("group", "Complete Skill group record")],
         None
     ),
@@ -185,7 +185,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::GroupIdParams,
-        ServiceAsync => |service, params| service.delete_skill_group(params.group_id).await,
+        ServiceAsync => |service, params| service.skills().delete_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
         None
     ),
@@ -197,7 +197,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SetSkillGroupManualMembersParams,
-        ServiceAsync => |service, params| service.set_skill_group_manual_members(params.group_id, params.asset_ids).await,
+        ServiceAsync => |service, params| service.skills().set_skill_group_manual_members(params.group_id, params.asset_ids).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
             param!("asset_ids", "Manual member asset identifiers", ["assetIds"]),
@@ -212,7 +212,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::ApplySkillGroupMountParams,
-        ServiceAsync => |service, params| service.apply_skill_group_mount(&params.group_id, &params.profile_id, params.enabled).await,
+        ServiceAsync => |service, params| service.skills().apply_skill_group_mount(&params.group_id, &params.profile_id, params.enabled).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -228,7 +228,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SkillGroupExclusiveMountParams,
-        ServiceAsync => |service, params| service.preview_skill_group_exclusive_mount(params.input).await,
+        ServiceAsync => |service, params| service.skills().preview_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         None
     ),
@@ -240,7 +240,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SkillGroupExclusiveMountParams,
-        ServiceAsync => |service, params| service.apply_skill_group_exclusive_mount(params.input).await,
+        ServiceAsync => |service, params| service.skills().apply_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         None
     ),
@@ -252,7 +252,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::AssetProfileParams,
-        ServiceAsync => |service, params| service.toggle_asset_mount(&params.asset_id, &params.profile_id).await,
+        ServiceAsync => |service, params| service.skills().toggle_asset_mount(&params.asset_id, &params.profile_id).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -267,7 +267,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::AssetProfileParams,
-        ServiceAsync => |service, params| service.mount_asset_by_id(&params.asset_id, &params.profile_id).await,
+        ServiceAsync => |service, params| service.skills().mount_asset_by_id(&params.asset_id, &params.profile_id).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -282,7 +282,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::AssetProfileParams,
-        ServiceAsync => |service, params| service.unmount_asset_by_id(&params.asset_id, &params.profile_id).await,
+        ServiceAsync => |service, params| service.skills().unmount_asset_by_id(&params.asset_id, &params.profile_id).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -297,7 +297,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SetAssetMountParams,
-        ServiceAsync => |service, params| service.set_asset_mount(&params.asset_id, &params.profile_id, params.enabled, params.strategy).await,
+        ServiceAsync => |service, params| service.skills().set_asset_mount(&params.asset_id, &params.profile_id, params.enabled, params.strategy).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -322,9 +322,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
             {
-                Ok(vec![service.reconcile_target(id, dry_run).await?])
+                Ok(vec![service.skills().reconcile_target(id, dry_run).await?])
             } else {
-                service.reconcile_all_targets(dry_run).await
+                service.skills().reconcile_all_targets(dry_run).await
             }
         },
         &[
@@ -343,7 +343,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         true,
         MigrateTargetToManifestParams,
         ServiceAsync => |service, params| service
-            .run_migrate_target_pipeline_task(params.target_id, params.dry_run.unwrap_or(false))
+            .skills().run_migrate_target_pipeline_task(params.target_id, params.dry_run.unwrap_or(false))
             .await,
         &[
             param!("target_id", "Target identifier", ["targetId"]),
@@ -360,7 +360,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.diagnose_skill_health().await,
+        ServiceAsync => |service, _params| service.skills().diagnose_skill_health().await,
         &[],
         None,
         since: "0.7.0", deprecated: false

@@ -60,6 +60,7 @@ pub(crate) async fn duplicate_memory_generation_skill(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<asset_service::skills::CatalogAsset> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .duplicate_generation_skill_to_library()
         .await
 }
@@ -69,6 +70,7 @@ pub(crate) async fn reset_memory_generation_skill_to_default(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<()> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .reset_generation_skill_to_default()
         .await
 }

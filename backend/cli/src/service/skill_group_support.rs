@@ -48,16 +48,19 @@ pub(super) struct SkillGroupSnapshot {
 pub(super) async fn load_skill_snapshot(service: &CliService) -> Result<SkillGroupSnapshot> {
     let catalog_assets = service
         .app_service
+        .skills()
         .list_skills()
         .await
         .context("failed to list skills")?;
     let raw_assets = service
         .app_service
+        .skills()
         .list_raw_skill_assets()
         .await
         .context("failed to list raw skill assets")?;
     let sources = service
         .app_service
+        .skills()
         .list_sources()
         .await
         .context("failed to list sources")?;
@@ -71,6 +74,7 @@ pub(super) async fn load_skill_snapshot(service: &CliService) -> Result<SkillGro
 pub(super) async fn load_groups(service: &CliService) -> Result<Vec<AssetGroupDetail>> {
     service
         .app_service
+        .skills()
         .list_skill_groups()
         .await
         .context("failed to list skill groups")

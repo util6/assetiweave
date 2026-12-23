@@ -139,11 +139,11 @@ impl<'a> SystemOperations<'a> {
                 Ok(serde_json::to_value(profiles)?)
             }
             "skill.list" => {
-                let skills = self.app_service.list_skills().await?;
+                let skills = self.app_service.skills().list_skills().await?;
                 Ok(serde_json::to_value(skills)?)
             }
             "source.list" => {
-                let sources = self.app_service.list_sources().await?;
+                let sources = self.app_service.skills().list_sources().await?;
                 Ok(serde_json::to_value(sources)?)
             }
             _ => {

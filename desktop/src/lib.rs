@@ -305,14 +305,14 @@ pub fn run() {
         let refresh_runtime = runtime.clone();
         tauri::async_runtime::spawn(async move {
             let service = AppService::from_runtime(&refresh_runtime);
-            if let Err(error) = service.refresh_recorded_assets().await {
+            if let Err(error) = service.skills().refresh_recorded_assets().await {
                 tracing::error!(
                     action = "app.startup.asset_refresh",
                     error = %error,
                     "failed to validate recorded AssetIWeave assets on startup"
                 );
             }
-            if let Err(error) = service.refresh_asset_mount_statuses(None).await {
+            if let Err(error) = service.skills().refresh_asset_mount_statuses(None).await {
                 tracing::error!(
                     action = "app.startup.mount_refresh",
                     error = %error,
@@ -684,7 +684,7 @@ pub(crate) async fn sync_before_close_with_runtime(
     backup_database: bool,
 ) {
     let service = AppService::from_runtime(runtime);
-    if let Err(error) = service.refresh_asset_mount_statuses(None).await {
+    if let Err(error) = service.skills().refresh_asset_mount_statuses(None).await {
         tracing::error!(
             action = "app.close.mount_refresh",
             error = %error,

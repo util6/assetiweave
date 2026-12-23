@@ -85,6 +85,7 @@ async fn seed_test_accounts(home: &Path) -> SeededAccounts {
     seed_web_adapter(&service, "qwen-web").await;
 
     let web_valid = service
+        .accounts()
         .create_account(AccountCreateParams {
             domain: AccountDomain::Web,
             provider: "openai".to_string(),
@@ -109,6 +110,7 @@ async fn seed_test_accounts(home: &Path) -> SeededAccounts {
         .expect("create valid web account");
 
     let web_missing_creds = service
+        .accounts()
         .create_account(AccountCreateParams {
             domain: AccountDomain::Web,
             provider: "qwen".to_string(),
@@ -135,6 +137,7 @@ async fn seed_test_accounts(home: &Path) -> SeededAccounts {
     let mut acp_creds = AccountCredentialSnapshot::new(AccountAuthType::ApiKey);
     acp_creds.api_key = Some("sk-acp-secret-never-printed".to_string());
     let acp_valid = service
+        .accounts()
         .create_account(AccountCreateParams {
             domain: AccountDomain::Acp,
             provider: "claude".to_string(),
@@ -150,6 +153,7 @@ async fn seed_test_accounts(home: &Path) -> SeededAccounts {
         .expect("create valid acp account");
 
     let disabled = service
+        .accounts()
         .create_account(AccountCreateParams {
             domain: AccountDomain::Acp,
             provider: "codex".to_string(),
@@ -168,6 +172,7 @@ async fn seed_test_accounts(home: &Path) -> SeededAccounts {
         .await
         .expect("create disabled account");
     service
+        .accounts()
         .set_account_enabled(AccountSetEnabledParams {
             account_id: disabled.account.id.clone(),
             enabled: false,
@@ -432,6 +437,7 @@ fn companion_bridge_account_verifies_without_cookie_file() {
         seed_web_adapter(&service, "gemini-web").await;
 
         let created = service
+            .accounts()
             .create_account(AccountCreateParams {
                 domain: AccountDomain::Web,
                 provider: "google".to_string(),

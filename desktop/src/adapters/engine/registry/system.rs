@@ -146,7 +146,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_app_shortcuts().await,
+        ServiceAsync => |service, _params| service.skills().list_app_shortcuts().await,
         &[],
         None
     ),
@@ -158,7 +158,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_app_shortcut_settings().await,
+        ServiceAsync => |service, _params| service.skills().list_app_shortcut_settings().await,
         &[],
         None
     ),
@@ -170,7 +170,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::UpdateAppShortcutsParams,
-        ServiceAsync => |service, params| service.update_app_shortcuts(params.shortcuts).await,
+        ServiceAsync => |service, params| service.skills().update_app_shortcuts(params.shortcuts).await,
         &[param!("shortcuts", "App shortcut records")],
         None
     ),
@@ -182,7 +182,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_brand_icons().await,
+        ServiceAsync => |service, _params| service.brand_icons().list_brand_icons().await,
         &[],
         None
     ),
@@ -194,7 +194,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::brand_icons::SetBrandIconOverrideParams,
-        ServiceAsync => |service, params| service.set_brand_icon_override(params).await,
+        ServiceAsync => |service, params| service.brand_icons().set_brand_icon_override(params).await,
         &[
             param!("brand_key", "Canonical brand key", ["brandKey"]),
             param!("svg_content", "Sanitized SVG payload or empty to clear", ["svgContent"]),
@@ -211,7 +211,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::brand_icons::ResetBrandIconOverrideParams,
-        ServiceAsync => |service, params| service.reset_brand_icon_override(&params.brand_key).await,
+        ServiceAsync => |service, params| service.brand_icons().reset_brand_icon_override(&params.brand_key).await,
         &[param!("brand_key", "Canonical brand key", ["brandKey"])],
         None
     ),
@@ -223,7 +223,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.get_icon_registry_settings().await,
+        ServiceAsync => |service, _params| service.brand_icons().get_icon_registry_settings().await,
         &[],
         None
     ),
@@ -235,7 +235,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::brand_icons::SetIconRegistrySourceParams,
-        ServiceAsync => |service, params| service.set_icon_registry_source(&params.source).await,
+        ServiceAsync => |service, params| service.brand_icons().set_icon_registry_source(&params.source).await,
         &[param!("source", "Remote icon-registry.json URL")],
         None
     ),
@@ -247,7 +247,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.reset_icon_registry_source().await,
+        ServiceAsync => |service, _params| service.brand_icons().reset_icon_registry_source().await,
         &[],
         None
     ),
@@ -259,7 +259,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.sync_icon_registry().await,
+        ServiceAsync => |service, _params| service.brand_icons().sync_icon_registry().await,
         &[],
         None
     ),

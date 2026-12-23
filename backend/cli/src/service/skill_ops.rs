@@ -22,12 +22,14 @@ impl CliService {
                 resolve_profile_ref(&profiles, &reference).map_err(anyhow::Error::new)?;
             let outcome = self
                 .app_service
+                .skills()
                 .reconcile_target(&resolved.id, dry_run)
                 .await
                 .context("failed to reconcile target")?;
             vec![outcome]
         } else {
             self.app_service
+                .skills()
                 .reconcile_all_targets(dry_run)
                 .await
                 .context("failed to reconcile all targets")?
@@ -39,6 +41,7 @@ impl CliService {
     pub async fn doctor_skills(&self) -> Result<SkillDoctorViewModel> {
         let report = self
             .app_service
+            .skills()
             .diagnose_skill_health()
             .await
             .context("failed to run skill health doctor")?;
@@ -57,6 +60,7 @@ impl CliService {
             Some(reference) => {
                 let sources = self
                     .app_service
+                    .skills()
                     .list_sources()
                     .await
                     .context("failed to list sources")?;
@@ -68,6 +72,7 @@ impl CliService {
         };
         let result = self
             .app_service
+            .skills()
             .rehydrate_skills(RehydrateParams {
                 source_id,
                 mode,

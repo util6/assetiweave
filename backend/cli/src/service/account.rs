@@ -27,6 +27,7 @@ impl<'a> AccountOperations<'a> {
         };
         let accounts = self
             .app_service
+            .accounts()
             .list_accounts(params)
             .await
             .context("failed to list accounts")?;
@@ -39,6 +40,7 @@ impl<'a> AccountOperations<'a> {
     pub async fn verify_account(&self, account_id: &str) -> Result<AccountVerifyViewModel> {
         let result = match self
             .app_service
+            .accounts()
             .verify_account(AccountVerifyParams {
                 account_id: account_id.to_string(),
             })
@@ -54,6 +56,7 @@ impl<'a> AccountOperations<'a> {
         };
         let view = self
             .app_service
+            .accounts()
             .get_account(account_id)
             .await
             .with_context(|| format!("failed to load account summary for {account_id}"))?;

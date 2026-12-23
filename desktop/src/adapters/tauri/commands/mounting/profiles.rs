@@ -11,6 +11,7 @@ pub(crate) async fn list_profiles(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<TargetProfile>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_profiles()
         .await
 }
@@ -44,6 +45,7 @@ pub(crate) async fn create_profile(
         .unwrap_or(0);
     let app_kind = input.app_kind.map(|k| format!("{k:?}"));
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .create_profile(input)
         .await;
 
@@ -76,6 +78,7 @@ pub(crate) async fn update_profile(
     let profile_name = profile.name.clone();
     let target_path_count = profile.target_paths.len();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .update_profile(profile)
         .await;
 
@@ -102,6 +105,7 @@ pub(crate) async fn update_profile(
 #[tauri::command]
 pub(crate) async fn delete_profile(state: State<'_, AppState>, id: String) -> RuntimeAppResult<()> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .delete_profile(id.clone())
         .await;
 

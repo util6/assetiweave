@@ -111,6 +111,7 @@ impl CliService {
                     resolve_profile_ref(&profiles, reference).map_err(anyhow::Error::new)?;
                 let mounts = self
                     .app_service
+                    .skills()
                     .list_asset_mounts(None)
                     .await
                     .context("failed to list asset mounts")?;
@@ -202,6 +203,7 @@ impl CliService {
             .collect::<Vec<_>>();
         let detail = self
             .app_service
+            .skills()
             .create_skill_group_with_members(group_input, member_ids)
             .await
             .context("failed to create skill group")?;
@@ -240,6 +242,7 @@ impl CliService {
         }
         let updated = self
             .app_service
+            .skills()
             .update_skill_group(group)
             .await
             .context("failed to update skill group")?;
@@ -279,6 +282,7 @@ impl CliService {
             });
         }
         self.app_service
+            .skills()
             .delete_skill_group(detail.group.id)
             .await
             .context("failed to delete skill group")?;
@@ -327,6 +331,7 @@ impl CliService {
             detail.clone()
         } else {
             self.app_service
+                .skills()
                 .set_skill_group_manual_members(detail.group.id.clone(), new_manual_ids)
                 .await
                 .context("failed to add skill group members")?
@@ -384,6 +389,7 @@ impl CliService {
                 .cloned()
                 .collect::<Vec<_>>();
             self.app_service
+                .skills()
                 .set_skill_group_manual_members(detail.group.id.clone(), remaining)
                 .await
                 .context("failed to remove skill group members")?
@@ -461,6 +467,7 @@ impl CliService {
             .collect::<Vec<_>>();
         let updated = self
             .app_service
+            .skills()
             .set_skill_group_manual_members(detail.group.id.clone(), input_ids)
             .await
             .context("failed to set skill group members")?;

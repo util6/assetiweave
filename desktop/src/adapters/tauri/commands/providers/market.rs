@@ -242,6 +242,7 @@ pub(crate) async fn get_acp_market_catalog(
     let icon_candidates = project_acp_icon_candidates(&catalog.entries);
     let allowed_prefixes = allowed_icon_prefixes_for_source(&source.source);
     if let Err(error) = AppService::from_runtime(&state.runtime)
+        .brand_icons()
         .spawn_acp_market_icon_cache_if_needed(icon_candidates, allowed_prefixes)
         .await
     {
@@ -314,6 +315,7 @@ pub(super) async fn run_market_refresh_pipeline(
     let icon_candidates = project_acp_icon_candidates(&catalog.entries);
     let allowed_prefixes = allowed_icon_prefixes_for_source(&source);
     match app_service
+        .brand_icons()
         .cache_acp_market_icons(&icon_candidates, &allowed_prefixes)
         .await
     {

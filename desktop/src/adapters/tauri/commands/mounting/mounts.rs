@@ -14,6 +14,7 @@ pub(crate) async fn list_asset_mounts(
     asset_id: Option<String>,
 ) -> RuntimeAppResult<Vec<AssetMount>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_asset_mounts(asset_id.as_deref())
         .await
 }
@@ -24,6 +25,7 @@ pub(crate) async fn list_asset_mount_statuses(
     asset_id: Option<String>,
 ) -> RuntimeAppResult<Vec<AssetMountStatus>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_asset_mount_statuses(asset_id.as_deref())
         .await
 }
@@ -34,6 +36,7 @@ pub(crate) async fn refresh_asset_mount_statuses(
     asset_id: Option<String>,
 ) -> RuntimeAppResult<Vec<AssetMountStatus>> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .refresh_asset_mount_statuses(asset_id.as_deref())
         .await;
 
@@ -78,6 +81,7 @@ pub(crate) async fn toggle_asset_mount(
     profile_id: String,
 ) -> RuntimeAppResult<AssetMount> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .toggle_asset_mount(&asset_id, &profile_id)
         .await;
 
@@ -100,6 +104,7 @@ pub(crate) async fn unmount_asset_mount(
     profile_id: String,
 ) -> RuntimeAppResult<AssetMountUpdateResult> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .unmount_asset_by_id(&asset_id, &profile_id)
         .await;
 
@@ -122,6 +127,7 @@ pub(crate) async fn mount_asset_mount(
     profile_id: String,
 ) -> RuntimeAppResult<AssetMountUpdateResult> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .mount_asset_by_id(&asset_id, &profile_id)
         .await;
 
@@ -146,6 +152,7 @@ pub(crate) async fn set_asset_mount(
     strategy: Option<DeploymentStrategy>,
 ) -> RuntimeAppResult<AssetMount> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .set_asset_mount(&asset_id, &profile_id, enabled, strategy)
         .await;
 
@@ -175,9 +182,9 @@ pub(crate) async fn reconcile_target(
         .map(str::trim)
         .filter(|v| !v.is_empty())
     {
-        Ok(vec![service.reconcile_target(id, dry_run).await?])
+        Ok(vec![service.skills().reconcile_target(id, dry_run).await?])
     } else {
-        service.reconcile_all_targets(dry_run).await
+        service.skills().reconcile_all_targets(dry_run).await
     }
 }
 
@@ -188,6 +195,7 @@ pub(crate) async fn migrate_target_to_manifest(
     dry_run: Option<bool>,
 ) -> RuntimeAppResult<MigrateTargetToManifestResult> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .run_migrate_target_pipeline_task(target_id, dry_run.unwrap_or(false))
         .await
 }
@@ -197,6 +205,7 @@ pub(crate) async fn diagnose_skill_health(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<SkillDoctorReport> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .diagnose_skill_health()
         .await
 }

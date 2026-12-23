@@ -34,21 +34,25 @@ impl CliService {
     pub async fn list_skill_view(&self, query: SkillListQuery) -> Result<SkillListViewModel> {
         let assets = self
             .app_service
+            .skills()
             .list_skills()
             .await
             .context("failed to list skills")?;
         let sources = self
             .app_service
+            .skills()
             .list_sources()
             .await
             .context("failed to list sources")?;
         let groups = self
             .app_service
+            .skills()
             .list_skill_groups()
             .await
             .context("failed to list skill groups")?;
         let mounts = self
             .app_service
+            .skills()
             .list_asset_mounts(None)
             .await
             .context("failed to list asset mounts")?;
@@ -187,6 +191,7 @@ impl CliService {
         let profiles = self.list_profiles().await?;
         let skill_ids = self
             .app_service
+            .skills()
             .list_raw_skill_assets()
             .await
             .context("failed to list raw skill assets")?
@@ -195,6 +200,7 @@ impl CliService {
             .collect::<HashSet<_>>();
         let mounts = self
             .app_service
+            .skills()
             .list_asset_mounts(None)
             .await
             .context("failed to list asset mounts")?;
