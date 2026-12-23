@@ -22,25 +22,25 @@ agent_contracts = { path = "../backend/agent_contracts" }
 agent_providers = { path = "../backend/agent_providers" }
 asset_core = { path = "../backend/asset_core" }
 asset_service = { path = "../backend/asset_service" }
-async-trait = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
-dirs = "6"
-rusqlite = { version = "0.37", features = ["bundled"] }
-schemars = "1.2.1"
-semver = "1"
+async-trait = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+dirs = { workspace = true }
+rusqlite = { workspace = true, features = ["bundled"] }
+schemars = { workspace = true }
+semver = { workspace = true }
 signal-hook = "0.3"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2.10.0"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
-tracing = "=0.1.44"
-uuid = { version = "1", features = ["v4", "serde"] }
-which = "=8.0.6"
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+which = { workspace = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -52,9 +52,9 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["a
 # Desktop tests share the asset_core SQLite template cache (#441 review).
 asset_core = { path = "../backend/asset_core", features = ["test-support"] }
 asset_service = { path = "../backend/asset_service", features = ["test-support"] }
-sha2 = "0.10"
-tempfile = "3"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+zip = { workspace = true, features = ["deflate"] }
 
 [lints]
 workspace = true
