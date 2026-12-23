@@ -932,10 +932,13 @@ async fn conversation_adapter_flexible_boolean_deserialization_from_sqlite_integ
     .await
     .expect("insert extension with integer bool");
 
-    let pkg = crate::store::load_conversation_adapter_package_sqlx(&pool, "test-pkg-int-bool")
-        .await
-        .expect("load package")
-        .expect("package exists");
+    let pkg = crate::adapters::packages::load_conversation_adapter_package_sqlx(
+        &pool,
+        "test-pkg-int-bool",
+    )
+    .await
+    .expect("load package")
+    .expect("package exists");
     assert!(
         pkg.runtime_ready,
         "runtime_ready must deserialize 1 to true"
@@ -971,13 +974,14 @@ async fn conversation_adapter_flexible_boolean_deserialization_from_sqlite_integ
     .await
     .expect("insert release with integer bool");
 
-    let releases = crate::store::list_conversation_adapter_catalog_releases_sqlx(
-        &pool,
-        "https://test.catalog/repo",
-        Some("test-pkg-int-bool"),
-    )
-    .await
-    .expect("list releases");
+    let releases =
+        crate::adapters::package_releases::list_conversation_adapter_catalog_releases_sqlx(
+            &pool,
+            "https://test.catalog/repo",
+            Some("test-pkg-int-bool"),
+        )
+        .await
+        .expect("list releases");
     assert_eq!(releases.len(), 1);
     assert!(
         releases[0].breaking_change,

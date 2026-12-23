@@ -323,7 +323,8 @@ impl ConversationsService {
             })?;
 
         let adapter =
-            crate::store::load_conversation_adapter_sqlx(pool, &source.adapter_id).await?;
+            crate::adapters::adapters::load_conversation_adapter_sqlx(pool, &source.adapter_id)
+                .await?;
 
         let adapter_ref = adapter.as_ref().ok_or_else(|| {
             AppError::NotFound(format!(
@@ -333,7 +334,7 @@ impl ConversationsService {
         })?;
 
         let settings = self.kernel.app_settings_value();
-        let read_result = crate::infra::conversations::run_external_adapter_read_session(
+        let read_result = crate::adapters::runner::run_external_adapter_read_session(
             adapter_ref,
             &source,
             Some(&detail.session.external_id),
@@ -356,12 +357,11 @@ impl ConversationsService {
         // #204：单会话重投影也要回签综合内容 Hash，否则下一轮同步会因基座
         // Hash 与水位不一致而反复整源重解析。
         let adapter_content_hash =
-            crate::infra::conversations::adapter_runtime_content_hash(adapter_ref)
+            crate::adapters::runner::adapter_runtime_content_hash(adapter_ref)
                 .map_err(|error| AppError::External(error.to_string()))?;
 
         let card_contract_version = adapter_ref.card_contract_version;
-        let payload_policy_version =
-            crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+        let payload_policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
         let projection_version = adapter_ref.projection_version;
 
         let write_pool = self.kernel.write_pool().map_err(AppError::from)?;

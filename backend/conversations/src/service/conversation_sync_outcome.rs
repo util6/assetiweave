@@ -9,7 +9,7 @@
 //! the existing manifest-unavailable check — it never introduces a second
 //! truth source for "is this plugin usable".
 
-use super::conversation_plugin_enablement::{
+use crate::adapters::conversation_plugin_enablement::{
     adapter_manifest_unavailable_reason, PluginEnablement,
 };
 use crate::domain::ConversationAdapter;

@@ -1,12 +1,4 @@
-pub mod adapter_bootstrap;
 pub mod card_translation;
-pub mod conversation_adapter_catalog_v2;
-pub mod conversation_adapter_catalog_v2_fetch;
-pub mod conversation_adapter_catalog_v2_registry;
-pub mod conversation_adapter_install_pipeline;
-pub mod conversation_adapter_installer;
-pub mod conversation_adapter_installer_fetch;
-pub mod conversation_adapters;
 pub mod conversation_cleanup;
 pub mod conversation_cleanup_candidates;
 pub mod conversation_last_sync;
@@ -14,16 +6,13 @@ pub(crate) mod conversation_legacy_reprojection;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
 pub mod conversation_merge;
-pub mod conversation_plugin_enablement;
 pub mod conversation_records;
-pub mod conversation_script_catalog;
 pub mod conversation_storage;
 pub mod conversation_streams;
 pub mod conversation_sync_contract;
 pub(crate) mod conversation_sync_outcome;
 pub mod conversation_sync_pipeline;
 pub mod conversation_sync_support;
-pub mod legacy_plugin_ids;
 pub mod managed_stream_port;
 pub mod params;
 pub(crate) mod prelude;
@@ -32,7 +21,7 @@ pub mod runtime;
 pub mod service;
 
 #[allow(unused_imports)]
-pub use crate::infra::conversations::{
+pub use crate::adapters::runner::{
     ConversationAdapterRuntimeStatus, ConversationCommandProjection,
     ConversationCommandProjectionParams, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
@@ -54,8 +43,6 @@ pub use conversation_cleanup_candidates::{
 };
 #[allow(unused_imports)]
 pub use conversation_merge::{ConversationDatabaseMergeReport, CONVERSATION_MERGE_SCHEMA_VERSION};
-#[allow(unused_imports)]
-pub use conversation_plugin_enablement::ConversationAdapterEnablement;
 #[allow(unused_imports)]
 pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time};
 #[allow(unused_imports)]

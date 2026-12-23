@@ -168,7 +168,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         ..Default::default()
     };
 
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(pool, &source)
@@ -512,7 +512,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(pool, &source)
@@ -922,7 +922,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         updated_at: timestamp.to_string(),
     };
 
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(pool, &source)
@@ -1311,7 +1311,7 @@ async fn test_conversation_outline_layer_exploration() {
         ..Default::default()
     };
 
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(pool, &source)
@@ -1453,7 +1453,7 @@ async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
         created_at: "2026-12-20T00:00:00Z".to_string(),
         updated_at: "2026-12-20T00:00:00Z".to_string(),
     };
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .expect("upsert adapter");
     let source = ConversationStream {

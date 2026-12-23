@@ -1,12 +1,12 @@
 use super::*;
+use crate::adapters::adapters::upsert_conversation_adapter_sqlx;
 use crate::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::store::conversation_repo::{
-    import_conversation_sessions_with_control_sqlx, upsert_conversation_adapter_sqlx,
-    upsert_conversation_stream_sqlx,
+    import_conversation_sessions_with_control_sqlx, upsert_conversation_stream_sqlx,
 };
 use asset_core::db::Database;
 use uuid::Uuid;

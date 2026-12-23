@@ -2,7 +2,6 @@ use crate::pricing::usage::TurnUsage;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-mod adapter_path;
 pub mod fingerprint;
 pub mod grouping;
 pub mod id;
@@ -20,9 +19,6 @@ pub mod subagent;
 pub mod triad;
 pub mod turn_doc;
 
-pub use adapter_path::{
-    validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
-};
 pub use fingerprint::*;
 pub use grouping::*;
 pub use id::*;

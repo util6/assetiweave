@@ -1,4 +1,6 @@
-use super::conversation_adapters::{conversation_external_error, conversation_storage_error};
+use crate::adapters::conversation_adapters::{
+    conversation_external_error, conversation_storage_error,
+};
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
@@ -124,7 +126,7 @@ impl ConversationsService {
         record_kind: Option<crate::domain::ConversationRecordKind>,
         settings: &Value,
         cancellation: Option<&tokio_util::sync::CancellationToken>,
-        progress_listener: Option<crate::infra::conversations::ExternalAdapterProgressListener>,
+        progress_listener: Option<crate::adapters::runner::ExternalAdapterProgressListener>,
         on_progress_detail: &mut (dyn FnMut(String) + Send),
     ) -> AppResult<Option<Value>> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
@@ -161,7 +163,7 @@ impl ConversationsService {
         // 令牌，从而在不改任何编译期常量的前提下驱动存量会话重解析。
         let adapter_content_hash = adapter
             .as_ref()
-            .map(crate::infra::conversations::adapter_runtime_content_hash)
+            .map(crate::adapters::runner::adapter_runtime_content_hash)
             .transpose()
             .map_err(conversation_external_error)?
             .flatten();
@@ -172,8 +174,7 @@ impl ConversationsService {
         let projection_version = adapter
             .as_ref()
             .and_then(|adapter| adapter.projection_version);
-        let payload_policy_version =
-            crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+        let payload_policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
         let known_versions = if params.mode.uses_known_versions() {
             crate::store::load_conversation_session_versions_sqlx(
                 self.kernel.pool(),
@@ -196,7 +197,7 @@ impl ConversationsService {
             on_progress_detail(format!("{} · 读取会话 {done}/{total}", source.name));
         };
         let read_result = match ready_check {
-            Ok(()) => crate::infra::conversations::read_source_sessions_with_progress_listener(
+            Ok(()) => crate::adapters::runner::read_source_sessions_with_progress_listener(
                 adapter.as_ref(),
                 source,
                 &known_versions,
@@ -346,7 +347,7 @@ async fn stamp_source_contract_after_sync(
     source_id: &str,
     adapter_id: &str,
     record_kind: crate::domain::ConversationRecordKind,
-    read: &crate::infra::conversations::ConversationSourceReadResult,
+    read: &crate::adapters::runner::ConversationSourceReadResult,
     dry_run: bool,
     stamp: &SourceContractStamp<'_>,
 ) -> AppResult<usize> {

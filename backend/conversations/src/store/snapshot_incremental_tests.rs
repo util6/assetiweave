@@ -1,13 +1,12 @@
 use super::*;
+use crate::adapters::adapters::upsert_conversation_adapter_sqlx;
 use crate::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     ConversationSyncMode, NormalizedConversationPart, NormalizedConversationSession,
     NormalizedConversationTurn,
 };
-use crate::store::conversation_repo::{
-    import_conversation_sessions_advanced_with_pools_sqlx, upsert_conversation_adapter_sqlx,
-};
+use crate::store::conversation_repo::import_conversation_sessions_advanced_with_pools_sqlx;
 use crate::test_harness::AppService;
 use asset_core::db::database_pool::{
     begin_immediate, begin_read_snapshot, open_migrated_database, DatabasePoolProfile,

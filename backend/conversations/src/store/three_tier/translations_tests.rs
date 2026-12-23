@@ -1,4 +1,5 @@
 use super::*;
+use crate::adapters::adapters::upsert_conversation_adapter_sqlx;
 use crate::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationRecordKind, ConversationSourceKind,
@@ -7,8 +8,7 @@ use crate::domain::{
 };
 use crate::store::conversation_repo::{
     import_conversation_sessions_sqlx, list_conversation_sessions_filtered_sqlx,
-    upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
-    ConversationSessionListFilter,
+    upsert_conversation_stream_sqlx, ConversationSessionListFilter,
 };
 use crate::store::three_tier::turn_io::load_session_turns_hydrated_sqlx;
 use crate::store::web_record_repo::{

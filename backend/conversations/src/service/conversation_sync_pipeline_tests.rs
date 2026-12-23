@@ -27,7 +27,7 @@ fn write_test_script(dir: &Path, name: &str, body: &str) -> PathBuf {
 /// `content_hash` 与 `trusted_hash`——信任来自夹具的显式声明，而不是运行期
 /// 对受管目录的磁盘观测。指纹复用生产校验器，保证与运行时校验结果一致。
 fn trust_fixture_adapter(adapter: &mut ConversationAdapter, manifest_path: &Path) {
-    let hash = crate::infra::conversations::external::validate_external_adapter_manifest(
+    let hash = crate::adapters::runner::external::validate_external_adapter_manifest(
         &manifest_path.to_string_lossy(),
     )
     .map(|validation| validation.content_hash)
@@ -128,7 +128,7 @@ esac
 
     let pool = service.db.pool();
     let tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service

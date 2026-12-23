@@ -1,4 +1,4 @@
-pub(super) const LIST_CONVERSATION_ADAPTERS_SQL: &str = r#"
+pub(crate) const LIST_CONVERSATION_ADAPTERS_SQL: &str = r#"
     SELECT id, name, kind, version, enabled, manifest_path, executable_path,
            content_hash, trusted_hash, trust_state, protocol_version,
            capabilities, input_kinds, card_contract_version, card_kinds_json,
@@ -7,7 +7,7 @@ pub(super) const LIST_CONVERSATION_ADAPTERS_SQL: &str = r#"
     ORDER BY kind ASC, name ASC
     "#;
 
-pub(super) const LOAD_CONVERSATION_ADAPTER_SQL: &str = r#"
+pub(crate) const LOAD_CONVERSATION_ADAPTER_SQL: &str = r#"
     SELECT id, name, kind, version, enabled, manifest_path, executable_path,
            content_hash, trusted_hash, trust_state, protocol_version,
            capabilities, input_kinds, card_contract_version, card_kinds_json,
@@ -16,7 +16,7 @@ pub(super) const LOAD_CONVERSATION_ADAPTER_SQL: &str = r#"
     WHERE id = ?1
     "#;
 
-pub(super) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
+pub(crate) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
     INSERT INTO conversation_adapters (
         id, name, kind, version, enabled, manifest_path, executable_path,
         content_hash, trusted_hash, trust_state, protocol_version,
@@ -44,10 +44,10 @@ pub(super) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
         updated_at = excluded.updated_at
     "#;
 
-pub(super) const DELETE_CONVERSATION_ADAPTER_SQL: &str =
+pub(crate) const DELETE_CONVERSATION_ADAPTER_SQL: &str =
     "DELETE FROM conversation_adapters WHERE id = ?1";
 
-pub(super) const LIST_CONVERSATION_ADAPTER_PACKAGES_SQL: &str = r#"
+pub(crate) const LIST_CONVERSATION_ADAPTER_PACKAGES_SQL: &str = r#"
     SELECT extension_id, capability_kind, target_id, display_name, active_version,
            distribution_type, install_dir, enabled, installation_status, runtime_status,
            error_code, error_message, checked_at, installed_at, updated_at, capability_meta_json
@@ -56,7 +56,7 @@ pub(super) const LIST_CONVERSATION_ADAPTER_PACKAGES_SQL: &str = r#"
     ORDER BY display_name ASC, extension_id ASC
     "#;
 
-pub(super) const LOAD_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
+pub(crate) const LOAD_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
     SELECT extension_id, capability_kind, target_id, display_name, active_version,
            distribution_type, install_dir, enabled, installation_status, runtime_status,
            error_code, error_message, checked_at, installed_at, updated_at, capability_meta_json
@@ -64,7 +64,7 @@ pub(super) const LOAD_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
     WHERE capability_kind = 'conversation.adapter' AND extension_id = ?1
     "#;
 
-pub(super) const LOAD_CONVERSATION_ADAPTER_PACKAGE_BY_ADAPTER_SQL: &str = r#"
+pub(crate) const LOAD_CONVERSATION_ADAPTER_PACKAGE_BY_ADAPTER_SQL: &str = r#"
     SELECT extension_id, capability_kind, target_id, display_name, active_version,
            distribution_type, install_dir, enabled, installation_status, runtime_status,
            error_code, error_message, checked_at, installed_at, updated_at, capability_meta_json
@@ -74,7 +74,7 @@ pub(super) const LOAD_CONVERSATION_ADAPTER_PACKAGE_BY_ADAPTER_SQL: &str = r#"
     LIMIT 1
     "#;
 
-pub(super) const UPSERT_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
+pub(crate) const UPSERT_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
     INSERT INTO app_extensions (
         extension_id, capability_kind, target_id, display_name, active_version,
         distribution_type, install_dir, enabled, installation_status, runtime_status,
@@ -102,22 +102,22 @@ pub(super) const UPSERT_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
         capability_meta_json = excluded.capability_meta_json
     "#;
 
-pub(super) const DELETE_CONVERSATION_ADAPTER_PACKAGE_SQL: &str =
+pub(crate) const DELETE_CONVERSATION_ADAPTER_PACKAGE_SQL: &str =
     "DELETE FROM app_extensions WHERE capability_kind = 'conversation.adapter' AND extension_id = ?1";
 
-pub(super) const LIST_CONVERSATION_STREAMS_SQL: &str = r#"
+pub(crate) const LIST_CONVERSATION_STREAMS_SQL: &str = r#"
     SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at
     FROM conversation_streams
     ORDER BY adapter_id ASC, name ASC
     "#;
 
-pub(super) const LOAD_CONVERSATION_STREAM_SQL: &str = r#"
+pub(crate) const LOAD_CONVERSATION_STREAM_SQL: &str = r#"
     SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at
     FROM conversation_streams
     WHERE id = ?1
     "#;
 
-pub(super) const UPSERT_CONVERSATION_STREAM_SQL: &str = r#"
+pub(crate) const UPSERT_CONVERSATION_STREAM_SQL: &str = r#"
     INSERT INTO conversation_streams (
         id, adapter_id, name, kind, location, config_json,
         created_at, updated_at

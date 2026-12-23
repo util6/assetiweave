@@ -26,7 +26,7 @@ fn write_test_script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
 /// 夹具与 `conversation_sync_pipeline_tests.rs` 同构：自己写清单的适配器必须
 /// 同时声明 `content_hash` / `trusted_hash`，指纹复用生产校验器。
 fn trust_fixture_adapter(adapter: &mut ConversationAdapter, manifest_path: &Path) {
-    let hash = crate::infra::conversations::external::validate_external_adapter_manifest(
+    let hash = crate::adapters::runner::external::validate_external_adapter_manifest(
         &manifest_path.to_string_lossy(),
     )
     .map(|validation| validation.content_hash)
@@ -151,7 +151,7 @@ async fn install_fixture_with_script(
 
     let pool = service.db.pool();
     let _tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service

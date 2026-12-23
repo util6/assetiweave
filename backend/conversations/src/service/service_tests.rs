@@ -53,22 +53,20 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
         updated_at: now,
     };
     let pool = service.db.pool().clone();
-    crate::store::upsert_conversation_adapter_sqlx(&pool, &legacy_adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(&pool, &legacy_adapter)
         .await
         .expect("save legacy conversation adapter");
     // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
-            crate::infra::conversations::ConversationCommandProjectionParams {
+            crate::adapters::runner::ConversationCommandProjectionParams {
                 adapter_id: "legacy-command-adapter".to_string(),
-                parts: vec![
-                    crate::infra::conversations::ConversationCommandProjectionPart {
-                        part_id: "legacy-command-part".to_string(),
-                        command: "printf '%s\\n' '--- tests ---' && pnpm test".to_string(),
-                        command_label: None,
-                    },
-                ],
+                parts: vec![crate::adapters::runner::ConversationCommandProjectionPart {
+                    part_id: "legacy-command-part".to_string(),
+                    command: "printf '%s\\n' '--- tests ---' && pnpm test".to_string(),
+                    command_label: None,
+                }],
             },
         )
         .await
@@ -128,22 +126,20 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
         updated_at: now,
     };
     let pool = service.db.pool().clone();
-    crate::store::upsert_conversation_adapter_sqlx(&pool, &unavailable_adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(&pool, &unavailable_adapter)
         .await
         .expect("save unavailable conversation adapter");
     // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
-            crate::infra::conversations::ConversationCommandProjectionParams {
+            crate::adapters::runner::ConversationCommandProjectionParams {
                 adapter_id: "unavailable-command-adapter".to_string(),
-                parts: vec![
-                    crate::infra::conversations::ConversationCommandProjectionPart {
-                        part_id: "unavailable-command-part".to_string(),
-                        command: "printf '%s\\n' '--- tests ---' && pnpm test".to_string(),
-                        command_label: None,
-                    },
-                ],
+                parts: vec![crate::adapters::runner::ConversationCommandProjectionPart {
+                    part_id: "unavailable-command-part".to_string(),
+                    command: "printf '%s\\n' '--- tests ---' && pnpm test".to_string(),
+                    command_label: None,
+                }],
             },
         )
         .await
@@ -587,13 +583,13 @@ fn adapter_manifest_entry(root: &Path, script: &Path) -> String {
 /// 这份内容」：这里复用生产校验器算出与运行时完全一致的清单指纹，并同时写入
 /// `content_hash` 与 `trusted_hash`，让信任门禁按正常语义放行。
 fn trust_fixture_adapter(adapter: &mut ConversationAdapter, manifest_path: &Path) {
-    let hash = crate::infra::conversations::external::validate_external_adapter_manifest(
+    let hash = crate::adapters::runner::external::validate_external_adapter_manifest(
         &manifest_path.to_string_lossy(),
     )
     .map(|validation| validation.content_hash)
     .unwrap_or_else(|_| {
         // 没有可执行脚本的占位清单（`{}`）无法运行，只需要一个稳定指纹。
-        crate::infra::conversations::io_utils::hash_file(manifest_path)
+        crate::adapters::runner::io_utils::hash_file(manifest_path)
             .expect("hash placeholder fixture manifest")
     });
     adapter.content_hash = Some(hash.clone());
@@ -700,7 +696,7 @@ async fn upsert_conversation_export_fixture(
     };
     let pool = service.db.pool();
     let _tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
@@ -759,7 +755,7 @@ async fn load_export_fixture_adapter(
         .await
         .map_err(|error| error.to_string())
         .expect("load detail");
-    crate::store::load_conversation_adapter_sqlx(pool, &detail.session.adapter_id)
+    crate::adapters::adapters::load_conversation_adapter_sqlx(pool, &detail.session.adapter_id)
         .await
         .map_err(|error| error.to_string())
         .expect("load export fixture adapter")
@@ -1343,7 +1339,7 @@ esac
     };
     let pool = service.db.pool();
     let _tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service
@@ -1547,7 +1543,7 @@ esac
     };
     let pool = service.db.pool();
     let _tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service
@@ -1698,7 +1694,7 @@ esac
     };
     let pool = service.db.pool();
     let _tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
     service
@@ -1768,7 +1764,7 @@ esac
     // Round 3: 仅内容哈希变化（未升级语义版本）不触发存量重解析，但会回签新 Hash；
     // 只有升级 projection_version / card_contract_version 才触发整源重解析。
     adapter.content_hash = Some("hash-v2".to_string());
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
 
@@ -1803,7 +1799,7 @@ esac
 
     // Round 4: 升级 projection_version 才真正驱动存量会话重解析。
     adapter.projection_version = Some(2);
-    crate::store::upsert_conversation_adapter_sqlx(pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter)
         .await
         .unwrap();
 
@@ -2529,8 +2525,8 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     .await;
     let adapter = load_export_fixture_adapter(&service, &session_id).await;
     let manifest_path = adapter.manifest_path.clone().expect("manifest path");
-    let validation = crate::infra::conversations::validate_external_adapter(
-        crate::infra::conversations::ExternalAdapterValidateParams {
+    let validation = crate::adapters::runner::validate_external_adapter(
+        crate::adapters::runner::ExternalAdapterValidateParams {
             manifest_path: manifest_path.clone(),
         },
     )
@@ -2613,8 +2609,8 @@ printf '%s\n' '{"type":"complete","item":{}}'
         .to_string(),
     )
     .expect("write adapter manifest");
-    let validation = crate::infra::conversations::validate_external_adapter(
-        crate::infra::conversations::ExternalAdapterValidateParams {
+    let validation = crate::adapters::runner::validate_external_adapter(
+        crate::adapters::runner::ExternalAdapterValidateParams {
             manifest_path: manifest_path.to_string_lossy().to_string(),
         },
     )
@@ -2647,7 +2643,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
         };
         let pool = database.pool().clone();
         let _tenant_id = "default".to_string();
-        crate::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+        crate::adapters::adapters::upsert_conversation_adapter_sqlx(&pool, &adapter)
             .await
             .expect("insert legacy adapter");
     }
@@ -2657,10 +2653,11 @@ printf '%s\n' '{"type":"complete","item":{}}'
         .expect("open initialized service");
     let pool = service.db.pool().clone();
     let _tenant_id = "default".to_string();
-    let migrated = crate::store::load_conversation_adapter_sqlx(&pool, "legacy-hash-adapter")
-        .await
-        .expect("load migrated adapter")
-        .expect("migrated adapter");
+    let migrated =
+        crate::adapters::adapters::load_conversation_adapter_sqlx(&pool, "legacy-hash-adapter")
+            .await
+            .expect("load migrated adapter")
+            .expect("migrated adapter");
 
     assert_eq!(
         migrated.content_hash.as_deref(),
@@ -3526,7 +3523,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
     );
     let pool = service.db.pool().clone();
     let _tenant_id = "default".to_string();
-    crate::store::upsert_conversation_adapter_sqlx(&pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(&pool, &adapter)
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
@@ -3786,7 +3783,7 @@ async fn conversation_search_advance_overflows_into_a_controlled_rebuild() {
 
 #[test]
 fn artifact_production_paths_no_longer_use_ureq_or_buffered_extract() {
-    let source = include_str!("conversation_adapter_installer.rs");
+    let source = include_str!("../adapters/conversation_adapter_installer.rs");
     assert!(!source.contains(concat!("ur", "eq::")));
 }
 

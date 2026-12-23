@@ -27,8 +27,7 @@ export const RULE_DEAD_GUARD_SCOPE = "dead-guard-scope";
 const PLUGIN_BLOCKING_HTTP_SCOPES = [
   "backend/plugin_manager/src",
   "backend/conversations/src/service",
-  "backend/conversations/src/infra/conversations",
-  "backend/conversations/src/service/legacy_plugin_ids.rs",
+  "backend/conversations/src/adapters",
   "desktop/src/adapters/tauri/commands/conversations",
   "desktop/src/adapters/tauri/background_tasks/conversations",
   "backend/cli/src",

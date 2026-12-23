@@ -8,7 +8,7 @@ use serde::Deserialize;
 use sqlx::Row;
 
 #[derive(Debug, FromRow)]
-pub(super) struct ConversationAdapterRow {
+pub(crate) struct ConversationAdapterRow {
     id: String,
     name: String,
     kind: String,
@@ -79,13 +79,13 @@ impl ConversationAdapterRow {
     }
 }
 
-pub(super) fn map_sqlx_conversation_adapter(row: &SqliteRow) -> StoreResult<ConversationAdapter> {
+pub(crate) fn map_sqlx_conversation_adapter(row: &SqliteRow) -> StoreResult<ConversationAdapter> {
     ConversationAdapterRow::from_row(row)
         .map_err(StoreError::external)?
         .into_domain()
 }
 
-pub(super) fn deserialize_bool_flexible<'de, D>(deserializer: D) -> Result<bool, D::Error>
+pub(crate) fn deserialize_bool_flexible<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -116,7 +116,7 @@ where
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct ConversationAdapterCapabilityMeta {
+pub(crate) struct ConversationAdapterCapabilityMeta {
     pub record_kind: ConversationAdapterPackageRecordKind,
     pub manifest_path: String,
     pub adapter_manifest_path: String,
@@ -146,7 +146,7 @@ pub(super) struct ConversationAdapterCapabilityMeta {
     pub runtime_validated_at: Option<String>,
 }
 
-pub(super) fn map_sqlx_conversation_adapter_package(
+pub(crate) fn map_sqlx_conversation_adapter_package(
     row: &SqliteRow,
 ) -> StoreResult<ConversationAdapterPackage> {
     let package_id: String = row.get("extension_id");
@@ -197,7 +197,7 @@ pub(super) fn map_sqlx_conversation_adapter_package(
 }
 
 #[derive(Debug, FromRow)]
-pub(super) struct ConversationStreamRow {
+pub(crate) struct ConversationStreamRow {
     id: String,
     adapter_id: String,
     name: String,
@@ -223,14 +223,14 @@ impl ConversationStreamRow {
     }
 }
 
-pub(super) fn map_sqlx_conversation_stream(row: &SqliteRow) -> StoreResult<ConversationStream> {
+pub(crate) fn map_sqlx_conversation_stream(row: &SqliteRow) -> StoreResult<ConversationStream> {
     ConversationStreamRow::from_row(row)
         .map_err(StoreError::external)?
         .into_domain()
 }
 
 #[derive(Debug, FromRow)]
-pub(super) struct ConversationSessionRow {
+pub(crate) struct ConversationSessionRow {
     id: String,
     source_id: String,
     adapter_id: String,
@@ -370,18 +370,18 @@ pub fn map_sqlx_conversation_turn(row: &SqliteRow) -> StoreResult<ConversationTu
 
 #[derive(Debug, FromRow)]
 #[allow(dead_code)]
-pub(super) struct ConversationPartRow {
-    pub(super) turn_id: String,
-    pub(super) part_index: i64,
-    pub(super) kind: String,
-    pub(super) content: Option<String>,
-    pub(super) attrs_json: Option<String>,
-    pub(super) translated_text: Option<String>,
+pub(crate) struct ConversationPartRow {
+    pub(crate) turn_id: String,
+    pub(crate) part_index: i64,
+    pub(crate) kind: String,
+    pub(crate) content: Option<String>,
+    pub(crate) attrs_json: Option<String>,
+    pub(crate) translated_text: Option<String>,
 }
 
 impl ConversationPartRow {
     #[allow(dead_code)]
-    pub(super) fn into_domain(self) -> StoreResult<ConversationPart> {
+    pub(crate) fn into_domain(self) -> StoreResult<ConversationPart> {
         let triad_part = crate::domain::triad::TriadPart {
             part_index: self.part_index,
             kind: self.kind,

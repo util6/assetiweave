@@ -1,4 +1,5 @@
 use super::*;
+use crate::adapters::adapters::upsert_conversation_adapter_sqlx;
 use crate::domain::outline::ConversationOutlineDetailLevel;
 use crate::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
@@ -12,8 +13,7 @@ use crate::store::conversation_repo::{
     apply_reprojected_sessions_sqlx, import_conversation_sessions_sqlx,
     list_conversation_sessions_filtered_sqlx, load_conversation_block_detail_sqlx,
     load_conversation_turn_detail_sqlx, load_sessions_for_reprojection_sqlx,
-    upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
-    ConversationSessionListFilter,
+    upsert_conversation_stream_sqlx, ConversationSessionListFilter,
 };
 use crate::store::three_tier::translations::update_part_translation_sqlx;
 use crate::test_harness::AppService;
