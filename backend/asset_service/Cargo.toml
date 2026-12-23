@@ -14,7 +14,7 @@ crate-type = ["rlib"]
 
 [features]
 # Test-only seam for downstream crates' test builds (mirrors asset_core's `test-support`).
-test-support = ["conversations/test-support"]
+test-support = ["conversations/test-support", "skills/test-support"]
 
 [dependencies]
 asset_core = { path = "../asset_core" }
@@ -29,28 +29,28 @@ agent_engine = { path = "../agent_engine" }
 plugin_manager = { path = "../plugin_manager" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
-arc-swap = "1.7"
-async-trait = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
-dirs = "6"
-rusqlite = { version = "0.37", features = ["bundled"] }
-schemars = "1.2.1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat", "rt"] }
-tracing = "=0.1.44"
-uuid = { version = "1", features = ["v4", "serde"] }
+arc-swap = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+dirs = { workspace = true }
+rusqlite = { workspace = true, features = ["bundled"] }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, features = ["compat", "rt"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
 
 [dev-dependencies]
 agent_providers = { path = "../agent_providers" }
 asset_core = { path = "../asset_core", features = ["test-support"] }
 conversations = { path = "../conversations", features = ["test-support"] }
 skills = { path = "../skills", features = ["test-support"] }
-tempfile = "3"
-walkdir = "2"
+tempfile = { workspace = true }
+walkdir = { workspace = true }
 
 [lints]
 workspace = true

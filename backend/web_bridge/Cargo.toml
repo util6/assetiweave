@@ -19,21 +19,21 @@ conversations = { path = "../conversations" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
-base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
-schemars = "1.2.1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
-tracing = "=0.1.44"
-uuid = { version = "1", features = ["v4", "serde"] }
+base64 = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
 
 [dev-dependencies]
 asset_core = { path = "../asset_core", features = ["test-support"] }
-async-trait = "0.1"
-tempfile = "3"
+async-trait = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

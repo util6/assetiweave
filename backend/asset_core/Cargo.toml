@@ -20,42 +20,42 @@ test-support = []
 
 [dependencies]
 agent_contracts = { path = "../agent_contracts" }
-anyhow = "=1.0.104"
-arc-swap = "1.7"
-async-trait = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
+anyhow = { workspace = true }
+arc-swap = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
 config = { version = "=0.15.25", default-features = false }
-camino = { version = "=1.2.5", features = ["serde1"] }
-directories = "=6.0.0"
-dirs = "6"
-libc = "0.2"
-rusqlite = { version = "0.37", features = ["bundled"] }
-reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }
-schemars = "1.2.1"
-semver = { version = "1", features = ["serde"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat", "rt"] }
-tracing = "=0.1.44"
-tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+camino = { workspace = true, features = ["serde1"] }
+directories = { workspace = true }
+dirs = { workspace = true }
+libc = { workspace = true }
+rusqlite = { workspace = true, features = ["bundled"] }
+reqwest = { workspace = true, features = ["blocking", "json", "rustls", "gzip"] }
+schemars = { workspace = true }
+semver = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, features = ["compat", "rt"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 tracing-appender = "=0.2.5"
-url = "2"
-thiserror = "2"
-uuid = { version = "1", features = ["v4", "serde"] }
-validator = { version = "=0.21.0", features = ["derive"] }
-walkdir = "2"
-process-wrap = { version = "=10.0.0", features = ["tokio1"] }
-which = "=8.0.6"
+url = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+validator = { workspace = true, features = ["derive"] }
+walkdir = { workspace = true }
+process-wrap = { workspace = true, features = ["tokio1"] }
+which = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 [dev-dependencies]
 # Self dev-dependency activates `test-support` only for this crate's unit /
 # integration test builds; plain library and release builds never enable it.
 asset_core = { path = ".", features = ["test-support"] }
-tempfile = "3"
-flate2 = "1"
+tempfile = { workspace = true }
+flate2 = { workspace = true }
 
 [lints]
 workspace = true
