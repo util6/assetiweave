@@ -1,5 +1,5 @@
 use super::*;
-use asset_core::store::Database;
+use asset_core::db::Database;
 use std::path::PathBuf;
 use uuid::Uuid;
 

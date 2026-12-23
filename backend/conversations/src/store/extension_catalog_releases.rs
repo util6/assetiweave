@@ -1,6 +1,6 @@
 use sqlx::{FromRow, SqlitePool};
 
-use asset_core::store::StoreResult;
+use asset_core::db::StoreResult;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[allow(dead_code)]
@@ -74,7 +74,7 @@ impl ExtensionCatalogReleaseRepository {
     }
 
     pub async fn batch_upsert(&self, releases: &[ExtensionCatalogRelease]) -> StoreResult<()> {
-        let mut tx = asset_core::store::begin_immediate(&self.pool).await?;
+        let mut tx = asset_core::db::begin_immediate(&self.pool).await?;
         for release in releases {
             sqlx::query(
                 r#"

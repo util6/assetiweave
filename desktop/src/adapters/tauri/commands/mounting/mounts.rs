@@ -2,9 +2,9 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::domain::{
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::skills::*;
+use asset_service::skills::{
     MigrateTargetToManifestResult, PhysicalMountStateDto, SkillDoctorReport, TargetReconcileResult,
 };
 

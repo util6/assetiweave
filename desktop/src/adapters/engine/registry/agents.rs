@@ -10,7 +10,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::conversations::card_translation::PromptOptimizationRequest,
+        asset_service::conversations::card_translation::PromptOptimizationRequest,
         ServiceAsync => |service, params| service.optimize_prompt(params).await,
         &[
             param!("provider", "AI provider family"),
@@ -49,7 +49,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::agents::AgentConnectionCheckRequest,
+        asset_service::agents::AgentConnectionCheckRequest,
         ServiceAsync => |service, params| service.check_agent_connection(params).await,
         &[
             param!("agent_id", "Registered Agent identifier", ["agentId"]),
@@ -64,7 +64,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::agents::AgentModelsRequest,
+        asset_service::agents::AgentModelsRequest,
         ServiceAsync => |service, params| service.list_agent_models(params).await,
         &[
             param!("agent_id", "Registered Agent identifier", ["agentId"])
@@ -90,7 +90,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::conversations::card_translation::PromptOptimizationRequest,
+        asset_service::conversations::card_translation::PromptOptimizationRequest,
         ServiceAsync => |service, params| service.optimize_prompt(params).await,
         &[
             param!("provider", "AI provider family"),

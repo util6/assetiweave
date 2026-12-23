@@ -129,7 +129,7 @@ pub async fn load_sessions_for_reprojection_sqlx(
         if exclude_session_ids.contains(&session.id) {
             continue;
         }
-        let mut tx = asset_core::store::begin_read_snapshot(pool).await?;
+        let mut tx = asset_core::db::begin_read_snapshot(pool).await?;
         let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
             &mut tx,
             ConversationRecordKind::Session,
@@ -389,9 +389,9 @@ pub async fn apply_reprojected_sessions_sqlx(
     if !changed_by_source.is_empty() {
         let now = Utc::now().to_rfc3339();
         let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
-        asset_core::store::bump_state_revision_sqlx(
+        asset_core::db::bump_state_revision_sqlx(
             &mut final_tx,
-            asset_core::domain::StateDomain::Conversations,
+            asset_core::contracts::StateDomain::Conversations,
         )
         .await?;
         let revision =
@@ -405,7 +405,7 @@ pub async fn apply_reprojected_sessions_sqlx(
                 session_ids,
             );
             let envelope = event.to_outbox_envelope().map_err(StoreError::external)?;
-            asset_core::store::append_outbox_event_sqlx_tx(&mut final_tx, &envelope).await?;
+            asset_core::events::append_outbox_event_sqlx_tx(&mut final_tx, &envelope).await?;
         }
         final_tx.commit().await.map_err(StoreError::external)?;
     }
@@ -424,7 +424,7 @@ pub async fn reproject_conversation_session_sqlx(
     projection_version: Option<u32>,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
 
     let session = conversation_session_from_normalized(source, normalized, &now);
     let prepared = prepare_session_snapshot(

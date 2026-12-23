@@ -5,7 +5,7 @@ use super::types::*;
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct RehydrateSkillsCommandParams {
     #[serde(default)]
-    pub params: Option<crate::backend::domain::RehydrateParams>,
+    pub params: Option<asset_service::skills::RehydrateParams>,
 }
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -28,7 +28,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::SourceAddParams,
+        asset_service::skills::SourceAddParams,
         ServiceAsync => |service, params| service.add_source_with_options(params).await,
         &[
             param!("name", "Source display name"),
@@ -59,7 +59,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::SourceRemoveParams,
+        asset_service::skills::SourceRemoveParams,
         ServiceAsync => |service, params| service.remove_source(params).await,
         &[
             param!("id", "Source identifier"),
@@ -75,7 +75,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::SourceScanParams,
+        asset_service::skills::SourceScanParams,
         ServiceAsync => |service, params| service.scan_sources(params).await,
         &[
             param!("kind", "Optional asset kind filter"),
@@ -94,7 +94,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ListAssetsParams,
+        asset_service::skills::ListAssetsParams,
         ServiceAsync => |service, params| service.list_assets(params).await,
         &[param!("kind", "Optional asset kind filter")],
         Some("aiwc asset list")
@@ -118,7 +118,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::ImportSkillParams,
+        asset_service::skills::ImportSkillParams,
         ServiceAsync => |service, params| service.import_skill(params).await,
         &[
             param!("from", "Directory containing SKILL.md"),
@@ -134,7 +134,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::SkillSearchParams,
+        asset_service::skills::SkillSearchParams,
         Service => |service, params| service.search_skills(params),
         &[
             param!("query", "Skill search query"),
@@ -150,7 +150,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::SkillAcquireParams,
+        asset_service::skills::SkillAcquireParams,
         ServiceAsync => |service, params| service.acquire_skill(params).await,
         &[
             param!("url", "GitHub repository or tree URL"),
@@ -181,7 +181,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::SkillRemoteCheckParams,
+        asset_service::skills::SkillRemoteCheckParams,
         ServiceAsync => |service, params| service.check_skill_remote_sources(params).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         Some("aiwc skill remote check [asset-id]")
@@ -193,7 +193,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::RequiredAssetIdParams,
+        asset_service::skills::RequiredAssetIdParams,
         ServiceAsync => |service, params| service.backup_skill(params.asset_id).await,
         &[param!("asset_id", "Asset identifier", ["assetId"])],
         Some("aiwc skill backup <asset-id>")
@@ -205,7 +205,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::AssetRefParams,
+        asset_service::skills::AssetRefParams,
         ServiceAsync => |service, params| service.delete_skill(params).await,
         &[
             param!("asset_ref", "Asset identifier or name", ["assetRef"]),
@@ -223,7 +223,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::AssetRefParams,
+        asset_service::skills::AssetRefParams,
         ServiceAsync => |service, params| service.mount_skill(params, true).await,
         &[
             param!("asset_ref", "Asset identifier or name", ["assetRef"]),
@@ -239,7 +239,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::AssetRefParams,
+        asset_service::skills::AssetRefParams,
         ServiceAsync => |service, params| service.mount_skill(params, false).await,
         &[
             param!("asset_ref", "Asset identifier or name", ["assetRef"]),
@@ -267,7 +267,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::GroupIdParams,
+        asset_service::skills::GroupIdParams,
         ServiceAsync => |service, params| service.get_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
         Some("aiwc skill group show <group-id>")
@@ -279,7 +279,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::CreateSkillGroupParams,
+        asset_service::skills::CreateSkillGroupParams,
         ServiceAsync => |service, params| service.create_skill_group(params.input).await,
         &[param!("input", "Skill group input")],
         Some("aiwc skill group create --name <name>")
@@ -291,7 +291,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::UpdateSkillGroupParams,
+        asset_service::skills::UpdateSkillGroupParams,
         ServiceAsync => |service, params| service.update_skill_group(params.group).await,
         &[param!("group", "Complete Skill group record")],
         Some("aiwc skill group update <group-id> --json <json>")
@@ -303,7 +303,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         false,
-        crate::backend::application::GroupIdParams,
+        asset_service::skills::GroupIdParams,
         ServiceAsync => |service, params| service.delete_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
         Some("aiwc skill group delete <group-id> --yes")
@@ -315,7 +315,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::SetSkillGroupManualMembersParams,
+        asset_service::skills::SetSkillGroupManualMembersParams,
         ServiceAsync => |service, params| service.set_skill_group_manual_members(params.group_id, params.asset_ids).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
@@ -330,7 +330,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::SkillGroupMountParams,
+        asset_service::skills::SkillGroupMountParams,
         ServiceAsync => |service, params| service.mount_skill_group(params, true).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
@@ -346,7 +346,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::SkillGroupMountParams,
+        asset_service::skills::SkillGroupMountParams,
         ServiceAsync => |service, params| service.mount_skill_group(params, false).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
@@ -363,7 +363,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::SkillGroupExclusiveMountParams,
+        asset_service::skills::SkillGroupExclusiveMountParams,
         ServiceAsync => |service, params| service.preview_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         Some("aiwc skill group exclusive preview --group <group-id> --profile <profile-id>")
@@ -375,7 +375,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         false,
-        crate::backend::application::SkillGroupExclusiveMountParams,
+        asset_service::skills::SkillGroupExclusiveMountParams,
         ServiceAsync => |service, params| service.apply_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         Some("aiwc skill group exclusive apply --group <group-id> --profile <profile-id> --yes")
@@ -387,7 +387,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ListAssetsParams,
+        asset_service::skills::ListAssetsParams,
         ServiceAsync => |service, params| service.list_assets(params).await,
         &[param!("kind", "Optional asset kind filter")],
         None
@@ -411,7 +411,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::UpdateSkillBackupSettingsParams,
+        asset_service::skills::UpdateSkillBackupSettingsParams,
         ServiceAsync => |service, params| service.update_skill_backup_settings(params).await,
         &[
             param!("root_path", "Backup library root path", ["rootPath"]),
@@ -426,7 +426,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::RequiredAssetIdParams,
+        asset_service::skills::RequiredAssetIdParams,
         ServiceAsync => |service, params| service.backup_skill(params.asset_id).await,
         &[param!("asset_id", "Asset identifier", ["assetId"])],
         None
@@ -438,7 +438,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SkillBackupTaskParams,
+        asset_service::skills::SkillBackupTaskParams,
         ServiceAsync => |service, params| service.backup_skills(params.asset_ids).await,
         &[param!("asset_ids", "Asset identifiers", ["assetIds"])],
         None
@@ -450,7 +450,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::SkillSearchParams,
+        asset_service::skills::SkillSearchParams,
         Service => |service, params| service.search_skills(params),
         &[
             param!("query", "Skill search query"),
@@ -466,7 +466,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         true,
-        crate::backend::application::SkillAcquireParams,
+        asset_service::skills::SkillAcquireParams,
         ServiceAsync => |service, params| service.acquire_skill(params).await,
         &[
             param!("url", "GitHub repository or tree URL"),
@@ -497,7 +497,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SkillRemoteCheckParams,
+        asset_service::skills::SkillRemoteCheckParams,
         ServiceAsync => |service, params| service.check_skill_remote_sources(params).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         Some("aiwc skill remote check [asset-id]")
@@ -533,7 +533,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::CreateSourceParams,
+        asset_service::skills::CreateSourceParams,
         ServiceAsync => |service, params| service.add_source(params.source).await,
         &[param!("source", "Source input")],
         None
@@ -545,7 +545,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ProbeSourcePathParams,
+        asset_service::skills::ProbeSourcePathParams,
         ServiceAsync => |service, params| service.probe_source_path(&params.path).await,
         &[param!("path", "Directory path to probe")],
         None
@@ -557,7 +557,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SplitContainerSourceParams,
+        asset_service::skills::SplitContainerSourceParams,
         ServiceAsync => |service, params| service.split_container_source(&params.source_id).await,
         &[param!("source_id", "Source ID to split", ["sourceId"])],
         None
@@ -569,7 +569,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::UpdateSourceParams,
+        asset_service::skills::UpdateSourceParams,
         ServiceAsync => |service, params| service.update_source(params.source).await,
         &[param!("source", "Complete source record")],
         None
@@ -581,7 +581,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::IdParams,
+        asset_service::skills::IdParams,
         ServiceAsync => |service, params| service.delete_source(params.id).await,
         &[param!("id", "Source identifier")],
         None
@@ -593,7 +593,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::UpdateAssetDescriptionParams,
+        asset_service::skills::UpdateAssetDescriptionParams,
         ServiceAsync => |service, params| service.update_asset_description(params.asset_id, params.description).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
@@ -608,7 +608,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::DeleteAssetParams,
+        asset_service::skills::DeleteAssetParams,
         ServiceAsync => |service, params| service.delete_asset(params.asset_id, params.unmount).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
@@ -623,7 +623,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         true,
-        crate::backend::application::SourceScanParams,
+        asset_service::skills::SourceScanParams,
         ServiceAsync => |service, params| service.scan_sources(params).await,
         &[
             param!("kind", "Optional asset kind filter"),

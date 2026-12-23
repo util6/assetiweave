@@ -1,6 +1,6 @@
 use super::ConversationsMigrationHook;
 #[allow(unused_imports)]
-use asset_core::store::{
+use asset_core::db::{
     open_migrated_database_with_hooks, open_migrated_pool_with_hooks, Database,
     DatabasePoolProfile, StoreError, StoreResult,
 };
@@ -17,7 +17,7 @@ async fn open_migrated_pool_native(db_path: &Path) -> StoreResult<SqlitePool> {
 async fn open_migrated_database(
     db_path: &Path,
     profile: DatabasePoolProfile,
-) -> StoreResult<asset_core::store::Database> {
+) -> StoreResult<asset_core::db::Database> {
     open_migrated_database_with_hooks(db_path, profile, &[&ConversationsMigrationHook::default()])
         .await
 }

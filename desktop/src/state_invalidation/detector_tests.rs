@@ -1,5 +1,5 @@
 use super::{Observation, RevisionDetector};
-use crate::backend::domain::{StateDomain, StateRevisions};
+use asset_core::contracts::{StateDomain, StateRevisions};
 
 fn snapshot(entries: &[(StateDomain, i64)]) -> StateRevisions {
     let mut revisions = StateRevisions::new();

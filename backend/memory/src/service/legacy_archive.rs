@@ -1,5 +1,5 @@
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::path_utils;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::host::path_utils;
 use rusqlite::{types::ValueRef, Connection};
 use serde::Serialize;
 use serde_json::{Map, Value};

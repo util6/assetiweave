@@ -9,16 +9,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use asset_core::application::account_ports::{
+use asset_core::contracts::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::StateDomain;
-use asset_core::infrastructure::path_utils::ensure_app_library_dirs_at;
-use asset_core::infrastructure::runtime::{KernelRuntime, RuntimeConfig};
-use asset_core::infrastructure::tasks::TaskRuntime;
-use asset_core::store::Database;
-use asset_core::store::DatabasePoolProfile;
+use asset_core::contracts::StateDomain;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::db::Database;
+use asset_core::db::DatabasePoolProfile;
+use asset_core::host::path_utils::ensure_app_library_dirs_at;
+use asset_core::runtime::{KernelRuntime, RuntimeConfig};
+use asset_core::tasks::TaskRuntime;
 use sqlx::SqliteConnection;
 
 use crate::{AccountCredentialStore, AccountsService};
@@ -116,7 +116,7 @@ impl AccountConversationBindingPort for TestConversationBindingPort {
             .execute(&mut *conn)
             .await
             .map_err(AppError::Db)?;
-        asset_core::store::bump_state_revision_sqlx(conn, StateDomain::Conversations)
+        asset_core::db::bump_state_revision_sqlx(conn, StateDomain::Conversations)
             .await
             .map_err(AppError::Store)?;
         Ok(())
@@ -143,24 +143,22 @@ impl AppService {
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
         let config = Arc::new(RuntimeConfig::for_isolated_db(db_path.clone()));
         ensure_app_library_dirs_at(&config.home_dir)?;
-        let db =
-            asset_core::store::open_migrated_database(&db_path, DatabasePoolProfile::Cli).await?;
+        let db = asset_core::db::open_migrated_database(&db_path, DatabasePoolProfile::Cli).await?;
         let pool = db.pool().clone();
-        let _ = asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
-            &pool,
-            Some(&config.home_dir),
-        )
-        .await?;
-        let initial_settings =
-            asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+        let _ =
+            asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
                 &pool,
+                Some(&config.home_dir),
             )
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
+            .await?;
+        let initial_settings =
+            asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(&pool)
+                .await
+                .unwrap_or_else(|_| serde_json::json!({}));
         let kernel = KernelRuntime::new(
             db_path,
             db,
-            asset_core::infrastructure::agent_execution::unconfigured_execution_port(),
+            agent_engine::infrastructure::agent_execution::unconfigured_execution_port(),
             TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current()),
             config,
             initial_settings,
@@ -263,7 +261,7 @@ pub async fn create_test_pool() -> sqlx::SqlitePool {
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    asset_core::store::open_migrated_pool(&dir.join("app.db"))
+    asset_core::db::open_migrated_pool(&dir.join("app.db"))
         .await
         .expect("open migrated pool")
 }

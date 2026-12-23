@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::{CredentialCookie, CredentialCookieJar, WebBrowserEngine};
 use crate::params::WebAccountCreateParams;
 use crate::test_support::AppService;
-use asset_core::infrastructure::path_utils::expand_path;
+use asset_core::host::path_utils::expand_path;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -127,10 +127,7 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
     );
     // 落盘形态必须是归一化后的便携形态（折叠不了的外部路径按 ADR-0020 允许保留绝对形式）。
     assert_eq!(
-        asset_core::infrastructure::path_utils::normalize_path_for_storage(
-            &web.profile_stored_path
-        )
-        .unwrap(),
+        asset_core::host::path_utils::normalize_path_for_storage(&web.profile_stored_path).unwrap(),
         web.profile_stored_path
     );
     assert!(web
@@ -146,8 +143,7 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
             .expect("load auto-created source");
     assert_eq!(source_adapter_id, "chatgpt-web");
     assert_eq!(
-        asset_core::infrastructure::path_utils::normalize_path_for_storage(&source_location)
-            .unwrap(),
+        asset_core::host::path_utils::normalize_path_for_storage(&source_location).unwrap(),
         source_location
     );
 

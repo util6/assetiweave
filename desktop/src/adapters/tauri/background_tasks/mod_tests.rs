@@ -1,16 +1,14 @@
 use super::*;
-use crate::backend::{
-    application::{
-        ConversationAdapterPackageInstallParams, ConversationAdapterPackageUninstallParams,
-        ConversationScriptInstallParams, ConversationSyncMode, ConversationSyncParams,
-        SkillAcquireParams,
-    },
-    domain::agents::AgentId,
-    infrastructure::agent_execution::{
-        AiExecutionCancellation, AiExecutionError, AiExecutionPhase, AiExecutionPurpose,
-        AiExecutionResult,
-    },
+use agent_engine::domain::AgentId;
+use agent_engine::infrastructure::agent_execution::{
+    AiExecutionCancellation, AiExecutionError, AiExecutionPhase, AiExecutionPurpose,
+    AiExecutionResult,
 };
+use asset_service::conversations::{
+    ConversationAdapterPackageInstallParams, ConversationAdapterPackageUninstallParams,
+    ConversationScriptInstallParams, ConversationSyncMode, ConversationSyncParams,
+};
+use asset_service::skills::SkillAcquireParams;
 use chrono::Utc;
 use std::time::Duration;
 
@@ -122,7 +120,7 @@ fn conversation_data_maintenance_tracks_progress_failure_and_cancellation() {
     let failed = registry
         .finish_conversation_data_maintenance(
             &first.id,
-            Err(crate::backend::application::AppError::Validation(
+            Err(asset_core::contracts::AppError::Validation(
                 "maintenance failed".to_string(),
             )),
         )
@@ -143,7 +141,7 @@ fn conversation_data_maintenance_tracks_progress_failure_and_cancellation() {
     let cancelled = registry
         .finish_conversation_data_maintenance(
             &second.id,
-            Err(crate::backend::application::AppError::Cancelled(
+            Err(asset_core::contracts::AppError::Cancelled(
                 "cancelled".to_string(),
             )),
         )
@@ -378,7 +376,7 @@ fn finishing_sync_records_success_or_failure() {
     let failed = registry
         .finish_conversation_sync(
             &running.id,
-            Err(crate::backend::application::AppError::Domain {
+            Err(asset_core::contracts::AppError::Domain {
                 code: "sync_failed".to_string(),
                 message: "sync failed".to_string(),
                 retryable: true,
@@ -404,7 +402,7 @@ fn sync_projection_uses_task_runtime_cancellation_before_domain_result() {
     let runtime = registry.task_runtime().expect("shared task runtime");
     assert!(matches!(
         runtime.cancel(&running.id),
-        crate::backend::infrastructure::tasks::CancelOutcome::Requested(_)
+        asset_core::tasks::CancelOutcome::Requested(_)
     ));
 
     let finished = registry
@@ -414,7 +412,7 @@ fn sync_projection_uses_task_runtime_cancellation_before_domain_result() {
     assert_eq!(finished.status, BackgroundTaskStatus::Cancelled);
     assert_eq!(
         runtime.get(&running.id).unwrap().state,
-        crate::backend::infrastructure::tasks::TaskState::Canceled
+        asset_core::tasks::TaskState::Canceled
     );
 }
 
@@ -451,7 +449,7 @@ fn skill_backup_tracks_progress_and_blocks_duplicate_start() {
     let failed = registry
         .finish_skill_backup(
             &running.id,
-            Err(crate::backend::application::AppError::External(
+            Err(asset_core::contracts::AppError::External(
                 "copy failed".to_string(),
             )),
         )
@@ -471,7 +469,7 @@ fn skill_backup_tracks_progress_and_blocks_duplicate_start() {
     let refresh_failed = completed_copy_registry
         .finish_skill_backup(
             &running.id,
-            Err(crate::backend::application::AppError::External(
+            Err(asset_core::contracts::AppError::External(
                 "catalog refresh failed".to_string(),
             )),
         )
@@ -541,7 +539,7 @@ fn conversation_package_uninstall_uses_the_shared_background_task_registry() {
 
 #[test]
 fn conversation_package_pipeline_snapshot_is_projected_from_task_runtime() {
-    use crate::backend::infrastructure::tasks::{TaskKind, TaskRuntime, TaskSpec};
+    use asset_core::tasks::{TaskKind, TaskRuntime, TaskSpec};
 
     let task_runtime = TaskRuntime::new();
     let registry = BackgroundTaskRegistry::with_task_runtime(task_runtime.clone());
@@ -560,7 +558,7 @@ fn conversation_package_pipeline_snapshot_is_projected_from_task_runtime() {
         .register_external(spec)
         .expect("register script install task");
     let task_id = match registered {
-        crate::backend::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
         _ => panic!("expected Started"),
     };
 
@@ -759,10 +757,7 @@ fn task_10_time_retention_prunes_expired_terminal_tasks() {
         .set_finished_at_for_test(
             &task.id,
             (Utc::now()
-                - chrono::Duration::from_std(
-                    crate::backend::infrastructure::tasks::TASK_TERMINAL_RETENTION,
-                )
-                .unwrap()
+                - chrono::Duration::from_std(asset_core::tasks::TASK_TERMINAL_RETENTION).unwrap()
                 - chrono::Duration::seconds(1))
             .to_rfc3339(),
         )
@@ -792,7 +787,7 @@ fn task_11_12_count_retention_keeps_50_terminal_tasks_and_all_running_tasks() {
             .iter()
             .filter(|snapshot| snapshot.state.is_terminal())
             .count(),
-        crate::backend::infrastructure::tasks::TASK_TERMINAL_LIMIT
+        asset_core::tasks::TASK_TERMINAL_LIMIT
     );
     assert!(snapshots.iter().any(|snapshot| snapshot.id == running.id));
 }
@@ -1008,13 +1003,13 @@ fn ai_result(text: &str) -> AiExecutionResult {
     AiExecutionResult {
         text: text.to_string(),
         agent_id: opencode_id(),
-        protocol: crate::backend::domain::agents::AgentProtocol::Acp,
+        protocol: agent_engine::domain::AgentProtocol::Acp,
         requested_model: None,
         elapsed_ms: 1,
         persistent_binding: None,
         replay_text: None,
         session_cleanup:
-            crate::backend::infrastructure::agent_execution::SessionCleanupStatus::Deleted,
+            agent_engine::infrastructure::agent_execution::SessionCleanupStatus::Deleted,
     }
 }
 

@@ -18,8 +18,8 @@ use tauri::State;
 use super::instances::{ProviderInstanceView, ProviderModelPreferenceView};
 use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 /// Params for `update_provider_instance_runtime_params`.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]

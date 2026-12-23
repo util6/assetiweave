@@ -1,7 +1,7 @@
 use crate::domain::{AccountAuthType, AccountCredentialSnapshot};
-use asset_core::application::AppResult;
-use asset_core::infrastructure::runtime::RuntimeConfig;
-use asset_core::store::upsert_setting_marker_sqlx;
+use asset_core::contracts::AppResult;
+use asset_core::db::upsert_setting_marker_sqlx;
+use asset_core::runtime::RuntimeConfig;
 use sqlx::SqlitePool;
 
 const LEGACY_WEB_CAPTURE_CLEANUP_MARKER_ID: &str = "legacy_web_capture_cleanup_v1";

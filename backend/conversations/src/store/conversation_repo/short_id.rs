@@ -20,7 +20,7 @@ use crate::domain::{
     minimal_unique_prefix_len, parse_id_key_prefix, AmbiguousIdCandidate, ConversationRecordKind,
     CARD_SHORT_ID_BASE_LEN, MIN_ID_PREFIX_LEN, SESSION_SHORT_ID_BASE_LEN,
 };
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 /// Rejects bare or prefixed hex queries shorter than 6 hexadecimal characters.
 /// Non-hex legacy identifiers pass through untouched.

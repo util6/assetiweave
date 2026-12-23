@@ -7,7 +7,7 @@ use crate::test_support::{
     create_companion_account, open_test_bridge, register_enabled_web_adapter, TEST_SITE_ID,
 };
 use ::accounts::AccountSetEnabledParams;
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 use std::time::Duration;
 
 fn task(task_id: &str) -> CompanionSyncTask {

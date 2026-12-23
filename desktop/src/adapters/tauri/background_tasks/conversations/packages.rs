@@ -5,14 +5,12 @@ use super::super::{
     background_task_status, extension_lifecycle_key, runtime_error_message,
     BackgroundTaskProjection, BackgroundTaskStatus,
 };
-use crate::backend::{
-    application::{
-        AppResult, ConversationAdapterPackageInstallParams,
-        ConversationAdapterPackageUninstallParams, ConversationScriptInstallParams,
-    },
-    domain::AppErrorView,
-    infrastructure::extensions::{LifecycleRequestKey, LifecycleReservationOutcome, PackageKind},
-    infrastructure::tasks::{TaskKind, TaskSnapshot, TaskState},
+use asset_core::contracts::{AppErrorView, AppResult};
+use asset_core::extensions::{LifecycleRequestKey, LifecycleReservationOutcome, PackageKind};
+use asset_core::tasks::{TaskKind, TaskSnapshot, TaskState};
+use asset_service::conversations::{
+    ConversationAdapterPackageInstallParams, ConversationAdapterPackageUninstallParams,
+    ConversationScriptInstallParams,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -90,7 +88,7 @@ impl BackgroundTaskRegistry {
     ) -> AppResult<(ConversationScriptInstallTaskSnapshot, bool)> {
         let item_id = params.item_id.trim().to_string();
         if item_id.is_empty() {
-            return Err(crate::backend::application::AppError::Validation(
+            return Err(asset_core::contracts::AppError::Validation(
                 "conversation script install requires an item id".to_string(),
             ));
         }
@@ -146,7 +144,7 @@ impl BackgroundTaskRegistry {
     ) -> AppResult<(ConversationScriptInstallTaskSnapshot, bool)> {
         let package_id = params.package_id.trim().to_string();
         if package_id.is_empty() {
-            return Err(crate::backend::application::AppError::Validation(
+            return Err(asset_core::contracts::AppError::Validation(
                 "conversation adapter package install requires a package id".to_string(),
             ));
         }
@@ -182,7 +180,7 @@ impl BackgroundTaskRegistry {
     ) -> AppResult<(ConversationScriptInstallTaskSnapshot, bool)> {
         let package_id = params.package_id.trim().to_string();
         if package_id.is_empty() {
-            return Err(crate::backend::application::AppError::Validation(
+            return Err(asset_core::contracts::AppError::Validation(
                 "conversation adapter package uninstall requires a package id".to_string(),
             ));
         }
@@ -230,14 +228,11 @@ impl BackgroundTaskRegistry {
         let mut snapshots = self.list_projections::<ConversationScriptInstallTaskSnapshot>(
             TaskKind::ExtensionLifecycle,
         )?;
-        for runtime in self
-            .task_runtime
-            .list(crate::backend::infrastructure::tasks::TaskFilter {
-                kind: Some(TaskKind::ScriptInstall),
-                active_only: false,
-                ..Default::default()
-            })
-        {
+        for runtime in self.task_runtime.list(asset_core::tasks::TaskFilter {
+            kind: Some(TaskKind::ScriptInstall),
+            active_only: false,
+            ..Default::default()
+        }) {
             if let Some(projected) = project_script_install_pipeline_snapshot(&runtime) {
                 snapshots.push(projected);
             }

@@ -1,6 +1,6 @@
 //! Engine 命令注册表通用类型与宏定义
 
-use crate::backend::application::AppError;
+use asset_core::contracts::AppError;
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};

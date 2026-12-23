@@ -1,5 +1,5 @@
 use crate::service::service::MemoryService;
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

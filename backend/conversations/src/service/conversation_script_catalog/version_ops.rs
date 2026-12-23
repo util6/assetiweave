@@ -117,8 +117,7 @@ impl ConversationsService {
         let delete_package =
             package.version == version && !runtime_registered && remaining_versions.is_empty();
         let managed_root = self.kernel.config().conversation_adapter_dir();
-        let target_install_dir =
-            asset_core::infrastructure::path_utils::expand_path(&target.install_dir)?;
+        let target_install_dir = asset_core::host::path_utils::expand_path(&target.install_dir)?;
         let version_dir = validate_managed_package_version_delete_target(
             &managed_root,
             package_id,
@@ -212,8 +211,7 @@ impl ConversationsService {
             .find(|candidate| candidate.version == version)
             .ok_or_else(|| format!("installed package version not found: {package_id}@{version}"))
             .map_err(AppError::external)?;
-        let target_install_dir =
-            asset_core::infrastructure::path_utils::expand_path(&target.install_dir)?;
+        let target_install_dir = asset_core::host::path_utils::expand_path(&target.install_dir)?;
         let validation = crate::infra::conversations::validate_conversation_adapter_package_dir(
             &target_install_dir,
         )
@@ -308,8 +306,7 @@ impl ConversationsService {
         package: &mut ConversationAdapterPackage,
         adapter: Option<&ConversationAdapter>,
     ) -> AppResult<()> {
-        let install_dir =
-            asset_core::infrastructure::path_utils::expand_path(&package.install_dir)?;
+        let install_dir = asset_core::host::path_utils::expand_path(&package.install_dir)?;
         let evaluated = crate::infra::conversations::validate_conversation_adapter_package_dir(
             &install_dir,
         )

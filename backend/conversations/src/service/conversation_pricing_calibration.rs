@@ -22,7 +22,7 @@ use crate::store::local_pricing_repo::{
 };
 use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
 use crate::store::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
-use asset_core::store::StoreResult;
+use asset_core::db::StoreResult;
 
 /// Metadata key recording that the one-shot calibration already ran for a tenant.
 pub(crate) const LEDGER_CALIBRATED_METADATA_KEY: &str = "model_binding_ledger_calibrated_v1";

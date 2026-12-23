@@ -1,0 +1,41 @@
+//! 内核级稳定契约、跨切片端口 trait、轻量值对象与错误类型（ADR-0029）。
+
+pub mod account_ports;
+pub mod agents;
+pub mod database_space;
+pub mod error;
+pub mod error_view;
+pub mod execution;
+pub mod generation_skill;
+pub mod id_fragment;
+pub mod infra_error;
+pub mod memory_skill_binding;
+pub mod navigation;
+pub mod params;
+pub mod ports;
+pub mod project_path;
+pub mod settings_validation;
+pub mod shortcut_icons;
+pub mod state_revisions;
+pub mod state_revisions_view;
+pub mod utils;
+pub mod validation;
+
+pub use account_ports::*;
+pub use database_space::*;
+pub use error::{AppError, AppResult};
+pub use error_view::*;
+pub use execution::*;
+pub use generation_skill::*;
+pub use id_fragment::*;
+pub use infra_error::*;
+pub use memory_skill_binding::*;
+pub use navigation::*;
+pub use params::*;
+pub use ports::*;
+pub use project_path::*;
+pub use shortcut_icons::*;
+pub use state_revisions::*;
+pub use state_revisions_view::*;
+pub use utils::*;
+pub use validation::*;

@@ -100,7 +100,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
 
     let mut completed_session_count = 0;
     for batch in sessions.chunks(CONVERSATION_IMPORT_BATCH_SIZE) {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         let mut batch_changed_session_ids = Vec::new();
         for normalized in batch {
             ensure_sync_import_active(cancellation)?;
@@ -175,9 +175,9 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         }
         ensure_sync_import_active(cancellation)?;
         if !batch_changed_session_ids.is_empty() {
-            asset_core::store::bump_state_revision_sqlx(
+            asset_core::db::bump_state_revision_sqlx(
                 &mut tx,
-                asset_core::domain::StateDomain::Conversations,
+                asset_core::contracts::StateDomain::Conversations,
             )
             .await?;
         }
@@ -189,13 +189,13 @@ pub async fn import_conversation_sessions_with_control_sqlx(
             batch_changed_session_ids,
         );
         let envelope = event.to_outbox_envelope().map_err(StoreError::external)?;
-        asset_core::store::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
+        asset_core::events::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
         ensure_sync_import_active(cancellation)?;
         tx.commit().await.map_err(StoreError::external)?;
     }
 
     ensure_sync_import_active(cancellation)?;
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let missing_or_restored_session_ids = mark_missing_conversation_sessions_sqlx_tx(
         &mut tx,
         &source.id,
@@ -213,9 +213,9 @@ pub async fn import_conversation_sessions_with_control_sqlx(
     )
     .await?;
     if !missing_or_restored_session_ids.is_empty() {
-        asset_core::store::bump_state_revision_sqlx(
+        asset_core::db::bump_state_revision_sqlx(
             &mut tx,
-            asset_core::domain::StateDomain::Conversations,
+            asset_core::contracts::StateDomain::Conversations,
         )
         .await?;
     }
@@ -227,7 +227,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         missing_or_restored_session_ids,
     );
     let envelope = event.to_outbox_envelope().map_err(StoreError::external)?;
-    asset_core::store::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
+    asset_core::events::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
     ensure_sync_import_active(cancellation)?;
     tx.commit().await.map_err(StoreError::external)?;
 

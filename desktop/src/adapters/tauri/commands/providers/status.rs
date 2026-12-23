@@ -1,9 +1,9 @@
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::ProviderStatusSnapshot;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 /// First-screen read: every instance's cached "installed + availability +
 /// connection + models" snapshot in one call.

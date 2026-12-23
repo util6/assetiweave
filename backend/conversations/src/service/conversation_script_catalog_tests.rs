@@ -3,7 +3,7 @@ use crate::domain::*;
 use crate::infra::conversations::*;
 use crate::service::prelude::*;
 #[allow(unused_imports)]
-use asset_core::domain::StateDomain;
+use asset_core::contracts::StateDomain;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -515,11 +515,9 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         .await
         .map_err(AppError::external)
         .expect("seed source");
-    let spec = asset_core::infrastructure::tasks::TaskSpec::new(
-        asset_core::infrastructure::tasks::TaskKind::ConversationSync,
-        None,
-    )
-    .with_tenant_id(tenant_id.clone());
+    let spec =
+        asset_core::tasks::TaskSpec::new(asset_core::tasks::TaskKind::ConversationSync, None)
+            .with_tenant_id(tenant_id.clone());
     let _ = service
         .runtime
         .task_runtime()
@@ -577,10 +575,8 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
     crate::store::upsert_conversation_stream_sqlx(pool, &source)
         .await
         .expect("seed source");
-    let spec = asset_core::infrastructure::tasks::TaskSpec::new(
-        asset_core::infrastructure::tasks::TaskKind::ConversationSync,
-        None,
-    );
+    let spec =
+        asset_core::tasks::TaskSpec::new(asset_core::tasks::TaskKind::ConversationSync, None);
     let _ = service
         .runtime
         .task_runtime()

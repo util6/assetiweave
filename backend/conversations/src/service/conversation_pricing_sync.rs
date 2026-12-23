@@ -18,8 +18,8 @@ use crate::store::local_pricing_repo::{
     load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalReferencePrice,
 };
 use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::tasks::{
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
 };

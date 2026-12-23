@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_harness::AppService;
-use asset_core::infrastructure::tasks::{stages, TaskKind, TaskState};
+use asset_core::tasks::{stages, TaskKind, TaskState};
 use uuid::Uuid;
 
 async fn setup_search_test_service(test_name: &str) -> (AppService, std::path::PathBuf) {

@@ -2,11 +2,11 @@ use super::pricing_source::PricingCatalogSource;
 use crate::domain::pricing::{
     is_dirty_model_name, round_money, RemoteReferenceEntry, DEFAULT_USD_TO_CNY_RATE,
 };
-use asset_core::infrastructure::http_client::{
+use asset_core::contracts::{InfraError, InfraResult};
+use asset_core::host::http_client::{
     get_with_redirects, read_response_text_with_limit, shared_http_client,
     shared_proxied_http_client,
 };
-use asset_core::infrastructure::{InfraError, InfraResult};
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

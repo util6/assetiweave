@@ -249,7 +249,7 @@ jobs:
 
       - name: Check module boundaries
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true'
-        run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 pnpm check:boundaries
+        run: pnpm check:boundaries
 
       - name: Check plugin architecture guards
         if: needs.changes.outputs.run_rust == 'true' || needs.changes.outputs.run_rust_guards == 'true'

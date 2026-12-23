@@ -184,7 +184,8 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
     .await
     .expect("load full session id");
 
-    let short_session_id = asset_core::domain::system::conversation_id_fragment(&full_session_id);
+    let short_session_id =
+        asset_core::contracts::id_fragment::conversation_id_fragment(&full_session_id);
 
     // 1. Query by full session ID
     let outline = service
@@ -367,7 +368,7 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
 
     // 3. Test short-ID block detail retrieval from triad process
     let part_full_id = q_cmd.parts[0].id.clone();
-    let short_part_id = asset_core::domain::system::conversation_id_fragment(&part_full_id);
+    let short_part_id = asset_core::contracts::id_fragment::conversation_id_fragment(&part_full_id);
 
     let block_detail = service
         .get_conversation_block(crate::service::params::ConversationBlockGetParams {

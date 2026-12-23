@@ -9,8 +9,8 @@ use crate::domain::stream_id::{
 use crate::domain::ConversationRecordKind;
 use crate::store::three_tier::turn_io::load_session_turns_hydrated_sqlx;
 use crate::store::ConversationsMigrationHook;
-use asset_core::store::database::{connect_pool, MIGRATOR};
-use asset_core::store::{
+use asset_core::db::database::{connect_pool, MIGRATOR};
+use asset_core::db::{
     open_migrated_database_with_hooks, DatabasePoolProfile, SourceIdRebindHook, StoreError,
     StoreResult,
 };

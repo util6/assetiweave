@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap};
 use sqlx::{sqlite::SqliteRow, AssertSqlSafe, Row, Sqlite, SqlitePool};
 
 use crate::domain::{MemoryRecallTurnRef, MemoryRecordKind, MemoryScope};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use conversations::ConversationRecordKind;
 use conversations::{
     decode_turn_doc_row, decode_turn_qa_row, resolve_turn_id_by_key_sqlx, ThreeTierTables,

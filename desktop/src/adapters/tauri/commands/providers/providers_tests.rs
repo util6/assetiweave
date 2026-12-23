@@ -4,7 +4,7 @@
 //! the pure ADR-0017 stage wiring while custom-instance slug logic lives alongside
 //! `custom.rs` in `custom_tests.rs`.
 
-use crate::backend::infrastructure::tasks::{stages, PipelineDescriptor};
+use asset_core::tasks::{stages, PipelineDescriptor};
 
 #[test]
 fn provider_probe_pipeline_wires_two_compile_time_stages() {

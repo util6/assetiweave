@@ -5,10 +5,8 @@ use crate::domain::pricing::canonical_base_model;
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
 use crate::store::{upsert_auto_bindings_sqlx, AutoBindingInput, AutoBindingWriteMode};
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::tasks::{
-    stages, StageStatus, TaskActivity, TaskFailure, TaskStage,
-};
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::tasks::{stages, StageStatus, TaskActivity, TaskFailure, TaskStage};
 use serde_json::{json, Value};
 
 /// Whether the caller explicitly asked for a specific source or adapter.

@@ -3,12 +3,12 @@
 //! 负责模型价格在线同步、汇率维护、本地单价自定修改与价格状态查询。
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::conversations::{
+use asset_core::contracts::AppError;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::conversations::{
     ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
     ModelTagDefinitionDto, ModelTagUpsertInputDto,
 };
-use crate::backend::application::AppError;
-use crate::backend::application::AppResult as RuntimeAppResult;
 use asset_service::AppService;
 use tauri::State;
 
@@ -19,7 +19,7 @@ fn start_model_pricing_sync(
     >,
     force: bool,
     models: Option<Vec<String>>,
-) -> RuntimeAppResult<crate::backend::application::system::TaskView> {
+) -> RuntimeAppResult<asset_core::tasks::task_view::TaskView> {
     let handle = AppService::from_runtime(&runtime).start_model_pricing_sync(force, models)?;
     let task_runtime = background_tasks
         .task_runtime()
@@ -27,7 +27,9 @@ fn start_model_pricing_sync(
     let snapshot = task_runtime.get(handle.task_id()).ok_or_else(|| {
         AppError::NotFound(format!("background task not found: {}", handle.task_id()))
     })?;
-    Ok(crate::backend::application::system::TaskView::from_snapshot(&snapshot))
+    Ok(asset_core::tasks::task_view::TaskView::from_snapshot(
+        &snapshot,
+    ))
 }
 
 #[tauri::command]
@@ -35,7 +37,7 @@ pub(crate) fn update_model_pricing_catalog(
     state: State<'_, AppState>,
     force: Option<bool>,
     models: Option<Vec<String>>,
-) -> RuntimeAppResult<crate::backend::application::system::TaskView> {
+) -> RuntimeAppResult<asset_core::tasks::task_view::TaskView> {
     start_model_pricing_sync(
         state.runtime.clone(),
         state.background_tasks.clone(),
@@ -93,7 +95,7 @@ pub(crate) async fn reset_model_pricing_catalog_source(
 #[tauri::command]
 pub(crate) fn get_model_pricing_sync_task(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<Option<crate::backend::application::system::TaskView>> {
+) -> RuntimeAppResult<Option<asset_core::tasks::task_view::TaskView>> {
     let tenant_id = "default".to_string();
     let task_runtime = state
         .background_tasks
@@ -102,14 +104,14 @@ pub(crate) fn get_model_pricing_sync_task(
     Ok(task_runtime
         .list_for_tenant(
             &tenant_id,
-            crate::backend::infrastructure::tasks::TaskFilter {
-                kind: Some(crate::backend::infrastructure::tasks::TaskKind::ModelPricingSync),
+            asset_core::tasks::TaskFilter {
+                kind: Some(asset_core::tasks::TaskKind::ModelPricingSync),
                 ..Default::default()
             },
         )
         .into_iter()
         .max_by(|left, right| left.started_at.cmp(&right.started_at))
-        .map(|snapshot| crate::backend::application::system::TaskView::from_snapshot(&snapshot)))
+        .map(|snapshot| asset_core::tasks::task_view::TaskView::from_snapshot(&snapshot)))
 }
 
 #[tauri::command]

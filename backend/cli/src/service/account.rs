@@ -2,7 +2,7 @@ use crate::args::account::AccountListArgs;
 use crate::error::CliError;
 use crate::view_models::{AccountListItemViewModel, AccountVerifyViewModel};
 use anyhow::{Context, Result};
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 use asset_service::accounts::params::{AccountListParams, AccountVerifyParams};
 use asset_service::AppService;
 

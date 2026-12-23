@@ -1,19 +1,17 @@
+use crate::agents::{bindings_view, resolve_binding, AiBusinessBindingsView, ResolvedAiBinding};
+use crate::agents::{AgentConnectionCheckRequest, AgentModelsRequest};
 use crate::AppService;
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary, AiBusinessSlot,
     ModelDescriptor,
 };
-use asset_core::application::agents::ai_bindings::{
-    bindings_view, resolve_binding, AiBusinessBindingsView, ResolvedAiBinding,
-};
-use asset_core::application::agents::{AgentConnectionCheckRequest, AgentModelsRequest};
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::agents::{
+use agent_engine::domain::{
     AgentCatalogEntry, AgentConnectionCheckMode, AgentId, DeclaredAgentCapabilities,
 };
-use asset_core::infrastructure::agent_execution::{
+use agent_engine::infrastructure::agent_execution::{
     AgentConnectionResult, AgentModelOption, AgentModelsResult,
 };
+use asset_core::contracts::{AppError, AppResult};
 
 fn parse_agent_id(value: String) -> AppResult<AgentId> {
     match AgentId::parse(value) {
@@ -92,7 +90,7 @@ impl AppService {
     /// Reads the full「AI 业务绑定」view: four slots, their declared capability gates, the
     /// persisted binding, and every control-plane instance with its slot-specific verdict.
     pub async fn ai_business_bindings(&self) -> AppResult<AiBusinessBindingsView> {
-        let settings = asset_core::infrastructure::app_settings::BackendSettings::from_value(
+        let settings = asset_core::runtime::app_settings::BackendSettings::from_value(
             &self.app_settings_value(),
         )?;
         let candidates = self.agent_execution_port.list_binding_candidates().await;
@@ -119,7 +117,7 @@ impl AppService {
         slot: AiBusinessSlot,
         port: &dyn agent_contracts::AgentExecutionPort,
     ) -> AppResult<ResolvedAiBinding> {
-        let settings = asset_core::infrastructure::app_settings::BackendSettings::from_value(
+        let settings = asset_core::runtime::app_settings::BackendSettings::from_value(
             &self.app_settings_value(),
         )?;
         let candidates = port.list_binding_candidates().await;

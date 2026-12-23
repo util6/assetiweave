@@ -55,7 +55,7 @@ fn parent_breadcrumb(hit: &asset_service::conversations::ConversationSearchHit) 
     let Some(parent_id) = hit.parent_session_id.as_deref() else {
         return "—".to_string();
     };
-    let short = asset_core::domain::conversation_id_fragment(parent_id);
+    let short = asset_core::contracts::id_fragment::conversation_id_fragment(parent_id);
     match hit.parent_turn_index {
         Some(index) => format!("{short}#T{index}"),
         None => short,

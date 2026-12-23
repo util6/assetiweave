@@ -115,7 +115,7 @@ fn publisher_scoped_package_ids_are_safe_path_segments() {
 
 #[test]
 fn kernel_package_inspection_preserves_fixture_package_identity() {
-    use asset_core::infrastructure::extensions::DomainPackageSystem;
+    use asset_core::extensions::DomainPackageSystem;
 
     let root =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/codex");
@@ -131,11 +131,11 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
         .expect("inspect fixed conversation adapter package");
     assert_eq!(
         ConversationAdapterPackageSystem.kind(),
-        asset_core::infrastructure::extensions::PackageKind::ConversationAdapter
+        asset_core::extensions::PackageKind::ConversationAdapter
     );
     assert_eq!(
         inspected.identity.kind,
-        asset_core::infrastructure::extensions::PackageKind::ConversationAdapter
+        asset_core::extensions::PackageKind::ConversationAdapter
     );
     assert_eq!(
         inspected.identity.package_id,
@@ -148,13 +148,13 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
     assert_eq!(inspected.compatibility.protocol_version, 1);
     assert_eq!(
         inspected.invocation.kind,
-        asset_core::infrastructure::extensions::RuntimeProgramKind::Node
+        asset_core::extensions::RuntimeProgramKind::Node
     );
     assert_eq!(inspected.invocation.entry, "adapter.mjs");
     assert_eq!(inspected.invocation.version_req.as_deref(), Some(">=20"));
     assert_eq!(
         inspected.availability_probe.kind,
-        asset_core::infrastructure::extensions::ProbeKind::Availability
+        asset_core::extensions::ProbeKind::Availability
     );
     assert_eq!(inspected.availability_probe.args, vec!["--version"]);
     assert!(inspected.model_discovery_probe.is_none());

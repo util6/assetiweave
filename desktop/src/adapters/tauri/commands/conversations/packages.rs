@@ -7,9 +7,13 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{
     BackgroundTaskRegistry, BackgroundTaskStatus, ConversationScriptInstallTaskSnapshot,
 };
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::{
-    AppError, ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,
+use asset_core::contracts::AppError;
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::tasks::TaskContext;
+use asset_service::conversations::ConversationAdapterPackageChangeAction;
+use asset_service::conversations::{
+    ConversationAdapterCatalogRefreshParams, ConversationAdapterLocalRegisterParams,
     ConversationAdapterPackageCatalogParams, ConversationAdapterPackageChangeParams,
     ConversationAdapterPackageInspectParams, ConversationAdapterPackageInstallParams,
     ConversationAdapterPackageReleaseListParams, ConversationAdapterPackageUninstallParams,
@@ -17,8 +21,6 @@ use crate::backend::application::{
     ConversationAdapterPackageVersionChangeParams, ConversationScriptCatalogParams,
     ConversationScriptInstallParams,
 };
-use crate::backend::domain::{AppErrorView, ConversationAdapterPackageChangeAction};
-use crate::backend::infrastructure::tasks::TaskContext;
 
 fn emit_conversation_script_install_task(
     app: &AppHandle,
@@ -104,7 +106,7 @@ where
 pub(crate) async fn list_conversation_script_catalog(
     state: State<'_, AppState>,
     params: ConversationScriptCatalogParams,
-) -> RuntimeAppResult<Vec<crate::backend::application::ConversationScriptCatalogEntry>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationScriptCatalogEntry>> {
     AppService::from_runtime(&state.runtime)
         .list_conversation_script_catalog(params)
         .await
@@ -124,7 +126,7 @@ pub(crate) async fn register_conversation_adapter_local(
 pub(crate) async fn inspect_conversation_adapter_package(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageInspectParams,
-) -> RuntimeAppResult<crate::backend::application::ConversationAdapterPackageInspection> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationAdapterPackageInspection> {
     AppService::from_runtime(&state.runtime)
         .inspect_conversation_adapter_package(params)
         .await
@@ -134,7 +136,7 @@ pub(crate) async fn inspect_conversation_adapter_package(
 pub(crate) async fn prepare_conversation_adapter_package_change(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageChangeParams,
-) -> RuntimeAppResult<crate::backend::application::ConversationAdapterPackageChangePreflight> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationAdapterPackageChangePreflight> {
     let mut preflight = AppService::from_runtime(&state.runtime)
         .prepare_conversation_adapter_package_change(params)
         .await?;
@@ -152,7 +154,7 @@ pub(crate) async fn prepare_conversation_adapter_package_change(
 pub(crate) async fn list_conversation_adapter_packages(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageCatalogParams,
-) -> RuntimeAppResult<Vec<crate::backend::application::ConversationAdapterPackageCatalogEntry>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationAdapterPackageCatalogEntry>> {
     AppService::from_runtime(&state.runtime)
         .list_conversation_adapter_packages(params)
         .await
@@ -162,7 +164,7 @@ pub(crate) async fn list_conversation_adapter_packages(
 pub(crate) async fn list_conversation_adapter_package_releases(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageReleaseListParams,
-) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationAdapterCatalogRelease>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationAdapterCatalogRelease>> {
     AppService::from_runtime(&state.runtime)
         .list_conversation_adapter_package_releases(params)
         .await
@@ -172,7 +174,7 @@ pub(crate) async fn list_conversation_adapter_package_releases(
 pub(crate) async fn list_installed_conversation_adapter_package_versions(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageVersionChangeParams,
-) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationAdapterPackageVersion>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationAdapterPackageVersion>> {
     AppService::from_runtime(&state.runtime)
         .list_installed_conversation_adapter_package_versions(params)
         .await
@@ -212,7 +214,7 @@ pub(crate) async fn delete_conversation_adapter_package_version(
 pub(crate) async fn refresh_conversation_adapter_catalogs(
     state: State<'_, AppState>,
     params: ConversationAdapterCatalogRefreshParams,
-) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationAdapterCatalogRelease>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationAdapterCatalogRelease>> {
     AppService::from_runtime(&state.runtime)
         .refresh_conversation_adapter_catalogs(params)
         .await
@@ -222,7 +224,7 @@ pub(crate) async fn refresh_conversation_adapter_catalogs(
 pub(crate) async fn check_conversation_adapter_package_updates(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageUpdateCheckParams,
-) -> RuntimeAppResult<Vec<crate::backend::application::ConversationAdapterPackageUpdateStatus>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationAdapterPackageUpdateStatus>> {
     AppService::from_runtime(&state.runtime)
         .check_conversation_adapter_package_updates(params)
         .await
@@ -232,7 +234,7 @@ pub(crate) async fn check_conversation_adapter_package_updates(
 pub(crate) async fn set_conversation_adapter_package_update_policy(
     state: State<'_, AppState>,
     params: ConversationAdapterPackageUpdatePolicyParams,
-) -> RuntimeAppResult<crate::backend::domain::ConversationAdapterPackage> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationAdapterPackage> {
     AppService::from_runtime(&state.runtime)
         .set_conversation_adapter_package_update_policy(params)
         .await

@@ -8,7 +8,7 @@ use crate::domain::model_tags::{
     ModelTagDefinitionDto,
 };
 use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
 
@@ -37,7 +37,7 @@ pub async fn delete_model_tag_sqlx(
         return Err(StoreError::Validation("tag_id cannot be empty".to_string()));
     }
 
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let existing_raw: Option<String> =
         sqlx::query_scalar("SELECT value FROM model_pricing_metadata WHERE key = ?")
             .bind(MODEL_TAGS_METADATA_KEY)

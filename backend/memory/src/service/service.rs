@@ -2,12 +2,13 @@ use super::memory_workflow_recent_project::legacy_project_slug_prefix;
 use crate::infra::storage::MemoryStorage;
 use crate::service::runtime::MemoryRuntime;
 use agent_contracts::{AgentExecutionPort, AiBusinessSlot};
-use asset_core::application::agents::{resolve_binding, ResolvedAiBinding};
-use asset_core::application::memory::generation_skill::GenerationSkillLibraryPort;
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
-use asset_core::domain::AppErrorView;
-use asset_core::infrastructure::runtime::{AgentsRuntime, KernelRuntime};
+use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
+use asset_core::contracts::agents::ai_bindings::{resolve_binding, ResolvedAiBinding};
+use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
+use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::runtime::KernelRuntime;
 use conversations::{
     ConversationOutline, ConversationOutlineParams, ConversationSearchParams,
     ConversationSearchResult, ConversationSessionListItem, ConversationSessionListParams,
@@ -122,7 +123,7 @@ impl MemoryService {
 
     pub(crate) fn backend_settings(
         &self,
-    ) -> AppResult<asset_core::infrastructure::app_settings::BackendSettings> {
+    ) -> AppResult<asset_core::runtime::app_settings::BackendSettings> {
         self.kernel.backend_settings().map_err(AppError::from)
     }
 
@@ -154,7 +155,7 @@ impl MemoryService {
         };
 
         if let Ok(memory_settings) = serde_json::from_value::<
-            asset_core::infrastructure::app_settings::MemorySettings,
+            asset_core::runtime::app_settings::MemorySettings,
         >(memory_val.clone())
         {
             memory_settings.validate_schedule()?;
@@ -162,7 +163,8 @@ impl MemoryService {
             if let Some(ref asset_id) = memory_settings.generation_skill_asset_id {
                 let trimmed = asset_id.trim();
                 if !trimmed.is_empty()
-                    && trimmed != asset_core::application::memory::generation_skill::MEMORY_GENERATION_SKILL_ID
+                    && trimmed
+                        != asset_core::contracts::generation_skill::MEMORY_GENERATION_SKILL_ID
                 {
                     self.generation_skills
                         .validate_generation_skill_asset_id(trimmed)

@@ -3,11 +3,12 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::domain::{RehydrateParams, RehydrateResult, Source};
-use crate::backend::infrastructure::tasks::{CancelOutcome, TaskFilter, TaskKind};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{CancelOutcome, TaskFilter, TaskKind};
+use asset_service::skills::*;
+use asset_service::skills::{RehydrateParams, RehydrateResult, Source};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -196,7 +197,7 @@ pub(crate) fn cancel_source_scan(
 pub(crate) async fn probe_source_path(
     state: State<'_, AppState>,
     path: String,
-) -> RuntimeAppResult<crate::backend::domain::SourceProbeResult> {
+) -> RuntimeAppResult<asset_service::skills::SourceProbeResult> {
     AppService::from_runtime(&state.runtime)
         .probe_source_path(&path)
         .await

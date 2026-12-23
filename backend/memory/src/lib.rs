@@ -50,7 +50,7 @@ pub use domain::{
     DEFAULT_PROJECTION_POLICY_VERSION, DEFAULT_SNAPSHOT_MEMORY_CONTRACT,
 };
 
-pub use asset_core::domain::MemorySkillBinding;
+pub use asset_core::contracts::MemorySkillBinding;
 
 pub use infra::{
     project_state_to_markdown, rank_documents, recent_state_to_markdown, sync_project_markdown,

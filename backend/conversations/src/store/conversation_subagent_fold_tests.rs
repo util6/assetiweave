@@ -318,7 +318,7 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     // 2. 经 #492 三层收敛后通过公开读写 API 验证父子会话完整可读。
     let database = crate::test_harness::open_migrated_database(
         &db_path,
-        asset_core::store::DatabasePoolProfile::ResidentHost,
+        asset_core::db::DatabasePoolProfile::ResidentHost,
     )
     .await
     .expect("converge db");
@@ -650,7 +650,7 @@ async fn session_starting_with_a_pseudo_turn_still_folds() {
 
     let database = crate::test_harness::open_migrated_database(
         &db_path,
-        asset_core::store::DatabasePoolProfile::ResidentHost,
+        asset_core::db::DatabasePoolProfile::ResidentHost,
     )
     .await
     .expect("converge db");

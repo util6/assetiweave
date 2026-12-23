@@ -1,9 +1,9 @@
 //! Adapters implementing the kernel ports consumed by memory/conversations.
 
 use crate::service::catalog::service::SkillsService;
-use asset_core::application::memory::generation_skill::GenerationSkillLibraryPort;
-use asset_core::domain::system::ports::SourceRootLookupPort;
-use asset_core::domain::AppErrorView;
+use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
+use asset_core::contracts::ports::SourceRootLookupPort;
+use asset_core::contracts::AppErrorView;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -37,22 +37,22 @@ impl SkillsGenerationLibrary {
 
 #[async_trait::async_trait]
 impl GenerationSkillLibraryPort for SkillsGenerationLibrary {
-    fn generation_system_skill_root(&self) -> asset_core::application::AppResult<PathBuf> {
+    fn generation_system_skill_root(&self) -> asset_core::contracts::AppResult<PathBuf> {
         self.skills.generation_system_skill_root()
     }
 
-    async fn generation_skill_backup_root(&self) -> asset_core::application::AppResult<PathBuf> {
+    async fn generation_skill_backup_root(&self) -> asset_core::contracts::AppResult<PathBuf> {
         self.skills.generation_skill_backup_root().await
     }
 
-    async fn refresh_generation_skill_sources(&self) -> asset_core::application::AppResult<()> {
+    async fn refresh_generation_skill_sources(&self) -> asset_core::contracts::AppResult<()> {
         self.skills.refresh_generation_skill_sources().await
     }
 
     async fn validate_generation_skill_asset_id(
         &self,
         asset_id: &str,
-    ) -> asset_core::application::AppResult<()> {
+    ) -> asset_core::contracts::AppResult<()> {
         self.skills
             .validate_generation_skill_asset(asset_id)
             .await

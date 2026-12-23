@@ -5,7 +5,7 @@ use crate::domain::{
     MemoryRecallSessionStatus, MemoryRecallStructuredOutput, MemoryRecallTurn,
     MemoryRecallTurnStatus,
 };
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 use super::sessions::SessionGateRow;
 
@@ -108,7 +108,7 @@ pub async fn create_memory_recall_turn_sqlx(
     turn: &MemoryRecallTurn,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let session = sqlx::query_as::<_, SessionGateRow>(
         "SELECT status, turn_count, active_turn_id FROM memory_recall_sessions WHERE id = ?1",
     )
@@ -180,7 +180,7 @@ pub async fn complete_memory_recall_turn_sqlx(
 ) -> StoreResult<()> {
     let output_json = serde_json::to_string(output).map_err(StoreError::external)?;
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let session_id: String =
         sqlx::query_scalar("SELECT session_id FROM memory_recall_turns WHERE id = ?1")
             .bind(turn_id)
@@ -222,7 +222,7 @@ pub async fn fail_memory_recall_turn_sqlx(
     error: &str,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let session_id: Option<String> =
         sqlx::query_scalar("SELECT session_id FROM memory_recall_turns WHERE id = ?1")
             .bind(turn_id)

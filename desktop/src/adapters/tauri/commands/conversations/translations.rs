@@ -5,17 +5,17 @@ use tauri::{AppHandle, Emitter, State};
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{AiExecutionTaskSnapshot, BackgroundTaskRegistry};
 use crate::adapters::tauri::commands::agents::AI_EXECUTION_TASK_UPDATED_EVENT;
-use crate::backend::application::conversations::card_translation::{
+use agent_engine::infrastructure::agent_execution::{
+    AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionPhase,
+    AiExecutionProgressSink, AiExecutionPurpose,
+};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::conversations::card_translation::{
     ActionAvailability, ConversationTranslationModelsResult, ConversationTranslationRequest,
     ConversationTranslationResult, PreparedConversationCardTranslation, PromptOptimizationRequest,
     PromptOptimizationResult,
 };
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::ConversationPartTranslationUpdateParams;
-use crate::backend::infrastructure::agent_execution::{
-    AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionPhase,
-    AiExecutionProgressSink, AiExecutionPurpose,
-};
+use asset_service::conversations::ConversationPartTranslationUpdateParams;
 
 pub(crate) trait AiExecutionTaskEmitter: Send + Sync {
     fn emit(&self, snapshot: &AiExecutionTaskSnapshot);
@@ -206,7 +206,7 @@ pub(crate) async fn list_conversation_translation_models(
 #[tauri::command]
 pub(crate) async fn list_ai_business_bindings(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<crate::backend::application::agents::AiBusinessBindingsView> {
+) -> RuntimeAppResult<asset_service::agents::AiBusinessBindingsView> {
     AppService::from_runtime(&state.runtime)
         .ai_business_bindings()
         .await

@@ -214,7 +214,7 @@ impl ConversationsService {
             ));
         }
 
-        let package_dir = asset_core::infrastructure::path_utils::expand_path(&params.package_dir)?;
+        let package_dir = asset_core::host::path_utils::expand_path(&params.package_dir)?;
         let validation =
             crate::infra::conversations::validate_conversation_adapter_package_dir(&package_dir)
                 .map_err(AppError::external)?;
@@ -301,7 +301,7 @@ impl ConversationsService {
                         .to_string(),
                 )
             })?;
-            let expanded = asset_core::infrastructure::path_utils::expand_path(&raw)?;
+            let expanded = asset_core::host::path_utils::expand_path(&raw)?;
             let resolved_dir = if expanded.is_file() {
                 expanded
                     .parent()
@@ -432,8 +432,7 @@ impl ConversationsService {
                         .map(|version| version.install_dir),
                 );
                 for install_dir in install_dirs {
-                    let install_dir =
-                        asset_core::infrastructure::path_utils::expand_path(&install_dir)?;
+                    let install_dir = asset_core::host::path_utils::expand_path(&install_dir)?;
                     if !install_dir.exists() {
                         continue;
                     }
@@ -454,14 +453,14 @@ impl ConversationsService {
             .or(adapter_id);
         let mut task_conflicts = Vec::new();
         if let Some(adapter_id) = resolved_adapter_id.as_deref() {
-            let running_tasks =
-                self.kernel
-                    .task_runtime()
-                    .list(asset_core::infrastructure::tasks::TaskFilter {
-                        kind: Some(asset_core::infrastructure::tasks::TaskKind::ConversationSync),
-                        active_only: true,
-                        ..Default::default()
-                    });
+            let running_tasks = self
+                .kernel
+                .task_runtime()
+                .list(asset_core::tasks::TaskFilter {
+                    kind: Some(asset_core::tasks::TaskKind::ConversationSync),
+                    active_only: true,
+                    ..Default::default()
+                });
             let is_running = running_tasks.iter().any(|task| {
                 task.stages.is_empty()
                     || task
@@ -583,7 +582,7 @@ fn resolve_developer_workspace_dirs(
 /// the managed directory, so a checkout-relative name can never silently point
 /// at unrelated files.
 fn resolve_workspace_target(raw: &str, managed_root: &Path) -> AppResult<PathBuf> {
-    let expanded = asset_core::infrastructure::path_utils::expand_path(raw)?;
+    let expanded = asset_core::host::path_utils::expand_path(raw)?;
     if expanded.is_file() {
         return expanded.parent().map(Path::to_path_buf).ok_or_else(|| {
             AppError::Validation("adapter manifest has no parent directory".to_string())

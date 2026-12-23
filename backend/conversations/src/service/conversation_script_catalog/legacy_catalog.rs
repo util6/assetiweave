@@ -29,7 +29,7 @@ pub fn load_conversation_script_catalog(
              use the Catalog v2 market instead"
         )));
     }
-    let path = asset_core::infrastructure::path_utils::expand_path(&url)?;
+    let path = asset_core::host::path_utils::expand_path(&url)?;
     let text = fs::read_to_string(&path)
         .map_err(|error| format!("read conversation adapter package catalog failed: {error}"))
         .map_err(AppError::external)?;
@@ -203,7 +203,7 @@ pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enableme
             );
             let display_install_path = install_path
                 .as_deref()
-                .map(asset_core::infrastructure::path_utils::display_path_or_original);
+                .map(asset_core::host::path_utils::display_path_or_original);
             let display_manifest_path = conversation_catalog_manifest_path(
                 installed_package.as_ref(),
                 installed_adapter.as_ref(),
@@ -211,7 +211,7 @@ pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enableme
                 item.manifest_file.as_deref(),
             )
             .as_deref()
-            .map(asset_core::infrastructure::path_utils::display_path_or_original);
+            .map(asset_core::host::path_utils::display_path_or_original);
             let enabled = if installed {
                 enablement.map_or_else(
                     || {
@@ -367,16 +367,12 @@ pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enableme
             install_source,
             update_status: market.status,
             install_path: Some(package.install_dir.clone()),
-            display_install_path: Some(
-                asset_core::infrastructure::path_utils::display_path_or_original(
-                    &package.install_dir,
-                ),
-            ),
-            display_manifest_path: Some(
-                asset_core::infrastructure::path_utils::display_path_or_original(
-                    &package.adapter_manifest_path,
-                ),
-            ),
+            display_install_path: Some(asset_core::host::path_utils::display_path_or_original(
+                &package.install_dir,
+            )),
+            display_manifest_path: Some(asset_core::host::path_utils::display_path_or_original(
+                &package.adapter_manifest_path,
+            )),
             error_message: package.error_message.clone(),
             installed_package: Some(package.clone()),
             installed_adapter: adapter,
@@ -404,11 +400,11 @@ pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enableme
             .map(|path| path.to_string_lossy().to_string());
         let display_install_path = install_path
             .as_deref()
-            .map(asset_core::infrastructure::path_utils::display_path_or_original);
+            .map(asset_core::host::path_utils::display_path_or_original);
         let display_manifest_path = adapter
             .manifest_path
             .as_deref()
-            .map(asset_core::infrastructure::path_utils::display_path_or_original);
+            .map(asset_core::host::path_utils::display_path_or_original);
         let enabled = enablement.map_or(adapter.enabled, |decl| {
             decl.is_plugin_or_adapter_enabled(None, Some(&adapter.id))
         });

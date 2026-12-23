@@ -17,7 +17,7 @@ use crate::domain::{
     ConversationSessionDetail, SubagentDispatchAnchor, SubagentSessionLink,
     SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 /// L1 zero-cold-doc session outline path (#492): reads ONLY hot `*_sessions` +
 /// `*_turns` + warm `*_turn_qa` (never opens or decompresses `*_turn_docs`).
@@ -43,10 +43,9 @@ pub(super) async fn build_session_outline_qa_only(
     )
     .await
     .unwrap_or_default();
-    let session_short_id = sess_short_map
-        .get(&session.id)
-        .cloned()
-        .unwrap_or_else(|| asset_core::domain::system::conversation_id_fragment(&session.id));
+    let session_short_id = sess_short_map.get(&session.id).cloned().unwrap_or_else(|| {
+        asset_core::contracts::id_fragment::conversation_id_fragment(&session.id)
+    });
     let turn_ids: Vec<String> = qa_turns
         .iter()
         .map(|t| t.canonical_turn_id.clone())
@@ -102,7 +101,9 @@ pub(super) async fn build_session_outline_qa_only(
                 .get(&t.canonical_turn_id)
                 .cloned()
                 .unwrap_or_else(|| {
-                    asset_core::domain::system::conversation_id_fragment(&t.canonical_turn_id)
+                    asset_core::contracts::id_fragment::conversation_id_fragment(
+                        &t.canonical_turn_id,
+                    )
                 });
             QaPendingTurn {
                 turn_index: t.turn_index,
@@ -169,7 +170,9 @@ pub(super) async fn build_session_outline_qa_only(
                         Some(budget_chars) => item.raw_answer.map(|ans| {
                             let short_card = item.answer_card_full_id.as_deref().map(|full| {
                                 card_short_map.get(full).cloned().unwrap_or_else(|| {
-                                    asset_core::domain::system::conversation_card_id_fragment(full)
+                                    asset_core::contracts::id_fragment::conversation_card_id_fragment(
+                                        full,
+                                    )
                                 })
                             });
                             truncate_answer_adaptive(
@@ -250,7 +253,7 @@ pub(super) async fn build_turn_outline(
         .get(&detail.session.id)
         .cloned()
         .unwrap_or_else(|| {
-            asset_core::domain::system::conversation_id_fragment(&detail.session.id)
+            asset_core::contracts::id_fragment::conversation_id_fragment(&detail.session.id)
         });
 
     let layer_spec = if let Some(layer_id) = layer {
@@ -272,7 +275,8 @@ pub(super) async fn build_turn_outline(
     let clean_target = target_turn_id.trim();
     let target_idx = turns_with_details.iter().position(|detail| {
         detail.turn.id == clean_target
-            || asset_core::domain::system::conversation_id_fragment(&detail.turn.id) == clean_target
+            || asset_core::contracts::id_fragment::conversation_id_fragment(&detail.turn.id)
+                == clean_target
     });
 
     let target_pos = target_idx.ok_or_else(|| {
@@ -293,7 +297,7 @@ pub(super) async fn build_turn_outline(
     let turn_short_id = turn_short_map
         .get(&turn.id)
         .cloned()
-        .unwrap_or_else(|| asset_core::domain::system::conversation_id_fragment(&turn.id));
+        .unwrap_or_else(|| asset_core::contracts::id_fragment::conversation_id_fragment(&turn.id));
     let cards = collect_turn_cards(turn_detail, &turn.id);
     let all_card_ids: Vec<String> = cards.iter().map(|c| c.node_id.clone()).collect();
     let card_short_map = crate::store::resolve_unique_card_short_ids_sqlx(pool, &all_card_ids)
@@ -324,7 +328,9 @@ pub(super) async fn build_turn_outline(
                     .get(&card.node_id)
                     .cloned()
                     .unwrap_or_else(|| {
-                        asset_core::domain::system::conversation_card_id_fragment(&card.node_id)
+                        asset_core::contracts::id_fragment::conversation_card_id_fragment(
+                            &card.node_id,
+                        )
                     }),
                 kind: card.node_type,
                 label,
@@ -346,7 +352,9 @@ pub(super) async fn build_turn_outline(
                     .get(&card.node_id)
                     .cloned()
                     .unwrap_or_else(|| {
-                        asset_core::domain::system::conversation_card_id_fragment(&card.node_id)
+                        asset_core::contracts::id_fragment::conversation_card_id_fragment(
+                            &card.node_id,
+                        )
                     }),
                 kind: card.node_type,
                 label: card
@@ -411,7 +419,7 @@ pub(super) async fn build_card_outline(
         .get(&detail.session.id)
         .cloned()
         .unwrap_or_else(|| {
-            asset_core::domain::system::conversation_id_fragment(&detail.session.id)
+            asset_core::contracts::id_fragment::conversation_id_fragment(&detail.session.id)
         });
     let clean_card_id = target_card_id.trim();
 
@@ -427,9 +435,9 @@ pub(super) async fn build_card_outline(
         for (card_idx, card) in cards.iter().enumerate() {
             let matches = card.node_id == clean_card_id
                 || card.part_id == clean_card_id
-                || asset_core::domain::system::conversation_id_fragment(&card.node_id)
+                || asset_core::contracts::id_fragment::conversation_id_fragment(&card.node_id)
                     == clean_card_id
-                || asset_core::domain::system::conversation_id_fragment(&card.part_id)
+                || asset_core::contracts::id_fragment::conversation_id_fragment(&card.part_id)
                     == clean_card_id;
             if matches {
                 found_location = Some((turn_idx, card_idx, (*detail).clone(), cards.clone()));
@@ -454,7 +462,7 @@ pub(super) async fn build_card_outline(
     let turn_short_id = turn_short_map
         .get(&turn.id)
         .cloned()
-        .unwrap_or_else(|| asset_core::domain::system::conversation_id_fragment(&turn.id));
+        .unwrap_or_else(|| asset_core::contracts::id_fragment::conversation_id_fragment(&turn.id));
 
     let start_idx = card_pos.saturating_sub(1);
     let end_idx = (card_pos + 2).min(cards.len());
@@ -472,7 +480,9 @@ pub(super) async fn build_card_outline(
             .get(&target_node.node_id)
             .cloned()
             .unwrap_or_else(|| {
-                asset_core::domain::system::conversation_card_id_fragment(&target_node.node_id)
+                asset_core::contracts::id_fragment::conversation_card_id_fragment(
+                    &target_node.node_id,
+                )
             }),
         order: card_pos + 1,
         kind: target_node.node_type.clone(),
@@ -493,7 +503,9 @@ pub(super) async fn build_card_outline(
                     .get(&node.node_id)
                     .cloned()
                     .unwrap_or_else(|| {
-                        asset_core::domain::system::conversation_card_id_fragment(&node.node_id)
+                        asset_core::contracts::id_fragment::conversation_card_id_fragment(
+                            &node.node_id,
+                        )
                     }),
                 kind: node.node_type.clone(),
                 label: node.command_label.clone(),

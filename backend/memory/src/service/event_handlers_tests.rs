@@ -1,6 +1,6 @@
 use super::*;
-use asset_core::domain::system::DomainEvent;
-use asset_core::domain::system::OutboxRecord;
+use asset_core::events::DomainEvent;
+use asset_core::events::OutboxRecord;
 
 #[test]
 fn session_memory_consumer_declares_initial_position() {

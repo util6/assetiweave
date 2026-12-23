@@ -2,7 +2,7 @@ use super::memory_recall_workflow::{
     MAX_RECALL_ANSWER_CHARS, MAX_RECALL_QUERY_CHARS, MAX_RECALL_REFERENCES, RECALL_SOURCE_ID,
 };
 use crate::service::prelude::*;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use sha2::{Digest, Sha256};
 
 pub fn build_recall_prompt(session: &MemoryRecallSession, turn: &MemoryRecallTurn) -> String {

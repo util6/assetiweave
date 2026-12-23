@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::{ConversationSourceKind, ConversationStream};
-use asset_core::store::Database;
+use asset_core::db::Database;
 use uuid::Uuid;
 
 #[tokio::test]

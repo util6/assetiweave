@@ -9,7 +9,7 @@ fn test_watermarks_ledger_new_and_monotonic_advance() {
     let session_uuid = "a1b2c3d4-e5f6-7890-abcd-111122223333";
     ledger.set_watermark(session_uuid, 3, Some("my-repo".to_string()), true);
 
-    let short_id = asset_core::domain::conversation_id_fragment(session_uuid);
+    let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(session_uuid);
     assert_eq!(short_id, "11112222");
 
     assert_eq!(ledger.get_watermark(session_uuid), Some(3));
@@ -104,11 +104,11 @@ fn test_watermarks_ledger_persists_full_session_id_and_isolates_short_id_collisi
     let sess_unseen = format!("conversation-session-11112222{}", "c".repeat(56));
 
     assert_eq!(
-        asset_core::domain::conversation_id_fragment(&sess_a),
+        asset_core::contracts::id_fragment::conversation_id_fragment(&sess_a),
         "11112222"
     );
     assert_eq!(
-        asset_core::domain::conversation_id_fragment(&sess_b),
+        asset_core::contracts::id_fragment::conversation_id_fragment(&sess_b),
         "11112222"
     );
 

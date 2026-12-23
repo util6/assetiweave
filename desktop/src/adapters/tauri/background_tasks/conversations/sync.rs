@@ -4,11 +4,9 @@ use super::super::BackgroundTaskRegistry;
 use super::super::{
     background_task_status, runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
 };
-use crate::backend::{
-    application::{AppResult, ConversationSyncMode, ConversationSyncParams},
-    domain::AppErrorView,
-    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
-};
+use asset_core::contracts::{AppErrorView, AppResult};
+use asset_core::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState};
+use asset_service::conversations::{ConversationSyncMode, ConversationSyncParams};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -76,7 +74,7 @@ impl ConversationSyncScope {
         match record_kind {
             "session" | "sessions" | "conversation" | "conversations" => Ok(Self::Session),
             "web" | "web-record" | "web_record" | "web-records" | "web_records" => Ok(Self::Web),
-            _ => Err(crate::backend::application::AppError::Validation(format!(
+            _ => Err(asset_core::contracts::AppError::Validation(format!(
                 "unsupported conversation record kind: {record_kind}"
             ))),
         }

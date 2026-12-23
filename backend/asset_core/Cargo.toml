@@ -20,7 +20,6 @@ test-support = []
 
 [dependencies]
 agent_contracts = { path = "../agent_contracts" }
-agent_engine = { path = "../agent_engine" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"
 async-trait = "0.1"
@@ -52,15 +51,9 @@ process-wrap = { version = "=10.0.0", features = ["tokio1"] }
 which = "=8.0.6"
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 [dev-dependencies]
-# Test-only edge for `tests/providers_live_verify.rs` (issue 388): the real provider
-# control plane lives in `agent_providers`, so the business-level end-to-end gate can
-# drive `AppService::translate_conversation_card` / `optimize_prompt` through the real
-# execution bridge instead of a double. Production code in this crate never links it.
-agent_providers = { path = "../agent_providers" }
 # Self dev-dependency activates `test-support` only for this crate's unit /
 # integration test builds; plain library and release builds never enable it.
 asset_core = { path = ".", features = ["test-support"] }
-asset_service = { path = "../asset_service", features = ["test-support"] }
 tempfile = "3"
 flate2 = "1"
 

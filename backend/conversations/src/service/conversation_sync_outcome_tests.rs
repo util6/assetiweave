@@ -1,8 +1,6 @@
 use super::*;
 use crate::domain::{ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState};
-use asset_core::infrastructure::tasks::{
-    ExternalRegistrationOutcome, TaskKind, TaskRuntime, TaskSpec,
-};
+use asset_core::tasks::{ExternalRegistrationOutcome, TaskKind, TaskRuntime, TaskSpec};
 use plugin_manager::EnabledPlugins;
 use std::collections::BTreeMap;
 

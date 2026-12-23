@@ -489,7 +489,7 @@ async fn conversation_data_rollback_previews_requires_confirmation_and_restores_
         .await
         .expect("open rollback service");
 
-    asset_core::store::checkpoint_database_wal_sqlx(service.db.pool())
+    asset_core::db::checkpoint_database_wal_sqlx(service.db.pool())
         .await
         .expect("checkpoint database before backup");
     fs::copy(&db_path, &backup_path).expect("copy rollback fixture backup");
@@ -1176,16 +1176,14 @@ esac
             .unwrap();
 
     let task_runtime = service.runtime.task_runtime();
-    let spec = asset_core::infrastructure::tasks::TaskSpec::new(
-        asset_core::infrastructure::tasks::TaskKind::ConversationSync,
-        None,
-    )
-    .with_tenant_id("default");
+    let spec =
+        asset_core::tasks::TaskSpec::new(asset_core::tasks::TaskKind::ConversationSync, None)
+            .with_tenant_id("default");
     let outcome = task_runtime.register_external(spec).unwrap();
     let task_id = match outcome {
-        asset_core::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
-        asset_core::infrastructure::tasks::ExternalRegistrationOutcome::Existing(s) => s.task_id,
-        asset_core::infrastructure::tasks::ExternalRegistrationOutcome::Conflict(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Existing(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Conflict(s) => s.task_id,
     };
     let cancellation = task_runtime.cancellation_token(&task_id).unwrap();
 
@@ -1220,23 +1218,20 @@ esac
         .collect::<Vec<_>>();
     assert_eq!(adapter_stages.len(), 3);
     for stage in adapter_stages {
-        assert_eq!(
-            stage.status,
-            asset_core::infrastructure::tasks::StageStatus::Succeeded
-        );
+        assert_eq!(stage.status, asset_core::tasks::StageStatus::Succeeded);
     }
     let price_stage = snapshot
         .stages
         .iter()
-        .find(|stage| stage.id == asset_core::infrastructure::tasks::stages::PRICE_USAGE_MODELS)
+        .find(|stage| stage.id == asset_core::tasks::stages::PRICE_USAGE_MODELS)
         .expect("pricing stage is declared");
     assert_eq!(
         price_stage.status,
-        asset_core::infrastructure::tasks::StageStatus::Succeeded
+        asset_core::tasks::StageStatus::Succeeded
     );
     assert_eq!(
         snapshot.outcome,
-        Some(asset_core::infrastructure::tasks::TaskOutcome::Success)
+        Some(asset_core::tasks::TaskOutcome::Success)
     );
     assert!(progress_events
         .iter()
@@ -1564,16 +1559,14 @@ esac
         .unwrap();
 
     let task_runtime = service.runtime.task_runtime();
-    let spec = asset_core::infrastructure::tasks::TaskSpec::new(
-        asset_core::infrastructure::tasks::TaskKind::ConversationSync,
-        None,
-    )
-    .with_tenant_id("default");
+    let spec =
+        asset_core::tasks::TaskSpec::new(asset_core::tasks::TaskKind::ConversationSync, None)
+            .with_tenant_id("default");
     let outcome = task_runtime.register_external(spec).unwrap();
     let task_id = match outcome {
-        asset_core::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
-        asset_core::infrastructure::tasks::ExternalRegistrationOutcome::Existing(s) => s.task_id,
-        asset_core::infrastructure::tasks::ExternalRegistrationOutcome::Conflict(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Existing(s) => s.task_id,
+        asset_core::tasks::ExternalRegistrationOutcome::Conflict(s) => s.task_id,
     };
     let cancellation = task_runtime.cancellation_token(&task_id).unwrap();
 
@@ -1596,7 +1589,7 @@ esac
     let snapshot = task_runtime.get(&task_id).unwrap();
     assert_eq!(
         snapshot.outcome,
-        Some(asset_core::infrastructure::tasks::TaskOutcome::PartialSuccess)
+        Some(asset_core::tasks::TaskOutcome::PartialSuccess)
     );
 
     let sync_stage = snapshot
@@ -1606,7 +1599,7 @@ esac
         .expect("sync stage exists");
     assert_eq!(
         sync_stage.status,
-        asset_core::infrastructure::tasks::StageStatus::PartialSuccess
+        asset_core::tasks::StageStatus::PartialSuccess
     );
     assert!(
         !sync_stage.failures.is_empty(),
@@ -2214,7 +2207,7 @@ async fn append_three_tier_parts_fixture(
         .as_ref()
         .map(|row| decode_turn_doc_row(row).expect("decode turn doc"))
         .unwrap_or_default();
-    let mut tx = asset_core::store::begin_immediate(pool)
+    let mut tx = asset_core::db::begin_immediate(pool)
         .await
         .expect("begin tx");
     for part in extras {
@@ -2628,7 +2621,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
     .expect("validate adapter");
     let legacy_hash = validation.executable_hash.clone().expect("executable hash");
     {
-        let database = asset_core::store::Database::open_async(&db_path)
+        let database = asset_core::db::Database::open_async(&db_path)
             .await
             .expect("open raw database");
         let adapter = ConversationAdapter {
@@ -3011,8 +3004,9 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
         Some(&1)
     );
 
-    let session_fragment =
-        asset_core::domain::system::conversation_id_fragment(&result.hits[0].session.session.id);
+    let session_fragment = asset_core::contracts::id_fragment::conversation_id_fragment(
+        &result.hits[0].session.session.id,
+    );
     let id_result = service
         .search_conversation_records(ConversationSearchParams {
             record_kind: Some("session".to_string()),

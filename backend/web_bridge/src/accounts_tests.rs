@@ -6,7 +6,7 @@ use crate::test_support::{
     create_companion_account, open_test_bridge, register_enabled_web_adapter, TEST_SITE_ID,
 };
 use ::accounts::{AccountAuthType, AccountDomain, AccountSetEnabledParams, AccountStatus};
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 
 #[tokio::test]
 async fn create_companion_account_writes_all_three_rows_and_bumps_accounts_exactly_once() {

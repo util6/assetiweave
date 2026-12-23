@@ -6,8 +6,8 @@ use agent_contracts::{
     ProviderInstanceId,
 };
 
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::agent_execution::AiExecutionError;
+use agent_engine::infrastructure::agent_execution::AiExecutionError;
+use asset_core::contracts::{AppError, AppResult};
 
 use super::types::{
     validate_translation_prompt, ActionAvailability, ConversationTranslationModelsResult,
@@ -193,7 +193,7 @@ pub fn app_error_from_ai(error: AiExecutionError) -> AppError {
 
 #[allow(dead_code)]
 pub fn parse_model_lines(bytes: &[u8]) -> Vec<String> {
-    asset_core::infrastructure::agent_execution::parse_model_descriptors_from_bytes(bytes)
+    agent_engine::infrastructure::agent_execution::parse_model_descriptors_from_bytes(bytes)
         .into_iter()
         .map(|descriptor| descriptor.slug)
         .collect()

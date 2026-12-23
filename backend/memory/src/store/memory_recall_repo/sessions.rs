@@ -1,7 +1,7 @@
 use sqlx::SqlitePool;
 
 use crate::domain::{MemoryRecallSession, MemoryRecallSessionStatus};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 use super::turns::load_memory_recall_turns_sqlx;
 

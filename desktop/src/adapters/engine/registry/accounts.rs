@@ -167,7 +167,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| crate::backend::application::AppResult::Ok(service.generate_local_web_bridge_pairing_code()),
+        Service => |service, _params| asset_core::contracts::AppResult::Ok(service.generate_local_web_bridge_pairing_code()),
         &[],
         None,
         since: "0.7.0", deprecated: false

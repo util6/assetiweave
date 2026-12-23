@@ -1,7 +1,7 @@
 use super::*;
 
 fn domain_error(code: &str, message: &str, details: Option<serde_json::Value>) -> anyhow::Error {
-    let app = asset_core::application::AppError::Domain {
+    let app = asset_core::contracts::AppError::Domain {
         code: code.to_string(),
         message: message.to_string(),
         retryable: false,
@@ -84,7 +84,7 @@ fn test_from_anyhow_passes_through_unmapped_domain_codes() {
 
 #[test]
 fn test_from_anyhow_scopes_validation_hint_by_domain_message() {
-    let adapter_err: anyhow::Error = asset_core::application::AppError::Validation(
+    let adapter_err: anyhow::Error = asset_core::contracts::AppError::Validation(
         "unknown conversation adapter id: bad".to_string(),
     )
     .into();
@@ -96,7 +96,7 @@ fn test_from_anyhow_scopes_validation_hint_by_domain_message() {
         .is_some_and(|hint| hint.contains("conversation adapter list")));
 
     let skill_err: anyhow::Error =
-        asset_core::application::AppError::Validation("asset group is disabled: Core".to_string())
+        asset_core::contracts::AppError::Validation("asset group is disabled: Core".to_string())
             .into();
     let mapped_skill = CliError::from_anyhow(&skill_err);
     assert_eq!(mapped_skill.code, "INVALID_PARAMETER");

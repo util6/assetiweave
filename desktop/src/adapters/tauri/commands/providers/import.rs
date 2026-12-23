@@ -24,9 +24,9 @@ use tauri::State;
 use super::instances::ProviderInstanceView;
 use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::tasks::{
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::{
     stages, task_context::TaskContext, InfraError, PipelineDescriptor, TaskKind, TaskOutput,
     TaskSpec,
 };

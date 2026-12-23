@@ -62,7 +62,7 @@ pub fn sync_developer_workspaces(
                 continue;
             }
             let staged_dir = transfer_root.join(&adapter_id);
-            asset_core::infrastructure::filesystem::copy_dir(source, &staged_dir)?;
+            asset_core::host::filesystem::copy_dir(source, &staged_dir)?;
             staged.push((adapter_id, staged_dir));
         }
 

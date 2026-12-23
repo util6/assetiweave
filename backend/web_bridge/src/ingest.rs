@@ -14,8 +14,8 @@ use super::protocol::{IngestRequest, IngestResponse};
 use super::service::WebBridgeService;
 use ::accounts::AccountStatus;
 use ::conversations::{ConversationStream, NormalizedConversationSession};
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::StateDomain;
+use asset_core::contracts::StateDomain;
+use asset_core::contracts::{AppError, AppResult};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -113,8 +113,8 @@ impl WebBridgeService {
     }
 
     fn resolve_snapshot_dir(&self, source: &ConversationStream) -> AppResult<PathBuf> {
-        let expanded = asset_core::infrastructure::path_utils::expand_path(&source.location)
-            .map_err(AppError::Infra)?;
+        let expanded =
+            asset_core::host::path_utils::expand_path(&source.location).map_err(AppError::Infra)?;
         Ok(expanded)
     }
 
@@ -146,14 +146,14 @@ impl WebBridgeService {
     ) -> AppResult<::conversations::ConversationImportResult> {
         let pool = self.kernel.pool();
         let _tenant_id = "default";
-        let mut tx = asset_core::store::begin_immediate(pool)
+        let mut tx = asset_core::db::begin_immediate(pool)
             .await
             .map_err(AppError::Store)?;
         let result = ::conversations::import_web_record_sessions_tx(&mut tx, source, sessions)
             .await
             .map_err(AppError::Store)?;
         if result.changed_session_count > 0 {
-            asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
+            asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
                 .await
                 .map_err(AppError::Store)?;
         }
@@ -201,7 +201,7 @@ impl WebBridgeService {
             }
         }
         // 一个逻辑写一次 bump：账号域与会话域在同一个事务里一起推进。
-        asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+        asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;

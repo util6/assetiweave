@@ -7,7 +7,7 @@
 //! on the existing aggregated `state-invalidated` track. It never appends to a
 //! persisted event table and never opens a private `*-task-updated` track
 //! (ADR-0017). The domain token is an open string so it does not touch the
-//! app.db [`crate::backend::domain::StateDomain`] enum.
+//! app.db [`asset_core::contracts::StateDomain`] enum.
 
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::StateInvalidatedPayload;

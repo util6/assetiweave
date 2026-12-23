@@ -7,7 +7,7 @@ async fn sqlx_navigation_model_round_trips_updates_and_localized_labels() {
         "assetiweave-navigation-sqlx-{}.sqlite",
         Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .expect("open database");
     let mut model = crate::workbench::default_navigation_model();
@@ -55,7 +55,7 @@ async fn existing_navigation_gains_memory_without_overwriting_custom_labels() {
         "assetiweave-navigation-memory-upgrade-{}.sqlite",
         Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .expect("open database");
     let defaults = crate::workbench::default_navigation_model();
@@ -106,7 +106,7 @@ async fn existing_memory_navigation_is_replaced_by_the_two_public_workspaces() {
         "assetiweave-navigation-memory-cutover-{}.sqlite",
         Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .expect("open database");
     let defaults = crate::workbench::default_navigation_model();

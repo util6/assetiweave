@@ -1,7 +1,7 @@
 use crate::state::WebBridgeRuntime;
 use ::accounts::AccountsService;
 use ::conversations::ConversationsService;
-use asset_core::infrastructure::runtime::KernelRuntime;
+use asset_core::runtime::KernelRuntime;
 use std::sync::Arc;
 
 #[derive(Clone)]

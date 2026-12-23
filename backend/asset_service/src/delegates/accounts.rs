@@ -5,7 +5,7 @@ use crate::accounts::{
 };
 use crate::AppService;
 use agent_engine::domain::account::AgentAccount;
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
 
 impl AppService {
     pub fn account_credential_store(&self) -> AccountCredentialStore {

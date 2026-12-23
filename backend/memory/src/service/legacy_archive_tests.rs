@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn archives_legacy_rows_once_without_mutating_database() {
-    let env_guard =
-        asset_core::infrastructure::runtime::test_env::ScopedTestEnv::acquire_blocking();
+    let env_guard = asset_core::runtime::test_env::ScopedTestEnv::acquire_blocking();
     let root = std::env::temp_dir().join(format!(
         "assetiweave-memory-archive-{}",
         uuid::Uuid::new_v4()

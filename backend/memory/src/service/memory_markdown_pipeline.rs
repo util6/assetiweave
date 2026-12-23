@@ -4,7 +4,7 @@ use super::session_branch_workflow::SessionBranchWorkflowReport;
 use crate::infra::storage::MemoryStorage;
 use crate::service::service::MemoryService;
 use agent_contracts::AgentExecutionPort;
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryMarkdownPipelineReport {

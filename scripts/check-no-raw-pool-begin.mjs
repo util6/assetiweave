@@ -10,7 +10,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
 const SQLITE_TRANSACTION_BEGIN_ALLOWLIST = new Set([
-  "backend/asset_core/src/store/database_pool.rs",
+  "backend/asset_core/src/db/database_pool.rs",
   "backend/agent_providers/src/db.rs",
 ]);
 
@@ -81,7 +81,7 @@ function isAllowlistedTransactionBegin(relativePath, code, raw, matchIndex, matc
   const argsSlice = raw.slice(matchIndex + matchLength, matchIndex + matchLength + 160);
   if (argsSlice.includes('"BEGIN IMMEDIATE"')) return true;
   if (
-    relativePath === "backend/asset_core/src/store/database_pool.rs" &&
+    relativePath === "backend/asset_core/src/db/database_pool.rs" &&
     argsSlice.includes('"BEGIN DEFERRED"')
   ) {
     return true;

@@ -15,7 +15,7 @@ use super::protocol::{
 use super::service::WebBridgeService;
 use super::state::BridgeListenerStatus;
 use super::store::WebCompanionPairing;
-use asset_core::infrastructure::runtime::KernelRuntime;
+use asset_core::runtime::KernelRuntime;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -112,21 +112,20 @@ impl WebBridgeService {
     pub async fn set_local_web_bridge_port(
         &self,
         port: u16,
-    ) -> asset_core::application::AppResult<super::pairing::WebBridgeStatusView> {
+    ) -> asset_core::contracts::AppResult<super::pairing::WebBridgeStatusView> {
         if port < 1024 {
-            return Err(asset_core::application::AppError::Validation(
+            return Err(asset_core::contracts::AppError::Validation(
                 "local web bridge port must be between 1024 and 65535".to_string(),
             ));
         }
         let home = self.kernel.config().home_dir.clone();
-        let mut file =
-            asset_core::application::system::settings_persistence::get_app_settings_with_home_sqlx(
-                self.kernel.pool(),
-                Some(&home),
-            )
-            .await?;
+        let mut file = asset_core::runtime::settings_persistence::get_app_settings_with_home_sqlx(
+            self.kernel.pool(),
+            Some(&home),
+        )
+        .await?;
         let root = file.settings.as_object_mut().ok_or_else(|| {
-            asset_core::application::AppError::Validation(
+            asset_core::contracts::AppError::Validation(
                 "settings document must be a JSON object".to_string(),
             )
         })?;
@@ -140,7 +139,7 @@ impl WebBridgeService {
         if let Some(obj) = entry.as_object_mut() {
             obj.insert("port".to_string(), serde_json::json!(port));
         }
-        let saved = asset_core::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
+        let saved = asset_core::runtime::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
             self.kernel.pool(),
             file.settings,
             Some(&home),
@@ -220,8 +219,8 @@ fn auth_error_response(error: BridgeAuthError) -> Response {
     error_response(status, error.code(), error.message())
 }
 
-fn app_error_response(error: asset_core::application::AppError) -> Response {
-    use asset_core::application::AppError;
+fn app_error_response(error: asset_core::contracts::AppError) -> Response {
+    use asset_core::contracts::AppError;
     let (status, code) = match &error {
         AppError::Validation(_) => (StatusCode::BAD_REQUEST, "validation_failed"),
         AppError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),

@@ -399,12 +399,12 @@ async fn hydrate_session_list_short_ids(
         table,
         prefix,
         &ids,
-        asset_core::domain::SESSION_SHORT_ID_BASE_LEN,
+        asset_core::contracts::id_fragment::SESSION_SHORT_ID_BASE_LEN,
     )
     .await?;
     for item in items {
         item.short_id = short_map.get(&item.session.id).cloned().unwrap_or_else(|| {
-            asset_core::domain::system::conversation_id_fragment(&item.session.id)
+            asset_core::contracts::id_fragment::conversation_id_fragment(&item.session.id)
         });
     }
     Ok(())
@@ -425,14 +425,14 @@ async fn hydrate_session_detail_short_id(
         table,
         prefix,
         &ids,
-        asset_core::domain::SESSION_SHORT_ID_BASE_LEN,
+        asset_core::contracts::id_fragment::SESSION_SHORT_ID_BASE_LEN,
     )
     .await?;
     detail.short_id = short_map
         .get(&detail.session.id)
         .cloned()
         .unwrap_or_else(|| {
-            asset_core::domain::system::conversation_id_fragment(&detail.session.id)
+            asset_core::contracts::id_fragment::conversation_id_fragment(&detail.session.id)
         });
     Ok(())
 }

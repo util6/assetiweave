@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "ADR-0029 / #501 工作区直接依赖策略基线：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。T08–T14 每迁出一个切片即收紧对应 managed crate 的 forbiddenDirectDeps。",
+  "description": "ADR-0029 / #501 工作区直接依赖策略终态基线（T14 收口）：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。asset_core 禁止依赖全部业务切片与重依赖；desktop/cli 禁止直接依赖 6 个切片 crate，cli 生产依赖另禁 sqlx。 cli 生产依赖另禁 sqlx（dev-dependencies 中的测试直连 SQLite 允许）。",
   "reservedCrateNames": [
     "core",
     "std",
@@ -11,9 +11,12 @@
   "forbiddenDirectDeps": {
     "asset_core": [
       "accounts",
+      "agent_engine",
+      "agent_providers",
       "axum",
       "base64",
       "brand_icons",
+      "bzip2",
       "conversations",
       "futures",
       "globset",
@@ -24,6 +27,7 @@
       "skills",
       "tantivy",
       "tantivy-jieba",
+      "tar",
       "web_bridge",
       "zip",
       "zstd"
@@ -60,6 +64,11 @@
       "tantivy-jieba",
       "web_bridge",
       "zstd"
+    ]
+  },
+  "productionOnlyForbiddenDeps": {
+    "cli": [
+      "sqlx"
     ]
   }
 }

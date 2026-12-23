@@ -24,7 +24,7 @@ use chrono::{DateTime, Utc};
 use plugin_manager::{RegistryCache, RegistryClient, RegistryDocumentOrigin, RegistryError};
 use sha2::{Digest, Sha256};
 
-use asset_core::application::error::{AppError, AppResult};
+use asset_core::contracts::error::{AppError, AppResult};
 
 /// Namespace prefix for a catalog index document.
 pub(crate) const INDEX_NAMESPACE: &str = "conversation-adapters-index";

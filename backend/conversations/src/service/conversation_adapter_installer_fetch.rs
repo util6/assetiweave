@@ -25,7 +25,7 @@ use crate::infra::conversations::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
 };
 use crate::service::prelude::*;
-use asset_core::infrastructure::extensions::DomainPackageSystem;
+use asset_core::extensions::DomainPackageSystem;
 
 use super::conversation_adapter_installer::{
     clean_catalog_subpath, clean_non_empty_string, conversation_script_staging_dir,
@@ -404,17 +404,17 @@ async fn clone_github_catalog_source(
         location.repo_url.clone(),
         target.to_string_lossy().to_string(),
     ]);
-    let spec = asset_core::infrastructure::host_process::HostCommandSpec {
+    let spec = asset_core::host::host_process::HostCommandSpec {
         program: PathBuf::from("git"),
         args: command_args,
         env: Vec::new(),
         working_dir: None,
-        stdin: asset_core::infrastructure::host_process::HostInput::Null,
+        stdin: asset_core::host::host_process::HostInput::Null,
         timeout: Duration::from_secs(120),
         stdout_limit: 1024 * 1024,
         stderr_limit: 256 * 1024,
     };
-    let output = asset_core::infrastructure::host_process::run_host_command_async(spec, None)
+    let output = asset_core::host::host_process::run_host_command_async(spec, None)
         .await
         .map_err(|error| AppError::Process(format!("failed to run git clone: {error:?}")))?;
     if !output.status.success() {

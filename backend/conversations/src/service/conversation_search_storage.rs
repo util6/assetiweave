@@ -132,7 +132,7 @@ impl ConversationsService {
     /// 对 UI 隐形），而不是裸 `tokio::spawn`；同时它是**发起即返回**的，不会把
     /// 启动关键路径拖到秒级以上。
     pub(super) async fn schedule_index_storage_reclaim(&self, active_generation: Option<String>) {
-        use asset_core::infrastructure::tasks;
+        use asset_core::tasks;
 
         let pipeline = tasks::PipelineDescriptor::builder()
             .stage(tasks::stages::PREPARE, "刷新归属标记并巡检索引根目录")
@@ -173,7 +173,7 @@ impl ConversationsService {
                     })
                     .await
                     .map_err(|error| {
-                        asset_core::infrastructure::error::InfraError::external(error.to_string())
+                        asset_core::contracts::infra_error::InfraError::external(error.to_string())
                     })?
                 };
 

@@ -3,85 +3,13 @@ mod adapters;
 mod memory_recall_mcp;
 mod providers_bootstrap;
 mod state_invalidation;
-#[allow(ambiguous_glob_reexports)]
-pub mod backend {
-    pub use asset_core::infrastructure;
-    pub mod store {
-        pub use asset_core::store::*;
-        pub use asset_service::conversations::{
-            import_conversation_sessions_sqlx, import_web_record_sessions_sqlx,
-            list_conversation_adapters_sqlx, list_conversation_streams_sqlx,
-            load_conversation_adapter_sqlx, load_conversation_stream_sqlx,
-            upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx,
-        };
-    }
-
-    #[allow(ambiguous_glob_reexports)]
-    pub mod application {
-        pub use asset_core::application::*;
-        pub use asset_service::conversations;
-        pub use asset_service::conversations::*;
-        pub use asset_service::memory;
-        pub use asset_service::memory::*;
-        pub use asset_service::skills::*;
-
-        #[allow(ambiguous_glob_reexports)]
-        pub mod prelude {
-            pub use asset_core::application::prelude::*;
-            pub use asset_service::conversations::*;
-            pub use asset_service::memory::*;
-            pub use asset_service::memory::{
-                RecentConversationSession, RecentConversationSessionListParams,
-                RecentConversationView,
-            };
-            pub use asset_service::skills::*;
-        }
-
-        pub mod catalog {
-            pub mod builtin_skills {
-                pub use asset_service::skills::install_builtin_skills;
-            }
-        }
-    }
-
-    #[allow(ambiguous_glob_reexports)]
-    pub mod domain {
-        pub use asset_core::domain::*;
-        pub use asset_service::conversations;
-        pub use asset_service::conversations::{
-            ConversationAdapter, ConversationAdapterCatalogRelease, ConversationAdapterKind,
-            ConversationAdapterPackage, ConversationAdapterPackageChangeAction,
-            ConversationAdapterPackageChangeRisk, ConversationAdapterPackageOrigin,
-            ConversationAdapterPackageRecordKind, ConversationAdapterPackageVersion,
-            ConversationAdapterReleaseChannel, ConversationAdapterRuntimeGateStatus,
-            ConversationAdapterTrustState, ConversationBlockDetail, ConversationBlockLocator,
-            ConversationCardDetail, ConversationCardKindDefinition, ConversationCardKindLabels,
-            ConversationCardRenderer, ConversationContentCardDescriptor, ConversationContentNode,
-            ConversationExportContentFilter, ConversationOutline, ConversationOutlineDetailLevel,
-            ConversationPackageUpdatePolicy, ConversationPart, ConversationPartKind,
-            ConversationPartRole, ConversationRecordKind, ConversationSearchHit,
-            ConversationSearchIndexRebuildReport, ConversationSearchIndexStatus,
-            ConversationSearchPage, ConversationSearchScope, ConversationSession,
-            ConversationSessionDetail, ConversationSessionListItem, ConversationSourceKind,
-            ConversationStream, ConversationSyncRun, ConversationSyncStatus, ConversationTurn,
-            ConversationTurnDetail, ConversationTurnOutline, InstallSourceKind,
-            NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
-            SessionSyncFailure, SessionSyncWarning, TurnUsage,
-        };
-        pub use asset_service::memory::*;
-        pub use asset_service::skills::*;
-    }
-}
 #[cfg(test)]
 use memory_recall_mcp::memory_recall_mcp_tools_result;
 
-use crate::{
-    adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState},
-    backend::infrastructure::{
-        backup::backup_database_from_settings_value, logs::write_startup_log,
-        path_utils::app_db_path,
-    },
-};
+use crate::adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState};
+use asset_core::host::logs::write_startup_log;
+use asset_core::host::path_utils::app_db_path;
+use asset_core::maintenance::backup::backup_database_from_settings_value;
 use asset_service::{AppHost as AppRuntime, AppService, RuntimeRole};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -139,7 +67,7 @@ fn setup_panic_hook() {
         let panic_message =
             format!("Panic occurred at {location}: {payload}\nBacktrace:\n{backtrace}");
         eprintln!("{panic_message}");
-        crate::backend::infrastructure::logs::record_fatal_panic(&panic_message);
+        asset_core::host::logs::record_fatal_panic(&panic_message);
         default_hook(info);
     }));
 }
@@ -184,7 +112,7 @@ pub fn run_memory_recall_mcp_stdio() {
 // Explicit host/env/process entrypoint boundary (ADR-0029 T05).
 #[allow(clippy::disallowed_methods)]
 fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), String> {
-    backend::application::catalog::builtin_skills::install_builtin_skills()
+    asset_service::skills::install_builtin_skills()
         .map_err(|error| format!("内置 Skill 校验或安装失败: {error}"))?;
     let db_path = app_db_path().map_err(|error| format!("数据库路径初始化失败: {error}"))?;
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -221,9 +149,9 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
     })
 }
 
-pub(crate) fn init_app_logging() -> Option<backend::infrastructure::logging::LoggingGuard> {
-    match backend::infrastructure::runtime::config::runtime_config() {
-        Ok(config) => match backend::infrastructure::logging::init_logging(&config) {
+pub(crate) fn init_app_logging() -> Option<asset_core::host::logging::LoggingGuard> {
+    match asset_core::runtime::config::runtime_config() {
+        Ok(config) => match asset_core::host::logging::init_logging(&config) {
             Ok(guard) => Some(guard),
             Err(error) => {
                 eprintln!("failed to initialize logging: {error}");
@@ -252,7 +180,7 @@ pub fn run() {
                     error = %error,
                     "启动自检失败"
                 );
-                crate::backend::infrastructure::logs::record_fatal_panic(&message);
+                asset_core::host::logs::record_fatal_panic(&message);
                 eprintln!("{message}");
                 drop(_logging_guard);
                 std::process::exit(1);
@@ -260,7 +188,7 @@ pub fn run() {
         }
     }
 
-    if let Err(error) = backend::application::catalog::builtin_skills::install_builtin_skills() {
+    if let Err(error) = asset_service::skills::install_builtin_skills() {
         tracing::error!(
             action = "app.startup.skills",
             error = %error,
@@ -279,7 +207,7 @@ pub fn run() {
             panic!("failed to resolve AssetIWeave database path: {error}");
         }
     };
-    if let Err(error) = crate::backend::application::memory::archive_legacy_memory_once(&db_path) {
+    if let Err(error) = asset_service::memory::archive_legacy_memory_once(&db_path) {
         tracing::warn!(
             action = "app.startup.memory_legacy_archive",
             error = %error,
@@ -337,14 +265,12 @@ pub fn run() {
             true
         }
     };
-    let consumers: Vec<std::sync::Arc<dyn backend::infrastructure::events::DomainEventConsumer>> = vec![
+    let consumers: Vec<std::sync::Arc<dyn asset_core::events::DomainEventConsumer>> = vec![
         // 事实提交后按变化会话推进唯一派生索引。
         std::sync::Arc::new(
-            backend::application::conversations::SearchIndexAdvanceConsumer::new(
-                runtime.db().clone(),
-            ),
+            asset_service::conversations::SearchIndexAdvanceConsumer::new(runtime.db().clone()),
         ),
-        std::sync::Arc::new(backend::application::memory::SessionMemoryConsumer),
+        std::sync::Arc::new(asset_service::memory::SessionMemoryConsumer),
     ];
     if let Err(error) = tauri::async_runtime::block_on(runtime.start_event_dispatcher(consumers)) {
         tracing::error!(
@@ -583,11 +509,11 @@ pub fn run() {
                         &mut last_emitted,
                         std::time::Instant::now(),
                     ) {
-                        let view = backend::application::system::TaskView::from_snapshot(&snapshot);
+                        let view = asset_core::tasks::TaskView::from_snapshot(&snapshot);
                         let _ = task_event_app.emit("task-updated", &view);
                     }
 
-                    if snapshot.kind == backend::infrastructure::tasks::TaskKind::Memory {
+                    if snapshot.kind == asset_core::tasks::TaskKind::Memory {
                         let _ = task_event_app.emit("memory-task-updated", ());
                     }
                 }
@@ -614,11 +540,11 @@ pub fn run() {
                 }
             };
             if required {
-                let params = backend::application::ConversationSyncParams {
+                let params = asset_service::conversations::ConversationSyncParams {
                     source_id: None,
                     adapter_id: None,
                     record_kind: None,
-                    mode: backend::application::ConversationSyncMode::Full,
+                    mode: asset_service::conversations::ConversationSyncMode::Full,
                     dry_run: false,
                 };
                 if let Err(error) = adapters::tauri::commands::start_conversation_sync_background(
@@ -800,7 +726,7 @@ pub(crate) async fn sync_before_close_with_runtime(
 #[allow(clippy::disallowed_methods)]
 pub fn run_engine_stdio() {
     let _logging_guard = init_app_logging();
-    if let Err(error) = backend::application::catalog::builtin_skills::install_builtin_skills() {
+    if let Err(error) = asset_service::skills::install_builtin_skills() {
         eprintln!("failed to install AssetIWeave system Skills: {error}");
         drop(_logging_guard);
         std::process::exit(1);
@@ -816,7 +742,7 @@ pub fn run_engine_stdio() {
             std::process::exit(1);
         }
     };
-    let engine_db_path = backend::infrastructure::path_utils::app_db_path();
+    let engine_db_path = asset_core::host::path_utils::app_db_path();
     let (_app_runtime, runtime) = match engine_db_path {
         Ok(path) => match tokio_runtime.block_on(async {
             let runtime = AppService::bootstrap_runtime(path, RuntimeRole::Cli)
@@ -868,7 +794,7 @@ pub fn run_engine_stdio() {
 }
 
 fn install_engine_termination_handlers(
-    runtime: Arc<dyn backend::infrastructure::agent_execution::AgentExecutionPort>,
+    runtime: Arc<dyn agent_contracts::AgentExecutionPort>,
 ) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -888,7 +814,7 @@ fn install_engine_termination_handlers(
 }
 
 pub(crate) fn should_emit_task_snapshot(
-    snapshot: &backend::infrastructure::tasks::TaskSnapshot,
+    snapshot: &asset_core::tasks::TaskSnapshot,
     last_emitted: &mut std::collections::HashMap<String, std::time::Instant>,
     now: std::time::Instant,
 ) -> bool {
@@ -899,7 +825,7 @@ pub(crate) fn should_emit_task_snapshot(
         last_emitted.remove(&snapshot.task_id);
         return true;
     }
-    if snapshot.change_class == backend::infrastructure::tasks::TaskChangeClass::Structural {
+    if snapshot.change_class == asset_core::tasks::TaskChangeClass::Structural {
         last_emitted.insert(snapshot.task_id.clone(), now);
         return true;
     }

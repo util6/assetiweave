@@ -50,6 +50,7 @@ asset_core = { path = "../asset_core", features = ["test-support"] }
 conversations = { path = "../conversations", features = ["test-support"] }
 skills = { path = "../skills", features = ["test-support"] }
 tempfile = "3"
+walkdir = "2"
 
 [lints]
 workspace = true

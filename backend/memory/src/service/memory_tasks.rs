@@ -2,7 +2,7 @@ use super::types::MemoryTaskView;
 use crate::service::prelude::*;
 use crate::service::service::MemoryService;
 use crate::store;
-use asset_core::infrastructure::tasks::{CancelOutcome, TaskFilter, TaskKind, TaskState};
+use asset_core::tasks::{CancelOutcome, TaskFilter, TaskKind, TaskState};
 
 impl MemoryService {
     pub fn list_memory_task_views(
@@ -163,9 +163,7 @@ impl MemoryService {
     }
 }
 
-pub fn memory_task_view(
-    snapshot: asset_core::infrastructure::tasks::TaskSnapshot,
-) -> AppResult<MemoryTaskView> {
+pub fn memory_task_view(snapshot: asset_core::tasks::TaskSnapshot) -> AppResult<MemoryTaskView> {
     let status = match snapshot.state {
         TaskState::Pending => "pending",
         TaskState::Running => "running",

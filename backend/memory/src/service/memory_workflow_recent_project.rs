@@ -1,7 +1,7 @@
 use crate::infra::projection::sync_project_markdown;
 use crate::infra::storage::MemoryStorage;
 use crate::service::service::MemoryService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use std::fs;
 
 /// 项目目录 → 规范项目 Slug。
@@ -10,9 +10,8 @@ use std::fs;
 /// `/Users/<user>/code-space/foo` 与 `~/code-space/foo` 永远得到同一个 slug，
 /// 不会因调用方传入哪种形态而分裂成两份项目状态。
 pub fn project_path_to_slug(project_path: &str) -> String {
-    let normalized =
-        asset_core::infrastructure::path_utils::normalize_path_for_storage(project_path)
-            .unwrap_or_else(|_| project_path.to_string());
+    let normalized = asset_core::host::path_utils::normalize_path_for_storage(project_path)
+        .unwrap_or_else(|_| project_path.to_string());
     slugify_path(&normalized)
 }
 

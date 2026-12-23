@@ -2,17 +2,17 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::conversations::{
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::conversations::ConversationAdapter;
+use asset_service::conversations::{
     ConversationAdapterRuntimeStatus, ConversationCommandProjection,
     ConversationCommandProjectionParams, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
     ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::{
+use asset_service::conversations::{
     ConversationAdapterToggleParams, ConversationAdapterUnregisterParams,
 };
-use crate::backend::domain::ConversationAdapter;
 
 #[tauri::command]
 pub(crate) async fn list_conversation_adapters(
@@ -72,7 +72,7 @@ pub(crate) async fn unregister_conversation_adapter(
 pub(crate) async fn enable_conversation_adapter(
     state: State<'_, AppState>,
     params: ConversationAdapterToggleParams,
-) -> RuntimeAppResult<crate::backend::application::ConversationAdapterEnablement> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationAdapterEnablement> {
     AppService::from_runtime(&state.runtime)
         .set_conversation_adapter_enabled(&params.adapter_id, true)
         .await
@@ -82,7 +82,7 @@ pub(crate) async fn enable_conversation_adapter(
 pub(crate) async fn disable_conversation_adapter(
     state: State<'_, AppState>,
     params: ConversationAdapterToggleParams,
-) -> RuntimeAppResult<crate::backend::application::ConversationAdapterEnablement> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationAdapterEnablement> {
     AppService::from_runtime(&state.runtime)
         .set_conversation_adapter_enabled(&params.adapter_id, false)
         .await

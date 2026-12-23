@@ -2,13 +2,13 @@
 
 use super::super::BackgroundTaskRegistry;
 use super::super::{runtime_error_message, BackgroundTaskProjection};
-use crate::backend::{
-    application::AppResult,
-    infrastructure::agent_execution::{
-        AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionErrorView,
-        AiExecutionPhase, AiExecutionPurpose, AiExecutionResult,
-    },
-    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
+use agent_engine::infrastructure::agent_execution::{
+    AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionErrorView,
+    AiExecutionPhase, AiExecutionPurpose, AiExecutionResult,
+};
+use asset_core::{
+    contracts::AppResult,
+    tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -92,14 +92,13 @@ impl BackgroundTaskRegistry {
             &id,
             None,
             Vec::new(),
-            serde_json::to_value(&snapshot).map_err(|error| {
-                crate::backend::application::AppError::External(error.to_string())
-            })?,
+            serde_json::to_value(&snapshot)
+                .map_err(|error| asset_core::contracts::AppError::External(error.to_string()))?,
         )? {
             ExternalRegistrationOutcome::Started(runtime) => runtime,
             ExternalRegistrationOutcome::Existing(runtime)
             | ExternalRegistrationOutcome::Conflict(runtime) => {
-                return Err(crate::backend::application::AppError::Conflict(format!(
+                return Err(asset_core::contracts::AppError::Conflict(format!(
                     "AI execution task id was already registered: {}",
                     runtime.task_id
                 )))
@@ -168,7 +167,7 @@ impl BackgroundTaskRegistry {
             .map(|value| serde_json::json!({"text": value.text}))
             .map_err(|error| {
                 let view = error.to_view();
-                crate::backend::application::AppError::Domain {
+                asset_core::contracts::AppError::Domain {
                     code: view.code,
                     message: view.message,
                     retryable: view.retryable,
@@ -265,7 +264,7 @@ impl BackgroundTaskRegistry {
     pub(crate) fn cancel_all_ai_executions(&self) -> AppResult<Vec<AiExecutionTaskSnapshot>> {
         let task_ids = self
             .task_runtime
-            .list(crate::backend::infrastructure::tasks::TaskFilter {
+            .list(asset_core::tasks::TaskFilter {
                 kind: Some(TaskKind::AiExecution),
                 active_only: true,
                 ..Default::default()
@@ -316,7 +315,7 @@ impl BackgroundTaskRegistry {
     fn active_ai_execution_count(&self) -> AppResult<usize> {
         Ok(self
             .task_runtime
-            .list(crate::backend::infrastructure::tasks::TaskFilter {
+            .list(asset_core::tasks::TaskFilter {
                 kind: Some(TaskKind::AiExecution),
                 active_only: true,
                 ..Default::default()

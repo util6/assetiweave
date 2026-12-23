@@ -62,7 +62,7 @@ const ALLOWLIST = [
   /(^|\/)backend\/asset_core\/migrations\//,
   /(^|\/)backend\/conversations\/src\/store\/conversation_repo\/sync_cursors_tests\.rs$/,
   // 迁移重放夹具：为验证 20261024000001 的历史 util6 清理语句，临时重建最小旧表。
-  /(^|\/)backend\/asset_core\/src\/store\/database_tests\.rs$/,
+  /(^|\/)backend\/asset_core\/src\/db\/database_tests\.rs$/,
 ];
 
 const TABLE_PATTERN = /conversation_sources/g;

@@ -6,12 +6,12 @@ use crate::store::three_tier::test_seed::{
 };
 use crate::test_harness::open_migrated_database;
 use crate::test_harness::TestHost as AppRuntime;
-use asset_core::domain::StateDomain;
-use asset_core::infrastructure::agent_execution::unconfigured_execution_port;
-use asset_core::infrastructure::events::DomainEventConsumer;
-use asset_core::infrastructure::tasks::StageStatus;
-use asset_core::store::database_pool::DatabasePoolProfile;
-use asset_core::store::load_state_revisions_sqlx;
+use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use asset_core::contracts::StateDomain;
+use asset_core::db::database_pool::DatabasePoolProfile;
+use asset_core::db::load_state_revisions_sqlx;
+use asset_core::events::DomainEventConsumer;
+use asset_core::tasks::StageStatus;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -64,15 +64,13 @@ async fn pipeline_merge_bumps_state_revisions_and_advances_tantivy_via_event_dis
     let db = open_migrated_database(&target_path, DatabasePoolProfile::ResidentHost)
         .await
         .unwrap();
-    let runtime_config = Arc::new(
-        asset_core::infrastructure::runtime::RuntimeConfig::for_isolated_db(target_path.clone()),
-    );
+    let runtime_config = Arc::new(asset_core::runtime::RuntimeConfig::for_isolated_db(
+        target_path.clone(),
+    ));
     let initial_settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-            db.pool(),
-        )
-        .await
-        .unwrap_or_else(|_| serde_json::json!({}));
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(db.pool())
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
     let runtime = AppRuntime::bootstrap_with_database(
         target_path.clone(),
         db.clone(),

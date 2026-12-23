@@ -5,13 +5,12 @@ use crate::skills::{
     TargetCatalog,
 };
 use crate::{AppHost as AppRuntime, AppService, RuntimeRole};
-use asset_core::{
-    application::{AppError, AppResult},
-    infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME,
-    infrastructure::path_utils::ensure_app_library_dirs_at,
-    infrastructure::runtime::RuntimeConfig,
-    store,
-};
+use asset_core::contracts::AppError;
+use asset_core::contracts::AppResult;
+use asset_core::db as store;
+use asset_core::host::path_utils::ensure_app_library_dirs_at;
+use asset_core::runtime::app_settings::CONVERSATION_ADAPTER_DIR_NAME;
+use asset_core::runtime::RuntimeConfig;
 use std::path::PathBuf;
 
 /// Initialize the infrastructure runtime under Application-owned startup
@@ -28,17 +27,13 @@ impl AppService {
     }
 
     /// 仅基于显式传入的隔离数据库路径引导运行时，不读取进程环境变量。
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn bootstrap_runtime_isolated(
         db_path: PathBuf,
         role: RuntimeRole,
     ) -> AppResult<std::sync::Arc<AppRuntime>> {
-        let defaults =
-            asset_core::infrastructure::runtime::config::RuntimeConfigDefaults::from_dirs().ok();
-        if asset_core::infrastructure::runtime::config::is_host_production_db_path(
-            &db_path,
-            defaults.as_ref(),
-        ) {
+        let defaults = asset_core::runtime::config::RuntimeConfigDefaults::from_dirs().ok();
+        if asset_core::runtime::config::is_host_production_db_path(&db_path, defaults.as_ref()) {
             return Err(AppError::Validation(format!(
                 "refusing to bootstrap host production database path {} in test process",
                 db_path.display()
@@ -54,7 +49,7 @@ impl AppService {
     /// Production always resolves the directory from `ASSETIWEAVE_HOME`;
     /// the parameter exists so callers can drive startup against a scoped
     /// directory without mutating process-wide environment state.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(dead_code)] // Only called by asset_service::bootstrap_tests, excluded from asset_core's test shim.
     pub(crate) async fn bootstrap_runtime_with_managed_root(
         db_path: PathBuf,
@@ -75,7 +70,7 @@ impl AppService {
         Self::bootstrap_readonly_runtime_with_config(db_path, role, runtime_config).await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn bootstrap_readonly_runtime_isolated(
         db_path: PathBuf,
         role: RuntimeRole,
@@ -107,7 +102,7 @@ impl AppService {
                 .join("target-providers");
             let target_catalog = TargetCatalog::load_with_overrides_readonly(&target_catalog_dir)?;
             let initial_settings =
-                asset_core::application::system::settings_persistence::load_app_settings_readonly_sqlx(
+                asset_core::runtime::settings_persistence::load_app_settings_readonly_sqlx(
                     db.read_pool(),
                 )
                 .await
@@ -143,9 +138,9 @@ impl AppService {
             if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent).map_err(AppError::external)?;
             }
-            asset_core::infrastructure::runtime::storage_migration::migrate_legacy_storage_if_needed(&db_path)?;
+            asset_core::runtime::storage_migration::migrate_legacy_storage_if_needed(&db_path)?;
             if let Some(target_home) = db_path.parent() {
-                let _ = asset_core::infrastructure::runtime::storage_migration::migrate_legacy_skills_library_if_needed(target_home);
+                let _ = asset_core::runtime::storage_migration::migrate_legacy_skills_library_if_needed(target_home);
             }
             let _ = crate::conversations::migrate_legacy_default_search_index_dir_if_needed(&db_path);
             purge_legacy_agent_market_cache_disk_files(&runtime_config.home_dir);
@@ -171,7 +166,7 @@ impl AppService {
                 &managed_root.join(crate::conversations::PACKAGES_DIR_NAME),
             )
             .await;
-            let _ = asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+            let _ = asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
                 &pool,
                 Some(&runtime_config.home_dir),
             )
@@ -264,7 +259,7 @@ impl AppService {
             }
 
             let initial_settings =
-                asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+                asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(
                     &pool,
                 )
                 .await
@@ -280,7 +275,7 @@ impl AppService {
             )
             .await?;
             let refreshed_settings =
-                asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
+                asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(
                     &pool,
                 )
                 .await

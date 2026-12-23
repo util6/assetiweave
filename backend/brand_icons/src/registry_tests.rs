@@ -2,8 +2,8 @@ use super::*;
 use crate::domain::BrandIconSource;
 use crate::service::SetBrandIconOverrideParams;
 use crate::test_support::AppService;
-use asset_core::domain::StateDomain;
-use asset_core::infrastructure::tasks::TaskState;
+use asset_core::contracts::StateDomain;
+use asset_core::tasks::TaskState;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -173,7 +173,7 @@ async fn open_service(label: &str) -> (AppService, PathBuf) {
 async fn wait_task_terminal(
     service: &AppService,
     task_id: &str,
-) -> asset_core::infrastructure::tasks::TaskSnapshot {
+) -> asset_core::tasks::TaskSnapshot {
     for _ in 0..200 {
         if let Some(snap) = service.runtime.task_runtime().get(task_id) {
             if snap.state.is_terminal() {

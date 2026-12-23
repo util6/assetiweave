@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_support::AppService;
-use asset_core::infrastructure::tasks::stages;
+use asset_core::tasks::stages;
 use chrono::Utc;
 
 #[tokio::test]
@@ -27,10 +27,7 @@ async fn test_start_memory_pipeline_creates_single_task_with_three_stages() {
     assert_eq!(snapshot.stages[0].id, stages::SESSION_FACTS);
     assert_eq!(snapshot.stages[1].id, stages::RECENT_SNAPSHOT);
     assert_eq!(snapshot.stages[2].id, stages::GLOBAL_CONSOLIDATION);
-    assert_eq!(
-        snapshot.state,
-        asset_core::infrastructure::tasks::TaskState::Succeeded
-    );
+    assert_eq!(snapshot.state, asset_core::tasks::TaskState::Succeeded);
 }
 
 #[tokio::test]
@@ -43,23 +40,21 @@ async fn test_concurrency_rejection_returns_conflict() {
 
     let task_id = format!("memory-pipeline:{}", "default");
     // 手动注册一个活跃任务模拟并发
-    let spec = asset_core::infrastructure::tasks::TaskSpec::new(
-        asset_core::infrastructure::tasks::TaskKind::Memory,
+    let spec = asset_core::tasks::TaskSpec::new(
+        asset_core::tasks::TaskKind::Memory,
         Some(task_id.clone()),
     )
     .with_task_id(task_id.clone())
     .with_tenant_id("default".to_string())
     .with_conflict_key(format!("memory:{}", "default"))
-    .with_conflict_policy(asset_core::infrastructure::tasks::ConflictPolicy::Reject);
+    .with_conflict_policy(asset_core::tasks::ConflictPolicy::Reject);
 
     let _h = service
         .runtime
         .task_runtime()
         .run(spec, move |_cx| async move {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            Ok(asset_core::infrastructure::tasks::TaskOutput::new(
-                serde_json::json!({}),
-            ))
+            Ok(asset_core::tasks::TaskOutput::new(serde_json::json!({})))
         })
         .unwrap();
 
@@ -450,9 +445,10 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     };
 
     // 2. Internal agent session
-    let internal_root = asset_core::infrastructure::agent_execution::agent_execution_workspace_root(
-        &service.db_path,
-    );
+    let internal_root =
+        agent_engine::infrastructure::agent_execution::agent_execution_workspace_root(
+            &service.db_path,
+        );
     let internal_session = conversations::NormalizedConversationSession {
         external_id: "s-pending-internal".to_string(),
         title: Some("Internal".to_string()),

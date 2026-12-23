@@ -16,8 +16,8 @@ use crate::domain::id::{
 use crate::domain::triad::{TriadPart, TurnProcess};
 use crate::domain::{ConversationRecordKind, ConversationTurn, TurnUsage};
 use crate::store::snapshot::PreparedTurn;
-use asset_core::store::database::{begin_immediate, connect_pool, MIGRATOR};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::database::{begin_immediate, connect_pool, MIGRATOR};
+use asset_core::db::{StoreError, StoreResult};
 
 pub const MIGRATION_VERSION_492: i64 = 20261221000001;
 

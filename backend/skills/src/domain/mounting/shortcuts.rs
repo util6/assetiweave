@@ -1,4 +1,4 @@
-use asset_core::domain::AppShortcutIconSvg;
+use asset_core::contracts::shortcut_icons::AppShortcutIconSvg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

@@ -1,4 +1,4 @@
-use asset_core::store::StoreResult;
+use asset_core::db::StoreResult;
 use sqlx::SqlitePool;
 
 pub async fn record_memory_usage_event_sqlx(

@@ -30,27 +30,27 @@ pub async fn import_web_record_sessions_sqlx(
     let now = Utc::now().to_rfc3339();
     let sync_run_id = stable_id("web-record-sync", &[&source.id, &now]);
     {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         clear_legacy_conversation_records_for_source_tx(&mut tx, &source.id).await?;
         tx.commit().await.map_err(StoreError::external)?;
     }
 
     let mut counters = WebRecordImportCounters::default();
     for batch in sessions.chunks(CONVERSATION_IMPORT_BATCH_SIZE) {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         let batch_changed =
             import_web_record_batch_tx(&mut tx, source, batch, &now, &mut counters).await?;
         if batch_changed > 0 {
-            asset_core::store::bump_state_revision_sqlx(
+            asset_core::db::bump_state_revision_sqlx(
                 &mut tx,
-                asset_core::domain::StateDomain::Conversations,
+                asset_core::contracts::StateDomain::Conversations,
             )
             .await?;
         }
         tx.commit().await.map_err(StoreError::external)?;
     }
 
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     crate::store::record_conversation_sync_watermark_sqlx_tx(
         &mut tx,
         &source.id,

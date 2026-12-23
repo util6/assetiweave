@@ -4,10 +4,10 @@ use super::BackgroundTaskRegistry;
 use super::{
     background_task_status, runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
 };
-use crate::backend::{
-    application::AppResult,
-    domain::AppErrorView,
-    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
+use asset_core::{
+    contracts::AppErrorView,
+    contracts::AppResult,
+    tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 use crate::skills::*;
 use crate::AppService;
-use asset_core::application::AppResult;
-use asset_core::infrastructure::tasks::TaskHandle;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::TaskHandle;
 
 impl AppService {
     pub async fn diagnose_skill_health(&self) -> AppResult<SkillDoctorReport> {

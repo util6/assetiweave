@@ -3,7 +3,7 @@
 ## 1. 项目定位与核心红线 (Core Constraints)
 
 - **产品定位**：AssetIWeave 是本地优先（Local-first）的 AI 文件资产挂载管理器，统一管理 Prompt、Rule、Memory、Skill、MCP、Agent 等本地文件资产与会话记录。
-- **业务唯一收口**：`backend/asset_core/src/application/AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 Engine 直接读写 SQLite 或操作文件挂载。重构期间目标架构与边界规范以 `agent-docs/adr/0029-pure-kernel-vertical-slices-and-asset-service.md` 为权威事实源（终态唯一业务编排边界将随 T07–T14 迁至 `backend/asset_service`）。
+- **业务唯一收口**：`backend/asset_service` 的 `AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 Engine 直接读写 SQLite 或操作文件挂载。目标架构与边界规范以 `agent-docs/adr/0029-pure-kernel-vertical-slices-and-asset-service.md` 为权威事实源。
 - **持久化真相源**：SQLite 是应用状态、配置、业务记录与挂载意图（`asset_mounts`）的唯一真相源。数据库变更必须通过 `backend/asset_core/migrations/`。源资产目录默认只读，严禁向第三方仓库写入应用状态。
 - **用户级插件启用唯一声明源（ADR-0025）**：插件启停（`com.assetiweave.*` 是否启用）以 SQLite 独立声明表 `plugin_enablements` 为**唯一声明式真相源**（与包健康状态 `app_extensions.runtime_status` 及适配表行 Projection 完全解耦；仅首次升级时从 `$ASSETIWEAVE_HOME/plugins.json` 只读导入一次，运行时已退役 `plugins.json` 读写与文件监听器）。写声明时必须在同一 SQLite 事务内通过 `bump_state_revision_sqlx` 推进 `adapters` 域修订。SQLite 的业务表、账号资产、同步游标（`conversation_sync_cursors`）与内部数据流身份（`conversation_streams`，无 `enabled` 列、无用户暴露面）不承载启停决策；**严禁**把启用开关写回 `conversation_adapters.enabled`、在常驻进程内存缓存启用集合，或让启动对账/包异常检测反向改写 `plugin_enablements`。网页账号的独立启停继续由 `accounts.status` 管理，执行条件为「插件已声明启用 && 账号 Active」。
 - **单机本地 Cockpit 架构红线（ADR-0027）**：全仓已彻底剥离多租户模型与交互面。**严禁**在 SQLite 业务表、Tauri 命令、Engine 路由、CLI 参数或前端 Query Key 中引入 `tenant_id` / `tenantId` 或任何租户切换状态；所有变更必须通过 `pnpm guards:test`（含 `scripts/check-no-tenants.mjs`）静态守卫。
@@ -13,16 +13,21 @@
 
 ## 2. 模块职责与运行时数据流 (Architecture & Data Flow)
 
-- **桌面端交互流**：`React (UI) -> frontend/src/services -> Tauri Commands -> AppService -> Backend Capabilities/Store -> SQLite & 文件系统`。
-- **CLI 执行流**：`Rust Native (backend/cli) -> In-Process AppService -> 共享 Capabilities/Store`。
+- **桌面端交互流**：`React (UI) -> frontend/src/services -> Tauri Commands -> asset_service::AppService -> 纵切 Crate / 纯内核 asset_core -> SQLite & 文件系统`。
+- **CLI 执行流**：`Rust Native (backend/cli) -> In-Process asset_service::AppService -> 共享切片与纯内核`。
 - **核心模块边界**：
   - `frontend/src/`：React 19 + TypeScript。基础控件位于 `components/foundation` 与 `components/ui`，跨域复用组件在 `components/common`，业务域按 `components/{groups,assets,sources,conversations}` 组织。
   - `desktop/`：Tauri 2 桌面宿主壳。`adapters/` 负责 Tauri 命令、Engine stdio 协议、系统胶水与后台任务投影。
-  - `backend/`：纯 Rust 业务核心多 Crate：
-    - `backend/agent_engine/`：强 AI 纵切纯引擎（ACP 协议、L1 Profile 沙箱隔离、进程生命周期托管，零数据库依赖）。
-    - `backend/asset_core/`：弱 AI 资产纵切（Skill 挂载、对话记录、卡片备忘、SQLite 存储与 migrations、统一业务门面 `AppService`）。
+  - `backend/`：纯 Rust 业务核心多 Crate（ADR-0029 T14 终态）：
+    - `backend/agent_contracts/`：跨切面契约（错误/端口/执行协议类型），零业务实现。
+    - `backend/plugin_manager/`：插件包发现、信任、生命周期与组合注册。
+    - `backend/agent_engine/`：强 AI 纵切纯引擎（ACP 协议、L1 Profile 沙箱隔离、进程生命周期托管、执行运行时，零数据库依赖）。
+    - `backend/agent_providers/`：Provider 控制面与真机探测。
+    - `backend/asset_core/`：**纯横切内核**，仅含 8 个目录：`contracts/`（错误/校验/端口/状态修订/参数）、`db/`（SQLite 连接/migrations 执行/编解码/内核表仓储）、`runtime/`（KernelRuntime/配置/设置/应用注册表/停机）、`tasks/`（任务运行时与视图）、`events/`（Outbox 与事件分发）、`extensions/`（插件扩展内核）、`host/`（文件系统/路径/进程/HTTP/日志宿主能力）、`maintenance/`（备份与空间回收）。仅依赖 `agent_contracts` 与 `workspace-hack`。
+    - 纵切业务切片 Crate：`backend/brand_icons/`（品牌图标与 SVG 净化）、`backend/skills/`（Skill 目录/挂载/默认播种）、`backend/accounts/`（账号与凭据）、`backend/conversations/`（对话会话与检索索引）、`backend/memory/`（记忆召回与归档）、`backend/web_bridge/`（本地 Web Companion HTTP 桥）。
+    - `backend/asset_service/`：**唯一组合根**，装配内核与全部切片、持有 `AppService` / `AppHost`、启动编排、delegates、工作台导航、Agents 编排胶水与集成测试聚合套件。
     - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 In-Process CLI 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
-    - **后端架构迁移目标**：正在按 [#496](https://github.com/util6/assetiweave/issues/496) 分阶段迁移至纯内核 `asset_core`、纵切业务切片 crate 与 `asset_service` 组合根，重构期间以 `agent-docs/adr/0029-pure-kernel-vertical-slices-and-asset-service.md` 为权威事实源（T14 收口后再更新本目录清单）。
+    - 模块边界与依赖方向由 Cargo DAG、`deny.toml`、`clippy.toml` 与 `scripts/check-module-boundaries.sh` 强制约束（旧四层词法守卫已退役）。
   - `cli/`：历史 Go Cobra 客户端代码（只读归档，已全面脱钩日常编译、安装与 CI，保留留存纪念；唯 `cli/internal/schema/contract.json` 仍作为 Engine 契约快照被 `backend/cli` 与 `desktop` 嵌入引用）。
 
 ## 3. 开发、契约与验证命令 (Commands & Baseline)
@@ -32,11 +37,11 @@
     - 纯文档改动：仅运行轻量规范守卫（`pnpm guards:test`），跳过前后端编译与测试。
     - 纯前端改动：本地开发快轨仅运行前端 lint / format / typecheck / 关联单测（`--full`、全量触发或 CI 才跑完整 Vitest / knip / artifacts / build）与守卫，**严禁**触发 Rust 或 Windows 检查。
     - 后端 crate 改动：按依赖图自动推导受影响 crate 及其上游传递依赖，对受影响集合运行 `cargo clippy`；测试阶段在**本地开发循环**（非 CI、非 `--full`、未命中 `shared` 底座）启用 `--profile local` 并按 `scripts/change-impact.mjs` 的 Rust 业务域与耦合表编译 `nextest -E` 过滤器（例如仅改 `conversations` 时只联动 `conversations` + `memory`），命中 `shared` 底座、未知路径、`--full` 或 CI 时自动 fail-open 为完整 crate / workspace；变更 `Cargo.toml` / `Cargo.lock` 等构建输入时追加 `pnpm workspace-hack:check`。
-    - 对话适配器脚本改动：运行 `pnpm conversation-adapters:check && pnpm conversation-adapters:test` 与守卫（若修改 `builtin-assets/adapters/common/` 内嵌脚本或清单，同步推导 `asset_core` 上游）；对话适配器属于跨平台敏感路径，PR 阶段即触发 Windows 快轨。
+    - 对话适配器脚本改动：运行 `pnpm conversation-adapters:check && pnpm conversation-adapters:test` 与守卫（若修改 `builtin-assets/adapters/common/` 内嵌脚本或清单，同步推导 `conversations` 上游）；对话适配器属于跨平台敏感路径，PR 阶段即触发 Windows 快轨。
     - 未知或共享根配置改动：按 fail-open 原则回退全量检查。
   - **跨平台敏感路径路由与 Windows 快轨**：`pull_request` 下仅命中敏感路径或对话适配器时置 `run_windows=true`，纯前端（非窗口标题栏）、文档与普通后端 crate 改动跳过 Windows（普通后端收敛至主干合入后验证）；`push` 保留后端改动触发 Windows 的既有行为，未知/共享根配置仍 fail-open 全量：
     - 桌面平台系统胶水：`desktop/src/adapters/platform*.rs`、`cli_tools*.rs`、`mod.rs`、`prompt_clipboard*.rs`、`desktop/src/state_invalidation/host*`。
-    - 挂载与部署实现：`backend/asset_core/src/application/mounting/**`、`domain/mounting/**`、`store/mounting/**`、`infrastructure/host_filesystem*`、`host_paths*`、`host_process*`、`path_utils*`、`project_path*`、`filesystem.rs`、`store/path_codec*`、`store/path_convergence.rs` 及桌面运行期挂载注册文件。
+    - 挂载与部署实现：`backend/skills/**`、`backend/asset_core/src/host/**`、`backend/asset_core/src/db/path_codec*`、`backend/asset_core/src/db/path_convergence.rs` 及桌面运行期挂载注册文件。
     - 桌面主入口与原生窗口配置：`desktop/src/main.rs`、`desktop/src/bin/**`、`desktop/tauri.conf.json`、`desktop/tauri.windows.conf.json`、`desktop/capabilities/**`。
     - 前端窗口标题栏/原生标题桥：`frontend/src/layouts/app/WindowTitleBar*`、`frontend/src/components/ui/NativeTitleBridge*`、`frontend/src/services/windowChrome.ts`、`frontend/src/services/appWindowIcon*`。
     - 工作区构建与工具链配置：`Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`deny.toml`、`.config/**`、`workspace-hack/**`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`。
@@ -45,7 +50,7 @@
 - **按需云端 Windows 验证与发布预检**：`.github/workflows/windows-on-demand.yml` 仅支持 `workflow_dispatch` 手工触发，输入 `target_crate`（后端 crate 名，如 `asset_core`）、`test_filter`（nextest `-E` 过滤表达式）、`run_conversation_adapters` 与 `build_preview`；`build_preview=true` 时构建并上传未签名便携预览包 `assetiweave-windows-portable-preview.zip`（`actions/upload-artifact`，不依赖发布签名私钥、不写入 Release），用于 Windows 真机验收自绘标题栏、拖拽与窗口缩放。发布流水线 `.github/workflows/release.yml` 由 `v*` 标签触发，支持稳定版与合法预发布标签（如 `v0.7.0-rc.1`，预发布发布不抢占 `latest`），并在 Windows / macOS / Linux 真实打包产物上执行 PE GUI 子系统断言与 `--startup-self-check` 冷启动冒烟。
 - **工作区依赖特性统一（workspace-hack）**：由 `cargo-hakari >= 0.9.22`（`dep-format-version = "4"`）维护 `workspace-hack/` 内部 crate 与 `.config/hakari.toml`，覆盖 Linux x86_64、macOS x86_64/aarch64 与 Windows x86_64，统一第三方依赖特性并集以消除切包重复编译。新增或调整依赖、工作区成员后运行 `cargo hakari generate` 与 `cargo hakari manage-deps --yes`，提交生成的 `workspace-hack/Cargo.toml` 及各成员 `Cargo.toml` 的依赖接线；**严禁手工编辑 `### BEGIN HAKARI SECTION` 与 `### END HAKARI SECTION` 之间的生成内容**。使用 `pnpm workspace-hack:check`（执行 `cargo hakari generate --diff`、`manage-deps --dry-run` 与 `verify`）防止漂移；修改 `Cargo.toml` / `Cargo.lock` 等工作区构建输入时 `verify:changed` 会纳入该检查，CI Rust 任务安装 `cargo-hakari` 并执行同一检查。
   - **最终集成与全量兜底**：子工作树与常规开发循环**禁止**无条件运行全工作区重型检查或未过滤的 `-p asset_core`（`.claude/settings.json` 中的 `scripts/verify-hook.mjs` 默认拦截纯前端改动下的 Cargo 命令、未带放行变量的全工作区检查，以及单域改动下不带 `-E` / 位置过滤器的 `cargo test|nextest run -p asset_core`）；仅在最终集成收口或跨仓全量验证时显式携带 `ASSETIWEAVE_ALLOW_FULL_CHECK=1` 放行。
-  - **Rust 集成测试入口白名单（防反弹守卫）**：全仓顶层集成测试二进制已物理收口为 `backend/asset_core/tests/{integration_tests.rs,providers_live_verify.rs}`、`backend/cli/tests/cli_tests.rs`、`backend/agent_providers/tests/real_host_probe.rs`（由 `scripts/check-rust-integration-entries.mjs` 纳入 `pnpm guards:test` 强校验）。新增集成测试必须下沉为对应聚合套件的子模块，严禁在 `tests/` 根目录新增散落入口。
+  - **Rust 集成测试入口白名单（防反弹守卫）**：全仓顶层集成测试二进制已物理收口为 `backend/asset_service/tests/{integration_tests.rs,providers_live_verify.rs}`、`backend/cli/tests/cli_tests.rs`、`backend/conversations/tests/integration_tests.rs`、`backend/memory/tests/integration_tests.rs`、`backend/agent_providers/tests/real_host_probe.rs`（由 `scripts/check-rust-integration-entries.mjs` 纳入 `pnpm guards:test` 强校验）。新增集成测试必须下沉为对应聚合套件的子模块，严禁在 `tests/` 根目录新增散落入口。
 - **Worktree 本地 Runner 与多树隔离规范**：
   - 统一使用 `pnpm worktree:create <name>`、`pnpm worktree:acquire`（固定池化复用）、`pnpm worktree:release <name>`、`pnpm worktree:clean`（`--remove` 彻底移除，默认重置跟踪态并保留热缓存）与 `pnpm worktree:list`，工作树统一位于 `.worktrees/`。
   - 本地忽略文件复制由 `.worktree-copy.json` 声明；锁文件一致时通过写时复制秒级克隆 `node_modules`，不一致或不支持时自动降级为 `pnpm install --frozen-lockfile --offline`。**严禁**复制主树 `target/` 或 `.cargo-target/` 编译产物。
@@ -58,7 +63,7 @@
   - Rust 依赖门禁：`pnpm rust:deny`（cargo-deny advisories/bans）。
   - 工作区特性统一校验：`pnpm workspace-hack:check`（需 `cargo-hakari >= 0.9.22`；自测 `pnpm workspace-hack:test`）。
   - 前端无用代码门禁：`pnpm knip`。
-  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、集成测试入口白名单、跨平台静态守卫（GUI 子系统属性/裸脚本执行/LF 行尾/分平台窗口配置）、PE 子系统校验与发布审计、workspace-hack 特性防漂移单测及验证脚本自测）。
+  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、SQL 表归属、工作区依赖策略、集成测试入口白名单、跨平台静态守卫（GUI 子系统属性/裸脚本执行/LF 行尾/分平台窗口配置）、PE 子系统校验与发布审计、workspace-hack 特性防漂移单测及验证脚本自测）与 `pnpm check:boundaries`（模块边界/纯内核根布局/运行时桥禁止）；`pnpm test:boundaries` 覆盖边界与根布局自测。旧四层词法守卫（`check-backend-layer-dependencies` / `report-backend-legacy-modules`）已退役。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
   - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机开发态升级 `aiwc conversation adapter upgrade --developer`、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。

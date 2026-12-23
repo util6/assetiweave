@@ -1,9 +1,9 @@
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::ProviderRuntimeRecord;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 /// Read-only projection of a shared provider runtime ledger row.
 ///

@@ -19,7 +19,7 @@ pub async fn prepare_adapter_invocation(
         None => build_adapter_invocation_with_settings(manifest_dir, manifest, settings)?,
     };
     if invocation.program.components().count() == 1 {
-        invocation.program = asset_core::infrastructure::host_process::resolve_host_executable(
+        invocation.program = asset_core::host::host_process::resolve_host_executable(
             &invocation.program.to_string_lossy(),
         )
         .ok_or_else(|| InfraError::external("adapter runtime program was not found"))?;
@@ -41,7 +41,7 @@ pub async fn run_prepared_adapter(
 ) -> InfraResult<ExternalAdapterRunResult> {
     let manifest = &validation.manifest;
     let request_text = serde_json::to_vec(&request).map_err(InfraError::external)?;
-    let line_listener: Option<asset_core::infrastructure::host_process::HostStdoutLineListener> =
+    let line_listener: Option<asset_core::host::host_process::HostStdoutLineListener> =
         progress_listener.map(|cb| {
             std::sync::Arc::new(move |line: &str| {
                 let trimmed = line.trim();
@@ -53,15 +53,15 @@ pub async fn run_prepared_adapter(
                         }
                     }
                 }
-            }) as asset_core::infrastructure::host_process::HostStdoutLineListener
+            }) as asset_core::host::host_process::HostStdoutLineListener
         });
-    let output = asset_core::infrastructure::host_process::run_host_command_async_streaming(
-        asset_core::infrastructure::host_process::HostCommandSpec {
+    let output = asset_core::host::host_process::run_host_command_async_streaming(
+        asset_core::host::host_process::HostCommandSpec {
             program: invocation.program.clone(),
             args: invocation.args.clone(),
             env: Vec::new(),
             working_dir: None,
-            stdin: asset_core::infrastructure::host_process::HostInput::Bytes(
+            stdin: asset_core::host::host_process::HostInput::Bytes(
                 request_text.into_iter().chain([b'\n']).collect(),
             ),
             timeout,
@@ -73,33 +73,33 @@ pub async fn run_prepared_adapter(
     )
     .await
     .map_err(|error| match error {
-        asset_core::infrastructure::host_process::HostProcessError::MissingProgram { program } => {
+        asset_core::host::host_process::HostProcessError::MissingProgram { program } => {
             format!("adapter program was not found: {}", program.display())
         }
-        asset_core::infrastructure::host_process::HostProcessError::Spawn(reason) => {
+        asset_core::host::host_process::HostProcessError::Spawn(reason) => {
             format!(
                 "failed to start adapter {}: {reason}",
                 invocation.display_path.display()
             )
         }
-        asset_core::infrastructure::host_process::HostProcessError::Output(reason) => {
+        asset_core::host::host_process::HostProcessError::Output(reason) => {
             format!(
                 "failed to capture adapter {} output: {reason}",
                 invocation.display_path.display()
             )
         }
-        asset_core::infrastructure::host_process::HostProcessError::Timeout { .. } => {
+        asset_core::host::host_process::HostProcessError::Timeout { .. } => {
             format!("adapter timed out after {} ms", timeout.as_millis())
         }
-        asset_core::infrastructure::host_process::HostProcessError::Cancelled => {
+        asset_core::host::host_process::HostProcessError::Cancelled => {
             "adapter process was cancelled".to_string()
         }
-        asset_core::infrastructure::host_process::HostProcessError::Cleanup(reason) => {
+        asset_core::host::host_process::HostProcessError::Cleanup(reason) => {
             format!("adapter process cleanup failed: {reason}")
         }
-        asset_core::infrastructure::host_process::HostProcessError::OutputLimitExceeded {
-            ..
-        } => "adapter output exceeded configured limit".to_string(),
+        asset_core::host::host_process::HostProcessError::OutputLimitExceeded { .. } => {
+            "adapter output exceeded configured limit".to_string()
+        }
     })
     .map_err(|error| {
         if cancellation.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {

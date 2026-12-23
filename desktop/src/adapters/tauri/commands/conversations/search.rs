@@ -3,15 +3,16 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::ConversationSearchIndexTaskSnapshot;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::{
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_service::conversations::ConversationSearchIndexStatus;
+use asset_service::conversations::{
     ConversationBlockGetParams, ConversationBlockListParams, ConversationSearchParams,
     ConversationSearchResult, ConversationSearchTaskResultGetParams, ConversationTurnGetParams,
     ConversationTurnListParams,
 };
-use crate::backend::domain::{AppErrorView, ConversationSearchIndexStatus};
 
 #[tauri::command]
 pub(crate) async fn search_conversation_records(
@@ -51,7 +52,7 @@ pub(crate) fn get_conversation_content_search_task_result(
 #[tauri::command]
 pub(crate) async fn search_recent_incremental_conversation_records(
     state: State<'_, AppState>,
-    params: crate::backend::application::ConversationIncrementalSearchParams,
+    params: asset_service::conversations::ConversationIncrementalSearchParams,
 ) -> RuntimeAppResult<ConversationSearchResult> {
     AppService::from_runtime(&state.runtime)
         .search_recent_incremental_conversation_records(params)
@@ -168,7 +169,7 @@ pub(crate) fn get_conversation_search_index_task(
 pub(crate) async fn list_conversation_turns(
     state: State<'_, AppState>,
     params: ConversationTurnListParams,
-) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationTurnDetail>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationTurnDetail>> {
     AppService::from_runtime(&state.runtime)
         .list_conversation_turns(params)
         .await
@@ -178,7 +179,7 @@ pub(crate) async fn list_conversation_turns(
 pub(crate) async fn get_conversation_turn(
     state: State<'_, AppState>,
     params: ConversationTurnGetParams,
-) -> RuntimeAppResult<crate::backend::domain::ConversationTurnDetail> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationTurnDetail> {
     AppService::from_runtime(&state.runtime)
         .get_conversation_turn(params)
         .await
@@ -188,7 +189,7 @@ pub(crate) async fn get_conversation_turn(
 pub(crate) async fn list_conversation_blocks(
     state: State<'_, AppState>,
     params: ConversationBlockListParams,
-) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationBlockLocator>> {
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationBlockLocator>> {
     AppService::from_runtime(&state.runtime)
         .list_conversation_blocks(params)
         .await
@@ -198,7 +199,7 @@ pub(crate) async fn list_conversation_blocks(
 pub(crate) async fn get_conversation_block(
     state: State<'_, AppState>,
     params: ConversationBlockGetParams,
-) -> RuntimeAppResult<crate::backend::domain::ConversationBlockDetail> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationBlockDetail> {
     AppService::from_runtime(&state.runtime)
         .get_conversation_block(params)
         .await

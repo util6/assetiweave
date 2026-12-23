@@ -1,7 +1,7 @@
-use super::backend::infrastructure::tasks::{TaskChangeClass, TaskKind, TaskSnapshot, TaskState};
 use super::{
     has_startup_self_check_arg, memory_recall_mcp_tools_result, should_emit_task_snapshot,
 };
+use asset_core::tasks::{TaskChangeClass, TaskKind, TaskSnapshot, TaskState};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

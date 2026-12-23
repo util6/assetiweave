@@ -351,7 +351,7 @@ test("buildCargoArgs 只调用受控 Rust 入口，不带 aiwc 子命令", () =>
   assert.deepEqual(args, [
     "test",
     "-p",
-    "asset_core",
+    "asset_service",
     "--test",
     "providers_live_verify",
     "--",
@@ -367,7 +367,7 @@ test("buildCargoArgs 只调用受控 Rust 入口，不带 aiwc 子命令", () =>
   assert.deepEqual(withTarget.slice(0, 7), [
     "test",
     "-p",
-    "asset_core",
+    "asset_service",
     "--test",
     "providers_live_verify",
     "--target-dir",
@@ -883,7 +883,7 @@ test("main 调用 cargo 并解析摘要；全绿返回 0，失败返回 1", () =
   assert.deepEqual(calls[0].args, [
     "test",
     "-p",
-    "asset_core",
+    "asset_service",
     "--test",
     "providers_live_verify",
     "--target-dir",

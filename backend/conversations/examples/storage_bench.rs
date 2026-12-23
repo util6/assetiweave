@@ -1,4 +1,4 @@
-use asset_core::store::{open_migrated_database_with_hooks, Database, DatabasePoolProfile};
+use asset_core::db::{open_migrated_database_with_hooks, Database, DatabasePoolProfile};
 use chrono::Utc;
 use conversations::{
     import_conversation_sessions_sqlx, list_conversation_sessions_filtered_sqlx,

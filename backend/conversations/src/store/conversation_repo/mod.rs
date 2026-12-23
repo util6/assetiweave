@@ -15,14 +15,14 @@ use crate::domain::{
     ConversationSearchHit, ConversationSearchPage, ConversationSessionDetail,
     ConversationSessionListItem, ConversationTurnDetail,
 };
-use asset_core::domain::system::DomainEvent;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
+use asset_core::events::DomainEvent;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use sha2::{Digest, Sha256};
 use sqlx::{sqlite::SqliteRow, AssertSqlSafe, Executor, FromRow, Sqlite, SqlitePool, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
-use asset_core::store::codec::{decode_enum, decode_json, encode_enum, encode_json};
+use asset_core::db::codec::{decode_enum, decode_json, encode_enum, encode_json};
 
 pub use super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx;
 

@@ -22,8 +22,8 @@ use tauri::State;
 use super::instances::ProviderInstanceView;
 use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 /// Optional text field: trims, and treats blank as "not set".
 fn clean_text(raw: Option<String>) -> Option<String> {

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::service::prelude::*;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 pub(super) const RECALL_LEXICAL_WEIGHT: u64 = 100;
 

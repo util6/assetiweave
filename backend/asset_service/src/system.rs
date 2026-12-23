@@ -1,7 +1,9 @@
 use crate::skills::*;
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 impl AppService {
     pub async fn open_for_engine() -> AppResult<Self> {
@@ -9,7 +11,7 @@ impl AppService {
             return Ok(Self::from_runtime(&runtime));
         }
 
-        let config = asset_core::infrastructure::runtime::RuntimeConfig::from_environment()?;
+        let config = asset_core::runtime::RuntimeConfig::from_environment()?;
         let runtime =
             AppService::bootstrap_runtime(config.db_path, crate::RuntimeRole::Cli).await?;
         Ok(Self::from_runtime(&runtime))
@@ -18,13 +20,13 @@ impl AppService {
     /// Opens an already-initialized database strictly read-only for CLI query commands.
     /// Does not create directories/files, run migrations/seeds/repairs, or touch control plane.
     pub async fn open_readonly_for_engine() -> AppResult<Self> {
-        let config = asset_core::infrastructure::runtime::RuntimeConfig::from_environment()?;
+        let config = asset_core::runtime::RuntimeConfig::from_environment()?;
         let runtime =
             AppService::bootstrap_readonly_runtime(config.db_path, crate::RuntimeRole::Cli).await?;
         Ok(Self::from_runtime(&runtime))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open_readonly_with_db_path(db_path: PathBuf) -> AppResult<Self> {
         let runtime =
             AppService::bootstrap_readonly_runtime_isolated(db_path, crate::RuntimeRole::Cli)
@@ -39,14 +41,13 @@ impl AppService {
         let brand_icons = crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
         let skills =
             crate::skills::SkillsService::new(Arc::clone(&kernel), Arc::clone(runtime.skills()));
-        let memory_ref_store: Arc<dyn asset_core::domain::system::ports::MemoryReferencePort> =
-            Arc::new(crate::memory::MemoryReferenceStore::new(Arc::clone(
-                &kernel,
-            )));
-        let source_roots: Arc<dyn asset_core::domain::system::ports::SourceRootLookupPort> =
+        let memory_ref_store: Arc<dyn asset_core::contracts::ports::MemoryReferencePort> = Arc::new(
+            crate::memory::MemoryReferenceStore::new(Arc::clone(&kernel)),
+        );
+        let source_roots: Arc<dyn asset_core::contracts::ports::SourceRootLookupPort> =
             Arc::new(crate::skills::SkillsSourceRootLookup::new(skills.clone()));
         let generation_skills: Arc<
-            dyn asset_core::application::memory::generation_skill::GenerationSkillLibraryPort,
+            dyn asset_core::contracts::generation_skill::GenerationSkillLibraryPort,
         > = Arc::new(crate::skills::SkillsGenerationLibrary::new(skills.clone()));
         let conversations = crate::conversations::ConversationsService::new(
             Arc::clone(&kernel),
@@ -107,14 +108,14 @@ impl AppService {
         self
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
         let runtime =
             AppService::bootstrap_runtime_isolated(db_path, crate::RuntimeRole::Cli).await?;
         Ok(Self::from_runtime(&runtime))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open_with_db_path_and_execution_port(
         db_path: PathBuf,
         agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
@@ -171,7 +172,7 @@ impl AppService {
         self.skills.refresh_target_profile_descriptors().await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn refresh_target_catalog(
         &self,
         descriptors: Vec<crate::skills::TargetProfileDescriptor>,
@@ -183,14 +184,14 @@ impl AppService {
         &self,
         file_name: Option<String>,
         line_limit: Option<usize>,
-    ) -> AppResult<asset_core::infrastructure::logs::LogSnapshot> {
-        Ok(asset_core::infrastructure::logs::logs_get_snapshot(
+    ) -> AppResult<asset_core::host::logs::LogSnapshot> {
+        Ok(asset_core::host::logs::logs_get_snapshot(
             file_name, line_limit,
         )?)
     }
 
     pub fn logs_open_log_directory(&self) -> AppResult<()> {
-        Ok(asset_core::infrastructure::logs::logs_open_log_directory()?)
+        Ok(asset_core::host::logs::logs_open_log_directory()?)
     }
 
     pub fn logs_write_operation(
@@ -200,7 +201,7 @@ impl AppService {
         message: String,
         fields: Option<BTreeMap<String, String>>,
     ) -> AppResult<()> {
-        Ok(asset_core::infrastructure::logs::logs_write_operation(
+        Ok(asset_core::host::logs::logs_write_operation(
             level, operation, message, fields,
         )?)
     }
@@ -211,16 +212,16 @@ impl AppService {
 
     pub async fn get_app_settings(
         &self,
-    ) -> AppResult<asset_core::infrastructure::app_settings::AppSettingsFile> {
+    ) -> AppResult<asset_core::runtime::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
         let file = if self.db.write_pool().is_err() {
-            asset_core::application::system::settings_persistence::get_app_settings_readonly_with_home_sqlx(
+            asset_core::runtime::settings_persistence::get_app_settings_readonly_with_home_sqlx(
                 self.read_pool(),
                 Some(&home),
             )
             .await?
         } else {
-            asset_core::application::system::settings_persistence::get_app_settings_with_home_sqlx(
+            asset_core::runtime::settings_persistence::get_app_settings_with_home_sqlx(
                 self.db.pool(),
                 Some(&home),
             )
@@ -233,16 +234,15 @@ impl AppService {
 
     pub async fn initialize_app_locale_if_unset(
         &self,
-        locale: asset_core::infrastructure::app_settings::AppLocale,
-    ) -> AppResult<asset_core::infrastructure::app_settings::AppSettingsFile> {
+        locale: asset_core::runtime::app_settings::AppLocale,
+    ) -> AppResult<asset_core::runtime::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
-        let file =
-            asset_core::application::system::settings_persistence::initialize_app_locale_with_home_sqlx(
-                self.db.pool(),
-                locale,
-                Some(&home),
-            )
-            .await?;
+        let file = asset_core::runtime::settings_persistence::initialize_app_locale_with_home_sqlx(
+            self.db.pool(),
+            locale,
+            Some(&home),
+        )
+        .await?;
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
@@ -253,7 +253,7 @@ impl AppService {
     /// a conversation import holds `conversation_import_gate`.
     pub async fn run_idle_database_maintenance(
         &self,
-    ) -> AppResult<asset_core::store::IdleMaintenanceReport> {
+    ) -> AppResult<asset_core::db::IdleMaintenanceReport> {
         self.runtime
             .kernel()
             .run_idle_database_maintenance(Some(self.runtime.conversations().import_gate()))
@@ -263,7 +263,7 @@ impl AppService {
 
     /// Structural validation of the four AI business binding slots.
     pub(crate) fn validate_ai_business_bindings(&self, settings: &Value) -> AppResult<()> {
-        asset_core::application::system::validation::validate_ai_business_bindings(settings)
+        asset_core::contracts::settings_validation::validate_ai_business_bindings(settings)
     }
 
     pub async fn run_doctor(&self) -> AppResult<Value> {

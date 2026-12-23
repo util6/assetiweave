@@ -1,5 +1,5 @@
 use super::*;
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 use serde_json::json;
 
 fn assert_single_line(warning: &str) {

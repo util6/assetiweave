@@ -2,14 +2,14 @@ use crate::conversations::{ConversationAdapter, ConversationSearchResult, Conver
 use crate::memory::MemoryRuntime;
 use crate::skills::{SkillsRuntime, TargetCatalog};
 use agent_contracts::AgentExecutionPort;
-use asset_core::infrastructure::runtime::session_streams;
-use asset_core::infrastructure::runtime::KernelRuntime;
-use asset_core::infrastructure::runtime::AgentsRuntime;
+use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
+use agent_engine::infrastructure::session_streams;
+use asset_core::runtime::KernelRuntime;
 use asset_core::{
-    infrastructure::agent_execution::unconfigured_execution_port,
-    infrastructure::error::{InfraError, InfraResult},
-    infrastructure::tasks::TaskRuntime,
-    store::Database,
+    contracts::infra_error::{InfraError, InfraResult},
+    db::Database,
+    tasks::TaskRuntime,
 };
 use std::{
     path::{Path, PathBuf},
@@ -18,7 +18,7 @@ use std::{
 
 use crate::web_bridge::{WebBridgeRuntime, WebBridgeState};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use crate::conversations::ConversationAdapterTrustState;
 
 /// Process role of a bootstrapped runtime.
@@ -98,9 +98,9 @@ impl AppHost {
         builtin_conversation_adapters: Vec<ConversationAdapter>,
         initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
-        let config = Arc::new(asset_core::infrastructure::runtime::config::RuntimeConfig::from_environment_or_isolated(
-            &db_path,
-        )?);
+        let config = Arc::new(
+            asset_core::runtime::config::RuntimeConfig::from_environment_or_isolated(&db_path)?,
+        );
         Self::bootstrap_with_config(
             db_path,
             pool,
@@ -119,7 +119,7 @@ impl AppHost {
         target_catalog_dir: PathBuf,
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
-        config: Arc<asset_core::infrastructure::runtime::config::RuntimeConfig>,
+        config: Arc<asset_core::runtime::config::RuntimeConfig>,
         initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
         Self::bootstrap_with_database(
@@ -140,7 +140,7 @@ impl AppHost {
         db: Database,
         target_catalog_dir: PathBuf,
         target_catalog: TargetCatalog,
-        config: Arc<asset_core::infrastructure::runtime::config::RuntimeConfig>,
+        config: Arc<asset_core::runtime::config::RuntimeConfig>,
         initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
@@ -168,7 +168,7 @@ impl AppHost {
         target_catalog_dir: PathBuf,
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
-        config: Arc<asset_core::infrastructure::runtime::config::RuntimeConfig>,
+        config: Arc<asset_core::runtime::config::RuntimeConfig>,
         initial_settings: serde_json::Value,
     ) -> InfraResult<Arc<Self>> {
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
@@ -193,7 +193,7 @@ impl AppHost {
     /// Test-only runtime builder. Tests still construct the same resident
     /// runtime boundary as production, but inject their temporary database and
     /// execution port instead of reopening a second application service path.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn for_test(
         db_path: PathBuf,
         db: Database,
@@ -208,7 +208,7 @@ impl AppHost {
         .await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn for_test_with_target_catalog(
         db_path: PathBuf,
         db: Database,
@@ -228,21 +228,15 @@ impl AppHost {
             .cloned()
             .collect();
         let initial_settings =
-            asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-                db.pool(),
-            )
-            .await
-            .unwrap_or_else(|_| {
-                asset_core::infrastructure::app_settings::canonicalize_settings(
-                    serde_json::json!({}),
-                )
-                .unwrap_or_else(|_| serde_json::json!({}))
-            });
-        let config = Arc::new(
-            asset_core::infrastructure::runtime::config::RuntimeConfig::for_isolated_db(
-                db_path.clone(),
-            ),
-        );
+            asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(db.pool())
+                .await
+                .unwrap_or_else(|_| {
+                    asset_core::runtime::app_settings::canonicalize_settings(serde_json::json!({}))
+                        .unwrap_or_else(|_| serde_json::json!({}))
+                });
+        let config = Arc::new(asset_core::runtime::config::RuntimeConfig::for_isolated_db(
+            db_path.clone(),
+        ));
         let kernel = KernelRuntime::new(
             db_path,
             db,
@@ -261,7 +255,7 @@ impl AppHost {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn for_test_with_execution_port(
         db_path: PathBuf,
         db: Database,
@@ -270,7 +264,7 @@ impl AppHost {
         Self::for_test(db_path, db, agent_execution_port).await
     }
 
-    pub fn config(&self) -> Arc<asset_core::infrastructure::runtime::config::RuntimeConfig> {
+    pub fn config(&self) -> Arc<asset_core::runtime::config::RuntimeConfig> {
         self.kernel.config()
     }
 
@@ -280,7 +274,7 @@ impl AppHost {
 
     pub async fn start_event_dispatcher(
         &self,
-        consumers: Vec<Arc<dyn asset_core::infrastructure::events::DomainEventConsumer>>,
+        consumers: Vec<Arc<dyn asset_core::events::DomainEventConsumer>>,
     ) -> Result<(), InfraError> {
         self.kernel.start_event_dispatcher(consumers).await
     }
@@ -297,7 +291,7 @@ impl AppHost {
         self.kernel.read_pool()
     }
 
-    pub fn write_pool(&self) -> asset_core::store::StoreResult<&sqlx::SqlitePool> {
+    pub fn write_pool(&self) -> asset_core::db::StoreResult<&sqlx::SqlitePool> {
         self.kernel.write_pool()
     }
 
@@ -319,7 +313,7 @@ impl AppHost {
 
     pub fn backend_settings(
         &self,
-    ) -> InfraResult<asset_core::infrastructure::app_settings::BackendSettings> {
+    ) -> InfraResult<asset_core::runtime::app_settings::BackendSettings> {
         self.kernel.backend_settings()
     }
 
@@ -394,7 +388,7 @@ pub fn install_process_runtime(runtime: Arc<AppHost>) -> InfraResult<()> {
     PROCESS_RUNTIME
         .set(runtime.clone())
         .map_err(|_| InfraError::Conflict("进程运行时已经初始化".to_string()))?;
-    asset_core::infrastructure::runtime::config::install_process_runtime_config(runtime.config());
+    asset_core::runtime::config::install_process_runtime_config(runtime.config());
     Ok(())
 }
 

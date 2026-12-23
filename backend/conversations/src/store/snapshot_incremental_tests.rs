@@ -9,10 +9,10 @@ use crate::store::conversation_repo::{
     import_conversation_sessions_advanced_with_pools_sqlx, upsert_conversation_adapter_sqlx,
 };
 use crate::test_harness::AppService;
-use asset_core::store::database_pool::{
+use asset_core::db::database_pool::{
     begin_immediate, begin_read_snapshot, open_migrated_database, DatabasePoolProfile,
 };
-use asset_core::store::state_revisions::load_state_revisions_sqlx;
+use asset_core::db::state_revisions::load_state_revisions_sqlx;
 use std::time::{Duration, Instant};
 
 fn temp_db_path(label: &str) -> std::path::PathBuf {
@@ -366,7 +366,7 @@ async fn batch_100_import_runs_concurrently_with_reads_and_writes_without_busy_5
     let rev_before = load_state_revisions_sqlx(&rpool)
         .await
         .expect("load revisions before")
-        .revision(asset_core::domain::StateDomain::Conversations);
+        .revision(asset_core::contracts::StateDomain::Conversations);
 
     let sessions: Vec<_> = (0..100)
         .map(|i| {
@@ -453,7 +453,7 @@ async fn batch_100_import_runs_concurrently_with_reads_and_writes_without_busy_5
     let rev_after = load_state_revisions_sqlx(&rpool)
         .await
         .expect("load revisions after")
-        .revision(asset_core::domain::StateDomain::Conversations);
+        .revision(asset_core::contracts::StateDomain::Conversations);
     assert!(
         rev_after > rev_before,
         "state_revisions.conversations must increment on import ({rev_before} -> {rev_after})"
@@ -518,7 +518,7 @@ async fn idle_maintenance_skips_when_write_pool_connection_is_held() {
         .expect("open db");
     let wpool = db.write_pool().expect("write pool");
     let held = wpool.acquire().await.expect("hold single write conn");
-    let report = asset_core::store::database_pool::run_idle_maintenance_on_write_pool(wpool)
+    let report = asset_core::db::database_pool::run_idle_maintenance_on_write_pool(wpool)
         .await
         .expect("idle maintenance must skip instead of blocking");
     assert!(report.skipped_busy);

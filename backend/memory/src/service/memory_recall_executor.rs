@@ -5,12 +5,10 @@ use agent_contracts::{
     AgentExecutionLimits, AgentExecutionMode, AgentExecutionPurpose, AgentExecutionRequest,
     AgentExecutionTarget, AgentRecallToolScope, ExecutionCancellation,
 };
-use asset_core::application::{AppError, AppResult};
-use asset_core::{
-    domain::agents::AgentId,
-    domain::agents::AgentSessionRef,
-    infrastructure::tasks::tasks::{StageStatus, TaskContext, TaskOutcome, TaskStage},
-};
+use agent_engine::agents::AgentId;
+use agent_engine::agents::AgentSessionRef;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::tasks::tasks::{StageStatus, TaskContext, TaskOutcome, TaskStage};
 use conversations::{ConversationPartKind, ConversationPartRole, ConversationSourceKind};
 
 const RECALL_SOURCE_ID: &str = "assetiweave-memory-recall";
@@ -25,12 +23,10 @@ impl MemoryService {
         let turn_id_for_task = turn_id.to_string();
         let task_id = format!("memory-recall:{turn_id}");
         let task_runtime = service.kernel.task_runtime().clone();
-        let mut spec = asset_core::infrastructure::tasks::TaskSpec::new(
-            asset_core::infrastructure::tasks::TaskKind::Memory,
-            Some(task_id),
-        )
-        .with_tenant_id(tenant_id)
-        .with_conflict_key(format!("memory-recall-session:{turn_id}"));
+        let mut spec =
+            asset_core::tasks::TaskSpec::new(asset_core::tasks::TaskKind::Memory, Some(task_id))
+                .with_tenant_id(tenant_id)
+                .with_conflict_key(format!("memory-recall-session:{turn_id}"));
         spec.detail = serde_json::json!({
             "domain": "memory_recall",
             "job_id": turn_id,
@@ -51,8 +47,8 @@ impl MemoryService {
                 .await
         });
         match spawn {
-            Ok(asset_core::infrastructure::tasks::SpawnOutcome::Started)
-            | Ok(asset_core::infrastructure::tasks::SpawnOutcome::Existing) => Ok(()),
+            Ok(asset_core::tasks::SpawnOutcome::Started)
+            | Ok(asset_core::tasks::SpawnOutcome::Existing) => Ok(()),
             Err(error) => {
                 let _ = crate::store::fail_memory_recall_turn_sqlx(
                     self.kernel.pool(),

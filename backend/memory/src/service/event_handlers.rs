@@ -1,7 +1,5 @@
-use asset_core::domain::system::OutboxRecord;
-use asset_core::infrastructure::events::{
-    ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition,
-};
+use asset_core::events::OutboxRecord;
+use asset_core::events::{ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition};
 
 pub struct SessionMemoryConsumer;
 impl DomainEventConsumer for SessionMemoryConsumer {

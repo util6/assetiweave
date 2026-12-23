@@ -97,7 +97,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SaveAppSettingsParams,
+        asset_core::contracts::SaveAppSettingsParams,
         ServiceAsync => |service, params| service.save_app_settings(Value::Object(params.settings.into_iter().collect())).await,
         &[param!("settings", "Normalized application settings object")],
         Some("aiwc settings save --json <json>")
@@ -109,7 +109,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::InitializeAppLocaleParams,
+        asset_core::contracts::InitializeAppLocaleParams,
         ServiceAsync => |service, params| service.initialize_app_locale_if_unset(params.locale).await,
         &[param!("locale", "Application locale (zh or en)")],
         None
@@ -133,7 +133,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::UpdateNavigationModelParams,
+        asset_core::contracts::UpdateNavigationModelParams,
         ServiceAsync => |service, params| service.update_navigation_model(params.model).await,
         &[param!("model", "Navigation model")],
         None
@@ -169,7 +169,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::UpdateAppShortcutsParams,
+        asset_service::skills::UpdateAppShortcutsParams,
         ServiceAsync => |service, params| service.update_app_shortcuts(params.shortcuts).await,
         &[param!("shortcuts", "App shortcut records")],
         None
@@ -270,7 +270,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::LogsGetSnapshotParams,
+        asset_core::contracts::LogsGetSnapshotParams,
         Service => |service, params| service.logs_get_snapshot(params.file_name, params.line_limit),
         &[
             param!("file_name", "Optional log file name", ["fileName"]),
@@ -297,7 +297,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::LogsWriteOperationParams,
+        asset_core::contracts::LogsWriteOperationParams,
         Service => |service, params| service.logs_write_operation(params.level, params.operation, params.message, params.fields),
         &[
             param!("level", "Log level"),
@@ -326,7 +326,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::system::TaskListParams,
+        asset_core::tasks::task_view::TaskListParams,
         Service => |service, params| service.list_public_tasks(params),
         &[param!("active_only", "Only active tasks", ["activeOnly"])],
         None
@@ -338,7 +338,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::system::TaskGetParams,
+        asset_core::tasks::TaskGetParams,
         Service => |service, params| service.get_public_task(params),
         &[param!("task_id", "Task identifier", ["taskId"])],
         None
@@ -350,7 +350,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::system::TaskCancelParams,
+        asset_core::tasks::TaskCancelParams,
         Service => |service, params| service.cancel_public_task(params),
         &[param!("task_id", "Task identifier", ["taskId"])],
         None
@@ -362,7 +362,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::system::TaskRetryParams,
+        asset_core::tasks::TaskRetryParams,
         ServiceAsync => |service, params| service.retry_public_task(params).await,
         &[param!("task_id", "Task identifier", ["taskId"])],
         None
@@ -374,7 +374,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::system::TaskClearParams,
+        asset_core::tasks::TaskClearParams,
         Service => |service, params| service.clear_terminal_tasks(params),
         &[param!("task_id", "Task identifier", ["taskId"])],
         None

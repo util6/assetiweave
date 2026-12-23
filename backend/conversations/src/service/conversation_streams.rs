@@ -1,6 +1,6 @@
 use crate::domain::ConversationStream;
-use asset_core::application::AppResult;
-use asset_core::infrastructure::path_utils::normalize_path_for_storage;
+use asset_core::contracts::AppResult;
+use asset_core::host::path_utils::normalize_path_for_storage;
 use sqlx::SqlitePool;
 
 /// List the persisted conversation data streams.

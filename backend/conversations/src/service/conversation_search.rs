@@ -20,7 +20,7 @@ use crate::infra::search::{
     search_generation_session_ids, ConversationCardQuery, ConversationSearchDocument,
     ConversationSessionQuery, StreamingIndexGeneration,
 };
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 const REBUILD_SESSION_BATCH_SIZE: usize = 50;
 
@@ -133,7 +133,7 @@ async fn rebuild_conversation_search_index_inner(
             builder = Some(
                 tokio::task::spawn_blocking(move || {
                     active_builder.add_documents(&documents)?;
-                    Ok::<_, asset_core::infrastructure::InfraError>(active_builder)
+                    Ok::<_, asset_core::contracts::InfraError>(active_builder)
                 })
                 .await
                 .map_err(|err| AppError::external(err.to_string()))??,
@@ -489,7 +489,7 @@ pub async fn search_conversation_session_ids_with_pools(
         Ok(session_ids) => Ok(Some(session_ids)),
         // 查询本身不合法（空词、超长）不是索引故障：把它当成索引损坏会让一次
         // 糟糕的输入直接废掉整代索引。校验错误原样上抛。
-        Err(asset_core::infrastructure::InfraError::Validation(message)) => {
+        Err(asset_core::contracts::InfraError::Validation(message)) => {
             Err(AppError::Validation(message))
         }
         Err(error) => {
@@ -581,7 +581,7 @@ pub async fn search_ready_conversation_index_with_pools(
     };
     match search_generation_index(&path, &card_query) {
         Ok(matches) => Ok(Some(matches)),
-        Err(asset_core::infrastructure::InfraError::Validation(message)) => {
+        Err(asset_core::contracts::InfraError::Validation(message)) => {
             Err(AppError::Validation(message))
         }
         Err(error) => {
@@ -672,10 +672,8 @@ impl ConversationsService {
     /// 属于秒级长任务，不能裸跑在请求或裸 async 里。
     pub fn start_conversation_search_index_rebuild_task(
         &self,
-    ) -> AppResult<
-        asset_core::infrastructure::tasks::TaskHandle<ConversationSearchIndexRebuildReport>,
-    > {
-        use asset_core::infrastructure::tasks;
+    ) -> AppResult<asset_core::tasks::TaskHandle<ConversationSearchIndexRebuildReport>> {
+        use asset_core::tasks;
 
         let pipeline = tasks::PipelineDescriptor::builder()
             .stage(tasks::stages::PREPARE, "检查索引代际与写者租约")
@@ -702,7 +700,7 @@ impl ConversationsService {
                 )
                 .await
                 .map_err(|error| {
-                    asset_core::infrastructure::error::InfraError::external(error.to_string())
+                    asset_core::contracts::infra_error::InfraError::external(error.to_string())
                 })?;
                 let summary = format!("会话搜索索引重建完成，共 {} 份文档", report.document_count);
                 {

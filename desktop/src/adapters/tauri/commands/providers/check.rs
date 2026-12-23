@@ -4,17 +4,17 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::tasks::{
-    stages, task_context::TaskContext, InfraError, InfraResult, PipelineDescriptor, TaskHandle,
-    TaskKind, TaskOutput, TaskSpec,
-};
 use agent_providers::runtime::{ProgressCallback, ProviderProgress};
 use agent_providers::{
     BatchRefreshItem, ConnectivityStatus, ProviderHealthState, ProviderInstanceId, ProviderService,
     ProviderStatusSnapshot,
+};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{
+    stages, task_context::TaskContext, InfraError, InfraResult, PipelineDescriptor, TaskHandle,
+    TaskKind, TaskOutput, TaskSpec,
 };
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]

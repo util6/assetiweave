@@ -125,16 +125,16 @@ const LOCAL_PRICING_TAGS_MIGRATION_SQL: &str =
 async fn open_pool_migrated_before(
     db_path: &std::path::Path,
     before_version: i64,
-) -> asset_core::store::StoreResult<SqlitePool> {
-    let pool = asset_core::store::database::connect_pool(db_path).await?;
-    for migration in asset_core::store::database::MIGRATOR.iter() {
+) -> asset_core::db::StoreResult<SqlitePool> {
+    let pool = asset_core::db::database::connect_pool(db_path).await?;
+    for migration in asset_core::db::database::MIGRATOR.iter() {
         if migration.version >= before_version {
             break;
         }
         sqlx::raw_sql(sqlx::AssertSqlSafe(migration.sql.as_ref()))
             .execute(&pool)
             .await
-            .map_err(asset_core::store::StoreError::external)?;
+            .map_err(asset_core::db::StoreError::external)?;
     }
     Ok(pool)
 }

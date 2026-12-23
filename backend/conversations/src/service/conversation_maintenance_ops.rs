@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use serde_json::Value;
 use sqlx::SqlitePool;
 use tokio_util::sync::CancellationToken;

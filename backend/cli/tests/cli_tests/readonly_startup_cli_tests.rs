@@ -54,9 +54,9 @@ fn readonly_cli_commands_succeed_under_external_write_lock_without_control_plane
         .build()
         .expect("build tokio runtime");
     let (locker_db, held_tx) = rt.block_on(async {
-        let db = asset_core::store::open_migrated_database(
+        let db = asset_core::db::open_migrated_database(
             &db_path,
-            asset_core::store::DatabasePoolProfile::Cli,
+            asset_core::db::DatabasePoolProfile::Cli,
         )
         .await
         .expect("open locker db");

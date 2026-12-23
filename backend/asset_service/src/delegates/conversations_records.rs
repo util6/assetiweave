@@ -15,9 +15,9 @@ use crate::conversations::{
     UsageDashboardDto, UsageDashboardFilter,
 };
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::AppResult;
-use asset_core::infrastructure::tasks::TaskHandle;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::TaskHandle;
+use serde_json::Value;
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
 

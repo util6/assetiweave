@@ -2,10 +2,10 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::tasks::TaskHandle;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::TaskHandle;
 use asset_service::accounts::{
     AccountCreateParams, AccountDeleteParams, AccountDeleteResult, AccountListParams,
     AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams, AccountVerifyResult,

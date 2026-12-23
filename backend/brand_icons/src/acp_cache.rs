@@ -18,16 +18,16 @@ use crate::{
     store::{load_brand_icon_catalog_sqlx, upsert_brand_icon_catalog_batch_sqlx},
     svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
 };
-use asset_core::{
-    application::AppResult,
-    infrastructure::{
-        app_registry::{accent_color_for, builtin_brand_icon_seeds},
-        tasks::{
-            stages, ConflictPolicy, PipelineDescriptor, TaskAdmission, TaskKind, TaskOutput,
-            TaskSpec,
-        },
-    },
-};
+use asset_core::contracts::AppResult;
+use asset_core::runtime::app_registry::accent_color_for;
+use asset_core::runtime::app_registry::builtin_brand_icon_seeds;
+use asset_core::tasks::stages;
+use asset_core::tasks::ConflictPolicy;
+use asset_core::tasks::PipelineDescriptor;
+use asset_core::tasks::TaskAdmission;
+use asset_core::tasks::TaskKind;
+use asset_core::tasks::TaskOutput;
+use asset_core::tasks::TaskSpec;
 
 /// Official ACP CDN URL prefix allowed to serve marketplace SVG icons.
 pub const ACP_OFFICIAL_ICON_PREFIX: &str = "https://cdn.agentclientprotocol.com/";
@@ -134,9 +134,7 @@ impl BrandIconsService {
                         upsert_brand_icon_catalog_batch_sqlx(&pool, &entries, true)
                             .await
                             .map_err(|err| {
-                                asset_core::infrastructure::tasks::InfraError::External(
-                                    err.to_string(),
-                                )
+                                asset_core::tasks::InfraError::External(err.to_string())
                             })?
                     };
                     stage.record_metric("persisted_icons", written as u64);
@@ -149,7 +147,7 @@ impl BrandIconsService {
                     "ACP 市场图标离线缓存完成",
                 ))
             })
-            .map_err(asset_core::application::AppError::from)?;
+            .map_err(asset_core::contracts::AppError::from)?;
 
         Ok(true)
     }

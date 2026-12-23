@@ -76,7 +76,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::CreateProfileParams,
+        asset_service::skills::CreateProfileParams,
         ServiceAsync => |service, params| service.create_profile(params.input).await,
         &[param!("input", "Target profile input")],
         None
@@ -88,7 +88,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::UpdateProfileParams,
+        asset_service::skills::UpdateProfileParams,
         ServiceAsync => |service, params| service.update_profile(params.profile).await,
         &[param!("profile", "Complete target profile record")],
         None
@@ -100,7 +100,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::IdParams,
+        asset_service::skills::IdParams,
         ServiceAsync => |service, params| service.delete_profile(params.id).await,
         &[param!("id", "Target profile identifier")],
         None
@@ -112,7 +112,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::AssetIdParams,
+        asset_service::skills::AssetIdParams,
         ServiceAsync => |service, params| service.list_asset_mounts(params.asset_id.as_deref()).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         None
@@ -124,7 +124,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::AssetIdParams,
+        asset_service::skills::AssetIdParams,
         ServiceAsync => |service, params| service.list_asset_mount_statuses(params.asset_id.as_deref()).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         None
@@ -136,7 +136,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::AssetIdParams,
+        asset_service::skills::AssetIdParams,
         ServiceAsync => |service, params| service.refresh_asset_mount_statuses(params.asset_id.as_deref()).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         None
@@ -160,7 +160,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::CreateSkillGroupParams,
+        asset_service::skills::CreateSkillGroupParams,
         ServiceAsync => |service, params| service.create_skill_group(params.input).await,
         &[param!("input", "Skill group input")],
         None
@@ -172,7 +172,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::UpdateSkillGroupParams,
+        asset_service::skills::UpdateSkillGroupParams,
         ServiceAsync => |service, params| service.update_skill_group(params.group).await,
         &[param!("group", "Complete Skill group record")],
         None
@@ -184,7 +184,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::GroupIdParams,
+        asset_service::skills::GroupIdParams,
         ServiceAsync => |service, params| service.delete_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
         None
@@ -196,7 +196,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::SetSkillGroupManualMembersParams,
+        asset_service::skills::SetSkillGroupManualMembersParams,
         ServiceAsync => |service, params| service.set_skill_group_manual_members(params.group_id, params.asset_ids).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
@@ -211,7 +211,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::ApplySkillGroupMountParams,
+        asset_service::skills::ApplySkillGroupMountParams,
         ServiceAsync => |service, params| service.apply_skill_group_mount(&params.group_id, &params.profile_id, params.enabled).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
@@ -227,7 +227,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::SkillGroupExclusiveMountParams,
+        asset_service::skills::SkillGroupExclusiveMountParams,
         ServiceAsync => |service, params| service.preview_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         None
@@ -239,7 +239,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::SkillGroupExclusiveMountParams,
+        asset_service::skills::SkillGroupExclusiveMountParams,
         ServiceAsync => |service, params| service.apply_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         None
@@ -251,7 +251,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::AssetProfileParams,
+        asset_service::skills::AssetProfileParams,
         ServiceAsync => |service, params| service.toggle_asset_mount(&params.asset_id, &params.profile_id).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
@@ -266,7 +266,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::AssetProfileParams,
+        asset_service::skills::AssetProfileParams,
         ServiceAsync => |service, params| service.mount_asset_by_id(&params.asset_id, &params.profile_id).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
@@ -281,7 +281,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::AssetProfileParams,
+        asset_service::skills::AssetProfileParams,
         ServiceAsync => |service, params| service.unmount_asset_by_id(&params.asset_id, &params.profile_id).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
@@ -296,7 +296,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::SetAssetMountParams,
+        asset_service::skills::SetAssetMountParams,
         ServiceAsync => |service, params| service.set_asset_mount(&params.asset_id, &params.profile_id, params.enabled, params.strategy).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),

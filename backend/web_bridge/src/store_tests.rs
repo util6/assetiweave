@@ -12,7 +12,7 @@ async fn create_test_pool() -> sqlx::SqlitePool {
     let hook = ::conversations::ConversationsMigrationHook::with_source_id_rebind(
         std::sync::Arc::new(::accounts::WebSyncSourceRebindHook),
     );
-    asset_core::store::open_migrated_pool_with_hooks(&dir.join("app.db"), &[&hook])
+    asset_core::db::open_migrated_pool_with_hooks(&dir.join("app.db"), &[&hook])
         .await
         .expect("open migrated pool")
 }
@@ -100,11 +100,11 @@ async fn no_plaintext_token_column_exists() {
 
 #[tokio::test]
 async fn pairing_writes_bump_settings_revision_exactly_once() {
-    use asset_core::domain::StateDomain;
+    use asset_core::contracts::StateDomain;
 
     let pool = create_test_pool().await;
     let settings_revision = |pool: sqlx::SqlitePool| async move {
-        asset_core::store::load_state_revisions_sqlx(&pool)
+        asset_core::db::load_state_revisions_sqlx(&pool)
             .await
             .expect("load state revisions")
             .revision(StateDomain::Settings)

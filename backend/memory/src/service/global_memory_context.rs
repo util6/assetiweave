@@ -1,7 +1,7 @@
 use super::service::MemoryService;
 use crate::service::prelude::*;
 use crate::store;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use sha2::{Digest, Sha256};
 
 impl MemoryService {

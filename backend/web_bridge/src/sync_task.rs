@@ -10,10 +10,10 @@ use super::service::WebBridgeService;
 use super::state::{
     CompanionSiteReport, CompanionSyncTask, CompanionTaskSettlement, CompanionTaskSettlementStatus,
 };
-use asset_core::application::system::TaskView;
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::error::InfraError;
-use asset_core::infrastructure::tasks::{
+use asset_core::contracts::infra_error::InfraError;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{
     stages, ConflictPolicy, PipelineDescriptor, StageStatus, TaskContext, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
 };
@@ -233,7 +233,7 @@ impl WebBridgeService {
 
 fn skipped_output(
     ctx: &TaskContext,
-    mut dispatch_guard: asset_core::infrastructure::tasks::StageGuard,
+    mut dispatch_guard: asset_core::tasks::StageGuard,
     outcome: WebCompanionSyncOutcome,
     summary: &str,
 ) -> TaskOutput<WebCompanionSyncResult> {

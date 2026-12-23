@@ -39,6 +39,7 @@ node_modules/
 # Build output and generated packaging artifacts
 dist/
 target/
+*.rs.bk
 /build/
 /out/
 .tauri/
@@ -61,9 +62,12 @@ htmlcov/
 test-results/
 playwright-report/
 *.lcov
+lcov.info
 .coverage
 .coverage.*
 cli/coverage.out
+*.profraw
+*.profdata
 
 # Python caches and virtual environments
 **/__pycache__/
@@ -74,7 +78,6 @@ cli/coverage.out
 **/.ruff_cache/
 .venv/
 venv/
-env/
 
 # Go build/test output
 cli/*.test
@@ -104,6 +107,9 @@ tmp/
 *.swp
 *.swo
 *~
+*.bak
+*.orig
+*.rej
 
 # Conversation/tool metadata generated outside the builtin asset sources
 **/.specstory/
@@ -116,7 +122,6 @@ scratch/
 PROJECT.md
 TEST_INFRA.md
 TEST_READY.md
-agent-docs/feature-plans/memory-rewrite/recent-ui-prototype.html
 
 # Per-worktree Rust build cache (CARGO_TARGET_DIR override)
 .cargo-target/

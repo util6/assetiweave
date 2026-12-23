@@ -22,8 +22,8 @@ use crate::domain::{
     TurnUsage,
 };
 use crate::store::conversation_repo::build_turn_details_from_groups;
-use asset_core::store::codec::decode_json;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::codec::decode_json;
+use asset_core::db::{StoreError, StoreResult};
 
 /// Lightweight L1 outline turn payload read strictly from hot `*_turns` + warm `*_turn_qa`.
 #[derive(Debug, Clone)]
@@ -675,7 +675,8 @@ pub async fn load_single_card_detail_sqlx(
                 );
             if block_id == part.id
                 || resolved_part_id == part.id
-                || asset_core::domain::system::conversation_id_fragment(&part.id) == block_id
+                || asset_core::contracts::id_fragment::conversation_id_fragment(&part.id)
+                    == block_id
             {
                 locator.block_id = block_id.to_string();
             }

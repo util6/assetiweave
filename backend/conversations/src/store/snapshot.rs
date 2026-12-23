@@ -21,7 +21,7 @@ use crate::domain::{
     derive_turn_id, ConversationPart, ConversationRecordKind, ConversationSession,
     ConversationTurn, NormalizedConversationTurn, TurnUsage,
 };
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 use super::subagent::{annotate_subagent_anchors, SUBAGENT_EXECUTION_ORIGIN};
 
@@ -570,7 +570,7 @@ fn fold_cwd(raw: Option<&str>) -> Option<String> {
         return None;
     }
     Some(
-        asset_core::store::path_codec::normalize_path_for_storage(trimmed)
+        asset_core::db::path_codec::normalize_path_for_storage(trimmed)
             .unwrap_or_else(|_| trimmed.to_string()),
     )
 }
@@ -609,7 +609,7 @@ fn fold_part_attrs(raw: Option<String>) -> Option<String> {
     else {
         return Some(source);
     };
-    let folded = asset_core::store::path_codec::normalize_path_for_storage(&path)
+    let folded = asset_core::db::path_codec::normalize_path_for_storage(&path)
         .unwrap_or_else(|_| path.clone());
     if folded == path {
         return Some(source);

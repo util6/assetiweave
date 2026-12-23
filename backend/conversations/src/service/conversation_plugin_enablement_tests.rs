@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_harness::AppService;
-use asset_core::application::AppError;
-use asset_core::domain::StateDomain;
+use asset_core::contracts::AppError;
+use asset_core::contracts::StateDomain;
 use plugin_manager::EnabledPlugins;
 
 /// Open an isolated service whose SQLite database lives under the temp root.
@@ -180,7 +180,7 @@ async fn disabling_via_canonical_or_adapter_id_clears_stale_bare_alias_row() {
     crate::store::upsert_conversation_adapter_package_sqlx(service.db.pool(), &package)
         .await
         .expect("insert package bridge");
-    asset_core::store::set_plugin_enabled_and_bump_adapters_sqlx(
+    asset_core::db::set_plugin_enabled_and_bump_adapters_sqlx(
         service.db.pool(),
         "claude-code",
         true,
@@ -251,7 +251,7 @@ async fn a_second_service_observes_the_toggle_without_a_restart() {
 async fn an_unwritable_adapter_id_is_rejected_before_any_write() {
     let root = isolated_root();
     let service = open_service(&root).await;
-    let before = asset_core::store::list_enabled_plugin_ids_sqlx(service.db.pool())
+    let before = asset_core::db::list_enabled_plugin_ids_sqlx(service.db.pool())
         .await
         .expect("read before");
 
@@ -264,7 +264,7 @@ async fn an_unwritable_adapter_id_is_rejected_before_any_write() {
         "invalid ids surface as validation errors, got {error:?}"
     );
 
-    let after = asset_core::store::list_enabled_plugin_ids_sqlx(service.db.pool())
+    let after = asset_core::db::list_enabled_plugin_ids_sqlx(service.db.pool())
         .await
         .expect("read after");
     assert_eq!(

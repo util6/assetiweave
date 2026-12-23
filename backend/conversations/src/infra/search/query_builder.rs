@@ -10,8 +10,8 @@ use tantivy::{
 use super::engine::ConversationCardQuery;
 use super::schema::{ConversationSearchSchema, JIEBA_TOKENIZER};
 use crate::domain::conversation_id_search_term;
-use asset_core::domain::system::conversation_id_fragment;
-use asset_core::infrastructure::{InfraError, InfraResult};
+use asset_core::contracts::id_fragment::conversation_id_fragment;
+use asset_core::contracts::{InfraError, InfraResult};
 
 pub(super) fn build_card_query(
     index: &Index,

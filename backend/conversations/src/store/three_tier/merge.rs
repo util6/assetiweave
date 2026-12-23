@@ -23,15 +23,15 @@ use super::ThreeTierTables;
 use crate::domain::id::{SessionIdBytes, SessionIdTail};
 use crate::domain::ConversationRecordKind;
 use crate::store::bump_conversation_search_source_revision_sqlx_tx;
-use asset_core::domain::system::DomainEvent;
-use asset_core::domain::StateDomain;
-use asset_core::store::database_pool::{
+use asset_core::contracts::StateDomain;
+use asset_core::db::database_pool::{
     begin_immediate_on_connection, begin_read_snapshot_on_connection, is_retryable_db_lock_message,
     Database,
 };
-use asset_core::store::state_revisions::bump_state_revision_sqlx;
-use asset_core::store::system::outbox_repo::append_outbox_event_returning_seq_sqlx_tx;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::state_revisions::bump_state_revision_sqlx;
+use asset_core::db::{StoreError, StoreResult};
+use asset_core::events::outbox_repo::append_outbox_event_returning_seq_sqlx_tx;
+use asset_core::events::DomainEvent;
 
 const MERGE_LOCK_MAX_ATTEMPTS: usize = 5;
 const REQUIRED_THREE_TIER_TABLES: &[&str] = &[

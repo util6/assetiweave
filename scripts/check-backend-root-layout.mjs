@@ -6,15 +6,16 @@ import process from "node:process";
 import { maskRustNonCode } from "./rust-test-files.mjs";
 
 const projectRoot = path.resolve(process.argv[2] ?? ".");
-let moduleFile = path.join(projectRoot, "backend", "asset_core", "src", "lib.rs");
-if (!fs.existsSync(moduleFile)) {
-  moduleFile = path.join(projectRoot, "src-tauri", "src", "backend", "mod.rs");
-}
+const moduleFile = path.join(projectRoot, "backend", "asset_core", "src", "lib.rs");
 const requiredProductionModules = new Set([
-  "application",
-  "domain",
-  "infrastructure",
-  "store",
+  "contracts",
+  "db",
+  "events",
+  "extensions",
+  "host",
+  "maintenance",
+  "runtime",
+  "tasks",
 ]);
 
 function fail(message) {
@@ -46,37 +47,29 @@ for (const declaration of declarations) {
 
 for (const moduleName of requiredProductionModules) {
   if (declarationCounts.get(moduleName) !== 1) {
-    fail(`backend/mod.rs must declare production module ${moduleName} exactly once`);
+    fail(`asset_core/src/lib.rs must declare kernel module ${moduleName} exactly once`);
     continue;
   }
   const declaration = declarations.find((item) => item.name === moduleName);
   if (/\btest\b/.test(declaration.attributes)) {
-    fail(`production module ${moduleName} must not be gated by #[cfg(test)]`);
+    fail(`kernel module ${moduleName} must not be gated by #[cfg(test)]`);
   }
 }
 
-const testSupport = declarations.filter((item) => item.name === "test_support");
-if (testSupport.length > 1) {
-  fail("backend/mod.rs may declare test_support at most once");
-} else if (testSupport.length === 1 && !/cfg\s*\(\s*test\s*\)/.test(testSupport[0].attributes)) {
-  fail("test_support is allowed only when its module declaration has #[cfg(test)]");
-}
-
-const allowedNames = new Set(requiredProductionModules);
-if (testSupport.length === 1) allowedNames.add("test_support");
 for (const [moduleName, count] of declarationCounts) {
-  if (!allowedNames.has(moduleName)) {
-    fail(`unexpected backend root module declaration ${moduleName} (${count} occurrence(s))`);
+  if (!requiredProductionModules.has(moduleName)) {
+    fail(`unexpected asset_core root module declaration ${moduleName} (${count} occurrence(s))`);
   }
+}
+
+if (/pub\s+use\s+self\s+as\s+backend\s*;/.test(code)) {
+  fail("asset_core/src/lib.rs must not declare `pub use self as backend;`");
+}
+if (/pub\s+use\s+asset_core\s+as\s+backend\s*;/.test(code)) {
+  fail("asset_core/src/lib.rs must not alias `asset_core` as `backend`");
 }
 
 const backendRoot = path.dirname(moduleFile);
-
-const filteredCode = code.replace(/pub\s+use\s+self\s+as\s+backend\s*;/g, "");
-if (/\bpub\s*(?:\([^)]*\)\s*)?use\b/.test(filteredCode)) {
-  fail("backend/mod.rs must not contain re-exports; import from the owning layer");
-}
-
 let directoryNames;
 try {
   directoryNames = fs
@@ -88,19 +81,13 @@ try {
   console.error(`BACKEND ROOT LAYOUT CONFIGURATION ERROR: cannot inspect ${backendRoot}: ${error}`);
   process.exit(2);
 }
-const expectedDirectories = [...requiredProductionModules];
-if (allowedNames.has("test_support") && directoryNames.includes("test_support")) {
-  expectedDirectories.push("test_support");
-}
-expectedDirectories.sort();
+const expectedDirectories = [...requiredProductionModules].sort();
 if (JSON.stringify(directoryNames) !== JSON.stringify(expectedDirectories)) {
   fail(
-    `backend/ top-level directories must be exactly [${expectedDirectories.join(", ")}], found [${directoryNames.join(", ")}]`,
+    `asset_core/src top-level directories must be exactly [${expectedDirectories.join(", ")}], found [${directoryNames.join(", ")}]`,
   );
 }
 
 if (process.exitCode !== 1) {
-  console.log(
-    `backend root layout passed: ${[...requiredProductionModules].join(", ")}${testSupport.length ? ", test_support (cfg(test))" : ""}`,
-  );
+  console.log(`asset_core kernel layout passed: ${[...requiredProductionModules].sort().join(", ")}`);
 }

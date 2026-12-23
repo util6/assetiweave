@@ -5,7 +5,7 @@ use crate::protocol::PairRequest;
 use crate::server::DEFAULT_BRIDGE_PORT;
 use crate::test_support::open_test_bridge;
 use crate::token::sha256_hex;
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 
 const CHROME_ORIGIN: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 const MOZ_ORIGIN: &str = "moz-extension://6c7c1f0e-4a2b-4c3d-9e5f-0a1b2c3d4e5f";

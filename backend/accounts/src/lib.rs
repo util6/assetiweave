@@ -22,7 +22,7 @@ mod web_sync;
 mod test_support;
 
 pub use acp_projection::project_acp_account;
-pub use asset_core::application::account_ports::{
+pub use asset_core::contracts::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };
 pub use credentials::{AccountCredentialStore, ACCOUNT_CREDENTIALS_DIR_NAME};

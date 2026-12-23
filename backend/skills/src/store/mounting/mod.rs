@@ -1,5 +1,5 @@
 pub use super::sql;
-pub use asset_core::store::codec;
+pub use asset_core::db::codec;
 
 pub mod mount_repo;
 pub mod mount_snapshot_repo;

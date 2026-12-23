@@ -6,9 +6,7 @@ use crate::domain::{
     ConversationSourceKind, ConversationStream, ConversationSyncMode,
 };
 use crate::service::conversation_sync_pipeline::ConversationSyncOptions;
-use asset_core::infrastructure::tasks::{
-    ExternalRegistrationOutcome, StageStatus, TaskKind, TaskSpec,
-};
+use asset_core::tasks::{ExternalRegistrationOutcome, StageStatus, TaskKind, TaskSpec};
 use std::fs;
 use std::path::Path;
 
@@ -246,7 +244,7 @@ async fn skip_price_lookup_option_omits_pricing_stage_and_ledger() {
         !snapshot
             .stages
             .iter()
-            .any(|stage| stage.id == asset_core::infrastructure::tasks::stages::PRICE_USAGE_MODELS),
+            .any(|stage| stage.id == asset_core::tasks::stages::PRICE_USAGE_MODELS),
         "a skipped price lookup must not declare an unstartable pricing stage: {:?}",
         snapshot
             .stages

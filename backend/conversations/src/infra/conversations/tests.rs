@@ -3819,17 +3819,16 @@ fn assert_content_card_types(
 
 #[cfg(unix)]
 async fn command_available(command: &str) -> bool {
-    let Some(program) = asset_core::infrastructure::host_process::resolve_host_executable(command)
-    else {
+    let Some(program) = asset_core::host::host_process::resolve_host_executable(command) else {
         return false;
     };
-    asset_core::infrastructure::host_process::run_host_command_async(
-        asset_core::infrastructure::host_process::HostCommandSpec {
+    asset_core::host::host_process::run_host_command_async(
+        asset_core::host::host_process::HostCommandSpec {
             program,
             args: vec!["--version".to_string()],
             env: Vec::new(),
             working_dir: None,
-            stdin: asset_core::infrastructure::host_process::HostInput::Null,
+            stdin: asset_core::host::host_process::HostInput::Null,
             timeout: std::time::Duration::from_secs(5),
             stdout_limit: 8 * 1024,
             stderr_limit: 8 * 1024,

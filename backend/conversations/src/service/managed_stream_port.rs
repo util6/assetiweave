@@ -34,8 +34,8 @@ use sqlx::SqlitePool;
 
 use crate::domain::{ConversationSourceKind, ConversationStream};
 use crate::store::{delete_conversation_stream_tx, upsert_conversation_stream_tx};
-use asset_core::domain::StateDomain;
-use asset_core::store::{begin_immediate, bump_state_revision_sqlx};
+use asset_core::contracts::StateDomain;
+use asset_core::db::{begin_immediate, bump_state_revision_sqlx};
 
 /// `adapter_id` written on every managed stream.
 ///

@@ -58,11 +58,11 @@ impl ConversationsService {
                 let raw_part_id = crate::store::conversation_part_id_for_block_id(&params.block_id);
                 match crate::store::resolve_any_id_to_session_id_sqlx(pool, raw_part_id).await {
                     Ok((kind, _)) => kind,
-                    Err(e @ asset_core::store::StoreError::AmbiguousId { .. }) => {
+                    Err(e @ asset_core::db::StoreError::AmbiguousId { .. }) => {
                         return Err(AppError::from(e));
                     }
-                    Err(asset_core::store::StoreError::Conflict(e)) => {
-                        return Err(asset_core::application::AppError::Conflict(e));
+                    Err(asset_core::db::StoreError::Conflict(e)) => {
+                        return Err(asset_core::contracts::AppError::Conflict(e));
                     }
                     Err(_) => crate::domain::ConversationRecordKind::Session,
                 }

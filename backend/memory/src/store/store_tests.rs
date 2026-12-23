@@ -1,4 +1,4 @@
-//! 记忆切片回归测试：迁移自 asset_core::store::tests，保证稳定 SQLx 仓储零位置式 `try_get`。
+//! 记忆切片回归测试：迁移自 asset_core::db::tests，保证稳定 SQLx 仓储零位置式 `try_get`。
 
 #[test]
 fn stable_sqlx_repositories_have_zero_positional_try_get() {

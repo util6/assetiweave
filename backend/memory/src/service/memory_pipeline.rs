@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use super::service::MemoryService;
 use crate::service::prelude::*;
-use asset_core::infrastructure::tasks::{
+use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, StageStatus, TaskAdmission,
     TaskCapabilities, TaskHandle, TaskKind, TaskOutput, TaskSpec,
 };

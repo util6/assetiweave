@@ -2,14 +2,14 @@
 //!
 //! 支持会话同步、扫描索引、备份导入导出以及脚本安装卸载在内的异步后台任务注册、取消控制、状态快照与事件广播。
 
-use crate::backend::{
-    application::AppResult,
-    domain::AppErrorView,
-    infrastructure::extensions::{
+use asset_core::{
+    contracts::AppErrorView,
+    contracts::AppResult,
+    extensions::{
         LifecycleOp, LifecycleRequestKey, LifecycleTaskCoordinator, PackageIdentity, PackageKind,
         ResourceKey,
     },
-    infrastructure::tasks::{
+    tasks::{
         ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
         TaskState,
     },
@@ -65,7 +65,7 @@ pub(crate) fn extension_lifecycle_key(
 ) -> AppResult<LifecycleRequestKey> {
     let version = version.unwrap_or("0.0.0");
     let version = semver::Version::parse(version)
-        .map_err(|error| crate::backend::application::AppError::Validation(error.to_string()))?;
+        .map_err(|error| asset_core::contracts::AppError::Validation(error.to_string()))?;
     Ok(LifecycleRequestKey {
         resource: ResourceKey::new(PackageIdentity {
             kind,
@@ -81,7 +81,7 @@ pub(crate) fn extension_lifecycle_key(
             "disable" => LifecycleOp::Disable,
             "probe" => LifecycleOp::Probe,
             _ => {
-                return Err(crate::backend::application::AppError::Validation(format!(
+                return Err(asset_core::contracts::AppError::Validation(format!(
                     "unsupported lifecycle action: {action}"
                 )))
             }
@@ -224,7 +224,7 @@ impl BackgroundTaskRegistry {
         projection: &T,
     ) -> AppResult<ExternalRegistrationOutcome> {
         let detail = serde_json::to_value(projection)
-            .map_err(|error| crate::backend::application::AppError::External(error.to_string()))?;
+            .map_err(|error| asset_core::contracts::AppError::External(error.to_string()))?;
         let mut spec = match tenant_id {
             Some(tenant_id) => TaskSpec::new(kind, dedup_key).with_tenant_id(tenant_id),
             None => TaskSpec::global(kind, dedup_key),
@@ -260,7 +260,7 @@ impl BackgroundTaskRegistry {
     fn finish_external_result(
         &self,
         task_id: &str,
-        result: crate::backend::application::AppResult<Value>,
+        result: asset_core::contracts::AppResult<Value>,
     ) -> AppResult<TaskSnapshot> {
         let result = result.map_err(AppErrorView::from);
         Ok(self.task_runtime.complete_external(task_id, result)?)
@@ -268,7 +268,7 @@ impl BackgroundTaskRegistry {
 
     fn external_task_snapshot(&self, task_id: &str) -> AppResult<TaskSnapshot> {
         self.task_runtime.get(task_id).ok_or_else(|| {
-            crate::backend::application::AppError::NotFound(format!(
+            asset_core::contracts::AppError::NotFound(format!(
                 "background task not found: {task_id}"
             ))
         })
@@ -282,7 +282,7 @@ impl BackgroundTaskRegistry {
         self.task_runtime
             .get_for_tenant(tenant_id, task_id)
             .ok_or_else(|| {
-                crate::backend::application::AppError::NotFound(format!(
+                asset_core::contracts::AppError::NotFound(format!(
                     "background task not found: {task_id}"
                 ))
             })
@@ -290,7 +290,7 @@ impl BackgroundTaskRegistry {
 
     fn decode<T: DeserializeOwned>(&self, runtime: &TaskSnapshot) -> AppResult<T> {
         serde_json::from_value(runtime.detail.clone()).map_err(|error| {
-            crate::backend::application::AppError::External(format!(
+            asset_core::contracts::AppError::External(format!(
                 "task projection {} could not be decoded: {error}",
                 runtime.task_id
             ))
@@ -320,7 +320,7 @@ impl BackgroundTaskRegistry {
 
     fn write_projection<T: Serialize>(&self, task_id: &str, projection: &T) -> AppResult<()> {
         let detail = serde_json::to_value(projection)
-            .map_err(|error| crate::backend::application::AppError::External(error.to_string()))?;
+            .map_err(|error| asset_core::contracts::AppError::External(error.to_string()))?;
         Ok(self
             .task_runtime
             .update_detail(task_id, detail)
@@ -329,7 +329,7 @@ impl BackgroundTaskRegistry {
 
     fn list_projections<T: BackgroundTaskProjection>(&self, kind: TaskKind) -> AppResult<Vec<T>> {
         self.task_runtime
-            .list(crate::backend::infrastructure::tasks::TaskFilter {
+            .list(asset_core::tasks::TaskFilter {
                 kind: Some(kind),
                 active_only: false,
                 ..Default::default()
@@ -347,7 +347,7 @@ impl BackgroundTaskRegistry {
         self.task_runtime
             .list_for_tenant(
                 tenant_id,
-                crate::backend::infrastructure::tasks::TaskFilter {
+                asset_core::tasks::TaskFilter {
                     kind: Some(kind),
                     active_only: false,
                     ..Default::default()
@@ -360,12 +360,10 @@ impl BackgroundTaskRegistry {
 
     fn cancel_external_task(&self, task_id: &str) -> AppResult<TaskSnapshot> {
         match self.task_runtime.cancel(task_id) {
-            crate::backend::infrastructure::tasks::CancelOutcome::Requested(snapshot)
-            | crate::backend::infrastructure::tasks::CancelOutcome::AlreadyFinished(snapshot) => {
-                Ok(snapshot)
-            }
-            crate::backend::infrastructure::tasks::CancelOutcome::NotFound => {
-                Err(crate::backend::application::AppError::NotFound(format!(
+            asset_core::tasks::CancelOutcome::Requested(snapshot)
+            | asset_core::tasks::CancelOutcome::AlreadyFinished(snapshot) => Ok(snapshot),
+            asset_core::tasks::CancelOutcome::NotFound => {
+                Err(asset_core::contracts::AppError::NotFound(format!(
                     "background task not found: {task_id}"
                 )))
             }
@@ -378,12 +376,10 @@ impl BackgroundTaskRegistry {
         task_id: &str,
     ) -> AppResult<TaskSnapshot> {
         match self.task_runtime.cancel_for_tenant(tenant_id, task_id) {
-            crate::backend::infrastructure::tasks::CancelOutcome::Requested(snapshot)
-            | crate::backend::infrastructure::tasks::CancelOutcome::AlreadyFinished(snapshot) => {
-                Ok(snapshot)
-            }
-            crate::backend::infrastructure::tasks::CancelOutcome::NotFound => {
-                Err(crate::backend::application::AppError::NotFound(format!(
+            asset_core::tasks::CancelOutcome::Requested(snapshot)
+            | asset_core::tasks::CancelOutcome::AlreadyFinished(snapshot) => Ok(snapshot),
+            asset_core::tasks::CancelOutcome::NotFound => {
+                Err(asset_core::contracts::AppError::NotFound(format!(
                     "background task not found: {task_id}"
                 )))
             }
@@ -394,7 +390,7 @@ impl BackgroundTaskRegistry {
         &self,
         task_id: &str,
         task: TaskFn,
-    ) -> crate::backend::application::AppResult<TaskSnapshot> {
+    ) -> asset_core::contracts::AppResult<TaskSnapshot> {
         let detail = self
             .task_runtime
             .get(task_id)

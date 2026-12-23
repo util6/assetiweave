@@ -16,7 +16,7 @@
 //! one batch: the host emits a single aggregated event per observation, never one
 //! event per domain.
 
-use crate::backend::domain::StateDomain;
+use asset_core::contracts::StateDomain;
 use serde::Serialize;
 
 /// The single cross-process invalidation event.

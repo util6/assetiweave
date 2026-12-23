@@ -10,7 +10,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         "assetiweave-reproject-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .unwrap();
     let pool = database.pool();
@@ -243,7 +243,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         "assetiweave-reproject-legacy-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .unwrap();
     let pool = database.pool();
@@ -342,7 +342,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         .unwrap();
     let content_hash =
         crate::domain::id::translation_content_hash("Original final assistant response");
-    let mut tx = asset_core::store::begin_immediate(pool).await.unwrap();
+    let mut tx = asset_core::db::begin_immediate(pool).await.unwrap();
     crate::store::three_tier::upsert_translation_sqlx_tx(
         &mut tx,
         crate::domain::ConversationRecordKind::Session,

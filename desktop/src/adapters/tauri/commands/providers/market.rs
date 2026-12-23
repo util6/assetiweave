@@ -6,18 +6,18 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::tasks::{
-    stages, task_context::TaskContext, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor,
-    TaskKind, TaskOutput, TaskSpec,
-};
 use agent_providers::{
     acp_market::{effective_runtime_driver, url_origin_prefix},
     runtime_driver_for_agent, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
     AcpRegistrySource, DriverKind, ProviderRuntimeRecord, ProviderService, RuntimeForm,
     UpdateStatus, ACP_REGISTRY_SOURCE,
+};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{
+    stages, task_context::TaskContext, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor,
+    TaskKind, TaskOutput, TaskSpec,
 };
 
 use super::check::task_view_from_handle;
@@ -380,7 +380,7 @@ pub(super) fn spawn_market_refresh_task(
     provider: Arc<ProviderService>,
     source: String,
     agent_id: Option<String>,
-) -> RuntimeAppResult<crate::backend::infrastructure::tasks::TaskHandle<serde_json::Value>> {
+) -> RuntimeAppResult<asset_core::tasks::TaskHandle<serde_json::Value>> {
     let service = AppService::from_runtime(runtime);
     let is_single = agent_id.is_some();
     let action = if is_single {

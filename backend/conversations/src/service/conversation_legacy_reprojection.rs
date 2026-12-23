@@ -7,7 +7,7 @@
 use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_support::ensure_conversation_sync_not_cancelled;
 use crate::service::service::ConversationsService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 impl ConversationsService {
     pub async fn reproject_legacy_stored_sessions(

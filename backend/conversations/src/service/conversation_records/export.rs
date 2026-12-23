@@ -98,7 +98,7 @@ pub async fn export_loaded_conversation_markdown(
     settings: &Value,
 ) -> AppResult<Value> {
     validate_export_turn_ids(&detail, &params.turn_ids)?;
-    let output_root = asset_core::infrastructure::path_utils::expand_path(&params.output_root)?;
+    let output_root = asset_core::host::path_utils::expand_path(&params.output_root)?;
     let default_relative_path = default_export_relative_path(
         &detail,
         &params.turn_ids,

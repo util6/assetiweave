@@ -8,7 +8,7 @@
 //!   （OAuth Token / API Key / `env_overrides`）的版本化信封。
 
 use crate::domain::{AccountCredentialSnapshot, ACCOUNT_CREDENTIAL_SCHEMA_VERSION};
-use asset_core::infrastructure::{InfraError, InfraResult};
+use asset_core::contracts::{InfraError, InfraResult};
 use std::{
     fs,
     io::Write,
@@ -16,7 +16,7 @@ use std::{
 };
 
 /// 凭据文件在应用数据目录中的默认子目录名。
-pub use asset_core::infrastructure::runtime::config::CREDENTIALS_DIR_NAME as ACCOUNT_CREDENTIALS_DIR_NAME;
+pub use asset_core::runtime::config::CREDENTIALS_DIR_NAME as ACCOUNT_CREDENTIALS_DIR_NAME;
 
 #[cfg(unix)]
 const DIRECTORY_MODE: u32 = 0o700;

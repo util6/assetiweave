@@ -12,8 +12,8 @@ use crate::store::three_tier::{
     merge_conversation_database_sqlx, ConversationDatabaseMergeStoreReport,
     ConversationMergeFamilyCounts,
 };
-use asset_core::infrastructure::error::InfraError;
-use asset_core::infrastructure::tasks::{
+use asset_core::contracts::infra_error::InfraError;
+use asset_core::tasks::{
     self, PipelineDescriptor, TaskAdmission, TaskHandle, TaskKind, TaskOutput, TaskSpec, TaskState,
 };
 

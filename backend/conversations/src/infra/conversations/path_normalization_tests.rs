@@ -12,7 +12,7 @@ use crate::infra::conversations::path_normalization::{
 #[cfg(unix)]
 #[test]
 fn conversation_adapter_paths_normalize_to_config_anchor() {
-    let install_dir = asset_core::infrastructure::host_paths::HostDirectories::current()
+    let install_dir = asset_core::host::host_paths::HostDirectories::current()
         .expect("host directories")
         .config
         .join("assetiweave")

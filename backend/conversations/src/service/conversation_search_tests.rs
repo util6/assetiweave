@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::ConversationRecordKind;
-use asset_core::store::Database;
+use asset_core::db::Database;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -436,7 +436,7 @@ async fn batched_rebuild_indexes_more_than_50_sessions_across_multiple_batches()
     let db_path = temporary_database_path();
     let database = crate::test_harness::open_migrated_database(
         &db_path,
-        asset_core::store::DatabasePoolProfile::ResidentHost,
+        asset_core::db::DatabasePoolProfile::ResidentHost,
     )
     .await
     .expect("open dual-pool db");

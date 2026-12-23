@@ -25,10 +25,16 @@ export function loadWorkspaceDepPolicy(policyPath = DEFAULT_POLICY_PATH) {
   const parsed = JSON.parse(fs.readFileSync(policyPath, "utf8"));
   const reservedCrateNames = parsed.reservedCrateNames ?? parsed.reserved_crate_names ?? [];
   const forbiddenDirectDeps = parsed.forbiddenDirectDeps ?? parsed.forbidden_direct_deps ?? {};
+  const productionOnlyForbiddenDeps =
+    parsed.productionOnlyForbiddenDeps ?? parsed.production_only_forbidden_deps ?? {};
   return {
     reservedCrateNames: Array.isArray(reservedCrateNames) ? reservedCrateNames : [],
     forbiddenDirectDeps:
       forbiddenDirectDeps && typeof forbiddenDirectDeps === "object" ? forbiddenDirectDeps : {},
+    productionOnlyForbiddenDeps:
+      productionOnlyForbiddenDeps && typeof productionOnlyForbiddenDeps === "object"
+        ? productionOnlyForbiddenDeps
+        : {},
   };
 }
 
@@ -75,14 +81,25 @@ export function evaluateWorkspaceDepPolicy(metadata, policy) {
     }
   }
 
-  for (const [crateName, forbiddenRaw] of Object.entries(forbiddenMap)) {
+  const productionOnlyMap = policy?.productionOnlyForbiddenDeps ?? {};
+  const managedCrates = new Set([
+    ...Object.keys(forbiddenMap),
+    ...Object.keys(productionOnlyMap),
+  ]);
+  for (const crateName of managedCrates) {
+    const forbiddenRaw = forbiddenMap[crateName] ?? [];
     const pkg = packages.find((candidate) => candidate.name === crateName);
     if (!pkg) continue;
     const forbidden = new Set(Array.isArray(forbiddenRaw) ? forbiddenRaw : []);
+    const productionOnly = new Set(
+      Array.isArray(productionOnlyMap[crateName]) ? productionOnlyMap[crateName] : [],
+    );
     for (const dep of pkg.dependencies ?? []) {
       const depName = String(dep.name ?? "");
-      if (!forbidden.has(depName)) continue;
       const kind = dep.kind ?? "normal";
+      const forbiddenAll = forbidden.has(depName) || productionOnly.has(depName);
+      const forbiddenHere = forbidden.has(depName) || (productionOnly.has(depName) && kind === "normal");
+      if (!forbiddenAll || !forbiddenHere) continue;
       violations.push({
         rule: "forbidden-direct-dep",
         crate: crateName,

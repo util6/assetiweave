@@ -43,10 +43,10 @@ pub struct MemoryTaskView {
     pub id: String,
     pub status: String,
     pub kind: String,
-    pub progress: Option<asset_core::infrastructure::tasks::TaskProgress>,
+    pub progress: Option<asset_core::tasks::TaskProgress>,
     pub started_at: String,
     pub finished_at: Option<String>,
     pub result: Option<Value>,
-    pub error: Option<asset_core::domain::AppErrorView>,
+    pub error: Option<asset_core::contracts::AppErrorView>,
     pub detail: Value,
 }

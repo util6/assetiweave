@@ -2211,8 +2211,8 @@ async fn mount_skill_group_dry_run_rejects_same_name_conflicts() {
 async fn mount_intent_writes_bump_only_skills() {
     use crate::domain::DeploymentStrategy;
     use crate::store::set_asset_mount_sqlx;
-    use asset_core::domain::StateDomain;
-    use asset_core::store::load_state_revisions_sqlx;
+    use asset_core::contracts::StateDomain;
+    use asset_core::db::load_state_revisions_sqlx;
 
     let pool = crate::test_support::create_test_pool().await;
     sqlx::query(

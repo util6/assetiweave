@@ -1,8 +1,8 @@
 use crate::domain::{
     ConversationAdapter, ConversationAdapterPackage, ConversationAdapterPackageVersion,
 };
-use asset_core::infrastructure::path_utils::normalize_path_for_storage;
-use asset_core::infrastructure::InfraResult;
+use asset_core::contracts::InfraResult;
+use asset_core::host::path_utils::normalize_path_for_storage;
 
 pub fn normalize_conversation_adapter_paths(adapter: &mut ConversationAdapter) -> InfraResult<()> {
     adapter.manifest_path = adapter

@@ -7,8 +7,8 @@ use super::schema::{
 use crate::domain::{
     conversation_id_search_term, ConversationSearchMatch, ConversationSearchMatches,
 };
-use asset_core::domain::system::conversation_id_fragment;
-use asset_core::infrastructure::{InfraError, InfraResult};
+use asset_core::contracts::id_fragment::conversation_id_fragment;
+use asset_core::contracts::{InfraError, InfraResult};
 use std::collections::BTreeSet;
 use std::path::Path;
 use tantivy::{

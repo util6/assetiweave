@@ -2,7 +2,7 @@ use super::service::MemoryService;
 use crate::service::project_path_to_slug;
 use crate::service::reasoning_loop::{execute_inspect_commit_loop, format_topic_tree_summary};
 use crate::service::recent::{RecentConversationSessionListParams, RecentConversationView};
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
 
 use crate::infra::storage::MemoryStorage;
 use agent_contracts::AgentExecutionPort;
@@ -135,7 +135,8 @@ impl MemoryService {
 
         for item in recent_sessions {
             let session = item.session;
-            let short_id = asset_core::domain::conversation_id_fragment(&session.id);
+            let short_id =
+                asset_core::contracts::id_fragment::conversation_id_fragment(&session.id);
             let project_slug = project_path_to_slug(item.project_path.as_deref().unwrap_or(""));
 
             // 低成本水位短路：先用列表里的 turn_count 与已记录水位比对，

@@ -1,6 +1,6 @@
 use crate::infra::storage::MemoryStorage;
 use crate::service::service::MemoryService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 pub fn generate_global_memory_markdown(storage: &MemoryStorage) -> AppResult<String> {
     let mut recent_lines = Vec::new();

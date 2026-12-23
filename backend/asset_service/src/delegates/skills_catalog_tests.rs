@@ -5,7 +5,7 @@ async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color(
     use crate::brand_icons::{
         migrate_legacy_shortcut_icons_once, BrandIconSource, LegacyShortcutIconRow,
     };
-    use asset_core::domain::{AppShortcutIconPath, AppShortcutIconSvg};
+    use asset_core::contracts::{AppShortcutIconPath, AppShortcutIconSvg};
     use std::fs;
 
     let root = std::env::temp_dir().join(format!(

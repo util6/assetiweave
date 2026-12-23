@@ -20,7 +20,7 @@ use crate::store::{
 };
 use crate::test_harness::open_migrated_pool;
 use crate::test_harness::AppService;
-use asset_core::store::StoreError;
+use asset_core::db::StoreError;
 use serde_json::json;
 use std::path::PathBuf;
 use uuid::Uuid;

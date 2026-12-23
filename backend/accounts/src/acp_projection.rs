@@ -6,8 +6,8 @@
 
 use crate::domain::{Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain};
 use agent_engine::domain::account::{AccountProvider, AgentAccount, AuthType};
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::path_utils::expand_path;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::host::path_utils::expand_path;
 
 pub fn project_acp_account(
     account: &Account,

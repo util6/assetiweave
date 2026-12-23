@@ -45,12 +45,10 @@ async fn test_memory_usage_events_record_count_and_list() {
         "assetiweave-memory-usage-test-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    let database = asset_core::store::open_migrated_database(
-        &path,
-        asset_core::store::DatabasePoolProfile::Cli,
-    )
-    .await
-    .expect("open fixture");
+    let database =
+        asset_core::db::open_migrated_database(&path, asset_core::db::DatabasePoolProfile::Cli)
+            .await
+            .expect("open fixture");
     let pool = database.pool();
 
     // 1. Initial count is 0

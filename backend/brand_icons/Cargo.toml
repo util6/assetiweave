@@ -33,6 +33,8 @@ tracing = "=0.1.44"
 url = "2"
 
 [dev-dependencies]
+agent_engine = { path = "../agent_engine" }
+
 asset_core = { path = "../asset_core", features = ["test-support"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4", "serde"] }
