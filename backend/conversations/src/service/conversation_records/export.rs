@@ -118,19 +118,18 @@ pub async fn export_loaded_conversation_markdown(
             default_relative_path_text,
         ),
         ConversationExportFormat::Rendered if use_legacy_adapter_exporter => {
-            let export =
-                crate::infra::conversations::export_external_adapter_markdown_with_settings(
-                    &adapter,
-                    &source,
-                    &detail,
-                    &params.turn_ids,
-                    &params.content_filter,
-                    record_kind,
-                    &default_relative_path_text,
-                    settings,
-                )
-                .await
-                .map_err(AppError::external)?;
+            let export = crate::adapters::runner::export_external_adapter_markdown_with_settings(
+                &adapter,
+                &source,
+                &detail,
+                &params.turn_ids,
+                &params.content_filter,
+                record_kind,
+                &default_relative_path_text,
+                settings,
+            )
+            .await
+            .map_err(AppError::external)?;
             (export.content, export.relative_path)
         }
         ConversationExportFormat::Rendered => (

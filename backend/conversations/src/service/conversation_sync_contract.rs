@@ -14,7 +14,7 @@ use serde_json::Value;
 
 pub fn conversation_sync_result_value(
     result: crate::store::ConversationImportResult,
-    read: &crate::infra::conversations::ConversationSourceReadResult,
+    read: &crate::adapters::runner::ConversationSourceReadResult,
     retained_session_count: usize,
     mode: ConversationSyncMode,
 ) -> Value {

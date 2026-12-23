@@ -1,11 +1,14 @@
 use super::import_prune::mark_missing_conversation_sessions_sqlx_tx;
 use super::*;
+use crate::adapters::adapters::*;
+use crate::adapters::packages::*;
 use crate::domain::{
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationCardKindDefinition,
-    ConversationContentCardDescriptor, ConversationPackageUpdatePolicy, ConversationPartKind,
-    ConversationPartRole, ConversationSearchCardType, NormalizedConversationPart,
-    NormalizedConversationTurn,
+    ConversationAdapterKind, ConversationAdapterPackageOrigin,
+    ConversationAdapterPackageRecordKind, ConversationAdapterPackageVersion,
+    ConversationAdapterRuntimeGateStatus, ConversationAdapterTrustState,
+    ConversationCardKindDefinition, ConversationContentCardDescriptor,
+    ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole,
+    ConversationSearchCardType, NormalizedConversationPart, NormalizedConversationTurn,
 };
 use crate::search::search_cards::search_conversation_cards_sqlx;
 use crate::search::search_records::load_search_session_ids_by_id_fragment_sqlx;
@@ -1987,8 +1990,7 @@ async fn sqlx_adapter_hash_drift_reparses_while_card_and_projection_drift_do_not
         ConversationSyncContract {
             adapter_content_hash: Some("adapter-hash-v1"),
             card_contract_version: Some(1),
-            payload_policy_version:
-                crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            payload_policy_version: crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
             projection_version: Some(1),
         },
     )
@@ -1996,7 +1998,7 @@ async fn sqlx_adapter_hash_drift_reparses_while_card_and_projection_drift_do_not
     .expect("stamp source contract");
 
     let (same, adapter_changed, card_changed, projection_changed, payload_policy_changed) = async {
-        let policy = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+        let policy = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
         let same = load_conversation_session_versions_sqlx(
             database.pool(),
             "source-1",
@@ -2125,8 +2127,7 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
         ConversationSyncContract {
             adapter_content_hash: None,
             card_contract_version: None,
-            payload_policy_version:
-                crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            payload_policy_version: crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
             projection_version: None,
         },
     )
@@ -2139,7 +2140,7 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
         ConversationRecordKind::Session,
         None,
         None,
-        crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+        crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
         None,
     )
     .await
@@ -2168,7 +2169,7 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
         ConversationRecordKind::Session,
         None,
         None,
-        crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+        crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
         None,
     )
     .await
@@ -2219,8 +2220,7 @@ async fn sqlx_failed_session_leaves_incremental_baseline_until_reparsed() {
         ConversationSyncContract {
             adapter_content_hash: None,
             card_contract_version: None,
-            payload_policy_version:
-                crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            payload_policy_version: crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
             projection_version: None,
         },
     )
@@ -2234,7 +2234,7 @@ async fn sqlx_failed_session_leaves_incremental_baseline_until_reparsed() {
             ConversationRecordKind::Session,
             None,
             None,
-            crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
             None,
         )
         .await
@@ -2311,17 +2311,17 @@ async fn sqlx_payload_policy_state_requests_one_reparse_for_existing_records() {
         .await?;
         let required_before = conversation_payload_policy_reparse_required_sqlx(
             database.pool(),
-            crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
         )
         .await?;
         mark_conversation_payload_policy_applied_sqlx(
             database.pool(),
-            crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
         )
         .await?;
         let required_after = conversation_payload_policy_reparse_required_sqlx(
             database.pool(),
-            crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
         )
         .await?;
         Ok::<_, StoreError>((required_before, required_after))
@@ -2422,7 +2422,7 @@ async fn sqlx_payload_policy_upgrade_reparses_sessions_synced_by_previous_releas
     let (database, db_path, source) =
         open_conversation_reparse_fixture("payload-policy-upgrade").await;
     let pool = database.pool();
-    let current_policy_version = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+    let current_policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
 
     assert!(
         current_policy_version > PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION,
@@ -2520,7 +2520,7 @@ async fn sqlx_matching_payload_policy_version_reuses_session_fingerprints() {
     let (database, db_path, source) =
         open_conversation_reparse_fixture("payload-policy-match").await;
     let pool = database.pool();
-    let policy_version = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+    let policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
 
     let mut session_1 = fixture_session("v1");
     session_1.external_id = "session-1".to_string();
@@ -2585,7 +2585,7 @@ async fn sqlx_matching_payload_policy_version_reuses_session_fingerprints() {
 async fn sqlx_incremental_sync_skips_missing_reconciliation() {
     let (database, db_path, source) = open_conversation_reparse_fixture("hot-cold-split").await;
     let pool = database.pool();
-    let policy_version = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+    let policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
     let mut session = fixture_session("v1");
     session.source_fingerprint = Some("fingerprint-v1".to_string());
     let discovered = std::collections::BTreeSet::from(["session-1".to_string()]);
@@ -2681,7 +2681,7 @@ async fn sqlx_full_sync_does_not_mark_inline_children_missing() {
     let (database, db_path, source) =
         open_conversation_reparse_fixture("inline-child-missing").await;
     let pool = database.pool();
-    let policy_version = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+    let policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
     let mut parent = fixture_session("v1");
     parent.external_id = "parent-session".to_string();
     parent.source_fingerprint = Some("parent-fp-1".to_string());
@@ -2764,7 +2764,7 @@ async fn sqlx_repeated_sync_keeps_turn_identity_without_duplicating_turns() {
 async fn sqlx_single_session_reparse_failure_degrades_without_blocking_siblings() {
     let (database, db_path, source) = open_conversation_reparse_fixture("reparse-degrade").await;
     let pool = database.pool();
-    let policy_version = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+    let policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
 
     let mut healthy = fixture_session("v1");
     healthy.source_fingerprint = Some("fingerprint-v1".to_string());

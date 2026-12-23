@@ -14,7 +14,7 @@ pub struct RecentConversationSessionRecord {
 ///
 /// 是否物化见 `seed_builtin_conversation_streams_sqlx`：只有对应当前租户已存在
 /// 适配器的条目才会写成来源行。
-pub(super) fn builtin_sources(now: &str) -> Vec<ConversationStream> {
+pub(crate) fn builtin_sources(now: &str) -> Vec<ConversationStream> {
     vec![
         ConversationStream {
             id: "codex-live".to_string(),
@@ -335,7 +335,7 @@ pub(super) fn stable_id(prefix: &str, parts: &[&str]) -> String {
     format!("{prefix}-{:x}", hasher.finalize())
 }
 
-pub(super) async fn begin_immediate_with_retry(
+pub(crate) async fn begin_immediate_with_retry(
     pool: &SqlitePool,
     max_attempts: usize,
 ) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {

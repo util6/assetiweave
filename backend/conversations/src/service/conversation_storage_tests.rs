@@ -92,22 +92,25 @@ async fn application_adapter_and_package_storage_normalizes_paths_before_store()
         .await
         .expect("activate package through application");
     let persisted_adapter =
-        crate::store::load_conversation_adapter_sqlx(database.pool(), &adapter.id)
+        crate::adapters::adapters::load_conversation_adapter_sqlx(database.pool(), &adapter.id)
             .await
             .expect("load persisted adapter")
             .expect("adapter exists");
-    let persisted_package =
-        crate::store::load_conversation_adapter_package_sqlx(database.pool(), &package.package_id)
-            .await
-            .expect("load persisted package")
-            .expect("package exists");
-    let persisted_version = crate::store::list_conversation_adapter_package_versions_sqlx(
+    let persisted_package = crate::adapters::packages::load_conversation_adapter_package_sqlx(
         database.pool(),
         &package.package_id,
     )
     .await
-    .expect("load persisted package version")
-    .remove(0);
+    .expect("load persisted package")
+    .expect("package exists");
+    let persisted_version =
+        crate::adapters::packages::list_conversation_adapter_package_versions_sqlx(
+            database.pool(),
+            &package.package_id,
+        )
+        .await
+        .expect("load persisted package version")
+        .remove(0);
     assert_eq!(
         persisted_adapter.manifest_path.as_deref(),
         Some("@config/assetiweave/conversation-adapters/application-path-fixture/conversation-adapter.json")

@@ -2,12 +2,9 @@ use crate::domain::projection::{
     project_conversation_content_nodes, ConversationCard, ConversationContentNodeCandidate,
 };
 use crate::domain::{
-    ConversationAdapter, ConversationAdapterCatalogRelease, ConversationAdapterKind,
-    ConversationAdapterPackage, ConversationAdapterPackageOrigin,
-    ConversationAdapterPackageVersion, ConversationAdapterRuntimeGateStatus,
-    ConversationAdapterTrustState, ConversationCardKindDefinition, ConversationPart,
-    ConversationSession, ConversationSourceKind, ConversationStream, ConversationSyncStatus,
-    ConversationTurn, NormalizedConversationSession,
+    ConversationAdapter, ConversationAdapterPackage, ConversationCardKindDefinition,
+    ConversationPart, ConversationSession, ConversationSourceKind, ConversationStream,
+    ConversationSyncStatus, ConversationTurn, NormalizedConversationSession,
 };
 use crate::domain::{
     ConversationBlockDetail, ConversationBlockLocator, ConversationCardRenderer,
@@ -18,12 +15,11 @@ use asset_core::db::{StoreError, StoreResult};
 use asset_core::events::DomainEvent;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
-use sqlx::{sqlite::SqliteRow, AssertSqlSafe, Executor, FromRow, Sqlite, SqlitePool};
+use sqlx::{sqlite::SqliteRow, AssertSqlSafe, FromRow, Sqlite, SqlitePool};
 use std::collections::{BTreeMap, BTreeSet};
 
-use asset_core::db::codec::{decode_enum, decode_json, encode_enum, encode_json};
+use asset_core::db::codec::{decode_enum, decode_json, encode_enum};
 
-pub mod adapters;
 pub mod block_details;
 pub mod cleanup;
 pub mod common;
@@ -35,8 +31,6 @@ pub mod import_records;
 pub mod import_single;
 pub mod observations;
 pub mod outline;
-pub mod package_releases;
-pub mod packages;
 pub mod prefixes;
 pub mod prefixes_any;
 pub mod projection;
@@ -48,7 +42,6 @@ pub mod sql_constants;
 pub mod streams;
 pub mod sync_cursors;
 
-pub use adapters::*;
 pub use block_details::*;
 pub use cleanup::*;
 pub use common::*;
@@ -57,8 +50,6 @@ pub use import::*;
 pub(crate) use import_records::*;
 pub use observations::*;
 pub use outline::*;
-pub use package_releases::*;
-pub use packages::*;
 pub use prefixes::*;
 pub use projection::*;
 pub use reproject::*;

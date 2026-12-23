@@ -5,6 +5,7 @@
 
 use uuid::Uuid;
 
+use crate::adapters::adapters::upsert_conversation_adapter_sqlx;
 use crate::domain::{
     derive_conversation_turn_id, ConversationAdapter, ConversationAdapterKind,
     ConversationAdapterTrustState, ConversationContentCardDescriptor, ConversationPartKind,
@@ -15,8 +16,7 @@ use crate::pricing::usage::TurnUsage;
 use crate::store::{
     import_conversation_sessions_advanced_sqlx, import_conversation_sessions_sqlx,
     import_web_record_sessions_sqlx, load_conversation_session_detail_sqlx,
-    update_conversation_part_translation_sqlx, upsert_conversation_adapter_sqlx,
-    upsert_conversation_stream_sqlx,
+    update_conversation_part_translation_sqlx, upsert_conversation_stream_sqlx,
 };
 use asset_core::db::Database;
 
@@ -647,7 +647,7 @@ async fn resync_inherits_stored_usage_only_for_unchanged_prompts() {
     let pool = database.pool();
     let source = prepare_usage_source(pool, "usage-resync").await;
     let discovered = std::collections::BTreeSet::from(["resync".to_string()]);
-    let policy_version = crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+    let policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
 
     let mut first = turn(0, "Q1", "A1");
     first.usage = Some(usage(11, 22));

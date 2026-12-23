@@ -4,8 +4,8 @@
 //! 全量同步收尾会把本租户的存量会话按当前解析契约重新投影，失败只会累积进报告，
 //! 不影响主同步结果；取消检查点在每批（64 条）之间。
 
-use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_support::ensure_conversation_sync_not_cancelled;
+use crate::adapters::conversation_adapters::conversation_storage_error;
 use crate::service::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 
@@ -30,12 +30,12 @@ impl ConversationsService {
             return Ok(crate::store::LegacyReprojectionReport::default());
         }
 
-        let runner_path = crate::infra::conversations::ensure_reproject_runner_scripts()
+        let runner_path = crate::adapters::runner::ensure_reproject_runner_scripts()
             .map_err(|error| AppError::External(error.to_string()))?;
         let settings = self.kernel.app_settings_value();
         let node_program =
-            crate::infra::conversations::runtime_requirements::configured_runtime_program(
-                &crate::infra::conversations::ConversationAdapterRuntimeKind::Node,
+            crate::adapters::runner::runtime_requirements::configured_runtime_program(
+                &crate::adapters::runner::ConversationAdapterRuntimeKind::Node,
                 &settings,
             );
 
@@ -58,7 +58,7 @@ impl ConversationsService {
             };
             let input_bytes = serde_json::to_vec(&batch_input)
                 .map_err(|err| AppError::External(err.to_string()))?;
-            let output_bytes = crate::infra::conversations::run_reproject_runner(
+            let output_bytes = crate::adapters::runner::run_reproject_runner(
                 &runner_path,
                 &node_program,
                 &input_bytes,

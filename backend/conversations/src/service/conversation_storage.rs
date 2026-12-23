@@ -5,7 +5,7 @@ use asset_core::contracts::AppResult;
 use sqlx::SqlitePool;
 
 pub async fn list_adapters(pool: &SqlitePool) -> AppResult<Vec<ConversationAdapter>> {
-    crate::store::list_conversation_adapters_sqlx(pool)
+    crate::adapters::adapters::list_conversation_adapters_sqlx(pool)
         .await?
         .into_iter()
         .map(normalize_adapter)
@@ -16,7 +16,7 @@ pub async fn load_adapter(
     pool: &SqlitePool,
     adapter_id: &str,
 ) -> AppResult<Option<ConversationAdapter>> {
-    crate::store::load_conversation_adapter_sqlx(pool, adapter_id)
+    crate::adapters::adapters::load_conversation_adapter_sqlx(pool, adapter_id)
         .await?
         .map(normalize_adapter)
         .transpose()
@@ -24,11 +24,11 @@ pub async fn load_adapter(
 
 pub async fn save_adapter(pool: &SqlitePool, adapter: &ConversationAdapter) -> AppResult<()> {
     let adapter = normalize_adapter(adapter.clone())?;
-    Ok(crate::store::upsert_conversation_adapter_sqlx(pool, &adapter).await?)
+    Ok(crate::adapters::adapters::upsert_conversation_adapter_sqlx(pool, &adapter).await?)
 }
 
 pub async fn list_packages(pool: &SqlitePool) -> AppResult<Vec<ConversationAdapterPackage>> {
-    crate::store::list_conversation_adapter_packages_sqlx(pool)
+    crate::adapters::packages::list_conversation_adapter_packages_sqlx(pool)
         .await?
         .into_iter()
         .map(normalize_package)
@@ -39,7 +39,7 @@ pub async fn load_package(
     pool: &SqlitePool,
     package_id: &str,
 ) -> AppResult<Option<ConversationAdapterPackage>> {
-    crate::store::load_conversation_adapter_package_sqlx(pool, package_id)
+    crate::adapters::packages::load_conversation_adapter_package_sqlx(pool, package_id)
         .await?
         .map(normalize_package)
         .transpose()
@@ -49,7 +49,7 @@ pub async fn load_package_by_adapter(
     pool: &SqlitePool,
     adapter_id: &str,
 ) -> AppResult<Option<ConversationAdapterPackage>> {
-    crate::store::load_conversation_adapter_package_by_adapter_sqlx(pool, adapter_id)
+    crate::adapters::packages::load_conversation_adapter_package_by_adapter_sqlx(pool, adapter_id)
         .await?
         .map(normalize_package)
         .transpose()
@@ -60,14 +60,14 @@ pub async fn save_package(
     package: &ConversationAdapterPackage,
 ) -> AppResult<()> {
     let package = normalize_package(package.clone())?;
-    Ok(crate::store::upsert_conversation_adapter_package_sqlx(pool, &package).await?)
+    Ok(crate::adapters::packages::upsert_conversation_adapter_package_sqlx(pool, &package).await?)
 }
 
 pub async fn list_package_versions(
     pool: &SqlitePool,
     package_id: &str,
 ) -> AppResult<Vec<ConversationAdapterPackageVersion>> {
-    crate::store::list_conversation_adapter_package_versions_sqlx(pool, package_id)
+    crate::adapters::packages::list_conversation_adapter_package_versions_sqlx(pool, package_id)
         .await?
         .into_iter()
         .map(normalize_version)
@@ -83,8 +83,10 @@ pub async fn activate_package(
     let adapter = normalize_adapter(adapter.clone())?;
     let package = normalize_package(package.clone())?;
     let version = normalize_version(version.clone())?;
-    crate::store::activate_conversation_adapter_package_sqlx(pool, &adapter, &package, &version)
-        .await?;
+    crate::adapters::packages::activate_conversation_adapter_package_sqlx(
+        pool, &adapter, &package, &version,
+    )
+    .await?;
     seed_builtin_sources(pool).await;
     Ok(())
 }
@@ -96,7 +98,10 @@ pub async fn activate_workspace(
 ) -> AppResult<()> {
     let adapter = normalize_adapter(adapter.clone())?;
     let package = normalize_package(package.clone())?;
-    crate::store::activate_conversation_adapter_workspace_sqlx(pool, &adapter, &package).await?;
+    crate::adapters::packages::activate_conversation_adapter_workspace_sqlx(
+        pool, &adapter, &package,
+    )
+    .await?;
     seed_builtin_sources(pool).await;
     Ok(())
 }
@@ -106,8 +111,10 @@ pub async fn activate_workspace(
 /// 补齐只插入缺失行：已存在的来源（含被用户停用的、被改过配置的）不会被重写；
 /// 适配器仍未存在的来源也不会落库。
 /// 失败只记 warn：适配器已经装好了，缺一个默认来源不应该让激活整体失败。
-pub(super) async fn seed_builtin_sources(pool: &SqlitePool) {
-    if let Err(error) = crate::store::seed_builtin_conversation_streams_sqlx(pool).await {
+pub(crate) async fn seed_builtin_sources(pool: &SqlitePool) {
+    if let Err(error) =
+        crate::adapters::adapters::seed_builtin_conversation_streams_sqlx(pool).await
+    {
         tracing::warn!(
             target: "assetiweave.operation",
             operation = "app.conversation_adapter.builtin_source_seed",
@@ -123,13 +130,15 @@ pub async fn deactivate_package(
     adapter_id: &str,
 ) -> AppResult<ConversationAdapterPackage> {
     normalize_package(
-        crate::store::deactivate_conversation_adapter_package_sqlx(pool, package_id, adapter_id)
-            .await?,
+        crate::adapters::packages::deactivate_conversation_adapter_package_sqlx(
+            pool, package_id, adapter_id,
+        )
+        .await?,
     )
 }
 
 fn normalize_adapter(mut adapter: ConversationAdapter) -> AppResult<ConversationAdapter> {
-    crate::infra::conversations::path_normalization::normalize_conversation_adapter_paths(
+    crate::adapters::runner::path_normalization::normalize_conversation_adapter_paths(
         &mut adapter,
     )?;
     Ok(adapter)
@@ -138,7 +147,7 @@ fn normalize_adapter(mut adapter: ConversationAdapter) -> AppResult<Conversation
 fn normalize_package(
     mut package: ConversationAdapterPackage,
 ) -> AppResult<ConversationAdapterPackage> {
-    crate::infra::conversations::path_normalization::normalize_conversation_adapter_package_paths(
+    crate::adapters::runner::path_normalization::normalize_conversation_adapter_package_paths(
         &mut package,
     )?;
     Ok(package)
@@ -147,7 +156,7 @@ fn normalize_package(
 fn normalize_version(
     mut version: ConversationAdapterPackageVersion,
 ) -> AppResult<ConversationAdapterPackageVersion> {
-    crate::infra::conversations::path_normalization::normalize_conversation_adapter_version_paths(
+    crate::adapters::runner::path_normalization::normalize_conversation_adapter_version_paths(
         &mut version,
     )?;
     Ok(version)

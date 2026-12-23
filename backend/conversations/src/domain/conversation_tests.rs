@@ -1,4 +1,7 @@
 use super::*;
+use crate::adapters::adapter_path::{
+    validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
+};
 
 #[test]
 fn conversation_adapter_entry_path_policy_rejects_rooted_and_parent_paths() {

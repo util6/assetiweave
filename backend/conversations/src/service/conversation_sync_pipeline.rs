@@ -1,6 +1,6 @@
-use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_outcome::{apply_sync_task_outcome, diagnose_sync};
 use super::conversation_sync_support::*;
+use crate::adapters::conversation_adapters::conversation_storage_error;
 use crate::pricing::local_model_binding_repo::upsert_auto_bindings_sqlx;
 use crate::pricing::local_model_binding_repo::AutoBindingInput;
 use crate::pricing::local_model_binding_repo::AutoBindingWriteMode;
@@ -330,7 +330,7 @@ impl ConversationsService {
                     let sync_stage_id_clone = sync_stage_id.clone();
                     let default_worker = worker_id.clone();
 
-                    let progress_listener: crate::infra::conversations::ExternalAdapterProgressListener =
+                    let progress_listener: crate::adapters::runner::ExternalAdapterProgressListener =
                         std::sync::Arc::new(move |progress| {
                             if let Some(ref tid) = task_id_string {
                                 let is_scan = progress.stage.as_deref() == Some("scan");
@@ -723,7 +723,7 @@ impl ConversationsService {
         {
             crate::store::mark_conversation_payload_policy_applied_sqlx(
                 self.kernel.pool(),
-                crate::infra::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+                crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION,
             )
             .await
             .map_err(conversation_storage_error)?;

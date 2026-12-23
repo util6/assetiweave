@@ -42,7 +42,7 @@ fn write_executable_script(root: &Path, name: &str, body: &str) -> PathBuf {
 }
 
 fn trust_fixture_adapter(adapter: &mut ConversationAdapter, manifest_path: &Path) {
-    let hash = crate::infra::conversations::external::validate_external_adapter_manifest(
+    let hash = crate::adapters::runner::external::validate_external_adapter_manifest(
         &manifest_path.to_string_lossy(),
     )
     .map(|validation| validation.content_hash)
@@ -108,7 +108,7 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         updated_at: now,
     };
     let _tenant_id = "default";
-    crate::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .map_err(AppError::external)
         .expect("register fixture adapter");

@@ -121,14 +121,14 @@ check_absent 'SurfaceMapping.*risk|SurfaceMapping.*confirmation' \
 # Catalog v2 consumes the version-neutral installer spec directly. A legacy
 # catalog item may remain behind the compatibility mapper, but not in v2.
 check_absent 'ConversationScriptCatalogItem|ConversationScriptCatalogSource' \
-  "$ROOT/backend/conversations/src/service/conversation_adapter_catalog_v2.rs"
+  "$ROOT/backend/conversations/src/adapters/conversation_adapter_catalog_v2.rs"
 
 # Installer Core is a module-level boundary: it consumes InstallSpec directly
 # and must not import legacy Script Catalog item/source types anywhere.
 check_absent 'ConversationScriptCatalog(Item|Source)' \
-  "$ROOT/backend/conversations/src/service/conversation_adapter_installer.rs"
+  "$ROOT/backend/conversations/src/adapters/conversation_adapter_installer.rs"
 check_absent 'pub\(super\) fn install_conversation_adapter_package_from_spec' \
-  "$ROOT/backend/conversations/src/service/conversation_script_catalog"
+  "$ROOT/backend/conversations/src/adapters/conversation_script_catalog"
 
 # TaskRuntime is the only lifecycle authority. The extension coordinator may
 # translate keys, but it must not grow a second reservation map or projection

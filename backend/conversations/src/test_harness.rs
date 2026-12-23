@@ -24,17 +24,18 @@ use asset_core::runtime::{KernelRuntime, RuntimeConfig};
 use asset_core::tasks::TaskRuntime;
 use sqlx::SqlitePool;
 
-use crate::domain::ConversationAdapterTrustState;
-use crate::infra::conversations::discover_managed_conversation_adapters_at;
-use crate::pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
-use crate::service::adapter_bootstrap::{
+use crate::adapters::adapter_bootstrap::{
     initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
     migrate_legacy_dev_override_packages_on_startup, seed_discovered_conversation_adapters,
 };
-use crate::service::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
+use crate::adapters::adapters::list_conversation_adapters_sqlx;
+use crate::adapters::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
+use crate::adapters::runner::discover_managed_conversation_adapters_at;
+use crate::domain::ConversationAdapterTrustState;
+use crate::pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
 use crate::service::runtime::ConversationsRuntime;
 use crate::service::ConversationsService;
-use crate::store::{list_conversation_adapters_sqlx, ConversationsMigrationHook};
+use crate::store::ConversationsMigrationHook;
 
 pub fn legacy_project_slug_prefix() -> Option<String> {
     let home = dirs::home_dir()?;

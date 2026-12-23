@@ -165,7 +165,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
         ..Default::default()
     };
 
-    crate::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
@@ -319,7 +319,7 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         ..Default::default()
     };
 
-    crate::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
@@ -481,7 +481,7 @@ async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (St
     let _tenant_id = "default";
     let adapter = read_path_adapter(adapter_id);
     let source = read_path_source(adapter_id);
-    crate::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
@@ -617,7 +617,7 @@ async fn import_web_read_path_session(service: &AppService, adapter_id: &str) ->
     let _tenant_id = "default";
     let adapter = read_path_adapter(adapter_id);
     let source = read_path_source(adapter_id);
-    crate::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert web adapter");
     crate::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
@@ -779,7 +779,7 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
         ..Default::default()
     };
 
-    crate::store::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(service.db.pool(), &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(service.db.pool(), &source)
@@ -1270,7 +1270,7 @@ async fn replay_conversation_session_projection_succeeds_with_resident_split_poo
     };
 
     let write_pool = service.write_pool().expect("write pool");
-    crate::store::upsert_conversation_adapter_sqlx(write_pool, &adapter)
+    crate::adapters::adapters::upsert_conversation_adapter_sqlx(write_pool, &adapter)
         .await
         .expect("upsert adapter");
     crate::store::upsert_conversation_stream_sqlx(write_pool, &source)
