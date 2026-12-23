@@ -63,7 +63,7 @@
   - Rust 依赖门禁：`pnpm rust:deny`（cargo-deny advisories/bans）。
   - 工作区特性统一校验：`pnpm workspace-hack:check`（需 `cargo-hakari >= 0.9.22`；自测 `pnpm workspace-hack:test`）。
   - 前端无用代码门禁：`pnpm knip`。
-  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、SQL 表归属、工作区依赖策略、集成测试入口白名单、跨平台静态守卫（GUI 子系统属性/裸脚本执行/LF 行尾/分平台窗口配置）、PE 子系统校验与发布审计、workspace-hack 特性防漂移单测及验证脚本自测）与 `pnpm check:boundaries`（模块边界/纯内核根布局/运行时桥禁止）；`pnpm test:boundaries` 覆盖边界与根布局自测。旧四层词法守卫（`check-backend-layer-dependencies` / `report-backend-legacy-modules`）已退役。
+  - 守卫自测：`pnpm guards:test`（包含应用图标、行限、插件架构、零租户、零 `conversation_sources`、便携 `stream_id`、SQL 表归属、工作区依赖全量 DAG 与 dev-dep 环检测、`BEGIN IMMEDIATE`、`*_tx` 契约、Crate 导出边界与 `prelude.rs` 棘轮、Rust 单元测试分离/镜像命名、集成测试入口白名单、跨平台静态守卫、PE 子系统校验与发布审计、workspace-hack 特性防漂移单测、守卫接线与死白名单自测及验证脚本自测）与 `pnpm check:boundaries`（模块边界/纯内核根布局/动态发现全后端 crate 运行时桥零容忍/禁 `AppRuntime` 别名）；`pnpm test:boundaries` 覆盖边界与根布局自测。旧四层词法守卫（`check-backend-layer-dependencies` / `report-backend-legacy-modules`）已退役。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
   - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机开发态升级 `aiwc conversation adapter upgrade --developer`、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。
@@ -108,6 +108,28 @@
   - **`aiwc` 变更必须同步 `package.json` 流程与内置 Skill**：凡修改 `backend/cli/` 变更 `aiwc` 子命令、参数或 JSON 输出契约（尤其是 `conversation` / `memory` 相关命令），必须同步检查并更新 `package.json` 绑定的验证脚本（含 `scripts/verify-adapter-live.mjs`）及 `builtin-assets/skills/` 对应内置 Skill，并重新跑通相关验证。
 - **提交规范**：
   - 采用 Conventional Commits（如 `feat: add source filter` 或 `fix: refresh mount state`），保持原子提交。禁止提交临时日志、秘密凭证与编译产物。
+
+## 4.1 规则与强制门禁对照表 (Rule Enforcement Table)
+
+| 规则 | 强制执行器 | 层级 |
+| --- | --- | --- |
+| 工作区单向 DAG、全 crate 登记、保留名、重依赖独占与零 dev-dep 环 | `Cargo` + `deny.toml` + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
+| `asset_core` 8 目录纯内核布局与禁 `backend` 别名 | `scripts/check-backend-root-layout.mjs` (`check:boundaries`) | Architecture + Lint |
+| 6 个纵切 crate 默认私有 + 精选 `pub use`、`asset_service` 9 命名空间、禁根部 `pub use *`、禁新增 `prelude.rs`、禁回流 `AppRuntime` | `scripts/check-crate-export-policy.mjs` + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint |
+| SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`) + `scripts/check-no-raw-pool-begin.mjs` (`rust:clippy` / `guards:test`) | Lint/CI |
+| ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `scripts/check-tx-contract.mjs` (`cargo check` / `guards:test`) | Type + Lint |
+| SQL 跨切片写隔离与废弃只读表禁写 | `scripts/check-sql-table-ownership.mjs` + `scripts/table-ownership.json` (`guards:test`) | Lint/CI |
+| 零多租户残留（ADR-0027） | `scripts/check-no-tenants.mjs` (`guards:test`) | Lint/CI |
+| 零 `conversation_sources` 残留（#351）与便携 `stream_id`（#492） | `scripts/check-no-conversation-sources.mjs` + `scripts/check-portable-stream-ids.mjs` (`guards:test`) | Lint/CI |
+| ADR-0017 禁生产 `TaskContext::untracked()` 与私有 `*-task-updated` 通道棘轮 | `#[cfg(test)]` 编译期隐藏 + `scripts/check-private-task-events.mjs` (`check:boundaries`) | Type/Compile + Lint |
+| 禁后端同步运行时桥（`block_on`/`run_sync`/`Runtime`）与 Tauri 绕过 `AppService` | `clippy.toml` + `scripts/check-module-boundaries.sh`（动态发现全 `backend/*/src`） | Lint/CI |
+| 插件禁阻塞 HTTP、禁编译期嵌入插件资产、适配器隔离、禁旧 CDP 抓取、守卫 scope 防死路径 | `scripts/check-plugin-architecture-guards.mjs` (`guards:test` / CI) | Lint/CI |
+| 跨平台防退化（Windows GUI 子系统、禁裸脚本执行、LF 行尾、双端窗口配置一致） | `scripts/check-cross-platform-guards.mjs` + `scripts/pe-subsystem.mjs` (`guards:test`) | Lint/CI |
+| 文件规模上限（≤1000 行）、Rust 单元测试分离/镜像命名与集成入口白名单 | `scripts/check-backend-line-limits.mjs` + `scripts/check-frontend-line-limits.mjs` + `scripts/check-rust-test-organization.mjs` + `scripts/check-rust-integration-entries.mjs` (`guards:test`) | Lint/CI |
+| 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` | Runtime Guard |
+| 前端禁绕过 `services/` 调 Tauri、禁裸截断类、禁新增原生 `title=`、禁新增 `rounded-sm`/`rounded-md`、禁硬编码色值/Tailwind 调色盘、强制 `WorkspacePageShell` | `eslint.config.mjs`（含 `assetiweave/no-hard-corners`）+ `frontend/src/architectureBoundaries.test.ts` + `frontend/src/theme/themeGuard.test.ts` | Lint + Test |
+| 守卫自完备（新增 `scripts/check-*.mjs` 必接线、静态白名单路径必存在） | `scripts/ci-workflow-consistency.test.mjs` (`guards:test`) | Test/CI |
+| >1s 长任务流水线化粒度、其余 UI 交互体验细节、Adapter 真机 `verify-live` 验收、`aiwc` 变更同步内置 Skill、PR 拆分粒度 | 无全自动拦截 | Judgment / Code Review |
 
 ## 5. 事实源与文档规范 (Source of Truth)
 
