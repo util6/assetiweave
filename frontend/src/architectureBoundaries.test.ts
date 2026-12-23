@@ -288,6 +288,87 @@ describe("frontend architecture boundaries", () => {
       }
     },
   );
+
+  it(
+    "blocks new rounded-sm/rounded-md hard corners via ESLint and ratchets legacy baseline",
+    { timeout: 30_000 },
+    async () => {
+      const eslint = new ESLint({
+        cwd: repoRoot,
+        overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
+      });
+
+      const lintSnippet = async (code: string, relativePath: string) => {
+        const [result] = await eslint.lintText(code, {
+          filePath: path.join(repoRoot, relativePath),
+        });
+        return result.messages.filter(
+          (m) => m.ruleId === "assetiweave/no-hard-corners",
+        );
+      };
+
+      for (const blocked of [
+        `export const A = () => <button type="button" className="rounded-md px-2">ok</button>;`,
+        `export const B = () => <div className="rounded-sm border">card</div>;`,
+        `import { cn } from "@/lib/utils"; export const C = () => cn("rounded-md");`,
+        `import { clsx } from "clsx"; export const D = () => clsx(\`rounded-sm px-1\`);`,
+      ]) {
+        const hits = await lintSnippet(
+          blocked,
+          "frontend/src/components/example/HardCorner.tsx",
+        );
+        expect(hits.length, blocked).toBeGreaterThan(0);
+        expect(hits[0].message).toMatch(/rounded-xl.*rounded-2xl.*rounded-full/);
+      }
+
+      // Allowed design-system radii and plain non-class strings pass cleanly.
+      for (const allowed of [
+        `export const OK1 = () => <button type="button" className="rounded-xl">ok</button>;`,
+        `export const OK2 = () => <div className="rounded-2xl">card</div>;`,
+        `export const OK3 = () => <span className="rounded-full">pill</span>;`,
+        `export const OK4 = () => "documentation mentions rounded-md";`,
+      ]) {
+        const hits = await lintSnippet(
+          allowed,
+          "frontend/src/components/example/SoftCorner.tsx",
+        );
+        expect(hits, allowed).toEqual([]);
+      }
+
+      // Baseline file exceeding its cap is rejected.
+      const baselinePath = path.join(
+        repoRoot,
+        "scripts/rounded-corner-baseline.json",
+      );
+      const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as {
+        counts: Record<string, number>;
+      };
+      const cappedFile = "frontend/src/utils/styles.ts";
+      expect(baseline.counts[cappedFile]).toBe(1);
+      const grownHits = await lintSnippet(
+        `import clsx from "clsx"; export const f = () => clsx("rounded-md", "rounded-sm");`,
+        cappedFile,
+      );
+      expect(grownHits.length).toBe(1);
+
+      // Every baseline file must exist and remain within its cap.
+      const missingFiles = Object.keys(baseline.counts).filter(
+        (rel) => !existsSync(path.join(repoRoot, rel)),
+      );
+      expect(missingFiles).toEqual([]);
+      const results = await eslint.lintFiles(Object.keys(baseline.counts));
+      for (const result of results) {
+        const rel = path
+          .relative(repoRoot, result.filePath)
+          .split(path.sep)
+          .join("/");
+        const hardCornerErrors = result.messages.filter(
+          (m) => m.ruleId === "assetiweave/no-hard-corners",
+        );
+        expect(hardCornerErrors, rel).toEqual([]);
+      }
+    },
+  );
 });
 
 describe("WorkspacePageShell 与主副滚动面静态边界", () => {

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { readFileSync } from "node:fs";
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
@@ -10,6 +11,106 @@ const nativeTitleBaseline = JSON.parse(
     "utf8",
   ),
 );
+
+const roundedCornerBaseline = JSON.parse(
+  readFileSync(
+    new URL("./scripts/rounded-corner-baseline.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+const HARD_CORNER_PATTERN = /\brounded-(?:sm|md)\b/g;
+
+function createNoHardCornersRule(baselineCounts) {
+  return {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Forbid new rounded-sm/rounded-md hard-corner classes under AssetIWeave UI (ratcheted per file).",
+      },
+      schema: [],
+    },
+    create(context) {
+      const hits = [];
+
+      function inspectText(node, rawText) {
+        if (typeof rawText !== "string") return;
+        HARD_CORNER_PATTERN.lastIndex = 0;
+        let match;
+        while ((match = HARD_CORNER_PATTERN.exec(rawText)) !== null) {
+          hits.push({ node, token: match[0] });
+        }
+      }
+
+      function isTrackedContext(node) {
+        let current = node.parent;
+        while (current) {
+          if (
+            current.type === "JSXAttribute" &&
+            current.name?.type === "JSXIdentifier" &&
+            /^(?:className|.*ClassName)$/.test(current.name.name)
+          ) {
+            return true;
+          }
+          if (
+            current.type === "CallExpression" &&
+            current.callee?.type === "Identifier" &&
+            /^(?:cn|clsx|cva)$/.test(current.callee.name)
+          ) {
+            return true;
+          }
+          if (
+            current.type === "JSXOpeningElement" ||
+            current.type === "FunctionDeclaration" ||
+            current.type === "ArrowFunctionExpression" ||
+            current.type === "Program"
+          ) {
+            return false;
+          }
+          current = current.parent;
+        }
+        return false;
+      }
+
+      return {
+        Literal(node) {
+          if (typeof node.value === "string" && isTrackedContext(node)) {
+            inspectText(node, node.value);
+          }
+        },
+        TemplateElement(node) {
+          if (isTrackedContext(node)) {
+            inspectText(node, node.value?.raw);
+          }
+        },
+        "Program:exit"() {
+          if (hits.length === 0) return;
+          const relPath = path
+            .relative(context.cwd, context.filename)
+            .split(path.sep)
+            .join("/");
+          const allowed = Object.hasOwn(baselineCounts, relPath)
+            ? Number(baselineCounts[relPath])
+            : 0;
+          if (hits.length <= allowed) return;
+          for (const hit of hits.slice(allowed)) {
+            context.report({
+              node: hit.node,
+              message: `Hard corner class \`rounded-sm\`/\`rounded-md\` (found \`${hit.token}\`) is forbidden by AssetIWeave UI (AGENTS.md §1/§4). Use \`rounded-xl\`/\`rounded-2xl\` for cards/buttons/controls or \`rounded-full\` for badges/pills instead.`,
+            });
+          }
+        },
+      };
+    },
+  };
+}
+
+const assetiweaveEslintPlugin = {
+  rules: {
+    "no-hard-corners": createNoHardCornersRule(roundedCornerBaseline.counts ?? {}),
+  },
+};
 
 const isArchitectureOnly = process.env.ESLINT_ARCHITECTURE_ONLY === "1";
 
@@ -189,6 +290,21 @@ const architectureRulesConfig = [
         ...rawTruncationSyntaxRules,
         rawNativeTitleRule,
       ],
+    },
+  },
+  // Design-system ratchet: prevent new rounded-sm / rounded-md hard corners in production UI code.
+  {
+    files: ["frontend/src/**/*.{ts,tsx}"],
+    ignores: [
+      "frontend/src/**/*.test.{ts,tsx}",
+      "frontend/src/**/*.spec.{ts,tsx}",
+      "frontend/src/**/__fixtures__/**",
+    ],
+    plugins: {
+      assetiweave: assetiweaveEslintPlugin,
+    },
+    rules: {
+      "assetiweave/no-hard-corners": "error",
     },
   },
 ];

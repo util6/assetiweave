@@ -327,6 +327,7 @@ const FRONTEND_CONFIG_FILES = new Set([
   "scripts/check-frontend-line-limits.test.mjs",
   "scripts/frontend-line-limits.baseline.json",
   "scripts/native-title-baseline.json",
+  "scripts/rounded-corner-baseline.json",
   "scripts/check-entry-chunk-budget.mjs",
   "scripts/check-entry-chunk-budget.test.mjs",
   "scripts/build-artifacts.mjs",

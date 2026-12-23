@@ -1,0 +1,29 @@
+{
+  "description": "AssetIWeave UI hard-corner (rounded-sm / rounded-md) ratchet baseline. Existing occurrences are frozen; new files and growth above each file's cap fail ESLint (`assetiweave/no-hard-corners`).",
+  "counts": {
+    "frontend/src/components/agent-session/AgentSessionItem.tsx": 1,
+    "frontend/src/components/agent-session/AgentSessionToolDetail.tsx": 1,
+    "frontend/src/components/agent-workspace/team/TeamParallelLanes.tsx": 2,
+    "frontend/src/components/assets/AssetEditDialog.tsx": 3,
+    "frontend/src/components/assets/AssetMountPanel.tsx": 1,
+    "frontend/src/components/assets/MountStatePill.tsx": 1,
+    "frontend/src/components/assets/SkillBackupBadge.tsx": 1,
+    "frontend/src/components/conversations/ConversationContentCards.tsx": 5,
+    "frontend/src/components/conversations/ConversationSkeleton.tsx": 4,
+    "frontend/src/components/conversations/conversationSearchHelpers.tsx": 3,
+    "frontend/src/components/foundation/skeleton/SkeletonSurface.tsx": 3,
+    "frontend/src/components/foundation/skeleton/recipes/CardsSkeletonRecipe.tsx": 1,
+    "frontend/src/components/foundation/skeleton/recipes/ListSkeletonRecipe.tsx": 1,
+    "frontend/src/components/groups/GroupBulkMountControls.tsx": 1,
+    "frontend/src/components/groups/GroupExclusiveMountControls.tsx": 1,
+    "frontend/src/components/groups/SkillGroupExclusiveMountDialog.tsx": 2,
+    "frontend/src/components/settings/GlobalSettingsDialog.tsx": 1,
+    "frontend/src/components/sources/SkillAcquireDialog.tsx": 3,
+    "frontend/src/components/sources/SourceBulkMountControls.tsx": 1,
+    "frontend/src/components/sources/SourceGitUpdateDialog.tsx": 1,
+    "frontend/src/manuals/ManualPage.tsx": 5,
+    "frontend/src/pages/prompts/PromptOverviewPage.tsx": 7,
+    "frontend/src/pages/under-construction/UnderConstructionPage.tsx": 1,
+    "frontend/src/utils/styles.ts": 1
+  }
+}
