@@ -12,6 +12,7 @@ pub(crate) async fn list_assets(
     kind: Option<AssetKind>,
 ) -> RuntimeAppResult<Vec<CatalogAsset>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_assets(ListAssetsParams { kind })
         .await
 }
@@ -22,6 +23,7 @@ pub(crate) async fn list_source_assets(
     kind: Option<AssetKind>,
 ) -> RuntimeAppResult<Vec<CatalogAsset>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_source_assets(kind)
         .await
 }
@@ -33,6 +35,7 @@ pub(crate) async fn update_asset_description(
     description: Option<String>,
 ) -> RuntimeAppResult<Asset> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .update_asset_description(asset_id.clone(), description)
         .await;
 
@@ -61,6 +64,7 @@ pub(crate) async fn delete_asset(
     unmount: Option<bool>,
 ) -> RuntimeAppResult<Asset> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .delete_asset(asset_id.clone(), unmount.unwrap_or(false))
         .await;
 

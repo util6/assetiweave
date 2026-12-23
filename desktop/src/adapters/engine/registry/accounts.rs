@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountListParams,
-        ServiceAsync => |service, params| service.list_accounts(params).await,
+        ServiceAsync => |service, params| service.accounts().list_accounts(params).await,
         &[
             param!("domain", "Optional account domain filter (web or acp)"),
             param!("provider", "Optional provider filter"),
@@ -41,7 +41,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountVerifyParams,
-        ServiceAsync => |service, params| service.get_account(&params.account_id).await,
+        ServiceAsync => |service, params| service.accounts().get_account(&params.account_id).await,
         &[param!("account_id", "Unified account identifier", ["accountId"])],
         None,
         since: "0.7.0", deprecated: false
@@ -54,7 +54,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountCreateParams,
-        ServiceAsync => |service, params| service.create_account(params).await,
+        ServiceAsync => |service, params| service.accounts().create_account(params).await,
         &[
             param!("domain", "Account domain (web or acp)"),
             param!("provider", "Account provider identifier"),
@@ -77,7 +77,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountUpdateParams,
-        ServiceAsync => |service, params| service.update_account(params).await,
+        ServiceAsync => |service, params| service.accounts().update_account(params).await,
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
             param!("display_name", "Optional updated display name", ["displayName"]),
@@ -96,7 +96,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountSetEnabledParams,
-        ServiceAsync => |service, params| service.set_account_enabled(params).await,
+        ServiceAsync => |service, params| service.accounts().set_account_enabled(params).await,
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
             param!("enabled", "Whether the account is enabled")
@@ -112,7 +112,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountVerifyParams,
-        ServiceAsync => |service, params| service.verify_account(params).await,
+        ServiceAsync => |service, params| service.accounts().verify_account(params).await,
         &[param!("account_id", "Unified account identifier", ["accountId"])],
         Some("aiwc account verify <account-id>"),
         since: "0.7.0", deprecated: false
@@ -125,7 +125,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::accounts::AccountDeleteParams,
-        ServiceAsync => |service, params| service.delete_account(params).await,
+        ServiceAsync => |service, params| service.accounts().delete_account(params).await,
         &[
             param!("account_id", "Unified account identifier", ["accountId"]),
             param!("purge_history", "Also remove web conversation history and isolated profile", ["purgeHistory"])
@@ -141,7 +141,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.local_web_bridge_status().await,
+        ServiceAsync => |service, _params| service.web_bridge().local_web_bridge_status().await,
         &[],
         None,
         since: "0.7.0", deprecated: false
@@ -154,7 +154,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         LocalWebBridgePortParams,
-        ServiceAsync => |service, params| service.set_local_web_bridge_port(params.port).await,
+        ServiceAsync => |service, params| service.web_bridge().set_local_web_bridge_port(params.port).await,
         &[param!("port", "Loopback port between 1024 and 65535")],
         None,
         since: "0.7.0", deprecated: false
@@ -167,7 +167,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| asset_core::contracts::AppResult::Ok(service.generate_local_web_bridge_pairing_code()),
+        Service => |service, _params| asset_core::contracts::AppResult::Ok(service.web_bridge().generate_local_web_bridge_pairing_code()),
         &[],
         None,
         since: "0.7.0", deprecated: false
@@ -180,7 +180,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_web_companion_instances().await,
+        ServiceAsync => |service, _params| service.web_bridge().list_web_companion_instances().await,
         &[],
         None,
         since: "0.7.0", deprecated: false
@@ -193,7 +193,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         WebCompanionInstanceRevokeParams,
-        ServiceAsync => |service, params| service.revoke_web_companion_instance(&params.instance_id).await,
+        ServiceAsync => |service, params| service.web_bridge().revoke_web_companion_instance(&params.instance_id).await,
         &[param!("instance_id", "Paired web companion instance identifier", ["instanceId"])],
         None,
         since: "0.7.0", deprecated: false
@@ -206,7 +206,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::web_bridge::WebCompanionSyncParams,
-        Service => |service, params| service.start_web_companion_sync_task_view(params),
+        Service => |service, params| service.web_bridge().start_web_companion_sync_task_view(params),
         &[
             param!("site_ids", "Optional site IDs to sync", ["siteIds"]),
             param!("account_identifiers", "Optional account identifiers to sync", ["accountIdentifiers"]),

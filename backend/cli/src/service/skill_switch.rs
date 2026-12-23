@@ -75,6 +75,7 @@ impl CliService {
         if preview_only {
             let preview = self
                 .app_service
+                .skills()
                 .preview_skill_group_exclusive_mount(input)
                 .await
                 .context("failed to preview skill group switch")?;
@@ -88,16 +89,19 @@ impl CliService {
 
         let result = self
             .app_service
+            .skills()
             .apply_skill_group_exclusive_mount(input)
             .await
             .context("failed to apply skill group switch")?;
         let assets = self
             .app_service
+            .skills()
             .list_raw_skill_assets()
             .await
             .context("failed to list raw skill assets")?;
         let sources = self
             .app_service
+            .skills()
             .list_sources()
             .await
             .context("failed to list sources")?;

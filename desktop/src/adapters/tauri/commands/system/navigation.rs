@@ -55,6 +55,7 @@ pub(crate) async fn list_app_shortcuts(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<AppShortcut>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_app_shortcuts()
         .await
 }
@@ -64,6 +65,7 @@ pub(crate) async fn list_app_shortcut_settings(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<AppShortcut>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_app_shortcut_settings()
         .await
 }
@@ -75,6 +77,7 @@ pub(crate) async fn update_app_shortcuts(
 ) -> RuntimeAppResult<Vec<AppShortcut>> {
     let shortcut_count = shortcuts.len();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .update_app_shortcuts(shortcuts)
         .await;
 

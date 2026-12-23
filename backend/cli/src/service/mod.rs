@@ -174,6 +174,7 @@ impl CliService {
         };
         let result = self
             .app_service
+            .skills()
             .import_skill(params)
             .await
             .context("failed to import skill")?;
@@ -192,6 +193,7 @@ impl CliService {
         });
 
         self.app_service
+            .skills()
             .list_assets(ListAssetsParams { kind: kind_enum })
             .await
             .context("failed to list assets")
@@ -201,6 +203,7 @@ impl CliService {
 
     pub async fn list_sources(&self) -> Result<Vec<Source>> {
         self.app_service
+            .skills()
             .list_sources()
             .await
             .context("failed to list sources")
@@ -251,6 +254,7 @@ impl CliService {
 
         let result = self
             .app_service
+            .skills()
             .add_source_with_options(params)
             .await
             .context("failed to add source")?;
@@ -266,6 +270,7 @@ impl CliService {
         let params = SourceRemoveParams { id, dry_run, yes };
         let result = self
             .app_service
+            .skills()
             .remove_source(params)
             .await
             .context("failed to remove source")?;
@@ -291,6 +296,7 @@ impl CliService {
         };
         let result = self
             .app_service
+            .skills()
             .scan_sources(params)
             .await
             .context("failed to scan sources")?;
@@ -301,6 +307,7 @@ impl CliService {
 
     pub async fn list_profiles(&self) -> Result<Vec<TargetProfile>> {
         self.app_service
+            .skills()
             .list_profiles()
             .await
             .context("failed to list target profiles")
@@ -339,6 +346,7 @@ impl CliService {
         };
         let result = self
             .app_service
+            .skills()
             .search_skills(params)
             .context("failed to search skills")?;
         Ok(serde_json::to_value(result)?)
@@ -350,6 +358,7 @@ impl CliService {
     ) -> Result<serde_json::Value> {
         let result = self
             .app_service
+            .skills()
             .acquire_skill(params)
             .await
             .context("failed to acquire skill")?;
@@ -359,6 +368,7 @@ impl CliService {
     pub async fn list_skill_remote_sources(&self) -> Result<serde_json::Value> {
         let result = self
             .app_service
+            .skills()
             .list_skill_remote_sources()
             .await
             .context("failed to list skill remote sources")?;
@@ -372,6 +382,7 @@ impl CliService {
         let params = asset_service::skills::SkillRemoteCheckParams { asset_id };
         let result = self
             .app_service
+            .skills()
             .check_skill_remote_sources(params)
             .await
             .context("failed to check skill remote sources")?;

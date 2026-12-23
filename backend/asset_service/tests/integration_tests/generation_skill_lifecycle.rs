@@ -26,6 +26,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
 
     // 1. 默认无配置时，解析出系统内置模板绑定
     let default_binding = service
+        .skills()
         .get_active_generation_skill_binding()
         .await
         .expect("get default skill binding");
@@ -37,6 +38,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
     // 隔离测试 Skill Library，避免泄漏到用户宿主环境 ~/.assetiweave/
     let test_library_dir = root.join("library").join("skills");
     service
+        .skills()
         .update_skill_backup_settings(UpdateSkillBackupSettingsParams {
             root_path: test_library_dir.to_string_lossy().to_string(),
             migrate: false,
@@ -46,6 +48,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
 
     // 2. 复制内置模板到用户 Library
     let duplicated_asset = service
+        .skills()
         .duplicate_generation_skill_to_library()
         .await
         .expect("duplicate skill");
@@ -54,6 +57,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
 
     // 校验设置已自动保存该新 Skill ID
     let active_binding = service
+        .skills()
         .get_active_generation_skill_binding()
         .await
         .expect("get custom skill binding");
@@ -98,10 +102,12 @@ async fn test_generation_skill_lifecycle_and_work_order() {
 
     // 5. 恢复默认模板测试
     service
+        .skills()
         .reset_generation_skill_to_default()
         .await
         .expect("reset to default");
     let restored_binding = service
+        .skills()
         .get_active_generation_skill_binding()
         .await
         .expect("get restored binding");
@@ -109,6 +115,7 @@ async fn test_generation_skill_lifecycle_and_work_order() {
 
     // 6. 无效 Skill 测试：验证前置拒绝且不静默回退
     let invalid_check = service
+        .skills()
         .validate_generation_skill_asset("non-existent-asset-id")
         .await;
     assert!(invalid_check.is_err());

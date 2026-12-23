@@ -20,6 +20,7 @@ pub(crate) enum SourceScanScope {
 #[tauri::command]
 pub(crate) async fn list_sources(state: State<'_, AppState>) -> RuntimeAppResult<Vec<Source>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_sources()
         .await
 }
@@ -29,6 +30,7 @@ pub(crate) async fn list_skill_sources(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<Source>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_skill_sources()
         .await
 }
@@ -41,6 +43,7 @@ pub(crate) async fn create_source(
     let source_name = source.name.clone();
     let source_kind = format!("{:?}", source.kind);
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .add_source(source)
         .await;
 
@@ -72,6 +75,7 @@ pub(crate) async fn update_source(
     let source_name = source.name.clone();
     let source_kind = format!("{:?}", source.kind);
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .update_source(source)
         .await;
 
@@ -98,6 +102,7 @@ pub(crate) async fn update_source(
 #[tauri::command]
 pub(crate) async fn delete_source(state: State<'_, AppState>, id: String) -> RuntimeAppResult<()> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .remove_source(SourceRemoveParams {
             id: id.clone(),
             dry_run: false,
@@ -140,7 +145,9 @@ pub(crate) fn start_source_scan(
     };
     let skill_sources_only = scope == SourceScanScope::Skills;
     let service = AppService::from_runtime(&state.runtime);
-    let handle = service.start_source_scan_pipeline(params, skill_sources_only)?;
+    let handle = service
+        .skills()
+        .start_source_scan_pipeline(params, skill_sources_only)?;
     let snapshot = state
         .runtime
         .task_runtime()
@@ -199,6 +206,7 @@ pub(crate) async fn probe_source_path(
     path: String,
 ) -> RuntimeAppResult<asset_service::skills::SourceProbeResult> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .probe_source_path(&path)
         .await
 }
@@ -209,6 +217,7 @@ pub(crate) async fn split_container_source(
     source_id: String,
 ) -> RuntimeAppResult<Vec<Source>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .split_container_source(&source_id)
         .await
 }
@@ -241,6 +250,7 @@ pub(crate) fn start_git_source_pull(
     tauri::async_runtime::spawn(async move {
         let service = AppService::from_runtime(&runtime);
         let outcome = service
+            .skills()
             .pull_git_sources_with_progress(
                 &source_ids,
                 || task_context.is_cancelled(),
@@ -336,6 +346,7 @@ pub(crate) async fn rehydrate_skills(
     params: Option<RehydrateParams>,
 ) -> RuntimeAppResult<RehydrateResult> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .run_rehydrate_skills_pipeline_task(params.unwrap_or_default())
         .await
 }

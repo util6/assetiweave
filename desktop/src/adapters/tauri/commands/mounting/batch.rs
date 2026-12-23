@@ -122,6 +122,7 @@ pub(crate) fn start_batch_mount(
                 }
                 tauri::async_runtime::block_on(async {
                     service
+                        .skills()
                         .run_batch_mount_workflow_with_progress(
                             worker_input,
                             |completed, total, current_id| {

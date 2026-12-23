@@ -17,7 +17,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_sources().await,
+        ServiceAsync => |service, _params| service.skills().list_sources().await,
         &[],
         Some("aiwc source list")
     ),
@@ -29,7 +29,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::SourceAddParams,
-        ServiceAsync => |service, params| service.add_source_with_options(params).await,
+        ServiceAsync => |service, params| service.skills().add_source_with_options(params).await,
         &[
             param!("name", "Source display name"),
             param!("kind", "Source kind"),
@@ -60,7 +60,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::SourceRemoveParams,
-        ServiceAsync => |service, params| service.remove_source(params).await,
+        ServiceAsync => |service, params| service.skills().remove_source(params).await,
         &[
             param!("id", "Source identifier"),
             param!("dry_run", "Preview without removing", ["dryRun"]),
@@ -76,7 +76,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::SourceScanParams,
-        ServiceAsync => |service, params| service.scan_sources(params).await,
+        ServiceAsync => |service, params| service.skills().scan_sources(params).await,
         &[
             param!("kind", "Optional asset kind filter"),
             param!(
@@ -95,7 +95,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::ListAssetsParams,
-        ServiceAsync => |service, params| service.list_assets(params).await,
+        ServiceAsync => |service, params| service.skills().list_assets(params).await,
         &[param!("kind", "Optional asset kind filter")],
         Some("aiwc asset list")
     ),
@@ -107,7 +107,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_skills().await,
+        ServiceAsync => |service, _params| service.skills().list_skills().await,
         &[],
         Some("aiwc skill list")
     ),
@@ -119,7 +119,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::ImportSkillParams,
-        ServiceAsync => |service, params| service.import_skill(params).await,
+        ServiceAsync => |service, params| service.skills().import_skill(params).await,
         &[
             param!("from", "Directory containing SKILL.md"),
             param!("name", "Optional imported Skill name"),
@@ -135,7 +135,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::SkillSearchParams,
-        Service => |service, params| service.search_skills(params),
+        Service => |service, params| service.skills().search_skills(params),
         &[
             param!("query", "Skill search query"),
             param!("provider", "Search provider"),
@@ -151,7 +151,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::SkillAcquireParams,
-        ServiceAsync => |service, params| service.acquire_skill(params).await,
+        ServiceAsync => |service, params| service.skills().acquire_skill(params).await,
         &[
             param!("url", "GitHub repository or tree URL"),
             param!("branch", "Git branch override"),
@@ -170,7 +170,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_skill_remote_sources().await,
+        ServiceAsync => |service, _params| service.skills().list_skill_remote_sources().await,
         &[],
         Some("aiwc skill remote list")
     ),
@@ -182,7 +182,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::SkillRemoteCheckParams,
-        ServiceAsync => |service, params| service.check_skill_remote_sources(params).await,
+        ServiceAsync => |service, params| service.skills().check_skill_remote_sources(params).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         Some("aiwc skill remote check [asset-id]")
     ),
@@ -194,7 +194,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::RequiredAssetIdParams,
-        ServiceAsync => |service, params| service.backup_skill(params.asset_id).await,
+        ServiceAsync => |service, params| service.skills().backup_skill(params.asset_id).await,
         &[param!("asset_id", "Asset identifier", ["assetId"])],
         Some("aiwc skill backup <asset-id>")
     ),
@@ -206,7 +206,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::AssetRefParams,
-        ServiceAsync => |service, params| service.delete_skill(params).await,
+        ServiceAsync => |service, params| service.skills().delete_skill(params).await,
         &[
             param!("asset_ref", "Asset identifier or name", ["assetRef"]),
             param!("profile_id", "Optional target profile", ["profileId"]),
@@ -224,7 +224,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::AssetRefParams,
-        ServiceAsync => |service, params| service.mount_skill(params, true).await,
+        ServiceAsync => |service, params| service.skills().mount_skill(params, true).await,
         &[
             param!("asset_ref", "Asset identifier or name", ["assetRef"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -240,7 +240,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::AssetRefParams,
-        ServiceAsync => |service, params| service.mount_skill(params, false).await,
+        ServiceAsync => |service, params| service.skills().mount_skill(params, false).await,
         &[
             param!("asset_ref", "Asset identifier or name", ["assetRef"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -256,7 +256,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_skill_groups().await,
+        ServiceAsync => |service, _params| service.skills().list_skill_groups().await,
         &[],
         Some("aiwc skill group list")
     ),
@@ -268,7 +268,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::GroupIdParams,
-        ServiceAsync => |service, params| service.get_skill_group(params.group_id).await,
+        ServiceAsync => |service, params| service.skills().get_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
         Some("aiwc skill group show <group-id>")
     ),
@@ -280,7 +280,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::CreateSkillGroupParams,
-        ServiceAsync => |service, params| service.create_skill_group(params.input).await,
+        ServiceAsync => |service, params| service.skills().create_skill_group(params.input).await,
         &[param!("input", "Skill group input")],
         Some("aiwc skill group create --name <name>")
     ),
@@ -292,7 +292,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::UpdateSkillGroupParams,
-        ServiceAsync => |service, params| service.update_skill_group(params.group).await,
+        ServiceAsync => |service, params| service.skills().update_skill_group(params.group).await,
         &[param!("group", "Complete Skill group record")],
         Some("aiwc skill group update <group-id> --json <json>")
     ),
@@ -304,7 +304,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::GroupIdParams,
-        ServiceAsync => |service, params| service.delete_skill_group(params.group_id).await,
+        ServiceAsync => |service, params| service.skills().delete_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
         Some("aiwc skill group delete <group-id> --yes")
     ),
@@ -316,7 +316,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::SetSkillGroupManualMembersParams,
-        ServiceAsync => |service, params| service.set_skill_group_manual_members(params.group_id, params.asset_ids).await,
+        ServiceAsync => |service, params| service.skills().set_skill_group_manual_members(params.group_id, params.asset_ids).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
             param!("asset_ids", "Manual member asset identifiers", ["assetIds"]),
@@ -331,7 +331,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::SkillGroupMountParams,
-        ServiceAsync => |service, params| service.mount_skill_group(params, true).await,
+        ServiceAsync => |service, params| service.skills().mount_skill_group(params, true).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -347,7 +347,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         true,
         asset_service::skills::SkillGroupMountParams,
-        ServiceAsync => |service, params| service.mount_skill_group(params, false).await,
+        ServiceAsync => |service, params| service.skills().mount_skill_group(params, false).await,
         &[
             param!("group_id", "Skill group identifier", ["groupId"]),
             param!("profile_id", "Target profile identifier", ["profileId"]),
@@ -364,7 +364,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::SkillGroupExclusiveMountParams,
-        ServiceAsync => |service, params| service.preview_skill_group_exclusive_mount(params.input).await,
+        ServiceAsync => |service, params| service.skills().preview_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         Some("aiwc skill group exclusive preview --group <group-id> --profile <profile-id>")
     ),
@@ -376,7 +376,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::skills::SkillGroupExclusiveMountParams,
-        ServiceAsync => |service, params| service.apply_skill_group_exclusive_mount(params.input).await,
+        ServiceAsync => |service, params| service.skills().apply_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
         Some("aiwc skill group exclusive apply --group <group-id> --profile <profile-id> --yes")
     ),
@@ -388,7 +388,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::ListAssetsParams,
-        ServiceAsync => |service, params| service.list_assets(params).await,
+        ServiceAsync => |service, params| service.skills().list_assets(params).await,
         &[param!("kind", "Optional asset kind filter")],
         None
     ),
@@ -400,7 +400,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.get_skill_backup_settings().await,
+        ServiceAsync => |service, _params| service.skills().get_skill_backup_settings().await,
         &[],
         None
     ),
@@ -412,7 +412,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::UpdateSkillBackupSettingsParams,
-        ServiceAsync => |service, params| service.update_skill_backup_settings(params).await,
+        ServiceAsync => |service, params| service.skills().update_skill_backup_settings(params).await,
         &[
             param!("root_path", "Backup library root path", ["rootPath"]),
             param!("migrate", "Migrate existing backup files"),
@@ -427,7 +427,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::RequiredAssetIdParams,
-        ServiceAsync => |service, params| service.backup_skill(params.asset_id).await,
+        ServiceAsync => |service, params| service.skills().backup_skill(params.asset_id).await,
         &[param!("asset_id", "Asset identifier", ["assetId"])],
         None
     ),
@@ -439,7 +439,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SkillBackupTaskParams,
-        ServiceAsync => |service, params| service.backup_skills(params.asset_ids).await,
+        ServiceAsync => |service, params| service.skills().backup_skills(params.asset_ids).await,
         &[param!("asset_ids", "Asset identifiers", ["assetIds"])],
         None
     ),
@@ -451,7 +451,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SkillSearchParams,
-        Service => |service, params| service.search_skills(params),
+        Service => |service, params| service.skills().search_skills(params),
         &[
             param!("query", "Skill search query"),
             param!("provider", "Search provider"),
@@ -467,7 +467,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         true,
         asset_service::skills::SkillAcquireParams,
-        ServiceAsync => |service, params| service.acquire_skill(params).await,
+        ServiceAsync => |service, params| service.skills().acquire_skill(params).await,
         &[
             param!("url", "GitHub repository or tree URL"),
             param!("branch", "Git branch override"),
@@ -486,7 +486,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_skill_remote_sources().await,
+        ServiceAsync => |service, _params| service.skills().list_skill_remote_sources().await,
         &[],
         Some("aiwc skill remote list")
     ),
@@ -498,7 +498,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SkillRemoteCheckParams,
-        ServiceAsync => |service, params| service.check_skill_remote_sources(params).await,
+        ServiceAsync => |service, params| service.skills().check_skill_remote_sources(params).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
         Some("aiwc skill remote check [asset-id]")
     ),
@@ -510,7 +510,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_sources().await,
+        ServiceAsync => |service, _params| service.skills().list_sources().await,
         &[],
         None
     ),
@@ -522,7 +522,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_skill_sources().await,
+        ServiceAsync => |service, _params| service.skills().list_skill_sources().await,
         &[],
         None
     ),
@@ -534,7 +534,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::CreateSourceParams,
-        ServiceAsync => |service, params| service.add_source(params.source).await,
+        ServiceAsync => |service, params| service.skills().add_source(params.source).await,
         &[param!("source", "Source input")],
         None
     ),
@@ -546,7 +546,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::ProbeSourcePathParams,
-        ServiceAsync => |service, params| service.probe_source_path(&params.path).await,
+        ServiceAsync => |service, params| service.skills().probe_source_path(&params.path).await,
         &[param!("path", "Directory path to probe")],
         None
     ),
@@ -558,7 +558,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::SplitContainerSourceParams,
-        ServiceAsync => |service, params| service.split_container_source(&params.source_id).await,
+        ServiceAsync => |service, params| service.skills().split_container_source(&params.source_id).await,
         &[param!("source_id", "Source ID to split", ["sourceId"])],
         None
     ),
@@ -570,7 +570,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::UpdateSourceParams,
-        ServiceAsync => |service, params| service.update_source(params.source).await,
+        ServiceAsync => |service, params| service.skills().update_source(params.source).await,
         &[param!("source", "Complete source record")],
         None
     ),
@@ -582,7 +582,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::IdParams,
-        ServiceAsync => |service, params| service.delete_source(params.id).await,
+        ServiceAsync => |service, params| service.skills().delete_source(params.id).await,
         &[param!("id", "Source identifier")],
         None
     ),
@@ -594,7 +594,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::UpdateAssetDescriptionParams,
-        ServiceAsync => |service, params| service.update_asset_description(params.asset_id, params.description).await,
+        ServiceAsync => |service, params| service.skills().update_asset_description(params.asset_id, params.description).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
             param!("description", "New description"),
@@ -609,7 +609,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::skills::DeleteAssetParams,
-        ServiceAsync => |service, params| service.delete_asset(params.asset_id, params.unmount).await,
+        ServiceAsync => |service, params| service.skills().delete_asset(params.asset_id, params.unmount).await,
         &[
             param!("asset_id", "Asset identifier", ["assetId"]),
             param!("unmount", "Unmount managed targets before deleting"),
@@ -624,7 +624,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         true,
         asset_service::skills::SourceScanParams,
-        ServiceAsync => |service, params| service.scan_sources(params).await,
+        ServiceAsync => |service, params| service.skills().scan_sources(params).await,
         &[
             param!("kind", "Optional asset kind filter"),
             param!(
@@ -643,7 +643,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.scan_skill_sources().await,
+        ServiceAsync => |service, _params| service.skills().scan_skill_sources().await,
         &[],
         None
     ),
@@ -655,7 +655,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         RehydrateSkillsCommandParams,
-        ServiceAsync => |service, cmd| service.run_rehydrate_skills_pipeline_task(cmd.params.unwrap_or_default()).await,
+        ServiceAsync => |service, cmd| service.skills().run_rehydrate_skills_pipeline_task(cmd.params.unwrap_or_default()).await,
         &[param!("params", "Optional rehydrate parameters")],
         None,
         since: "0.7.0", deprecated: false

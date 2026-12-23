@@ -2,11 +2,10 @@ use crate::memory::{
     L2ProjectMemoryView, LastSyncReceipt, MemoryCommitResult, MemoryContextResolveParams,
     MemoryContextResult, MemoryMarkdownFileView, MemoryNodeStatusUpdateParams,
     MemoryProjectGetParams, MemoryProjectStateView, MemoryProjectView, MemoryRecentQueryParams,
-    MemoryRecentRefreshParams, MemorySkillBinding, MemoryStorage, MemoryTreeNode, NodeStatus,
-    ProjectMemoryState, RecentConversationSession, RecentConversationSessionListParams,
-    RecentMemoryEventTarget, RecentMemoryState, RecentMemoryStateView, TopicEvolutionCommitPayload,
+    MemoryRecentRefreshParams, MemoryStorage, MemoryTreeNode, NodeStatus, ProjectMemoryState,
+    RecentConversationSession, RecentConversationSessionListParams, RecentMemoryEventTarget,
+    RecentMemoryState, RecentMemoryStateView, TopicEvolutionCommitPayload,
 };
-use crate::skills::{Asset, CatalogAsset};
 use crate::AppService;
 use asset_core::contracts::ports::MemoryReferencePort;
 use asset_core::contracts::AppErrorView;
@@ -23,26 +22,6 @@ impl MemoryReferencePort for AppService {
 }
 
 impl AppService {
-    pub async fn load_active_generation_skill_text(&self) -> AppResult<String> {
-        self.skills.load_active_generation_skill_text().await
-    }
-
-    pub async fn validate_generation_skill_asset(&self, asset_id: &str) -> AppResult<Asset> {
-        self.skills.validate_generation_skill_asset(asset_id).await
-    }
-
-    pub async fn get_active_generation_skill_binding(&self) -> AppResult<MemorySkillBinding> {
-        self.skills.get_active_generation_skill_binding().await
-    }
-
-    pub async fn duplicate_generation_skill_to_library(&self) -> AppResult<CatalogAsset> {
-        self.skills.duplicate_generation_skill_to_library().await
-    }
-
-    pub async fn reset_generation_skill_to_default(&self) -> AppResult<()> {
-        self.skills.reset_generation_skill_to_default().await
-    }
-
     pub async fn validate_memory_settings(&self, settings_val: &Value) -> AppResult<()> {
         self.memory.validate_memory_settings(settings_val).await
     }

@@ -31,6 +31,7 @@ pub(crate) async fn list_accounts(
     params: Option<AccountListParams>,
 ) -> RuntimeAppResult<Vec<AccountView>> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .list_accounts(params.unwrap_or_default())
         .await
 }
@@ -41,6 +42,7 @@ pub(crate) async fn get_account(
     account_id: String,
 ) -> RuntimeAppResult<AccountView> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .get_account(&account_id)
         .await
 }
@@ -51,6 +53,7 @@ pub(crate) async fn create_account(
     params: AccountCreateParams,
 ) -> RuntimeAppResult<AccountView> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .create_account(params)
         .await
 }
@@ -61,6 +64,7 @@ pub(crate) async fn update_account(
     params: AccountUpdateParams,
 ) -> RuntimeAppResult<AccountView> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .update_account(params)
         .await
 }
@@ -71,6 +75,7 @@ pub(crate) async fn set_account_enabled(
     params: AccountSetEnabledParams,
 ) -> RuntimeAppResult<AccountView> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .set_account_enabled(params)
         .await
 }
@@ -81,6 +86,7 @@ pub(crate) async fn verify_account(
     params: AccountVerifyParams,
 ) -> RuntimeAppResult<AccountVerifyResult> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .verify_account(params)
         .await
 }
@@ -91,6 +97,7 @@ pub(crate) async fn delete_account(
     params: AccountDeleteParams,
 ) -> RuntimeAppResult<AccountDeleteResult> {
     AppService::from_runtime(&state.runtime)
+        .accounts()
         .delete_account(params)
         .await
 }
@@ -101,6 +108,7 @@ pub(crate) async fn get_local_web_bridge_status(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<WebBridgeStatusView> {
     AppService::from_runtime(&state.runtime)
+        .web_bridge()
         .local_web_bridge_status()
         .await
 }
@@ -112,6 +120,7 @@ pub(crate) async fn set_local_web_bridge_port(
     port: u16,
 ) -> RuntimeAppResult<WebBridgeStatusView> {
     AppService::from_runtime(&state.runtime)
+        .web_bridge()
         .set_local_web_bridge_port(port)
         .await
 }
@@ -121,7 +130,9 @@ pub(crate) async fn set_local_web_bridge_port(
 pub(crate) fn generate_local_web_bridge_pairing_code(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<WebBridgePairingCodeView> {
-    Ok(AppService::from_runtime(&state.runtime).generate_local_web_bridge_pairing_code())
+    Ok(AppService::from_runtime(&state.runtime)
+        .web_bridge()
+        .generate_local_web_bridge_pairing_code())
 }
 
 /// #410：列出全部已配对的伴侣扩展实例（不含令牌或其摘要）。
@@ -130,6 +141,7 @@ pub(crate) async fn list_web_companion_instances(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<WebCompanionInstanceView>> {
     AppService::from_runtime(&state.runtime)
+        .web_bridge()
         .list_web_companion_instances()
         .await
 }
@@ -141,6 +153,7 @@ pub(crate) async fn revoke_web_companion_instance(
     instance_id: String,
 ) -> RuntimeAppResult<bool> {
     AppService::from_runtime(&state.runtime)
+        .web_bridge()
         .revoke_web_companion_instance(&instance_id)
         .await
 }
@@ -152,7 +165,9 @@ pub(crate) fn start_web_companion_sync_task(
     params: Option<WebCompanionSyncParams>,
 ) -> RuntimeAppResult<TaskView> {
     let service = AppService::from_runtime(&state.runtime);
-    let handle = service.start_web_companion_sync_task(params.unwrap_or_default())?;
+    let handle = service
+        .web_bridge()
+        .start_web_companion_sync_task(params.unwrap_or_default())?;
     task_view_from_handle(&state, handle)
 }
 

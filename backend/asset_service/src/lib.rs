@@ -13,10 +13,6 @@ mod host;
 mod service;
 mod settings;
 mod shutdown;
-#[path = "delegates/skills_catalog.rs"]
-mod skills_catalog_delegate;
-#[path = "delegates/skills_mounting.rs"]
-mod skills_mounting_delegate;
 mod state_revisions;
 mod system;
 mod task_retry;

@@ -33,16 +33,19 @@ impl CliService {
     ) -> Result<SkillMountsViewModel> {
         let assets = self
             .app_service
+            .skills()
             .list_skills()
             .await
             .context("failed to list skills")?;
         let raw_assets = self
             .app_service
+            .skills()
             .list_raw_skill_assets()
             .await
             .context("failed to list raw skill assets")?;
         let sources = self
             .app_service
+            .skills()
             .list_sources()
             .await
             .context("failed to list sources")?;
@@ -54,11 +57,13 @@ impl CliService {
 
         let statuses = if query.refresh {
             self.app_service
+                .skills()
                 .refresh_asset_mount_statuses(None)
                 .await
                 .context("failed to refresh asset mount statuses")?
         } else {
             self.app_service
+                .skills()
                 .list_asset_mount_statuses(None)
                 .await
                 .context("failed to list asset mount statuses")?
@@ -128,6 +133,7 @@ impl CliService {
         }
         let groups = self
             .app_service
+            .skills()
             .list_skill_groups()
             .await
             .context("failed to list skill groups")?;

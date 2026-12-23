@@ -55,6 +55,7 @@ impl CliService {
             .collect::<Vec<_>>();
         let outcome = self
             .app_service
+            .skills()
             .apply_skill_batch_mount(asset_ids, profile_ids, true, dry_run)
             .await
             .context("failed to mount skills")?;
@@ -97,6 +98,7 @@ impl CliService {
                 .collect::<Vec<_>>();
             let outcome = self
                 .app_service
+                .skills()
                 .unmount_all_managed_skill_mounts(profile_ids, dry_run, yes)
                 .await
                 .context("failed to unmount all managed mounts")?;
@@ -122,6 +124,7 @@ impl CliService {
             .collect::<Vec<_>>();
         let outcome = self
             .app_service
+            .skills()
             .apply_skill_batch_mount(asset_ids, profile_ids, false, dry_run)
             .await
             .context("failed to unmount skills")?;
@@ -153,6 +156,7 @@ impl CliService {
             .collect::<Vec<_>>();
         let outcome = self
             .app_service
+            .skills()
             .apply_skill_group_union_mount(group_ids, profile_ids, true, dry_run, false)
             .await
             .context("failed to mount skill groups")?;
@@ -194,6 +198,7 @@ impl CliService {
             .collect::<Vec<_>>();
         let outcome = self
             .app_service
+            .skills()
             .apply_skill_group_union_mount(group_ids, profile_ids, false, dry_run, yes)
             .await
             .context("failed to unmount skill groups")?;
@@ -211,11 +216,13 @@ impl CliService {
     ) -> Result<Vec<ResolvedSkillRefEntry>> {
         let assets = self
             .app_service
+            .skills()
             .list_skills()
             .await
             .context("failed to list skills")?;
         let sources = self
             .app_service
+            .skills()
             .list_sources()
             .await
             .context("failed to list sources")?;
@@ -240,6 +247,7 @@ impl CliService {
     ) -> Result<Vec<AssetGroupDetail>> {
         let groups = self
             .app_service
+            .skills()
             .list_skill_groups()
             .await
             .context("failed to list skill groups")?;
@@ -273,11 +281,13 @@ impl CliService {
     async fn load_skill_identity_map(&self) -> Result<HashMap<String, SkillIdentity>> {
         let assets = self
             .app_service
+            .skills()
             .list_raw_skill_assets()
             .await
             .context("failed to list raw skill assets")?;
         let sources = self
             .app_service
+            .skills()
             .list_sources()
             .await
             .context("failed to list sources")?;

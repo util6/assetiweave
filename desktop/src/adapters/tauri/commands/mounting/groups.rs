@@ -10,6 +10,7 @@ pub(crate) async fn list_skill_groups(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<AssetGroupDetail>> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .list_skill_groups()
         .await
 }
@@ -21,6 +22,7 @@ pub(crate) async fn create_skill_group(
 ) -> RuntimeAppResult<AssetGroupDetail> {
     let group_name = input.name.clone();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .create_skill_group(input)
         .await;
 
@@ -50,6 +52,7 @@ pub(crate) async fn update_skill_group(
     let group_id = group.id.clone();
     let group_name = group.name.clone();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .update_skill_group(group)
         .await;
 
@@ -78,6 +81,7 @@ pub(crate) async fn delete_skill_group(
     group_id: String,
 ) -> RuntimeAppResult<()> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .delete_skill_group(group_id.clone())
         .await;
 
@@ -105,6 +109,7 @@ pub(crate) async fn set_skill_group_manual_members(
 ) -> RuntimeAppResult<AssetGroupDetail> {
     let asset_count = asset_ids.len();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .set_skill_group_manual_members(group_id.clone(), asset_ids)
         .await;
 
@@ -135,6 +140,7 @@ pub(crate) async fn preview_skill_group_exclusive_mount(
     let profile_id = input.profile_id.clone();
     let group_count = input.group_ids.len();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .preview_skill_group_exclusive_mount(input)
         .await;
 

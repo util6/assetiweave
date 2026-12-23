@@ -26,6 +26,7 @@ pub(crate) async fn get_skill_backup_settings(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<SkillBackupSettings> {
     AppService::from_runtime(&state.runtime)
+        .skills()
         .get_skill_backup_settings()
         .await
 }
@@ -39,6 +40,7 @@ pub(crate) async fn update_skill_backup_settings(
     let _root_path_input = root_path.clone();
     let migrate_input = migrate.unwrap_or(true);
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .update_skill_backup_settings(UpdateSkillBackupSettingsParams {
             root_path,
             migrate: migrate.unwrap_or(true),
@@ -68,6 +70,7 @@ pub(crate) async fn backup_skill(
     asset_id: String,
 ) -> RuntimeAppResult<CatalogAsset> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .backup_skill(asset_id.clone())
         .await;
 
@@ -112,6 +115,7 @@ pub(crate) fn backup_skills(
         let progress_tasks = background_tasks.clone();
         let progress_task_id = task_id.clone();
         let result = AppService::from_runtime(&runtime)
+            .skills()
             .backup_skills_with_progress(task_asset_ids, |completed_count, next_asset_id| {
                 match progress_tasks.update_skill_backup_progress(
                     &progress_task_id,
@@ -172,7 +176,9 @@ pub(crate) fn search_skills(
     params: SkillSearchParams,
 ) -> RuntimeAppResult<SkillSearchResult> {
     let query_input = params.query.clone();
-    let result = AppService::from_runtime(&state.runtime).search_skills(params);
+    let result = AppService::from_runtime(&state.runtime)
+        .skills()
+        .search_skills(params);
 
     match &result {
         Ok(result) => tracing::info!(
@@ -222,6 +228,7 @@ pub(crate) fn start_skill_acquire(
             }
         };
         let result = AppService::from_runtime(&runtime)
+            .skills()
             .acquire_skill_with_cancellation_and_progress(
                 params,
                 Some(&cancellation),
@@ -302,6 +309,7 @@ pub(crate) async fn list_skill_remote_sources(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<SkillRemoteSource>> {
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .list_skill_remote_sources()
         .await;
 
@@ -327,6 +335,7 @@ pub(crate) async fn check_skill_remote_sources(
 ) -> RuntimeAppResult<Vec<SkillRemoteSource>> {
     let asset_id_filter = params.asset_id.clone();
     let result = AppService::from_runtime(&state.runtime)
+        .skills()
         .check_skill_remote_sources(params)
         .await;
 

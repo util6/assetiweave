@@ -631,6 +631,7 @@ async fn market_refresh_bridges_acp_icons_into_brand_icon_catalog_respecting_db_
 
     let app_service = asset_service::AppService::from_runtime(&runtime);
     let view = app_service
+        .brand_icons()
         .list_brand_icons()
         .await
         .expect("list brand icons");
