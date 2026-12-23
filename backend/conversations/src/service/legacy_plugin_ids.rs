@@ -30,8 +30,8 @@
 //! directories are migrated (`io.github.util6x.agent` is a different publisher
 //! and is left alone).
 
-use asset_core::application::{AppError, AppResult};
-use asset_core::store::begin_immediate;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::db::begin_immediate;
 use plugin_manager::{is_legacy_brand_id, normalize_plugin_id, EnabledPluginsStore};
 use sqlx::SqlitePool;
 use std::collections::BTreeSet;

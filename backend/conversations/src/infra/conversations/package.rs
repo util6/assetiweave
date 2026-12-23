@@ -168,65 +168,59 @@ pub struct ConversationAdapterPackageValidationResult {
 /// normalized identity and compatibility projection.
 pub struct ConversationAdapterPackageSystem;
 
-impl asset_core::infrastructure::extensions::DomainPackageSystem
-    for ConversationAdapterPackageSystem
-{
-    fn kind(&self) -> asset_core::infrastructure::extensions::PackageKind {
-        asset_core::infrastructure::extensions::PackageKind::ConversationAdapter
+impl asset_core::extensions::DomainPackageSystem for ConversationAdapterPackageSystem {
+    fn kind(&self) -> asset_core::extensions::PackageKind {
+        asset_core::extensions::PackageKind::ConversationAdapter
     }
 
     fn inspect(
         &self,
         dir: &Path,
-    ) -> Result<
-        asset_core::infrastructure::extensions::InspectedPackage,
-        asset_core::infrastructure::extensions::ExtensionError,
-    > {
+    ) -> Result<asset_core::extensions::InspectedPackage, asset_core::extensions::ExtensionError>
+    {
         let validation = validate_conversation_adapter_package_dir(dir).map_err(|reason| {
-            asset_core::infrastructure::extensions::ExtensionError::ManifestInvalid {
+            asset_core::extensions::ExtensionError::ManifestInvalid {
                 package_id: dir.to_string_lossy().to_string(),
                 reason: reason.to_string(),
             }
         })?;
         let adapter_manifest = &validation.adapter_validation.manifest;
         let version = semver::Version::parse(&validation.manifest.version).map_err(|error| {
-            asset_core::infrastructure::extensions::ExtensionError::ManifestInvalid {
+            asset_core::extensions::ExtensionError::ManifestInvalid {
                 package_id: validation.manifest.package_id.clone(),
                 reason: format!("invalid package version: {error}"),
             }
         })?;
-        let identity = asset_core::infrastructure::extensions::PackageIdentity {
-            kind: asset_core::infrastructure::extensions::PackageKind::ConversationAdapter,
+        let identity = asset_core::extensions::PackageIdentity {
+            kind: asset_core::extensions::PackageKind::ConversationAdapter,
             package_id: validation.manifest.package_id.clone(),
             version,
         };
         let adapter_identity = adapter_manifest.package_identity().map_err(|error| {
-            asset_core::infrastructure::extensions::ExtensionError::ManifestInvalid {
+            asset_core::extensions::ExtensionError::ManifestInvalid {
                 package_id: identity.package_id.clone(),
                 reason: error.to_string(),
             }
         })?;
         if adapter_identity.version != identity.version {
-            return Err(
-                asset_core::infrastructure::extensions::ExtensionError::ManifestInvalid {
-                    package_id: identity.package_id.clone(),
-                    reason: format!(
-                        "package and adapter versions differ: {} != {}",
-                        identity.version, adapter_identity.version
-                    ),
-                },
-            );
+            return Err(asset_core::extensions::ExtensionError::ManifestInvalid {
+                package_id: identity.package_id.clone(),
+                reason: format!(
+                    "package and adapter versions differ: {} != {}",
+                    identity.version, adapter_identity.version
+                ),
+            });
         }
         let core_requirement = semver::VersionReq::parse(&validation.manifest.min_core_version)
-            .map_err(|error| {
-                asset_core::infrastructure::extensions::ExtensionError::ManifestInvalid {
+            .map_err(
+                |error| asset_core::extensions::ExtensionError::ManifestInvalid {
                     package_id: identity.package_id.clone(),
                     reason: format!("invalid minCoreVersion: {error}"),
-                }
-            })?;
+                },
+            )?;
         let mut compatibility = adapter_manifest.compatibility();
         compatibility.core_requirement = Some(core_requirement);
-        Ok(asset_core::infrastructure::extensions::InspectedPackage {
+        Ok(asset_core::extensions::InspectedPackage {
             identity,
             compatibility,
             invocation: adapter_manifest.process_invocation(dir),

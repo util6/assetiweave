@@ -1,5 +1,5 @@
 #[allow(unused_imports)]
-pub use asset_core::store::codec;
+pub use asset_core::db::codec;
 
 pub mod conversation_repo;
 pub(crate) mod conversation_subagent_fold;

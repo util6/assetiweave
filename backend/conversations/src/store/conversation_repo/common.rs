@@ -117,7 +117,7 @@ pub(super) fn fold_path_for_storage(raw: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    asset_core::store::path_codec::normalize_path_for_storage(trimmed)
+    asset_core::db::path_codec::normalize_path_for_storage(trimmed)
         .unwrap_or_else(|_| trimmed.to_string())
 }
 
@@ -339,7 +339,7 @@ pub(super) async fn begin_immediate_with_retry(
     pool: &SqlitePool,
     max_attempts: usize,
 ) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
-    asset_core::store::begin_immediate_with_retry(pool, max_attempts).await
+    asset_core::db::begin_immediate_with_retry(pool, max_attempts).await
 }
 
 pub(super) fn derive_session_last_cwd(

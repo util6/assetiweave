@@ -190,7 +190,7 @@ impl Fixture {
         .await
         .expect("load turn qa for part");
         let qa = crate::store::three_tier::decode_turn_qa_row(&qa_row).expect("decode turn qa");
-        let mut tx = asset_core::store::begin_immediate(self.pool())
+        let mut tx = asset_core::db::begin_immediate(self.pool())
             .await
             .expect("begin tx");
         sqlx::query("DELETE FROM conversation_turns WHERE session_id = ?1 AND turn_index = ?2")

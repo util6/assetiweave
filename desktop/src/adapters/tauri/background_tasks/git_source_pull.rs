@@ -6,11 +6,13 @@ use super::BackgroundTaskRegistry;
 use super::{
     background_task_status, runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
 };
-use crate::backend::{
-    application::{AppError, AppResult},
-    domain::AppErrorView,
-    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
-};
+use asset_core::contracts::AppError;
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::ExternalRegistrationOutcome;
+use asset_core::tasks::TaskKind;
+use asset_core::tasks::TaskSnapshot;
+use asset_core::tasks::TaskState;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

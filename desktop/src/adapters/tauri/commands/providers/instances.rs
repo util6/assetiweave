@@ -3,12 +3,12 @@ use std::collections::BTreeSet;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::{
     acp_market::effective_runtime_driver, DriverKind, InstanceModelPreferences, ModelPreference,
     ProviderEnvVar, ProviderInstanceId, ProviderInstanceRecord, ProviderStatusSnapshot,
 };
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 /// Desensitized environment-variable row exposed to the UI.
 ///

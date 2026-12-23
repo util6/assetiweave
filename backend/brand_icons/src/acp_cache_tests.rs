@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::BrandIconSource;
 use crate::service::SetBrandIconOverrideParams;
 use crate::test_support::AppService;
-use asset_core::domain::StateDomain;
+use asset_core::contracts::StateDomain;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};

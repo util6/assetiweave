@@ -1,7 +1,7 @@
 use super::conversation_adapters::{conversation_external_error, conversation_storage_error};
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use serde_json::Value;
 
 /// 记录类别归一 / 适配器筛选 / web 作用域判定等纯函数的原路径保持不变：

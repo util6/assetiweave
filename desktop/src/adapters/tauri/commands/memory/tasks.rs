@@ -2,9 +2,9 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::memory::MemoryTaskView;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::memory::MemoryTaskView;
+use asset_service::memory::*;
 
 #[tauri::command]
 pub(crate) fn list_memory_public_tasks(

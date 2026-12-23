@@ -6,7 +6,7 @@
 //! change worth waking the frontend for?" lives here so it can be unit tested
 //! without a window or a resident event loop.
 
-use crate::backend::domain::{StateDomain, StateRevisions};
+use asset_core::contracts::{StateDomain, StateRevisions};
 
 /// Outcome of comparing one observed snapshot against the detector's baseline.
 #[derive(Debug, Clone, PartialEq, Eq)]

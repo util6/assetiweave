@@ -7,12 +7,12 @@
 //! here is the *observation* contract, not the write contract (#345 covers that).
 
 use super::{RevisionPump, Trigger};
-use crate::backend::domain::StateDomain;
+use asset_core::contracts::StateDomain;
 use asset_service::AppService;
 
-use crate::backend::store::bump_state_revision_sqlx;
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::StateInvalidatedPayload;
+use asset_core::db::bump_state_revision_sqlx;
 use asset_service::{AppHost as AppRuntime, RuntimeRole};
 use sqlx::SqlitePool;
 use std::sync::atomic::{AtomicBool, Ordering};

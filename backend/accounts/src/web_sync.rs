@@ -6,9 +6,9 @@
 use crate::domain::{Account, WebSyncAccountConfig, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS};
 use crate::params::WebAccountCreateParams;
 use crate::service::AccountsService;
-use asset_core::application::account_ports::AccountConversationStreamSpec;
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::path_utils::{
+use asset_core::contracts::account_ports::AccountConversationStreamSpec;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::host::path_utils::{
     expand_path, normalize_path_for_storage, normalize_std_path_for_storage,
 };
 

@@ -8,8 +8,8 @@
 
 use std::collections::HashSet;
 
-use asset_core::domain::StateDomain;
-use asset_core::store::{bump_state_revision_sqlx, SourceIdRebindHook, StoreResult};
+use asset_core::contracts::StateDomain;
+use asset_core::db::{bump_state_revision_sqlx, SourceIdRebindHook, StoreResult};
 use sqlx::SqliteConnection;
 
 pub struct WebSyncSourceRebindHook;

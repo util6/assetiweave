@@ -10,7 +10,7 @@ use super::service::WebBridgeService;
 use super::state::CompanionSyncTask;
 use ::accounts::{AccountDomain, AccountListFilter, AccountStatus};
 use ::conversations::is_web_record_adapter;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use std::collections::BTreeSet;
 use std::time::Duration;
 

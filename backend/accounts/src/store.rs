@@ -7,7 +7,7 @@ use crate::domain::{
     Account, AccountAuthType, AccountDomain, AccountListFilter, AccountStatus, WebBrowserEngine,
     WebSyncAccountConfig,
 };
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
 const LIST_ACCOUNTS_SQL: &str = r#"

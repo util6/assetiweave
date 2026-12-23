@@ -401,7 +401,7 @@ pub fn conversation_script_staging_dir(
 ) -> PathBuf {
     managed_root.join("staging").join(format!(
         "{}-{}",
-        asset_core::application::system::utils::slug_path_segment(spec.package_id()),
+        asset_core::contracts::utils::slug_path_segment(spec.package_id()),
         short_uuid()
     ))
 }

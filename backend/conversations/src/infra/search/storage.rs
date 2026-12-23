@@ -15,7 +15,7 @@ use super::engine::{
     REBUILD_WRITER_HEAP_BYTES,
 };
 use crate::domain::ConversationSearchMatches;
-use asset_core::infrastructure::error::{InfraError, InfraResult};
+use asset_core::contracts::infra_error::{InfraError, InfraResult};
 
 const READER_CACHE_MAX_ENTRIES: usize = 4;
 

@@ -246,7 +246,7 @@ pub async fn deactivate_conversation_adapter_package_sqlx(
 
     upsert_conversation_adapter_package_with_executor(&mut *tx, &package).await?;
     // #345: uninstall removes the adapter projection.
-    asset_core::store::bump_state_revision_sqlx(&mut tx, asset_core::domain::StateDomain::Adapters)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Adapters)
         .await?;
     tx.commit().await.map_err(StoreError::external)?;
 
@@ -422,7 +422,7 @@ pub async fn delete_conversation_adapter_package_version_sqlx(
             .map_err(StoreError::external)?;
     }
     // #345: package version removal is a package change → `adapters` bump.
-    asset_core::store::bump_state_revision_sqlx(&mut tx, asset_core::domain::StateDomain::Adapters)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Adapters)
         .await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(true)

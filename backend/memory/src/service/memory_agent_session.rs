@@ -1,15 +1,13 @@
 use agent_contracts::{AgentExecutionObserver, AgentExecutionPhase, ProviderEvent};
-use asset_core::domain::agents::{
+use agent_engine::domain::{
     AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
-use asset_core::infrastructure::agent_execution::{
+use agent_engine::infrastructure::agent_execution::{
     map_provider_event_to_session_event, AiExecutionPhase, AiExecutionProgressSink, SessionEvent,
     SessionEventDelivery, SessionEventIdentity, SessionEventKind, SessionEventProjection,
 };
-use asset_core::infrastructure::runtime::session_streams::{
-    AgentSessionMetadata, SessionStreamKey,
-};
-use asset_core::infrastructure::runtime::AgentsRuntime;
+use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
+use agent_engine::infrastructure::session_streams::{AgentSessionMetadata, SessionStreamKey};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,

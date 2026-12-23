@@ -18,11 +18,9 @@ async fn query_dashboard(
         pool,
         filter,
         &[],
-        |path, roots| {
-            asset_core::infrastructure::project_path::resolve_project_directory(path, roots)
-        },
-        asset_core::infrastructure::app_registry::normalize_app_kind,
-        asset_core::infrastructure::app_registry::display_name,
+        asset_core::host::project_path::resolve_project_directory,
+        asset_core::runtime::app_registry::normalize_app_kind,
+        asset_core::runtime::app_registry::display_name,
     )
     .await
 }

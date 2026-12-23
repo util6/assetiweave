@@ -3,9 +3,10 @@ use tauri::{AppHandle, State};
 
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::app_icon::set_application_icon;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::app_settings::{AppLocale, AppSettingsFile};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::runtime::app_settings::{AppLocale, AppSettingsFile};
+use asset_service::skills::*;
 
 #[tauri::command]
 pub(crate) async fn set_app_window_icon(app: AppHandle, icon: Vec<u8>) -> RuntimeAppResult<()> {

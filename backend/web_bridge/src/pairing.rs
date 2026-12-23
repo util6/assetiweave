@@ -14,7 +14,7 @@ use super::store::{
     touch_web_companion_pairing_sqlx, WebCompanionPairing,
 };
 use super::token::{generate_bearer_token, sha256_hex};
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use chrono::{DateTime, Duration, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

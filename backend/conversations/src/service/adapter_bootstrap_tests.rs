@@ -113,7 +113,7 @@ async fn reconcile_heals_legacy_brand_manifest_mismatch_when_trusted_hash_matche
     );
 
     let pool = create_test_pool().await;
-    asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+    asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&root),
     )
@@ -164,7 +164,7 @@ async fn reconcile_refuses_to_heal_when_package_content_hash_was_tampered() {
         .expect("tamper adapter script");
 
     let pool = create_test_pool().await;
-    asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+    asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&root),
     )
@@ -267,7 +267,7 @@ async fn initialize_plugin_enablements_imports_legacy_plugins_json_once() {
         .expect("initialize enablements");
     assert_eq!(seeded, 2);
     assert_eq!(
-        asset_core::store::list_enabled_plugin_ids_sqlx(&pool)
+        asset_core::db::list_enabled_plugin_ids_sqlx(&pool)
             .await
             .unwrap(),
         BTreeSet::from([
@@ -277,7 +277,7 @@ async fn initialize_plugin_enablements_imports_legacy_plugins_json_once() {
     );
 
     // Second pass is idempotent even after editing legacy plugins.json or disabling rows.
-    asset_core::store::set_plugin_enabled_and_bump_adapters_sqlx(
+    asset_core::db::set_plugin_enabled_and_bump_adapters_sqlx(
         &pool,
         "com.assetiweave.codex-session",
         false,
@@ -296,7 +296,7 @@ async fn initialize_plugin_enablements_imports_legacy_plugins_json_once() {
         0
     );
     assert!(
-        !asset_core::store::list_enabled_plugin_ids_sqlx(&pool)
+        !asset_core::db::list_enabled_plugin_ids_sqlx(&pool)
             .await
             .unwrap()
             .contains("com.assetiweave.codex-session"),
@@ -334,7 +334,7 @@ async fn initialize_plugin_enablements_preserves_empty_legacy_plugins_json() {
         .await
         .expect("initialize from empty plugins.json");
     assert_eq!(seeded, 0);
-    assert!(asset_core::store::list_enabled_plugin_ids_sqlx(&pool)
+    assert!(asset_core::db::list_enabled_plugin_ids_sqlx(&pool)
         .await
         .unwrap()
         .is_empty());
@@ -374,7 +374,7 @@ async fn initialize_plugin_enablements_falls_back_to_adapters_when_legacy_json_i
         .expect("initialize fallback");
     assert_eq!(seeded, 1);
     assert_eq!(
-        asset_core::store::list_enabled_plugin_ids_sqlx(&pool)
+        asset_core::db::list_enabled_plugin_ids_sqlx(&pool)
             .await
             .unwrap(),
         BTreeSet::from(["com.assetiweave.codex-session".to_string()])

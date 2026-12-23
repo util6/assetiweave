@@ -796,7 +796,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
     )
     .await
     .unwrap();
-    let short_id = asset_core::domain::conversation_id_fragment(&session_id);
+    let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(&session_id);
 
     // 初始状态：未处理列表应包含该会话（turn_count = 3, watermark = 0）
     let unprocessed = service

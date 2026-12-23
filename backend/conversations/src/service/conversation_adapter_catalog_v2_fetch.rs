@@ -210,7 +210,7 @@ fn resolve_catalog_v2_source_with_env(
 }
 
 fn catalog_source_in_directory(raw: &str) -> AppResult<String> {
-    let path = asset_core::infrastructure::path_utils::expand_path(raw)?;
+    let path = asset_core::host::path_utils::expand_path(raw)?;
     if !path.is_dir() {
         return Err(AppError::Validation(format!(
             "conversation adapter catalog source directory was not found: {}",
@@ -235,7 +235,7 @@ pub fn resolve_catalog_document_url(index_url: &str, history_url: &str) -> AppRe
                 AppError::Validation(format!("resolve Catalog v2 history URL failed: {error}"))
             });
     }
-    let index_path = asset_core::infrastructure::path_utils::expand_path(index_url)?;
+    let index_path = asset_core::host::path_utils::expand_path(index_url)?;
     Ok(index_path
         .parent()
         .unwrap_or_else(|| Path::new("."))

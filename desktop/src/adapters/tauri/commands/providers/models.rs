@@ -2,9 +2,9 @@ use tauri::State;
 
 use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::{ModelDescriptor, ProviderStatusSnapshot};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 /// Params for `list_provider_models`. `refresh=false` (default) reads the cached
 /// snapshot without spawning any provider process.

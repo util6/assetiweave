@@ -48,8 +48,8 @@ use crate::store::pricing_repo::{
     load_usd_to_cny_rate_sqlx, set_pricing_metadata_with_revision_sqlx,
 };
 use crate::store::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
-use asset_core::application::{AppError, AppResult};
-use asset_core::infrastructure::tasks::{
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
 };

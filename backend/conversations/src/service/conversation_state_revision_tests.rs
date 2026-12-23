@@ -9,8 +9,8 @@ use crate::domain::{
 };
 use crate::service::params::ConversationSyncParams;
 use crate::test_harness::AppService;
-use asset_core::application::AppError;
-use asset_core::domain::StateDomain;
+use asset_core::contracts::AppError;
+use asset_core::contracts::StateDomain;
 use std::fs;
 use std::path::{Path, PathBuf};
 

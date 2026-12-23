@@ -12,7 +12,7 @@ use crate::domain::id::{
     derive_part_id, derive_part_id_key, derive_turn_id, translation_content_hash, SessionIdBytes,
 };
 use crate::domain::{ConversationPart, ConversationPartKind, ConversationRecordKind};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 pub async fn load_session_translations_map_sqlx(
     pool: &SqlitePool,
@@ -205,7 +205,7 @@ pub async fn update_part_translation_sqlx(
 
     let content_hash = translation_content_hash(&source_text);
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     upsert_translation_sqlx_tx(
         &mut tx,
         kind,
@@ -215,9 +215,9 @@ pub async fn update_part_translation_sqlx(
         &now,
     )
     .await?;
-    asset_core::store::bump_state_revision_sqlx(
+    asset_core::db::bump_state_revision_sqlx(
         &mut tx,
-        asset_core::domain::StateDomain::Conversations,
+        asset_core::contracts::StateDomain::Conversations,
     )
     .await?;
     crate::store::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(&mut tx)

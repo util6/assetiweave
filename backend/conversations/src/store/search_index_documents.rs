@@ -11,7 +11,7 @@ use crate::domain::triad::{merge_turn_triad, TriadPart};
 use crate::domain::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
 use crate::domain::ConversationRecordKind;
 use crate::store::three_tier::{decode_turn_doc_row, decode_turn_qa_row, ThreeTierTables};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 #[derive(Debug, Clone)]
 pub struct ConversationSearchIndexDocumentRow {

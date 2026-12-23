@@ -231,44 +231,42 @@ async fn run_runtime_probe(
     timeout: Duration,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RuntimeProbeError> {
     let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
-    let spec = asset_core::infrastructure::host_process::HostCommandSpec {
+    let spec = asset_core::host::host_process::HostCommandSpec {
         program,
         args,
         env: Vec::new(),
         working_dir: None,
-        stdin: asset_core::infrastructure::host_process::HostInput::Null,
+        stdin: asset_core::host::host_process::HostInput::Null,
         timeout,
         stdout_limit: ADAPTER_RUNTIME_PROBE_OUTPUT_CAP,
         stderr_limit: ADAPTER_RUNTIME_PROBE_OUTPUT_CAP,
     };
-    let output = asset_core::infrastructure::host_process::run_host_command_async(spec, None)
+    let output = asset_core::host::host_process::run_host_command_async(spec, None)
         .await
         .map_err(|error| match error {
-            asset_core::infrastructure::host_process::HostProcessError::MissingProgram {
-                program,
-            } => RuntimeProbeError::Spawn(format!("program not found: {}", program.display())),
-            asset_core::infrastructure::host_process::HostProcessError::Spawn(reason) => {
+            asset_core::host::host_process::HostProcessError::MissingProgram { program } => {
+                RuntimeProbeError::Spawn(format!("program not found: {}", program.display()))
+            }
+            asset_core::host::host_process::HostProcessError::Spawn(reason) => {
                 RuntimeProbeError::Spawn(reason)
             }
-            asset_core::infrastructure::host_process::HostProcessError::Output(reason) => {
+            asset_core::host::host_process::HostProcessError::Output(reason) => {
                 RuntimeProbeError::Output(reason)
             }
-            asset_core::infrastructure::host_process::HostProcessError::Timeout {
-                stdout,
-                stderr,
-                ..
+            asset_core::host::host_process::HostProcessError::Timeout {
+                stdout, stderr, ..
             } => RuntimeProbeError::Timeout { stdout, stderr },
-            asset_core::infrastructure::host_process::HostProcessError::Cancelled => {
+            asset_core::host::host_process::HostProcessError::Cancelled => {
                 RuntimeProbeError::Output("runtime probe was cancelled".to_string())
             }
-            asset_core::infrastructure::host_process::HostProcessError::Cleanup(reason) => {
+            asset_core::host::host_process::HostProcessError::Cleanup(reason) => {
                 RuntimeProbeError::Output(reason)
             }
-            asset_core::infrastructure::host_process::HostProcessError::OutputLimitExceeded {
-                ..
-            } => RuntimeProbeError::Output(
-                "runtime probe output exceeded configured limit".to_string(),
-            ),
+            asset_core::host::host_process::HostProcessError::OutputLimitExceeded { .. } => {
+                RuntimeProbeError::Output(
+                    "runtime probe output exceeded configured limit".to_string(),
+                )
+            }
         })?;
     if output.stdout_truncated || output.stderr_truncated {
         return Err(RuntimeProbeError::Output(format!(

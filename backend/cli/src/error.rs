@@ -1,4 +1,4 @@
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error, PartialEq, Eq)]

@@ -2,7 +2,7 @@ use crate::conversations::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
 };
 use crate::RuntimeRole;
-use asset_core::store;
+use asset_core::db as store;
 use std::{fs, path::Path};
 
 fn file_snapshot(path: &Path) -> (Vec<u8>, Option<std::time::SystemTime>) {
@@ -215,7 +215,7 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     crate::skills::seed_skill_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
-    asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+    asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&database_dir),
     )
@@ -288,7 +288,7 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
     crate::skills::seed_skill_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
-    asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+    asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&fixture_root),
     )
@@ -370,8 +370,7 @@ async fn startup_cleanup_purges_legacy_web_cookies_and_profiles_while_preserving
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open migrated database");
-    let runtime_config =
-        asset_core::infrastructure::runtime::RuntimeConfig::for_isolated_db(db_path.clone());
+    let runtime_config = asset_core::runtime::RuntimeConfig::for_isolated_db(db_path.clone());
     let now = chrono::Utc::now().to_rfc3339();
 
     sqlx::query(

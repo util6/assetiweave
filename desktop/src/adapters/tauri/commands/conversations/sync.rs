@@ -3,9 +3,11 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::ConversationSyncTaskSnapshot;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::{BackgroundTaskGetParams, ConversationSyncParams};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::BackgroundTaskGetParams;
+use asset_core::contracts::*;
+use asset_service::conversations::ConversationSyncParams;
+use serde_json::Value;
 
 pub(crate) fn start_conversation_sync_background(
     app: AppHandle,
@@ -180,8 +182,8 @@ pub(crate) fn cancel_conversation_sync(
 #[tauri::command]
 pub(crate) async fn get_conversation_usage_dashboard(
     state: State<'_, AppState>,
-    filter: crate::backend::application::conversations::UsageDashboardFilter,
-) -> RuntimeAppResult<crate::backend::application::conversations::UsageDashboardDto> {
+    filter: asset_service::conversations::UsageDashboardFilter,
+) -> RuntimeAppResult<asset_service::conversations::UsageDashboardDto> {
     AppService::from_runtime(&state.runtime)
         .get_conversation_usage_dashboard(filter)
         .await

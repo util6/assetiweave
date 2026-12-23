@@ -1,6 +1,6 @@
 use super::*;
 use crate::store::conversation_repo::outline::resolve_outline_target_sqlx;
-use asset_core::store::database_pool::{open_migrated_database, DatabasePoolProfile};
+use asset_core::db::database_pool::{open_migrated_database, DatabasePoolProfile};
 
 fn temp_db_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
@@ -185,7 +185,7 @@ async fn card_short_id_defaults_to_12_hex_and_extends_on_12_hex_collision() {
     assert_eq!(s1.len(), 12);
     assert_eq!(
         s1,
-        asset_core::domain::system::conversation_card_id_fragment(&c1)
+        asset_core::contracts::id_fragment::conversation_card_id_fragment(&c1)
     );
 
     rpool.close().await;

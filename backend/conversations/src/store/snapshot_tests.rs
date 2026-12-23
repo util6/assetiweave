@@ -17,7 +17,7 @@ use crate::store::{
     update_conversation_part_translation_sqlx, upsert_conversation_adapter_sqlx,
     upsert_conversation_stream_sqlx,
 };
-use asset_core::store::Database;
+use asset_core::db::Database;
 
 fn adapter(id: &str) -> ConversationAdapter {
     ConversationAdapter {

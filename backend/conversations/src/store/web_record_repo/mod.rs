@@ -2,7 +2,7 @@ use crate::domain::{
     ConversationRecordKind, ConversationSessionDetail, ConversationSessionListItem,
 };
 use crate::domain::{ConversationSession, ConversationStream, NormalizedConversationSession};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};

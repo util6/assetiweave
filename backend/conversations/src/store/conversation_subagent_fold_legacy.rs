@@ -9,7 +9,7 @@ use sqlx::{Sqlite, Transaction};
 use crate::domain::id::{derive_conversation_part_id, derive_part_id_key};
 use crate::domain::ConversationSession;
 use crate::store::snapshot::PreparedTurn;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 pub(super) async fn upsert_legacy_session_tx(
     tx: &mut Transaction<'_, Sqlite>,

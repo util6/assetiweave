@@ -6,8 +6,8 @@
 //! 该表是本机全局表（与 `plugin_enablements` 同类），因此每一次结构性写操作都必须在
 //! 同一 SQLite 事务内用 `bump_state_revision_sqlx` 推进 `settings` 域修订（ADR-0025 / ADR-0027）。
 
-use asset_core::domain::StateDomain;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::contracts::StateDomain;
+use asset_core::db::{StoreError, StoreResult};
 use sqlx::{Row, SqlitePool};
 
 /// 一条已配对的伴侣扩展实例。
@@ -58,7 +58,7 @@ pub async fn insert_web_companion_pairing_sqlx(
     pool: &SqlitePool,
     pairing: &WebCompanionPairing,
 ) -> StoreResult<()> {
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO web_companion_pairings (
@@ -117,7 +117,7 @@ pub async fn delete_web_companion_pairing_sqlx(
     pool: &SqlitePool,
     instance_id: &str,
 ) -> StoreResult<bool> {
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let result = sqlx::query("DELETE FROM web_companion_pairings WHERE instance_id = ?1")
         .bind(instance_id)
         .execute(&mut *tx)
@@ -147,7 +147,7 @@ pub async fn touch_web_companion_pairing_sqlx(
 }
 
 async fn bump_settings_revision(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> StoreResult<()> {
-    asset_core::store::bump_state_revision_sqlx(tx, StateDomain::Settings)
+    asset_core::db::bump_state_revision_sqlx(tx, StateDomain::Settings)
         .await
         .map(|_| ())
 }

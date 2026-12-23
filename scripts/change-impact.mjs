@@ -371,16 +371,12 @@ const GUARD_ONLY_FILES = new Set([
 ]);
 
 const RUST_GUARD_FILES = new Set([
-  "scripts/check-backend-layer-dependencies.mjs",
-  "scripts/backend-layer-dependencies.baseline.json",
   "scripts/check-backend-line-limits.mjs",
   "scripts/check-backend-line-limits.test.mjs",
   "scripts/check-backend-root-layout.mjs",
   "scripts/check-private-task-events.mjs",
   "scripts/check-private-task-events.test.mjs",
   "scripts/private-task-events-baseline.json",
-  "scripts/report-backend-legacy-modules.mjs",
-  "scripts/backend-legacy-modules.baseline.json",
 ]);
 
 const CLI_SCRIPT_FILES = new Set([
@@ -447,19 +443,11 @@ const DESKTOP_PLATFORM_GLUE_FILES = new Set(["desktop/src/adapters/mod.rs"]);
 
 const MOUNT_DEPLOYMENT_PREFIXES = [
   "backend/skills/",
-  "backend/asset_core/src/application/mounting/",
-  "backend/asset_core/src/domain/mounting/",
-  "backend/asset_core/src/store/mounting/",
-  "backend/asset_core/src/infrastructure/host_filesystem",
-  "backend/asset_core/src/infrastructure/host_paths",
-  "backend/asset_core/src/infrastructure/host_process",
-  "backend/asset_core/src/infrastructure/path_utils",
-  "backend/asset_core/src/infrastructure/project_path",
-  "backend/asset_core/src/store/path_codec",
-  "backend/asset_core/src/store/path_convergence",
+  "backend/asset_core/src/host/",
 ];
 const MOUNT_DEPLOYMENT_FILES = new Set([
-  "backend/asset_core/src/infrastructure/filesystem.rs",
+  "backend/asset_core/src/db/path_codec.rs",
+  "backend/asset_core/src/db/path_convergence.rs",
   "desktop/src/adapters/tauri/background_tasks/mounting.rs",
   "desktop/src/adapters/engine/registry/mounting.rs",
 ]);
@@ -598,8 +586,6 @@ const RUST_DOMAIN_RULES = [
     domain: "skills",
     patterns: [
       /^backend\/skills\//,
-      /^backend\/asset_core\/src\/(?:application|domain|store)\/(?:catalog|mounting)\//,
-      /^backend\/asset_core\/src\/infrastructure\/(?:scanner\/|target_catalog)/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:skill|source|profile|mount_state)/,
       /^backend\/cli\/tests\/cli_tests\/(?:skill_cli_tests|group_cli_tests|switch_mounts_cli_tests)\.rs$/,
       /^desktop\/src\/adapters\/tauri\/commands\/(?:catalog|mounting)\//,
@@ -613,10 +599,7 @@ const RUST_DOMAIN_RULES = [
     domain: "conversations",
     patterns: [
       /^backend\/conversations\//,
-      /^backend\/asset_core\/src\/(?:application|domain|store|infrastructure)\/conversations\//,
-      /^backend\/asset_core\/src\/store\/conversation_/,
-      /^backend\/asset_core\/src\/infrastructure\/search\//,
-      /^backend\/asset_core\/tests\/integration_tests\/conversation_/,
+      /^backend\/asset_service\/tests\/integration_tests\/conversation_/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:conversation|adapter_)/,
       /^backend\/cli\/tests\/cli_tests\/(?:conversation_|adapter_upgrade_cli_tests)/,
       /^desktop\/src\/adapters\/tauri\/commands\/conversations\//,
@@ -628,7 +611,6 @@ const RUST_DOMAIN_RULES = [
     domain: "memory",
     patterns: [
       /^backend\/memory\//,
-      /^backend\/asset_core\/src\/application\/memory\//,
       /^backend\/memory\/tests\/adversarial_memory_/,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/memory/,
       /^backend\/cli\/tests\/cli_tests\/adversarial_cli_m2\.rs$/,
@@ -640,8 +622,7 @@ const RUST_DOMAIN_RULES = [
   {
     domain: "accounts",
     patterns: [
-      /^backend\/asset_core\/src\/(?:application|domain|store)\/accounts\//,
-      /^backend\/asset_core\/src\/infrastructure\/account_credentials/,
+      /^backend\/accounts\//,
       /^backend\/cli\/src\/(?:args|commands|service|view_models|affordance)\/(?:account|provider)/,
       /^backend\/cli\/tests\/cli_tests\/(?:account_|provider_cli_tests)/,
       /^desktop\/src\/adapters\/tauri\/commands\/(?:accounts|providers)/,
@@ -651,8 +632,8 @@ const RUST_DOMAIN_RULES = [
   {
     domain: "agents",
     patterns: [
-      /^backend\/asset_core\/src\/(?:application|domain)\/agents\//,
-      /^backend\/asset_core\/src\/infrastructure\/agent_execution\//,
+      /^backend\/asset_service\/src\/agents\//,
+      /^backend\/agent_engine\/src\/infrastructure\/agent_execution\//,
       /^backend\/agent_engine\//,
       /^backend\/agent_providers\//,
       /^desktop\/src\/adapters\/tauri\/commands\/agents\//,
@@ -672,10 +653,8 @@ const RUST_SHARED_FALLBACK_PATTERNS = [
 
 const CRATE_DOMAIN_TEST_CLAUSES = {
   asset_core: {
-    skills:
-      "test(/(::|^)(catalog::|mounting|skill_|rehydrate|reconcile|doctor|mount_|target_catalog|scanner|builtin_skills)/)",
-    conversations:
-      "test(/(::|^)(conversations|conversation_|search|web_record|adapter)/)",
+    skills: "test(/(::|^)(catalog::|mounting|skill_|rehydrate|reconcile|doctor|mount_|target_catalog|scanner|builtin_skills)/)",
+    conversations: "test(/(::|^)(conversations|conversation_|search|web_record|adapter)/)",
     memory: "test(/(::|^)(memory|adversarial_memory)/)",
     accounts: "test(/(::|^)(accounts|account_credentials)/)",
     agents: "test(/(::|^)(agents|agent_execution)/)",
@@ -869,8 +848,8 @@ function classifySinglePath(rawPath) {
     return {
       path: filePath,
       category: "adapters",
-      crates: ["asset_core", "skills"],
-      rule: "embedded-asset-core-builtins",
+      crates: ["skills"],
+      rule: "embedded-skills-builtins",
     };
   }
 
@@ -878,8 +857,8 @@ function classifySinglePath(rawPath) {
     return {
       path: filePath,
       category: "adapters",
-      crates: ["asset_core"],
-      rule: "embedded-asset-core-builtins",
+      crates: ["conversations"],
+      rule: "embedded-conversations-builtins",
     };
   }
 
@@ -894,7 +873,7 @@ function classifySinglePath(rawPath) {
 
   if (filePath.startsWith("builtin-assets/adapters/common/")) {
     const fileName = path.posix.basename(filePath);
-    const embeddedByAssetCore = [
+    const embeddedByConversations = [
       "payload-policy.mjs",
       "reproject-runner.mjs",
       "shell-projector.cjs",
@@ -904,8 +883,8 @@ function classifySinglePath(rawPath) {
     return {
       path: filePath,
       category: "adapters",
-      crates: embeddedByAssetCore ? ["asset_core"] : [],
-      rule: embeddedByAssetCore ? "embedded-adapter-common-runtime" : "adapter-common-script",
+      crates: embeddedByConversations ? ["conversations"] : [],
+      rule: embeddedByConversations ? "embedded-adapter-common-runtime" : "adapter-common-script",
     };
   }
 

@@ -9,7 +9,7 @@
 //! capability **或** id 以 `-web` 结尾。CLI 侧只做一层薄适配转调它，不得复制条件。
 
 use crate::service::prelude::*;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use serde_json::Value;
 
 pub fn conversation_sync_result_value(

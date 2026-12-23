@@ -2,10 +2,10 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::system::{
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::tasks::{
     TaskCancelParams, TaskClearParams, TaskGetParams, TaskListParams, TaskRetryParams, TaskView,
 };
-use crate::backend::application::AppResult as RuntimeAppResult;
 
 #[tauri::command]
 pub(crate) fn list_public_tasks(

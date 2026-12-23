@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
 
 /// Rehydrate durable Session Memory work independently of the Memory page.
 /// The loop only owns scheduling; SQLite owns leases, retries, watermarks,
@@ -27,8 +27,8 @@ pub fn start_session_memory_coordinator(service: MemoryService) {
                 let any_memory_pipeline_active = service
                     .kernel
                     .task_runtime()
-                    .list(asset_core::infrastructure::tasks::TaskFilter {
-                        kind: Some(asset_core::infrastructure::tasks::TaskKind::Memory),
+                    .list(asset_core::tasks::TaskFilter {
+                        kind: Some(asset_core::tasks::TaskKind::Memory),
                         active_only: true,
                         user_visible_only: false,
                     })
@@ -43,7 +43,7 @@ pub fn start_session_memory_coordinator(service: MemoryService) {
                 if let Some(last_pipeline) =
                     service.kernel.task_runtime().get("memory-pipeline:default")
                 {
-                    if last_pipeline.state == asset_core::infrastructure::tasks::TaskState::Failed {
+                    if last_pipeline.state == asset_core::tasks::TaskState::Failed {
                         if let Some(finished_at_str) = last_pipeline.finished_at.as_deref() {
                             if let Ok(finished_at) =
                                 chrono::DateTime::parse_from_rfc3339(finished_at_str)

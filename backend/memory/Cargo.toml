@@ -15,6 +15,7 @@ crate-type = ["rlib"]
 [dependencies]
 asset_core = { path = "../asset_core" }
 agent_contracts = { path = "../agent_contracts" }
+agent_engine = { path = "../agent_engine" }
 conversations = { path = "../conversations" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 

@@ -260,7 +260,7 @@ pub(crate) fn active_runtime_trusts_snapshot(
             && package.trusted_package_hash.as_deref() == Some(effective_package_hash)
             && matches!(
                 (
-                    asset_core::infrastructure::path_utils::expand_path(&package.install_dir)
+                    asset_core::host::path_utils::expand_path(&package.install_dir)
                         .ok()
                         .and_then(|path| path.canonicalize().ok()),
                     version_dir.canonicalize().ok(),

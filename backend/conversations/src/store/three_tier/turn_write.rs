@@ -18,7 +18,7 @@ use crate::domain::turn_doc::{
 };
 use crate::domain::{ConversationRecordKind, TurnUsage};
 use crate::store::snapshot::PreparedTurn;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 const PART_INDEX_INSERT_CHUNK: usize = 120;
 const LATEST_PROMPT_PREVIEW_MAX_CHARS: usize = 160;

@@ -8,7 +8,7 @@ use crate::store::{
     import_conversation_sessions_advanced_sqlx, load_conversation_session_versions_sqlx,
     upsert_conversation_stream_sqlx,
 };
-use asset_core::store::Database;
+use asset_core::db::Database;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
@@ -271,7 +271,7 @@ async fn cursor_writes_compose_without_clobbering() {
     let pool = database.pool();
     seed_source(pool, &cursor_source("codex-live", "codex")).await;
 
-    let mut tx = asset_core::store::begin_immediate(pool)
+    let mut tx = asset_core::db::begin_immediate(pool)
         .await
         .expect("begin watermark tx");
     record_conversation_sync_watermark_sqlx_tx(

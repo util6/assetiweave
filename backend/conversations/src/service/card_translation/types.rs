@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 #[derive(Debug, Serialize)]
 #[allow(dead_code)]

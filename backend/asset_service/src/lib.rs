@@ -5,6 +5,7 @@
 //! boundary and workbench navigation tables. Domain slices remain exposed
 //! through namespace submodules; no root-level wildcard re-export is allowed.
 
+pub mod agents;
 mod bootstrap;
 mod database_space;
 mod delegates;
@@ -38,7 +39,7 @@ pub mod web_bridge {
     };
 }
 
-pub use asset_core::application::{AppError, AppResult};
+pub use asset_core::contracts::{AppError, AppResult};
 pub use host::{
     current_process_runtime, install_process_runtime, AppHost, AppRuntime, RuntimeRole,
 };
@@ -46,10 +47,8 @@ pub use service::AppService;
 
 /// 内核运行时视界（零业务 `KernelRuntime` 及运行时配置）。
 pub mod kernel {
-    pub use asset_core::infrastructure::runtime::{
-        KernelRuntime, RuntimeConfig, ShutdownReport, ShutdownState,
-    };
-    pub use asset_core::store::Database;
+    pub use asset_core::db::Database;
+    pub use asset_core::runtime::{KernelRuntime, RuntimeConfig, ShutdownReport, ShutdownState};
 }
 
 /// 记忆纵切能力（ADR-0029 / T12）。
@@ -235,7 +234,8 @@ pub mod conversations {
         load_session_outline_qa_sqlx, load_source, managed_stream_id, measure_index_disk_usage,
         migrate_legacy_adapter_hashes, migrate_legacy_default_search_index_dir_if_needed,
         migrate_legacy_dev_override_packages_on_startup, migrate_legacy_plugin_ids_on_startup,
-        parse_canonical_session_id_parts, parse_conversation_timestamp, parse_session_id_prefix,
+        normalize_conversation_paths, parse_canonical_session_id_parts,
+        parse_conversation_timestamp, parse_session_id_prefix,
         project_external_adapter_command_parts_with_settings, purge_web_records_for_source_tx,
         query_sessions_by_binary_lookup, read_source_sessions_with_adapter_with_settings,
         reclaim_orphan_index_roots, reclaim_orphan_index_roots_at,
@@ -363,8 +363,3 @@ pub mod conversations {
 mod bootstrap_tests;
 #[cfg(test)]
 mod system_tests;
-
-/// Agents 编排胶水（T14 前暂由 `asset_core` 承载）。
-pub mod agents {
-    pub use asset_core::application::agents;
-}

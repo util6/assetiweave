@@ -5,8 +5,8 @@ use agent_contracts::{
     AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot,
     ModelDescriptor, ProviderInstanceId,
 };
-use asset_core::application::AppError;
-use asset_core::infrastructure::agent_execution::AiExecutionError;
+use agent_engine::infrastructure::agent_execution::AiExecutionError;
+use asset_core::contracts::AppError;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
@@ -92,7 +92,7 @@ impl AgentExecutionPort for FakeRuntime {
         _target: &AgentExecutionTarget,
     ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
         Ok(
-            asset_core::infrastructure::agent_execution::parse_model_descriptors_from_bytes(
+            agent_engine::infrastructure::agent_execution::parse_model_descriptors_from_bytes(
                 b"model/z\nmodel/a\nmodel/z\n",
             ),
         )

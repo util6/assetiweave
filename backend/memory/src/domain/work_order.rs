@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use asset_core::domain::MemorySkillBinding;
+use asset_core::contracts::MemorySkillBinding;
 
 pub const DEFAULT_SNAPSHOT_MEMORY_CONTRACT: &str = "memory.contract.v2";
 pub const DEFAULT_BUDGET_POLICY_V1: &str = "budget.v1";

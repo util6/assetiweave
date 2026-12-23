@@ -428,7 +428,7 @@ pub fn parse_id_key_prefix(input: &str) -> Option<ParsedIdPrefix> {
     }
 }
 
-pub use asset_core::domain::system::AmbiguousIdCandidate;
+pub use asset_core::contracts::AmbiguousIdCandidate;
 
 /// Computes the minimal unique prefix length of `target` against `neighbor`,
 /// floored at `base_len` and capped at `target.len()`.

@@ -375,7 +375,6 @@ export function buildVerificationPlan(
         label: "Module boundary checks (guards-only)",
         command: pnpmCmd,
         args: ["check:boundaries"],
-        env: { BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS: "1" },
         timeoutMs,
       },
     );
@@ -439,7 +438,6 @@ export function buildVerificationPlan(
         label: "Module boundary checks",
         command: pnpmCmd,
         args: ["check:boundaries"],
-        env: { BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS: "1" },
         timeoutMs,
       },
       {

@@ -50,7 +50,7 @@ pub fn lookup_watermark_in_index(
     if let Some(&turn) = watermarks.get(trimmed) {
         return Some(turn);
     }
-    let short_id = asset_core::domain::conversation_id_fragment(trimmed);
+    let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(trimmed);
     if short_id.is_empty() {
         return None;
     }
@@ -61,7 +61,7 @@ pub fn lookup_watermark_in_index(
         return watermarks
             .iter()
             .filter(|(stored_id, _)| {
-                asset_core::domain::conversation_id_fragment(stored_id) == short_id
+                asset_core::contracts::id_fragment::conversation_id_fragment(stored_id) == short_id
             })
             .map(|(_, &turn)| turn)
             .max();
@@ -100,7 +100,7 @@ impl WatermarksLedger {
         if let Some(record) = self.sessions.get(trimmed) {
             return Some(record);
         }
-        let short_id = asset_core::domain::conversation_id_fragment(trimmed);
+        let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(trimmed);
         if short_id.is_empty() {
             return None;
         }
@@ -112,7 +112,8 @@ impl WatermarksLedger {
                 .sessions
                 .iter()
                 .filter(|(stored_id, _)| {
-                    asset_core::domain::conversation_id_fragment(stored_id) == short_id
+                    asset_core::contracts::id_fragment::conversation_id_fragment(stored_id)
+                        == short_id
                 })
                 .max_by(|(key_a, rec_a), (key_b, rec_b)| {
                     rec_a
@@ -140,7 +141,7 @@ impl WatermarksLedger {
         has_signal: bool,
     ) {
         let trimmed = session_id.trim();
-        let short_id = asset_core::domain::conversation_id_fragment(trimmed);
+        let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(trimmed);
         let now = Utc::now().to_rfc3339();
 
         let key = if is_short_id_query(trimmed, &short_id) {
@@ -150,7 +151,8 @@ impl WatermarksLedger {
                 short_id.clone()
             } else {
                 let mut matching_full_keys = self.sessions.keys().filter(|stored_id| {
-                    asset_core::domain::conversation_id_fragment(stored_id) == short_id
+                    asset_core::contracts::id_fragment::conversation_id_fragment(stored_id)
+                        == short_id
                 });
                 match (matching_full_keys.next(), matching_full_keys.next()) {
                     (Some(unique_key), None) => unique_key.clone(),

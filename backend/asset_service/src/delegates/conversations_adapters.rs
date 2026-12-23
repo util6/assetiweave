@@ -21,9 +21,9 @@ use crate::conversations::{
 #[cfg(test)]
 use crate::conversations::{ConversationSyncOptions, PluginEnablement};
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::AppResult;
-use asset_core::infrastructure::tasks::TaskHandle;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::TaskHandle;
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;

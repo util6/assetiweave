@@ -57,7 +57,7 @@ fn error_taxonomy_tauri_engine_parity() {
             None,
         ),
         (
-            AppError::Codec(crate::backend::store::CodecError::Decode(
+            AppError::Codec(asset_core::db::CodecError::Decode(
                 serde_json::from_str::<i32>("bad").unwrap_err(),
             )),
             "storage_error",
@@ -119,7 +119,7 @@ fn error_taxonomy_tauri_engine_parity() {
             assert!(app_error
                 .source()
                 .unwrap()
-                .is::<crate::backend::store::CodecError>());
+                .is::<asset_core::db::CodecError>());
         }
 
         let engine_error = EngineError::from_app(app_error);
@@ -161,7 +161,7 @@ fn engine_error_preserves_same_code_as_tauri() {
 #[test]
 fn engine_error_preserves_structured_extension_details() {
     let app_error = AppError::from(
-        crate::backend::infrastructure::extensions::ExtensionError::OutputLimitExceeded {
+        asset_core::extensions::ExtensionError::OutputLimitExceeded {
             package_id: "private-agent".to_string(),
             stdout: true,
             stderr: false,

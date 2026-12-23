@@ -4,12 +4,10 @@ use super::super::BackgroundTaskRegistry;
 use super::super::{
     background_task_status, runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
 };
-use crate::backend::{
-    application::AppResult,
-    domain::AppErrorView,
-    infrastructure::tasks::{
-        ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskSpec, TaskState,
-    },
+use asset_core::{
+    contracts::AppErrorView,
+    contracts::AppResult,
+    tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskSpec, TaskState},
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -63,7 +61,7 @@ impl BackgroundTaskRegistry {
             error: None,
         };
         let detail = serde_json::to_value(&snapshot)
-            .map_err(|error| crate::backend::application::AppError::External(error.to_string()))?;
+            .map_err(|error| asset_core::contracts::AppError::External(error.to_string()))?;
         let mut spec = TaskSpec::new(
             TaskKind::SearchIndexRebuild,
             Some(format!("{tenant_id}:conversation-search-index")),

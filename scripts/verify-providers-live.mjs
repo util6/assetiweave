@@ -36,7 +36,7 @@ const REPORT_BEGIN = "ASSETIWEAVE_VERIFY_REPORT_BEGIN";
 const REPORT_END = "ASSETIWEAVE_VERIFY_REPORT_END";
 
 /** Cargo test target that owns the real-host verification. */
-export const TEST_PACKAGE = "asset_core";
+export const TEST_PACKAGE = "asset_service";
 export const TEST_TARGET = "providers_live_verify";
 
 const USAGE_TEXT = `用法:

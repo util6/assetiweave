@@ -1,7 +1,10 @@
 //! Read-only stdio MCP bridge for Memory Recall Agents.
 
-use crate::backend;
-use crate::backend::infrastructure::path_utils::app_db_path;
+use asset_core::host::path_utils::app_db_path;
+use asset_service::memory::{
+    MemoryRecallContentReference, MemoryRecallSearchParams, MemoryRecallSessionGetParams,
+    MemoryRecordKind,
+};
 
 /// Runs the session-scoped read-only MCP bridge for Recall Agents.
 /// The bridge intentionally exposes search and locator reads only; mutation
@@ -143,7 +146,7 @@ async fn memory_recall_mcp_call(
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
     let session = service
-        .get_memory_recall_session(backend::application::MemoryRecallSessionGetParams {
+        .get_memory_recall_session(MemoryRecallSessionGetParams {
             session_id: recall_session_id.to_string(),
         })
         .await
@@ -157,7 +160,7 @@ async fn memory_recall_mcp_call(
     let value = match name {
         "memory_recall_search" => serde_json::to_value(
             service
-                .search_memory_recall(backend::application::MemoryRecallSearchParams {
+                .search_memory_recall(MemoryRecallSearchParams {
                     query: string("query").ok_or_else(|| "missing Recall query".to_string())?,
                     scope: session.scope.clone(),
                     since: string("since"),
@@ -176,14 +179,14 @@ async fn memory_recall_mcp_call(
         )
         .map_err(|error| error.to_string())?,
         "memory_recall_block" => {
-            let record_kind: backend::domain::MemoryRecordKind =
-                serde_json::from_value(serde_json::json!(
-                    string("record_kind").ok_or_else(|| "missing record_kind".to_string())?
-                ))
-                .map_err(|error| error.to_string())?;
+            let record_kind: MemoryRecordKind = serde_json::from_value(serde_json::json!(string(
+                "record_kind"
+            )
+            .ok_or_else(|| "missing record_kind".to_string())?))
+            .map_err(|error| error.to_string())?;
             let turn_id = string("turn_id").ok_or_else(|| "missing turn_id".to_string())?;
             let block_id = string("block_id").ok_or_else(|| "missing block_id".to_string())?;
-            let reference = backend::domain::MemoryRecallContentReference {
+            let reference = MemoryRecallContentReference {
                 record_kind,
                 session_id: string("session_id").unwrap_or_default(),
                 turn_id,

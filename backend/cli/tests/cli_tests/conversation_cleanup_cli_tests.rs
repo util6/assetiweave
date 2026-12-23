@@ -157,7 +157,7 @@ async fn seed(home: &Path) -> Seeded {
         MemoryTreeNode {
             id: format!(
                 "{}#T0",
-                asset_core::domain::conversation_id_fragment(&memory_session_id)
+                asset_core::contracts::id_fragment::conversation_id_fragment(&memory_session_id)
             ),
             parent_id: None,
             topic_id: "topic-1".to_string(),

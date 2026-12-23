@@ -1,5 +1,5 @@
 #![allow(clippy::disallowed_methods)]
-use asset_core::store::StoreError;
+use asset_core::db::StoreError;
 use chrono::Utc;
 use conversations::{
     activate_conversation_adapter_package_sqlx, activate_conversation_adapter_workspace_sqlx,
@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
-async fn open_migrated_pool(db_path: &Path) -> asset_core::store::StoreResult<sqlx::SqlitePool> {
-    asset_core::store::open_migrated_pool_with_hooks(
+async fn open_migrated_pool(db_path: &Path) -> asset_core::db::StoreResult<sqlx::SqlitePool> {
+    asset_core::db::open_migrated_pool_with_hooks(
         db_path,
         &[&ConversationsMigrationHook::default()],
     )
@@ -1059,3 +1059,6 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
         "foreign key cascade must remove all orphan versions"
     );
 }
+
+#[path = "integration_tests/conversation_schema_markers.rs"]
+mod conversation_schema_markers;

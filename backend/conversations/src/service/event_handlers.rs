@@ -1,10 +1,8 @@
-use asset_core::domain::system::DomainEvent;
-use asset_core::domain::system::OutboxRecord;
-use asset_core::infrastructure::events::{
-    ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition,
-};
-use asset_core::infrastructure::InfraError;
-use asset_core::store::Database;
+use asset_core::contracts::InfraError;
+use asset_core::db::Database;
+use asset_core::events::DomainEvent;
+use asset_core::events::OutboxRecord;
+use asset_core::events::{ConsumerCx, ConsumerFuture, DomainEventConsumer, InitialPosition};
 use std::collections::BTreeSet;
 
 pub struct SearchIndexAdvanceConsumer {

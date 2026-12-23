@@ -1574,7 +1574,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let pool = asset_core::store::open_migrated_pool(&db_path)
+        let pool = asset_core::db::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
         let now = "2026-10-27T00:00:00Z".to_string();
@@ -1939,10 +1939,9 @@ fn test_conversation_outline_exposes_subagent_semantics() {
     let hits = json_search["data"]["hits"].as_array().expect("search hits");
     assert!(!hits.is_empty(), "子会话内部必须可被检索命中");
     assert!(hits.iter().any(|hit| {
-        hit["parent_session_id"]
-            .as_str()
-            .is_some_and(|id| asset_core::domain::conversation_id_fragment(id) == session_short_id)
-            && hit["parent_turn_index"].as_i64() == Some(0)
+        hit["parent_session_id"].as_str().is_some_and(|id| {
+            asset_core::contracts::id_fragment::conversation_id_fragment(id) == session_short_id
+        }) && hit["parent_turn_index"].as_i64() == Some(0)
     }));
 }
 
@@ -2328,7 +2327,7 @@ fn test_conversation_search_command_keyword_vfox() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let pool = asset_core::store::open_migrated_pool(&db_path)
+        let pool = asset_core::db::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
         let now = "2026-10-25T00:00:00Z".to_string();
@@ -2492,7 +2491,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let pool = asset_core::store::open_migrated_pool(&db_path)
+        let pool = asset_core::db::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
         let now = "2026-11-04T00:00:00Z".to_string();
@@ -2719,7 +2718,7 @@ fn test_conversation_batch_outline_and_prompts_cli() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let pool = asset_core::store::open_migrated_pool(&db_path)
+        let pool = asset_core::db::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
         let now = "2026-11-04T00:00:00Z".to_string();
@@ -2905,7 +2904,7 @@ fn test_conversation_outline_layer_cli() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let pool = asset_core::store::open_migrated_pool(&db_path)
+        let pool = asset_core::db::open_migrated_pool(&db_path)
             .await
             .expect("open migrated pool");
         let now = "2026-11-04T00:00:00Z".to_string();
@@ -3709,9 +3708,9 @@ fn conversation_outline_supports_mixed_length_batch_compact_json_and_ambiguous_i
     let s3 = format!("conversation-session-9876543210{}", "3".repeat(54));
 
     rt.block_on(async {
-        let db = asset_core::store::database_pool::open_migrated_database(
+        let db = asset_core::db::database_pool::open_migrated_database(
             &pool_path,
-            asset_core::store::database_pool::DatabasePoolProfile::Cli,
+            asset_core::db::database_pool::DatabasePoolProfile::Cli,
         )
         .await
         .expect("open db");

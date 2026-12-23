@@ -3,10 +3,10 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{AiExecutionTaskGetParams, AiExecutionTaskSnapshot};
-use crate::backend::application::agents::{
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::agents::{
     AgentConnectionCheckRequest, AgentConnectionResult, AgentModelsRequest, AgentModelsResult,
 };
-use crate::backend::application::AppResult as RuntimeAppResult;
 
 pub(crate) const AI_EXECUTION_TASK_UPDATED_EVENT: &str = "ai-execution://task-updated";
 
@@ -89,8 +89,8 @@ pub(crate) fn cancel_ai_execution_task(
 #[tauri::command]
 pub(crate) fn agent_session_get(
     state: State<'_, AppState>,
-    params: crate::backend::application::agents::AgentSessionGetParams,
-) -> RuntimeAppResult<crate::backend::application::agents::AgentSessionGetResult> {
+    params: asset_service::agents::AgentSessionGetParams,
+) -> RuntimeAppResult<asset_service::agents::AgentSessionGetResult> {
     let service = AppService::from_runtime(&state.runtime);
     service.get_agent_session(params)
 }

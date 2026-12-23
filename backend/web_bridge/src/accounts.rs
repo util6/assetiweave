@@ -10,8 +10,8 @@
 use super::service::WebBridgeService;
 use ::accounts::params::WebAccountCreateParams;
 use ::accounts::{provider_for_site_id, Account, AccountAuthType, AccountDomain, AccountStatus};
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::StateDomain;
+use asset_core::contracts::StateDomain;
+use asset_core::contracts::{AppError, AppResult};
 use chrono::Utc;
 use uuid::Uuid;
 
@@ -88,7 +88,7 @@ pub(crate) async fn resolve_or_create_companion_account(
         )
         .await?;
 
-    let mut tx = asset_core::store::begin_immediate(pool)
+    let mut tx = asset_core::db::begin_immediate(pool)
         .await
         .map_err(AppError::Store)?;
     ::accounts::store::insert_account_tx(&mut tx, &account)
@@ -103,7 +103,7 @@ pub(crate) async fn resolve_or_create_companion_account(
     ::accounts::store::insert_web_sync_config_tx(&mut tx, &plan.config)
         .await
         .map_err(AppError::Store)?;
-    asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;
@@ -156,13 +156,13 @@ async fn refresh_identity(
         account.last_verified_at = Some(now.clone());
     }
     account.updated_at = now;
-    let mut tx = asset_core::store::begin_immediate(service.kernel.pool())
+    let mut tx = asset_core::db::begin_immediate(service.kernel.pool())
         .await
         .map_err(AppError::Store)?;
     ::accounts::store::update_account_tx(&mut tx, &account)
         .await
         .map_err(AppError::Store)?;
-    asset_core::store::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Accounts)
         .await
         .map_err(AppError::Store)?;
     tx.commit().await.map_err(AppError::Db)?;

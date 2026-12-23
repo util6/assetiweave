@@ -1,12 +1,10 @@
 use super::*;
-use asset_core::domain::system::database_space::DatabaseSpaceVacuumMode;
-use asset_core::infrastructure::tasks::TaskState;
+use asset_core::contracts::database_space::DatabaseSpaceVacuumMode;
+use asset_core::tasks::TaskState;
 use std::path::PathBuf;
 
 /// 托管任务的结果只经 `snapshot.result` 暴露；反序列化同时校验契约字段名。
-fn report_from_snapshot(
-    snapshot: &asset_core::infrastructure::tasks::TaskSnapshot,
-) -> DatabaseSpaceReclaimReport {
+fn report_from_snapshot(snapshot: &asset_core::tasks::TaskSnapshot) -> DatabaseSpaceReclaimReport {
     let raw = snapshot.result.as_ref().expect("task result payload");
     serde_json::from_value(raw.clone()).expect("reclaim report contract")
 }
@@ -114,7 +112,7 @@ async fn reclaim_task_runs_the_pipeline_and_shrinks_a_bloated_database() {
     assert_eq!(report.vacuum_mode, DatabaseSpaceVacuumMode::Full);
     assert_eq!(
         report.mode_after,
-        asset_core::infrastructure::sqlite_space::AUTO_VACUUM_INCREMENTAL
+        asset_core::maintenance::sqlite_space::AUTO_VACUUM_INCREMENTAL
     );
     assert!(report.freelist_after < report.freelist_before);
     assert!(
@@ -159,7 +157,7 @@ async fn reclaim_task_keeps_incremental_mode_on_a_second_run() {
     assert_ne!(second_report.vacuum_mode, DatabaseSpaceVacuumMode::Full);
     assert_eq!(
         second_report.mode_before,
-        asset_core::infrastructure::sqlite_space::AUTO_VACUUM_INCREMENTAL
+        asset_core::maintenance::sqlite_space::AUTO_VACUUM_INCREMENTAL
     );
     assert!(second_report.pages_after <= pages_after_first);
     assert!(!second_report.degraded);

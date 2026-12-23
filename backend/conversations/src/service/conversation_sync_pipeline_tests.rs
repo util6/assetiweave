@@ -3,7 +3,7 @@ use crate::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationSourceKind, ConversationStream, ConversationSyncMode,
 };
-use asset_core::infrastructure::tasks::{
+use asset_core::tasks::{
     ExternalRegistrationOutcome, StageStatus, TaskKind, TaskOutcome, TaskSpec,
 };
 use std::fs;
@@ -204,12 +204,12 @@ esac
     let price_stage = snapshot
         .stages
         .iter()
-        .find(|s| s.id == asset_core::infrastructure::tasks::stages::PRICE_USAGE_MODELS)
+        .find(|s| s.id == asset_core::tasks::stages::PRICE_USAGE_MODELS)
         .expect("price_usage_models stage is declared for a non-dry-run sync");
     assert_eq!(price_stage.status, StageStatus::Succeeded);
     assert_eq!(
         snapshot.stages.last().map(|s| s.id.as_str()),
-        Some(asset_core::infrastructure::tasks::stages::PRICE_USAGE_MODELS),
+        Some(asset_core::tasks::stages::PRICE_USAGE_MODELS),
         "pricing stage must run after every adapter stage"
     );
 

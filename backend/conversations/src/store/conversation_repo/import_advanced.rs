@@ -288,7 +288,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
             built_sessions.push(session);
         }
 
-        let mut read_snap = asset_core::store::begin_read_snapshot(read_pool).await?;
+        let mut read_snap = asset_core::db::begin_read_snapshot(read_pool).await?;
         let tombstones =
             load_cleanup_tombstones_batch_conn(&mut read_snap, &source.id, &external_ids).await?;
         let existing_metas =
@@ -637,9 +637,9 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
 
                     if chunk_ok && !chunk_changed.is_empty() {
                         let meta_res: StoreResult<()> = async {
-                            asset_core::store::bump_state_revision_sqlx(
+                            asset_core::db::bump_state_revision_sqlx(
                                 &mut batch_tx,
-                                asset_core::domain::StateDomain::Conversations,
+                                asset_core::contracts::StateDomain::Conversations,
                             )
                             .await?;
                             let revision = super::bump_conversation_search_source_revision_sqlx_tx(
@@ -654,7 +654,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                             );
                             let envelope =
                                 event.to_outbox_envelope().map_err(StoreError::external)?;
-                            asset_core::store::append_outbox_event_sqlx_tx(
+                            asset_core::events::append_outbox_event_sqlx_tx(
                                 &mut batch_tx,
                                 &envelope,
                             )
@@ -748,9 +748,9 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                         Ok(changed_opt) => {
                             let commit_res: StoreResult<()> = async {
                                 if let Some(ref changed_id) = changed_opt {
-                                    asset_core::store::bump_state_revision_sqlx(
+                                    asset_core::db::bump_state_revision_sqlx(
                                         &mut tx,
-                                        asset_core::domain::StateDomain::Conversations,
+                                        asset_core::contracts::StateDomain::Conversations,
                                     )
                                     .await?;
                                     let revision =
@@ -766,7 +766,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                     );
                                     let envelope =
                                         event.to_outbox_envelope().map_err(StoreError::external)?;
-                                    asset_core::store::append_outbox_event_sqlx_tx(
+                                    asset_core::events::append_outbox_event_sqlx_tx(
                                         &mut tx, &envelope,
                                     )
                                     .await?;
@@ -831,9 +831,9 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
         )
         .await?;
         if !missing_ids.is_empty() {
-            asset_core::store::bump_state_revision_sqlx(
+            asset_core::db::bump_state_revision_sqlx(
                 &mut tx,
-                asset_core::domain::StateDomain::Conversations,
+                asset_core::contracts::StateDomain::Conversations,
             )
             .await?;
             let revision = super::bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
@@ -844,7 +844,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                 missing_ids,
             );
             let envelope = event.to_outbox_envelope().map_err(StoreError::external)?;
-            asset_core::store::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
+            asset_core::events::append_outbox_event_sqlx_tx(&mut tx, &envelope).await?;
         }
         tx.commit().await.map_err(StoreError::external)?;
     }

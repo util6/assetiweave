@@ -32,7 +32,7 @@ pub async fn migrate_legacy_dev_override_packages(pool: &SqlitePool) -> AppResul
     {
         return Ok(0);
     }
-    let managed_root = asset_core::infrastructure::app_settings::conversation_adapter_dir()
+    let managed_root = asset_core::runtime::app_settings::conversation_adapter_dir()
         .map_err(AppError::external)?;
     let mut migrated = 0;
     for mut package in packages {
@@ -62,7 +62,7 @@ async fn migrate_dev_override_package(
     package: &mut ConversationAdapterPackage,
     managed_root: &Path,
 ) -> AppResult<()> {
-    let source_dir = asset_core::infrastructure::path_utils::expand_path(&package.install_dir)?;
+    let source_dir = asset_core::host::path_utils::expand_path(&package.install_dir)?;
     let source_validation = validate_package_dir(&source_dir)?;
     if !super::version_ops::package_manifest_id_matches(
         &source_validation.manifest.package_id,
@@ -92,11 +92,9 @@ async fn migrate_dev_override_package(
 
     let final_validation = validate_package_dir(&version_dir)?;
     let settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-            pool,
-        )
-        .await
-        .map_err(AppError::external)?;
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(pool)
+            .await
+            .map_err(AppError::external)?;
     crate::infra::conversations::register_external_adapter_with_settings(
         crate::infra::conversations::ExternalAdapterRegisterParams {
             manifest_path: final_validation.adapter_manifest_path.clone(),
@@ -202,7 +200,7 @@ fn ensure_immutable_snapshot(
     if let Some(parent) = prepared_dir.parent() {
         fs::create_dir_all(parent).map_err(AppError::external)?;
     }
-    asset_core::infrastructure::filesystem::copy_dir(source_dir, &prepared_dir)
+    asset_core::host::filesystem::copy_dir(source_dir, &prepared_dir)
         .map_err(AppError::external)?;
     let copied = validate_package_dir(&prepared_dir)
         .and_then(|validation| {
@@ -230,7 +228,7 @@ async fn mark_unready(
     package: &mut ConversationAdapterPackage,
     message: &str,
 ) -> AppResult<()> {
-    let install_dir = asset_core::infrastructure::path_utils::expand_path(&package.install_dir)
+    let install_dir = asset_core::host::path_utils::expand_path(&package.install_dir)
         .unwrap_or_else(|_| PathBuf::from(&package.install_dir));
     let gate_status = classify_runtime_gate_error(&install_dir, message);
     if !package.runtime_ready

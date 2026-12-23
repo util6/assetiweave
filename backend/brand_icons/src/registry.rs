@@ -19,22 +19,24 @@ use crate::{
     store::upsert_brand_icon_catalog_batch_sqlx,
     svg_sanitizer::{sanitize_svg, svg_content_hash, MAX_SVG_BYTES},
 };
-use asset_core::{
-    application::system::settings_persistence::{
-        get_app_settings_with_home_sqlx, save_app_settings_with_home_sqlx,
-        save_app_settings_with_revision_and_home_sqlx,
-    },
-    application::system::TaskView,
-    application::{AppError, AppResult},
-    infrastructure::{
-        app_settings::{BackendSettings, IconRegistrySettings},
-        runtime::KernelRuntime,
-        tasks::{
-            stages, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor, TaskHandle,
-            TaskKind, TaskOutput, TaskSpec,
-        },
-    },
-};
+use asset_core::contracts::AppError;
+use asset_core::contracts::AppResult;
+use asset_core::runtime::app_settings::BackendSettings;
+use asset_core::runtime::app_settings::IconRegistrySettings;
+use asset_core::runtime::settings_persistence::get_app_settings_with_home_sqlx;
+use asset_core::runtime::settings_persistence::save_app_settings_with_home_sqlx;
+use asset_core::runtime::settings_persistence::save_app_settings_with_revision_and_home_sqlx;
+use asset_core::runtime::KernelRuntime;
+use asset_core::tasks::stages;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::ConflictPolicy;
+use asset_core::tasks::InfraError;
+use asset_core::tasks::InfraResult;
+use asset_core::tasks::PipelineDescriptor;
+use asset_core::tasks::TaskHandle;
+use asset_core::tasks::TaskKind;
+use asset_core::tasks::TaskOutput;
+use asset_core::tasks::TaskSpec;
 
 /// Environment override for the remote icon registry manifest URL.
 pub const ICON_REGISTRY_SOURCE_ENV: &str = "ASSETIWEAVE_ICON_REGISTRY_SOURCE";

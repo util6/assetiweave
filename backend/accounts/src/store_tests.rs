@@ -1,8 +1,8 @@
 use super::*;
 use crate::test_support::create_test_pool;
 use crate::WebSyncSourceRebindHook;
-use asset_core::domain::StateDomain;
-use asset_core::store::{
+use asset_core::contracts::StateDomain;
+use asset_core::db::{
     begin_immediate, bump_state_revision_sqlx, load_state_revisions_sqlx, SourceIdRebindHook,
 };
 use std::collections::HashSet;

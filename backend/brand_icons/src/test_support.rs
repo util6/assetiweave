@@ -5,11 +5,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use asset_core::application::AppResult;
-use asset_core::application::StateRevisionsView;
-use asset_core::infrastructure::runtime::KernelRuntime;
-use asset_core::infrastructure::tasks::{TaskHandle, TaskRuntime};
-use asset_core::store::Database;
+use asset_core::contracts::AppResult;
+use asset_core::contracts::StateRevisionsView;
+use asset_core::db::Database;
+use asset_core::runtime::KernelRuntime;
+use asset_core::tasks::{TaskHandle, TaskRuntime};
 
 use crate::{AcpMarketIconCandidate, BrandIconRegistryView, BrandIconsService};
 
@@ -31,32 +31,31 @@ pub struct AppService {
 
 impl AppService {
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
-        let config = Arc::new(
-            asset_core::infrastructure::runtime::RuntimeConfig::for_isolated_db(db_path.clone()),
-        );
-        asset_core::infrastructure::path_utils::ensure_app_library_dirs_at(&config.home_dir)?;
-        let db = asset_core::store::open_migrated_database(
+        let config = Arc::new(asset_core::runtime::RuntimeConfig::for_isolated_db(
+            db_path.clone(),
+        ));
+        asset_core::host::path_utils::ensure_app_library_dirs_at(&config.home_dir)?;
+        let db = asset_core::db::open_migrated_database(
             &db_path,
-            asset_core::store::DatabasePoolProfile::Cli,
+            asset_core::db::DatabasePoolProfile::Cli,
         )
         .await?;
         let pool = db.pool().clone();
-        let _ = asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
-            &pool,
-            Some(&config.home_dir),
-        )
-        .await?;
+        let _ =
+            asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+                &pool,
+                Some(&config.home_dir),
+            )
+            .await?;
         crate::seed_builtin_brand_icons_on_startup(&pool).await?;
         let initial_settings =
-            asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-                &pool,
-            )
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
+            asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(&pool)
+                .await
+                .unwrap_or_else(|_| serde_json::json!({}));
         let kernel = KernelRuntime::new(
             db_path,
             db,
-            asset_core::infrastructure::agent_execution::unconfigured_execution_port(),
+            agent_engine::infrastructure::agent_execution::unconfigured_execution_port(),
             TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current()),
             config,
             initial_settings,
@@ -143,7 +142,7 @@ impl AppService {
     }
 
     pub async fn state_revisions(&self) -> AppResult<StateRevisionsView> {
-        let snapshot = asset_core::store::load_state_revisions_sqlx(self.db.pool()).await?;
+        let snapshot = asset_core::db::load_state_revisions_sqlx(self.db.pool()).await?;
         Ok(StateRevisionsView {
             revisions: snapshot
                 .entries()
@@ -160,7 +159,7 @@ pub async fn create_test_pool() -> sqlx::SqlitePool {
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    asset_core::store::open_migrated_pool(&dir.join("app.db"))
+    asset_core::db::open_migrated_pool(&dir.join("app.db"))
         .await
         .expect("open migrated pool")
 }

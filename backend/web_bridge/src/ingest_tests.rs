@@ -8,7 +8,7 @@ use crate::test_support::{
     test_session, TEST_SITE_ID,
 };
 use ::accounts::{AccountSetEnabledParams, AccountStatus};
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 use serde_json::json;
 
 async fn count_web_sessions(bridge: &crate::test_support::TestBridge) -> i64 {

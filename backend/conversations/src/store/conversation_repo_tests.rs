@@ -7,7 +7,7 @@ use crate::domain::{
     ConversationContentCardDescriptor, ConversationPackageUpdatePolicy, ConversationPartKind,
     ConversationPartRole, NormalizedConversationPart, NormalizedConversationTurn,
 };
-use asset_core::store::Database;
+use asset_core::db::Database;
 use uuid::Uuid;
 
 const TEST_TENANT_ID: &str = "default";
@@ -242,7 +242,7 @@ async fn sqlx_conversation_adapter_packages_round_trip_by_package_and_adapter() 
         Uuid::new_v4()
     ));
     let database = Database::open_async(&db_path).await.expect("open database");
-    let install_dir = asset_core::infrastructure::host_paths::HostDirectories::current()
+    let install_dir = asset_core::host::host_paths::HostDirectories::current()
         .expect("host directories")
         .config
         .join("assetiweave")
@@ -334,7 +334,7 @@ async fn conversation_adapter_store_preserves_prepared_paths() {
         ConversationAdapterKind::External,
         ConversationAdapterTrustState::Trusted,
     );
-    let adapter_dir = asset_core::infrastructure::host_paths::HostDirectories::current()
+    let adapter_dir = asset_core::host::host_paths::HostDirectories::current()
         .expect("host directories")
         .config
         .join("assetiweave")
@@ -1457,7 +1457,7 @@ async fn sqlx_conversation_lists_sessions_by_display_id_fragment() {
                 &session_id,
             )
             .expect("canonical sid");
-        let fragment = asset_core::domain::system::conversation_id_fragment(&session_id);
+        let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&session_id);
         let collision_id = format!("conversation-session-{fragment}{}", "0".repeat(56));
         let (col_head, col_tail) =
             crate::domain::id::parse_canonical_session_id_parts(
@@ -1673,7 +1673,7 @@ async fn sqlx_searches_session_and_web_conversation_cards() {
         )
         .await?;
         let session_id = stable_id("conversation-session", &[&session_source.id, "session-1"]);
-        let fragment = asset_core::domain::system::conversation_id_fragment(&session_id);
+        let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&session_id);
         let fragment_page = search_conversation_cards_sqlx(
             database.pool(),
             ConversationRecordKind::Session,
@@ -2945,7 +2945,7 @@ async fn conversation_source_repo_preserves_location_without_host_normalization(
         "assetiweave-conversation-source-home-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .expect("open database");
     let mut source = test_conversation_source("codex");
@@ -2974,7 +2974,7 @@ async fn test_explain_query_plan_for_session_parts_uses_efficient_indexes() {
         "assetiweave-query-plan-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    let database = asset_core::store::Database::open_async(&db_path)
+    let database = asset_core::db::Database::open_async(&db_path)
         .await
         .expect("open database");
     let pool = database.pool();
@@ -3527,8 +3527,9 @@ async fn sqlx_question_short_id_prefix_resolves_prefixed_and_bare_forms_from_tur
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
     let (_, turn_id, second_turn_id) = import_read_path_fixture(pool, &adapter, &source).await;
-    let fragment = asset_core::domain::system::conversation_id_fragment(&turn_id);
-    let second_fragment = asset_core::domain::system::conversation_id_fragment(&second_turn_id);
+    let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&turn_id);
+    let second_fragment =
+        asset_core::contracts::id_fragment::conversation_id_fragment(&second_turn_id);
 
     drop_legacy_grouping_rows(pool).await;
 
@@ -3578,7 +3579,7 @@ async fn sqlx_question_short_id_prefix_reports_ambiguity_instead_of_guessing() {
     let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
     let (sid_bytes, _) =
         crate::domain::id::parse_canonical_session_id_parts(&session_id).expect("canonical sid");
-    let fragment = asset_core::domain::system::conversation_id_fragment(&turn_id);
+    let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&turn_id);
     let colliding_turn_id = format!("conversation-turn-{fragment}{}", "0".repeat(56));
     let colliding_key = crate::domain::id::derive_turn_id_key(&colliding_turn_id).unwrap();
 
@@ -3624,7 +3625,7 @@ async fn sqlx_question_fragment_and_any_id_resolve_through_turn_columns() {
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
     let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
-    let fragment = asset_core::domain::system::conversation_id_fragment(&turn_id);
+    let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&turn_id);
 
     drop_legacy_grouping_rows(pool).await;
 

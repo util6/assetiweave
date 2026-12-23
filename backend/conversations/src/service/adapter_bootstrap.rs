@@ -3,7 +3,7 @@ use crate::domain::{
     ConversationAdapterTrustState,
 };
 use crate::store;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use plugin_manager::{normalize_plugin_id, EnabledPluginsStore};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,8 +51,8 @@ pub async fn initialize_plugin_enablements_once(
     if plugin_enablements_marker_present(pool).await? {
         return Ok(0);
     }
-    if asset_core::store::has_any_plugin_enablements_sqlx(pool).await? {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+    if asset_core::db::has_any_plugin_enablements_sqlx(pool).await? {
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         write_plugin_enablements_marker_tx(&mut tx, 0).await?;
         tx.commit().await.map_err(AppError::Db)?;
         return Ok(0);
@@ -94,15 +94,15 @@ pub async fn initialize_plugin_enablements_once(
     };
 
     let seeded = plugin_ids.len();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     for plugin_id in &plugin_ids {
-        asset_core::store::set_plugin_enabled_sqlx_tx(&mut tx, plugin_id, true).await?;
+        asset_core::db::set_plugin_enabled_sqlx_tx(&mut tx, plugin_id, true).await?;
     }
     write_plugin_enablements_marker_tx(&mut tx, seeded).await?;
     if seeded > 0 {
-        asset_core::store::bump_state_revision_sqlx(
+        asset_core::db::bump_state_revision_sqlx(
             &mut tx,
-            asset_core::domain::StateDomain::Adapters,
+            asset_core::contracts::StateDomain::Adapters,
         )
         .await?;
     }
@@ -173,7 +173,7 @@ async fn write_plugin_enablements_marker_tx(
         "seeded_plugins": seeded,
         "completed_at": chrono::Utc::now().to_rfc3339(),
     });
-    asset_core::store::upsert_setting_marker_sqlx_tx(
+    asset_core::db::upsert_setting_marker_sqlx_tx(
         connection,
         PLUGIN_ENABLEMENTS_INIT_MARKER_SETTINGS_ID,
         &payload.to_string(),
@@ -310,8 +310,7 @@ pub async fn heal_legacy_brand_manifest_mismatch_packages(pool: &SqlitePool) -> 
         {
             continue;
         }
-        let Ok(install_dir) =
-            asset_core::infrastructure::path_utils::expand_path(&package.install_dir)
+        let Ok(install_dir) = asset_core::host::path_utils::expand_path(&package.install_dir)
         else {
             continue;
         };
@@ -359,10 +358,7 @@ pub async fn reconcile_app_conversation_adapters(
     tenant_id: &str,
 ) -> AppResult<()> {
     let settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-            pool,
-        )
-        .await?;
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(pool).await?;
     // Self-healing: prune obsolete standalone workbuddy adapter records only if present.
     let has_legacy_workbuddy: i64 = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM conversation_adapters WHERE id = 'workbuddy') \
@@ -402,9 +398,8 @@ pub async fn reconcile_app_conversation_adapters(
             && package.runtime_gate_status == ConversationAdapterRuntimeGateStatus::Ready
         {
             async {
-                let manifest_path = asset_core::infrastructure::path_utils::expand_path(
-                    &package.adapter_manifest_path,
-                )?;
+                let manifest_path =
+                    asset_core::host::path_utils::expand_path(&package.adapter_manifest_path)?;
                 let preview = crate::infra::conversations::register_external_adapter_with_settings(
                     crate::infra::conversations::ExternalAdapterRegisterParams {
                         manifest_path: manifest_path.to_string_lossy().to_string(),

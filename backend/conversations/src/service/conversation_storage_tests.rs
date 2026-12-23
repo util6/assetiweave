@@ -5,7 +5,7 @@ use crate::domain::{
     ConversationAdapterRuntimeGateStatus, ConversationAdapterTrustState,
     ConversationPackageUpdatePolicy,
 };
-use asset_core::store::Database;
+use asset_core::db::Database;
 use uuid::Uuid;
 
 #[cfg(unix)]
@@ -16,7 +16,7 @@ async fn application_adapter_and_package_storage_normalizes_paths_before_store()
         Uuid::new_v4()
     ));
     let database = Database::open_async(&db_path).await.expect("open database");
-    let install_dir = asset_core::infrastructure::host_paths::HostDirectories::current()
+    let install_dir = asset_core::host::host_paths::HostDirectories::current()
         .expect("host directories")
         .config
         .join("assetiweave")

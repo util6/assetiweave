@@ -2,7 +2,7 @@
 
 use super::types::*;
 use crate::adapters::engine::protocol;
-use crate::backend::application::AppError;
+use asset_core::contracts::AppError;
 use asset_service::AppService;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};

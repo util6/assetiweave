@@ -108,7 +108,7 @@ pub async fn list_conversation_adapter_runtime_statuses_with_settings(
 pub fn validate_external_adapter_manifest(
     manifest_path: &str,
 ) -> InfraResult<ExternalAdapterValidationResult> {
-    let path = asset_core::infrastructure::path_utils::expand_path(manifest_path)?;
+    let path = asset_core::host::path_utils::expand_path(manifest_path)?;
     if !path.is_file() {
         return Err(InfraError::external(format!(
             "adapter manifest not found: {}",

@@ -1,6 +1,6 @@
 use super::ConversationTurn;
 
-pub use asset_core::domain::system::id_fragment::{
+pub use asset_core::contracts::id_fragment::{
     conversation_card_id_fragment, conversation_id_fragment, conversation_id_fragment_len,
     CARD_SHORT_ID_BASE_LEN, MIN_ID_PREFIX_LEN, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };

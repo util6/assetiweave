@@ -4,7 +4,7 @@ use crate::domain::{
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
     ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
 };
-use asset_core::store::Database;
+use asset_core::db::Database;
 use uuid::Uuid;
 
 const TEST_TENANT_ID: &str = "default";
@@ -444,7 +444,7 @@ async fn sqlx_web_record_lists_sessions_by_display_id_fragment() {
             .await
             .map_err(StoreError::external)?;
         let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
-        let fragment = asset_core::domain::system::conversation_id_fragment(&session_id);
+        let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&session_id);
         let fragment_matches = list_web_sessions_with_corpus_body_matches(
             database.pool(),
             TEST_TENANT_ID,
@@ -648,7 +648,7 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
 
     let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
     let turn_id = crate::domain::derive_web_record_turn_id(&session_id, 0);
-    let fragment = asset_core::domain::system::conversation_id_fragment(&turn_id);
+    let fragment = asset_core::contracts::id_fragment::conversation_id_fragment(&turn_id);
     let (kind, resolved_session_id) =
         super::super::conversation_repo::resolve_any_id_to_session_id_sqlx(pool, &fragment)
             .await

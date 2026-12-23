@@ -1,6 +1,6 @@
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 pub fn conversation_storage_error<E: Into<AppError>>(error: E) -> AppError {
     error.into()

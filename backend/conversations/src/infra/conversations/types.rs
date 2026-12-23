@@ -49,25 +49,23 @@ pub struct ConversationAdapterManifest {
 impl ConversationAdapterManifest {
     pub fn package_identity(
         &self,
-    ) -> Result<
-        asset_core::infrastructure::extensions::PackageIdentity,
-        asset_core::infrastructure::extensions::ExtensionError,
-    > {
+    ) -> Result<asset_core::extensions::PackageIdentity, asset_core::extensions::ExtensionError>
+    {
         let version = semver::Version::parse(&self.version).map_err(|error| {
-            asset_core::infrastructure::extensions::ExtensionError::ManifestInvalid {
+            asset_core::extensions::ExtensionError::ManifestInvalid {
                 package_id: self.id.clone(),
                 reason: format!("invalid semantic version: {error}"),
             }
         })?;
-        Ok(asset_core::infrastructure::extensions::PackageIdentity {
-            kind: asset_core::infrastructure::extensions::PackageKind::ConversationAdapter,
+        Ok(asset_core::extensions::PackageIdentity {
+            kind: asset_core::extensions::PackageKind::ConversationAdapter,
             package_id: self.id.clone(),
             version,
         })
     }
 
-    pub fn compatibility(&self) -> asset_core::infrastructure::extensions::Compatibility {
-        asset_core::infrastructure::extensions::Compatibility {
+    pub fn compatibility(&self) -> asset_core::extensions::Compatibility {
+        asset_core::extensions::Compatibility {
             protocol_version: self.protocol_version,
             core_requirement: None,
         }
@@ -76,21 +74,21 @@ impl ConversationAdapterManifest {
     pub fn process_invocation(
         &self,
         install_dir: &std::path::Path,
-    ) -> asset_core::infrastructure::extensions::ProcessInvocation {
+    ) -> asset_core::extensions::ProcessInvocation {
         let (kind, entry, args, version_req) = match self.runtime.as_ref() {
             Some(runtime) => (
                 match runtime.kind {
                     ConversationAdapterRuntimeKind::Node => {
-                        asset_core::infrastructure::extensions::RuntimeProgramKind::Node
+                        asset_core::extensions::RuntimeProgramKind::Node
                     }
                     ConversationAdapterRuntimeKind::Python => {
-                        asset_core::infrastructure::extensions::RuntimeProgramKind::Python
+                        asset_core::extensions::RuntimeProgramKind::Python
                     }
                     ConversationAdapterRuntimeKind::Bash => {
-                        asset_core::infrastructure::extensions::RuntimeProgramKind::Bash
+                        asset_core::extensions::RuntimeProgramKind::Bash
                     }
                     ConversationAdapterRuntimeKind::Executable => {
-                        asset_core::infrastructure::extensions::RuntimeProgramKind::Executable
+                        asset_core::extensions::RuntimeProgramKind::Executable
                     }
                 },
                 runtime.entry.clone(),
@@ -98,13 +96,13 @@ impl ConversationAdapterManifest {
                 runtime.version.clone(),
             ),
             None => (
-                asset_core::infrastructure::extensions::RuntimeProgramKind::Executable,
+                asset_core::extensions::RuntimeProgramKind::Executable,
                 self.command.first().cloned().unwrap_or_default(),
                 self.command.iter().skip(1).cloned().collect(),
                 None,
             ),
         };
-        asset_core::infrastructure::extensions::ProcessInvocation {
+        asset_core::extensions::ProcessInvocation {
             kind,
             entry,
             args,
@@ -115,14 +113,14 @@ impl ConversationAdapterManifest {
         }
     }
 
-    pub fn availability_probe(&self) -> asset_core::infrastructure::extensions::ProbeSpec {
-        asset_core::infrastructure::extensions::ProbeSpec {
+    pub fn availability_probe(&self) -> asset_core::extensions::ProbeSpec {
+        asset_core::extensions::ProbeSpec {
             program: None,
             args: vec!["--version".to_string()],
             env: Vec::new(),
             timeout: std::time::Duration::from_millis(DEFAULT_PROBE_TIMEOUT_MS),
             output_limit: DEFAULT_MAX_CONTROL_LINE_BYTES,
-            kind: asset_core::infrastructure::extensions::ProbeKind::Availability,
+            kind: asset_core::extensions::ProbeKind::Availability,
         }
     }
 }

@@ -18,7 +18,7 @@
 //! `SQLITE_OPEN_READ_ONLY` is a compile-time guarantee that this channel can never
 //! mutate the database, and the host only ever runs single primary-key reads.
 
-use crate::backend::domain::{StateDomain, StateRevisions};
+use asset_core::contracts::{StateDomain, StateRevisions};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use std::time::Duration;

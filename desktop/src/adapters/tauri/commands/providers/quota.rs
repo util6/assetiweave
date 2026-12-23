@@ -18,15 +18,15 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::tasks::{
+use agent_providers::UsageRefreshTrigger;
+use agent_providers::{ProviderInstanceId, ProviderService, UsageRefreshReport, UsageSource};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{
     stages, task_context::TaskContext, InfraError, InfraResult, PipelineDescriptor, TaskKind,
     TaskOutput, TaskSpec,
 };
-use agent_providers::UsageRefreshTrigger;
-use agent_providers::{ProviderInstanceId, ProviderService, UsageRefreshReport, UsageSource};
 
 use super::check::task_view_from_handle;
 

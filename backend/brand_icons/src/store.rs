@@ -8,8 +8,8 @@ use crate::domain::{
     merge_brand_icon, normalize_brand_key, BrandIconCatalogEntry, BrandIconOverride,
     BrandIconRegistryView, BrandIconSource,
 };
-use asset_core::domain::StateDomain;
-use asset_core::store::{bump_state_revision_sqlx, StoreError, StoreResult};
+use asset_core::contracts::StateDomain;
+use asset_core::db::{bump_state_revision_sqlx, StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row, SqlitePool};
 
@@ -155,7 +155,7 @@ pub async fn upsert_brand_icon_override_sqlx(
     row: &BrandIconOverride,
 ) -> StoreResult<bool> {
     let brand_key = normalize_brand_key(&row.brand_key);
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let existing = sqlx::query(SELECT_OVERRIDE_ONE)
         .bind(&brand_key)
         .fetch_optional(&mut *tx)
@@ -192,7 +192,7 @@ pub async fn delete_brand_icon_override_sqlx(
     brand_key: &str,
 ) -> StoreResult<bool> {
     let brand_key = normalize_brand_key(brand_key);
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let result = sqlx::query(DELETE_OVERRIDE)
         .bind(&brand_key)
         .execute(&mut *tx)
@@ -220,7 +220,7 @@ pub async fn upsert_brand_icon_catalog_batch_sqlx(
     if entries.is_empty() {
         return Ok(0);
     }
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let mut written = 0usize;
     let now = Utc::now().to_rfc3339();
     for entry in entries {
@@ -283,7 +283,7 @@ pub async fn apply_brand_icon_legacy_migration_sqlx(
     pool: &SqlitePool,
     overrides: &[BrandIconOverride],
 ) -> StoreResult<usize> {
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let already_done = sqlx::query_scalar::<_, i64>(
         "SELECT 1 FROM brand_icon_migrations WHERE id = 'default' LIMIT 1",
     )

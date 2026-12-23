@@ -20,9 +20,7 @@ use plugin_manager::{ArtifactProgress, ProgressReporter};
 
 use crate::domain::ConversationAdapterPackageChangeAction;
 use crate::service::prelude::*;
-use asset_core::infrastructure::tasks::{
-    stages, TaskContext, TaskHandle, TaskKind, TaskOutput, TaskSpec,
-};
+use asset_core::tasks::{stages, TaskContext, TaskHandle, TaskKind, TaskOutput, TaskSpec};
 
 /// 图片/task 中心的进度刷新节流窗口（ADR-0017 要求 150ms）。
 pub(crate) const PROGRESS_THROTTLE: Duration = Duration::from_millis(150);
@@ -65,7 +63,7 @@ impl ConversationsService {
                 "conversation adapter package change requires a package id".to_string(),
             ));
         }
-        let pipeline = asset_core::infrastructure::tasks::PipelineDescriptor::builder()
+        let pipeline = asset_core::tasks::PipelineDescriptor::builder()
             .stage(stages::PLUGIN_DOWNLOAD, "获取并安装插件制品")
             .stage(stages::PLUGIN_VERIFY, "校验已安装插件")
             .stage(stages::PLUGIN_CLEANUP, "清理插件暂存")
@@ -96,7 +94,7 @@ impl ConversationsService {
             .spawn_pipeline_task(spec, move |cx| async move {
                 let result = run_package_pipeline(&service, &params, action, &cx)
                     .await
-                    .map_err(asset_core::infrastructure::error::InfraError::external)?;
+                    .map_err(asset_core::contracts::infra_error::InfraError::external)?;
                 let summary = match action {
                     ConversationAdapterPackageChangeAction::Update => {
                         format!("对话适配器 {package_id} 升级完成")

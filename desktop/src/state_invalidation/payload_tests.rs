@@ -1,5 +1,5 @@
 use super::{StateInvalidatedPayload, STATE_INVALIDATED_EVENT};
-use crate::backend::domain::StateDomain;
+use asset_core::contracts::StateDomain;
 
 #[test]
 fn event_name_never_collides_with_the_task_track() {

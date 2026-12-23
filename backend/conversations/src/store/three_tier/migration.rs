@@ -25,8 +25,8 @@ use crate::domain::stream_id::{
 use crate::domain::triad::{TriadPart, TurnProcess};
 use crate::domain::{ConversationRecordKind, ConversationTurn, TurnUsage};
 use crate::store::snapshot::{fold_part_attrs_paths, fold_turn_process_paths, PreparedTurn};
-use asset_core::store::database::{begin_immediate, table_exists};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::database::{begin_immediate, table_exists};
+use asset_core::db::{StoreError, StoreResult};
 
 const MIGRATION_VERSION_492: i64 = 20261221000001;
 const SESSION_CHUNK_SIZE: usize = 100;
@@ -133,7 +133,7 @@ pub(crate) async fn maybe_create_pre_492_backup(
     Ok(Some(backup_path))
 }
 
-pub use asset_core::store::SourceIdRebindHook;
+pub use asset_core::db::SourceIdRebindHook;
 
 struct LegacySessionMeta {
     old_id: String,
@@ -220,9 +220,9 @@ pub(crate) async fn converge_legacy_conversation_tables(
     }
     normalize_polluted_tombstones(&mut tx, &polluted_sources).await?;
     drop_legacy_staging_tables(&mut tx).await?;
-    asset_core::store::bump_state_revision_sqlx(
+    asset_core::db::bump_state_revision_sqlx(
         &mut tx,
-        asset_core::domain::StateDomain::Conversations,
+        asset_core::contracts::StateDomain::Conversations,
     )
     .await?;
     tx.commit().await.map_err(StoreError::external)?;

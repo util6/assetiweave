@@ -59,14 +59,30 @@ test("forbidden direct dependency is rejected while non-listed dependencies pass
     {
       reservedCrateNames: ["core"],
       forbiddenDirectDeps: {
-        cli: ["sqlx", "brand_icons"],
+        cli: ["brand_icons"],
         asset_core: ["zstd"],
       },
+      productionOnlyForbiddenDeps: { cli: ["sqlx"] },
     },
   );
-  assert.equal(report.violations.length, 1);
-  assert.equal(report.violations[0].rule, "forbidden-direct-dep");
-  assert.equal(report.violations[0].crate, "cli");
-  assert.equal(report.violations[0].dependency, "sqlx");
-  assert.equal(report.violations[0].kind, "dev");
+  assert.equal(report.violations.length, 0);
+
+  const prodViolation = evaluateWorkspaceDepPolicy(
+    {
+      packages: [
+        {
+          name: "cli",
+          dependencies: [{ name: "sqlx", kind: null }],
+        },
+      ],
+    },
+    {
+      reservedCrateNames: ["core"],
+      forbiddenDirectDeps: {},
+      productionOnlyForbiddenDeps: { cli: ["sqlx"] },
+    },
+  );
+  assert.equal(prodViolation.violations.length, 1);
+  assert.equal(prodViolation.violations[0].dependency, "sqlx");
+  assert.equal(prodViolation.violations[0].kind, "normal");
 });

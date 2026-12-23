@@ -25,16 +25,15 @@ pub use catalog::params::*;
 #[allow(unused_imports)]
 pub use mounting::params::*;
 
-pub use asset_core::application::*;
-#[allow(ambiguous_glob_reexports)]
+pub use asset_core::contracts::*;
+pub mod memory {
+    pub use asset_core::contracts::generation_skill;
+}
 #[allow(unused_imports)]
 pub use catalog::*;
-#[allow(ambiguous_glob_reexports)]
 #[allow(unused_imports)]
 pub use default_data::*;
-#[allow(ambiguous_glob_reexports)]
 #[allow(unused_imports)]
 pub use defaults::*;
-#[allow(ambiguous_glob_reexports)]
 #[allow(unused_imports)]
 pub use mounting::*;

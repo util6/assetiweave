@@ -1,18 +1,18 @@
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
+use serde_json::Value;
 
 impl AppService {
     pub async fn save_app_settings(
         &self,
         settings: Value,
-    ) -> AppResult<asset_core::infrastructure::app_settings::AppSettingsFile> {
+    ) -> AppResult<asset_core::runtime::app_settings::AppSettingsFile> {
         self.validate_ai_business_bindings(&settings)?;
         self.validate_memory_settings(&settings).await?;
         let home = self.runtime.config().home_dir.clone();
         // #345: a settings save bumps the `settings` revision in the
         // same transaction as the persisted document.
-        let file = asset_core::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
+        let file = asset_core::runtime::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
             self.db.pool(),
             settings,
             Some(&home),

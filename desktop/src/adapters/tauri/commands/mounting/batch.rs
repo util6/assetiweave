@@ -3,8 +3,9 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::BatchMountTaskSnapshot;
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use serde_json::Value;
 
 pub(crate) const BATCH_MOUNT_TASK_UPDATED_EVENT: &str = "batch-mount-task-updated";
 
@@ -63,17 +64,17 @@ pub(crate) fn start_batch_mount(
         ));
     }
     let workflow_input = match mode.as_str() {
-        "explicit" => crate::backend::application::BatchMountWorkflowInput::Explicit {
+        "explicit" => asset_service::skills::BatchMountWorkflowInput::Explicit {
             asset_ids: asset_ids.clone(),
             profile_id: profile_id.clone(),
             enabled: enabled.unwrap_or(true),
         },
-        "group" => crate::backend::application::BatchMountWorkflowInput::Group {
+        "group" => asset_service::skills::BatchMountWorkflowInput::Group {
             group_id: group_id.clone().unwrap_or_default(),
             profile_id: profile_id.clone(),
             enabled: enabled.unwrap_or(true),
         },
-        "exclusive" => crate::backend::application::BatchMountWorkflowInput::Exclusive {
+        "exclusive" => asset_service::skills::BatchMountWorkflowInput::Exclusive {
             group_ids: group_ids.clone(),
             profile_id: profile_id.clone(),
         },

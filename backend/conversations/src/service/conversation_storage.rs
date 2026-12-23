@@ -1,7 +1,7 @@
 use crate::domain::{
     ConversationAdapter, ConversationAdapterPackage, ConversationAdapterPackageVersion,
 };
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
 use sqlx::SqlitePool;
 
 pub async fn list_adapters(pool: &SqlitePool) -> AppResult<Vec<ConversationAdapter>> {

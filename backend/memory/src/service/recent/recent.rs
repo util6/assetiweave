@@ -88,7 +88,7 @@ impl MemoryService {
         };
         let now_text = now.to_rfc3339();
         let internal_agent_workspace =
-            asset_core::infrastructure::agent_execution::agent_execution_workspace_root(
+            agent_engine::infrastructure::agent_execution::agent_execution_workspace_root(
                 self.kernel.db_path(),
             );
         let records = conversations::list_recent_conversation_sessions_sqlx(
@@ -187,4 +187,4 @@ fn compare_activity_desc(
         .cmp(&left.last_activity_at)
         .then_with(|| left.session.id.cmp(&right.session.id))
 }
-pub use asset_core::infrastructure::project_path::resolve_project_directory;
+pub use asset_core::host::project_path::resolve_project_directory;

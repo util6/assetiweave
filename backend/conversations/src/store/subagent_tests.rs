@@ -8,7 +8,7 @@ use crate::store::conversation_repo::{
     import_conversation_sessions_with_control_sqlx, upsert_conversation_adapter_sqlx,
     upsert_conversation_stream_sqlx,
 };
-use asset_core::store::Database;
+use asset_core::db::Database;
 use uuid::Uuid;
 
 #[test]

@@ -13,7 +13,7 @@ use super::conversation_plugin_enablement::{
     adapter_manifest_unavailable_reason, PluginEnablement,
 };
 use crate::domain::ConversationAdapter;
-use asset_core::infrastructure::tasks::{TaskOutcome, TaskRuntime};
+use asset_core::tasks::{TaskOutcome, TaskRuntime};
 use serde_json::{json, Value};
 
 /// Machine-readable outcome of one conversation sync run (#349).

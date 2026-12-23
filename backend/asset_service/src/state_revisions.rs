@@ -1,6 +1,6 @@
 use crate::AppService;
-use asset_core::application::AppResult;
-use asset_core::application::StateRevisionsView;
+use asset_core::contracts::AppResult;
+use asset_core::contracts::StateRevisionsView;
 
 impl AppService {
     /// Read all five domain revisions (#345 / T13, #438 / T05).
@@ -9,7 +9,7 @@ impl AppService {
     /// This is the doorbell payload other processes poll — never a business
     /// table scan.
     pub async fn state_revisions(&self) -> AppResult<StateRevisionsView> {
-        let snapshot = asset_core::store::load_state_revisions_sqlx(self.db.pool()).await?;
+        let snapshot = asset_core::db::load_state_revisions_sqlx(self.db.pool()).await?;
         Ok(StateRevisionsView {
             revisions: snapshot
                 .entries()

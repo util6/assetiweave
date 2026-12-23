@@ -141,6 +141,7 @@ dependencies = [
  "agent_contracts",
  "anyhow",
  "arc-swap",
+ "asset_core",
  "async-trait",
  "chrono",
  "dirs 6.0.0",
@@ -320,12 +321,9 @@ name = "asset_core"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
- "agent_engine",
- "agent_providers",
  "anyhow",
  "arc-swap",
  "asset_core",
- "asset_service",
  "async-trait",
  "camino",
  "chrono",
@@ -387,6 +385,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "walkdir",
  "web_bridge",
  "workspace-hack",
 ]
@@ -395,6 +394,7 @@ dependencies = [
 name = "assetiweave"
 version = "0.7.0"
 dependencies = [
+ "agent_contracts",
  "agent_engine",
  "agent_providers",
  "asset_core",
@@ -828,6 +828,7 @@ dependencies = [
 name = "brand_icons"
 version = "0.7.0"
 dependencies = [
+ "agent_engine",
  "asset_core",
  "chrono",
  "quick-xml",
@@ -1266,6 +1267,7 @@ name = "conversations"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
+ "agent_engine",
  "asset_core",
  "async-trait",
  "chrono",
@@ -3534,6 +3536,7 @@ name = "memory"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
+ "agent_engine",
  "asset_core",
  "asset_service",
  "async-trait",
@@ -5393,6 +5396,7 @@ dependencies = [
 name = "skills"
 version = "0.7.0"
 dependencies = [
+ "agent_engine",
  "asset_core",
  "async-trait",
  "camino",
@@ -7336,6 +7340,7 @@ name = "web_bridge"
 version = "0.7.0"
 dependencies = [
  "accounts",
+ "agent_engine",
  "asset_core",
  "async-trait",
  "axum",
@@ -8128,7 +8133,9 @@ dependencies = [
  "phf 0.13.1",
  "phf_shared 0.13.1",
  "proc-macro2",
+ "regex",
  "regex-automata",
+ "regex-syntax",
  "reqwest",
  "rustix",
  "rustls",

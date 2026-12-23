@@ -76,7 +76,7 @@ pub fn find_developer_conversation_adapter_root(start: &Path) -> AppResult<PathB
 /// This replaces the `ancestors()` probe whenever `--source-dir` is given, which
 /// is what makes the flag usable from an arbitrary working directory.
 pub fn resolve_explicit_adapter_root(source_dir: &str) -> AppResult<PathBuf> {
-    let path = asset_core::infrastructure::path_utils::expand_path(source_dir)?;
+    let path = asset_core::host::path_utils::expand_path(source_dir)?;
     if !path.is_dir() {
         return Err(AppError::Validation(format!(
             "conversation adapter source directory was not found: {}",
@@ -319,9 +319,7 @@ pub async fn prepare_workspace_promotion(
         .and_then(|package| Version::parse(package.version.trim()).ok());
     let active_snapshot_dir = active_package
         .as_ref()
-        .and_then(|package| {
-            asset_core::infrastructure::path_utils::expand_path(&package.install_dir).ok()
-        })
+        .and_then(|package| asset_core::host::path_utils::expand_path(&package.install_dir).ok())
         .filter(|path| path.is_dir());
 
     let preflight = service
@@ -345,7 +343,7 @@ pub async fn prepare_workspace_promotion(
         }
         None => {
             let path = managed_staging_dir(managed_root, &package_id)?;
-            asset_core::infrastructure::filesystem::copy_dir(&candidate.source_dir, &path)?;
+            asset_core::host::filesystem::copy_dir(&candidate.source_dir, &path)?;
             StagedWorkspace::adopt(path)
         }
     };

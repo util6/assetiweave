@@ -1,9 +1,9 @@
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::system::task_view::{
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::{
     TaskCancelParams, TaskClearParams, TaskGetParams, TaskListParams, TaskView,
 };
-use asset_core::infrastructure::tasks::{CancelOutcome, TaskFilter};
+use asset_core::tasks::{CancelOutcome, TaskFilter};
 
 impl AppService {
     pub fn list_public_tasks(&self, params: TaskListParams) -> AppResult<Vec<TaskView>> {

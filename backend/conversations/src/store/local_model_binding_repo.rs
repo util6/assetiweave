@@ -1,4 +1,4 @@
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
 
@@ -200,7 +200,7 @@ pub async fn upsert_auto_bindings_sqlx(
     };
 
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let mut written = 0usize;
     for chunk in entries.chunks(AUTO_BINDING_BATCH_SIZE) {
         for entry in chunk {

@@ -311,10 +311,10 @@ impl SkillsService {
     }
 
     async fn persist_generation_skill_settings(&self, settings: Value) -> AppResult<()> {
-        asset_core::application::system::validation::validate_ai_business_bindings(&settings)?;
+        asset_core::contracts::settings_validation::validate_ai_business_bindings(&settings)?;
         if let Some(memory_val) = settings.get("memory") {
             if let Ok(memory_settings) = serde_json::from_value::<
-                asset_core::infrastructure::app_settings::MemorySettings,
+                asset_core::runtime::app_settings::MemorySettings,
             >(memory_val.clone())
             {
                 memory_settings.validate_schedule()?;
@@ -322,7 +322,7 @@ impl SkillsService {
         }
         let home = self.kernel.config().home_dir.clone();
         let file =
-            asset_core::application::system::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
+            asset_core::runtime::settings_persistence::save_app_settings_with_revision_and_home_sqlx(
                 self.kernel.pool(),
                 settings,
                 Some(&home),

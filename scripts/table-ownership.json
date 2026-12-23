@@ -2,9 +2,9 @@
   "schema_version": 1,
   "description": "AssetIWeave SQLite 表归属矩阵（ADR-0029 / #501）：57 张常驻存活表 + 6 张启动期删除过渡表。Expand 期用 allowed_paths_in_asset_core 精准登记尚未迁出 asset_core 的合法写入路径；T07–T13 每迁出一个纵切 crate 即清空对应表的 allowed_paths_in_asset_core。",
   "bootstrap_migration_allowlist": [
-    "backend/asset_core/src/store/database.rs",
-    "backend/asset_core/src/store/path_convergence.rs",
-    "backend/asset_core/src/infrastructure/runtime/storage_migration.rs"
+    "backend/asset_core/src/db/database.rs",
+    "backend/asset_core/src/db/path_convergence.rs",
+    "backend/asset_core/src/runtime/storage_migration.rs"
   ],
   "temp_tables": [
     "temp._merge_plan_conv",
@@ -14,38 +14,38 @@
     "app_settings": {
       "owner_crate": "asset_core",
       "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/system/settings_repo.rs",
-        "backend/asset_core/src/store/path_convergence.rs"
+        "backend/asset_core/src/db/settings_repo.rs",
+        "backend/asset_core/src/db/path_convergence.rs"
       ],
-      "notes": "仅 store/system/settings_repo.rs 及启动收敛 marker（path_convergence，同时命中 bootstrap 白名单）可写。"
+      "notes": "仅 db/settings_repo.rs 及启动收敛 marker（db/path_convergence.rs，同时命中 bootstrap 白名单）可写。"
     },
     "state_revisions": {
       "owner_crate": "asset_core",
       "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/state_revisions.rs"
+        "backend/asset_core/src/db/state_revisions.rs"
       ],
-      "notes": "仅 store/state_revisions.rs 可写；写声明必须在同一事务内推进对应域修订。"
+      "notes": "仅 db/state_revisions.rs 可写；写声明必须在同一事务内推进对应域修订。"
     },
     "plugin_enablements": {
       "owner_crate": "asset_core",
       "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/plugin_enablements.rs"
+        "backend/asset_core/src/db/plugin_enablements.rs"
       ],
-      "notes": "ADR-0025 用户级插件启用唯一声明式真相源，仅 store/plugin_enablements.rs 可写。"
+      "notes": "ADR-0025 用户级插件启用唯一声明式真相源，仅 db/plugin_enablements.rs 可写。"
     },
     "domain_event_outbox": {
       "owner_crate": "asset_core",
       "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/system/outbox_repo.rs"
+        "backend/asset_core/src/events/outbox_repo.rs"
       ],
-      "notes": "领域事件 outbox 仅 store/system/outbox_repo.rs 可写。"
+      "notes": "领域事件 outbox 仅 events/outbox_repo.rs 可写。"
     },
     "domain_event_consumer_offsets": {
       "owner_crate": "asset_core",
       "allowed_paths_in_asset_core": [
-        "backend/asset_core/src/store/system/consumer_offset_repo.rs"
+        "backend/asset_core/src/events/consumer_offset_repo.rs"
       ],
-      "notes": "T04 收敛前若 consumer_offset_repo 未落地不得回退到 conversations 写入；目前仅 store/system/consumer_offset_repo.rs。"
+      "notes": "T04 收敛后仅 events/consumer_offset_repo.rs 可写。"
     },
     "navigation_state": {
       "owner_crate": "asset_service",

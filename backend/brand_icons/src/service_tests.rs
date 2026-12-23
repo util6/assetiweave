@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain::BrandIconSource;
 use crate::test_support::AppService;
-use asset_core::domain::StateDomain;
+use asset_core::contracts::StateDomain;
 use std::fs;
 use uuid::Uuid;
 

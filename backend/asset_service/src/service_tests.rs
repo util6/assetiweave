@@ -1,7 +1,5 @@
 use crate::AppService;
-use asset_core::infrastructure::tasks::{
-    stages, TaskAdmission, TaskKind, TaskOutput, TaskSpec, TaskState,
-};
+use asset_core::tasks::{stages, TaskAdmission, TaskKind, TaskOutput, TaskSpec, TaskState};
 
 #[tokio::test]
 async fn test_execute_task_direct_admission_fast_path() {
@@ -21,7 +19,7 @@ async fn test_execute_task_direct_admission_fast_path() {
             let stage = cx.enter_stage(stages::DISCOVER);
             stage.progress(1, Some(10), Some("测试进度".to_string()));
             cx.check_cancellation()
-                .map_err(asset_core::infrastructure::InfraError::external)?;
+                .map_err(asset_core::contracts::InfraError::external)?;
             Ok(TaskOutput::new(42usize))
         })
         .await

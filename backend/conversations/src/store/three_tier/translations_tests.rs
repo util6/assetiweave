@@ -15,7 +15,7 @@ use crate::store::web_record_repo::{
     import_web_record_sessions_sqlx, list_web_record_sessions_sqlx,
     load_web_record_session_detail_sqlx,
 };
-use asset_core::store::database_pool::{open_migrated_database, DatabasePoolProfile};
+use asset_core::db::database_pool::{open_migrated_database, DatabasePoolProfile};
 
 fn adapter(id: &str) -> ConversationAdapter {
     ConversationAdapter {

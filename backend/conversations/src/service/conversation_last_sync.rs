@@ -9,7 +9,7 @@
 use super::conversation_sync_contract::is_web_record_adapter;
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 
 impl ConversationsService {
     /// 当前作用域内最近一次**成功**同步完成时间（`RFC3339` 文本；无记录为 `None`）。

@@ -10,7 +10,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::ConversationSyncParams,
+        asset_service::conversations::ConversationSyncParams,
         ServiceAsync => |service, params| service.sync_conversations(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
@@ -28,7 +28,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationDataAuditParams,
+        asset_service::conversations::ConversationDataAuditParams,
         ServiceAsync => |service, params| service.audit_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
@@ -44,7 +44,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::ConversationDataRepairParams,
+        asset_service::conversations::ConversationDataRepairParams,
         ServiceAsync => |service, params| service.repair_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
@@ -62,7 +62,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::ConversationDataRollbackParams,
+        asset_service::conversations::ConversationDataRollbackParams,
         ServiceAsync => |service, params| service.rollback_conversation_data(params).await,
         &[
             param!("backup_path", "Verified database backup path", ["backupPath"]),
@@ -78,7 +78,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationSessionListParams,
+        asset_service::conversations::ConversationSessionListParams,
         ServiceAsync => |service, params| service.list_conversation_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -96,7 +96,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::conversations::ConversationCommandProjectionParams,
+        asset_service::conversations::ConversationCommandProjectionParams,
         ServiceAsync => |service, params| service.project_conversation_command_parts(params).await,
         &[
             param!("adapter_id", "Source conversation adapter identifier", ["adapterId"]),
@@ -111,7 +111,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationSessionGetParams,
+        asset_service::conversations::ConversationSessionGetParams,
         ServiceAsync => |service, params| service.get_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
@@ -126,7 +126,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationSessionOutlineParams,
+        asset_service::conversations::ConversationSessionOutlineParams,
         ServiceAsync => |service, params| service.get_conversation_session_outline(params).await,
         &[param!("id", "Session, question, turn, or card identifier", ["anyId"])],
         Some("aiwc conversation session outline <any-id>")
@@ -138,7 +138,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::ConversationSessionExportParams,
+        asset_service::conversations::ConversationSessionExportParams,
         ServiceAsync => |service, params| service.export_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
@@ -169,7 +169,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         true,
-        crate::backend::application::ConversationSessionGetParams,
+        asset_service::conversations::ConversationSessionGetParams,
         ServiceAsync => |service, params| service.replay_conversation_session_projection(&params.session_id).await,
         &[param!("session_id", "Session identifier", ["sessionId"])],
         None
@@ -181,7 +181,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationSessionListParams,
+        asset_service::conversations::ConversationSessionListParams,
         ServiceAsync => |service, params| service.list_web_record_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -199,7 +199,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationSessionGetParams,
+        asset_service::conversations::ConversationSessionGetParams,
         ServiceAsync => |service, params| service.get_web_record_session(params).await,
         &[param!("session_id", "Web record identifier", ["sessionId"])],
         Some("aiwc conversation web-record get <record-id>")
@@ -211,7 +211,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::ConversationSessionExportParams,
+        asset_service::conversations::ConversationSessionExportParams,
         ServiceAsync => |service, params| service.export_web_record_session(params).await,
         &[
             param!("session_id", "Web record identifier", ["sessionId"]),
@@ -242,7 +242,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationTurnListParams,
+        asset_service::conversations::ConversationTurnListParams,
         ServiceAsync => |service, params| service.list_conversation_turns(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
@@ -259,7 +259,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationTurnGetParams,
+        asset_service::conversations::ConversationTurnGetParams,
         ServiceAsync => |service, params| service.get_conversation_turn(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         Some("aiwc conversation outline <turn-id>")
@@ -271,7 +271,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationBlockListParams,
+        asset_service::conversations::ConversationBlockListParams,
         ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         Some("aiwc conversation block list <question-id>")
@@ -283,7 +283,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationBlockGetParams,
+        asset_service::conversations::ConversationBlockGetParams,
         ServiceAsync => |service, params| service.get_conversation_block(params).await,
         &[param!("block_id", "Block identifier", ["blockId"])],
         Some("aiwc conversation block get <block-id>")
@@ -295,7 +295,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::conversations::card_translation::ConversationTranslationRequest,
+        asset_service::conversations::card_translation::ConversationTranslationRequest,
         ServiceAsync => |service, params| service.translate_conversation_card(params).await,
         &[
             param!("provider", "Translation provider family"),
@@ -310,7 +310,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationSyncParams,
+        asset_service::conversations::ConversationSyncParams,
         ServiceAsync => |service, params| service.sync_conversations(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
@@ -328,7 +328,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationDataAuditParams,
+        asset_service::conversations::ConversationDataAuditParams,
         ServiceAsync => |service, params| service.audit_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
@@ -344,7 +344,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::ConversationDataRepairParams,
+        asset_service::conversations::ConversationDataRepairParams,
         ServiceAsync => |service, params| service.repair_conversation_data(params).await,
         &[
             param!("source_id", "Optional source identifier", ["sourceId"]),
@@ -362,7 +362,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::ConversationDataRollbackParams,
+        asset_service::conversations::ConversationDataRollbackParams,
         ServiceAsync => |service, params| service.rollback_conversation_data(params).await,
         &[
             param!("backup_path", "Verified database backup path", ["backupPath"]),
@@ -378,7 +378,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationSessionListParams,
+        asset_service::conversations::ConversationSessionListParams,
         ServiceAsync => |service, params| service.list_conversation_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -396,7 +396,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::conversations::ConversationCommandProjectionParams,
+        asset_service::conversations::ConversationCommandProjectionParams,
         ServiceAsync => |service, params| service.project_conversation_command_parts(params).await,
         &[
             param!("adapter_id", "Source conversation adapter identifier", ["adapterId"]),
@@ -411,7 +411,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationSessionGetParams,
+        asset_service::conversations::ConversationSessionGetParams,
         ServiceAsync => |service, params| service.get_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
@@ -426,7 +426,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationSessionOutlineParams,
+        asset_service::conversations::ConversationSessionOutlineParams,
         ServiceAsync => |service, params| service.get_conversation_session_outline(params).await,
         &[param!("id", "Session, question, turn, or card identifier", ["anyId"])],
         None
@@ -438,7 +438,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationSessionExportParams,
+        asset_service::conversations::ConversationSessionExportParams,
         ServiceAsync => |service, params| service.export_conversation_session(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
@@ -469,7 +469,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationSessionListParams,
+        asset_service::conversations::ConversationSessionListParams,
         ServiceAsync => |service, params| service.list_web_record_sessions(params).await,
         &[
             param!("adapter_id", "Optional adapter filter", ["adapterId"]),
@@ -487,7 +487,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationSessionGetParams,
+        asset_service::conversations::ConversationSessionGetParams,
         ServiceAsync => |service, params| service.get_web_record_session(params).await,
         &[param!("session_id", "Web record identifier", ["sessionId"])],
         None
@@ -499,7 +499,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationSessionExportParams,
+        asset_service::conversations::ConversationSessionExportParams,
         ServiceAsync => |service, params| service.export_web_record_session(params).await,
         &[
             param!("session_id", "Web record identifier", ["sessionId"]),
@@ -530,7 +530,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationTurnListParams,
+        asset_service::conversations::ConversationTurnListParams,
         ServiceAsync => |service, params| service.list_conversation_turns(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
@@ -547,7 +547,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationTurnGetParams,
+        asset_service::conversations::ConversationTurnGetParams,
         ServiceAsync => |service, params| service.get_conversation_turn(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         None
@@ -559,7 +559,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationBlockListParams,
+        asset_service::conversations::ConversationBlockListParams,
         ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         None
@@ -571,7 +571,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationBlockGetParams,
+        asset_service::conversations::ConversationBlockGetParams,
         ServiceAsync => |service, params| service.get_conversation_block(params).await,
         &[param!("block_id", "Block identifier", ["blockId"])],
         None

@@ -152,7 +152,7 @@ pub async fn stamp_conversation_sync_contract_sqlx(
     stream: ConversationStreamRef<'_>,
     contract: ConversationSyncContract<'_>,
 ) -> StoreResult<()> {
-    let mut tx = asset_core::store::begin_immediate(pool)
+    let mut tx = asset_core::db::begin_immediate(pool)
         .await
         .map_err(StoreError::external)?;
     stamp_conversation_sync_contract_sqlx_tx(&mut tx, stream, contract).await?;

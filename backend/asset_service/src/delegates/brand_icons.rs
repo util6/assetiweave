@@ -4,10 +4,10 @@ use crate::brand_icons::{
     SetBrandIconOverrideParams,
 };
 use crate::AppService;
-use asset_core::application::system::TaskView;
-use asset_core::application::AppResult;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::task_view::TaskView;
 #[cfg(test)]
-use asset_core::infrastructure::tasks::TaskHandle;
+use asset_core::tasks::TaskHandle;
 #[cfg(test)]
 use serde_json::Value;
 

@@ -1,4 +1,4 @@
-use asset_core::store::StoreResult;
+use asset_core::db::StoreResult;
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
 
@@ -46,7 +46,7 @@ pub async fn set_pricing_metadata_with_revision_sqlx(
     value: &str,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO model_pricing_metadata (key, value, updated_at)
@@ -61,12 +61,12 @@ pub async fn set_pricing_metadata_with_revision_sqlx(
     .bind(&now)
     .execute(&mut *tx)
     .await?;
-    asset_core::store::bump_state_revision_sqlx(&mut tx, asset_core::domain::StateDomain::Settings)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Settings)
         .await
-        .map_err(asset_core::store::StoreError::external)?;
+        .map_err(asset_core::db::StoreError::external)?;
     tx.commit()
         .await
-        .map_err(asset_core::store::StoreError::external)
+        .map_err(asset_core::db::StoreError::external)
 }
 
 /// Deletes a pricing metadata entry and bumps `StateDomain::Settings` in the same transaction.
@@ -74,17 +74,17 @@ pub async fn delete_pricing_metadata_with_revision_sqlx(
     pool: &SqlitePool,
     key: &str,
 ) -> StoreResult<()> {
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     sqlx::query("DELETE FROM model_pricing_metadata WHERE key = ?")
         .bind(key)
         .execute(&mut *tx)
         .await?;
-    asset_core::store::bump_state_revision_sqlx(&mut tx, asset_core::domain::StateDomain::Settings)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Settings)
         .await
-        .map_err(asset_core::store::StoreError::external)?;
+        .map_err(asset_core::db::StoreError::external)?;
     tx.commit()
         .await
-        .map_err(asset_core::store::StoreError::external)
+        .map_err(asset_core::db::StoreError::external)
 }
 
 /// Reads the active USD→CNY rate, falling back to the bundled default.

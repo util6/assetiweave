@@ -449,9 +449,9 @@ async fn latest_prompt_preview_caps_at_160_chars() {
         "assetiweave-prompt-preview-160-{}.db",
         uuid::Uuid::new_v4()
     ));
-    let db = asset_core::store::database_pool::open_migrated_database(
+    let db = asset_core::db::database_pool::open_migrated_database(
         &db_path,
-        asset_core::store::database_pool::DatabasePoolProfile::ResidentHost,
+        asset_core::db::database_pool::DatabasePoolProfile::ResidentHost,
     )
     .await
     .expect("open db");

@@ -316,10 +316,9 @@ impl ConversationsService {
     pub fn start_conversation_content_search_task(
         &self,
         params: ConversationSearchParams,
-    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<ConversationSearchTaskSummary>>
-    {
-        use asset_core::infrastructure::error::InfraError;
-        use asset_core::infrastructure::tasks;
+    ) -> AppResult<asset_core::tasks::TaskHandle<ConversationSearchTaskSummary>> {
+        use asset_core::contracts::infra_error::InfraError;
+        use asset_core::tasks;
 
         let trimmed_query = params.query.trim().to_string();
         if trimmed_query.is_empty() {

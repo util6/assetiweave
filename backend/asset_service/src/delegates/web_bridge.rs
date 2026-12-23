@@ -5,9 +5,9 @@ use crate::web_bridge::{
     WebCompanionSyncResult,
 };
 use crate::AppService;
-use asset_core::application::system::TaskView;
-use asset_core::application::AppResult;
-use asset_core::infrastructure::tasks::TaskHandle;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::TaskHandle;
 
 impl AppService {
     pub fn local_web_bridge_server_id(&self) -> String {

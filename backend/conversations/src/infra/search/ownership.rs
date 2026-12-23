@@ -15,7 +15,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use asset_core::infrastructure::error::{InfraError, InfraResult};
+use asset_core::contracts::infra_error::{InfraError, InfraResult};
 
 /// 归属标记文件名。
 pub const INDEX_OWNER_MARKER_FILE: &str = "owner.json";

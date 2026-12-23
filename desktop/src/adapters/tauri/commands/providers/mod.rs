@@ -71,7 +71,7 @@ pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
 pub(crate) use verify::verify_provider_instance_model;
 
-use crate::backend::application::{AppError, AppResult as RuntimeAppResult};
+use asset_core::contracts::{AppError, AppResult as RuntimeAppResult};
 
 pub(super) fn parse_instance_id(
     raw: &str,

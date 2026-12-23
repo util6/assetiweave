@@ -9,20 +9,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent_contracts::AgentExecutionPort;
-use asset_core::application::memory::generation_skill::GenerationSkillLibraryPort;
-use asset_core::application::system::settings_persistence::{
+use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
+use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
+use asset_core::contracts::ports::SourceRootLookupPort;
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::db::{open_migrated_database_with_hooks, Database, DatabasePoolProfile};
+use asset_core::host::path_utils::ensure_app_library_dirs_at;
+use asset_core::runtime::app_settings::AppSettingsFile;
+use asset_core::runtime::settings_persistence::{
     load_or_import_app_settings_sqlx, load_or_import_app_settings_with_home_sqlx,
     save_app_settings_with_revision_and_home_sqlx,
 };
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::system::ports::SourceRootLookupPort;
-use asset_core::domain::AppErrorView;
-use asset_core::infrastructure::agent_execution::unconfigured_execution_port;
-use asset_core::infrastructure::app_settings::AppSettingsFile;
-use asset_core::infrastructure::path_utils::ensure_app_library_dirs_at;
-use asset_core::infrastructure::runtime::{AgentsRuntime, KernelRuntime, RuntimeConfig};
-use asset_core::infrastructure::tasks::TaskRuntime;
-use asset_core::store::{open_migrated_database_with_hooks, Database, DatabasePoolProfile};
+use asset_core::runtime::{KernelRuntime, RuntimeConfig};
+use asset_core::tasks::TaskRuntime;
 use conversations::{ConversationsMigrationHook, ConversationsRuntime, ConversationsService};
 use sqlx::SqlitePool;
 
@@ -44,7 +45,7 @@ impl SourceRootLookupPort for TestSourceRootLookupPort {
         )
         .fetch_all(self.kernel.pool())
         .await
-        .map_err(|error| AppError::from(asset_core::store::StoreError::external(error)).view())?;
+        .map_err(|error| AppError::from(asset_core::db::StoreError::external(error)).view())?;
         Ok(roots.into_iter().flatten().collect())
     }
 }

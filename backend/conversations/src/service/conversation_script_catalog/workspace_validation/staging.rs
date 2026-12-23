@@ -29,7 +29,7 @@ impl WorkspaceStage {
     /// 把源包整份复制到暂存目录下的 `<adapter_id>` 子目录并返回其路径。
     pub fn copy_package(&self, source_dir: &Path, adapter_id: &str) -> AppResult<PathBuf> {
         let destination = self.root.join(adapter_id);
-        asset_core::infrastructure::filesystem::copy_dir(source_dir, &destination)?;
+        asset_core::host::filesystem::copy_dir(source_dir, &destination)?;
         Ok(destination)
     }
 }
@@ -112,7 +112,7 @@ pub fn sync_managed_workspace(source_dir: &Path, managed_dir: &Path) -> AppResul
     })?;
     fs::create_dir_all(parent).map_err(AppError::external)?;
     let transfer = parent.join(format!(".workspace-sync-{}", short_uuid_full()));
-    asset_core::infrastructure::filesystem::copy_dir(source_dir, &transfer)?;
+    asset_core::host::filesystem::copy_dir(source_dir, &transfer)?;
     let outcome = super::super::developer_sync::replace_directory(&transfer, managed_dir);
     let _ = fs::remove_dir_all(&transfer);
     outcome

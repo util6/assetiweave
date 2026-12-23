@@ -107,7 +107,7 @@ pub async fn upsert_conversation_adapter_sqlx(
     // through this upsert. Bump `adapters` once per write, in the same
     // transaction, and only when business-visible fields actually moved so
     // idempotent startup seeds and path normalization do not ring the bell.
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let existing = sqlx::query(LOAD_CONVERSATION_ADAPTER_SQL)
         .bind(&adapter.id)
         .fetch_optional(&mut *tx)
@@ -121,7 +121,7 @@ pub async fn upsert_conversation_adapter_sqlx(
         return Ok(());
     }
     upsert_conversation_adapter_with_executor(&mut *tx, adapter).await?;
-    asset_core::store::bump_state_revision_sqlx(&mut tx, asset_core::domain::StateDomain::Adapters)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Adapters)
         .await
         .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)
@@ -185,7 +185,7 @@ pub(super) async fn upsert_conversation_adapter_tx(
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
     upsert_conversation_adapter_with_executor(&mut **tx, adapter).await?;
-    asset_core::store::bump_state_revision_sqlx(tx, asset_core::domain::StateDomain::Adapters)
+    asset_core::db::bump_state_revision_sqlx(tx, asset_core::contracts::StateDomain::Adapters)
         .await
         .map_err(StoreError::external)?;
     Ok(())
@@ -211,7 +211,7 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
         return Ok(());
     }
 
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let deleted = sqlx::query(
         "DELETE FROM conversation_adapters WHERE id = ?1 AND trust_state != 'built_in'",
     )
@@ -222,9 +222,9 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
     .rows_affected();
     // #345: dropping an adapter projection is an `adapters` write.
     if deleted > 0 {
-        asset_core::store::bump_state_revision_sqlx(
+        asset_core::db::bump_state_revision_sqlx(
             &mut tx,
-            asset_core::domain::StateDomain::Adapters,
+            asset_core::contracts::StateDomain::Adapters,
         )
         .await
         .map_err(StoreError::external)?;
@@ -251,7 +251,7 @@ pub async fn delete_conversation_adapter_registration_sqlx(
             "conversation adapter not found: {adapter_id}"
         )));
     }
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     if adapter.is_some() {
         sqlx::query(DELETE_CONVERSATION_ADAPTER_SQL)
             .bind(adapter_id)
@@ -267,7 +267,7 @@ pub async fn delete_conversation_adapter_registration_sqlx(
             .map_err(StoreError::external)?;
     }
     // #345: unregister / uninstall is an `adapters` write.
-    asset_core::store::bump_state_revision_sqlx(&mut tx, asset_core::domain::StateDomain::Adapters)
+    asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Adapters)
         .await
         .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)?;

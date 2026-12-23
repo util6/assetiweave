@@ -7,8 +7,6 @@ pub mod drivers;
 pub mod infrastructure;
 pub mod sandbox;
 
-pub use self as backend;
-
 // 常用顶级再导出
 pub use domain::*;
 pub use infrastructure::{

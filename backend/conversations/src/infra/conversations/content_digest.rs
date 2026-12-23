@@ -20,7 +20,7 @@ use super::official_runtime::{
     common_runtime_dir, PAYLOAD_POLICY_FILE_NAME, SHELL_PROJECTOR_FILE_NAME,
 };
 use crate::domain::ConversationAdapter;
-use asset_core::infrastructure::error::InfraResult;
+use asset_core::contracts::infra_error::InfraResult;
 use std::path::{Path, PathBuf};
 
 /// Only shared runtime libraries imported by adapters participate in the composite

@@ -186,7 +186,8 @@ async fn test_conversation_outline_and_card_get_full_suite() {
     .await
     .expect("load full session id");
 
-    let short_session_id = asset_core::domain::system::conversation_id_fragment(&full_session_id);
+    let short_session_id =
+        asset_core::contracts::id_fragment::conversation_id_fragment(&full_session_id);
 
     // 1. Query outline by full session ID
     let outline_session = service
@@ -243,7 +244,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
 
     // Load full turn 1 ID from database
     let full_turn_id = crate::domain::id::derive_conversation_turn_id(&full_session_id, 0);
-    let short_turn_id = asset_core::domain::system::conversation_id_fragment(&full_turn_id);
+    let short_turn_id = asset_core::contracts::id_fragment::conversation_id_fragment(&full_turn_id);
 
     // 3. Query outline by Turn ID
     let outline_turn = service
@@ -286,7 +287,8 @@ async fn test_conversation_outline_and_card_get_full_suite() {
 
     // Derive full part 2 (cargo test) ID (12-char default card short ID since #491)
     let full_part_id = crate::domain::derive_conversation_part_id(&full_turn_id, 1);
-    let short_part_id = asset_core::domain::system::conversation_card_id_fragment(&full_part_id);
+    let short_part_id =
+        asset_core::contracts::id_fragment::conversation_card_id_fragment(&full_part_id);
     assert_eq!(short_part_id.len(), 12);
 
     // 4. Query outline by Card ID
@@ -636,8 +638,8 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
 
     let parent_id = session_id_by_external_id(pool, tenant_id, "parent-session-outline").await;
     let child_id = session_id_by_external_id(pool, tenant_id, "subagent-explore-1").await;
-    let parent_short = asset_core::domain::system::conversation_id_fragment(&parent_id);
-    let child_short = asset_core::domain::system::conversation_id_fragment(&child_id);
+    let parent_short = asset_core::contracts::id_fragment::conversation_id_fragment(&parent_id);
+    let child_short = asset_core::contracts::id_fragment::conversation_id_fragment(&child_id);
 
     // 1. 父会话大纲：没有伪轮次，activities 末尾带委派段。
     let parent_outline = service

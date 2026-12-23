@@ -186,7 +186,7 @@ test("blocks unfiltered -p asset_core runs for domain-scoped changes and allows 
   withTempGitRepo((dir) => {
     const convFile = path.join(
       dir,
-      "backend/asset_core/src/application/conversations/conversation_storage.rs",
+      "backend/conversations/src/service/conversation_storage.rs",
     );
     fs.mkdirSync(path.dirname(convFile), { recursive: true });
     fs.writeFileSync(convFile, "// conv\n");
@@ -253,7 +253,7 @@ test("blocks unfiltered -p asset_core runs for domain-scoped changes and allows 
     );
     assert.equal(allowedOverride.allow, true);
 
-    const sharedFile = path.join(dir, "backend/asset_core/src/store/database.rs");
+    const sharedFile = path.join(dir, "backend/asset_core/src/db/database.rs");
     fs.mkdirSync(path.dirname(sharedFile), { recursive: true });
     fs.writeFileSync(sharedFile, "// shared\n");
 

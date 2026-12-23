@@ -10,9 +10,9 @@
 //! 全量 `VACUUM` 会复制整库，属于典型的秒级以上长任务。
 
 use crate::AppService;
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::system::database_space::{DatabaseSpaceHealth, DatabaseSpaceReclaimReport};
-use asset_core::infrastructure::sqlite_space::{
+use asset_core::contracts::database_space::{DatabaseSpaceHealth, DatabaseSpaceReclaimReport};
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::maintenance::sqlite_space::{
     read_database_space_health, reclaim_database_space, DatabaseSpaceReclaimOptions,
 };
 
@@ -47,8 +47,8 @@ impl AppService {
     /// 磁盘不足或写锁持续占用会以 `degraded = true` 返回而不是让任务失败。
     pub fn start_database_space_reclaim_task(
         &self,
-    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<DatabaseSpaceReclaimReport>> {
-        use asset_core::infrastructure::tasks;
+    ) -> AppResult<asset_core::tasks::TaskHandle<DatabaseSpaceReclaimReport>> {
+        use asset_core::tasks;
 
         let pipeline = tasks::PipelineDescriptor::builder()
             .stage(tasks::stages::PREPARE, "采集空闲页与磁盘水位")
@@ -72,7 +72,7 @@ impl AppService {
                     tokio::task::spawn_blocking(move || read_database_space_health(&probe_path))
                         .await
                         .map_err(|error| {
-                            asset_core::infrastructure::error::InfraError::external(
+                            asset_core::contracts::infra_error::InfraError::external(
                                 error.to_string(),
                             )
                         })??;
@@ -117,7 +117,7 @@ impl AppService {
                     tokio::task::spawn_blocking(move || read_database_space_health(&verify_path))
                         .await
                         .map_err(|error| {
-                            asset_core::infrastructure::error::InfraError::external(
+                            asset_core::contracts::infra_error::InfraError::external(
                                 error.to_string(),
                             )
                         })??;
@@ -140,7 +140,7 @@ impl AppService {
 
 /// 人类可读的整理结论，同时用于进度文案与任务摘要。
 fn vacuum_mode_label(report: &DatabaseSpaceReclaimReport) -> String {
-    use asset_core::domain::system::database_space::DatabaseSpaceVacuumMode;
+    use asset_core::contracts::database_space::DatabaseSpaceVacuumMode;
 
     let freed = (report.bytes_before - report.bytes_after).max(0);
     match report.vacuum_mode {

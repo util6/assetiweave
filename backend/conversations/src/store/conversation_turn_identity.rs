@@ -16,8 +16,8 @@ use sqlx::{AssertSqlSafe, Row, SqlitePool};
 use crate::domain::triad::TurnProcess;
 use crate::domain::{derive_part_id, derive_part_id_key, derive_turn_id, ConversationRecordKind};
 use crate::store::snapshot::RecordTables;
-use asset_core::store::database::{column_exists, table_exists};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::database::{column_exists, table_exists};
+use asset_core::db::{StoreError, StoreResult};
 
 /// 单事务处理的轮次数。太大容易在升级首启时长时间持有写锁。
 const REPAIR_BATCH_SIZE: usize = 400;
@@ -55,7 +55,7 @@ async fn write_turn_identity_repair_marker(pool: &SqlitePool, repaired: usize) -
         "repaired": repaired,
         "completed_at": chrono::Utc::now().to_rfc3339(),
     });
-    asset_core::store::upsert_setting_marker_sqlx(
+    asset_core::db::upsert_setting_marker_sqlx(
         pool,
         TURN_IDENTITY_REPAIR_MARKER_ID,
         &payload.to_string(),
@@ -134,7 +134,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
         && column_exists(pool, tables.parts, "content").await?;
 
     for chunk in parent_refs.chunks(REPAIR_BATCH_SIZE) {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         for parent_ref in chunk {
             rewrite_parent_turn_reference_sqlx_tx(&mut tx, tables, parent_ref).await?;
         }
@@ -142,7 +142,7 @@ async fn repair_family(pool: &SqlitePool, kind: ConversationRecordKind) -> Store
     }
 
     for chunk in pending.chunks(REPAIR_BATCH_SIZE) {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         // 三段式推进：先把本批旧主键全部搬到临时值，再统一落终值，
         // 避免"某行的新主键正好是本批另一行还没让出的旧主键"这种换位冲突。
         for turn in chunk {

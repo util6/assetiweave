@@ -216,11 +216,9 @@ pub fn resolve_source_location_for_adapter(source: &ConversationStream) -> Infra
     if source.location.contains("://") {
         return Ok(source.location.clone());
     }
-    Ok(
-        asset_core::infrastructure::path_utils::expand_path(&source.location)?
-            .to_string_lossy()
-            .to_string(),
-    )
+    Ok(asset_core::host::path_utils::expand_path(&source.location)?
+        .to_string_lossy()
+        .to_string())
 }
 
 pub fn validate_external_adapter(

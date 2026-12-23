@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use super::service::ConversationsService;
-use asset_core::application::AppResult as RuntimeAppResult;
-use asset_core::infrastructure::agent_execution::{
+use agent_engine::infrastructure::agent_execution::{
     execute_bound_via_port, AgentSessionMode, AiExecutionCancellation, AiExecutionError,
     AiExecutionLimits, AiExecutionProgressSink, AiExecutionPurpose, AiExecutionRequest,
     AiExecutionResult,
 };
+use asset_core::contracts::AppResult as RuntimeAppResult;
 
 mod types;
 mod workflow;
@@ -16,7 +16,7 @@ pub use workflow::*;
 
 /// A card translation that has already been bound to a concrete runtime instance.
 pub type PreparedConversationCardTranslation =
-    (asset_core::domain::agents::AgentId, String, Option<String>);
+    (agent_engine::domain::AgentId, String, Option<String>);
 
 impl ConversationsService {
     pub async fn prepare_conversation_card_translation(
@@ -26,8 +26,8 @@ impl ConversationsService {
     ) -> RuntimeAppResult<PreparedConversationCardTranslation> {
         validate_translation_prompt(&params.prompt)?;
         let (instance_id, model) = binding;
-        let agent_id = asset_core::domain::agents::AgentId::parse(instance_id.as_str())
-            .map_err(|error| asset_core::application::AppError::Validation(error.to_string()))?;
+        let agent_id = agent_engine::domain::AgentId::parse(instance_id.as_str())
+            .map_err(|error| asset_core::contracts::AppError::Validation(error.to_string()))?;
         Ok((agent_id, params.prompt.trim().to_string(), model))
     }
 

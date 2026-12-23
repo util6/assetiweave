@@ -15,8 +15,7 @@ pub fn adapter_runtime_requirements(
         let Some(manifest_path) = adapter.manifest_path.as_deref() else {
             continue;
         };
-        let Ok(manifest_path) = asset_core::infrastructure::path_utils::expand_path(manifest_path)
-        else {
+        let Ok(manifest_path) = asset_core::host::path_utils::expand_path(manifest_path) else {
             continue;
         };
         let Ok(manifest_text) = fs::read_to_string(manifest_path) else {
@@ -217,7 +216,7 @@ pub fn runtime_program_from_settings(
     if program.is_empty() || program.len() > 4096 || !is_absolute_runtime_program(program) {
         return None;
     }
-    asset_core::infrastructure::path_utils::expand_path(program).ok()
+    asset_core::host::path_utils::expand_path(program).ok()
 }
 
 pub fn default_runtime_program(kind: &ConversationAdapterRuntimeKind) -> PathBuf {

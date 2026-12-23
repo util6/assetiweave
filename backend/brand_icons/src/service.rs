@@ -14,14 +14,13 @@ use crate::{
     },
     svg_sanitizer::{sanitize_svg, svg_content_hash},
 };
-use asset_core::{
-    application::{AppError, AppResult},
-    domain::AppShortcutIconSvg,
-    infrastructure::{
-        app_registry::{accent_color_for, builtin_brand_icon_seeds, legacy_icon_for},
-        runtime::KernelRuntime,
-    },
-};
+use asset_core::contracts::AppError;
+use asset_core::contracts::AppResult;
+use asset_core::contracts::AppShortcutIconSvg;
+use asset_core::runtime::app_registry::accent_color_for;
+use asset_core::runtime::app_registry::builtin_brand_icon_seeds;
+use asset_core::runtime::app_registry::legacy_icon_for;
+use asset_core::runtime::KernelRuntime;
 use chrono::Utc;
 use schemars::JsonSchema;
 use serde::Deserialize;

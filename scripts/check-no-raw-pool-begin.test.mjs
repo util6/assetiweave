@@ -73,7 +73,7 @@ test("ignores non-SQLite shutdown.begin(), tests, comments, and strings", () => 
 test("allowlists sqlx::Transaction::begin only with BEGIN IMMEDIATE (or DEFERRED in database_pool.rs)", () => {
   withTempRepo(
     {
-      "backend/asset_core/src/store/database_pool.rs": `
+      "backend/asset_core/src/db/database_pool.rs": `
         async fn ok_imm(conn: Conn) {
           sqlx::Transaction::begin(conn, Some("BEGIN IMMEDIATE".into())).await;
         }
@@ -108,7 +108,7 @@ test("allowlists sqlx::Transaction::begin only with BEGIN IMMEDIATE (or DEFERRED
         hits.map((h) => [h.file, h.line]),
         [
           ["backend/agent_providers/src/db.rs", 6],
-          ["backend/asset_core/src/store/database_pool.rs", 9],
+          ["backend/asset_core/src/db/database_pool.rs", 9],
           ["backend/asset_core/src/store/other.rs", 3],
           ["backend/asset_core/src/store/other.rs", 6],
         ],

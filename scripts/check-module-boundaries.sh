@@ -53,17 +53,6 @@ check_absent_production() {
   fi
 }
 
-check_absent_flattened_file() {
-  pattern=$1
-  file=$2
-  require_existing_target "$file"
-  if tr '\n' ' ' <"$file" | grep -o -E "$pattern" >"$CHECK_OUTPUT" 2>/dev/null; then
-    printf '%s: ' "$file"
-    cat "$CHECK_OUTPUT"
-    fail=1
-  fi
-}
-
 require_path() {
   path=$1
   if [ "${BOUNDARY_ALLOW_MISSING_ALLOWLIST:-0}" = "1" ]; then
@@ -75,70 +64,36 @@ require_path() {
   fi
 }
 
-# Canonical paths for the in-progress Issue #44 migration. Keeping these
-# checks explicit prevents a moved/deleted legacy path from silently disabling
-# a boundary rule.
-if [ -d "$ROOT/backend/asset_core/src" ]; then
-  BACKEND_ROOT="$ROOT/backend/asset_core/src"
-else
-  BACKEND_ROOT="$ROOT/src-tauri/src/backend"
-fi
+BACKEND_ROOT="$ROOT/backend/asset_core/src"
+DESKTOP_ROOT="$ROOT/desktop/src"
 
-if [ -d "$ROOT/desktop/src" ]; then
-  DESKTOP_ROOT="$ROOT/desktop/src"
-else
-  DESKTOP_ROOT="$ROOT/src-tauri/src"
-fi
-
-require_path "$BACKEND_ROOT/application"
-require_path "$BACKEND_ROOT/domain"
-require_path "$BACKEND_ROOT/infrastructure"
-require_path "$BACKEND_ROOT/store"
-require_path "$BACKEND_ROOT/infrastructure/host_process.rs"
-if [ -d "$ROOT/backend/agent_engine" ]; then
-  require_path "$ROOT/backend/agent_engine/src/infrastructure/process/managed_process.rs"
-  require_path "$ROOT/backend/agent_engine/src/infrastructure/protocol/acp.rs"
-  require_path "$ROOT/backend/agent_engine/src/infrastructure/registry.rs"
-else
-  require_path "$BACKEND_ROOT/infrastructure/agent_execution/managed_process.rs"
-  require_path "$BACKEND_ROOT/infrastructure/agent_execution/protocol/acp.rs"
-  require_path "$BACKEND_ROOT/infrastructure/agent_execution/registry.rs"
-fi
-require_path "$BACKEND_ROOT/infrastructure/runtime"
-require_path "$BACKEND_ROOT/infrastructure/extensions"
+# Canonical paths for the pure-kernel layout (ADR-0029 T14). Keeping these
+# checks explicit prevents a moved/deleted path from silently disabling a rule.
+require_path "$BACKEND_ROOT/contracts"
+require_path "$BACKEND_ROOT/db"
+require_path "$BACKEND_ROOT/events"
+require_path "$BACKEND_ROOT/extensions"
+require_path "$BACKEND_ROOT/host"
+require_path "$BACKEND_ROOT/maintenance"
+require_path "$BACKEND_ROOT/runtime"
+require_path "$BACKEND_ROOT/tasks"
+require_path "$BACKEND_ROOT/host/host_process.rs"
+require_path "$ROOT/backend/agent_engine/src/infrastructure/process/managed_process.rs"
+require_path "$ROOT/backend/agent_engine/src/infrastructure/protocol/acp.rs"
+require_path "$ROOT/backend/agent_engine/src/infrastructure/registry.rs"
 require_path "$ROOT/backend/memory/src/domain/evidence"
 require_path "$ROOT/backend/skills/src/domain/mounting/read_models.rs"
 
-# Enable only for the final structural acceptance; the migration phase keeps
-# this disabled until the legacy roots have actually been retired.
-if [ "${BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS:-1}" = "1" ]; then
-  if [ -f "$BACKEND_ROOT/mod.rs" ] || [ "${BOUNDARY_ALLOW_MISSING_ALLOWLIST:-0}" != "1" ]; then
-    if ! node "$SCRIPT_DIR/check-backend-root-layout.mjs" "$ROOT" >"$CHECK_OUTPUT" 2>&1; then
-      cat "$CHECK_OUTPUT"
-      fail=1
-    fi
+if [ -f "$BACKEND_ROOT/lib.rs" ] || [ "${BOUNDARY_ALLOW_MISSING_ALLOWLIST:-0}" != "1" ]; then
+  if ! node "$SCRIPT_DIR/check-backend-root-layout.mjs" "$ROOT" >"$CHECK_OUTPUT" 2>&1; then
+    cat "$CHECK_OUTPUT"
+    fail=1
   fi
 fi
 
-# Domain must remain pure business logic and free of application, store, infra, dto, runtime IO, or env reads
-check_absent_production '--domain-purity' \
-  "$BACKEND_ROOT/domain"
-
-# Cross-layer glob imports are forbidden in production code; explicit symbols are required
-check_absent_production '--cross-layer-glob' \
-  "$BACKEND_ROOT"
-
-# Infrastructure must not re-export or declare bridge modules for Domain/Store
-check_absent_production '--infra-bridge' \
-  "$BACKEND_ROOT/infrastructure"
-
-# WireError belongs to the Adapter/DTO boundary; Infrastructure must not construct it
-check_absent 'WireError' \
-  "$BACKEND_ROOT/infrastructure"
-
 # C-PROCESS-01 & B2-P03C: host_process must not retain sync runner primitives
 check_absent 'libc::kill|process_group\(0\)|std::thread::spawn|thread::sleep|std::process::Command' \
-  "$BACKEND_ROOT/infrastructure/host_process.rs"
+  "$BACKEND_ROOT/host/host_process.rs"
 
 # Tauri wrappers must reuse the process runtime and keyed locks, not reopen a
 # database or serialize all commands behind the removed global mutex.
@@ -148,53 +103,14 @@ check_absent_production 'state\.lock|AppService::open_with_db_path' "$DESKTOP_RO
 check_absent_production 'AgentExecutionRuntime|AiExecutionRequest|state\.agent_runtime|runtime\.execute\(' \
   "$DESKTOP_ROOT/adapters/tauri"
 check_absent 'agent_runtime[[:space:]]*:' "$DESKTOP_ROOT/adapters/app_state.rs"
-check_absent_production 'backend::(infrastructure::)?logs::logs_(get_snapshot|open_log_directory|write_operation)' \
-  "$DESKTOP_ROOT/adapters/tauri/commands"
-check_absent_production 'backend::(infrastructure::)?logs(\s+as\s+[A-Za-z_][A-Za-z0-9_]*|\s*[,;}])' \
-  "$DESKTOP_ROOT/adapters/tauri/commands"
-check_absent_production 'backend::(infrastructure::)?\s*\{[^;]*logs\s*::\s*\{[^}]*logs_(get_snapshot|open_log_directory|write_operation)' \
-  "$DESKTOP_ROOT/adapters/tauri/commands"
-check_absent_production 'backend::(infrastructure::)?\s*\{[^;]*([{:,]|\s)logs\s*[,}]' \
-  "$DESKTOP_ROOT/adapters/tauri/commands"
 
 # The store boundary must not materialize official adapter files or invoke
 # filesystem-backed adapter discovery during normal SQL persistence.
 check_absent 'ensure_official_conversation_adapters' "$ROOT/backend/conversations/src/store"
 
-# Store must not reach application/bootstrap or non-type conversation modules.
-check_absent_production 'backend::application|crate::backend::application' "$BACKEND_ROOT/store"
-check_absent_production 'backend::conversations::(official|external|harvester|io_utils|package)' \
-  "$BACKEND_ROOT/store"
-
-# Scan every production Rust file in both lower layers and keep reverse
-# dependencies at the final zero-reference target.
-if ! BOUNDARY_REQUIRE_ZERO_BACKEND_REVERSE_DEPS=1 \
-  node "$SCRIPT_DIR/check-backend-layer-dependencies.mjs" "$ROOT"; then
-  fail=1
-fi
-
-# Capabilities facade is deleted; zero tolerance across the entire codebase.
-check_absent 'backend::capabilities|crate::backend::capabilities' "$DESKTOP_ROOT"
-
-# Extension kernel compatibility facade is deleted; zero tolerance across the entire codebase.
-check_absent 'backend::extension_kernel|crate::backend::extension_kernel' "$DESKTOP_ROOT"
-check_absent 'backend::planner|crate::backend::planner' "$DESKTOP_ROOT"
-check_absent 'backend::executor|crate::backend::executor' "$DESKTOP_ROOT"
-
-# Legacy top-level models, bootstrap, evidence are deleted; zero tolerance across the entire codebase.
-check_absent 'backend::models|crate::backend::models' "$DESKTOP_ROOT"
-check_absent 'backend::bootstrap|crate::backend::bootstrap' "$DESKTOP_ROOT"
-check_absent 'backend::evidence|crate::backend::evidence' "$DESKTOP_ROOT"
-
 # Generated contract metadata remains the only risk/confirmation source.
 check_absent 'SurfaceMapping.*risk|SurfaceMapping.*confirmation' \
   "$DESKTOP_ROOT/adapters/engine/surface_mapping.rs"
-
-# Application code must use host/runtime seams for platform-sensitive work and
-# must not retain a provider-specific Gemini process path.
-check_absent_production 'std::process::Command|process::Command|Command::new' \
-  "$BACKEND_ROOT/application"
-check_absent 'legacy_gemini' "$BACKEND_ROOT/application"
 
 # Catalog v2 consumes the version-neutral installer spec directly. A legacy
 # catalog item may remain behind the compatibility mapper, but not in v2.
@@ -212,7 +128,7 @@ check_absent 'pub\(super\) fn install_conversation_adapter_package_from_spec' \
 # translate keys, but it must not grow a second reservation map or projection
 # cleanup path.
 check_absent 'collections::(HashMap|BTreeMap)|sync::.*(Mutex|RwLock)' \
-  "$BACKEND_ROOT/infrastructure/extensions/lifecycle.rs"
+  "$BACKEND_ROOT/extensions/lifecycle.rs"
 check_absent 'lifecycle\.(release|finish_projection)' \
   "$DESKTOP_ROOT/adapters/tauri/background_tasks"
 
@@ -222,94 +138,73 @@ check_absent 'runtime: Option<Arc<AppRuntime>>' \
 
 # Application owns startup sequencing; Runtime accepts prepared resources and
 # owns runtime state without depending back on Application.
-check_absent_production 'backend::application|crate::backend::application' \
-  "$BACKEND_ROOT/infrastructure/runtime"
-# Runtime owns process resources, not startup use-case sequencing. The
-# Application bootstrap opens the database, loads the catalog and seeds
-# tenant defaults before constructing this runtime.
 check_absent_production 'store::open_migrated_pool|ensure_app_library_dirs|TargetCatalog::load_with_overrides|seed_defaults_with_catalog|seed_tenant_defaults_with_catalog|reconcile_tenants_with_target_catalog|ensure_official_conversation_adapters|materialize_and_seed_builtin_adapters|recover_startup|migrate_legacy_assignments|prepare_startup_health_refresh' \
   "$ROOT/backend/asset_service/src/host.rs"
-check_absent_production 'backend::application|crate::backend::application' \
-  "$BACKEND_ROOT/infrastructure/tasks"
-check_absent_production 'backend::application|crate::backend::application' \
-  "$BACKEND_ROOT/infrastructure/events"
-check_absent_production 'backend::application|crate::backend::application' \
-  "$BACKEND_ROOT/infrastructure/extensions"
-check_absent 'backend::runtime|crate::backend::runtime' \
-  "$DESKTOP_ROOT"
-check_absent 'impl From<String> for AppError|impl From<&str> for AppError' \
-  "$BACKEND_ROOT/application/error.rs"
 
-# Application workflows and their prelude must not consume the DTO transport
-# alias or its explicitly named legacy infrastructure alias.
-check_absent 'dto::.*(AppResult|LegacyResult)|dto::\{[^}]*([^A-Za-z0-9_]|^)(AppResult|LegacyResult)([^A-Za-z0-9_]|$)' \
-  "$BACKEND_ROOT/application"
+check_absent 'impl From<String> for AppError|impl From<&str> for AppError' \
+  "$BACKEND_ROOT/contracts/error.rs"
 
 # Agent Market must preserve typed errors across the Application boundary.
 check_absent 'AppError::Legacy|map_err\([^)]*to_string' \
-  "$BACKEND_ROOT/application/agents"
+  "$ROOT/backend/asset_service/src/agents"
 
 # Managed child-process ownership lives under Infrastructure, not the legacy
 # Agent definitions/protocol namespace. Check direct and grouped imports in
 # the execution backend that consumes this process seam.
 check_absent_production 'backend::agents::types|crate::backend::agents::types' \
-  "$BACKEND_ROOT/infrastructure/agent_execution"
+  "$ROOT/backend/agent_engine/src/infrastructure/agent_execution"
 
 # The builtin catalog is used only to recognize the previous defaults during
-# the one-time Application migration; runtime path/default code consumes the
-# active catalog assembled by Application bootstrap.
-check_max 0 'TargetCatalog::builtin\(' "$BACKEND_ROOT/infrastructure/host_paths.rs"
-check_absent_production 'TargetCatalog::builtin\(' "$BACKEND_ROOT/application"
-check_absent_production 'TargetCatalog::builtin\(' "$BACKEND_ROOT/infrastructure"
+# the one-time migration; runtime path/default code consumes the active catalog.
+check_max 0 'TargetCatalog::builtin\(' "$BACKEND_ROOT/host/host_paths.rs"
 
 # Monotonic migration baselines from SPEC-01/SPEC-02.
-# In B2-R14, all backend modules have been fully migrated to async with 0 block_on.
 check_max 23 'block_on' "$DESKTOP_ROOT"
 check_max 0 'Legacy\(' "$DESKTOP_ROOT"
 check_absent '(^|[^A-Za-z0-9_])LegacyResult([^A-Za-z0-9_]|$)' \
   "$DESKTOP_ROOT"
 check_absent_production 'open_with_db_path' "$DESKTOP_ROOT/adapters"
-# Application has no explicit Result<T, String> declarations or legacy result
-# aliases; compatibility string errors stay below the application boundary.
-check_max 0 '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$BACKEND_ROOT/application"
+check_max 0 '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$BACKEND_ROOT/contracts"
 check_absent '(^|[^A-Za-z0-9_])LegacyResult([^A-Za-z0-9_]|$)' \
-  "$BACKEND_ROOT/application"
+  "$BACKEND_ROOT/contracts"
 
 # Keep synchronous bridges monotonic per module, not only in the aggregate.
-# All backend modules are strictly zero.
+# All backend kernel modules are strictly zero.
 while IFS='|' read -r scope baseline; do
   [ -z "$scope" ] && continue
   case "$scope" in '#'*) continue ;; esac
   check_max "$baseline" 'block_on' "$ROOT/$scope"
-done <<'EOF'
+done <<'BLOCK_ON_BASELINE_EOF'
 desktop/src/adapters|10
-backend/asset_core/src/application|0
-backend/asset_core/src/infrastructure/backup|0
-backend/asset_core/src/infrastructure/events|0
-backend/asset_core/src/infrastructure/runtime|0
+backend/asset_core/src/contracts|0
+backend/asset_core/src/db|0
+backend/asset_core/src/events|0
+backend/asset_core/src/extensions|0
+backend/asset_core/src/host|0
+backend/asset_core/src/maintenance|0
+backend/asset_core/src/runtime|0
+backend/asset_core/src/tasks|0
 backend/memory/src|0
-backend/asset_core/src/store|0
 backend/skills/src/service/mounting/target_catalog.rs|0
-EOF
+BLOCK_ON_BASELINE_EOF
 
 # Monotonic error flow guards (Issue #2 / ERR-00)
-# 1. Global bounds prevent untyped and string-mapped error expansion
 check_max 20 '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$DESKTOP_ROOT"
 check_max 250 'map_err\(AppError::external\)' "$BACKEND_ROOT"
 check_max 25 'AppError::External\([^)]*\.to_string\(\)' "$BACKEND_ROOT"
 
-# 2. Runtime layer must not introduce cross-module String results
-check_absent '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$BACKEND_ROOT/infrastructure/runtime"
+# Runtime layer must not introduce cross-module String results
+check_absent '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$BACKEND_ROOT/runtime"
 
-# 3. Runtime layer must not expand map_err(AppError::external), and runtime core forbids it entirely
-check_max 0 'map_err\(AppError::external\)' "$BACKEND_ROOT/infrastructure/runtime"
+# Runtime layer must not expand map_err(AppError::external), and runtime core forbids it entirely
+check_max 0 'map_err\(AppError::external\)' "$BACKEND_ROOT/runtime"
 check_absent 'map_err\(AppError::external\)' "$ROOT/backend/asset_service/src/host.rs"
-check_absent 'map_err\(AppError::external\)' "$BACKEND_ROOT/application/error.rs"
+check_absent 'map_err\(AppError::external\)' "$BACKEND_ROOT/contracts/error.rs"
 
-# 4. Known typed errors must not be mapped to string losing source
-check_absent '(sqlx::Error|io::Error|HostProcessError).*to_string\(\)' "$BACKEND_ROOT/infrastructure/runtime"
+# Known typed errors must not be mapped to string losing source
+check_absent '(sqlx::Error|io::Error|HostProcessError).*to_string\(\)' "$BACKEND_ROOT/runtime"
 
-# 5. ProviderAdapter::read_usage_limits_for guard must not be overridden outside agent_contracts/src/adapter.rs
+# ProviderAdapter::read_usage_limits_for guard must not be overridden outside agent_contracts/src/adapter.rs
 USAGE_GUARD_OVERRIDES=$(grep -R -n -E --include='*.rs' 'fn[[:space:]]+read_usage_limits_for\b' "$ROOT/backend" "$ROOT/desktop" 2>/dev/null \
   | grep -v -E 'backend/agent_contracts/src/adapter\.rs:' || true)
 if [ -n "$USAGE_GUARD_OVERRIDES" ]; then
@@ -359,30 +254,9 @@ if [ -d "$ROOT/frontend/src" ]; then
 fi
 
 # ADR-0017 私有任务事件棘轮：桌面宿主里的私有 *-task-updated 通道只准收缩。
-# 扫描 Rust 源码字符串字面量，因此 const 定义的通道与内联 emit 同等受管；
-# 事件名按精确白名单匹配，统一出口 task-updated 豁免。
 if [ -d "$DESKTOP_ROOT" ]; then
   if ! node "$SCRIPT_DIR/check-private-task-events.mjs" "$ROOT"; then
     fail=1
-  fi
-fi
-
-# Every boundary run prints the per-module retirement table. The accepted
-# dirty-worktree snapshot, rather than HEAD, is the monotonic baseline so
-# unrelated user work already present when the migration began is preserved.
-if [ "${BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS:-1}" = "1" ] || \
-  [ "${BOUNDARY_SKIP_LEGACY_REPORT:-0}" != "1" ]; then
-  if [ -f "$BACKEND_ROOT/mod.rs" ] || [ "${BOUNDARY_ALLOW_MISSING_ALLOWLIST:-0}" != "1" ]; then
-    if [ "${BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS:-1}" = "1" ]; then
-      if ! BOUNDARY_REQUIRE_NO_LEGACY=1 \
-        BOUNDARY_RETIRED_MODULES=agent_market,agents,ai_execution,conversations,dto,error,executor,planner,projection,scanner,search \
-        node "$SCRIPT_DIR/report-backend-legacy-modules.mjs" "$ROOT"; then
-        fail=1
-      fi
-    elif ! BOUNDARY_RETIRED_MODULES="${BOUNDARY_RETIRED_MODULES:-planner,executor,conversations,scanner,search}" \
-      node "$SCRIPT_DIR/report-backend-legacy-modules.mjs" "$ROOT"; then
-      fail=1
-    fi
   fi
 fi
 

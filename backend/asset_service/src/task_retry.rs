@@ -1,6 +1,6 @@
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::system::{TaskRetryParams, TaskView};
+use asset_core::contracts::*;
+use asset_core::tasks::{TaskRetryParams, TaskView};
 
 impl AppService {
     pub async fn retry_public_task(&self, params: TaskRetryParams) -> AppResult<TaskView> {
@@ -13,7 +13,7 @@ impl AppService {
             return Err(AppError::Validation("该任务不支持重试".to_string()));
         }
 
-        if snapshot.kind == asset_core::infrastructure::tasks::TaskKind::Memory {
+        if snapshot.kind == asset_core::tasks::TaskKind::Memory {
             self.retry_memory_task(crate::memory::MemoryTaskRetryParams {
                 task_id: params.task_id.clone(),
             })
@@ -23,7 +23,7 @@ impl AppService {
                 return Ok(TaskView::from_snapshot(&new_snapshot));
             }
             let mut retried_snapshot = snapshot;
-            retried_snapshot.state = asset_core::infrastructure::tasks::TaskState::Pending;
+            retried_snapshot.state = asset_core::tasks::TaskState::Pending;
             retried_snapshot.error = None;
             retried_snapshot.outcome = None;
             return Ok(TaskView::from_snapshot(&retried_snapshot));

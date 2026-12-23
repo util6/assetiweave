@@ -293,7 +293,7 @@ impl ConversationsService {
         }
 
         let pool = self.kernel.pool();
-        asset_core::store::checkpoint_database_wal_sqlx(pool).await?;
+        asset_core::db::checkpoint_database_wal_sqlx(pool).await?;
         self.kernel.pool().close().await;
         std::fs::copy(&backup_path, self.kernel.db_path()).map_err(AppError::external)?;
         Ok(json!({
@@ -309,10 +309,10 @@ impl ConversationsService {
 #[cfg(not(test))]
 fn create_conversation_repair_backup(
     service: &ConversationsService,
-) -> AppResult<asset_core::infrastructure::backup::DatabaseBackupReport> {
+) -> AppResult<asset_core::maintenance::backup::DatabaseBackupReport> {
     let settings = service.kernel.app_settings_value();
     Ok(
-        asset_core::infrastructure::backup::backup_database_from_settings_value(
+        asset_core::maintenance::backup::backup_database_from_settings_value(
             service.kernel.db_path(),
             &settings,
         )?,
@@ -322,7 +322,7 @@ fn create_conversation_repair_backup(
 #[cfg(test)]
 fn create_conversation_repair_backup(
     service: &ConversationsService,
-) -> AppResult<asset_core::infrastructure::backup::DatabaseBackupReport> {
+) -> AppResult<asset_core::maintenance::backup::DatabaseBackupReport> {
     let backup_root = service
         .kernel
         .db_path()
@@ -330,7 +330,7 @@ fn create_conversation_repair_backup(
         .unwrap_or_else(|| Path::new("."))
         .join("conversation-repair-backups");
     Ok(
-        asset_core::infrastructure::backup::backup_database_to_directories(
+        asset_core::maintenance::backup::backup_database_to_directories(
             service.kernel.db_path(),
             &[backup_root],
         )?,

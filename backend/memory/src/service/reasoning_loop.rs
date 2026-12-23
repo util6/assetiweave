@@ -3,7 +3,7 @@ use agent_contracts::{
     AgentExecutionLimits, AgentExecutionMode, AgentExecutionPort, AgentExecutionPurpose,
     AgentExecutionRequest, AgentExecutionTarget, ExecutionCancellation,
 };
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
 /// High-level action chosen by the reasoning agent.

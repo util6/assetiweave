@@ -4,18 +4,18 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::prelude::*;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::infrastructure::tasks::{
-    stages, task_context::TaskContext, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor,
-    TaskHandle, TaskKind, TaskOutput, TaskSpec,
-};
 use agent_providers::{
     acp_market::effective_runtime_driver,
     runtime::{ProgressCallback, ProviderProgress},
     runtime_driver_for_agent, DriverKind, ManagedRuntimeRequest, ProviderInstanceId,
     ProviderRuntimeRecord, ProviderService, ProviderServiceError,
+};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{
+    stages, task_context::TaskContext, ConflictPolicy, InfraError, InfraResult, PipelineDescriptor,
+    TaskHandle, TaskKind, TaskOutput, TaskSpec,
 };
 
 use super::check::task_view_from_handle;

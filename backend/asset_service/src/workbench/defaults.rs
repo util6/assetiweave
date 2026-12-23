@@ -1,6 +1,6 @@
 //! Default workbench navigation model (owned by the composition root).
 
-use asset_core::domain::{HeaderTabItem, NavigationModel, RailMenuItem, SubNavItem};
+use asset_core::contracts::{HeaderTabItem, NavigationModel, RailMenuItem, SubNavItem};
 use std::collections::BTreeMap;
 
 pub fn default_navigation_model() -> NavigationModel {

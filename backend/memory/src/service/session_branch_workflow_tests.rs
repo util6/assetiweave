@@ -562,7 +562,7 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     )
     .await
     .unwrap();
-    let short_id = asset_core::domain::conversation_id_fragment(&db_session_id);
+    let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(&db_session_id);
     let ledger = storage.load_or_migrate_watermarks().unwrap();
     assert_eq!(
         ledger.to_turn_index().get(&db_session_id).copied(),

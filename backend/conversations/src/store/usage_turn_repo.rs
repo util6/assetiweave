@@ -7,7 +7,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::domain::id::{parse_canonical_session_id_parts, SessionIdBytes};
 use crate::domain::ConversationRecordKind;
-use asset_core::store::StoreResult;
+use asset_core::db::StoreResult;
 
 fn parse_session_bytes(session_ids: &[String]) -> Vec<SessionIdBytes> {
     session_ids
@@ -63,7 +63,7 @@ pub async fn load_usage_provider_models_for_sessions_sqlx(
         .build_query_as::<(String, String)>()
         .fetch_all(pool)
         .await
-        .map_err(asset_core::store::StoreError::external)
+        .map_err(asset_core::db::StoreError::external)
 }
 
 /// 把会话列表展开成字面量 `IN (?, ?, ...)` 绑定（直接使用 `BLOB(16)` 聚簇 PK）。
@@ -135,7 +135,7 @@ pub async fn load_observed_provider_models_for_sessions_sqlx(
         .build_query_as::<(String, String)>()
         .fetch_all(pool)
         .await
-        .map_err(asset_core::store::StoreError::external)
+        .map_err(asset_core::db::StoreError::external)
 }
 
 fn build_observed_provider_models_for_sessions_query(

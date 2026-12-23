@@ -5,15 +5,16 @@ use crate::memory::MemoryService;
 use crate::skills::SkillsService;
 use crate::web_bridge::WebBridgeService;
 use crate::AppHost;
-use asset_core::application::prelude::*;
-use asset_core::infrastructure::runtime::KernelRuntime;
+use asset_core::contracts::*;
+use asset_core::runtime::KernelRuntime;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppService {
     /// 请求绑定的进程级宿主运行时。生产与测试都必须通过同一运行时边界创建。
     pub runtime: Arc<AppHost>,
-    pub db: asset_core::store::Database,
+    pub db: asset_core::db::Database,
     pub db_path: PathBuf,
     pub agent_execution_port: Arc<dyn agent_contracts::AgentExecutionPort>,
     pub brand_icons: BrandIconsService,
@@ -77,9 +78,9 @@ impl AppService {
 
     pub fn backend_settings(
         &self,
-    ) -> AppResult<asset_core::infrastructure::app_settings::BackendSettings> {
+    ) -> AppResult<asset_core::runtime::app_settings::BackendSettings> {
         Ok(
-            asset_core::infrastructure::app_settings::BackendSettings::from_value(
+            asset_core::runtime::app_settings::BackendSettings::from_value(
                 &self.runtime.app_settings_value(),
             )?,
         )
@@ -87,8 +88,8 @@ impl AppService {
 
     pub fn get_agent_session(
         &self,
-        params: asset_core::application::agents::AgentSessionGetParams,
-    ) -> AppResult<asset_core::application::agents::AgentSessionGetResult> {
+        params: crate::agents::AgentSessionGetParams,
+    ) -> AppResult<crate::agents::AgentSessionGetResult> {
         let session_ref = params.session_ref;
         if let Some(snapshot) = self
             .runtime
@@ -96,34 +97,26 @@ impl AppService {
             .session_streams()
             .get_by_ref(&session_ref.value)
         {
-            Ok(
-                asset_core::application::agents::AgentSessionGetResult::Available(Box::new(
-                    asset_core::application::agents::AgentSessionView::from_entry_snapshot(
-                        &snapshot,
-                    ),
-                )),
-            )
+            Ok(crate::agents::AgentSessionGetResult::Available(Box::new(
+                crate::agents::AgentSessionView::from_entry_snapshot(&snapshot),
+            )))
         } else {
-            Ok(
-                asset_core::application::agents::AgentSessionGetResult::Unavailable(
-                    asset_core::application::agents::AgentSessionUnavailableView::new(session_ref),
-                ),
-            )
+            Ok(crate::agents::AgentSessionGetResult::Unavailable(
+                crate::agents::AgentSessionUnavailableView::new(session_ref),
+            ))
         }
     }
 
     pub fn spawn_pipeline_task<T, F, Fut>(
         &self,
-        spec: asset_core::infrastructure::tasks::TaskSpec,
+        spec: asset_core::tasks::TaskSpec,
         task: F,
-    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<T>>
+    ) -> AppResult<asset_core::tasks::TaskHandle<T>>
     where
         T: serde::Serialize + Send + 'static,
-        F: FnOnce(asset_core::infrastructure::tasks::TaskContext) -> Fut + Send + 'static,
+        F: FnOnce(asset_core::tasks::TaskContext) -> Fut + Send + 'static,
         Fut: std::future::Future<
-                Output = asset_core::infrastructure::tasks::InfraResult<
-                    asset_core::infrastructure::tasks::TaskOutput<T>,
-                >,
+                Output = asset_core::tasks::InfraResult<asset_core::tasks::TaskOutput<T>>,
             > + Send
             + 'static,
     {
@@ -133,16 +126,14 @@ impl AppService {
     /// 统一自适应任务执行门面 (ADR-0017 / Issue #79)。
     pub async fn execute_task<T, F, Fut>(
         &self,
-        spec: asset_core::infrastructure::tasks::TaskSpec,
+        spec: asset_core::tasks::TaskSpec,
         task: F,
-    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<T>>
+    ) -> AppResult<asset_core::tasks::TaskHandle<T>>
     where
         T: serde::Serialize + Send + 'static,
-        F: FnOnce(asset_core::infrastructure::tasks::TaskContext) -> Fut + Send + 'static,
+        F: FnOnce(asset_core::tasks::TaskContext) -> Fut + Send + 'static,
         Fut: std::future::Future<
-                Output = asset_core::infrastructure::tasks::InfraResult<
-                    asset_core::infrastructure::tasks::TaskOutput<T>,
-                >,
+                Output = asset_core::tasks::InfraResult<asset_core::tasks::TaskOutput<T>>,
             > + Send
             + 'static,
     {

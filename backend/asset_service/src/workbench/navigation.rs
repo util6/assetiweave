@@ -1,6 +1,6 @@
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
 
 impl AppService {
     pub async fn navigation_model(&self) -> RuntimeAppResult<NavigationModel> {

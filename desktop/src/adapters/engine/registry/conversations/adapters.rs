@@ -22,7 +22,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         true,
-        crate::backend::application::conversations::ExternalAdapterScaffoldParams,
+        asset_service::conversations::ExternalAdapterScaffoldParams,
         Service => |service, params| service.scaffold_conversation_adapter(params),
         &[
             param!("directory", "Directory where scaffold files will be created"),
@@ -42,7 +42,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::conversations::ExternalAdapterValidateParams,
+        asset_service::conversations::ExternalAdapterValidateParams,
         Service => |service, params| service.validate_conversation_adapter(params),
         &[param!("manifest_path", "Adapter manifest path", ["manifestPath"])],
         None
@@ -66,7 +66,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::conversations::ExternalAdapterRegisterParams,
+        asset_service::conversations::ExternalAdapterRegisterParams,
         ServiceAsync => |service, params| service.register_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -82,7 +82,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::ConversationAdapterUnregisterParams,
+        asset_service::conversations::ConversationAdapterUnregisterParams,
         ServiceAsync => |service, params| service.unregister_conversation_adapter(params).await,
         &[
             param!("adapter_id", "Adapter identifier", ["adapterId"]),
@@ -98,7 +98,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::ConversationAdapterToggleParams,
+        asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
             .set_conversation_adapter_enabled(&params.adapter_id, true)
             .await,
@@ -112,7 +112,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::ConversationAdapterToggleParams,
+        asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
             .set_conversation_adapter_enabled(&params.adapter_id, false)
             .await,
@@ -126,7 +126,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         false,
-        crate::backend::application::conversations::ExternalAdapterTryRunParams,
+        asset_service::conversations::ExternalAdapterTryRunParams,
         ServiceAsync => |service, params| service.try_run_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -144,7 +144,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationScriptCatalogParams,
+        asset_service::conversations::ConversationScriptCatalogParams,
         ServiceAsync => |service, params| service.list_conversation_script_catalog(params).await,
         &[param!(
             "catalog_url",
@@ -160,7 +160,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         Friendly,
         true,
-        crate::backend::application::ConversationScriptInstallParams,
+        asset_service::conversations::ConversationScriptInstallParams,
         ServiceAsync => |service, params| service.install_conversation_script(params).await,
         &[
             param!(
@@ -193,7 +193,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::conversations::ExternalAdapterScaffoldParams,
+        asset_service::conversations::ExternalAdapterScaffoldParams,
         Service => |service, params| service.scaffold_conversation_adapter(params),
         &[
             param!("directory", "Directory where scaffold files will be created"),
@@ -213,7 +213,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::conversations::ExternalAdapterValidateParams,
+        asset_service::conversations::ExternalAdapterValidateParams,
         Service => |service, params| service.validate_conversation_adapter(params),
         &[param!("manifest_path", "Adapter manifest path", ["manifestPath"])],
         None
@@ -237,7 +237,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::conversations::ExternalAdapterRegisterParams,
+        asset_service::conversations::ExternalAdapterRegisterParams,
         ServiceAsync => |service, params| service.register_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -253,7 +253,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::ConversationAdapterUnregisterParams,
+        asset_service::conversations::ConversationAdapterUnregisterParams,
         ServiceAsync => |service, params| service.unregister_conversation_adapter(params).await,
         &[
             param!("adapter_id", "Adapter identifier", ["adapterId"]),
@@ -269,7 +269,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::conversations::ExternalAdapterTryRunParams,
+        asset_service::conversations::ExternalAdapterTryRunParams,
         ServiceAsync => |service, params| service.try_run_conversation_adapter(params).await,
         &[
             param!("manifest_path", "Adapter manifest path", ["manifestPath"]),
@@ -287,7 +287,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationAdapterToggleParams,
+        asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
             .set_conversation_adapter_enabled(&params.adapter_id, true)
             .await,
@@ -301,7 +301,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationAdapterToggleParams,
+        asset_service::conversations::ConversationAdapterToggleParams,
         ServiceAsync => |service, params| service
             .set_conversation_adapter_enabled(&params.adapter_id, false)
             .await,
@@ -315,7 +315,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationScriptCatalogParams,
+        asset_service::conversations::ConversationScriptCatalogParams,
         ServiceAsync => |service, params| service.list_conversation_script_catalog(params).await,
         &[param!(
             "catalog_url",
@@ -331,7 +331,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::ConversationAdapterLocalRegisterParams,
+        asset_service::conversations::ConversationAdapterLocalRegisterParams,
         ServiceAsync => |service, params| service.register_conversation_adapter_local(params).await,
         &[
             param!("package_dir", "Existing local package directory", ["packageDir"]),
@@ -351,7 +351,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationAdapterCatalogRefreshParams,
+        asset_service::conversations::ConversationAdapterCatalogRefreshParams,
         ServiceAsync => |service, params| service.refresh_conversation_adapter_catalogs(params).await,
         &[
             param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
@@ -366,7 +366,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         HighRiskWrite,
         App,
         false,
-        crate::backend::application::ConversationScriptInstallParams,
+        asset_service::conversations::ConversationScriptInstallParams,
         ServiceAsync => |service, params| service.install_conversation_script(params).await,
         &[
             param!(

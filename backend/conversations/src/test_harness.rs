@@ -10,18 +10,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_contracts::AgentExecutionPort;
-use asset_core::application::{AppError, AppResult};
-use asset_core::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
-use asset_core::domain::AppErrorView;
-use asset_core::infrastructure::agent_execution::unconfigured_execution_port;
-use asset_core::infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME;
-use asset_core::infrastructure::path_utils::ensure_app_library_dirs_at;
-use asset_core::infrastructure::runtime::{KernelRuntime, RuntimeConfig};
-use asset_core::infrastructure::tasks::TaskRuntime;
-use asset_core::store::{
+use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::{AppError, AppResult};
+use asset_core::db::{
     open_migrated_database_with_hooks, open_migrated_pool_with_hooks, Database,
     DatabasePoolProfile, StoreResult,
 };
+use asset_core::host::path_utils::ensure_app_library_dirs_at;
+use asset_core::runtime::app_settings::CONVERSATION_ADAPTER_DIR_NAME;
+use asset_core::runtime::{KernelRuntime, RuntimeConfig};
+use asset_core::tasks::TaskRuntime;
 use sqlx::SqlitePool;
 
 use crate::domain::ConversationAdapterTrustState;
@@ -194,8 +194,8 @@ impl TestHost {
 
     pub async fn start_event_dispatcher(
         &self,
-        consumers: Vec<Arc<dyn asset_core::infrastructure::events::DomainEventConsumer>>,
-    ) -> Result<(), asset_core::infrastructure::InfraError> {
+        consumers: Vec<Arc<dyn asset_core::events::DomainEventConsumer>>,
+    ) -> Result<(), asset_core::contracts::InfraError> {
         self.kernel.start_event_dispatcher(consumers).await
     }
 
@@ -205,7 +205,7 @@ impl TestHost {
         builtin_conversation_adapters: Vec<crate::domain::ConversationAdapter>,
         config: Arc<RuntimeConfig>,
         initial_settings: serde_json::Value,
-    ) -> asset_core::infrastructure::InfraResult<Arc<Self>> {
+    ) -> asset_core::contracts::InfraResult<Arc<Self>> {
         let kernel = KernelRuntime::new(
             db_path,
             db,
@@ -227,11 +227,9 @@ impl TestHost {
     ) -> Arc<Self> {
         let config = Arc::new(RuntimeConfig::for_isolated_db(db_path.clone()));
         let initial_settings =
-            asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-                db.pool(),
-            )
-            .await
-            .unwrap_or_else(|_| serde_json::json!({}));
+            asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(db.pool())
+                .await
+                .unwrap_or_else(|_| serde_json::json!({}));
         let kernel = KernelRuntime::new(
             db_path,
             db,
@@ -329,7 +327,7 @@ impl AppService {
 
     pub async fn run_idle_database_maintenance(
         &self,
-    ) -> AppResult<asset_core::store::IdleMaintenanceReport> {
+    ) -> AppResult<asset_core::db::IdleMaintenanceReport> {
         self.runtime
             .kernel()
             .run_idle_database_maintenance(Some(self.runtime.conversations().import_gate()))
@@ -339,9 +337,9 @@ impl AppService {
 
     pub fn list_public_tasks(
         &self,
-        params: asset_core::application::system::TaskListParams,
-    ) -> AppResult<Vec<asset_core::application::system::TaskView>> {
-        let filter = asset_core::infrastructure::tasks::TaskFilter {
+        params: asset_core::tasks::task_view::TaskListParams,
+    ) -> AppResult<Vec<asset_core::tasks::task_view::TaskView>> {
+        let filter = asset_core::tasks::TaskFilter {
             active_only: params.active_only.unwrap_or(false),
             user_visible_only: true,
             ..Default::default()
@@ -351,7 +349,7 @@ impl AppService {
             .task_runtime()
             .list(filter)
             .into_iter()
-            .map(|snapshot| asset_core::application::system::TaskView::from_snapshot(&snapshot))
+            .map(|snapshot| asset_core::tasks::task_view::TaskView::from_snapshot(&snapshot))
             .collect())
     }
 
@@ -362,15 +360,14 @@ impl AppService {
     pub async fn save_app_settings(
         &self,
         patch: serde_json::Value,
-    ) -> AppResult<asset_core::infrastructure::app_settings::AppSettingsFile> {
+    ) -> AppResult<asset_core::runtime::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
-        let file =
-            asset_core::application::system::settings_persistence::save_app_settings_with_home_sqlx(
-                self.db.pool(),
-                patch,
-                Some(&home),
-            )
-            .await?;
+        let file = asset_core::runtime::settings_persistence::save_app_settings_with_home_sqlx(
+            self.db.pool(),
+            patch,
+            Some(&home),
+        )
+        .await?;
         self.runtime
             .kernel()
             .update_app_settings_value(file.settings.clone());
@@ -379,10 +376,10 @@ impl AppService {
 
     pub async fn get_app_settings(
         &self,
-    ) -> AppResult<asset_core::infrastructure::app_settings::AppSettingsFile> {
+    ) -> AppResult<asset_core::runtime::app_settings::AppSettingsFile> {
         let home = self.runtime.config().home_dir.clone();
         Ok(
-            asset_core::application::system::settings_persistence::get_app_settings_with_home_sqlx(
+            asset_core::runtime::settings_persistence::get_app_settings_with_home_sqlx(
                 self.db.pool(),
                 Some(&home),
             )
@@ -390,31 +387,27 @@ impl AppService {
         )
     }
 
-    pub async fn state_revisions(
-        &self,
-    ) -> AppResult<asset_core::application::system::state_revisions::StateRevisionsView> {
-        let map = asset_core::store::load_state_revisions_sqlx(self.read_pool())
+    pub async fn state_revisions(&self) -> AppResult<asset_core::contracts::StateRevisionsView> {
+        let map = asset_core::db::load_state_revisions_sqlx(self.read_pool())
             .await
             .map_err(AppError::Store)?;
         let revisions = map
             .entries()
             .map(|(domain, value)| (domain.as_str().to_string(), value))
             .collect();
-        Ok(asset_core::application::system::state_revisions::StateRevisionsView { revisions })
+        Ok(asset_core::contracts::StateRevisionsView { revisions })
     }
 
     pub async fn execute_task<T, F, Fut>(
         &self,
-        spec: asset_core::infrastructure::tasks::TaskSpec,
+        spec: asset_core::tasks::TaskSpec,
         task: F,
-    ) -> AppResult<asset_core::infrastructure::tasks::TaskHandle<T>>
+    ) -> AppResult<asset_core::tasks::TaskHandle<T>>
     where
         T: serde::Serialize + Send + 'static,
-        F: FnOnce(asset_core::infrastructure::tasks::TaskContext) -> Fut + Send + 'static,
+        F: FnOnce(asset_core::tasks::TaskContext) -> Fut + Send + 'static,
         Fut: std::future::Future<
-                Output = asset_core::infrastructure::tasks::InfraResult<
-                    asset_core::infrastructure::tasks::TaskOutput<T>,
-                >,
+                Output = asset_core::tasks::InfraResult<asset_core::tasks::TaskOutput<T>>,
             > + Send
             + 'static,
     {
@@ -443,7 +436,7 @@ async fn bootstrap_test_host(
     )
     .await;
     let initial_settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
             &pool,
             Some(&config.home_dir),
         )

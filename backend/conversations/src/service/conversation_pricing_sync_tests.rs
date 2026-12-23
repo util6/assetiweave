@@ -11,8 +11,8 @@ use crate::store::local_pricing_repo::{
 };
 use crate::store::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
 use crate::test_harness::AppService;
-use asset_core::application::system::{TaskListParams, TaskView};
-use asset_core::infrastructure::tasks::{stages, TaskState};
+use asset_core::tasks::{stages, TaskState};
+use asset_core::tasks::{TaskListParams, TaskView};
 
 fn list_visible(service: &AppService) -> Vec<TaskView> {
     service
@@ -977,8 +977,8 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
 
 #[tokio::test]
 async fn set_and_reset_pricing_catalog_source_persist_and_bump_settings_revision() {
-    use asset_core::domain::StateDomain;
-    use asset_core::store::load_state_revisions_sqlx;
+    use asset_core::contracts::StateDomain;
+    use asset_core::db::load_state_revisions_sqlx;
 
     let dir = std::env::temp_dir().join(format!(
         "assetiweave-pricing-source-rev-{}",

@@ -1,5 +1,5 @@
 use crate::domain::SearchRetrievalMode;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
@@ -216,7 +216,7 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     consumer_offset: Option<(&str, i64)>,
 ) -> StoreResult<bool> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let result = sqlx::query(
         r#"
         UPDATE conversation_search_index_state
@@ -242,7 +242,7 @@ pub async fn complete_conversation_search_index_rebuild_with_offset_sqlx(
     .await?;
     if result.rows_affected() == 1 {
         if let Some((consumer_id, last_seq)) = consumer_offset {
-            asset_core::store::system::consumer_offset_repo::upsert_consumer_offset_max_sqlx_tx(
+            asset_core::events::consumer_offset_repo::upsert_consumer_offset_max_sqlx_tx(
                 &mut tx,
                 consumer_id,
                 last_seq,
@@ -268,7 +268,7 @@ pub async fn complete_conversation_search_index_advance_sqlx(
     consumer_offset: Option<(&str, i64)>,
 ) -> StoreResult<bool> {
     let now = Utc::now().to_rfc3339();
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     let result = sqlx::query(
         r#"
         UPDATE conversation_search_index_state
@@ -303,7 +303,7 @@ pub async fn complete_conversation_search_index_advance_sqlx(
         .is_some_and(|value| value == 1);
     if result.rows_affected() == 1 {
         if let Some((consumer_id, last_seq)) = consumer_offset {
-            asset_core::store::system::consumer_offset_repo::upsert_consumer_offset_max_sqlx_tx(
+            asset_core::events::consumer_offset_repo::upsert_consumer_offset_max_sqlx_tx(
                 &mut tx,
                 consumer_id,
                 last_seq,

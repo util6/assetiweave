@@ -531,10 +531,10 @@ impl MemoryService {
 }
 
 #[async_trait::async_trait]
-impl asset_core::domain::system::ports::MemoryReferencePort for MemoryService {
+impl asset_core::contracts::ports::MemoryReferencePort for MemoryService {
     async fn referenced_session_ids(
         &self,
-    ) -> Result<HashSet<String>, asset_core::domain::AppErrorView> {
+    ) -> Result<HashSet<String>, asset_core::contracts::AppErrorView> {
         self.memory_session_reference_index()
             .await
             .map_err(|error| error.view())

@@ -205,9 +205,9 @@ pub async fn handle_commit(
         .or_else(|| c.short_id.clone())
         .ok_or_else(|| anyhow::anyhow!("--session-id is required when not providing --payload"))?;
     let full_session_id = service.memory().resolve_session_id(&raw_session_id).await;
-    let short_id = c
-        .short_id
-        .unwrap_or_else(|| asset_core::domain::conversation_id_fragment(&full_session_id));
+    let short_id = c.short_id.unwrap_or_else(|| {
+        asset_core::contracts::id_fragment::conversation_id_fragment(&full_session_id)
+    });
     let turn = c
         .turn
         .ok_or_else(|| anyhow::anyhow!("--turn is required when not providing --payload"))?;
@@ -368,7 +368,9 @@ async fn value_to_commit_payload(
         .get("short_id")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(|| asset_core::domain::conversation_id_fragment(&full_session_id));
+        .unwrap_or_else(|| {
+            asset_core::contracts::id_fragment::conversation_id_fragment(&full_session_id)
+        });
 
     let turn = obj
         .get("turn")

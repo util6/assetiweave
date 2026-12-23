@@ -5,11 +5,9 @@ use super::{
     background_task_status, dedupe_non_empty, runtime_error_message, BackgroundTaskProjection,
     BackgroundTaskStatus,
 };
-use crate::backend::{
-    application::{AppResult, SkillAcquireParams},
-    domain::{AppErrorView, CatalogAsset},
-    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
-};
+use asset_core::contracts::{AppErrorView, AppResult};
+use asset_core::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState};
+use asset_service::skills::{CatalogAsset, SkillAcquireParams};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -183,7 +181,7 @@ impl BackgroundTaskRegistry {
     ) -> AppResult<(SkillBackupTaskSnapshot, bool)> {
         let asset_ids = dedupe_non_empty(asset_ids);
         if asset_ids.is_empty() {
-            return Err(crate::backend::application::AppError::Validation(
+            return Err(asset_core::contracts::AppError::Validation(
                 "skill backup requires at least one asset id".to_string(),
             ));
         }
@@ -238,17 +236,17 @@ impl BackgroundTaskRegistry {
     pub(crate) fn finish_skill_backup(
         &self,
         task_id: &str,
-        result: crate::backend::application::AppResult<Vec<CatalogAsset>>,
+        result: asset_core::contracts::AppResult<Vec<CatalogAsset>>,
     ) -> AppResult<SkillBackupTaskSnapshot> {
         let runtime_result = match &result {
             Ok(assets) => serde_json::to_value(assets)
                 .map(Some)
-                .map_err(crate::backend::application::AppError::external),
-            Err(error) => Err(crate::backend::application::AppError::from(error.view())),
+                .map_err(asset_core::contracts::AppError::external),
+            Err(error) => Err(asset_core::contracts::AppError::from(error.view())),
         };
         let runtime_result = runtime_result.and_then(|result| {
             result.ok_or_else(|| {
-                crate::backend::application::AppError::External(
+                asset_core::contracts::AppError::External(
                     "skill backup result was empty".to_string(),
                 )
             })

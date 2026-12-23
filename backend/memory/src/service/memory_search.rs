@@ -1,7 +1,7 @@
 use super::memory_search_matching::*;
 use super::service::MemoryService;
 use crate::service::prelude::*;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use conversations::ConversationSearchParams;
 
 const RECALL_SEARCH_CANDIDATE_LIMIT: usize = 32;

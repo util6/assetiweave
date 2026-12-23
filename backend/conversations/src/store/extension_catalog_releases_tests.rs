@@ -7,7 +7,7 @@ async fn test_extension_catalog_releases_crud_and_queries() {
         "assetiweave-ext-catalog-{}.db",
         uuid::Uuid::new_v4()
     ));
-    let database = open_migrated_database(&path, asset_core::store::DatabasePoolProfile::Cli)
+    let database = open_migrated_database(&path, asset_core::db::DatabasePoolProfile::Cli)
         .await
         .expect("open database");
     let repo = ExtensionCatalogReleaseRepository::new(database.pool().clone());

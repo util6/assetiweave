@@ -21,9 +21,9 @@ use agent_providers::{
 use sha2::{Digest, Sha256};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-use crate::backend::infrastructure::runtime::config::RuntimeConfig;
-use crate::backend::infrastructure::tasks::{stages, TaskState};
-use crate::backend::store;
+use asset_core::db as store;
+use asset_core::runtime::config::RuntimeConfig;
+use asset_core::tasks::{stages, TaskState};
 use asset_service::skills::TargetCatalog;
 use asset_service::AppHost as AppRuntime;
 
@@ -247,11 +247,9 @@ async fn setup_isolated_host(
         credentials_root: dir.join("credentials"),
     });
     let initial_settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-            &pool,
-        )
-        .await
-        .unwrap_or_else(|_| serde_json::json!({}));
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(&pool)
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
     let app_runtime = AppRuntime::bootstrap_with_config(
         db_path,
         pool,
@@ -300,10 +298,7 @@ async fn setup_isolated_host(
     (app_runtime, bootstrap)
 }
 
-async fn wait_for_task(
-    runtime: &AppRuntime,
-    task_id: &str,
-) -> crate::backend::infrastructure::tasks::TaskSnapshot {
+async fn wait_for_task(runtime: &AppRuntime, task_id: &str) -> asset_core::tasks::TaskSnapshot {
     for _ in 0..300 {
         if let Some(snapshot) = runtime.task_runtime().get(task_id) {
             if snapshot.state.is_terminal() {

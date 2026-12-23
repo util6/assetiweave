@@ -54,12 +54,12 @@ impl ProjectionError {
 
 impl PartialEq<&str> for ProjectionError {
     fn eq(&self, other: &&str) -> bool {
-        asset_core::domain::system::error::display_eq(self, other)
+        asset_core::contracts::display_eq(self, other)
     }
 }
 
 impl PartialEq<String> for ProjectionError {
     fn eq(&self, other: &String) -> bool {
-        asset_core::domain::system::error::display_eq(self, other)
+        asset_core::contracts::display_eq(self, other)
     }
 }

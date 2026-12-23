@@ -16,6 +16,7 @@ mod test_harness;
 pub mod test_support;
 
 // Core service, runtime, migration hook, event consumer & managed stream port
+pub use service::adapter_bootstrap::normalize_conversation_paths;
 pub use service::adapter_bootstrap::{
     initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
     migrate_legacy_dev_override_packages_on_startup, reconcile_app_conversation_adapters,

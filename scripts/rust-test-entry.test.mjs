@@ -39,7 +39,7 @@ test("rust:test skips cleanly locally when changes have no Rust impact", () => {
 
 test("rust:test routes local bare runs to --profile local and domain-coupled nextest filters", () => {
   const convImpact = analyzeImpact([
-    "backend/asset_core/src/application/conversations/conversation_storage.rs",
+    "backend/conversations/src/service/conversation_storage.rs",
   ]);
   const convResult = resolveRustTestInvocation({
     argv: [],
@@ -62,7 +62,7 @@ test("rust:test routes local bare runs to --profile local and domain-coupled nex
 });
 
 test("rust:test falls back to full crate filter with --profile local for shared changes", () => {
-  const sharedImpact = analyzeImpact(["backend/asset_core/src/store/database.rs"]);
+  const sharedImpact = analyzeImpact(["backend/asset_core/src/db/database.rs"]);
   const sharedResult = resolveRustTestInvocation({
     argv: [],
     env: {},
@@ -74,6 +74,10 @@ test("rust:test falls back to full crate filter with --profile local for shared 
     "run",
     "--profile",
     "local",
+    "-p",
+    "agent_engine",
+    "-p",
+    "agent_providers",
     "-p",
     "asset_core",
     "-p",

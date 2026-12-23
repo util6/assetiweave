@@ -18,7 +18,7 @@
 use crate::domain::ConversationAdapter;
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use plugin_manager::{normalize_plugin_id, EnabledPlugins, PluginError, PluginErrorKind};
 
 /// The effective result of flipping one adapter's `plugin_enablements` row.
@@ -167,7 +167,7 @@ pub(crate) fn adapter_manifest_unavailable_reason(adapter: &ConversationAdapter)
         return Some("adapter package is not trusted".to_string());
     }
     let manifest_path = adapter.manifest_path.as_deref()?;
-    let path = match asset_core::infrastructure::path_utils::expand_path(manifest_path) {
+    let path = match asset_core::host::path_utils::expand_path(manifest_path) {
         Ok(path) => path,
         Err(error) => return Some(format!("adapter manifest path cannot be resolved: {error}")),
     };
@@ -194,7 +194,7 @@ pub(crate) fn adapter_manifest_unavailable_reason(adapter: &ConversationAdapter)
 impl ConversationsService {
     /// Load the effective declaration plus the adapter→package bridge from SQLite.
     pub async fn load_plugin_enablement(&self) -> AppResult<PluginEnablement> {
-        let enabled_ids = asset_core::store::list_enabled_plugin_ids_sqlx(self.kernel.pool())
+        let enabled_ids = asset_core::db::list_enabled_plugin_ids_sqlx(self.kernel.pool())
             .await
             .map_err(AppError::Store)?;
         let mut declared = EnabledPlugins::new();
@@ -259,7 +259,7 @@ impl ConversationsService {
             .resolve_plugin_and_aliases(adapter_id, &normalized)
             .await?;
         let alias_refs = aliases.iter().map(String::as_str).collect::<Vec<_>>();
-        asset_core::store::set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
+        asset_core::db::set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
             self.kernel.pool(),
             &plugin_id,
             &alias_refs,
@@ -286,7 +286,7 @@ impl ConversationsService {
             .await?;
         let alias_refs = aliases.iter().map(String::as_str).collect::<Vec<_>>();
 
-        asset_core::store::set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
+        asset_core::db::set_plugin_enabled_clearing_aliases_and_bump_adapters_sqlx(
             self.kernel.pool(),
             &plugin_id,
             &alias_refs,

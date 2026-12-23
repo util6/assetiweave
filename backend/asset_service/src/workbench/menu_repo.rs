@@ -1,8 +1,8 @@
 use asset_core::{
-    domain::system::{
+    contracts::{
         HeaderTabItem, LocalizedNavigationLabels, NavigationModel, RailMenuItem, SubNavItem,
     },
-    store::StoreResult,
+    db::StoreResult,
 };
 use sqlx::SqlitePool;
 use std::collections::BTreeMap;
@@ -80,7 +80,7 @@ pub async fn save_navigation_model_sqlx(
     pool: &SqlitePool,
     model: &NavigationModel,
 ) -> StoreResult<()> {
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     sqlx::query(sql::UPSERT_NAVIGATION_STATE)
         .bind(&model.active_rail_id)
         .bind(&model.active_header_tab_id)

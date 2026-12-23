@@ -9,11 +9,11 @@ use crate::conversations::{
 };
 use crate::AppService;
 use agent_contracts::AiBusinessSlot;
-use asset_core::application::AppResult;
-use asset_core::infrastructure::agent_execution::{
+use agent_engine::infrastructure::agent_execution::{
     AiExecutionCancellation, AiExecutionError, AiExecutionProgressSink, AiExecutionResult,
 };
-use asset_core::infrastructure::tasks::TaskHandle;
+use asset_core::contracts::AppResult;
+use asset_core::tasks::TaskHandle;
 use std::sync::Arc;
 
 impl AppService {

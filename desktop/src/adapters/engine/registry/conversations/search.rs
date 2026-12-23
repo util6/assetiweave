@@ -10,7 +10,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationSearchParams,
+        asset_service::conversations::ConversationSearchParams,
         ServiceAsync => |service, params| service.search_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
@@ -35,7 +35,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationIncrementalSearchParams,
+        asset_service::conversations::ConversationIncrementalSearchParams,
         ServiceAsync => |service, params| service.search_recent_incremental_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
@@ -82,7 +82,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::ConversationPartTranslationUpdateParams,
+        asset_service::conversations::ConversationPartTranslationUpdateParams,
         ServiceAsync => |service, params| service.update_conversation_part_translation(params).await,
         &[
             param!("record_kind", "Conversation record table family", ["recordKind"]),
@@ -98,7 +98,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        crate::backend::application::conversations::card_translation::ConversationTranslationRequest,
+        asset_service::conversations::card_translation::ConversationTranslationRequest,
         ServiceAsync => |service, params| service.translate_conversation_card(params).await,
         &[
             param!("provider", "Translation provider family"),
@@ -137,7 +137,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationSearchParams,
+        asset_service::conversations::ConversationSearchParams,
         ServiceAsync => |service, params| service.search_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
@@ -162,7 +162,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationIncrementalSearchParams,
+        asset_service::conversations::ConversationIncrementalSearchParams,
         ServiceAsync => |service, params| service.search_recent_incremental_conversation_records(params).await,
         &[
             param!("record_kind", "Conversation record kind", ["recordKind"]),
@@ -209,7 +209,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        crate::backend::application::ConversationPartTranslationUpdateParams,
+        asset_service::conversations::ConversationPartTranslationUpdateParams,
         ServiceAsync => |service, params| service.update_conversation_part_translation(params).await,
         &[
             param!("record_kind", "Conversation record table family", ["recordKind"]),

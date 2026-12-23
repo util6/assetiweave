@@ -34,8 +34,8 @@ use crate::domain::triad::{TriadPart, TurnProcess};
 use crate::domain::ConversationSession;
 
 use super::{bump_conversation_search_source_revision_sqlx_tx, map_sqlx_conversation_session};
-use asset_core::store::database::{column_exists, table_exists};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::database::{column_exists, table_exists};
+use asset_core::db::{StoreError, StoreResult};
 
 #[path = "conversation_subagent_fold_build.rs"]
 mod build;
@@ -135,7 +135,7 @@ pub(crate) async fn fold_legacy_subagent_pseudo_turns(
     report.converged_subagent_session_count = converge_flat_subagent_sessions(pool).await?;
 
     if changed {
-        let mut tx = asset_core::store::begin_immediate(pool).await?;
+        let mut tx = asset_core::db::begin_immediate(pool).await?;
         bump_conversation_search_source_revision_sqlx_tx(&mut tx).await?;
         tx.commit().await.map_err(StoreError::external)?;
     }
@@ -179,7 +179,7 @@ async fn write_fold_marker(pool: &SqlitePool, report: &SubagentFoldReport) -> St
         data_generation: None,
     };
     let payload_json = serde_json::to_string(&payload).map_err(StoreError::external)?;
-    asset_core::store::upsert_setting_marker_sqlx(pool, FOLD_MARKER_SETTINGS_ID, &payload_json)
+    asset_core::db::upsert_setting_marker_sqlx(pool, FOLD_MARKER_SETTINGS_ID, &payload_json)
         .await?;
     Ok(())
 }
@@ -254,7 +254,7 @@ async fn fold_one_session(pool: &SqlitePool, session_id: &str) -> StoreResult<Op
         return Ok(None);
     }
 
-    let mut tx = asset_core::store::begin_immediate(pool).await?;
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     for child in &folded.children {
         legacy::upsert_legacy_session_tx(&mut tx, &child.session).await?;
         legacy::update_legacy_last_cwd_tx(

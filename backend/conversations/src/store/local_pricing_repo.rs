@@ -3,7 +3,7 @@ use crate::domain::local_pricing::{
 };
 use crate::domain::model_tags::{encode_tag_ids_json, parse_tag_ids_json};
 use crate::domain::pricing::round_money;
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
 

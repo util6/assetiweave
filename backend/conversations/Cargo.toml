@@ -18,6 +18,7 @@ test-support = []
 [dependencies]
 asset_core = { path = "../asset_core" }
 agent_contracts = { path = "../agent_contracts" }
+agent_engine = { path = "../agent_engine" }
 plugin_manager = { path = "../plugin_manager" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 

@@ -6,15 +6,14 @@ use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use asset_core::application::{AppError, AppResult, StateRevisionsView};
-use asset_core::infrastructure::runtime::KernelRuntime;
-use asset_core::infrastructure::tasks::TaskRuntime;
-use asset_core::store::{Database, DatabasePoolProfile};
+use asset_core::contracts::{AppError, AppResult, StateRevisionsView};
+use asset_core::db::{Database, DatabasePoolProfile};
+use asset_core::runtime::KernelRuntime;
+use asset_core::tasks::TaskRuntime;
 
 use crate::infra::target_catalog::TargetCatalog;
 use crate::service::catalog::service::SkillsService;
 use crate::service::defaults::seed_skill_defaults_with_catalog;
-use crate::service::generation_skill::MEMORY_GENERATION_SKILL_ID;
 use crate::service::runtime::SkillsRuntime;
 
 #[allow(dead_code)]
@@ -65,13 +64,13 @@ impl Deref for AppService {
 }
 
 async fn bootstrap_host(db_path: PathBuf) -> AppResult<Arc<TestRuntime>> {
-    let config = Arc::new(
-        asset_core::infrastructure::runtime::RuntimeConfig::for_isolated_db(db_path.clone()),
-    );
-    asset_core::infrastructure::path_utils::ensure_app_library_dirs_at(&config.home_dir)?;
-    let db = asset_core::store::open_migrated_database(&db_path, DatabasePoolProfile::Cli).await?;
+    let config = Arc::new(asset_core::runtime::RuntimeConfig::for_isolated_db(
+        db_path.clone(),
+    ));
+    asset_core::host::path_utils::ensure_app_library_dirs_at(&config.home_dir)?;
+    let db = asset_core::db::open_migrated_database(&db_path, DatabasePoolProfile::Cli).await?;
     let pool = db.pool().clone();
-    let _ = asset_core::application::system::settings_persistence::load_or_import_app_settings_with_home_sqlx(
+    let _ = asset_core::runtime::settings_persistence::load_or_import_app_settings_with_home_sqlx(
         &pool,
         Some(&config.home_dir),
     )
@@ -79,15 +78,13 @@ async fn bootstrap_host(db_path: PathBuf) -> AppResult<Arc<TestRuntime>> {
     let catalog = TargetCatalog::builtin_for_tests()?;
     seed_skill_defaults_with_catalog(&pool, &catalog).await?;
     let initial_settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-            &pool,
-        )
-        .await
-        .unwrap_or_else(|_| serde_json::json!({}));
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(&pool)
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
     let kernel = KernelRuntime::new(
         db_path,
         db,
-        asset_core::infrastructure::agent_execution::unconfigured_execution_port(),
+        agent_engine::infrastructure::agent_execution::unconfigured_execution_port(),
         TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current()),
         config,
         initial_settings,
@@ -130,35 +127,13 @@ impl AppService {
     }
 
     pub async fn state_revisions(&self) -> AppResult<StateRevisionsView> {
-        let snapshot = asset_core::store::load_state_revisions_sqlx(self.db.pool()).await?;
+        let snapshot = asset_core::db::load_state_revisions_sqlx(self.db.pool()).await?;
         Ok(StateRevisionsView {
             revisions: snapshot
                 .entries()
                 .map(|(domain, revision)| (domain.as_str().to_string(), revision))
                 .collect(),
         })
-    }
-
-    pub async fn validate_memory_settings(
-        &self,
-        settings_val: &serde_json::Value,
-    ) -> AppResult<()> {
-        let Some(memory_val) = settings_val.get("memory") else {
-            return Ok(());
-        };
-        if let Ok(memory_settings) = serde_json::from_value::<
-            asset_core::infrastructure::app_settings::MemorySettings,
-        >(memory_val.clone())
-        {
-            memory_settings.validate_schedule()?;
-            if let Some(ref asset_id) = memory_settings.generation_skill_asset_id {
-                let trimmed = asset_id.trim();
-                if !trimmed.is_empty() && trimmed != MEMORY_GENERATION_SKILL_ID {
-                    self.inner.validate_generation_skill_asset(trimmed).await?;
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -167,7 +142,7 @@ pub async fn create_test_pool() -> sqlx::SqlitePool {
     let dir =
         std::env::temp_dir().join(format!("assetiweave-skills-store-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    asset_core::store::open_migrated_pool(&dir.join("app.db"))
+    asset_core::db::open_migrated_pool(&dir.join("app.db"))
         .await
         .expect("open migrated pool")
 }

@@ -5,12 +5,13 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{
     BackgroundTaskRegistry, ConversationDataMaintenanceTaskSnapshot,
 };
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::application::{
-    BackgroundTaskGetParams, ConversationDataAuditParams, ConversationDataRepairParams,
-    ConversationDataRollbackParams,
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::BackgroundTaskGetParams;
+use asset_core::contracts::*;
+use asset_service::conversations::{
+    ConversationDataAuditParams, ConversationDataRepairParams, ConversationDataRollbackParams,
 };
+use serde_json::Value;
 
 fn start_conversation_data_maintenance_background(
     app: AppHandle,

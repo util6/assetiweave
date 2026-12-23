@@ -6,7 +6,7 @@
 //! recognized in a vendor's output.
 
 use super::*;
-use crate::backend::infrastructure::tasks::{stages, PipelineDescriptor};
+use asset_core::tasks::{stages, PipelineDescriptor};
 
 #[test]
 fn the_oauth_pipeline_declares_three_distinct_compile_time_stages() {

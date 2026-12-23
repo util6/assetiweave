@@ -3,7 +3,7 @@ use crate::{
     domain::mounting::AppShortcut,
     store::{StoreError, StoreResult},
 };
-use asset_core::domain::AppShortcutIconSvg;
+use asset_core::contracts::shortcut_icons::AppShortcutIconSvg;
 use chrono::Utc;
 use sqlx::{sqlite::SqliteRow, Row as SqlxRow, SqlitePool};
 use std::collections::HashMap;

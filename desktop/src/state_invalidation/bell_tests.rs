@@ -1,6 +1,6 @@
 use super::RevisionBell;
-use crate::backend::domain::StateDomain;
-use crate::backend::store::{bump_state_revision_sqlx, open_migrated_pool};
+use asset_core::contracts::StateDomain;
+use asset_core::db::{bump_state_revision_sqlx, open_migrated_pool};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 

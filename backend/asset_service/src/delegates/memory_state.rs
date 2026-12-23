@@ -8,11 +8,11 @@ use crate::memory::{
 };
 use crate::skills::{Asset, CatalogAsset};
 use crate::AppService;
-use asset_core::application::prelude::*;
-use asset_core::application::AppResult;
-use asset_core::domain::system::ports::MemoryReferencePort;
-use asset_core::domain::AppErrorView;
+use asset_core::contracts::ports::MemoryReferencePort;
+use asset_core::contracts::AppErrorView;
+use asset_core::contracts::AppResult;
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 #[async_trait::async_trait]

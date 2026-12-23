@@ -3,9 +3,9 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::AppHost;
-use asset_core::infrastructure::events::EventDispatcherShutdownReport;
+use asset_core::events::EventDispatcherShutdownReport;
 
-use asset_core::infrastructure::runtime::shutdown::ShutdownReport;
+use asset_core::runtime::shutdown::ShutdownReport;
 
 impl AppHost {
     /// Stop accepting work and wait for resident tasks before close-time

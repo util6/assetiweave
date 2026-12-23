@@ -5,8 +5,8 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::system::TaskView;
-use crate::backend::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::tasks::task_view::TaskView;
 
 #[tauri::command]
 pub(crate) async fn list_brand_icons(

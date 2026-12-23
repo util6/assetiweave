@@ -405,9 +405,9 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     }
 
     if sessions_deleted > 0 {
-        asset_core::store::bump_state_revision_sqlx(
+        asset_core::db::bump_state_revision_sqlx(
             &mut *tx,
-            asset_core::domain::StateDomain::Conversations,
+            asset_core::contracts::StateDomain::Conversations,
         )
         .await
         .map_err(StoreError::external)?;

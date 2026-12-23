@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use asset_core::application::AppError;
+use asset_core::contracts::AppError;
 use serde_json::Value;
 
 use crate::text::single_line_truncated;
@@ -164,7 +164,7 @@ pub fn classify_sync_result(value: &Value, budget_ms: u64) -> PresyncOutcome {
 
 /// 把一次失败的同步（含超时/取消）折叠成 `failed` + 单行告警。
 ///
-/// 超时是**可判定的**：`asset_core::application::AppError` 在 CLI 侧可达，所以这里
+/// 超时是**可判定的**：`asset_core::contracts::AppError` 在 CLI 侧可达，所以这里
 /// 直接匹配错误变体 [`AppError::Timeout`] / [`AppError::Cancelled`]，不再靠字符串猜。
 /// 命中超时口径时告警点名预算，让用户知道「结果可能不完整」而不是「适配器坏了」。
 pub fn classify_sync_error(error: &AppError, budget_ms: u64) -> PresyncOutcome {

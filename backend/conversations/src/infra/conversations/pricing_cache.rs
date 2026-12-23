@@ -14,7 +14,7 @@
 use super::pricing_fetcher::TieredFetchOutcome;
 use super::pricing_source::PricingCatalogSource;
 use crate::domain::pricing::RemoteReferenceEntry;
-use asset_core::infrastructure::{InfraError, InfraResult};
+use asset_core::contracts::{InfraError, InfraResult};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

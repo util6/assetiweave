@@ -2,11 +2,9 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use crate::backend::application::memory::{
-    MemoryContextResult, MemoryProjectView, MemoryRebuildResult,
-};
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::memory::*;
+use asset_service::memory::{MemoryContextResult, MemoryProjectView, MemoryRebuildResult};
 
 #[tauri::command]
 pub(crate) async fn resolve_memory_context(

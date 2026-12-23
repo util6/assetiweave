@@ -22,7 +22,7 @@ use crate::domain::{
 use crate::domain::{ConversationPartKind, ConversationPartRole};
 use crate::service::params::{ConversationCardGetParams, ConversationOutlineParams};
 use crate::store::outline::ResolvedOutlineTarget;
-use asset_core::application::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult};
 use sqlx::SqlitePool;
 use std::collections::BTreeMap;
 
@@ -291,7 +291,7 @@ impl ConversationsService {
             crate::store::resolve_unique_card_short_id_sqlx(pool, &block.locator.block_id)
                 .await
                 .unwrap_or_else(|_| {
-                    asset_core::domain::system::conversation_card_id_fragment(
+                    asset_core::contracts::id_fragment::conversation_card_id_fragment(
                         &block.locator.block_id,
                     )
                 });
@@ -319,13 +319,15 @@ impl ConversationsService {
             .get(&block.locator.session_id)
             .cloned()
             .unwrap_or_else(|| {
-                asset_core::domain::system::conversation_id_fragment(&block.locator.session_id)
+                asset_core::contracts::id_fragment::conversation_id_fragment(
+                    &block.locator.session_id,
+                )
             });
         let short_turn_id = turn_map
             .get(&block.locator.turn_id)
             .cloned()
             .unwrap_or_else(|| {
-                asset_core::domain::system::conversation_id_fragment(&block.locator.turn_id)
+                asset_core::contracts::id_fragment::conversation_id_fragment(&block.locator.turn_id)
             });
 
         Ok(ConversationCardDetail {
@@ -581,7 +583,7 @@ async fn build_session_outline(
         .get(&detail.session.id)
         .cloned()
         .unwrap_or_else(|| {
-            asset_core::domain::system::conversation_id_fragment(&detail.session.id)
+            asset_core::contracts::id_fragment::conversation_id_fragment(&detail.session.id)
         });
     let turn_ids: Vec<String> = detail.turns.iter().map(|t| t.turn.id.clone()).collect();
     let turn_short_map = crate::store::resolve_unique_short_ids_for_table_sqlx(
@@ -658,10 +660,9 @@ async fn build_session_outline(
         } else {
             (None, 0)
         };
-        let short_turn_id = turn_short_map
-            .get(&turn.id)
-            .cloned()
-            .unwrap_or_else(|| asset_core::domain::system::conversation_id_fragment(&turn.id));
+        let short_turn_id = turn_short_map.get(&turn.id).cloned().unwrap_or_else(|| {
+            asset_core::contracts::id_fragment::conversation_id_fragment(&turn.id)
+        });
 
         pending.push(PendingTurn {
             turn_index: turn.turn_index,
@@ -731,7 +732,9 @@ async fn build_session_outline(
                     Some(budget_chars) => item.raw_answer.map(|ans| {
                         let short_card = item.answer_card_full_id.as_deref().map(|full| {
                             card_short_map.get(full).cloned().unwrap_or_else(|| {
-                                asset_core::domain::system::conversation_card_id_fragment(full)
+                                asset_core::contracts::id_fragment::conversation_card_id_fragment(
+                                    full,
+                                )
                             })
                         });
                         truncate_answer_adaptive(

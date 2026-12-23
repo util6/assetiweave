@@ -14,14 +14,14 @@ use ::conversations::{
     ConversationSourceKind, ConversationsMigrationHook, ConversationsRuntime, ConversationsService,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
-use asset_core::domain::system::ports::{MemoryReferencePort, SourceRootLookupPort};
-use asset_core::domain::{AppErrorView, StateDomain};
-use asset_core::infrastructure::agent_execution::unconfigured_execution_port;
-use asset_core::infrastructure::runtime::{KernelRuntime, RuntimeConfig};
-use asset_core::infrastructure::tasks::TaskRuntime;
-use asset_core::store::{
+use agent_engine::infrastructure::agent_execution::unconfigured_execution_port;
+use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
+use asset_core::contracts::{AppErrorView, StateDomain};
+use asset_core::db::{
     load_state_revisions_sqlx, open_migrated_database_with_hooks, DatabasePoolProfile,
 };
+use asset_core::runtime::{KernelRuntime, RuntimeConfig};
+use asset_core::tasks::TaskRuntime;
 use sqlx::SqlitePool;
 
 use crate::service::WebBridgeService;
@@ -93,11 +93,9 @@ pub(crate) async fn open_test_bridge() -> TestBridge {
             .expect("open migrated database");
     let pool = db.write_pool().expect("write pool").clone();
     let initial_settings =
-        asset_core::application::system::settings_persistence::load_or_import_app_settings_sqlx(
-            &pool,
-        )
-        .await
-        .unwrap_or_else(|_| serde_json::json!({}));
+        asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(&pool)
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
     let kernel = KernelRuntime::new(
         db_path,
         db,

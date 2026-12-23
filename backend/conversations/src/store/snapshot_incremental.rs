@@ -22,7 +22,7 @@ use crate::domain::id::{
 use crate::domain::triad::TriadPart;
 use crate::domain::turn_doc::{StoredTurnPart, TurnDocV1, TurnQaV1};
 use crate::domain::{ConversationRecordKind, ConversationTurn, TurnUsage};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedTurnUpsert {
@@ -450,7 +450,7 @@ pub(crate) async fn load_existing_session_snapshots_batch_sqlx(
     if session_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut snap = asset_core::store::begin_read_snapshot(pool).await?;
+    let mut snap = asset_core::db::begin_read_snapshot(pool).await?;
     let res = load_existing_session_snapshots_batch_conn(&mut snap, kind, session_ids).await;
     let _ = snap.rollback().await;
     res

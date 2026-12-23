@@ -5,7 +5,7 @@ use super::prelude::*;
 pub fn scaffold_external_adapter(
     params: ExternalAdapterScaffoldParams,
 ) -> InfraResult<ExternalAdapterScaffoldResult> {
-    let target_dir = asset_core::infrastructure::path_utils::expand_path(&params.directory)?;
+    let target_dir = asset_core::host::path_utils::expand_path(&params.directory)?;
     let manifest_path = target_dir.join("conversation-adapter.json");
     let request_fixture_path = target_dir
         .join("fixtures")

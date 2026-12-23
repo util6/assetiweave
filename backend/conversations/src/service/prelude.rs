@@ -6,7 +6,7 @@ pub(crate) use crate::domain::{
 };
 #[cfg(test)]
 pub(crate) use crate::test_harness::AppService;
-pub(crate) use asset_core::application::{AppError, AppResult};
+pub(crate) use asset_core::contracts::{AppError, AppResult};
 pub(crate) use chrono::Utc;
 pub(crate) use schemars::JsonSchema;
 pub(crate) use serde::{Deserialize, Serialize};

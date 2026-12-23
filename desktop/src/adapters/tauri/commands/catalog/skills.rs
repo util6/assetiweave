@@ -5,9 +5,10 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{
     RemoteSkillAcquireTaskSnapshot, SkillBackupTaskSnapshot,
 };
-use crate::backend::application::prelude::*;
-use crate::backend::application::AppResult as RuntimeAppResult;
-use crate::backend::domain::{CatalogAsset, SkillBackupSettings, SkillRemoteSource};
+use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_core::contracts::*;
+use asset_service::skills::*;
+use asset_service::skills::{CatalogAsset, SkillBackupSettings, SkillRemoteSource};
 
 fn emit_skill_backup_task(app: &AppHandle, snapshot: &SkillBackupTaskSnapshot) {
     if let Err(error) = app.emit("skill-backup-task-updated", snapshot) {

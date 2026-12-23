@@ -9,7 +9,7 @@ use super::short_id::{
 use crate::domain::id::{parse_canonical_session_id_parts, parse_session_id_prefix};
 use crate::domain::{parse_id_key_prefix, ConversationRecordKind, IdPrefixEntityKind};
 use crate::store::three_tier::{resolve_session_row_by_canonical_id, resolve_turn_id_by_key_sqlx};
-use asset_core::store::{StoreError, StoreResult};
+use asset_core::db::{StoreError, StoreResult};
 
 fn push_unique_session(rows: &mut Vec<(String, String)>, item: (String, String)) {
     if !rows.contains(&item) {

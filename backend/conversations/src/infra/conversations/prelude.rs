@@ -13,7 +13,7 @@ pub(super) use crate::domain::{
     ConversationCardKindDefinition, ConversationSourceKind, ConversationStream,
     NormalizedConversationSession,
 };
-pub(super) use asset_core::infrastructure::{InfraError, InfraResult};
+pub(super) use asset_core::contracts::{InfraError, InfraResult};
 pub(super) use chrono::Utc;
 pub(super) use schemars::JsonSchema;
 pub(super) use serde::{Deserialize, Serialize};
