@@ -19,7 +19,7 @@ use crate::state_invalidation::payload::{StateInvalidatedPayload, STATE_INVALIDA
 use crate::state_invalidation::provider_pump::{ProviderChangeHook, ProviderPump};
 use crate::state_invalidation::pump::RevisionPump;
 use agent_providers::AssetCoreExecutionBridge;
-use asset_service::AppHost as AppRuntime;
+use asset_service::AppHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -49,7 +49,7 @@ pub(crate) fn focus_signal() -> (FocusSignal, UnboundedReceiver<()>) {
 ///
 /// Never blocks startup: a failure to open the doorbell is logged and the
 /// channel alone is disabled.
-pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: UnboundedReceiver<()>) {
+pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppHost>, focused: UnboundedReceiver<()>) {
     let db_path = runtime.db_path().to_path_buf();
 
     spawn_revision_pump(&app, &db_path, focused);
@@ -63,7 +63,7 @@ pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: Unbounded
 /// Never blocks startup: an unopenable doorbell disables the channel and logs once.
 pub(crate) fn spawn_provider(
     app: AppHandle,
-    _runtime: Arc<AppRuntime>,
+    _runtime: Arc<AppHost>,
     control_plane_db_path: PathBuf,
     execution_bridge: Arc<AssetCoreExecutionBridge>,
     focused: UnboundedReceiver<()>,

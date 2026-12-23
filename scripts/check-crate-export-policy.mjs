@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { maskRustNonCode } from "./rust-test-files.mjs";
+
+/**
+ * ADR-0029 §3：切片 crate 与组合根导出边界静态守卫。
+ *
+ * 1. 6 个纵切业务 crate 的 `src/lib.rs` 默认私有 + 精选 `pub use`：
+ *    - 禁止 `pub use ...::*;` 通配再导出（`no-root-wildcard-reexport`）
+ *    - 禁止 `pub mod <name>`，仅豁免受 `#[cfg(any(test, feature = "test-support"))]`
+ *      门控的 `pub mod test_support;`（`no-public-slice-submodule`）
+ * 2. `asset_service` 组合根：
+ *    - `src/lib.rs`、`src/agents/mod.rs`、`src/workbench/mod.rs` 禁止 `pub use ...::*;`
+ *    - `src/lib.rs` 仅允许暴露 ADR-0029 白名单命名空间 `pub mod`
+ *    - `src/agents/mod.rs` 与 `src/workbench/mod.rs` 禁止 `pub mod`
+ * 3. `prelude.rs` 棘轮：
+ *    - 禁止任何 crate 根 `src/prelude.rs`
+ *    - 仅允许存量 5 个旧内部 `prelude.rs`（且必须真实存在；删除即收紧）
+ */
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
+
+export const SLICE_CRATES = [
+  "brand_icons",
+  "skills",
+  "accounts",
+  "conversations",
+  "memory",
+  "web_bridge",
+];
+
+export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
+  "agents",
+  "workbench",
+  "web_bridge",
+  "kernel",
+  "memory",
+  "brand_icons",
+  "skills",
+  "accounts",
+  "conversations",
+]);
+
+export const LEGACY_PRELUDE_ALLOWLIST = [
+  "backend/conversations/src/infra/conversations/prelude.rs",
+  "backend/conversations/src/service/prelude.rs",
+  "backend/memory/src/service/prelude.rs",
+  "backend/skills/src/infra/scanner/prelude.rs",
+  "backend/skills/src/service/prelude.rs",
+];
+
+function toPosix(relPath) {
+  return relPath.split(path.sep).join("/");
+}
+
+function lineNumberAt(source, index) {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) {
+    if (source[i] === "\n") line += 1;
+  }
+  return line;
+}
+
+function checkWildcardReexports(code, relPath, violations) {
+  const wildcardPattern = /\bpub\s+use\s+[^;]*::\s*\*\s*;/g;
+  let match;
+  while ((match = wildcardPattern.exec(code)) !== null) {
+    const line = lineNumberAt(code, match.index);
+    violations.push({
+      rule: "no-root-wildcard-reexport",
+      file: relPath,
+      line,
+      message: `${relPath}:${line}: wildcard re-export \`${match[0].replace(/\s+/g, " ")}\` is forbidden; use explicit curated \`pub use\` items instead (ADR-0029 §3)`,
+    });
+  }
+}
+
+function checkPubMods(rawSource, code, relPath, { allowedNames = new Set(), allowGatedTestSupport = false }, violations) {
+  // Only match top-level `pub mod` declarations (column 0), not curated nested
+  // sub-namespaces inside `pub mod conversations { pub mod ... { ... } }`.
+  const modPattern = /((?:^#\[[^\n]*\]\r?\n)*)^pub\s+mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*[;{]/gm;
+  let match;
+  while ((match = modPattern.exec(code)) !== null) {
+    const modName = match[2];
+    const line = lineNumberAt(code, match.index + match[1].length);
+    if (allowedNames.has(modName)) continue;
+
+    if (allowGatedTestSupport && modName === "test_support") {
+      const attrs = rawSource.slice(match.index, match.index + match[1].length);
+      if (/cfg\s*\(\s*any\s*\([^)]*test[^)]*test-support[^)]*\)\s*\)/.test(attrs)) {
+        continue;
+      }
+    }
+
+    const allowedHint =
+      allowedNames.size > 0
+        ? `only allowlisted namespaces [${[...allowedNames].sort().join(", ")}] may be \`pub mod\``
+        : "keep submodules private (`mod ...;`) and re-export curated symbols via explicit `pub use`";
+    violations.push({
+      rule: "no-public-slice-submodule",
+      file: relPath,
+      line,
+      message: `${relPath}:${line}: public submodule \`pub mod ${modName}\` is forbidden; ${allowedHint} (ADR-0029 §3)`,
+    });
+  }
+}
+
+function walkPreludeFiles(dir, rootDir, out) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "target" || entry.name === "tests") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkPreludeFiles(full, rootDir, out);
+    } else if (entry.isFile() && entry.name === "prelude.rs") {
+      out.push(toPosix(path.relative(rootDir, full)));
+    }
+  }
+}
+
+export function checkCrateExportPolicy(
+  rootDir = REPO_ROOT,
+  { requireLegacyAllowlistExists = false } = {},
+) {
+  const resolvedRoot = path.resolve(rootDir);
+  const violations = [];
+
+  // 1. Slice crates
+  for (const crateName of SLICE_CRATES) {
+    const relPath = `backend/${crateName}/src/lib.rs`;
+    const fullPath = path.join(resolvedRoot, relPath);
+    if (!fs.existsSync(fullPath)) continue;
+    const raw = fs.readFileSync(fullPath, "utf8");
+    const code = maskRustNonCode(raw);
+    checkWildcardReexports(code, relPath, violations);
+    checkPubMods(raw, code, relPath, { allowGatedTestSupport: true }, violations);
+  }
+
+  // 2. asset_service composition root
+  const assetServiceChecks = [
+    { relPath: "backend/asset_service/src/lib.rs", allowedNames: ALLOWED_ASSET_SERVICE_PUB_MODS },
+    { relPath: "backend/asset_service/src/agents/mod.rs", allowedNames: new Set() },
+    { relPath: "backend/asset_service/src/workbench/mod.rs", allowedNames: new Set() },
+  ];
+  for (const { relPath, allowedNames } of assetServiceChecks) {
+    const fullPath = path.join(resolvedRoot, relPath);
+    if (!fs.existsSync(fullPath)) continue;
+    const raw = fs.readFileSync(fullPath, "utf8");
+    const code = maskRustNonCode(raw);
+    checkWildcardReexports(code, relPath, violations);
+    checkPubMods(raw, code, relPath, { allowedNames }, violations);
+  }
+
+  // 3. prelude.rs ratchet across backend crates
+  const foundPreludes = [];
+  const backendDir = path.join(resolvedRoot, "backend");
+  if (fs.existsSync(backendDir)) {
+    for (const entry of fs.readdirSync(backendDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      walkPreludeFiles(path.join(backendDir, entry.name, "src"), resolvedRoot, foundPreludes);
+    }
+  }
+  const allowSet = new Set(LEGACY_PRELUDE_ALLOWLIST);
+  for (const relPath of foundPreludes.sort()) {
+    if (/^backend\/[^/]+\/src\/prelude\.rs$/.test(relPath) || !allowSet.has(relPath)) {
+      violations.push({
+        rule: "no-new-prelude-file",
+        file: relPath,
+        line: 1,
+        message: `${relPath}: new \`prelude.rs\` is forbidden (ADR-0029 §3); import required symbols explicitly instead`,
+      });
+    }
+  }
+  if (requireLegacyAllowlistExists) {
+    for (const relPath of LEGACY_PRELUDE_ALLOWLIST) {
+      if (!fs.existsSync(path.join(resolvedRoot, relPath))) {
+        violations.push({
+          rule: "stale-prelude-allowlist",
+          file: relPath,
+          line: 1,
+          message: `${relPath}: legacy prelude allowlist entry no longer exists; tighten LEGACY_PRELUDE_ALLOWLIST in scripts/check-crate-export-policy.mjs`,
+        });
+      }
+    }
+  }
+
+  return { violations };
+}
+
+function main() {
+  const root = process.argv[2] ? path.resolve(process.argv[2]) : REPO_ROOT;
+  const { violations } = checkCrateExportPolicy(root, {
+    requireLegacyAllowlistExists: true,
+  });
+  if (violations.length > 0) {
+    console.error(`Crate 导出边界守卫失败：发现 ${violations.length} 处违规：`);
+    for (const violation of violations) {
+      console.error(`  [${violation.rule}] ${violation.message}`);
+    }
+    process.exit(1);
+  }
+  console.log("Crate 导出边界守卫通过：切片默认私有 + asset_service 命名空间 + prelude 棘轮");
+}
+
+const isDirectExecution =
+  process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+
+if (isDirectExecution) {
+  main();
+}

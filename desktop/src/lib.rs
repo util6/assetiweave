@@ -10,7 +10,7 @@ use crate::adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState}
 use asset_core::host::logs::write_startup_log;
 use asset_core::host::path_utils::app_db_path;
 use asset_core::maintenance::backup::backup_database_from_settings_value;
-use asset_service::{AppHost as AppRuntime, AppService, RuntimeRole};
+use asset_service::{AppHost, AppService, RuntimeRole};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -223,18 +223,18 @@ pub fn run() {
             tracing::error!(
                 action = "app.startup.runtime",
                 error = %error,
-                "failed to initialize AssetIWeave AppRuntime"
+                "failed to initialize AssetIWeave AppHost"
             );
-            panic!("failed to initialize AssetIWeave AppRuntime: {error}");
+            panic!("failed to initialize AssetIWeave AppHost: {error}");
         }
     };
     if let Err(error) = asset_service::install_process_runtime(runtime.clone()) {
         tracing::error!(
             action = "app.startup.runtime_install",
             error = %error,
-            "failed to install the resident AppRuntime as the process settings authority"
+            "failed to install the resident AppHost as the process settings authority"
         );
-        panic!("failed to install AssetIWeave process AppRuntime: {error}");
+        panic!("failed to install AssetIWeave process AppHost: {error}");
     }
     // #378: boot the independent provider control plane and make its execution
     // bridge the single `AgentExecutionPort` the runtime hands to every
@@ -276,7 +276,7 @@ pub fn run() {
         tracing::error!(
             action = "app.startup.event_dispatcher",
             error = %error,
-            "failed to start EventDispatcher in resident AppRuntime"
+            "failed to start EventDispatcher in resident AppHost"
         );
     }
     {
@@ -679,7 +679,7 @@ pub fn run() {
 }
 
 pub(crate) async fn sync_before_close_with_runtime(
-    runtime: &Arc<AppRuntime>,
+    runtime: &Arc<AppHost>,
     db_path: &std::path::Path,
     backup_database: bool,
 ) {
@@ -756,14 +756,14 @@ pub fn run_engine_stdio() {
         }) {
             Ok(runtime) => {
                 if let Err(error) = asset_service::install_process_runtime(runtime.clone()) {
-                    eprintln!("failed to install Engine AppRuntime: {error}");
+                    eprintln!("failed to install Engine AppHost: {error}");
                     drop(_logging_guard);
                     std::process::exit(1);
                 }
                 (runtime.clone(), runtime.agent_execution_port())
             }
             Err(error) => {
-                eprintln!("failed to initialize Engine AppRuntime: {error}");
+                eprintln!("failed to initialize Engine AppHost: {error}");
                 drop(_logging_guard);
                 std::process::exit(1);
             }

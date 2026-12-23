@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { checkCrateExportPolicy } from "./check-crate-export-policy.mjs";
+
+function writeFile(root, relPath, content) {
+  const full = path.join(root, relPath);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, "utf8");
+}
+
+function withTempRepo(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "assetiweave-export-policy-"));
+  try {
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("real repository satisfies crate export policy", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const { violations } = checkCrateExportPolicy(repoRoot, {
+    requireLegacyAllowlistExists: true,
+  });
+  assert.deepEqual(
+    violations,
+    [],
+    `unexpected crate export policy violations:\n${violations.map((v) => v.message).join("\n")}`,
+  );
+});
+
+test("rejects slice public submodules, wildcard re-exports, and new prelude.rs (reproduces #496 H3)", () => {
+  withTempRepo((root) => {
+    writeFile(
+      root,
+      "backend/accounts/src/lib.rs",
+      "pub mod store;\nmod service;\npub use service::AccountsService;\n",
+    );
+    writeFile(
+      root,
+      "backend/asset_service/src/agents/mod.rs",
+      "pub use asset_core::contracts::agents::*;\n",
+    );
+    writeFile(
+      root,
+      "backend/asset_service/src/lib.rs",
+      "pub mod delegates;\npub mod skills {\n    pub use ::skills::Skill;\n}\n",
+    );
+    writeFile(root, "backend/accounts/src/prelude.rs", "pub use crate::store::*;\n");
+
+    const { violations } = checkCrateExportPolicy(root);
+    assert.ok(
+      violations.some((v) => v.rule === "no-public-slice-submodule" && v.file === "backend/accounts/src/lib.rs"),
+    );
+    assert.ok(
+      violations.some((v) => v.rule === "no-root-wildcard-reexport" && v.file === "backend/asset_service/src/agents/mod.rs"),
+    );
+    assert.ok(
+      violations.some((v) => v.rule === "no-public-slice-submodule" && v.file === "backend/asset_service/src/lib.rs"),
+    );
+    assert.ok(
+      violations.some((v) => v.rule === "no-new-prelude-file" && v.file === "backend/accounts/src/prelude.rs"),
+    );
+  });
+});
+
+test("allows cfg-gated test_support in slice crate root", () => {
+  withTempRepo((root) => {
+    writeFile(
+      root,
+      "backend/conversations/src/lib.rs",
+      'mod domain;\n#[cfg(any(test, feature = "test-support"))]\npub mod test_support;\npub use domain::Id;\n',
+    );
+    const { violations } = checkCrateExportPolicy(root);
+    assert.deepEqual(violations, []);
+  });
+});

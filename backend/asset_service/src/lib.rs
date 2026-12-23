@@ -40,9 +40,7 @@ pub mod web_bridge {
 }
 
 pub use asset_core::contracts::{AppError, AppResult};
-pub use host::{
-    current_process_runtime, install_process_runtime, AppHost, AppRuntime, RuntimeRole,
-};
+pub use host::{current_process_runtime, install_process_runtime, AppHost, RuntimeRole};
 pub use service::AppService;
 
 /// 内核运行时视界（零业务 `KernelRuntime` 及运行时配置）。

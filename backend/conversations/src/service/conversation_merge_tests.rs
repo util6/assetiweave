@@ -5,7 +5,7 @@ use crate::store::three_tier::test_seed::{
     seed_three_tier_session_sqlx, seed_three_tier_turn_sqlx, SeedSessionRow, SeedTurnRow,
 };
 use crate::test_harness::open_migrated_database;
-use crate::test_harness::TestHost as AppRuntime;
+use crate::test_harness::TestHost;
 use asset_core::contracts::execution::unconfigured_execution_port;
 use asset_core::contracts::StateDomain;
 use asset_core::db::database_pool::DatabasePoolProfile;
@@ -71,7 +71,7 @@ async fn pipeline_merge_bumps_state_revisions_and_advances_tantivy_via_event_dis
         asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(db.pool())
             .await
             .unwrap_or_else(|_| serde_json::json!({}));
-    let runtime = AppRuntime::bootstrap_with_database(
+    let runtime = TestHost::bootstrap_with_database(
         target_path.clone(),
         db.clone(),
         Vec::new(),
@@ -174,7 +174,7 @@ async fn standalone_merge_without_dispatcher_advances_tantivy_synchronously() {
     let db = open_migrated_database(&target_path, DatabasePoolProfile::ResidentHost)
         .await
         .unwrap();
-    let runtime = AppRuntime::for_test(
+    let runtime = TestHost::for_test(
         target_path.clone(),
         db.clone(),
         unconfigured_execution_port(),
@@ -231,7 +231,7 @@ async fn dry_run_preview_does_not_mutate_db_or_bump_revisions() {
     let db = open_migrated_database(&target_path, DatabasePoolProfile::ResidentHost)
         .await
         .unwrap();
-    let runtime = AppRuntime::for_test(
+    let runtime = TestHost::for_test(
         target_path.clone(),
         db.clone(),
         unconfigured_execution_port(),

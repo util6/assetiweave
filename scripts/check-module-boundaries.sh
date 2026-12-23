@@ -139,8 +139,10 @@ check_absent 'lifecycle\.(release|finish_projection)' \
   "$DESKTOP_ROOT/adapters/tauri/background_tasks"
 
 # The service boundary is runtime-backed in both production and test builders.
-check_absent 'runtime: Option<Arc<(AppRuntime|AppHost)>>' \
+check_absent 'runtime: Option<Arc<AppHost>>' \
   "$ROOT/backend/asset_service/src/service.rs"
+check_absent '\bAppRuntime\b' \
+  "$ROOT/backend/asset_service/src"
 
 # Application owns startup sequencing; Runtime accepts prepared resources and
 # owns runtime state without depending back on Application.

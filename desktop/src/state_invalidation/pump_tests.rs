@@ -13,7 +13,7 @@ use asset_service::AppService;
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::StateInvalidatedPayload;
 use asset_core::db::bump_state_revision_sqlx;
-use asset_service::{AppHost as AppRuntime, RuntimeRole};
+use asset_service::{AppHost, RuntimeRole};
 use sqlx::SqlitePool;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 
 struct Harness {
     _directory: TempDir,
-    writer: Arc<AppRuntime>,
+    writer: Arc<AppHost>,
     /// Whether the window is currently visible; drives the 2 s tick gate.
     window_visible: Arc<AtomicBool>,
     emitted: Arc<Mutex<Vec<StateInvalidatedPayload>>>,

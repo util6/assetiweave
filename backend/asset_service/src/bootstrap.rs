@@ -4,7 +4,7 @@ use crate::skills::{
     count_rows_sqlx, load_app_shortcut_settings_sqlx, seed_skill_defaults_with_catalog,
     TargetCatalog,
 };
-use crate::{AppHost as AppRuntime, AppService, RuntimeRole};
+use crate::{AppHost, AppService, RuntimeRole};
 use asset_core::contracts::AppError;
 use asset_core::contracts::AppResult;
 use asset_core::db as store;
@@ -20,7 +20,7 @@ impl AppService {
     pub async fn bootstrap_runtime(
         db_path: PathBuf,
         role: RuntimeRole,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         let config = RuntimeConfig::from_environment_or_isolated(&db_path)?;
         let managed_root = config.home_dir.join(CONVERSATION_ADAPTER_DIR_NAME);
         Self::bootstrap_runtime_with_config(db_path, role, managed_root, config).await
@@ -31,7 +31,7 @@ impl AppService {
     pub(crate) async fn bootstrap_runtime_isolated(
         db_path: PathBuf,
         role: RuntimeRole,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         let defaults = asset_core::runtime::config::RuntimeConfigDefaults::from_dirs().ok();
         if asset_core::runtime::config::is_host_production_db_path(&db_path, defaults.as_ref()) {
             return Err(AppError::Validation(format!(
@@ -55,7 +55,7 @@ impl AppService {
         db_path: PathBuf,
         role: RuntimeRole,
         managed_root: PathBuf,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         let runtime_config = RuntimeConfig::from_environment_or_isolated(&db_path)?;
         Self::bootstrap_runtime_with_config(db_path, role, managed_root, runtime_config).await
     }
@@ -65,7 +65,7 @@ impl AppService {
     pub async fn bootstrap_readonly_runtime(
         db_path: PathBuf,
         role: RuntimeRole,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         let runtime_config = RuntimeConfig::from_environment()?;
         Self::bootstrap_readonly_runtime_with_config(db_path, role, runtime_config).await
     }
@@ -74,7 +74,7 @@ impl AppService {
     pub(crate) async fn bootstrap_readonly_runtime_isolated(
         db_path: PathBuf,
         role: RuntimeRole,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         let runtime_config = RuntimeConfig::for_isolated_db(db_path.clone());
         Self::bootstrap_readonly_runtime_with_config(db_path, role, runtime_config).await
     }
@@ -83,7 +83,7 @@ impl AppService {
         db_path: PathBuf,
         role: RuntimeRole,
         runtime_config: RuntimeConfig,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         use tracing::Instrument;
         let span = tracing::info_span!(
             "assetiweave.bootstrap",
@@ -107,7 +107,7 @@ impl AppService {
                 )
                 .await
                 .unwrap_or_else(|_| serde_json::json!({}));
-            AppRuntime::bootstrap_readonly_with_database(
+            AppHost::bootstrap_readonly_with_database(
                 db_path,
                 db,
                 target_catalog_dir,
@@ -127,7 +127,7 @@ impl AppService {
         role: RuntimeRole,
         managed_root: PathBuf,
         runtime_config: RuntimeConfig,
-    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+    ) -> AppResult<std::sync::Arc<AppHost>> {
         use tracing::Instrument;
         let bootstrap_span = tracing::info_span!(
             "assetiweave.bootstrap",
@@ -264,7 +264,7 @@ impl AppService {
                 )
                 .await
                 .unwrap_or_else(|_| serde_json::json!({}));
-            let runtime = AppRuntime::bootstrap_with_database(
+            let runtime = AppHost::bootstrap_with_database(
                 db_path.clone(),
                 db,
                 target_catalog_dir,

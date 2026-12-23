@@ -42,9 +42,6 @@ pub struct AppHost {
     agents: Arc<AgentsRuntime>,
 }
 
-/// Expand 期兼容别名：过渡期内保持既有 `AppRuntime` 引用零破坏。
-pub type AppRuntime = AppHost;
-
 static PROCESS_RUNTIME: OnceLock<Arc<AppHost>> = OnceLock::new();
 
 impl AppHost {

@@ -3,6 +3,7 @@ use crate::AppService;
 use asset_core::contracts::{AppError, AppResult};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+#[cfg(any(test, feature = "test-support"))]
 use std::path::PathBuf;
 
 impl AppService {

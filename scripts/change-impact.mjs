@@ -350,6 +350,8 @@ const GUARD_ONLY_FILES = new Set([
   "scripts/check-no-raw-pool-begin.test.mjs",
   "scripts/check-tx-contract.mjs",
   "scripts/check-tx-contract.test.mjs",
+  "scripts/check-crate-export-policy.mjs",
+  "scripts/check-crate-export-policy.test.mjs",
   "scripts/check-plugin-architecture-guards.mjs",
   "scripts/check-plugin-architecture-guards.test.mjs",
   "scripts/check-rust-integration-entries.mjs",

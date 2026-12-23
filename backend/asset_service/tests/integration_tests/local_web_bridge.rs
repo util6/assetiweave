@@ -10,7 +10,7 @@ use asset_service::conversations::{
     ConversationAdapterLocalRegisterParams, ConversationSearchParams,
 };
 use asset_service::AppService;
-use asset_service::{AppHost as AppRuntime, RuntimeRole};
+use asset_service::{AppHost, RuntimeRole};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::fs;
@@ -80,7 +80,7 @@ async fn free_port() -> u16 {
 struct Bridge {
     service: AppService,
     #[allow(dead_code)]
-    runtime: Arc<AppRuntime>,
+    runtime: Arc<AppHost>,
     port: u16,
 }
 

@@ -25,7 +25,7 @@ use asset_core::db as store;
 use asset_core::runtime::config::RuntimeConfig;
 use asset_core::tasks::{stages, TaskState};
 use asset_service::skills::TargetCatalog;
-use asset_service::AppHost as AppRuntime;
+use asset_service::AppHost;
 
 use super::lifecycle::{spawn_install_or_upgrade_task, spawn_uninstall_task};
 use super::lifecycle_support::{format_provider_error, DistributionPreference};
@@ -227,7 +227,7 @@ fn registry_json(version: &str, archive_url: &str, zip_bytes: &[u8]) -> Vec<u8> 
 async fn setup_isolated_host(
     dir: &Path,
     runner_bin_dir: Option<&Path>,
-) -> (Arc<AppRuntime>, ControlPlaneBootstrap) {
+) -> (Arc<AppHost>, ControlPlaneBootstrap) {
     let db_path = dir.join("app.db");
     let pool = store::open_migrated_pool(&db_path)
         .await
@@ -250,7 +250,7 @@ async fn setup_isolated_host(
         asset_core::runtime::settings_persistence::load_or_import_app_settings_sqlx(&pool)
             .await
             .unwrap_or_else(|_| serde_json::json!({}));
-    let app_runtime = AppRuntime::bootstrap_with_config(
+    let app_runtime = AppHost::bootstrap_with_config(
         db_path,
         pool,
         target_dir,
@@ -298,7 +298,7 @@ async fn setup_isolated_host(
     (app_runtime, bootstrap)
 }
 
-async fn wait_for_task(runtime: &AppRuntime, task_id: &str) -> asset_core::tasks::TaskSnapshot {
+async fn wait_for_task(runtime: &AppHost, task_id: &str) -> asset_core::tasks::TaskSnapshot {
     for _ in 0..300 {
         if let Some(snapshot) = runtime.task_runtime().get(task_id) {
             if snapshot.state.is_terminal() {
