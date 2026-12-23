@@ -4,8 +4,8 @@
 //! 全量同步收尾会把本租户的存量会话按当前解析契约重新投影，失败只会累积进报告，
 //! 不影响主同步结果；取消检查点在每批（64 条）之间。
 
-use super::conversation_sync_support::ensure_conversation_sync_not_cancelled;
 use crate::adapters::conversation_adapters::conversation_storage_error;
+use crate::service::conversation_sync_support::ensure_conversation_sync_not_cancelled;
 use crate::service::service::ConversationsService;
 use asset_core::contracts::{AppError, AppResult};
 
@@ -16,9 +16,9 @@ impl ConversationsService {
         adapter_id: Option<&str>,
         exclude_session_ids: &std::collections::BTreeSet<String>,
         cancellation: Option<&tokio_util::sync::CancellationToken>,
-    ) -> AppResult<crate::store::LegacyReprojectionReport> {
+    ) -> AppResult<crate::maintenance::reproject::LegacyReprojectionReport> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
-        let origins = crate::store::load_sessions_for_reprojection_sqlx(
+        let origins = crate::maintenance::reproject::load_sessions_for_reprojection_sqlx(
             self.kernel.pool(),
             source_id,
             adapter_id,
@@ -27,7 +27,7 @@ impl ConversationsService {
         .await
         .map_err(conversation_storage_error)?;
         if origins.is_empty() {
-            return Ok(crate::store::LegacyReprojectionReport::default());
+            return Ok(crate::maintenance::reproject::LegacyReprojectionReport::default());
         }
 
         let runner_path = crate::adapters::runner::ensure_reproject_runner_scripts()
@@ -41,14 +41,14 @@ impl ConversationsService {
 
         #[derive(serde::Serialize)]
         struct BatchInput<'a> {
-            sessions: Vec<&'a crate::store::ReprojectStoredSessionPayload>,
+            sessions: Vec<&'a crate::maintenance::reproject::ReprojectStoredSessionPayload>,
         }
         #[derive(serde::Deserialize)]
         struct BatchOutput {
-            sessions: Vec<crate::store::ReprojectStoredSessionPayload>,
+            sessions: Vec<crate::maintenance::reproject::ReprojectStoredSessionPayload>,
         }
 
-        let mut total_report = crate::store::LegacyReprojectionReport::default();
+        let mut total_report = crate::maintenance::reproject::LegacyReprojectionReport::default();
         const REPROJECT_BATCH_SIZE: usize = 64;
 
         for chunk in origins.chunks(REPROJECT_BATCH_SIZE) {
@@ -68,7 +68,7 @@ impl ConversationsService {
             let parsed: BatchOutput = serde_json::from_slice(&output_bytes).map_err(|err| {
                 AppError::External(format!("invalid reproject runner output: {err}"))
             })?;
-            let report = crate::store::apply_reprojected_sessions_sqlx(
+            let report = crate::maintenance::reproject::apply_reprojected_sessions_sqlx(
                 self.kernel.pool(),
                 chunk,
                 &parsed.sessions,

@@ -32,10 +32,10 @@ use crate::adapters::adapters::list_conversation_adapters_sqlx;
 use crate::adapters::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
 use crate::adapters::runner::discover_managed_conversation_adapters_at;
 use crate::domain::ConversationAdapterTrustState;
+use crate::maintenance::migration_hook::ConversationsMigrationHook;
 use crate::pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
 use crate::service::runtime::ConversationsRuntime;
 use crate::service::ConversationsService;
-use crate::store::ConversationsMigrationHook;
 
 pub fn legacy_project_slug_prefix() -> Option<String> {
     let home = dirs::home_dir()?;

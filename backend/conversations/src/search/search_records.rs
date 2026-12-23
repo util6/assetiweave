@@ -17,10 +17,9 @@ use crate::store::conversation_repo::prefixes::{
     query_part_index_by_id_key, query_sessions_by_binary_lookup, query_turns_by_id_key,
 };
 use crate::store::conversation_repo::ConversationRecordTables;
-use crate::store::three_tier::{
-    decode_turn_doc_row, decode_turn_qa_row, hydrate_parts_with_translations,
-    load_session_translations_map_sqlx,
-};
+use crate::store::three_tier::{decode_turn_doc_row, decode_turn_qa_row};
+use crate::translation::translations::hydrate_parts_with_translations;
+use crate::translation::translations::load_session_translations_map_sqlx;
 use asset_core::db::{codec::decode_json, StoreError, StoreResult};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use sqlx::{FromRow, Sqlite, SqlitePool};

@@ -10,10 +10,6 @@ use chrono::Utc;
 #[allow(unused_imports)]
 use sqlx::{AssertSqlSafe, Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 
-use super::turn_write::{
-    insert_three_tier_turn_tx, prepare_three_tier_turn, refresh_session_hot_stats_tx,
-};
-use super::ThreeTierTables;
 use crate::domain::id::{
     derive_session_id_parts, derive_turn_id, format_canonical_session_id,
     split_session_id_for_storage, SessionIdBytes, SessionIdTail,
@@ -26,6 +22,10 @@ use crate::domain::triad::{TriadPart, TurnProcess};
 use crate::domain::{ConversationRecordKind, ConversationTurn};
 use crate::pricing::usage::TurnUsage;
 use crate::store::snapshot::{fold_part_attrs_paths, fold_turn_process_paths, PreparedTurn};
+use crate::store::three_tier::turn_write::{
+    insert_three_tier_turn_tx, prepare_three_tier_turn, refresh_session_hot_stats_tx,
+};
+use crate::store::three_tier::ThreeTierTables;
 use asset_core::db::database::{begin_immediate, table_exists};
 use asset_core::db::{StoreError, StoreResult};
 

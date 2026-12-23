@@ -16,9 +16,9 @@
 //! 公开能力完成。
 
 use crate::domain::conversation_id_fragment;
+use crate::maintenance::cleanup_repo::delete_conversation_sessions_cascade_sqlx;
 use crate::service::prelude::*;
 use crate::service::service::ConversationsService;
-use crate::store::delete_conversation_sessions_cascade_sqlx;
 use sqlx::SqlitePool;
 
 use super::conversation_cleanup_candidates::{

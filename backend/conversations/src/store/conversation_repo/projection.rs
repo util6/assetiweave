@@ -5,7 +5,7 @@ pub async fn update_conversation_part_translation_sqlx(
     part_id: &str,
     translated_text: &str,
 ) -> StoreResult<()> {
-    crate::store::three_tier::update_part_translation_sqlx(
+    crate::translation::translations::update_part_translation_sqlx(
         pool,
         ConversationRecordKind::Session,
         part_id,

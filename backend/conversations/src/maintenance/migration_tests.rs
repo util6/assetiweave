@@ -7,8 +7,8 @@ use crate::domain::stream_id::{
     CANONICAL_CHATGPT_WEB_EXPORT_SOURCE_ID, LEGACY_POLLUTED_CHATGPT_WEB_SOURCE_ID,
 };
 use crate::domain::ConversationRecordKind;
+use crate::maintenance::migration_hook::ConversationsMigrationHook;
 use crate::store::three_tier::turn_io::load_session_turns_hydrated_sqlx;
-use crate::store::ConversationsMigrationHook;
 use asset_core::db::database::{connect_pool, MIGRATOR};
 use asset_core::db::{
     open_migrated_database_with_hooks, DatabasePoolProfile, SourceIdRebindHook, StoreError,

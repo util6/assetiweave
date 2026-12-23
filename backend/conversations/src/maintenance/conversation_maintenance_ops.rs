@@ -6,7 +6,7 @@ use sqlx::SqlitePool;
 use tokio_util::sync::CancellationToken;
 
 #[allow(unused_imports)]
-pub use crate::store::maintenance_repo::{
+pub use crate::maintenance::maintenance_repo::{
     audit_issue_source_scope, conversation_audit_fingerprint, AuditIssue, AUDIT_SCHEMA_VERSION,
     AUDIT_STAGE_COUNT,
 };
@@ -22,7 +22,7 @@ pub async fn audit_conversation_data_sqlx<F>(
 where
     F: FnMut(usize, usize, Option<String>),
 {
-    crate::store::maintenance_repo::audit_conversation_data_sqlx(
+    crate::maintenance::maintenance_repo::audit_conversation_data_sqlx(
         pool,
         record_kind,
         source_id,
@@ -35,7 +35,7 @@ where
 }
 
 pub fn ensure_maintenance_not_cancelled(cancellation: Option<&CancellationToken>) -> AppResult<()> {
-    crate::store::maintenance_repo::ensure_maintenance_not_cancelled(cancellation)
+    crate::maintenance::maintenance_repo::ensure_maintenance_not_cancelled(cancellation)
         .map_err(AppError::from)
 }
 
@@ -46,7 +46,7 @@ pub async fn resolve_safe_conversation_audit_issues_sqlx(
     active_fingerprints: &HashSet<String>,
     cancellation: Option<&CancellationToken>,
 ) -> AppResult<u64> {
-    crate::store::maintenance_repo::resolve_safe_conversation_audit_issues_sqlx(
+    crate::maintenance::maintenance_repo::resolve_safe_conversation_audit_issues_sqlx(
         pool,
         record_kind,
         source_id,
@@ -63,7 +63,7 @@ pub async fn apply_safe_conversation_repairs_sqlx(
     source_id: Option<&str>,
     cancellation: Option<&CancellationToken>,
 ) -> AppResult<Value> {
-    crate::store::maintenance_repo::apply_safe_conversation_repairs_sqlx(
+    crate::maintenance::maintenance_repo::apply_safe_conversation_repairs_sqlx(
         pool,
         record_kind,
         source_id,

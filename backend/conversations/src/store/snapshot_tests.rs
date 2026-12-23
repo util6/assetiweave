@@ -372,7 +372,7 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     );
 
     // 整包替换后必须没有孤儿轮次 / 孤儿零件等结构异常。
-    let audit = crate::service::conversation_maintenance_ops::audit_conversation_data_sqlx(
+    let audit = crate::maintenance::conversation_maintenance_ops::audit_conversation_data_sqlx(
         pool,
         None,
         None,

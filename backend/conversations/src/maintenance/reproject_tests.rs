@@ -4,6 +4,7 @@ use crate::domain::{
     ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
 };
 use crate::pricing::usage::TurnUsage;
+use chrono::Utc;
 
 #[tokio::test]
 async fn test_reproject_conversation_session_materializes_parts_and_derives_execution_pairs() {
@@ -344,7 +345,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
     let content_hash =
         crate::domain::id::translation_content_hash("Original final assistant response");
     let mut tx = asset_core::db::begin_immediate(pool).await.unwrap();
-    crate::store::three_tier::upsert_translation_sqlx_tx(
+    crate::translation::translations::upsert_translation_sqlx_tx(
         &mut tx,
         crate::domain::ConversationRecordKind::Session,
         &sid_bytes,

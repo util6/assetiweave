@@ -6,8 +6,8 @@ use crate::store::three_tier::test_seed::{
     open_pre_492_pool, seed_three_tier_session_sqlx, seed_three_tier_turn_sqlx, SeedSessionRow,
     SeedTurnRow,
 };
-use crate::store::three_tier::translations::upsert_translation_sqlx_tx;
 use crate::test_harness::open_migrated_database;
+use crate::translation::translations::upsert_translation_sqlx_tx;
 use asset_core::db::database_pool::{begin_immediate, DatabasePoolProfile};
 use sha2::{Digest, Sha256};
 use sqlx::{Column, Row, SqlitePool, ValueRef};

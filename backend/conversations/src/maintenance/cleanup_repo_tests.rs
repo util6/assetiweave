@@ -5,6 +5,7 @@ use crate::domain::{
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use asset_core::db::Database;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -633,7 +634,7 @@ async fn cascade_delete_removes_descendants_and_parts_and_bumps_search_revision(
             .unwrap()
     );
 
-    let audit = crate::service::conversation_maintenance_ops::audit_conversation_data_sqlx(
+    let audit = crate::maintenance::conversation_maintenance_ops::audit_conversation_data_sqlx(
         db.pool(),
         Some("session"),
         None,
