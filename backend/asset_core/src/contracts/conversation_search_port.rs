@@ -56,7 +56,7 @@ pub struct ConversationSearchIndexStatus {
     pub size_bytes: i64,
     /// 当前活跃代目录内全部文件字节数。
     pub active_size_bytes: i64,
-    /// 该租户索引根目录（含所有代际与 `.tmp`）的全部文件字节数。
+    /// 索引根目录（含所有代际与 `.tmp`）的全部文件字节数。
     pub total_disk_bytes: i64,
     /// 根目录下既非活跃代、也非保留上一代的 `generation-*` 目录数（含 `.tmp`）。
     pub orphan_generation_count: i64,

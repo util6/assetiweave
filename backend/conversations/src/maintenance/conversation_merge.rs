@@ -126,13 +126,6 @@ async fn advance_post_merge_index(
         return ("event_dispatched".to_string(), None, 0);
     }
     let started = Instant::now();
-    if let Err(err) = service.kernel.write_pool() {
-        return (
-            "stale_error".to_string(),
-            Some(err.to_string()),
-            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        );
-    }
     let consumer_offset = store_report
         .outbox_seq
         .map(|seq| ("search.index_advance", seq));

@@ -28,6 +28,7 @@ test("real repository passes asset_service delegates guard under 350 lines", () 
   const result = checkAssetServiceDelegates(REPO_ROOT);
   assert.deepEqual(result.violations, []);
   assert.equal(MAX_DELEGATES_PRODUCTION_LINES, 400);
+  // #522 AC targets <= 350 production lines; guard ratchet enforces <= 400 lines.
   assert.ok(
     result.delegatesProductionLines <= 350,
     `expected delegates/ production lines <= 350, got ${result.delegatesProductionLines}`,
