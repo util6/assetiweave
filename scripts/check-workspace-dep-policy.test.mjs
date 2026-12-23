@@ -102,5 +102,57 @@ test("slice crate and desktop policy catches reverse or cross-slice edges", () =
     },
     policy,
   );
-  assert.equal(report.violations.length, 6);
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "memory" && v.dependency === "asset_service"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "conversations" && v.dependency === "agent_engine"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "web_bridge" && v.dependency === "agent_engine"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "agent_engine" && v.dependency === "asset_core"));
+  assert.ok(report.violations.some((v) => v.rule === "forbidden-direct-dep" && v.crate === "assetiweave" && v.dependency === "base64"));
+  assert.ok(report.violations.some((v) => v.rule === "disallowed-workspace-dep" && v.crate === "conversations" && v.dependency === "agent_engine"));
+});
+
+test("unmanaged workspace crate, disallowed edge, and dev-dependency cycles are rejected while self dev-dep passes", () => {
+  const policy = {
+    reservedCrateNames: ["core"],
+    allowedWorkspaceDeps: {
+      asset_core: [],
+      memory: ["asset_core"],
+      asset_service: ["asset_core", "memory"],
+    },
+    allowedWorkspaceDevDeps: {
+      // Even if a cycle edge were mistakenly allowlisted, cycle detection must still reject it.
+      memory: ["asset_service"],
+    },
+    forbiddenDirectDeps: {},
+  };
+
+  const report = evaluateWorkspaceDepPolicy(
+    {
+      packages: [
+        { name: "asset_core", dependencies: [{ name: "asset_core", kind: "dev" }] },
+        { name: "memory", dependencies: [{ name: "asset_core", kind: null }, { name: "asset_service", kind: "dev" }] },
+        { name: "asset_service", dependencies: [{ name: "asset_core", kind: null }, { name: "memory", kind: null }] },
+        { name: "new_slice", dependencies: [{ name: "asset_core", kind: null }] },
+      ],
+    },
+    policy,
+  );
+
+  assert.ok(report.violations.some((v) => v.rule === "unmanaged-workspace-crate" && v.crate === "new_slice"));
+  assert.ok(report.violations.some((v) => v.rule === "workspace-dependency-cycle"));
+  assert.ok(!report.violations.some((v) => v.crate === "asset_core" && v.dependency === "asset_core"));
+
+  const stalePolicy = {
+    reservedCrateNames: [],
+    allowedWorkspaceDeps: {
+      asset_core: [],
+      removed_crate: [],
+    },
+    allowedWorkspaceDevDeps: {},
+    forbiddenDirectDeps: {},
+  };
+  const staleReport = evaluateWorkspaceDepPolicy(
+    { packages: [{ name: "asset_core", dependencies: [] }] },
+    stalePolicy,
+  );
+  assert.ok(staleReport.violations.some((v) => v.rule === "stale-workspace-policy-entry" && v.crate === "removed_crate"));
 });

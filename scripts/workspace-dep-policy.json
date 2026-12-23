@@ -8,6 +8,97 @@
     "proc_macro",
     "test"
   ],
+  "allowedWorkspaceDeps": {
+    "workspace-hack": [],
+    "agent_contracts": [
+      "workspace-hack"
+    ],
+    "plugin_manager": [
+      "workspace-hack"
+    ],
+    "agent_engine": [
+      "agent_contracts",
+      "workspace-hack"
+    ],
+    "agent_providers": [
+      "agent_contracts",
+      "plugin_manager",
+      "workspace-hack"
+    ],
+    "asset_core": [
+      "agent_contracts",
+      "workspace-hack"
+    ],
+    "brand_icons": [
+      "asset_core",
+      "workspace-hack"
+    ],
+    "skills": [
+      "asset_core",
+      "workspace-hack"
+    ],
+    "accounts": [
+      "agent_engine",
+      "asset_core",
+      "workspace-hack"
+    ],
+    "conversations": [
+      "agent_contracts",
+      "asset_core",
+      "plugin_manager",
+      "workspace-hack"
+    ],
+    "memory": [
+      "agent_contracts",
+      "asset_core",
+      "conversations",
+      "workspace-hack"
+    ],
+    "web_bridge": [
+      "accounts",
+      "asset_core",
+      "conversations",
+      "workspace-hack"
+    ],
+    "asset_service": [
+      "accounts",
+      "agent_contracts",
+      "agent_engine",
+      "asset_core",
+      "brand_icons",
+      "conversations",
+      "memory",
+      "plugin_manager",
+      "skills",
+      "web_bridge",
+      "workspace-hack"
+    ],
+    "assetiweave": [
+      "agent_contracts",
+      "agent_engine",
+      "agent_providers",
+      "asset_core",
+      "asset_service",
+      "workspace-hack"
+    ],
+    "cli": [
+      "agent_contracts",
+      "agent_engine",
+      "agent_providers",
+      "asset_core",
+      "asset_service",
+      "plugin_manager",
+      "workspace-hack"
+    ]
+  },
+  "allowedWorkspaceDevDeps": {
+    "agent_providers": [
+      "agent_engine"
+    ],
+    "asset_service": [
+      "agent_providers"
+    ]
+  },
   "forbiddenDirectDeps": {
     "asset_core": [
       "accounts",
