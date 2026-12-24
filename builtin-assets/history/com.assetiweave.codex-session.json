@@ -7,6 +7,38 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.12",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.12-universal.zip",
+      "artifact_size": 421616,
+      "artifact_sha256": "8a8c7404842566882cc03b235fbb6aee011ca62cccc1ce51f4c75d6307a1bf3c",
+      "changelog_markdown": "## 1.9.12\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
+      "version": "1.9.11",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.11-universal.zip",
+      "artifact_size": 421386,
+      "artifact_sha256": "7b6262c16a3b40ada0c01a14d5bcd2c873be9b1d9e88b88cbb5f4f4da2320364",
+      "changelog_markdown": "## 1.9.11\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.10",
       "channel": "stable",
       "released_at": "2026-12-20T00:00:00Z",

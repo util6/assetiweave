@@ -1,15 +1,14 @@
 import { parseJson } from "../lib/protocol.mjs";
 import { sqliteJson, sqlString } from "../lib/sqlite.mjs";
 import { removePersistedShellProjection } from "../domain/content-cards.mjs";
+import { classifyPromptText, hasSubstantiveTurnOutput, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
 import { messageTimestamp } from "./payload-fields.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
-import { loadPartsByMessage, normalizeAssistantPart, userText } from "./parts.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { loadPartsByMessage, normalizeAssistantPart, userText, userWireFlags } from "./parts.mjs";
 
 export function displayTurns(turns) {
-  const visible = turns.filter(
-    (turn) => (Array.isArray(turn.parts) && turn.parts.length > 0) || turn.prompt_kind === "system",
-  );
+  const visible = turns.filter((turn) => hasSubstantiveTurnOutput(turn));
   return visible.map((turn, index) => ({
     ...turn,
     turn_index: index,
@@ -35,10 +34,26 @@ export function loadTurns(dbPath, sessionId) {
     if (role === "user") {
       const prompt = userText(messageParts);
       if (!prompt) continue;
+      const wire = userWireFlags(messageParts);
+      const classification = classifyPromptText(prompt, wire);
+      if (classification.dropped) continue;
+      if (wire.synthetic) {
+        // Wire 信号：synthetic 帧走协议平面吸收，绝不误开新人类轮次。
+        if (current) {
+          current.parts.push(buildAbsorbedProtocolPart({
+            adapterPrefix: "zcode",
+            tag: classification.tag ?? "synthetic",
+            plane: classification.plane ?? "agent_tool",
+            text: classification.prompt || prompt,
+            metadata: { synthetic: true, source: "wire" },
+          }));
+          current.ended_at = createdAt ?? current.ended_at;
+        }
+        continue;
+      }
       if (current !== null) {
         turns.push(current);
       }
-      const classification = classifyPromptText(prompt);
       const envelope = promptEnvelopePart(classification.envelope);
       current = {
         external_id: messageId,

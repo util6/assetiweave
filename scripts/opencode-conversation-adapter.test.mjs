@@ -1274,3 +1274,103 @@ test("OpenCode merges mixed v1 and v2 tables without regressing untouched v1 ses
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("OpenCode marks explicit final answers before question/interrupted tools and routes synthetic, ignored and OMO frames", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-final-answer-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const message = (id, role) => `INSERT INTO message VALUES ('${id}', 'session-pf', '${sqlString(JSON.stringify({ role }))}');`;
+    const part = (id, messageId, payload) => `INSERT INTO part VALUES ('${id}', '${messageId}', 'session-pf', '${sqlString(JSON.stringify(payload))}');`;
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT, title TEXT, project TEXT, updated_at TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, data TEXT);",
+      "INSERT INTO session VALUES ('session-pf', 'Final answer fixture', '/tmp/project', '2026-08-06T00:00:20Z', NULL);",
+      message("m1", "user"),
+      part("p1", "m1", { type: "text", text: "请确认配置" }),
+      message("m2", "assistant"),
+      part("p2", "m2", { type: "text", text: "配置已确认，请选择下一步。" }),
+      message("m3", "assistant"),
+      part("p3", "m3", { type: "tool", tool: "question", callID: "q-1", state: { status: "pending", input: { questions: [{ question: "继续吗" }] } } }),
+      message("m5", "user"),
+      part("p5", "m5", { type: "text", text: "执行后台任务" }),
+      message("m6", "assistant"),
+      part("p6", "m6", { type: "text", text: "任务已完成，结果如下。" }),
+      part("p7", "m6", { type: "tool", tool: "bash", callID: "call-bg", state: { status: "error", input: { command: "sleep 1" }, output: "Tool execution interrupted", error: { message: "Tool execution interrupted" } } }),
+      message("m-ign", "user"),
+      part("p-ign", "m-ign", { type: "text", text: "ignored noise", ignored: true }),
+      message("m-syn", "user"),
+      part("p-syn", "m-syn", { type: "text", text: "synthetic continuation", synthetic: true }),
+      message("m-omo", "user"),
+      part("p-omo", "m-omo", { type: "text", text: "<!-- OMO_INTERNAL_INITIATOR -->\nTodo continuation" }),
+      message("m10", "user"),
+      part("p10", "m10", { type: "text", text: "派发子代理" }),
+      message("m11", "assistant"),
+      part("p11", "m11", { type: "tool", tool: "task", callID: "call-sub", state: { status: "running", input: { prompt: "审计模块", subagent_type: "res-1" } } }),
+      message("m12", "user"),
+      part("p12", "m12", { type: "text", text: "<!-- OMO_INTERNAL_INITIATOR -->\nSubagent task completed: 审计完成" }),
+      message("m13", "assistant"),
+      part("p13", "m13", { type: "text", text: "收到子代理汇报。" }),
+    ].join("\n"));
+
+    const session = readFixtureSession(dbPath, { session_id: "session-pf" });
+    assert.equal(session.turns.length, 3, "synthetic/ignored/OMO frames must never open human turns");
+
+    const questionTurn = session.turns.find((turn) => turn.user_text === "请确认配置");
+    assert.ok(questionTurn);
+    const firstAnswer = questionTurn.parts.find((part) => /配置已确认/.test(part.text ?? ""));
+    assert.ok(firstAnswer);
+    assert.equal(JSON.parse(firstAnswer.metadata_json).is_final_answer, true, "answer before question tool must be marked explicit final answer");
+
+    const interruptedTurn = session.turns.find((turn) => turn.user_text === "执行后台任务");
+    assert.ok(interruptedTurn);
+    const secondAnswer = interruptedTurn.parts.find((part) => /任务已完成/.test(part.text ?? ""));
+    assert.ok(secondAnswer);
+    assert.equal(JSON.parse(secondAnswer.metadata_json).is_final_answer, true, "answer before interrupted tool result must be marked explicit final answer");
+    const ambientText = interruptedTurn.parts
+      .filter((part) => part.content_card?.semantic_role === "ambient" || part.content_card?.kind === "opencode.ambient")
+      .map((part) => part.text ?? "")
+      .join("\n");
+    assert.match(ambientText, /synthetic continuation/);
+    assert.match(ambientText, /Todo continuation/);
+    assert.equal(interruptedTurn.parts.some((part) => /ignored noise/.test(part.text ?? "")), false);
+
+    const subagentTurn = session.turns.find((turn) => turn.user_text === "派发子代理");
+    assert.ok(subagentTurn);
+    const anchor = subagentTurn.parts.find((part) => part.kind === "subagent");
+    assert.ok(anchor);
+    const anchorMeta = JSON.parse(anchor.metadata_json);
+    assert.equal(anchorMeta.status, "completed");
+    assert.match(anchorMeta.report_summary ?? "", /Subagent task completed/);
+    assert.ok(subagentTurn.parts.some((part) => /收到子代理汇报/.test(part.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("OpenCode v2 marks explicit final answers before trailing question tools", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-v2-final-answer-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const createdMs = Date.parse("2026-12-15T02:00:00.000Z");
+    const completedMs = Date.parse("2026-12-15T02:00:05.000Z");
+    runSqlite(dbPath, [
+      "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);",
+      "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);",
+      "CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY (message_id, ordinal));",
+      `INSERT INTO session_v2 VALUES ('ses_v2_pf', 'p1', NULL, 'v2 final answer', '/tmp/v2', ${createdMs}, ${completedMs});`,
+      `INSERT INTO session_message VALUES ('m-u', 'ses_v2_pf', 'user', 1, ${createdMs}, ${createdMs}, '${sqlString(JSON.stringify({ time: { created: createdMs }, text: "请确认 v2 配置" }))}');`,
+      `INSERT INTO session_message VALUES ('m-a', 'ses_v2_pf', 'assistant', 2, ${createdMs + 1000}, ${completedMs}, '${sqlString(JSON.stringify({ time: { created: createdMs + 1000, completed: completedMs }, content: [] }))}');`,
+      `INSERT INTO session_part VALUES ('m-a', 'ses_v2_pf', 0, 'text', NULL, ${createdMs + 1100}, ${createdMs + 1200}, '${sqlString(JSON.stringify({ type: "text", text: "v2 配置已确认，请选择。" }))}');`,
+      `INSERT INTO session_part VALUES ('m-a', 'ses_v2_pf', 1, 'tool', 'call-q', ${createdMs + 1300}, ${createdMs + 1400}, '${sqlString(JSON.stringify({ type: "tool", id: "call-q", name: "ask_question", state: { status: "pending", input: { questions: [] } } }))}');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(dbPath, { session_id: "ses_v2_pf" });
+    assert.equal(session.turns.length, 1);
+    const answer = session.turns[0].parts.find((part) => /v2 配置已确认/.test(part.text ?? ""));
+    assert.ok(answer);
+    assert.equal(JSON.parse(answer.metadata_json).is_final_answer, true);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

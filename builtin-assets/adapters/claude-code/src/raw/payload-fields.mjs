@@ -26,6 +26,30 @@ export function projectPathFromValue(value) {
   ]);
 }
 
+/**
+ * 从顶层 JSONL 记录（而非仅嵌套 content[]）提取 Wire 协议标记。
+ * 返回对象可直接送入共享协议帧引擎的 wireRules 匹配。
+ */
+export function wireFlagsFromRecord(value) {
+  if (!value || typeof value !== "object") return {};
+  const flags = {};
+  const origin = value.origin;
+  const originKind = typeof origin === "string"
+    ? origin
+    : (origin && typeof origin === "object" ? origin.kind : null);
+  if (typeof originKind === "string" && originKind.trim()) {
+    flags.origin = { kind: originKind.trim() };
+  }
+  const turnOrigin = value.turnOrigin ?? value.turn_origin;
+  if (typeof turnOrigin === "string" && turnOrigin.trim()) flags.turnOrigin = turnOrigin.trim();
+  const promptSource = value.promptSource ?? value.prompt_source;
+  if (typeof promptSource === "string" && promptSource.trim()) flags.promptSource = promptSource.trim();
+  if (value.isMeta === true || value.is_meta === true) flags.isMeta = true;
+  if (value.isSynthetic === true || value.is_synthetic === true) flags.isSynthetic = true;
+  if (value.isCompactSummary === true || value.is_compact_summary === true) flags.isCompactSummary = true;
+  return flags;
+}
+
 export function roleOf(value) {
   return stringField(value, ["role"]) ?? stringField(value?.message, ["role"]);
 }

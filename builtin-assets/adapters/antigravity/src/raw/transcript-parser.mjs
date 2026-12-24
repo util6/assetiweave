@@ -16,7 +16,8 @@ import {
   isSupportedAntigravityTool,
 } from "../domain/tool-matching.mjs";
 import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { agentToolAmbientPart, isAgentToolNotificationText } from "../domain/protocol-routing.mjs";
 import {
   applyAskQuestionResult,
   isAckOnlyPlanResult,
@@ -183,28 +184,40 @@ export function buildTurnsFromSteps(steps, options = {}) {
 
     if (Number.isInteger(step.step_index) && current) stepIndexTurns.set(step.step_index, current);
 
-    // 纯系统触发步：仅当位于会话首部、尚无活跃用户轮次时创建 system Turn；
-    // 轮次中途注入的重启通知、后台任务回报、Plan 模式切换等 SYSTEM_MESSAGE 并入当前轮次，不再劈裂 Turn。
+    // Wire-First：SYSTEM_MESSAGE / CONTEXT_SUMMARY 直接以 isSystemByWire 信号送入协议帧引擎。
+    // 后台任务回报（Agent Tool 平面）在活跃轮内降级为折叠过程卡片，独立出现且无回答时丢弃；
+    // 其余系统注入仅当尚无活跃用户轮次时创建会话前导 system Turn。
     if (source === "SYSTEM" && (type === "SYSTEM_MESSAGE" || type === "CONTEXT_SUMMARY")) {
-      if (current) continue;
       const content = String(step.content ?? "").trim();
-      if (content) {
-        const classification = classifyPromptText(content);
-        current = {
-          external_id: `turn-${turns.length}`,
-          turn_index: turns.length,
-          user_text: content,
-          title: classification.title,
-          started_at: timestamp,
-          ended_at: null,
-          model: currentModel,
-          parts: [],
-          prompt_kind: "system",
-          prompt_tag: classification.promptTag ?? type.toLowerCase(),
-        };
-        if (Number.isInteger(step.step_index)) stepIndexTurns.set(step.step_index, current);
+      if (!content) continue;
+      const classification = classifyPromptText(content, { isSystemByWire: true });
+      if (classification.dropped) continue;
+      if (isAgentToolNotificationText(content)) {
+        if (current) {
+          current.parts.push(agentToolAmbientPart({
+            tag: classification.tag,
+            text: content,
+            metadata: { wire_source: "system", step_type: type },
+          }));
+          current.ended_at = timestamp ?? current.ended_at;
+        }
         continue;
       }
+      if (current) continue;
+      current = {
+        external_id: `turn-${turns.length}`,
+        turn_index: turns.length,
+        user_text: content,
+        title: classification.title,
+        started_at: timestamp,
+        ended_at: null,
+        model: currentModel,
+        parts: [],
+        prompt_kind: "system",
+        prompt_tag: classification.promptTag ?? type.toLowerCase(),
+      };
+      if (Number.isInteger(step.step_index)) stepIndexTurns.set(step.step_index, current);
+      continue;
     }
 
     if (source === "SYSTEM" && IGNORED_STEP_TYPES.has(type)) continue;
@@ -216,6 +229,18 @@ export function buildTurnsFromSteps(steps, options = {}) {
       const inputText = isUnclosedRequest ? extractUserRequestText(rawContent) : rawContent;
       if (!inputText) continue;
       const classification = classifyPromptText(inputText);
+      if (classification.dropped) continue;
+      if (isAgentToolNotificationText(inputText)) {
+        if (current) {
+          current.parts.push(agentToolAmbientPart({
+            tag: classification.tag,
+            text: inputText,
+            metadata: { wire_source: "user_input" },
+          }));
+          current.ended_at = timestamp ?? current.ended_at;
+        }
+        continue;
+      }
       if (
         classification.promptKind !== "system"
         && !classification.envelope

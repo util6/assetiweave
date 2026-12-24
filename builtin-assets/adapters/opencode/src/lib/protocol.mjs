@@ -130,13 +130,16 @@ export function resolvePrompt(...candidates) {
 
 // ADR-0022：父会话里 1 次人类提问 = 1 个真实轮次，子代理只留锚点 Part，
 // 因此这里不再按 turn_kind / parent_turn_id 保留伪轮次。
+import { hasSubstantiveTurnOutput } from "../domain/protocol-runtime.mjs";
+
 export function displayTurns(turns) {
   // 宿主注入的上下文行（如 "Repository context only"）没有内容事实，若后面还有
   // 真实提问轮次就不能占一个物理轮次号；但最后一轮即使是尚未回答的提问也要保留，
   // 否则 "1 次人类提问 = 1 个 Turn" 和占位子会话都会丢。
   const lastIndex = turns.length - 1;
   return turns
-    .filter((turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || index === lastIndex)
+    .filter((turn, index) => hasSubstantiveTurnOutput(turn)
+      || (index === lastIndex && turn.prompt_kind !== "system"))
     .map((turn, index) => ({
       ...turn,
       turn_index: index,

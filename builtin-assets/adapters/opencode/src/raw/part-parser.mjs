@@ -10,6 +10,7 @@ import { textPart } from "../domain/content-cards.mjs";
 import { applySummaryDiffResult, canonicalSummaryDiff } from "../domain/summary-diff.mjs";
 import { subagentAnchorPart, summarizeReport } from "../domain/subagents.mjs";
 import { formatAmbientToolAction } from "../../payload-policy.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
 
 export function valueText(value, keys) {
   for (const key of keys) {
@@ -108,6 +109,22 @@ export function normalizePart(row, role) {
   if (!text && !editDiffResult && (!data || Object.keys(data).length === 0)) return null;
   if (["reasoning", "step-start", "step-finish", "step_finish", "compaction", "retry", "snapshot"].includes(kind)) return null;
   const lowerRole = String(role || "").toLowerCase();
+  const ignoredFlag = row.ignored === 1 || row.ignored === true || row.ignored === "1"
+    || data?.ignored === true || data?.ignored === 1;
+  if (ignoredFlag) return [];
+  const syntheticFlag = row.synthetic === 1 || row.synthetic === true || row.synthetic === "1"
+    || data?.synthetic === true || data?.synthetic === 1;
+  if (syntheticFlag && lowerRole !== "user") {
+    const syntheticText = String(text ?? "").trim();
+    if (!syntheticText) return [];
+    return [buildAbsorbedProtocolPart({
+      adapterPrefix: "opencode",
+      tag: "synthetic",
+      plane: "agent_tool",
+      text: syntheticText,
+      metadata: { synthetic: true, source: "wire" },
+    })];
+  }
   const toolName = String(row.tool ?? valueText(data, ["tool", "tool_name", "toolName", "name"]) ?? "").trim().toLowerCase();
   const declaredType = String(valueText(data, ["type", "kind"]) ?? kind).trim().toLowerCase();
   // OpenCode 的 `task` 工具调用就是子代理派发步：这一步原位产出轻量锚点，
@@ -292,6 +309,7 @@ export function normalizePart(row, role) {
     status,
     exit_code: exitCode,
     source_execution_id: sourceExecutionId,
+    ...(rawToolName ? { tool_name: rawToolName } : {}),
     metadata_json: metadata(contentCard, smallMetadata(data)),
   }];
 }

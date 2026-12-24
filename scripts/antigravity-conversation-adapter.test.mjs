@@ -3293,3 +3293,73 @@ test("Antigravity SQLite .db parser decodes step_type 15 thinking and step_type 
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Antigravity routes Background task completed through Agent Tool plane and drops independent notices", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-background-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "15000000-0000-4000-8000-000000000001";
+    writeConversation(brainDir, mainId, {
+      steps: [
+        userStep(0, "启动后台任务"),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "开始处理。" }),
+        step(2, "SYSTEM", "SYSTEM_MESSAGE", { content: "Background task completed." }),
+        step(3, "MODEL", "PLANNER_RESPONSE", { content: "后台任务已完成处理。" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 1, "agent tool callback must be absorbed into active turn");
+    const ambient = session.turns[0].parts.find((part) => /Background task completed/.test(part.text ?? ""));
+    assert.ok(ambient, "background task notice must degrade into folded process card");
+    assert.ok(ambient.content_card?.kind === "antigravity.ambient" || ambient.content_card?.semantic_role === "ambient");
+    assert.ok(session.turns[0].parts.some((part) => /后台任务已完成处理/.test(part.text ?? "")));
+
+    const standaloneId = "15000000-0000-4000-8000-000000000002";
+    writeConversation(brainDir, standaloneId, {
+      steps: [
+        step(0, "SYSTEM", "SYSTEM_MESSAGE", { content: "Background task completed." }),
+        step(1, "USER_EXPLICIT", "USER_INPUT", { content: "<USER_REQUEST>直接提问</USER_REQUEST>" }),
+        step(2, "MODEL", "PLANNER_RESPONSE", { content: "直接回答。" }),
+      ],
+    });
+    const standalonePath = path.join(brainDir, standaloneId, ".system_generated", "logs", "transcript_full.jsonl");
+    const standalone = runFixtureAdapter({ method: "read_session", source: { location: standalonePath }, params: {} }).session;
+    assert.ok(standalone);
+    assert.equal(standalone.turns.length, 1, "independent 0-answer background frame must be dropped");
+    assert.equal(standalone.turns[0].user_text, "直接提问");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity text budgets keep later final answers non-empty under huge prior reasoning and prompt envelopes", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-answer-floor-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "16000000-0000-4000-8000-000000000001";
+    const hugeThinking = "思考".repeat(100000);
+    writeConversation(brainDir, mainId, {
+      steps: [
+        userStep(0, `<system-reminder>${"context ".repeat(30000)}</system-reminder>\n\n第一个问题`),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "", thinking: hugeThinking }),
+        step(2, "MODEL", "PLANNER_RESPONSE", { content: "", thinking: hugeThinking }),
+        step(3, "MODEL", "PLANNER_RESPONSE", { content: "", thinking: hugeThinking }),
+        userStep(4, "第二个问题"),
+        step(5, "MODEL", "PLANNER_RESPONSE", { content: "这是后续轮次的最终回答，必须保底非空。" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 2);
+    const finalAnswer = session.turns[1].parts.find(
+      (part) => part.role === "assistant" && part.kind === "text" && part.content_card?.kind === "antigravity.answer",
+    );
+    assert.ok(finalAnswer, "later answer part must exist");
+    assert.match(finalAnswer.text, /后续轮次的最终回答，必须保底非空/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

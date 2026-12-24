@@ -7,6 +7,38 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.10",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.10-universal.zip",
+      "artifact_size": 331896,
+      "artifact_sha256": "57bebfe6e45b2aea278a25d7afd6622b999c77e7f5b9fe01aad28e7918223f0d",
+      "changelog_markdown": "## 1.7.10\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
+      "version": "1.7.9",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.9-universal.zip",
+      "artifact_size": 331664,
+      "artifact_sha256": "18f07ba0a4f50f0ab38b9a6a41796ebef5425e0f40147b025f79ca8ae84911ee",
+      "changelog_markdown": "## 1.7.9\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.7.8",
       "channel": "stable",
       "released_at": "2026-12-20T00:00:00Z",

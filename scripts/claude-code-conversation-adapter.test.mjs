@@ -1347,3 +1347,56 @@ test("Claude Code compacts consecutive Read, Grep, and safe piped Bash into one 
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Claude Code drops local command noise, absorbs top-level isMeta and interrupts, and routes task notifications by tool source", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-wire-routing-"));
+  try {
+    const sessionPath = path.join(fixtureRoot, "session-wire.jsonl");
+    writeFileSync(sessionPath, [
+      message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "/provider" }]),
+      message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "<command-name>/exit</command-name><local-command-stdout>bye</local-command-stdout>" }]),
+      message("2026-08-05T00:00:01Z", "user", [{ type: "text", text: "请启动后台任务与子代理" }]),
+      message("2026-08-05T00:00:02Z", "user", [{ type: "text", text: "meta context from wire" }], { isMeta: true }),
+      message("2026-08-05T00:00:03Z", "assistant", [
+        { type: "tool_use", id: "toolu_bg", name: "Bash", input: { command: "sleep 1" } },
+        { type: "tool_use", id: "toolu_agent", name: "Agent", input: { description: "审计模块", subagent_type: "res-1" } },
+      ]),
+      message("2026-08-05T00:00:04Z", "user", [{
+        type: "text",
+        text: "<task-notification><tool-use-id>toolu_bg</tool-use-id><summary>Background task completed.</summary></task-notification>",
+      }]),
+      message("2026-08-05T00:00:05Z", "user", [{
+        type: "text",
+        text: "<task-notification><tool-use-id>toolu_agent</tool-use-id><summary>子代理审计完成</summary></task-notification>",
+      }]),
+      message("2026-08-05T00:00:06Z", "user", [{ type: "text", text: "[Request interrupted by user]" }]),
+      message("2026-08-05T00:00:07Z", "assistant", [{ type: "text", text: "全部处理完毕。" }]),
+      message("2026-08-05T00:00:08Z", "user", [{ type: "text", text: "第二个问题" }]),
+      message("2026-08-05T00:00:09Z", "assistant", [{ type: "text", text: "第二个回答。" }]),
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2, "local commands/meta/notifications/interrupt must never split human turns");
+    const [first] = session.turns;
+    assert.equal(first.user_text, "请启动后台任务与子代理");
+
+    const ambientParts = first.parts.filter((part) => part.content_card?.kind === "claude-code.ambient");
+    const metaPart = ambientParts.find((part) => JSON.parse(part.metadata_json).isMeta === true);
+    assert.ok(metaPart, "top-level isMeta wire record must be absorbed as ambient process card");
+    const bgPart = ambientParts.find((part) => /Background task completed/.test(part.text));
+    assert.ok(bgPart, "non-subagent task-notification must degrade into ambient card");
+    assert.match(bgPart.text, /Tool execution interrupted|Request interrupted by user/);
+    assert.ok(ambientParts.some((part) => /Request interrupted by user/.test(part.text)),
+      "interrupt frame must be absorbed into active turn instead of opening a new turn");
+
+    const anchor = first.parts.find((part) => part.kind === "subagent");
+    assert.ok(anchor, "Agent tool call must create subagent anchor");
+    const anchorMeta = JSON.parse(anchor.metadata_json);
+    assert.equal(anchorMeta.status, "completed");
+    assert.match(anchorMeta.report_summary ?? "", /子代理审计完成/);
+    assert.equal(first.parts.some((part) => part.prompt_kind === "system"), false);
+    assert.ok(first.parts.some((part) => part.content_card?.kind === "claude-code.answer" && /全部处理完毕/.test(part.text)));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
