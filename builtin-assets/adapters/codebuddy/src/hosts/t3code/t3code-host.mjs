@@ -1,4 +1,4 @@
-import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
+import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 import path from "node:path";
 import { CONTENT_CARD_SCHEMA_VERSION, sha256, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
 import { expandPath } from "../../lib/paths.mjs";
@@ -219,6 +219,7 @@ export function createT3CodeHost() {
           includeChildren: true,
           originOverride: origin,
           childExternalIdForParent,
+          finalize: false,
         });
       } catch {
         // 单个原生文件瞬时不可读时降级跳过该段，不阻断整条线程解析。
@@ -289,7 +290,7 @@ export function createT3CodeHost() {
       user_visible: true,
       turns: stitchedTurns,
     };
-    return [finalizeSessionPayload(session), ...children];
+    return syncChildParentTurnIndices([session, ...children].map((entry) => finalizeSessionPayload(entry)));
   }
 
   function readSession({ sourceLocation = null, sessionId = null, sourceLocator = null } = {}) {

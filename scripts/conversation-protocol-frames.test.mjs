@@ -818,3 +818,40 @@ test("fsm: runTurnFsm processes a mixed event stream through classifyFrame", () 
   assert.equal(empty.state, "idle");
   assert.equal(empty.turns.length, 0);
 });
+
+test("lexer & classifier: apostrophe, unclosed quote, unmatched bracket, nested directive, and multi-block plane priority", async () => {
+  const omoProfile = {
+    ...PROFILE,
+    bracketMarkers: ["Request interrupted by user", "SYSTEM DIRECTIVE: OH-MY-OPENCODE"],
+    tagDispositions: {
+      ...PROFILE.tagDispositions,
+      "system-reminder": { plane: "harness", whenIdle: "AttachToSession", whenUnanswered: "AbsorbIntoActiveTurn", whenAnswered: "AttachToSession" },
+      "task-notification": { plane: "agent_tool", whenIdle: "OpenSystemTurn", whenUnanswered: "AbsorbIntoActiveTurn", whenAnswered: "OpenSystemTurn" },
+    },
+  };
+
+  const apostrophe = scanProtocolBlocks("<T where T doesn't match\n<system-reminder>secret</system-reminder>", omoProfile);
+  assert.ok(apostrophe.blocks.some((b) => b.name === "system-reminder" && b.innerText === "secret"));
+
+  const unclosedQuote = scanProtocolBlocks('<foo attr="unclosed\n<system-reminder>secret2</system-reminder>', omoProfile);
+  assert.ok(unclosedQuote.blocks.some((b) => b.name === "system-reminder" && b.innerText === "secret2"));
+
+  const unmatchedBracket = scanProtocolBlocks("Fix [WIP\n<system-reminder>secret3</system-reminder>\narr[0]", omoProfile);
+  assert.ok(unmatchedBracket.blocks.some((b) => b.name === "system-reminder" && b.innerText === "secret3"));
+
+  const nestedDirective = scanProtocolBlocks("[[SYSTEM DIRECTIVE: OH-MY-OPENCODE - TODO]]", omoProfile);
+  assert.ok(nestedDirective.blocks.some((b) => b.kind === "bracket" && /SYSTEM DIRECTIVE: OH-MY-OPENCODE/.test(b.innerText)));
+
+  const multiBlock = classifyFrame(
+    "<system-reminder>ctx</system-reminder>\n<task-notification><summary>done</summary></task-notification>",
+    "idle",
+    omoProfile,
+  );
+  assert.equal(multiBlock.tag, "task-notification");
+  assert.equal(multiBlock.plane, "agent_tool");
+
+  const claudeRuntime = await import("../builtin-assets/adapters/claude-code/src/domain/protocol-runtime.mjs");
+  const zcodeRuntime = await import("../builtin-assets/adapters/zcode/src/domain/protocol-runtime.mjs");
+  assert.equal(claudeRuntime.classifyPromptText("<user_request>Hello</user_request>").envelope, null);
+  assert.equal(zcodeRuntime.classifyPromptText("<user_request>Hello</user_request>").envelope, null);
+});

@@ -20,3 +20,9 @@ export {
   createTurnFsm,
   runTurnFsm,
 } from "./turn-fsm.mjs";
+export {
+  createProtocolRuntime,
+  hasSubstantiveTurnOutput,
+  isPromptEnvelopePart,
+  pruneEmptyTurns,
+} from "./runtime-helpers.mjs";

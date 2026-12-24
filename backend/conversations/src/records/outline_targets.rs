@@ -12,10 +12,9 @@ use crate::model::outline::{
     SessionOutline, SessionTurnFacts, SessionTurnRow, TurnCardRow, TurnOutline,
 };
 use crate::model::{
-    available_layer_ids, extract_card_activity, find_layer, AnswerMode,
-    CardExtractorRegistry, CardRole, ConversationOutline, ConversationRecordKind,
-    ConversationSessionDetail, SubagentDispatchAnchor, SubagentSessionLink,
-    SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
+    available_layer_ids, extract_card_activity, find_layer, AnswerMode, CardExtractorRegistry,
+    CardRole, ConversationOutline, ConversationRecordKind, ConversationSessionDetail,
+    SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };
 use asset_core::contracts::{AppError, AppResult};
 

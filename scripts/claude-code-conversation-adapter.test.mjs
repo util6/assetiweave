@@ -1474,3 +1474,31 @@ test("Claude Code keeps leading protocol context, absorbs context-only frames, a
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Claude Code still backfills Agent subagent anchor when task-notification carries isSynthetic=true", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-syn-notify-"));
+  try {
+    const sessionPath = path.join(fixtureRoot, "session-syn-notify.jsonl");
+    writeFileSync(sessionPath, [
+      message("2026-08-05T00:00:01Z", "user", [{ type: "text", text: "派发审查子代理" }]),
+      message("2026-08-05T00:00:02Z", "assistant", [
+        { type: "tool_use", id: "toolu_syn_agent", name: "Agent", input: { description: "审查权限", subagent_type: "reviewer" } },
+      ]),
+      message("2026-08-05T00:00:03Z", "user", [{
+        type: "text",
+        text: "<task-notification><tool-use-id>toolu_syn_agent</tool-use-id><summary>权限审查通过</summary></task-notification>",
+      }], { isSynthetic: true }),
+      message("2026-08-05T00:00:04Z", "assistant", [{ type: "text", text: "收到审查结论。" }]),
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 1);
+    const anchor = session.turns[0].parts.find((part) => part.kind === "subagent");
+    assert.ok(anchor);
+    const anchorMeta = JSON.parse(anchor.metadata_json);
+    assert.equal(anchorMeta.status, "completed");
+    assert.match(anchorMeta.report_summary ?? "", /权限审查通过/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

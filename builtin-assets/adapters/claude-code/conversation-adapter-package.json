@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.claude-code-session",
   "name": "Claude Code Session Parser",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -15,38 +15,11 @@
   },
   "changelog": [
     {
-      "version": "1.9.0",
+      "version": "1.9.1",
       "date": "2026-12-25",
       "notes": [
-        "Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing."
-      ]
-    },
-    {
-      "version": "1.9.0",
-      "date": "2026-12-25",
-      "notes": [
-        "Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing."
-      ]
-    },
-    {
-      "version": "1.9.0",
-      "date": "2026-12-24",
-      "notes": [
-        "Integrate the data-driven turn-continuation merge engine into the read pipeline (after T3 Code alignment, before content-card finalization and text budgets), mix the payload policy fingerprint into version_token and source_fingerprint for incremental resync, and bump payload policy version to 15 (#528)."
-      ]
-    },
-    {
-      "version": "1.7.10",
-      "date": "2026-12-24",
-      "notes": [
-        "Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526)."
-      ]
-    },
-    {
-      "version": "1.7.9",
-      "date": "2026-12-24",
-      "notes": [
-        "Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526)."
+        "Migrate to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, and data-driven turn-continuation merge engine with payload policy v15 fingerprint linkage (#525, #526, #527, #528, #530).",
+        "Resolve #530 dual-axis code-review findings: harden lexer/ReDoS guards, preserve zero-output interrupted turns before continuation merge, sync child parent_turn_index, converge shared protocol runtime helpers, route synthetic/meta notification frames through tool-use-id anchor backfill, and keep historical release checksums immutable."
       ]
     },
     {

@@ -4,6 +4,7 @@ import {
   mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
+import { pruneEmptyTurns } from "../../protocol-frames/index.mjs";
 import { convergePlanChecklistParts } from "./plan-and-question.mjs";
 
 const EDIT_INVOCATION_TOOLS = new Set([
@@ -196,6 +197,7 @@ function deduplicateEditPartsWithFileChange(turn) {
 
 export function finalizeStructuredContentCards(session) {
   mergeInterruptedTurns(session, { adapterPrefix: "antigravity" });
+  pruneEmptyTurns(session);
   for (const turn of Array.isArray(session?.turns) ? session.turns : []) {
     deduplicateEditPartsWithFileChange(turn);
     for (const part of Array.isArray(turn?.parts) ? turn.parts : []) {

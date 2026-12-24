@@ -22,14 +22,27 @@
 
 ### 1.2 起步流程
 
+脚手架生成、清单校验与试运行目前通过 Engine JSON-RPC / 桌面端命令面提供：
+
+- `conversation.adapter.scaffold`（生成自包含脚手架）
+- `validate_conversation_adapter`（校验 `conversation-adapter.json` 与运行时契约）
+- `try_run_conversation_adapter`（执行 `probe` / `list_sessions` / `read_session` 试运行）
+
+本地开发时也可直接通过标准输入调试起步脚本：
+
 ```bash
-aiwc conversation adapter scaffold --directory ./my-adapter --id my-adapter --name "My Adapter"
-aiwc conversation adapter validate ./my-adapter/conversation-adapter.json
-aiwc conversation adapter try-run ./my-adapter/conversation-adapter.json --method read_session --location /path/to/source --yes
-aiwc conversation adapter upgrade ./my-adapter/conversation-adapter.json --yes
+node ./my-adapter/adapter.mjs < ./my-adapter/fixtures/read-session.request.json
 ```
 
-脚手架默认生成 Node 自包含产物：`conversation-adapter.json`、`adapter.mjs`、`protocol-profile.json` 与 `fixtures/` 样例请求/响应。重复执行不会覆盖已存在的入口脚本与 `protocol-profile.json`。也可显式指定 `--runtime-type python|bash|executable` 与自定义入口路径。
+已打包的适配器包（含 `conversation-adapter-package.json`）可通过当前 `aiwc conversation adapter` CLI 子命令管理（`list` / `inspect` / `upgrade --developer` / `enable` / `disable` / `unregister`）：
+
+```bash
+aiwc conversation adapter list
+aiwc conversation adapter inspect my-adapter
+aiwc conversation adapter upgrade --developer my-adapter --yes
+```
+
+脚手架默认生成 Node 自包含产物：`conversation-adapter.json`、`adapter.mjs`、与入口脚本同目录的 `protocol-profile.json`（指定子目录 `--runtime-entry src/adapter.mjs` 时会落在 `src/protocol-profile.json`）与 `fixtures/` 样例请求/响应。重复执行不会覆盖已存在的入口脚本与 `protocol-profile.json`。也可显式指定 `python` / `bash` / `executable` 运行时与自定义入口路径；注意 `aiwc conversation adapter upgrade` 需要包含 `conversation-adapter-package.json` 的完整包目录。
 
 ## 2. `stdio-ndjson-v1` 交互轮次契约
 
@@ -116,7 +129,7 @@ aiwc conversation adapter upgrade ./my-adapter/conversation-adapter.json --yes
 | `turn_index` | 是 | 会话内序号，建议 `0..N-1` |
 | `prompt` | 是 | 本轮起始 Prompt 原文。旧名 `user_text` 仍作为别名接受，新适配器一律使用 `prompt` |
 | `parts` | 是 | 内容事实数组，可为空 |
-| `external_id` | 否 | 宿主临时源键，仅单次导入期间用于父子轮次关联 |
+| `external_id` | 否 | 宿主临时源键，仅单次导入期间用于兼容旧式父子关联 |
 | `started_at` / `ended_at` | 否 | ISO 时间戳；`started_at` 供回滚重聊识别 |
 | `title` / `model` | 否 | 轮次标题与模型名 |
 | `usage` | 否 | 五项 Token 用量与可选费用；五项全为零时不要输出 |
@@ -148,7 +161,7 @@ aiwc conversation adapter upgrade ./my-adapter/conversation-adapter.json --yes
 ```
 
 - `kind` 使用小写 ASCII、数字与 `.` / `_` / `-`，建议以 `<适配器前缀>.` 命名空间开头；`renderer` 取 `markdown` / `plain` / `command` / `terminal_output` / `diff` / `code` / `json` / `compact_action` / `subagent_tree` 等受控值。
-- 过程卡片（工具、命令、结果、文件变更、ambient 等）必须在 `conversation-adapter.json` 的 `card_kinds[]` 中声明，且提供 `label`、`labels.zh`、`labels.en`、`default_renderer`、`allowed_renderers` 等字段。
+- 过程卡片（工具、命令、结果、文件变更、ambient 等）必须在 `conversation-adapter.json` 的 `card_kinds[]` 中声明，且提供 `label`、`labels.zh`、`labels.en`、`default_renderer`、`allowed_renderers` 与受控图标池内的 `icon_hint`（详见 `scripts/conversation-adapter-packages.mjs`）等字段。
 - **红线**：`card_kinds[]` 中**禁止**声明 `*.answer` 或以 `semantic_role: "answer"` 声明任何条目——Answer 是交互轮次骨架，不属于可声明过程卡片。
 
 **显式最终回答契约（#524）**：需要把某个内容事实明确标定为本轮最终回答时，在该 Part 的 `metadata_json` 顶层写入严格布尔值 `"is_final_answer": true`：
@@ -256,6 +269,7 @@ aiwc conversation adapter upgrade ./my-adapter/conversation-adapter.json --yes
   "htmlCommentMarkers": [],
   "bracketMarkers": ["Request interrupted by user"],
   "unclosedWrapperTags": ["environment_context"],
+  "localCommandPrefixes": ["/provider", "/exit"],
   "tagDispositions": {
     "task-notification": {
       "plane": "agent_tool",
@@ -277,7 +291,8 @@ aiwc conversation adapter upgrade ./my-adapter/conversation-adapter.json --yes
 
 - `wireRules[]`：原生 Wire 信号优先规则，`match` 对事件字段路径逐项匹配（大小写不敏感）；命中即以最高优先级判定，可覆盖后续文本词法启发式。
 - `envelopeTags` / `systemTags` / `requestTags`：包裹上下文、系统触发、请求解包的标签名集合；`requestTags` 命中的标签会解包内部人类正文，外壳归入 `envelope`。
-- `markdownSectionHeaders`、`htmlCommentMarkers`、`bracketMarkers`、`unclosedWrapperTags`：文语料扫描的 Markdown 标题段、HTML 注释标记、方括号指令标记与允许缺闭合的外壳标签。
+- `markdownSectionHeaders`、`htmlCommentMarkers`、`bracketMarkers`、`unclosedWrapperTags`：文本语料扫描的 Markdown 标题段、HTML 注释标记、方括号指令标记与允许缺闭合的外壳标签。
+- `localCommandPrefixes`：纯本地斜杠命令噪声前缀列表（如 `"/provider"`、`"/exit"`），按整词前缀匹配并直接 `Drop`。
 - `tagDispositions`：按标签覆盖平面与三态处置。
 - 需要按来源区分平面时（例如同一个 `<task-notification>` 既可能是普通工具回调也可能是子代理汇报），在适配器代码中依据工具调用表/派发锚点做来源判定，再为事件加上对应 `plane`；不要只靠标签名猜测。
 

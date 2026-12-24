@@ -222,20 +222,19 @@ export function routeCodebuddyFrame({ classification, text, rawText, entry, curr
         summaryChildExternalId: parentCompleted ? (callEntry?.childExternalId ?? toolUseId) : null,
       };
     }
-    if (currentTurn) {
-      currentTurn.parts.push(buildAbsorbedProtocolPart({
-        adapterPrefix: "codebuddy",
-        tag: "task-notification",
-        plane: "agent_tool",
-        text: frameText,
-        metadata: {
-          route: "process_card",
-          tool_use_id: toolUseId,
-          ...(callEntry?.toolName ? { tool_name: callEntry.toolName } : {}),
-        },
-      }));
-      if (timestamp) currentTurn.ended_at = new Date(timestamp).toISOString();
-    }
+    if (!currentTurn) return { handled: false };
+    currentTurn.parts.push(buildAbsorbedProtocolPart({
+      adapterPrefix: "codebuddy",
+      tag: "task-notification",
+      plane: "agent_tool",
+      text: frameText,
+      metadata: {
+        route: "process_card",
+        tool_use_id: toolUseId,
+        ...(callEntry?.toolName ? { tool_name: callEntry.toolName } : {}),
+      },
+    }));
+    if (timestamp) currentTurn.ended_at = new Date(timestamp).toISOString();
     return { handled: true };
   }
   if (tag === "subagent_notification") {

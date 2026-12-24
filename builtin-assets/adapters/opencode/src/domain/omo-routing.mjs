@@ -17,15 +17,12 @@ export function wireFlagTrue(value) {
 export function messageWireFromParts(rows) {
   const list = Array.isArray(rows) ? rows : [];
   if (list.length === 0) return { synthetic: false, ignored: false };
-  const ignoredFlags = list.map((row) => wireFlagTrue(row?.ignored) || wireFlagTrue(row?.data?.ignored));
-  const syntheticFlags = list.map((row) => (
-    !wireFlagTrue(row?.ignored)
-    && !wireFlagTrue(row?.data?.ignored)
-    && (wireFlagTrue(row?.synthetic) || wireFlagTrue(row?.data?.synthetic))
-  ));
+  const activeRows = list.filter((row) => !wireFlagTrue(row?.ignored) && !wireFlagTrue(row?.data?.ignored));
   return {
-    synthetic: syntheticFlags.some(Boolean),
-    ignored: ignoredFlags.every(Boolean),
+    synthetic: activeRows.length > 0 && activeRows.every((row) => (
+      wireFlagTrue(row?.synthetic) || wireFlagTrue(row?.data?.synthetic)
+    )),
+    ignored: activeRows.length === 0,
   };
 }
 
@@ -52,6 +49,33 @@ export function shouldRouteProtocolFrame(classification, wire) {
   return tag === "omo_internal_initiator" || tag === "system directive: oh-my-opencode";
 }
 
+function findMatchingSubagentAnchor(parts, text) {
+  const anchors = (parts ?? []).filter((part) => part?.kind === "subagent");
+  if (anchors.length === 0) return null;
+  const hay = String(text ?? "").toLowerCase();
+  const byIdentity = [...anchors].reverse().find((part) => {
+    try {
+      const meta = JSON.parse(part.metadata_json ?? "{}");
+      const keys = [meta.child_external_id, meta.spawn_anchor, meta.agent_role, meta.title]
+        .filter((value) => typeof value === "string" && value.trim())
+        .map((value) => value.trim().toLowerCase());
+      return keys.some((key) => {
+        if (key.length >= 2 && hay.includes(key)) return true;
+        const leaf = key.split(/[:/\\]/).filter(Boolean).at(-1);
+        return Boolean(leaf && leaf.length >= 2 && hay.includes(leaf));
+      });
+    } catch {
+      return false;
+    }
+  });
+  if (byIdentity) return byIdentity;
+  const incomplete = [...anchors].reverse().find((part) => {
+    const status = String(part?.status ?? "").toLowerCase();
+    return status === "running" || status === "pending";
+  });
+  return incomplete ?? anchors[anchors.length - 1];
+}
+
 /**
  * 将协议帧吸收进当前活跃轮次；无活跃轮次时按会话前导语义静默丢弃。
  * @returns {boolean} 始终 true（表示该 message 已被协议路由消费）
@@ -60,7 +84,7 @@ export function routeProtocolFrame({ current, classification, wire, text }) {
   if (!current) return true;
   const trimmed = String(text ?? "").trim();
   if (isOmoSubagentCallback(classification, trimmed)) {
-    const anchor = [...(current.parts ?? [])].reverse().find((part) => part?.kind === "subagent");
+    const anchor = findMatchingSubagentAnchor(current.parts, trimmed);
     if (anchor) {
       updateSubagentAnchor(anchor, { status: "completed", report_summary: summarizeReport(trimmed) });
     } else {

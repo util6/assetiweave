@@ -6,6 +6,7 @@ import {
   mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
+import { pruneEmptyTurns } from "../../protocol-frames/index.mjs";
 
 export function removePersistedShellProjection(part) {
   if (!part || typeof part !== "object") return part;
@@ -130,6 +131,7 @@ export function structuredCardRenderer(card) {
 
 export function finalizeStructuredContentCards(session) {
   mergeInterruptedTurns(session, { adapterPrefix: "zcode" });
+  pruneEmptyTurns(session);
   for (const turn of Array.isArray(session?.turns) ? session.turns : []) {
     const parts = Array.isArray(turn?.parts) ? turn.parts : [];
     for (const part of parts) {

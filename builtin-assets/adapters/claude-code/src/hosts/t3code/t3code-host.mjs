@@ -1,4 +1,4 @@
-import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
+import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 /**
  * @file T3 Code 独立源宿主：认领屏蔽、多账号目录聚合与多段原生会话缝合。
  */
@@ -274,7 +274,9 @@ export function createT3CodeHost() {
     };
 
     return {
-      sessions: [mainSession, ...children].map((session) => finalizeStructuredContentCards(session)),
+      sessions: syncChildParentTurnIndices(
+        [mainSession, ...children].map((session) => finalizeStructuredContentCards(session)),
+      ),
       skipReason: null,
     };
   }

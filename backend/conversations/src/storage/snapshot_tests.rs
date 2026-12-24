@@ -726,10 +726,14 @@ async fn full_reparse_with_changed_fingerprint_does_not_resurrect_tail_turns() {
         .filter_map(|detail| detail.turn.response.clone())
         .collect();
     assert!(
-        responses.iter().all(|response| !response.contains("ghost tail")),
+        responses
+            .iter()
+            .all(|response| !response.contains("ghost tail")),
         "tail turns from previous fingerprint must not be resurrected: {responses:?}"
     );
-    assert!(responses.iter().any(|response| response.contains("fresh answer")));
+    assert!(responses
+        .iter()
+        .any(|response| response.contains("fresh answer")));
 
     // 对照：相同指纹下 force_reparse 产出更少轮次时，尾部保护仍按既有契约生效。
     let third = usage_session(

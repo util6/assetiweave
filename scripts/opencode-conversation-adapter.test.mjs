@@ -1374,3 +1374,46 @@ test("OpenCode v2 marks explicit final answers before trailing question tools", 
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("OpenCode keeps mixed synthetic user prompts, retains standalone OMO turns with answers, and matches subagent anchors by identity", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-mixed-synthetic-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const message = (id, role) => `INSERT INTO message VALUES ('${id}', 'session-mix', '${sqlString(JSON.stringify({ role }))}');`;
+    const part = (id, messageId, payload) => `INSERT INTO part VALUES ('${id}', '${messageId}', 'session-mix', '${sqlString(JSON.stringify(payload))}');`;
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT, title TEXT, project TEXT, updated_at TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, data TEXT);",
+      "INSERT INTO session VALUES ('session-mix', 'Mixed synthetic', '/tmp/project', '2026-08-06T00:00:30Z', NULL);",
+      message("m0-omo", "user"),
+      part("p0-omo", "m0-omo", { type: "text", text: "<!-- OMO_INTERNAL_INITIATOR -->\nStandalone bootstrap" }),
+      message("m0-ans", "assistant"),
+      part("p0-ans", "m0-ans", { type: "text", text: "Bootstrap answer" }),
+      message("m1", "user"),
+      part("p1-syn", "m1", { type: "text", text: "attached file context", synthetic: true }),
+      part("p1-human", "m1", { type: "text", text: "请分析这段代码" }),
+      message("m2", "assistant"),
+      part("p2-sub1", "m2", { type: "tool", tool: "task", callID: "call-alpha", state: { status: "running", input: { prompt: "audit alpha", subagent_type: "alpha-agent" }, metadata: { sessionId: "child-alpha" } } }),
+      part("p2-sub2", "m2", { type: "tool", tool: "task", callID: "call-beta", state: { status: "running", input: { prompt: "audit beta", subagent_type: "beta-agent" }, metadata: { sessionId: "child-beta" } } }),
+      message("m3", "user"),
+      part("p3-omo", "m3", { type: "text", text: "<!-- OMO_INTERNAL_INITIATOR -->\nSubagent task completed for child-alpha: alpha report ready" }),
+    ].join("\n"));
+
+    const session = readFixtureSession(dbPath, { session_id: "session-mix" });
+    assert.equal(session.turns.length, 2);
+    assert.equal(session.turns[0].prompt_kind, "system");
+    assert.ok(session.turns[0].parts.some((p) => /Bootstrap answer/.test(p.text ?? "")));
+    assert.equal(session.turns[1].user_text, "请分析这段代码");
+    assert.ok(session.turns[1].parts.some((p) => p.content_card?.kind === "opencode.ambient" && /attached file context/.test(p.text ?? "")));
+    const subagents = session.turns[1].parts.filter((p) => p.kind === "subagent");
+    assert.equal(subagents.length, 2);
+    const alphaMeta = JSON.parse(subagents[0].metadata_json);
+    const betaMeta = JSON.parse(subagents[1].metadata_json);
+    assert.equal(alphaMeta.status, "completed");
+    assert.match(alphaMeta.report_summary ?? "", /alpha report ready/);
+    assert.equal(betaMeta.status, "running");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

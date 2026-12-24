@@ -1344,3 +1344,45 @@ test("Generated adapter copy ships the continuation engine, rules JSON, and matc
   assert.equal(session.turns.length, 1);
   assert.equal(separatorParts(session.turns[0])[0].content_card.kind, "codex.ambient");
 });
+
+test("validateSafeRegexPattern rejects JS empty character class ReDoS bypasses while allowing escaped brackets", async () => {
+  const { validateSafeRegexPattern } = await import("../builtin-assets/adapters/common/payload-policy.mjs");
+  assert.equal(validateSafeRegexPattern("[]|(a+)+]"), false);
+  assert.equal(validateSafeRegexPattern("[^]|(a+)+]"), false);
+  assert.equal(validateSafeRegexPattern("[\\]]+"), true);
+});
+
+test("syncChildParentTurnIndices updates subagent execution_purpose.parent_turn_index after parent turn folding", async () => {
+  const { mergeInterruptedTurns, syncChildParentTurnIndices } = await import("../builtin-assets/adapters/common/payload-policy.mjs");
+  const parent = {
+    external_id: "parent-1",
+    user_visible: true,
+    execution_origin: "user",
+    turns: [
+      makeTurn({ text: "第一步", parts: [], index: 0 }),
+      makeTurn({ text: "继续", parts: [answerPart("第一步完成")], index: 1 }),
+      makeTurn({
+        text: "派发子代理",
+        index: 2,
+        parts: [{
+          role: "assistant",
+          kind: "subagent",
+          text: "dispatch",
+          status: "completed",
+          metadata_json: JSON.stringify({ child_external_id: "child-1", spawn_anchor: "call-1" }),
+        }],
+      }),
+    ],
+  };
+  const child = {
+    external_id: "child-1",
+    user_visible: false,
+    execution_origin: "subagent",
+    execution_purpose: JSON.stringify({ parent_external_id: "parent-1", parent_turn_index: 2, agent_role: "reviewer" }),
+    turns: [makeTurn({ text: "子任务", parts: [answerPart("子任务完成")], index: 0 })],
+  };
+  mergeInterruptedTurns(parent, { adapterPrefix: "codex", policy: loadDefaultPolicy() });
+  assert.equal(parent.turns.length, 2);
+  syncChildParentTurnIndices([parent, child]);
+  assert.equal(JSON.parse(child.execution_purpose).parent_turn_index, 1);
+});

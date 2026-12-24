@@ -7,62 +7,14 @@
   "record_kind": "session",
   "releases": [
     {
-      "version": "1.11.0",
+      "version": "1.11.1",
       "channel": "stable",
       "released_at": "2026-12-25T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.11.0-universal.zip",
-      "artifact_size": 433868,
-      "artifact_sha256": "2ffc44131b01ce5048a293707f90460728369e1227f7c483707d80a96175a775",
-      "changelog_markdown": "## 1.11.0\n\n- Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing.",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
-      }
-    },
-    {
-      "version": "1.10.0",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.10.0-universal.zip",
-      "artifact_size": 433010,
-      "artifact_sha256": "9ef369967b42d24ed8f315cd57919106e06fd3f9b3cff5a64c1acdbd73c6f552",
-      "changelog_markdown": "## 1.10.0\n\n- Integrate the data-driven turn-continuation merge engine into the read pipeline (after T3 Code alignment, before content-card finalization and text budgets), mix the payload policy fingerprint into version_token and source_fingerprint for incremental resync, and bump payload policy version to 15 (#528).",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
-      }
-    },
-    {
-      "version": "1.9.8",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.8-universal.zip",
-      "artifact_size": 427477,
-      "artifact_sha256": "a2cbb52141a1cf81ce00140cc9efdba36220d8ce3e1c635e28bca1ff5e7191e4",
-      "changelog_markdown": "## 1.9.8\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
-      }
-    },
-    {
-      "version": "1.9.7",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.7-universal.zip",
-      "artifact_size": 427248,
-      "artifact_sha256": "8319251b2c0a89b3fa2448364f4cbc2b23356634cd2642fb135d879a869730ee",
-      "changelog_markdown": "## 1.9.7\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.11.1-universal.zip",
+      "artifact_size": 441319,
+      "artifact_sha256": "13600f0bac83c907c40bbaa8c435b7b42deb2f5996ad16e856f7b4c91a04bb86",
+      "changelog_markdown": "## 1.11.1\n\n- Migrate to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and data-driven turn-continuation merge engine with payload policy v15 fingerprint linkage (#525, #526, #527, #528, #530).\n- Resolve #530 dual-axis code-review findings: harden lexer/ReDoS guards, preserve zero-output interrupted turns before continuation merge, sync child parent_turn_index, converge shared protocol runtime helpers, fix host routing edge cases, and keep historical release checksums immutable.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
       "source": {
@@ -76,8 +28,8 @@
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.6-universal.zip",
-      "artifact_size": 421444,
-      "artifact_sha256": "173250203e90867bd0c74f766ae2195a1db22208c6757236860e7acab70972d7",
+      "artifact_size": 344241,
+      "artifact_sha256": "af8a4512687ce291314835990fe5e1466be3fa48f0cc87f05242ece89918f3f1",
       "changelog_markdown": "## 1.9.6\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

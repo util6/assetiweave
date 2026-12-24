@@ -2412,3 +2412,40 @@ test("CodeBuddy absorbs system-reminder-only context without creating an empty s
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("CodeBuddy attaches leading harness frames and keeps pendingSummaryChildId across reasoning before summary turn", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-leading-summary-"));
+  try {
+    const sessionId = "session-leading-summary";
+    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, sessionId, "subagents"), { recursive: true });
+    const entry = (id, role, text, timestamp) => JSON.stringify({
+      id, sessionId, timestamp, type: "message", role,
+      content: [{ type: role === "user" ? "input_text" : "text", text }], cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      entry("u-lead", "user", "<system-reminder>leading harness frame</system-reminder>", 1791000000000),
+      entry("u-1", "user", "启动审计", 1791000001000),
+      JSON.stringify({
+        id: "fc-1", sessionId, timestamp: 1791000002000, type: "function_call",
+        name: "Agent", callId: "call_agent_x", arguments: { description: "审计X", subagent_type: "res-x", prompt: "审计X" }, cwd: "/project",
+      }),
+      entry("a-1", "assistant", "已派发子代理。", 1791000003000),
+      entry("u-rep", "user", '<teammate-message teammate_id="res-x" summary="审计完成X">报告内容X</teammate-message>', 1791000004000),
+      JSON.stringify({
+        id: "r-1", sessionId, timestamp: 1791000005000, type: "reasoning",
+        summary: [{ type: "summary_text", text: "整理子代理汇报" }], cwd: "/project",
+      }),
+      entry("a-2", "assistant", "最终总结X。", 1791000006000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 2);
+    assert.ok(session.turns[0].parts.some((p) => p.content_card?.kind === "codebuddy.ambient" && /leading harness frame/.test(p.text ?? "")));
+    assert.equal(session.turns[1].prompt_kind, "system");
+    assert.equal(session.turns[1].prompt_tag, "subagent-report");
+    assert.ok(session.turns[1].parts.some((p) => /最终总结X/.test(p.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

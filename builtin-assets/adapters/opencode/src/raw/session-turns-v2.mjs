@@ -10,8 +10,10 @@ import {
 import { normalizePart } from "./part-parser.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
 import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
-import { messageWireFromParts, routeProtocolFrame, shouldRouteProtocolFrame } from "../domain/omo-routing.mjs";
+import { messageWireFromParts, routeProtocolFrame, shouldRouteProtocolFrame, wireFlagTrue } from "../domain/omo-routing.mjs";
 import { markExplicitFinalAnswers } from "../domain/final-answer.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 
 function messageKey(sessionId, messageId) {
   return `${sessionId}\u0000${messageId}`;
@@ -226,21 +228,57 @@ export function readV2TurnsBySession(dbPath, v2Context, sessionIds) {
     const partKey = hasPartSession ? messageKey(sessionId, String(row.id)) : String(row.id);
     const rawParts = partsByMessage.get(partKey) ?? [];
     const wire = messageWireFromParts(rawParts);
-    let parts = rawParts.flatMap((partRow) => normalizePart(partRow, role) ?? []).filter(Boolean);
 
     if (role === "user") {
+      const syntheticContextParts = [];
+      const effectiveRows = wire.synthetic
+        ? rawParts
+        : rawParts.filter((partRow) => {
+          if (wireFlagTrue(partRow?.ignored) || wireFlagTrue(partRow?.data?.ignored)) return false;
+          if (wireFlagTrue(partRow?.synthetic) || wireFlagTrue(partRow?.data?.synthetic)) {
+            const rawText = String(partRow?.text ?? "").trim();
+            if (rawText) {
+              syntheticContextParts.push(buildAbsorbedProtocolPart({
+                adapterPrefix: "opencode",
+                tag: "synthetic",
+                plane: "agent_tool",
+                text: rawText,
+                metadata: { synthetic: true, source: "wire" },
+              }));
+            }
+            return false;
+          }
+          return true;
+        });
+      const parts = effectiveRows.flatMap((partRow) => normalizePart(partRow, role) ?? []).filter(Boolean);
       const partText = parts
         .filter((part) => part.role === "user" && part.kind === "text")
         .map((part) => part.text)
         .filter(Boolean)
         .join("\n\n");
       const effectiveUserText = resolvePrompt(row.user_text || partText, "User message");
-      const classification = classifyPromptText(effectiveUserText, wire);
-      if (classification.dropped) continue;
       const turns = turnsForSession(turnsBySession, sessionId);
       const activeTurn = currentBySession.get(sessionId);
+      const fsmState = !activeTurn ? "idle" : (turnHasAnswer(activeTurn) ? "active_answered" : "active_unanswered");
+      const classification = classifyPromptText(effectiveUserText, wire, fsmState);
+      if (classification.dropped) continue;
       if (shouldRouteProtocolFrame(classification, wire)) {
-        if (activeTurn) routeProtocolFrame({ current: activeTurn, classification, wire, text: effectiveUserText });
+        if (activeTurn) {
+          routeProtocolFrame({ current: activeTurn, classification, wire, text: effectiveUserText });
+        } else {
+          currentBySession.set(sessionId, {
+            external_id: String(row.id),
+            turn_index: turns.length,
+            user_text: effectiveUserText,
+            title: classification.title,
+            started_at: normalizeTimestamp(row.timestamp),
+            ended_at: null,
+            model: null,
+            parts: [],
+            prompt_kind: "system",
+            prompt_tag: classification.tag ?? (wire.synthetic ? "synthetic" : "omo_internal_initiator"),
+          });
+        }
         continue;
       }
       const envelope = promptEnvelopePart(classification.envelope);
@@ -258,6 +296,7 @@ export function readV2TurnsBySession(dbPath, v2Context, sessionIds) {
         model: null,
         parts: [
           ...(envelope ? [envelope] : []),
+          ...syntheticContextParts,
           ...parts.filter((part) => part.role !== "user"),
         ],
         ...(classification.promptKind
@@ -265,6 +304,7 @@ export function readV2TurnsBySession(dbPath, v2Context, sessionIds) {
           : {}),
       });
     } else if (role === "assistant" && currentBySession.has(sessionId)) {
+      let parts = rawParts.flatMap((partRow) => normalizePart(partRow, role) ?? []).filter(Boolean);
       const current = currentBySession.get(sessionId);
       if (parts.length === 0 && row.inline_content) {
         parts = normalizeInlineContent(row.inline_content, role);

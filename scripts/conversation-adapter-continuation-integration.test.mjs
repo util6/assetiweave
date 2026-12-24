@@ -297,3 +297,81 @@ test("appendPolicyFingerprint returns null for empty tokens and tracks local ove
     rmSync(policyHome, { force: true, recursive: true });
   }
 });
+
+test("Zero-output interrupted turns survive pre-merge filtering and fold into the original human prompt across hosts", () => {
+  withFixture("zero-output-interrupt", ({ root }) => {
+    const policyHome = path.join(root, "home");
+    mkdirSync(policyHome, { recursive: true });
+    const runEnv = { HOME: policyHome, ASSETIWEAVE_HOME: policyHome };
+
+    // 1. Codex: turn_aborted on zero-output turn 0 + "继续" -> 1 merged turn keeping original prompt
+    const codexDir = path.join(root, "codex");
+    mkdirSync(codexDir, { recursive: true });
+    const rolloutPath = path.join(codexDir, "rollout-abort.jsonl");
+    const codexDb = path.join(codexDir, "state_5.sqlite");
+    writeFileSync(rolloutPath, [
+      JSON.stringify({ timestamp: "2026-12-20T00:00:00Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Refactor auth.rs into modular components" }] } }),
+      JSON.stringify({ timestamp: "2026-12-20T00:00:01Z", type: "event_msg", payload: { type: "turn_aborted", reason: "user aborted" } }),
+      JSON.stringify({ timestamp: "2026-12-20T00:00:05Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "继续" }] } }),
+      JSON.stringify({ timestamp: "2026-12-20T00:00:06Z", type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "已完成拆分。" }] } }),
+    ].join("\n"));
+    runSqlite(codexDb, [
+      "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('codex-abort', '${sqlString(rolloutPath)}', 'Abort', '2026-12-20T00:00:06Z');`,
+    ].join("\n"));
+    const codexSession = sessionsOf(runAdapter("codex", {
+      method: "read_session",
+      source: { location: codexDir },
+      params: { session_id: "codex-abort" },
+    }, runEnv))[0];
+    assert.ok(codexSession);
+    assert.equal(codexSession.turns.length, 1);
+    assert.equal(codexSession.turns[0].user_text, "Refactor auth.rs into modular components");
+    assert.ok(codexSession.turns[0].parts.some((p) => /已完成拆分/.test(p.text ?? "")));
+
+    // 2. Claude Code: [Request interrupted by user] on zero-output turn 0 + "继续" -> 1 merged turn
+    const claudeDir = path.join(root, "claude");
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(path.join(claudeDir, "claude-abort.jsonl"), [
+      JSON.stringify({ timestamp: "2026-12-20T00:00:00Z", message: { role: "user", content: [{ type: "text", text: "Refactor auth.rs into modular components" }] } }),
+      JSON.stringify({ timestamp: "2026-12-20T00:00:01Z", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] } }),
+      JSON.stringify({ timestamp: "2026-12-20T00:00:05Z", message: { role: "user", content: [{ type: "text", text: "继续" }] } }),
+      JSON.stringify({ timestamp: "2026-12-20T00:00:06Z", message: { role: "assistant", content: [{ type: "text", text: "已完成拆分。" }] } }),
+    ].join("\n"));
+    const claudeSession = sessionsOf(runAdapter("claude-code", {
+      method: "read_session",
+      source: { location: claudeDir },
+      params: { session_id: "claude-abort" },
+    }, runEnv))[0];
+    assert.ok(claudeSession);
+    assert.equal(claudeSession.turns.length, 1);
+    assert.equal(claudeSession.turns[0].user_text, "Refactor auth.rs into modular components");
+    assert.ok(claudeSession.turns[0].parts.some((p) => /已完成拆分/.test(p.text ?? "")));
+
+    // 3. ZCode: zero-output turn 0 + "继续" -> 1 merged turn
+    const zcodeDb = path.join(root, "zcode-empty.db");
+    runSqlite(zcodeDb, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('z-abort', 'Abort', 1761806061000, '/tmp/p', NULL);",
+      `INSERT INTO message VALUES ('u1', 'z-abort', 1761806000000, '${sqlString(JSON.stringify({ role: "user" }))}');`,
+      `INSERT INTO part VALUES ('pu1', 'u1', 'z-abort', 1761806000000, '${sqlString(JSON.stringify({ type: "text", text: "重构登录模块" }))}');`,
+      `INSERT INTO message VALUES ('u2', 'z-abort', 1761806060000, '${sqlString(JSON.stringify({ role: "user" }))}');`,
+      `INSERT INTO part VALUES ('pu2', 'u2', 'z-abort', 1761806060000, '${sqlString(JSON.stringify({ type: "text", text: "继续" }))}');`,
+      `INSERT INTO message VALUES ('a2', 'z-abort', 1761806061000, '${sqlString(JSON.stringify({ role: "assistant" }))}');`,
+      `INSERT INTO part VALUES ('pa2', 'a2', 'z-abort', 1761806061000, '${sqlString(JSON.stringify({ type: "text", text: "重构完成。" }))}');`,
+    ].join("\n"));
+    const zcodeRes = runAdapter("zcode", {
+      method: "read_session",
+      source: { location: zcodeDb },
+      params: { session_id: "z-abort" },
+    }, runEnv);
+    const zcodeSession = sessionsOf(zcodeRes)[0];
+    const zcodeComplete = zcodeRes.find((m) => m.type === "complete");
+    assert.ok(zcodeSession);
+    assert.equal(zcodeSession.turns.length, 1);
+    assert.equal(zcodeComplete.item.turn_count, 1, "complete.item.turn_count must reflect post-merge turn count");
+    assert.equal(zcodeSession.turns[0].user_text, "重构登录模块");
+  });
+});

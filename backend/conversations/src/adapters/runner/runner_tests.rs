@@ -1586,9 +1586,11 @@ async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readabl
     .unwrap();
 
     let profile_path = fixture.path().join("protocol-profile.json");
-    assert!(profile_path.is_file(), "scaffold should emit protocol-profile.json");
-    let profile: Value =
-        serde_json::from_str(&fs::read_to_string(&profile_path).unwrap()).unwrap();
+    assert!(
+        profile_path.is_file(),
+        "scaffold should emit protocol-profile.json"
+    );
+    let profile: Value = serde_json::from_str(&fs::read_to_string(&profile_path).unwrap()).unwrap();
     assert_eq!(profile["schema_version"], 1);
     assert!(profile["host"]
         .as_str()
@@ -1624,6 +1626,7 @@ async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readabl
         .as_ref()
         .expect("structured content_card in fixture");
     assert_eq!(fixture_card.schema_version, 1);
+    assert_eq!(fixture_card.kind, "fixture-external.answer");
     assert_eq!(fixture_card.semantic_role.as_deref(), Some("answer"));
 
     let list_run = try_run_external_adapter(ExternalAdapterTryRunParams {
@@ -1637,8 +1640,14 @@ async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readabl
     .unwrap();
     assert!(list_run.snapshot_complete);
     assert_eq!(list_run.session_descriptors.len(), 1);
-    assert_eq!(list_run.session_descriptors[0].external_id, "example-host-example-session");
-    assert!(!list_run.session_descriptors[0].version_token.trim().is_empty());
+    assert_eq!(
+        list_run.session_descriptors[0].external_id,
+        "fixture-external-example-session"
+    );
+    assert!(!list_run.session_descriptors[0]
+        .version_token
+        .trim()
+        .is_empty());
 
     let read_run = try_run_external_adapter(ExternalAdapterTryRunParams {
         manifest_path: result.manifest_path.clone(),
@@ -1649,7 +1658,10 @@ async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readabl
     })
     .await
     .unwrap();
-    let session = read_run.sessions.first().expect("starter read_session output");
+    let session = read_run
+        .sessions
+        .first()
+        .expect("starter read_session output");
     assert_eq!(session.external_id, "example-session");
     assert!(session
         .source_fingerprint
@@ -1664,13 +1676,17 @@ async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readabl
         .as_ref()
         .expect("starter answer part should carry structured content_card");
     assert_eq!(answer_card.schema_version, 1);
+    assert_eq!(answer_card.kind, "fixture-external.answer");
     assert_eq!(answer_card.semantic_role.as_deref(), Some("answer"));
     assert_eq!(answer_card.renderer.as_deref(), Some("markdown"));
     let answer_metadata: Value =
         serde_json::from_str(answer_part.metadata_json.as_deref().unwrap()).unwrap();
     assert_eq!(answer_metadata["is_final_answer"], true);
     assert_eq!(session.turns[1].prompt_kind.as_deref(), Some("system"));
-    assert_eq!(session.turns[1].prompt_tag.as_deref(), Some("task-notification"));
+    assert_eq!(
+        session.turns[1].prompt_tag.as_deref(),
+        Some("task-notification")
+    );
 }
 
 #[test]
@@ -1690,7 +1706,58 @@ fn external_adapter_scaffold_preserves_existing_protocol_profile() {
     })
     .unwrap();
 
-    assert_eq!(fs::read_to_string(profile_path).unwrap(), "{\"custom\":true}\n");
+    assert_eq!(
+        fs::read_to_string(profile_path).unwrap(),
+        "{\"custom\":true}\n"
+    );
+}
+
+#[tokio::test]
+async fn external_adapter_scaffold_nested_node_entry_places_profile_beside_script() {
+    let fixture = TempFixture::new("assetiweave-adapter-scaffold-nested-entry-fixture");
+
+    let result = scaffold_external_adapter(ExternalAdapterScaffoldParams {
+        directory: fixture.path().to_string_lossy().to_string(),
+        id: "nested-external".to_string(),
+        name: "Nested External".to_string(),
+        runtime_type: Some(ConversationAdapterRuntimeKind::Node),
+        runtime_entry: Some("src/adapter.mjs".to_string()),
+        runtime_version: None,
+        dry_run: false,
+    })
+    .unwrap();
+
+    let nested_profile = fixture.path().join("src").join("protocol-profile.json");
+    assert!(
+        nested_profile.is_file(),
+        "protocol-profile.json must live beside nested runtime entry"
+    );
+    assert!(!fixture.path().join("protocol-profile.json").exists());
+    let profile: Value =
+        serde_json::from_str(&fs::read_to_string(&nested_profile).unwrap()).unwrap();
+    assert_eq!(profile["host"], "nested-external");
+
+    let read_run = try_run_external_adapter(ExternalAdapterTryRunParams {
+        manifest_path: result.manifest_path,
+        method: "read_session".to_string(),
+        location: Some("/path/to/source".to_string()),
+        session_id: Some("example-session".to_string()),
+        yes: true,
+    })
+    .await
+    .unwrap();
+    let session = read_run
+        .sessions
+        .first()
+        .expect("nested starter read_session output");
+    assert_eq!(
+        session.turns[0].parts[0]
+            .content_card
+            .as_ref()
+            .unwrap()
+            .kind,
+        "nested-external.answer"
+    );
 }
 
 #[cfg(unix)]

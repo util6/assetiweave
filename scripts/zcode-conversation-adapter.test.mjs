@@ -630,3 +630,37 @@ test("ZCode routes synthetic and ignored wire parts and drops envelope-only shel
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("ZCode preserves human prompt in mixed synthetic user messages and reports post-merge turn_count", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-mixed-syn-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({ role: "assistant", model: "zcode-code-v1" });
+    const textPart = (text, extra = {}) => JSON.stringify({ type: "text", text, ...extra });
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('sess-mix', 'Mixed synthetic', 1761809000000, '/tmp/p', NULL);",
+      `INSERT INTO message VALUES ('u1', 'sess-mix', 1000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('p1s', 'u1', 'sess-mix', 1000, '${sqlString(textPart("inline file context", { synthetic: true }))}');`,
+      `INSERT INTO part VALUES ('p1h', 'u1', 'sess-mix', 1001, '${sqlString(textPart("保留真实问题"))}');`,
+      `INSERT INTO message VALUES ('u2', 'sess-mix', 2000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('p2', 'u2', 'sess-mix', 2000, '${sqlString(textPart("继续"))}');`,
+      `INSERT INTO message VALUES ('a2', 'sess-mix', 3000, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('pa2', 'a2', 'sess-mix', 3000, '${sqlString(textPart("处理完成"))}');`,
+    ].join("\n"));
+
+    const messages = runAdapter(dbPath, "read_session", { session_id: "sess-mix" });
+    const session = messages.find((m) => m.type === "item" && m.item?.kind === "session")?.item?.session;
+    const complete = messages.find((m) => m.type === "complete");
+    assert.ok(session);
+    assert.equal(session.turns.length, 1);
+    assert.equal(complete.item.turn_count, 1);
+    assert.equal(session.turns[0].user_text, "保留真实问题");
+    assert.ok(session.turns[0].parts.some((p) => p.content_card?.kind === "zcode.ambient" && /inline file context/.test(p.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

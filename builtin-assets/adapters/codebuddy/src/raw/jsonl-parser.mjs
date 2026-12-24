@@ -27,6 +27,7 @@ import { accumulateTurnUsage } from "./turn-usage.mjs";
 import { classifyPromptText, hasSubstantiveTurnOutput, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
 import { HARNESS_CONFIG_TAGS, routeCodebuddyFrame } from "../domain/protocol-routing.mjs";
 import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 
 export function handleAgentDispatch({
   entry,
@@ -209,12 +210,14 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
   const subagentFiles = findSubagentsForSession(filePath, sessionIdFallback);
   let subagentIndex = 0;
   let pendingSummaryChildId = null;
-  const keepTurn = (turn, { trailing = false } = {}) => Boolean(turn) && (
+  const pendingLeadingParts = [];
+  // 合并前保留全部非空人类轮次（含 0 输出中断轮），由 mergeInterruptedTurns
+  // 折叠后再通过 pruneEmptyTurns 统一清理未被合并的空轮与空系统轮。
+  const keepTurn = (turn) => Boolean(turn) && (
     hasSubstantiveTurnOutput(turn)
-    || (trailing
-      && turn.prompt_kind !== "system"
-      && Boolean(String(turn.user_text ?? "").trim()))
+    || (turn.prompt_kind !== "system" && Boolean(String(turn.user_text ?? "").trim()))
   );
+  const fsmStateOf = (turn) => (!turn ? "idle" : (turnHasAnswer(turn) ? "active_answered" : "active_unanswered"));
 
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -237,22 +240,25 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
         ...(entry.providerData?.startsNewUserRequest === false ? { startsNewUserRequest: false } : {}),
       };
       const rawText = extractUserContentText(entry);
-      const classification = classifyPromptText(rawText, wire);
+      const classification = classifyPromptText(rawText, wire, fsmStateOf(currentTurn));
       if (classification.dropped) continue;
       const prompt = classification.prompt.trim();
       if (!prompt) continue;
 
       if (entry.providerData?.startsNewUserRequest === false) {
         // Wire 信号：非新用户请求的续写消息吸收进当前活跃轮，绝不错误拆出新人类轮。
+        const part = buildAbsorbedProtocolPart({
+          adapterPrefix: "codebuddy",
+          tag: classification.tag ?? "continuation",
+          plane: classification.plane ?? "harness",
+          text: prompt,
+          metadata: { starts_new_user_request: false, source: "wire" },
+        });
         if (currentTurn) {
-          currentTurn.parts.push(buildAbsorbedProtocolPart({
-            adapterPrefix: "codebuddy",
-            tag: classification.tag ?? "continuation",
-            plane: classification.plane ?? "harness",
-            text: prompt,
-            metadata: { starts_new_user_request: false, source: "wire" },
-          }));
+          currentTurn.parts.push(part);
           if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+        } else {
+          pendingLeadingParts.push(part);
         }
         continue;
       }
@@ -281,16 +287,19 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
 
       const tag = String(classification.tag ?? "").toLowerCase();
       if (classification.promptKind === "system" && (HARNESS_CONFIG_TAGS.has(tag) || classification.plane === "harness" && classification.source === "profile")) {
-        // Harness 上下文 / 压缩 / 恢复帧：吸收进活跃轮，无活跃轮时挂会话前导（丢弃不成轮）。
+        // Harness 上下文 / 压缩 / 恢复帧：吸收进活跃轮，无活跃轮时挂会话前导。
+        const part = buildAbsorbedProtocolPart({
+          adapterPrefix: "codebuddy",
+          tag: tag || "harness-context",
+          plane: "harness",
+          text: prompt,
+          metadata: { route: "process_card", harness: true },
+        });
         if (currentTurn) {
-          currentTurn.parts.push(buildAbsorbedProtocolPart({
-            adapterPrefix: "codebuddy",
-            tag: tag || "harness-context",
-            plane: "harness",
-            text: prompt,
-            metadata: { route: "process_card", harness: true },
-          }));
+          currentTurn.parts.push(part);
           if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+        } else {
+          pendingLeadingParts.push(part);
         }
         continue;
       }
@@ -298,6 +307,7 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
       if (currentTurn && keepTurn(currentTurn)) {
         turns.push(currentTurn);
       }
+      const leadingParts = pendingLeadingParts.splice(0);
       currentTurn = buildUserTurn({
         entry,
         prompt,
@@ -307,6 +317,9 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
         title: classification.title,
         envelope: promptEnvelopePart(classification.envelope),
       });
+      if (leadingParts.length > 0) {
+        currentTurn.parts.unshift(...leadingParts);
+      }
       pendingSummaryChildId = null;
       continue;
     }
@@ -315,10 +328,11 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
 
     accumulateTurnUsage(currentTurn, entry);
 
-    if (pendingSummaryChildId && !(entry.type === "message" && entry.role === "assistant")) {
-      pendingSummaryChildId = null;
-    }
-    if (pendingSummaryChildId && entry.type === "message" && entry.role === "assistant") {
+    if (pendingSummaryChildId && (
+      entry.type === "reasoning"
+      || entry.type === "function_call"
+      || (entry.type === "message" && entry.role === "assistant")
+    )) {
       if (keepTurn(currentTurn)) turns.push(currentTurn);
       currentTurn = {
         external_id: entry.id ?? `turn-${turns.length}`,
@@ -378,7 +392,7 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
     }
   }
 
-  if (currentTurn && keepTurn(currentTurn, { trailing: true })) {
+  if (currentTurn && keepTurn(currentTurn)) {
     turns.push(currentTurn);
   }
 

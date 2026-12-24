@@ -187,7 +187,6 @@ function computePolicyHash(rules) {
 function skipCharClass(source, start) {
   let index = start + 1;
   if (source[index] === "^") index += 1;
-  if (source[index] === "]") index += 1;
   while (index < source.length) {
     if (source[index] === "\\") {
       index += 2;

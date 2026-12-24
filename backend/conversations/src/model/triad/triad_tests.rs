@@ -1242,9 +1242,33 @@ fn test_explicit_is_final_answer_beats_trailing_tool_and_interruption_results() 
         triad
             .parts
             .iter()
-            .all(|p| p.part_index != 0 && p.content.as_deref() != Some("这是适配器显式声明的最终回答。")),
+            .all(|p| p.part_index != 0
+                && p.content.as_deref() != Some("这是适配器显式声明的最终回答。")),
         "显式最终回答不得重复出现在 triad.parts"
     );
+}
+
+#[test]
+fn test_explicit_final_answer_on_command_is_not_duplicated_in_process_items() {
+    let parts = vec![make_triad_input_part(
+        ConversationPartRole::Tool,
+        ConversationPartKind::Command,
+        None,
+        Some("echo final"),
+        Some("codex.command"),
+        None,
+        Some(r#"{"is_final_answer":true}"#),
+    )];
+
+    let triad = split_normalized_turn("codex", "命令回答", &parts);
+    assert_eq!(triad.response.as_deref(), Some("echo final"));
+    let process = triad.process.expect("必须有 process 记录 response_seq");
+    assert_eq!(process.response_seq, Some(0));
+    assert!(
+        process.items.is_empty(),
+        "已提升为 response 的命令零件不得重复进入 process.items"
+    );
+    assert!(triad.parts.is_empty());
 }
 
 #[test]

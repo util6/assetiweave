@@ -1,4 +1,4 @@
-import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
+import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 /**
  * @file Claude Code 宿主会话发现与读取门面（原生目录 + T3 认领屏蔽）
  */
@@ -109,7 +109,9 @@ function collectSessions({ sourceLocation = null, sessionId = null, sourceLocato
 }
 
 export function readSession(options = {}, hostOptions = {}) {
-  return collectSessions(options, hostOptions).map((session) => finalizeStructuredContentCards(session));
+  return syncChildParentTurnIndices(
+    collectSessions(options, hostOptions).map((session) => finalizeStructuredContentCards(session)),
+  );
 }
 
 export function listSessions(sourceLocation = null, options = {}) {

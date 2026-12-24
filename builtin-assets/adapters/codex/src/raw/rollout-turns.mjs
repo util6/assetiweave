@@ -11,6 +11,7 @@ import {
 } from "../domain/skills.mjs";
 import { classifyPromptText, hasSubstantiveTurnOutput, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
 import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 import { codexWireFromPayload, isAgentToolNotificationText } from "./wire-signals.mjs";
 import { recordTurnAbort, routeSubagentNotification } from "./turn-routing.mjs";
 import { patchExecutionsFromRollout } from "./patch-executions.mjs";
@@ -57,7 +58,9 @@ export function normalizeTurns(text) {
   let currentModel = null;
   let currentProvider = DEFAULT_USAGE_PROVIDER;
   let pendingWireEchoText = null;
+  let currentCompleted = false;
   const pendingLeadingParts = [];
+  const fsmStateOf = (turn) => (!turn ? "idle" : (turnHasAnswer(turn) ? "active_answered" : "active_unanswered"));
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     let parsed;
@@ -100,9 +103,10 @@ export function normalizeTurns(text) {
           pendingWireEchoText = null;
           continue;
         }
-        const classification = classifyPromptText(trimmed);
+        const classification = classifyPromptText(trimmed, {}, fsmStateOf(current));
         if (classification.dropped) continue;
         if (current) turns.push(current);
+        currentCompleted = false;
         const envelope = promptEnvelopePart(classification.envelope);
         const leadingParts = pendingLeadingParts.splice(0);
         current = {
@@ -131,11 +135,17 @@ export function normalizeTurns(text) {
         continue;
       }
       if (eventType === "task_started") {
-        if (current) current.started_at = current.started_at ?? parsed.timestamp ?? payload.timestamp ?? null;
+        if (current) {
+          current.started_at = current.started_at ?? parsed.timestamp ?? payload.timestamp ?? null;
+          currentCompleted = false;
+        }
         continue;
       }
       if (eventType === "task_complete") {
-        if (current) current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+        if (current) {
+          current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+          currentCompleted = true;
+        }
         continue;
       }
       continue;
@@ -152,7 +162,7 @@ export function normalizeTurns(text) {
       const rawText = contentText(payload.content);
       if (!rawText.trim()) continue;
       const wire = codexWireFromPayload(payload);
-      const classification = classifyPromptText(rawText, wire);
+      const classification = classifyPromptText(rawText, wire, fsmStateOf(current));
       if (classification.dropped) continue;
       const part = buildAbsorbedProtocolPart({
         adapterPrefix: "codex",
@@ -184,7 +194,7 @@ export function normalizeTurns(text) {
       }
       pendingWireEchoText = null;
       if (wire.protocolProvenance) {
-        const classification = classifyPromptText(userText, wire);
+        const classification = classifyPromptText(userText, wire, fsmStateOf(current));
         if (classification.dropped) continue;
         const part = buildAbsorbedProtocolPart({
           adapterPrefix: "codex",
@@ -208,12 +218,13 @@ export function normalizeTurns(text) {
       }
       const effectiveSource = userMessage.text ?? "";
       const classification = effectiveSource
-        ? classifyPromptText(effectiveSource, wire)
+        ? classifyPromptText(effectiveSource, wire, fsmStateOf(current))
         : { prompt: "", promptKind: null, promptTag: null, envelope: null, title: null, tag: null, plane: "human", disposition: "StripAndOpenHumanTurn", dropped: false };
       if (classification.dropped) continue;
       if (classification.tag === "subagent_notification" || classification.plane === "subagent") {
         if (routeSubagentNotification({
           current,
+          parentCompleted: currentCompleted,
           classification,
           text: effectiveSource || userText,
           timestamp: parsed.timestamp ?? payload.timestamp ?? null,
@@ -239,9 +250,10 @@ export function normalizeTurns(text) {
         continue;
       }
       if (current) turns.push(current);
+      currentCompleted = false;
       const effectiveText = resolvePrompt(classification.prompt, "User prompt");
       const envelope = promptEnvelopePart(classification.envelope);
-      const isSubagentAssociated = classification.plane === "subagent";
+      const isSubagentAssociated = classification.plane === "subagent" || classification.tag === "subagent_notification";
       const leadingParts = pendingLeadingParts.splice(0);
       current = {
         external_id: payload.id ?? `turn-${turns.length + 1}`,

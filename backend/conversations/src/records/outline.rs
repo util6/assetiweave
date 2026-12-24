@@ -13,11 +13,10 @@ use crate::model::outline::{
     ConversationOutlineDetailLevel, MatrixView, SessionOutline, SessionTurnFacts, SessionTurnRow,
 };
 use crate::model::{
-    assemble_turn_activities, available_layer_ids, find_layer,
-    subagent_activity_summary, AnswerMode, CardExtractorRegistry, CardInput,
-    ConversationCardDetail, ConversationOutline, ConversationRecordKind, ConversationSessionDetail,
-    ConversationTurnDetail, SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN,
-    TURN_SHORT_ID_BASE_LEN,
+    assemble_turn_activities, available_layer_ids, find_layer, subagent_activity_summary,
+    AnswerMode, CardExtractorRegistry, CardInput, ConversationCardDetail, ConversationOutline,
+    ConversationRecordKind, ConversationSessionDetail, ConversationTurnDetail,
+    SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
 };
 use crate::model::{ConversationPartKind, ConversationPartRole};
 use crate::params::{ConversationCardGetParams, ConversationOutlineParams};

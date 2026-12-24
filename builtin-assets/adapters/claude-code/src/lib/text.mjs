@@ -29,13 +29,11 @@ export function resolvePrompt(...candidates) {
 }
 
 export function displayTurns(turns) {
-  // 宿主注入的上下文行（如 "Repository context only"）没有内容事实，若后面还有
-  // 真实提问轮次就不能占一个物理轮次号；但最后一轮即使是尚未回答的提问也要保留，
-  // 否则 "1 次人类提问 = 1 个 Turn" 和占位子会话都会丢。
-  const lastIndex = turns.length - 1;
+  // 合并前保留全部非空人类轮次（含 0 输出中断轮），由 mergeInterruptedTurns
+  // 折叠后再通过 pruneEmptyTurns 统一清理未被合并的空轮与空系统轮。
   return turns
-    .filter((turn, index) => hasSubstantiveTurnOutput(turn)
-      || (index === lastIndex && turn.prompt_kind !== "system"))
+    .filter((turn) => hasSubstantiveTurnOutput(turn)
+      || (turn?.prompt_kind !== "system" && Boolean(String(turn?.user_text ?? turn?.prompt ?? "").trim())))
     .map((turn, index) => ({
       ...turn,
       turn_index: index,

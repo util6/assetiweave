@@ -1,5 +1,6 @@
 import { applyTextBudgets } from "../../lib/text-budget.mjs";
 import { finalizeStructuredContentCards } from "../../domain/content-cards.mjs";
+import { syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 import { listSessions as listRoutedSessions, readSession as readRoutedSession } from "../router.mjs";
 
 function finish(session) {
@@ -16,7 +17,7 @@ function finish(session) {
  * @returns {Array<object>} 解析并完成卡片映射与配额限制后的 Session 对象数组
  */
 export function readSession({ sourceLocation = null, sessionId = null } = {}) {
-  return readRoutedSession({ sourceLocation, sessionId }).map(finish).filter(Boolean);
+  return syncChildParentTurnIndices(readRoutedSession({ sourceLocation, sessionId }).map(finish).filter(Boolean));
 }
 
 export function listSessions(sourceLocation = null) {

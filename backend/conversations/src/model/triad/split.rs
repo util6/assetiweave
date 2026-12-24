@@ -68,6 +68,10 @@ pub fn split_turn_triad(
     let mut last_cmd_seq: Option<i64> = None;
 
     for (orig_idx, part) in &indexed_parts {
+        if Some(*orig_idx) == final_response_idx {
+            // 已选为最终回答的零件不得重复进入 process.items
+            continue;
+        }
         if is_command_part(part) {
             let seq = *orig_idx as i64;
             last_cmd_seq = Some(seq);

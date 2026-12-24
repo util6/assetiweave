@@ -74,20 +74,20 @@ export function readSession(dbPath, rows, sessionId) {
 
   let turnCount = 0;
   for (let i = 0; i < sessions.length; i += 1) {
-    const session = sessions[i];
+    const finalized = finalizeStructuredContentCards(sessions[i]);
     emitProgress({
       stage: "reading",
       operation: "read_session",
       current: i + 1,
       total: sessions.length,
-      path: session.external_id,
+      path: finalized.external_id,
     });
-    turnCount += session.turns.length;
+    turnCount += finalized.turns.length;
     emit({
       type: "item",
       item: {
         kind: "session",
-        session: finalizeStructuredContentCards(session),
+        session: finalized,
       },
     });
   }

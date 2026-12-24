@@ -38,10 +38,11 @@ export function updateSubagentAnchor(part, patch) {
 }
 
 /**
- * Subagent 平面汇报帧：回填/更新对应子代理锚点；无锚点时追加轻量通信记录。
- * 仅在存在活跃父轮次时返回 true（不新开轮次）；无活跃轮次由调用方决定是否开启关联总结轮。
+ * Subagent 平面汇报帧：匹配到锚点时原位更新状态/摘要；
+ * 父轮尚未完成时吸收进活跃轮并返回 true；父轮已完成或无活跃轮时返回 false，
+ * 交由调用方开启关联总结轮（仅在后续触发主代理实质总结时保留）。
  */
-export function routeSubagentNotification({ current, classification, text, timestamp }) {
+export function routeSubagentNotification({ current, parentCompleted = false, classification, text, timestamp }) {
   if (!current) return false;
   const teammateId = classification.attrs?.teammate_id
     ?? classification.attrs?.agent_id
@@ -55,7 +56,11 @@ export function routeSubagentNotification({ current, classification, text, times
   const anchor = findSubagentAnchor(current, teammateId);
   if (anchor) {
     updateSubagentAnchor(anchor, { status: "completed", report_summary: summary });
-  } else {
+  }
+  if (parentCompleted) {
+    return false;
+  }
+  if (!anchor) {
     current.parts.push(buildAbsorbedProtocolPart({
       adapterPrefix: "codex",
       tag: "subagent_notification",

@@ -3168,3 +3168,48 @@ test("Codex keeps leading developer/AGENTS.md/system-reminder frames on the firs
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Codex preserves mixed provenance human prompts and opens summary turn for subagent_notification after task_complete", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-mixed-prov-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout-mixed.jsonl");
+    const mixedMessage = JSON.stringify({
+      timestamp: "2026-09-12T00:00:01Z",
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "混合来源的真实问题" }],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: ["input_text"],
+          content_item_metadata: [
+            { provenance: { type: "agents_md" } },
+            { provenance: { type: "user" } },
+          ],
+        },
+      },
+    });
+    writeFileSync(rolloutPath, [
+      mixedMessage,
+      event("2026-09-12T00:00:02Z", "assistant", "第一轮已完成。"),
+      JSON.stringify({ timestamp: "2026-09-12T00:00:03Z", type: "event_msg", payload: { type: "task_complete" } }),
+      event("2026-09-12T00:00:04Z", "user", '<subagent_notification teammate_id="res-1" summary="审计完成">done</subagent_notification>'),
+      event("2026-09-12T00:00:05Z", "assistant", "主代理总结子任务结论。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('mixed-thread', '${sqlString(rolloutPath)}', 'Mixed', '2026-09-12T00:00:05Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    assert.equal(session.turns[0].user_text, "混合来源的真实问题");
+    assert.equal(session.turns[1].prompt_kind, "system");
+    assert.equal(session.turns[1].prompt_tag, "subagent_notification");
+    assert.equal(session.turns[1].subagent_associated, true);
+    assert.ok(session.turns[1].parts.some((p) => /主代理总结子任务结论/.test(p.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

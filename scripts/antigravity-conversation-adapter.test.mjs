@@ -3418,3 +3418,25 @@ test("Antigravity drops an unanswered idle system preamble and keeps the followi
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Antigravity retains standalone Background task completed turn when it triggers a substantive answer", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-bg-answer-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "17000000-0000-4000-8000-000000000003";
+    writeConversation(brainDir, mainId, {
+      steps: [
+        step(0, "SYSTEM", "SYSTEM_MESSAGE", { content: "Background task completed." }),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "后台任务已完成，总结如下。" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 1);
+    assert.equal(session.turns[0].prompt_kind, "system");
+    assert.ok(session.turns[0].parts.some((part) => /后台任务已完成，总结如下/.test(part.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

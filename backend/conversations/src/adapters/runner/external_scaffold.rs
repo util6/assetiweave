@@ -9,7 +9,7 @@ use crate::model::ConversationSourceKind;
 use asset_core::contracts::{InfraError, InfraResult};
 use serde_json::json;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::external_manifest::validate_adapter_entry_path;
 use super::external_parser::example_session_detail;
@@ -46,8 +46,10 @@ pub fn scaffold_external_adapter(
 
     fs::create_dir_all(request_fixture_path.parent().unwrap()).map_err(InfraError::external)?;
     let runtime = scaffold_adapter_runtime(&params)?;
-    write_scaffold_adapter_entrypoint(&target_dir, &runtime)?;
-    write_scaffold_protocol_profile(&target_dir, &runtime.kind)?;
+    let entry_path = write_scaffold_adapter_entrypoint(&target_dir, &runtime)?;
+    write_scaffold_protocol_profile(&target_dir, &entry_path, &runtime.kind, &params.id)?;
+    let fixture_answer_kind_json =
+        serde_json::to_string(&format!("{}.answer", params.id)).map_err(InfraError::external)?;
     let manifest = ConversationAdapterManifest {
         schema_version: 1,
         id: params.id,
@@ -90,13 +92,12 @@ pub fn scaffold_external_adapter(
         .map_err(InfraError::external)?,
     )
     .map_err(InfraError::external)?;
-    fs::write(
-        &response_fixture_path,
-        r#"{"type":"item","item":{"kind":"session","session":{"external_id":"example-session","title":"Example session","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{"external_id":"turn-1","turn_index":0,"prompt":"Example question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"Example answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"content_card":{"schema_version":1,"kind":"example.answer","semantic_role":"answer","renderer":"markdown"},"metadata_json":{"is_final_answer":true}}]}]}}}
-{"type":"complete","item":{"session_count":1,"turn_count":1}}
-"#,
-    )
-    .map_err(InfraError::external)?;
+    let response_fixture = format!(
+        r#"{{"type":"item","item":{{"kind":"session","session":{{"external_id":"example-session","title":"Example session","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{{"external_id":"turn-1","turn_index":0,"prompt":"Example question","title":null,"started_at":null,"ended_at":null,"parts":[{{"role":"assistant","kind":"text","text":"Example answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"content_card":{{"schema_version":1,"kind":{fixture_answer_kind_json},"semantic_role":"answer","renderer":"markdown"}},"metadata_json":{{"is_final_answer":true}}}}]}}]}}}}}}
+{{"type":"complete","item":{{"session_count":1,"turn_count":1}}}}
+"#
+    );
+    fs::write(&response_fixture_path, response_fixture).map_err(InfraError::external)?;
     fs::write(
         &export_request_fixture_path,
         serde_json::to_string_pretty(&json!({
@@ -142,10 +143,10 @@ pub fn scaffold_external_adapter(
 fn write_scaffold_adapter_entrypoint(
     target_dir: &Path,
     runtime: &ConversationAdapterRuntime,
-) -> InfraResult<()> {
+) -> InfraResult<PathBuf> {
     let entry_path = resolve_command_path(target_dir, &runtime.entry);
     if entry_path.exists() {
-        return Ok(());
+        return Ok(entry_path);
     }
     if let Some(parent) = entry_path.parent() {
         fs::create_dir_all(parent).map_err(InfraError::external)?;
@@ -167,21 +168,27 @@ fn write_scaffold_adapter_entrypoint(
         permissions.set_mode(0o755);
         fs::set_permissions(&entry_path, permissions).map_err(InfraError::external)?;
     }
-    Ok(())
+    Ok(entry_path)
 }
 
 fn write_scaffold_protocol_profile(
     target_dir: &Path,
+    entry_path: &Path,
     kind: &ConversationAdapterRuntimeKind,
+    adapter_id: &str,
 ) -> InfraResult<()> {
     if !matches!(kind, ConversationAdapterRuntimeKind::Node) {
         return Ok(());
     }
-    let profile_path = target_dir.join("protocol-profile.json");
+    let profile_dir = entry_path.parent().unwrap_or(target_dir);
+    let profile_path = profile_dir.join("protocol-profile.json");
     if profile_path.exists() {
         return Ok(());
     }
-    fs::write(&profile_path, NODE_PROTOCOL_PROFILE_EXAMPLE).map_err(InfraError::external)
+    fs::create_dir_all(profile_dir).map_err(InfraError::external)?;
+    let host_json = serde_json::to_string(adapter_id).map_err(InfraError::external)?;
+    let content = NODE_PROTOCOL_PROFILE_EXAMPLE.replace("\"example-host\"", &host_json);
+    fs::write(&profile_path, content).map_err(InfraError::external)
 }
 
 fn scaffold_adapter_entrypoint_template(kind: &ConversationAdapterRuntimeKind) -> &'static str {

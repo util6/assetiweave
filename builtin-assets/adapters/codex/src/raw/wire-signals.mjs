@@ -20,12 +20,13 @@ export function codexWireFromPayload(payload) {
     ? passthrough.content_item_kinds.map((kind) => String(kind ?? "").trim().toLowerCase()).filter(Boolean)
     : [];
   const tokens = [...provenanceTypes, ...contentKinds];
-  const hasHuman = tokens.length > 0 && tokens.every((token) => HUMAN_PROVENANCE.has(token));
+  const hasHuman = tokens.some((token) => HUMAN_PROVENANCE.has(token));
+  const allHuman = tokens.length > 0 && tokens.every((token) => HUMAN_PROVENANCE.has(token));
   const hasProtocol = tokens.some((token) => PROTOCOL_PROVENANCE.has(token));
   return {
     developerRole: payload?.role === "developer",
     protocolProvenance: hasProtocol && !hasHuman,
-    humanProvenance: hasHuman,
+    humanProvenance: allHuman,
     provenanceTypes: tokens,
   };
 }

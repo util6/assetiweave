@@ -7,62 +7,14 @@
   "record_kind": "session",
   "releases": [
     {
-      "version": "1.11.0",
+      "version": "1.11.1",
       "channel": "stable",
       "released_at": "2026-12-25T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.11.0-universal.zip",
-      "artifact_size": 426376,
-      "artifact_sha256": "14e472aefbb885637ac9bd4c8c692bda3e50572ba8e1e8231fe8d3c1c642adbe",
-      "changelog_markdown": "## 1.11.0\n\n- Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing.",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
-      }
-    },
-    {
-      "version": "1.10.0",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.10.0-universal.zip",
-      "artifact_size": 425518,
-      "artifact_sha256": "25243d6e734e9875f517317fc7e8f7a2fd0460f3e9849d117b0b62ab19a7b784",
-      "changelog_markdown": "## 1.10.0\n\n- Integrate the data-driven turn-continuation merge engine into the read pipeline (after T3 Code alignment, before content-card finalization and text budgets), mix the payload policy fingerprint into version_token and source_fingerprint for incremental resync, and bump payload policy version to 15 (#528).",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
-      }
-    },
-    {
-      "version": "1.9.12",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.12-universal.zip",
-      "artifact_size": 421616,
-      "artifact_sha256": "8a8c7404842566882cc03b235fbb6aee011ca62cccc1ce51f4c75d6307a1bf3c",
-      "changelog_markdown": "## 1.9.12\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
-      }
-    },
-    {
-      "version": "1.9.11",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.11-universal.zip",
-      "artifact_size": 421386,
-      "artifact_sha256": "7b6262c16a3b40ada0c01a14d5bcd2c873be9b1d9e88b88cbb5f4f4da2320364",
-      "changelog_markdown": "## 1.9.11\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.11.1-universal.zip",
+      "artifact_size": 434268,
+      "artifact_sha256": "dddc84a73b722e7157efd16660176287f5fb8ba7f63688df33e9c59acdaae327",
+      "changelog_markdown": "## 1.11.1\n\n- Migrate to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and data-driven turn-continuation merge engine with payload policy v15 fingerprint linkage (#525, #526, #527, #528, #530).\n- Resolve #530 dual-axis code-review findings: fix mixed provenance detection, open subagent-associated summary turns after task_complete, preserve zero-output interrupted turns before continuation merge, sync child parent_turn_index, converge shared protocol runtime helpers, harden lexer/ReDoS guards, and keep historical release checksums immutable.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
       "source": {
@@ -76,8 +28,8 @@
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.10-universal.zip",
-      "artifact_size": 404180,
-      "artifact_sha256": "1328f8ceb160742b03b1aabd1e201290a019d8bbe2b872ff3cf9cb55ef527469",
+      "artifact_size": 326977,
+      "artifact_sha256": "8195900697eb4b7085f22a21a910c357144b1526cd047dfaa145962d190abf1e",
       "changelog_markdown": "## 1.9.10\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

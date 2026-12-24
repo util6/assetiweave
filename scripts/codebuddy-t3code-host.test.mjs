@@ -947,3 +947,49 @@ test("codebuddy T3 host continuation policy changes version_token and source_fin
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("codebuddy T3 host aligns clean user messages before running turn continuation merge", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cb-t3-align-order-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const wb = writeInstance(stateRoot, { driverKey: "workbuddy", instanceId: "workbuddy", platform: "workbuddy" });
+    writeSettings(stateRoot, [
+      { instanceId: "workbuddy", driverKey: "workbuddy", platform: "workbuddy", displayName: "WorkBuddy" },
+    ]);
+    const repo = path.join(sandbox, "repos", "wb-order");
+    mkdirSync(repo, { recursive: true });
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const tid = "0f000000-0000-4000-8000-000000000001";
+    const nativeId = "0f100000-0000-4000-8000-000000000001";
+    insertThread(db, { threadId: tid, title: "CodeBuddy T3 Align Order", providerInstanceId: "workbuddy", worktreePath: repo });
+    const ptId = insertAcpProviderThread(db, { threadId: tid, instanceId: "workbuddy", nativeId });
+    const node1 = insertAcpTurn(db, { threadId: tid, providerThreadId: ptId, nativeId, instanceId: "workbuddy", ordinal: 1, turnNumber: 1 });
+    const node2 = insertAcpTurn(db, { threadId: tid, providerThreadId: ptId, nativeId, instanceId: "workbuddy", ordinal: 2, turnNumber: 2 });
+    insertUserMessage(db, { messageId: "msg-1", threadId: tid, ordinal: 1, nodeId: node1, text: "真实提问一" });
+    insertUserMessage(db, { messageId: "msg-2", threadId: tid, ordinal: 2, nodeId: node2, text: "不要合并的新指令" });
+    db.close();
+
+    writeSession(wb.profileDir, "wb-order", nativeId, [
+      userLine({ id: "u1", timestamp: 1791000000000, text: "wrapped turn 1", cwd: repo }),
+      { id: "r1", timestamp: 1791000000500, type: "reasoning", content: [], rawContent: [{ type: "reasoning_text", text: "分析中" }], cwd: repo },
+      userLine({ id: "u2", timestamp: 1791000001000, text: "继续", cwd: repo }),
+      assistantLine({ id: "a2", timestamp: 1791000002000, text: "完成新指令。", cwd: repo }),
+    ]);
+
+    const options = { homeDir: sandbox };
+    const source = { kind: "live", location: "" };
+    const descriptor = descriptorsOf(runAdapter({ method: "list_sessions", source, params: {} }, options))
+      .find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(descriptor);
+    const session = sessionsOf(runAdapter({
+      method: "read_session",
+      source,
+      params: { session_id: descriptor.external_id, source_locator: descriptor.source_locator },
+    }, options)).find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(session);
+    assert.deepEqual(session.turns.map((turn) => turn.user_text), ["真实提问一", "不要合并的新指令"]);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

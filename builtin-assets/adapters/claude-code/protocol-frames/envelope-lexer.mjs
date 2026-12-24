@@ -4,6 +4,8 @@
  * 围栏代码块与行内反引号跨度内的任何协议标记均视为普通用户正文。
  */
 
+import { isNameStartCode, isSpaceCode, noteWork, parseTagToken } from "./lexer-tags.mjs";
+
 const compileCache = new WeakMap();
 
 function stringList(value) {
@@ -23,25 +25,17 @@ function compileProfile(profile) {
   const unclosedWrapperTags = lowerSet(source.unclosedWrapperTags);
   const dispositionTags = lowerSet(source.tagDispositions && typeof source.tagDispositions === "object"
     ? Object.keys(source.tagDispositions) : []);
+  const bracketMarkers = stringList(source.bracketMarkers);
   const compiled = {
     requestTags, envelopeTags, systemTags, unclosedWrapperTags, dispositionTags,
     recognized: new Set([...requestTags, ...envelopeTags, ...systemTags, ...unclosedWrapperTags, ...dispositionTags]),
     markdownSectionHeaders: stringList(source.markdownSectionHeaders),
     htmlCommentMarkers: stringList(source.htmlCommentMarkers),
-    bracketMarkers: stringList(source.bracketMarkers),
+    bracketMarkers,
+    maxBracketMarkerLen: bracketMarkers.reduce((max, marker) => Math.max(max, marker.length), 0),
   };
   compileCache.set(source, compiled);
   return compiled;
-}
-function isSpaceCode(code) {
-  return code === 32 || code === 9 || code === 10 || code === 13;
-}
-function isNameStartCode(code) {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-}
-function isNameCode(code) {
-  return code === 45 || code === 46 || code === 58 || code === 95
-    || (code >= 48 && code <= 57) || isNameStartCode(code);
 }
 function countRun(text, pos, expectedCode) {
   let end = pos;
@@ -98,87 +92,6 @@ function findInlineCodeEnd(text, pos, failedLengths) {
   }
   failedLengths.add(len);
   return -1;
-}
-function findOpenTagEnd(text, pos) {
-  let quote = 0;
-  for (let index = pos + 1; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (quote) {
-      if (code === quote) quote = 0;
-    } else if (code === 34 || code === 39) {
-      quote = code;
-    } else if (code === 62) {
-      return index;
-    }
-  }
-  return -1;
-}
-function parseAttributes(content) {
-  const attrs = {};
-  let index = 0;
-  const length = content.length;
-  while (index < length) {
-    while (index < length && isSpaceCode(content.charCodeAt(index))) index += 1;
-    if (index >= length) break;
-    const nameStart = index;
-    while (index < length) {
-      const code = content.charCodeAt(index);
-      if (isSpaceCode(code) || code === 61 || code === 47 || code === 62) break;
-      index += 1;
-    }
-    const name = content.slice(nameStart, index);
-    if (!name) { index += 1; continue; }
-    while (index < length && isSpaceCode(content.charCodeAt(index))) index += 1;
-    if (content.charCodeAt(index) !== 61) { attrs[name] = ""; continue; }
-    index += 1;
-    while (index < length && isSpaceCode(content.charCodeAt(index))) index += 1;
-    const quote = content.charCodeAt(index);
-    if (quote === 34 || quote === 39) {
-      index += 1;
-      const valueStart = index;
-      while (index < length && content.charCodeAt(index) !== quote) index += 1;
-      attrs[name] = content.slice(valueStart, index);
-      if (index < length) index += 1;
-    } else {
-      const valueStart = index;
-      while (index < length) {
-        const code = content.charCodeAt(index);
-        if (isSpaceCode(code) || code === 62) break;
-        index += 1;
-      }
-      attrs[name] = content.slice(valueStart, index);
-    }
-  }
-  return attrs;
-}
-function parseTagToken(text, pos, scanState) {
-  let index = pos + 1;
-  let isClose = false;
-  if (text.charCodeAt(index) === 47) { isClose = true; index += 1; }
-  if (!isNameStartCode(text.charCodeAt(index))) return null;
-  const nameStart = index;
-  while (index < text.length && isNameCode(text.charCodeAt(index))) index += 1;
-  const name = text.slice(nameStart, index);
-  const gt = findOpenTagEnd(text, pos);
-  if (gt < 0) {
-    if (scanState) scanState.noTagGt = true;
-    return null;
-  }
-  let selfClosing = false;
-  let slashIndex = gt;
-  if (!isClose) {
-    let cursor = gt - 1;
-    while (cursor > index && isSpaceCode(text.charCodeAt(cursor))) cursor -= 1;
-    if (text.charCodeAt(cursor) === 47) { selfClosing = true; slashIndex = cursor; }
-  }
-  return {
-    name, lower: name.toLowerCase(), isClose, selfClosing, openEnd: gt + 1,
-    attrs: isClose ? {} : parseAttributes(text.slice(index, slashIndex)),
-  };
-}
-function noteWork(scanState, amount) {
-  scanState.work += amount;
-  return scanState.work > scanState.budget;
 }
 function findMatchingTagClose(text, nameLower, from, scanState) {
   let depth = 1;
@@ -327,10 +240,14 @@ export function scanProtocolBlocks(rawText, profile) {
     budget: Math.max(1_000_000, length * 16),
     budgetExceeded: false,
     noTagGt: false,
+    noDoubleQuote: false,
+    noSingleQuote: false,
   };
   let commentsDisabled = false;
   let bracketsDisabled = false;
   let tagParsingDisabled = false;
+  let nextBracketClose = -1;
+  let nextBracketNonSpace = -1;
   let index = 0;
 
   while (index < length) {
@@ -463,20 +380,31 @@ export function scanProtocolBlocks(rawText, profile) {
       continue;
     }
     if (code === 91 && !bracketsDisabled && compiled.bracketMarkers.length > 0) {
-      const close = text.indexOf("]", index + 1);
-      if (close < 0) {
+      if (nextBracketClose <= index) {
+        nextBracketClose = text.indexOf("]", index + 1);
+      }
+      if (nextBracketClose < 0) {
         bracketsDisabled = true;
         index += 1;
         continue;
       }
-      const inner = text.slice(index + 1, close).trim();
-      const matched = bracketMarkerMatches(compiled, inner);
-      if (matched) {
-        pushBlock(blocks, text, {
-          kind: "bracket", name: matched, start: index, end: close + 1, innerText: inner, closed: true,
-        });
+      if (nextBracketNonSpace <= index) {
+        nextBracketNonSpace = index + 1;
+        while (nextBracketNonSpace < nextBracketClose && isSpaceCode(text.charCodeAt(nextBracketNonSpace))) {
+          nextBracketNonSpace += 1;
+        }
       }
-      index = close + 1;
+      const prefixEnd = Math.min(nextBracketClose, nextBracketNonSpace + compiled.maxBracketMarkerLen + 2);
+      const matched = bracketMarkerMatches(compiled, text.slice(nextBracketNonSpace, prefixEnd));
+      if (matched) {
+        const inner = text.slice(index + 1, nextBracketClose).trim();
+        pushBlock(blocks, text, {
+          kind: "bracket", name: matched, start: index, end: nextBracketClose + 1, innerText: inner, closed: true,
+        });
+        index = nextBracketClose + 1;
+        continue;
+      }
+      index += 1;
       continue;
     }
     index += 1;

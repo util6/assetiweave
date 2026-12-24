@@ -2,6 +2,7 @@ import { emit, emitProgress } from "../lib/protocol.mjs";
 import { expandPath, isDefaultNativeScope } from "../lib/paths.mjs";
 import { applyTextBudgets } from "../lib/text-budget.mjs";
 import { finalizeStructuredContentCards } from "../domain/content-cards.mjs";
+import { syncChildParentTurnIndices } from "../../payload-policy.mjs";
 
 export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
   function resolveLocationHosts(context) {
@@ -81,7 +82,10 @@ export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
       const batch = Array.isArray(result?.sessions) ? result.sessions : [];
       if (batch.length > 0) {
         const total = batch.length;
-        batch.forEach((session, offset) => {
+        const finalizedBatch = syncChildParentTurnIndices(
+          batch.map((session) => applyTextBudgets(finalizeStructuredContentCards(session))),
+        );
+        finalizedBatch.forEach((session, offset) => {
           emittedCount += 1;
           emitProgress({
             stage: "reading",
@@ -90,7 +94,7 @@ export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
             total,
             path: session.external_id,
           });
-          emit("item", { item: { kind: "session", session: applyTextBudgets(finalizeStructuredContentCards(session)) } });
+          emit("item", { item: { kind: "session", session } });
         });
         break;
       }

@@ -15,6 +15,7 @@ import {
   promptEnvelopePart,
 } from "../domain/protocol-runtime.mjs";
 import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 import {
   contentItemsOfType,
   eventPayload,
@@ -87,6 +88,7 @@ export function parseJsonl(text, options = {}) {
   const toolCalls = new Map();
   const sidechain = new Map();
   const pendingLeadingParts = [];
+  const fsmStateOf = (turn) => (!turn ? "idle" : (turnHasAnswer(turn) ? "active_answered" : "active_unanswered"));
 
   const buildContextPart = (classification, userText, wire, metadata = {}) => buildAbsorbedProtocolPart({
     adapterPrefix: "claude-code",
@@ -209,11 +211,20 @@ export function parseJsonl(text, options = {}) {
     }
     if (value?.isSidechain === true && !ignoreSidechain) continue;
 
-    // 1. 真实人类提问 / 协议帧（Wire 优先）
+    // 1. 真实人类提问 / 协议帧（Wire 优先；但携带 isSynthetic/isMeta 的通知帧仍先解析 tool-use-id 回填锚点）
     if (userText) {
       const wire = wireFlagsFromRecord(value);
-      const classification = classifyPromptText(userText, wire);
+      const fsmState = fsmStateOf(current);
+      const classification = classifyPromptText(userText, wire, fsmState);
       if (classification.dropped) continue;
+      const notificationCandidate = (classification.tag === "task-notification" || classification.tag === "subagent_notification")
+        ? classification
+        : (/<(?:task-notification|subagent_notification)\b/i.test(userText)
+          ? classifyPromptText(userText, {}, fsmState)
+          : null);
+      if (notificationCandidate && (notificationCandidate.tag === "task-notification" || notificationCandidate.tag === "subagent_notification")) {
+        if (handleNotificationFrame(notificationCandidate, userText, timestamp)) continue;
+      }
       if (wire.isMeta || wire.isSynthetic || wire.isCompactSummary) {
         const part = buildContextPart(classification, userText, wire);
         if (current) {
@@ -247,10 +258,10 @@ export function parseJsonl(text, options = {}) {
         }
         continue;
       }
-      if (classification.tag === "task-notification" || classification.tag === "subagent_notification") {
-        if (handleNotificationFrame(classification, userText, timestamp)) continue;
+      if (current && (hasSubstantiveTurnOutput(current)
+        || (current.prompt_kind !== "system" && Boolean(String(current.user_text ?? "").trim())))) {
+        turns.push(current);
       }
-      if (current && hasSubstantiveTurnOutput(current)) turns.push(current);
       const envelope = promptEnvelopePart(classification.envelope);
       const leadingParts = pendingLeadingParts.splice(0);
       current = {

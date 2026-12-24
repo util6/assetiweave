@@ -7,62 +7,14 @@
   "record_kind": "session",
   "releases": [
     {
-      "version": "1.9.0",
+      "version": "1.9.1",
       "channel": "stable",
       "released_at": "2026-12-25T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.9.0-universal.zip",
-      "artifact_size": 361682,
-      "artifact_sha256": "a542b491cab6bd28272293b31572ae5a73a3a46b9f7ca938cfdf9dedcc986130",
-      "changelog_markdown": "## 1.9.0\n\n- Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing.",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
-      }
-    },
-    {
-      "version": "1.8.0",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.8.0-universal.zip",
-      "artifact_size": 360826,
-      "artifact_sha256": "19dd11169c97a33f4368675efb9ebd7fed6b34a09e8ebd0c0c89113d0e094d94",
-      "changelog_markdown": "## 1.8.0\n\n- Integrate the data-driven turn-continuation merge engine into the read pipeline (after T3 Code alignment, before content-card finalization and text budgets), mix the payload policy fingerprint into version_token and source_fingerprint for incremental resync, and bump payload policy version to 15 (#528).",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
-      }
-    },
-    {
-      "version": "1.7.13",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.13-universal.zip",
-      "artifact_size": 357326,
-      "artifact_sha256": "d2bfe3d251a7d54ec3c60c5a1017016f9a8d1f84c7694c3fb384ddb70aab611c",
-      "changelog_markdown": "## 1.7.13\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
-      "breaking_change": false,
-      "runtime_protocol": "stdio-ndjson-v1",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
-      }
-    },
-    {
-      "version": "1.7.12",
-      "channel": "stable",
-      "released_at": "2026-12-24T00:00:00Z",
-      "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.12-universal.zip",
-      "artifact_size": 357096,
-      "artifact_sha256": "1cc85297697a48da0fe90c7753a2bab23ef16512ddd6645eb27e43fce2a11211",
-      "changelog_markdown": "## 1.7.12\n\n- Align T3 Code child session descriptor version token with native session fingerprint so live incremental sync reports no version drift (#526).",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.9.1-universal.zip",
+      "artifact_size": 373251,
+      "artifact_sha256": "1f813be912fb7a38ae1b2fc03896e4998932a6485dc4bc0bf655cd3771842824",
+      "changelog_markdown": "## 1.9.1\n\n- Migrate to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, explicit final answer markers, and data-driven turn-continuation merge engine with payload policy v15 fingerprint linkage (#525, #526, #527, #528, #530).\n- Resolve #530 dual-axis code-review findings: prevent mixed synthetic user parts from swallowing human prompts, match OMO subagent callbacks by anchor identity before fallback, preserve zero-output interrupted turns before continuation merge, sync child parent_turn_index, converge shared protocol runtime helpers, harden lexer/ReDoS guards, and keep historical release checksums immutable.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
       "source": {
@@ -76,8 +28,8 @@
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.10-universal.zip",
-      "artifact_size": 344191,
-      "artifact_sha256": "98cf67dc57e37e51dff2082a332dc4e1209ee22b8e3676c6e8175af34d9540e9",
+      "artifact_size": 266988,
+      "artifact_sha256": "9b4750dfb489c7c933b408c34c47aa29848e0de837a95fa114349f7f5ea25068",
       "changelog_markdown": "## 1.7.10\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

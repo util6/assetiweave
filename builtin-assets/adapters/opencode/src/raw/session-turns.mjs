@@ -12,8 +12,10 @@ import { normalizePart, valueText } from "./part-parser.mjs";
 import { readV2TurnsBySession } from "./session-turns-v2.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
 import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
-import { messageWireFromParts, routeProtocolFrame, shouldRouteProtocolFrame } from "../domain/omo-routing.mjs";
+import { messageWireFromParts, routeProtocolFrame, shouldRouteProtocolFrame, wireFlagTrue } from "../domain/omo-routing.mjs";
 import { markExplicitFinalAnswers } from "../domain/final-answer.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 
 export function messageKey(sessionId, messageId) {
   return `${sessionId}\u0000${messageId}`;
@@ -233,26 +235,62 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
       : String(message.id);
     const rawPartRows = partsByMessage.get(partKey) ?? [];
     const wire = messageWireFromParts(rawPartRows);
-    const parts = rawPartRows
-      .flatMap((row) => normalizePart(row, role) ?? [])
-      .filter(Boolean);
     if (String(role).toLowerCase() === "user") {
       const summaryDiffs = parseJson(message.summary_diffs);
       if (Array.isArray(summaryDiffs) && summaryDiffs.length > 0) {
         summaryDiffsBySession.set(sessionId, summaryDiffs);
       }
+      const syntheticContextParts = [];
+      const effectiveRows = wire.synthetic
+        ? rawPartRows
+        : rawPartRows.filter((row) => {
+          if (wireFlagTrue(row?.ignored) || wireFlagTrue(row?.data?.ignored)) return false;
+          if (wireFlagTrue(row?.synthetic) || wireFlagTrue(row?.data?.synthetic)) {
+            const rawText = String(row?.text ?? "").trim();
+            if (rawText) {
+              syntheticContextParts.push(buildAbsorbedProtocolPart({
+                adapterPrefix: "opencode",
+                tag: "synthetic",
+                plane: "agent_tool",
+                text: rawText,
+                metadata: { synthetic: true, source: "wire" },
+              }));
+            }
+            return false;
+          }
+          return true;
+        });
+      const parts = effectiveRows
+        .flatMap((row) => normalizePart(row, role) ?? [])
+        .filter(Boolean);
       const userText = parts
         .filter((part) => part.role === "user" && part.kind === "text")
         .map((part) => part.text)
         .filter(Boolean)
         .join("\n\n");
       const effectiveUserText = resolvePrompt(userText, "User message");
-      const classification = classifyPromptText(effectiveUserText, wire);
-      if (classification.dropped) continue;
       const turns = turnsForSession(turnsBySession, sessionId);
       const activeTurn = currentBySession.get(sessionId);
+      const fsmState = !activeTurn ? "idle" : (turnHasAnswer(activeTurn) ? "active_answered" : "active_unanswered");
+      const classification = classifyPromptText(effectiveUserText, wire, fsmState);
+      if (classification.dropped) continue;
       if (shouldRouteProtocolFrame(classification, wire)) {
-        if (activeTurn) routeProtocolFrame({ current: activeTurn, classification, wire, text: effectiveUserText });
+        if (activeTurn) {
+          routeProtocolFrame({ current: activeTurn, classification, wire, text: effectiveUserText });
+        } else {
+          currentBySession.set(sessionId, {
+            external_id: String(message.id),
+            turn_index: turns.length,
+            user_text: effectiveUserText,
+            title: classification.title,
+            started_at: normalizeTimestamp(timestamp),
+            ended_at: null,
+            model: null,
+            parts: [],
+            prompt_kind: "system",
+            prompt_tag: classification.tag ?? (wire.synthetic ? "synthetic" : "omo_internal_initiator"),
+          });
+        }
         continue;
       }
       const envelope = promptEnvelopePart(classification.envelope);
@@ -270,6 +308,7 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
         model: null,
         parts: [
           ...(envelope ? [envelope] : []),
+          ...syntheticContextParts,
           ...parts.filter((part) => part.role !== "user"),
         ],
         ...(classification.promptKind
@@ -277,6 +316,9 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
           : {}),
       });
     } else if (currentBySession.has(sessionId)) {
+      const parts = rawPartRows
+        .flatMap((row) => normalizePart(row, role) ?? [])
+        .filter(Boolean);
       const current = currentBySession.get(sessionId);
       accumulateTurnUsage(current, data);
       if (model && !current.model) {

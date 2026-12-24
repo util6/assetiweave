@@ -8,6 +8,9 @@
 
 import fs from "node:fs";
 import { scanProtocolBlocks } from "./envelope-lexer.mjs";
+import { PROTOCOL_PLANES, validateProfile } from "./profile-validator.mjs";
+
+export { PROTOCOL_PLANES };
 
 /** 多个 T3 Code 宿主可复用的通用包装标签，供各自声明式 Profile 引用。 */
 export const SHARED_T3_WRAPPER_TAGS = Object.freeze([
@@ -21,16 +24,7 @@ export const SHARED_T3_WRAPPER_TAGS = Object.freeze([
 /** 多个宿主可复用的请求解包标签。 */
 export const SHARED_REQUEST_TAGS = Object.freeze(["user_request", "user_query"]);
 
-/** 三平面归属（含人类输入平面）。 */
-export const PROTOCOL_PLANES = Object.freeze(["human", "harness", "agent_tool", "subagent"]);
-
-const VALID_DISPOSITIONS = new Set([
-  "Drop",
-  "AttachToSession",
-  "AbsorbIntoActiveTurn",
-  "StripAndOpenHumanTurn",
-  "OpenSystemTurn",
-]);
+const PLANE_PRIORITY = Object.freeze({ subagent: 3, agent_tool: 2, harness: 1, human: 0 });
 const STATE_DISPOSITION_KEY = {
   idle: "whenIdle",
   active_unanswered: "whenUnanswered",
@@ -65,67 +59,6 @@ function requestlessProfile(profile) {
   const variant = { ...profile, requestTags: [] };
   noRequestProfileCache.set(profile, variant);
   return variant;
-}
-
-function validateStringArray(profile, field) {
-  if (profile[field] === undefined) return;
-  const value = profile[field];
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string" || !entry.trim())) {
-    throw new Error(`protocol profile ${field} must be an array of non-empty strings`);
-  }
-}
-
-function validateRuleFields(rule, label) {
-  if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
-    throw new Error(`protocol profile ${label} must be an object`);
-  }
-  if (rule.plane !== undefined && !PROTOCOL_PLANES.includes(rule.plane)) {
-    throw new Error(`protocol profile ${label} has unsupported plane: ${rule.plane}`);
-  }
-  for (const key of ["whenIdle", "whenUnanswered", "whenAnswered"]) {
-    if (rule[key] !== undefined && !VALID_DISPOSITIONS.has(rule[key])) {
-      throw new Error(`protocol profile ${label} has unsupported disposition: ${rule[key]}`);
-    }
-  }
-}
-
-function validateProfile(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("protocol profile must be a JSON object");
-  }
-  if (raw.schema_version !== 1) {
-    throw new Error(`unsupported protocol profile schema_version: ${raw.schema_version}`);
-  }
-  for (const field of [
-    "envelopeTags",
-    "systemTags",
-    "requestTags",
-    "markdownSectionHeaders",
-    "htmlCommentMarkers",
-    "bracketMarkers",
-    "unclosedWrapperTags",
-    "localCommandPrefixes",
-  ]) {
-    validateStringArray(raw, field);
-  }
-  if (raw.wireRules !== undefined) {
-    if (!Array.isArray(raw.wireRules)) throw new Error("protocol profile wireRules must be an array");
-    raw.wireRules.forEach((rule, index) => {
-      validateRuleFields(rule, `wireRules[${index}]`);
-      if (!rule.match || typeof rule.match !== "object" || Array.isArray(rule.match)) {
-        throw new Error(`protocol profile wireRules[${index}].match must be an object`);
-      }
-    });
-  }
-  if (raw.tagDispositions !== undefined) {
-    if (!raw.tagDispositions || typeof raw.tagDispositions !== "object" || Array.isArray(raw.tagDispositions)) {
-      throw new Error("protocol profile tagDispositions must be an object");
-    }
-    for (const [tag, rule] of Object.entries(raw.tagDispositions)) {
-      validateRuleFields(rule, `tagDispositions.${tag}`);
-    }
-  }
-  return raw;
 }
 
 /**
@@ -381,6 +314,25 @@ function classifyLocalCommand(event, entry) {
   };
 }
 
+function pickPrimaryProtocolBlock(protocolBlocks, entry) {
+  let best = protocolBlocks[0];
+  let bestScore = -1;
+  for (const item of protocolBlocks) {
+    const rule = item.rule ?? item.fallback ?? SYSTEM_DEFAULT_RULE;
+    const plane = typeof rule.plane === "string" && PROTOCOL_PLANES.includes(rule.plane)
+      ? rule.plane
+      : "harness";
+    const planeScore = PLANE_PRIORITY[plane] ?? 0;
+    const nonEnvelopeBonus = entry.envelopeTags.has(item.lower) ? 0 : 1;
+    const score = planeScore * 10 + nonEnvelopeBonus;
+    if (score > bestScore) {
+      best = item;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 function classifyLexical(event, state, entry) {
   const text = readEventText(event);
   let scanned = scanProtocolBlocks(text, entry.raw);
@@ -431,7 +383,7 @@ function classifyLexical(event, state, entry) {
   }
 
   const usingProtocol = acc.protocolBlocks.length > 0;
-  const info = usingProtocol ? acc.protocolBlocks[0] : acc.envelopeBlocks[0];
+  const info = usingProtocol ? pickPrimaryProtocolBlock(acc.protocolBlocks, entry) : acc.envelopeBlocks[0];
   const fallbackRule = usingProtocol ? (info.fallback ?? SYSTEM_DEFAULT_RULE) : ENVELOPE_DEFAULT_RULE;
   const rule = usingProtocol
     ? (info.rule ?? fallbackRule)

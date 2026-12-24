@@ -281,15 +281,15 @@ export function reasoningPart(text) {
 }
 
 export function displayTurns(turns) {
-  const lastIndex = turns.length - 1;
-  const kept = turns.filter(
-    (turn, index) => hasSubstantiveTurnOutput(turn)
-      || (index === lastIndex && turn.prompt_kind !== "system"),
-  );
-  kept.forEach((turn, index) => {
-    turn.turn_index = index;
-  });
-  return kept;
+  // 合并前保留全部非空人类轮次（含 0 输出中断轮），由 mergeInterruptedTurns
+  // 折叠后再通过 pruneEmptyTurns 统一清理未被合并的空轮与空系统轮。
+  return turns
+    .filter((turn) => hasSubstantiveTurnOutput(turn)
+      || (turn?.prompt_kind !== "system" && Boolean(String(turn?.user_text ?? turn?.prompt ?? "").trim())))
+    .map((turn, index) => ({
+      ...turn,
+      turn_index: index,
+    }));
 }
 
 export function sanitizeSessionShortTitle(text, maxLength = 36) {

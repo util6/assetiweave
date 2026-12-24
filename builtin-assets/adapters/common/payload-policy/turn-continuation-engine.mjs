@@ -449,3 +449,45 @@ export function mergeInterruptedTurns(session, options = {}) {
   ));
   return session;
 }
+
+/**
+ * 在父会话完成跨轮续接合并与 turn_index 重排后，同步回写子会话
+ * `execution_purpose.parent_turn_index`，防止派发锚点指向过期轮次序号。
+ * @param {Array<object>} sessions
+ * @returns {Array<object>}
+ */
+export function syncChildParentTurnIndices(sessions) {
+  if (!Array.isArray(sessions) || sessions.length === 0) return sessions;
+  const childAnchors = new Map();
+  for (const session of sessions) {
+    if (!session || typeof session !== "object" || !Array.isArray(session.turns)) continue;
+    for (const turn of session.turns) {
+      if (!turn || typeof turn !== "object" || !Array.isArray(turn.parts)) continue;
+      for (const part of turn.parts) {
+        if (!part || part.kind !== "subagent") continue;
+        const metadata = parseMetadata(part.metadata_json);
+        const childExternalId = metadata?.child_external_id;
+        if (!hasNonEmptyString(childExternalId)) continue;
+        childAnchors.set(childExternalId.trim(), {
+          parentExternalId: session.external_id ?? null,
+          parentTurnIndex: turn.turn_index,
+        });
+      }
+    }
+  }
+  if (childAnchors.size === 0) return sessions;
+  for (const session of sessions) {
+    if (!isChildSession(session) || !hasNonEmptyString(session.external_id)) continue;
+    const entry = childAnchors.get(session.external_id.trim());
+    if (!entry) continue;
+    const purpose = parsePurpose(session.execution_purpose);
+    if (!purpose) continue;
+    if (purpose.parent_external_id && entry.parentExternalId && purpose.parent_external_id !== entry.parentExternalId) {
+      continue;
+    }
+    if (purpose.parent_turn_index === entry.parentTurnIndex) continue;
+    purpose.parent_turn_index = entry.parentTurnIndex;
+    session.execution_purpose = JSON.stringify(purpose);
+  }
+  return sessions;
+}

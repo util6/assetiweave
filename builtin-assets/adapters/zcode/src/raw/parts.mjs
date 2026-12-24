@@ -250,15 +250,24 @@ export function loadPartsByMessage(dbPath, sessionId) {
 
 export function userWireFlags(parts) {
   const list = Array.isArray(parts) ? parts : [];
-  const allIgnored = list.length > 0 && list.every((part) => part?.data?.ignored === true);
-  const synthetic = list.some((part) => part?.data?.ignored !== true && part?.data?.synthetic === true);
+  const active = list.filter((part) => part?.data?.ignored !== true);
+  const allIgnored = list.length > 0 && active.length === 0;
+  const synthetic = active.length > 0 && active.every((part) => part?.data?.synthetic === true);
   return { ignored: allIgnored, synthetic };
 }
 
-export function userText(parts) {
+export function userSyntheticTexts(parts) {
+  return parts
+    .map((part) => part.data)
+    .filter((part) => part?.ignored !== true && part?.synthetic === true)
+    .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
+    .map((part) => String(part.text).trim());
+}
+
+export function userText(parts, { includeSynthetic = false } = {}) {
   const texts = parts
     .map((part) => part.data)
-    .filter((part) => part?.ignored !== true)
+    .filter((part) => part?.ignored !== true && (includeSynthetic || part?.synthetic !== true))
     .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
     .map((part) => String(part.text).trim());
   return texts.join("\n\n");

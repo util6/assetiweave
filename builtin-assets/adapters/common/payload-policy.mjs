@@ -22,6 +22,7 @@ export {
 } from "./payload-policy/turn-continuation-policy.mjs";
 export {
   mergeInterruptedTurns,
+  syncChildParentTurnIndices,
   turnAwaitsUserInput,
   turnHasAnswer,
 } from "./payload-policy/turn-continuation-engine.mjs";
