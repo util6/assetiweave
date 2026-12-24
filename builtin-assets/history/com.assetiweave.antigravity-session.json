@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.8",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.8-universal.zip",
+      "artifact_size": 427477,
+      "artifact_sha256": "a2cbb52141a1cf81ce00140cc9efdba36220d8ce3e1c635e28bca1ff5e7191e4",
+      "changelog_markdown": "## 1.9.8\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.9.7",
       "channel": "stable",
       "released_at": "2026-12-24T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.7-universal.zip",
-      "artifact_size": 393826,
-      "artifact_sha256": "0cf4127731539d7464d042f008e4a422c2b4c420149bf8d06c5fd6b068b52ede",
+      "artifact_size": 427248,
+      "artifact_sha256": "8319251b2c0a89b3fa2448364f4cbc2b23356634cd2642fb135d879a869730ee",
       "changelog_markdown": "## 1.9.7\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
@@ -28,8 +44,8 @@
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.6-universal.zip",
-      "artifact_size": 393546,
-      "artifact_sha256": "5c3b468b11dfbbb3f016530dac398fb7c1faba727ca73e01ae011fc45ba2d94b",
+      "artifact_size": 421444,
+      "artifact_sha256": "173250203e90867bd0c74f766ae2195a1db22208c6757236860e7acab70972d7",
       "changelog_markdown": "## 1.9.6\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

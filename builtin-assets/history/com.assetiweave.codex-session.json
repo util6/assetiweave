@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.12",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.12-universal.zip",
+      "artifact_size": 421616,
+      "artifact_sha256": "8a8c7404842566882cc03b235fbb6aee011ca62cccc1ce51f4c75d6307a1bf3c",
+      "changelog_markdown": "## 1.9.12\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.11",
       "channel": "stable",
       "released_at": "2026-12-24T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.11-universal.zip",
-      "artifact_size": 387964,
-      "artifact_sha256": "d4bead4ef7401480461f8eff0f18099d455f5916d7c702cd051ccc3d43779079",
+      "artifact_size": 421386,
+      "artifact_sha256": "7b6262c16a3b40ada0c01a14d5bcd2c873be9b1d9e88b88cbb5f4f4da2320364",
       "changelog_markdown": "## 1.9.11\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
@@ -28,8 +44,8 @@
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.10-universal.zip",
-      "artifact_size": 387683,
-      "artifact_sha256": "6aa078e798b2fc5a8c99056dd69c7a77f50db8b57a6be0b174f0a9920225137f",
+      "artifact_size": 404180,
+      "artifact_sha256": "1328f8ceb160742b03b1aabd1e201290a019d8bbe2b872ff3cf9cb55ef527469",
       "changelog_markdown": "## 1.9.10\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

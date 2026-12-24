@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.8.11",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.11-universal.zip",
+      "artifact_size": 328971,
+      "artifact_sha256": "6763696eb778011f8fc95e9a1043998942d578b4fe41ef299883e04995597f7b",
+      "changelog_markdown": "## 1.8.11\n\n- Sync shared payload-policy turn-continuation engine into adapter package and keep protocol-frames wire-first migration (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.8.10",
       "channel": "stable",
       "released_at": "2026-12-24T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.10-universal.zip",
-      "artifact_size": 295319,
-      "artifact_sha256": "5b501e885ecd4dfad20c0c1ad0679eaeeeaa2963b7679e79c27d75676a9cb91e",
+      "artifact_size": 328741,
+      "artifact_sha256": "0e7ae0e05c61e5ac9d7d7c50d214cd9494ea63bd47ae3a52cc7526cdf614eff3",
       "changelog_markdown": "## 1.8.10\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
@@ -28,8 +44,8 @@
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.9-universal.zip",
-      "artifact_size": 295036,
-      "artifact_sha256": "5a28c46058654bbc9265be2d300275f465d485eec6bce02e8196d17cde8aba65",
+      "artifact_size": 312568,
+      "artifact_sha256": "33579d34c4e58b56189dcef599810550cb7328b3937bfc2decd9e62fb5381502",
       "changelog_markdown": "## 1.8.9\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
