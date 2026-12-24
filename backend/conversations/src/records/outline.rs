@@ -13,7 +13,7 @@ use crate::model::outline::{
     ConversationOutlineDetailLevel, MatrixView, SessionOutline, SessionTurnFacts, SessionTurnRow,
 };
 use crate::model::{
-    assemble_turn_activities, available_layer_ids, find_layer, strip_prompt_system_shells,
+    assemble_turn_activities, available_layer_ids, find_layer,
     subagent_activity_summary, AnswerMode, CardExtractorRegistry, CardInput,
     ConversationCardDetail, ConversationOutline, ConversationRecordKind, ConversationSessionDetail,
     ConversationTurnDetail, SubagentDispatchAnchor, SubagentSessionLink, SESSION_SHORT_ID_BASE_LEN,
@@ -656,7 +656,7 @@ async fn build_session_outline(
             (Vec::new(), 0)
         };
 
-        let prompt_text = strip_prompt_system_shells(&resolved_prompt_text(turn));
+        let prompt_text = resolved_prompt_text(turn);
         let (answer_card_full_id, detail_chars) = if is_digest_layer {
             derive_answer_card_and_detail_chars(record_kind, turn_detail)
         } else {

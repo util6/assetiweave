@@ -12,7 +12,7 @@ use crate::model::outline::{
     SessionOutline, SessionTurnFacts, SessionTurnRow, TurnCardRow, TurnOutline,
 };
 use crate::model::{
-    available_layer_ids, extract_card_activity, find_layer, strip_prompt_system_shells, AnswerMode,
+    available_layer_ids, extract_card_activity, find_layer, AnswerMode,
     CardExtractorRegistry, CardRole, ConversationOutline, ConversationRecordKind,
     ConversationSessionDetail, SubagentDispatchAnchor, SubagentSessionLink,
     SESSION_SHORT_ID_BASE_LEN, TURN_SHORT_ID_BASE_LEN,
@@ -85,7 +85,6 @@ pub(super) async fn build_session_outline_qa_only(
             } else {
                 "Prompt".to_string()
             };
-            let prompt = strip_prompt_system_shells(&prompt_base);
             let answer_card_full_id =
                 is_digest_layer
                     .then_some(t.answer_part_idx)
@@ -108,7 +107,7 @@ pub(super) async fn build_session_outline_qa_only(
             QaPendingTurn {
                 turn_index: t.turn_index,
                 turn_id: short_turn_id,
-                prompt,
+                prompt: prompt_base,
                 raw_answer: t.response,
                 answer_card_full_id,
                 detail_chars: t.detail_chars,
@@ -370,7 +369,7 @@ pub(super) async fn build_turn_outline(
             .collect()
     };
 
-    let prompt_text = strip_prompt_system_shells(&resolved_prompt_text(turn));
+    let prompt_text = resolved_prompt_text(turn);
 
     Ok(ConversationOutline::Turn(TurnOutline {
         session_id: session_short_id,
@@ -515,7 +514,7 @@ pub(super) async fn build_card_outline(
         })
         .collect();
 
-    let prompt_text = strip_prompt_system_shells(&resolved_prompt_text(turn));
+    let prompt_text = resolved_prompt_text(turn);
 
     Ok(ConversationOutline::Card(CardOutline {
         session_id: session_short_id,

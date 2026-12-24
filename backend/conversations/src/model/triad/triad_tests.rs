@@ -1140,3 +1140,262 @@ fn test_split_and_merge_preserve_custom_card_kind_for_file_change_part() {
     assert_eq!(card.kind, "custom.patch");
     assert_eq!(card.semantic_role.as_deref(), Some("file-change"));
 }
+
+#[allow(clippy::too_many_arguments)]
+fn make_triad_input_part(
+    role: ConversationPartRole,
+    kind: ConversationPartKind,
+    text: Option<&str>,
+    command: Option<&str>,
+    card_kind: Option<&str>,
+    semantic_role: Option<&str>,
+    metadata_json: Option<&str>,
+) -> NormalizedConversationPart {
+    NormalizedConversationPart {
+        role,
+        kind,
+        text: text.map(str::to_string),
+        language: None,
+        command: command.map(str::to_string),
+        cwd: None,
+        status: None,
+        exit_code: None,
+        command_label: None,
+        source_execution_id: None,
+        content_card: card_kind.map(|kind| ConversationContentCardDescriptor {
+            schema_version: 1,
+            kind: kind.to_string(),
+            renderer: None,
+            semantic_role: semantic_role.map(str::to_string),
+        }),
+        metadata_json: metadata_json.map(str::to_string),
+    }
+}
+
+#[test]
+fn test_explicit_is_final_answer_beats_trailing_tool_and_interruption_results() {
+    let parts = vec![
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("这是适配器显式声明的最终回答。"),
+            None,
+            Some("codex.answer"),
+            None,
+            Some(r#"{"is_final_answer":true}"#),
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("我继续检查一下环境。"),
+            None,
+            Some("codex.reasoning"),
+            None,
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Command,
+            None,
+            Some("git status"),
+            Some("codex.command"),
+            None,
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Tool,
+            Some("working tree clean"),
+            None,
+            Some("codex.result"),
+            None,
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Tool,
+            Some("是否继续执行后续步骤？"),
+            None,
+            Some("codex.ask_user"),
+            None,
+            None,
+        ),
+    ];
+
+    let triad = split_normalized_turn("codex", "检查仓库", &parts);
+    assert_eq!(
+        triad.response.as_deref(),
+        Some("这是适配器显式声明的最终回答。"),
+        "显式 is_final_answer 不得被尾随工具或中断提问降级"
+    );
+    let process = triad.process.expect("必须有 process");
+    assert_eq!(process.response_seq, Some(0));
+    assert_eq!(process.items.len(), 1);
+    assert_eq!(process.items[0].seq, 2);
+
+    let retained_indices: Vec<i64> = triad.parts.iter().map(|p| p.part_index).collect();
+    assert_eq!(retained_indices, vec![1, 3, 4]);
+    assert_eq!(triad.parts[0].kind, "codex.reasoning");
+    assert_eq!(triad.parts[1].kind, "codex.result");
+    assert_eq!(triad.parts[2].kind, "codex.ask_user");
+    assert!(
+        triad
+            .parts
+            .iter()
+            .all(|p| p.part_index != 0 && p.content.as_deref() != Some("这是适配器显式声明的最终回答。")),
+        "显式最终回答不得重复出现在 triad.parts"
+    );
+}
+
+#[test]
+fn test_multiple_explicit_final_answers_pick_last_and_degrade_earlier() {
+    let parts = vec![
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("较早的草稿回答"),
+            None,
+            Some("codex.answer"),
+            None,
+            Some(r#"{"is_final_answer":true}"#),
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Command,
+            None,
+            Some("cargo test"),
+            Some("codex.command"),
+            None,
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("最后一个显式最终回答"),
+            None,
+            Some("codex.answer"),
+            None,
+            Some(r#"{"is_final_answer":true}"#),
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Tool,
+            Some("test result: ok"),
+            None,
+            Some("codex.result"),
+            None,
+            None,
+        ),
+    ];
+
+    let triad = split_normalized_turn("codex", "跑测试", &parts);
+    assert_eq!(triad.response.as_deref(), Some("最后一个显式最终回答"));
+    let process = triad.process.expect("必须有 process");
+    assert_eq!(process.response_seq, Some(2));
+    assert_eq!(process.items.len(), 1);
+    assert_eq!(process.items[0].seq, 1);
+
+    let retained_indices: Vec<i64> = triad.parts.iter().map(|p| p.part_index).collect();
+    assert_eq!(retained_indices, vec![0, 3]);
+    assert_eq!(triad.parts[0].kind, "codex.reasoning");
+    assert_eq!(triad.parts[0].content.as_deref(), Some("较早的草稿回答"));
+    assert_eq!(triad.parts[1].kind, "codex.result");
+}
+
+#[test]
+fn test_legacy_answer_before_command_is_never_promoted_without_explicit_flag() {
+    let with_metadata_string_true = vec![
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("我打算先看下配置"),
+            None,
+            Some("codex.answer"),
+            None,
+            Some(r#"{"is_final_answer":"true"}"#),
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Command,
+            None,
+            Some("cat config.toml"),
+            Some("codex.command"),
+            None,
+            None,
+        ),
+    ];
+    let triad = split_normalized_turn("codex", "看看配置", &with_metadata_string_true);
+    assert_eq!(
+        triad.response, None,
+        "非布尔 true 的 is_final_answer 不构成显式声明，命令之前的 answer 不得被误提"
+    );
+    assert_eq!(triad.parts.len(), 1);
+    assert_eq!(triad.parts[0].part_index, 0);
+    assert_eq!(triad.parts[0].kind, "codex.reasoning");
+
+    let legacy_only = vec![
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("我正在检查环境配置..."),
+            None,
+            Some("codex.answer"),
+            Some("answer"),
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Command,
+            None,
+            Some("git status"),
+            Some("codex.command"),
+            None,
+            None,
+        ),
+    ];
+    let triad = split_normalized_turn("codex", "检查", &legacy_only);
+    assert_eq!(
+        triad.response, None,
+        "旧式 codex.answer（即使 semantic_role=answer）位于命令之前时不得被提为 response"
+    );
+    assert_eq!(triad.parts.len(), 1);
+    assert_eq!(triad.parts[0].part_index, 0);
+    assert_eq!(triad.parts[0].kind, "codex.reasoning");
+
+    let legacy_with_trailing_answer = vec![
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("先说明计划"),
+            None,
+            Some("codex.answer"),
+            Some("answer"),
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Tool,
+            ConversationPartKind::Command,
+            None,
+            Some("git status"),
+            Some("codex.command"),
+            None,
+            None,
+        ),
+        make_triad_input_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            Some("最终回答在命令之后"),
+            None,
+            Some("codex.answer"),
+            None,
+            None,
+        ),
+    ];
+    let triad = split_normalized_turn("codex", "检查", &legacy_with_trailing_answer);
+    assert_eq!(triad.response.as_deref(), Some("最终回答在命令之后"));
+    let process = triad.process.expect("必须有 process");
+    assert_eq!(process.response_seq, Some(2));
+    assert_eq!(triad.parts.len(), 1);
+    assert_eq!(triad.parts[0].part_index, 0);
+    assert_eq!(triad.parts[0].kind, "codex.reasoning");
+}

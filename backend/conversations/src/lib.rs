@@ -161,7 +161,7 @@ pub use model::outline::{ConversationOutline, ConversationOutlineDetailLevel, Se
 pub use model::outline_layers::{available_layer_ids, find_layer};
 pub use model::triad::{TriadPart, TurnProcess};
 pub use model::{
-    parse_conversation_timestamp, strip_prompt_system_shells, validate_portable_stream_id,
+    parse_conversation_timestamp, validate_portable_stream_id,
     validate_portable_stream_id_with_os_usernames, ConversationAdapter,
     ConversationAdapterCatalogRelease, ConversationAdapterKind, ConversationAdapterPackage,
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
